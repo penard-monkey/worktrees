@@ -128,7 +128,7 @@ ok("no MCP tool reaches a workspace", !/workspace_(create|rename|remove|set_proj
   const tokens = read("../src/tokens.css");
   const blocks = [...tokens.matchAll(/(^:root|^:root\[data-theme="([a-z-]+)"\])\s*\{([\s\S]*?)^\}/gm)]
     .filter((m) => /--bg-tree:/.test(m[3]));
-  ok(`tokens.css has the six theme blocks (${blocks.length})`, blocks.length === 6);
+  ok(`tokens.css has the eight theme blocks (${blocks.length})`, blocks.length === 8);
   for (const m of blocks) {
     const missing = page.filter((c) => !new RegExp(`--hue-${c}:\\s*#[0-9a-f]{6};`, "i").test(m[3]));
     ok(`${m[2] ?? "tokyo-night (:root)"} defines its own shade of every color${missing.length ? `: missing ${missing}` : ""}`, missing.length === 0);

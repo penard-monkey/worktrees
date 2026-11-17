@@ -412,7 +412,7 @@ async function run(engine, name) {
     const g = document.querySelector("[data-testid=ws-group]");
     const before = document.documentElement.dataset.theme;
     const w = { text: [99, ""], tint: [999, ""], border: [999, ""] };
-    for (const t of ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"]) {
+    for (const t of ["hecaton", "hecaton-light", "tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"]) {
       document.documentElement.dataset.theme = t;
       for (const c of ["", "blue", "purple", "green", "amber", "orange", "red", "teal", "gray"]) {
         if (c) g.setAttribute("data-ws-color", c); else g.removeAttribute("data-ws-color");

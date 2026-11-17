@@ -209,6 +209,14 @@
   --ai: #bb9af7;
   --dirty: #e0af68;
   --danger: #f7768e;
+  --hue-blue: #7aa2f7;
+  --hue-purple: #bb9af7;
+  --hue-green: #5bd6ba;
+  --hue-amber: #e0af68;
+  --hue-orange: #ff9e64;
+  --hue-red: #f7768e;
+  --hue-teal: #7dcfff;
+  --hue-gray: #626c86;
   --warn: #ff9e64;
   --idle: #7e8ab8;
   --sticky: #626c86;
@@ -243,6 +251,7 @@
    text-bearing tokens take darkened relatives (#2f63c4 = 5.16:1,
    #127260 = 5.30:1) while the ARTWORK keeps the exact brand hues. */
 :root[data-theme="hecaton-light"] {
+  color-scheme: light;
   --bg-abyss: #eae7dd;
   --bg-tree: #f0eee6;
   --bg-panel: #f6f4ee;   /* brand light surface */
@@ -262,6 +271,14 @@
   --ai: #7040b8;
   --dirty: #8a5a0c;
   --danger: #b62a44;
+  --hue-blue: #2f63c4;
+  --hue-purple: #7040b8;
+  --hue-green: #127260;
+  --hue-amber: #8a5a0c;
+  --hue-orange: #99500f;
+  --hue-red: #b62a44;
+  --hue-teal: #12707f;
+  --hue-gray: #82869a;
   --warn: #99500f;
   --idle: #6b7085;
   --sticky: #82869a;
@@ -272,6 +289,8 @@
   --guide: #d6d1c3;
   --guide-hot: #b0aa99;
   --guide-sel: rgba(47, 99, 196, 0.45);
+  --shadow-float: 0 8px 24px rgba(17, 18, 26, 0.18);
+  --scrim: rgba(17, 18, 26, 0.25);
   --term-bg: #f6f4ee;
   --term-fg: #2b2d3a;
   --term-cursor: #2b2d3a;
@@ -284,6 +303,16 @@
   --ansi-5: #7040b8;  --ansi-13: #8a5ad0;
   --ansi-6: #12707f;  --ansi-14: #1a8a9c;
   --ansi-7: #4a4f63;  --ansi-15: #11121a;
+
+  /* syntax ramp — measured against --bg-abyss #eae7dd (see the check below) */
+  --syn-com: #5a5f73;
+  --syn-str: #2c6420;
+  --syn-num: #8a4a10;
+  --syn-kw: #6a30b0;
+  --syn-typ: #0d5c73;
+  --syn-fn: #2455b0;
+  --syn-attr: #85470a;
+  --syn-punc: #4a4f63;
 }
 
 :root[data-theme="tokyo-day"] {
