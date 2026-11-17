@@ -35,7 +35,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["hecaton", "hecaton-light", "tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
 const JELLY = "01JC8Z4K3M9QX2T7VB00000901";
 const GPU = "01JC8Z4K3M9QX2T7VB00000902";
 const TIDY = "01JC8Z4K3M9QX2T7VB00000903";

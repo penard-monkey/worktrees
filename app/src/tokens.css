@@ -257,6 +257,9 @@
   --bg-panel: #f6f4ee;   /* brand light surface */
   --bg-elev: #e2ded1;
   --bg-input: #fbfaf6;
+  /* a text field LIGHTER than the header (settings-browser measures): --bg-elev is
+     darker than --bg-tree here, so the inherited fallback reads as a hole */
+  --bg-field: #ffffff;
   --line: #d6d1c3;
   --line-strong: #b0aa99;
   --txt-hi: #11121a;     /* brand ink */

@@ -245,7 +245,7 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
       const inPlaces = at.filter((i) => within(places, i));
       const inDock = at.filter((i) => within(dock, i));
       if (at.length !== 2 || inPlaces.length !== 1 || inDock.length !== 1) {
-        fail(`${name}: ${at.length} renders, ${inPlaces.length} in the Places rail, ${inDock.length} in the dock rail — want 2, 1, 1`);
+        fail(`${name}: ${at.length} renders, ${inPlaces.length} in the Arms rail, ${inDock.length} in the dock rail — want 2, 1, 1`);
         continue;
       }
       // In the Places rail it must be gated on `merged` (no `!`): the nearest
@@ -253,7 +253,7 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
       // JSX comments are braces too; they gate nothing.
       const before = app.slice(places[0], inPlaces[0]).replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
       const gate = before.slice(before.lastIndexOf("{") + 1);
-      if (!/^merged &&/.test(gate.trim())) fail(`${name} in the Places rail is gated on \`${gate.trim().slice(0, 60)}\`, not \`merged && …\``);
+      if (!/^merged &&/.test(gate.trim())) fail(`${name} in the Arms rail is gated on \`${gate.trim().slice(0, 60)}\`, not \`merged && …\``);
     }
     // Merged, the dock's buttons sit in the auto-hide nav's hover edge. They
     // must be wrapped in `.rail-group` (hairline included) and the rail's

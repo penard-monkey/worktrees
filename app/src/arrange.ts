@@ -30,7 +30,7 @@ export type Dest = {
 };
 
 export const GRIP_LABEL: Record<Grip, string> = {
-  places: "Places",
+  places: "Arms",
   reference: "Reference panels",
   agent: "Agent",
   terminal: "Terminal",

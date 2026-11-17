@@ -32,7 +32,7 @@ const SHOTS = process.env.UPDATE_SCREENSHOTS;
 // THEME change; here the dot is held to being exactly --accent, and the
 // measured ratio is still printed.
 const ACCENT_LOW = new Set(["tokyo-day"]);
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["hecaton", "hecaton-light", "tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
 
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };

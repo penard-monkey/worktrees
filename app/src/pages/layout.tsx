@@ -9,7 +9,7 @@ import { Page, Sec, useSheet } from "./kit";
 
 /** What the tile captions call each region — the names the rest of the UI
  *  uses, not the code's (`nav` is "Places" everywhere a person reads it). */
-const REGION_LABEL: Record<LayoutTile["order"][number], string> = { nav: "Places", agent: "Agent", reference: "Reference" };
+const REGION_LABEL: Record<LayoutTile["order"][number], string> = { nav: "Arms", agent: "Agent", reference: "Reference" };
 
 /** A radio group with a roving tabindex: Tab lands on the current tile,
  *  arrows move AND select (the WAI-ARIA radio pattern), so the keyboard

@@ -194,7 +194,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   if (shots) await page.screenshot({ path: `${shots}/${name}-mcp-open.png` });
 
   // ── the themes ──
-  for (const theme of ["tokyo-night", "tokyo-day", "catppuccin-latte", "nord"]) {
+  for (const theme of ["hecaton", "hecaton-light", "tokyo-night", "tokyo-day", "catppuccin-latte", "nord"]) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await settled(page);
     const ratio = await json.evaluate(CONTRAST);
