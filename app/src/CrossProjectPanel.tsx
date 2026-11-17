@@ -10,8 +10,8 @@ export type CrossProjectStatus = {
 };
 
 const LEVELS: { id: CrossProjectStatus["level"]; label: string; hint: string }[] = [
-  { id: "off", label: "Off", hint: "A session sees only its own project's places." },
-  { id: "read", label: "Read", hint: "A session can list your other projects' places, check on their agents (list_projects, place_status, wait) and message them (report). It cannot change anything in their trees." },
+  { id: "off", label: "Off", hint: "A session sees only its own project's arms." },
+  { id: "read", label: "Read", hint: "A session can list your other projects' arms, check on their agents (list_projects, place_status, wait) and message them (report). It cannot change anything in their trees." },
   { id: "full", label: "Full", hint: "As Read, and paths are included. Acting on other projects arrives in a later release; removing a worktree in another project is never allowed." },
 ];
 
@@ -41,7 +41,7 @@ export function CrossProjectSection({ status, onStatus, onReport, offerPending =
   const level = status?.level ?? "off";
   return <section className="setting" data-focus={focusId} data-testid="cross-project">
     <label>Other projects</label>
-    <div className="hint">Let an agent in one project see the places in your other projects, addressed as <code>project:place</code>. Off by default.</div>
+    <div className="hint">Let an agent in one project see the arms in your other projects, addressed as <code>project:place</code>. Off by default.</div>
     {!status ? <div className="hint">Checking…</div> : <>
       <div className="seg" role="radiogroup" aria-label="Cross-project reach">
         {LEVELS.map((l) => (

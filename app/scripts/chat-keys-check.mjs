@@ -85,9 +85,9 @@ const KIMI = prompt([
 // none. Someone typing a note in the terminal closes the card's choices;
 // their note held there leaves the options plain.
 const PREVIEW_CHOICES = [
-  { n: 1, label: "Another place needs input (Recommended)", highlighted: true, text: "amend", preview: "One: …" },
+  { n: 1, label: "Another arm needs input (Recommended)", highlighted: true, text: "amend", preview: "One: …" },
   { n: 2, label: "Name first", highlighted: false, text: "amend", preview: "One: …" },
-  { n: 3, label: "Hide it on place screens", highlighted: false, text: "amend", preview: "(no banner)" },
+  { n: 3, label: "Hide it on arm screens", highlighted: false, text: "amend", preview: "(no banner)" },
   { n: 4, label: "Chat about this", highlighted: false },
 ];
 const PREVIEW = prompt(PREVIEW_CHOICES, { kind: "question", previews: "all", notes: { open: false } });

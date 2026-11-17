@@ -130,7 +130,7 @@ export function Chrome({ meta, nav }: { meta: Meta | null; nav: React.ReactNode 
     <header className="chrome" data-chrome="1" data-state={state} ref={host}>
       <div className="chrome-row">
         <span className="chrome-dot" data-state={state} />
-        <span className="chrome-place" title="the place (worktree) these documents come from">{meta.place}</span>
+        <span className="chrome-place" title="the arm (worktree) these documents come from">{meta.place}</span>
         <span className="chrome-sep">·</span>
         <span className="chrome-branch">{meta.branch}</span>
         <span className="chrome-sep">·</span>

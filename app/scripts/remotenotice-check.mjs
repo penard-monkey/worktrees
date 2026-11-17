@@ -133,7 +133,7 @@ function bar(opener, close) {
   };
 }
 const FOOTER = '<footer className="statusbar">';
-eq("App has ONE .statusbar footer, a place's (Home's bar is the strip)", app.split(FOOTER).length - 1, 1);
+eq("App has ONE .statusbar footer, an arm's (Home's bar is the strip)", app.split(FOOTER).length - 1, 1);
 const bars = { footer: bar(FOOTER, "</footer>"), strip: bar('<div className="usage-strip">', "</div>") };
 eq("both bars are found", [!!bars.footer, !!bars.strip], [true, true]);
 eq("App renders RemoteNotice twice, once in each bar and nowhere else",

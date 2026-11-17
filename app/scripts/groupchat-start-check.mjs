@@ -102,7 +102,7 @@ for (const f of ["../src/JoinHost.tsx", "../src/HostsPanel.tsx"]) {
 const app = blank(read("../src/App.tsx"));
 for (const [what, re] of [
   ["the header's Share this session…", /\{groupChatOn && shareStart\(sel\.repo, sel\.slug\) && \(\s*<button className="pop-item" data-testid="topbar-share"/],
-  ["the place menu's Share this session…", /\{groupChatOn && shareStart\(ctx\.repo, ctxPlace\.slug\) && \(\s*<button className="pop-item" data-testid="ctx-share"/],
+  ["the arm menu's Share this session…", /\{groupChatOn && shareStart\(ctx\.repo, ctxPlace\.slug\) && \(\s*<button className="pop-item" data-testid="ctx-share"/],
   ["Home's Join with a link…", /\{groupChatOn && \(\s*<button className="ctrl home-import" data-testid="join-home"/],
   ["the dialog's host", /\{groupChatOn && <ShareDialogHost \/>\}/],
   ["the join dialog", /\{groupChatOn && joining && <JoinDialog /],

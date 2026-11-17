@@ -33,7 +33,7 @@ console.log(`[${APP.split("/").pop()}] refresh+commitWs ${REFRESH.split("\n").le
   + `patchDeclared ${PATCH ? PATCH.split("\n").length + "L" : "ABSENT"}, mutate ${MUTATE.split("\n").length}L`);
 
 const src = `
-type Workspace = any; type Declared = any; type Place = any;
+type Workspace = any; type Declared = any; type Arm = any;
 export function build(env: any) {
   const { useRef, useCallback, invoke, setWs, setErr, fail } = env;
   const refreshErr = useRef("");

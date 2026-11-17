@@ -53,7 +53,7 @@ for (const name of ["TerminalPane", "ShellPane"]) {
 // Every harness's pane is a target since cross-project P1b (Codex and pi take
 // the plain-text address); each says WHICH harness it is.
 check(/drop=\{provider \? "mention" : undefined\} dropProvider=\{provider\}/.test(body("TerminalPane")), "every agent's terminal marks itself a drop target, labelled with its harness");
-check(!/drop=/.test(body("ShellPane")), "ShellPane does NOT — a dock scratch shell is not a place");
+check(!/drop=/.test(body("ShellPane")), "ShellPane does NOT — a dock scratch shell is not an arm");
 
 // ── 2. branch order in resolveDrop ─────────────────────────────────────────
 const app = read("App.tsx");

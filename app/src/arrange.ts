@@ -42,8 +42,8 @@ export function destinations(g: Grip): Dest[] {
   switch (g) {
     case "places":
       return [
-        { id: "places-left", label: "Left edge of the window", done: "Places moved to the left edge", patch: { places_side: "left" } },
-        { id: "places-right", label: "Right edge of the window", done: "Places moved to the right edge", patch: { places_side: "right" } },
+        { id: "places-left", label: "Left edge of the window", done: "Arms moved to the left edge", patch: { places_side: "left" } },
+        { id: "places-right", label: "Right edge of the window", done: "Arms moved to the right edge", patch: { places_side: "right" } },
       ];
     case "reference":
       return [

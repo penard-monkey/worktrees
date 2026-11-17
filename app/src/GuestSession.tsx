@@ -269,7 +269,7 @@ function ShareView({ hv, share, binding }: { hv: GuestHostView; share: GuestShar
               ))}
             </span>
           )}
-          <button className="ctrl sm" onClick={closeShare} title="Back to your own places">Close</button>
+          <button className="ctrl sm" onClick={closeShare} title="Back to your own arms">Close</button>
         </header>
         {st.words && <div className={"guest-banner" + (hv.link.kind === "offline" ? " offline" : "")} role="status" data-testid="guest-banner">{st.words}{hv.link.kind === "offline" && turns.length ? ". Showing the last page read." : "."}</div>}
         {joinErr && <div className="guest-banner" role="alert">Couldn’t ask to join: {joinErr}</div>}

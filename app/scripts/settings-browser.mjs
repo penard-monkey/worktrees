@@ -644,7 +644,7 @@ async function run(engine, name) {
     const f = await searchColours(sp);
     const low = f.words.filter((w) => w.ratio < 4.5);
     ok(f.words.length >= 16 && low.length === 0,
-      `[${name}] ${theme}: the list's labels, places and tier chips ≥ 4.5:1${low.length ? ` — ${low.map((w) => `"${w.text}" ${w.ratio.toFixed(2)}`).join(", ")}` : ` (min ${Math.min(...f.words.map((w) => w.ratio)).toFixed(2)})`}`);
+      `[${name}] ${theme}: the list's labels, arms and tier chips ≥ 4.5:1${low.length ? ` — ${low.map((w) => `"${w.text}" ${w.ratio.toFixed(2)}`).join(", ")}` : ` (min ${Math.min(...f.words.map((w) => w.ratio)).toFixed(2)})`}`);
     ok(f.bar >= 3, `[${name}] ${theme}: the active row's mark shows (${f.bar.toFixed(2)}:1)`);
     if (SHOTS && ["tokyo-day", "nord"].includes(theme)) await sp.locator(".settings-modal").screenshot({ path: `${SHOTS}/${name}-search-${theme}.png` });
   }

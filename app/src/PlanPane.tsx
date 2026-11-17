@@ -485,7 +485,7 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
     return (
       <div className="planpane">
         {status && <div className="plan-head">{status}</div>}
-        <div className="plan-note">{failed ? "could not read this place's plan" : "reading…"}</div>
+        <div className="plan-note">{failed ? "could not read this arm's plan" : "reading…"}</div>
       </div>
     );
   }
@@ -507,8 +507,8 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
                 data-track="dock.plan.generate"
                 disabled={!session || pasting}
                 title={session
-                  ? `Put a fixed prompt at this place's ${HARNESS_LABEL[agentProvider]} prompt asking it to write its plan files. Nothing is sent until you press Enter there.`
-                  : "start an agent session in this place first"}
+                  ? `Put a fixed prompt at this arm's ${HARNESS_LABEL[agentProvider]} prompt asking it to write its plan files. Nothing is sent until you press Enter there.`
+                  : "start an agent session in this arm first"}
                 onClick={generate}
               >
                 Generate plan
@@ -516,7 +516,7 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
               {pasted && <div className="plan-gen-note">prompt pasted into the session — press Enter there</div>}
             </div>
             <div className="plan-empty-sub">
-              Reads <code>.planning/brief.md</code> and a <code>task_plan.md</code> when this place's session writes them.
+              Reads <code>.planning/brief.md</code> and a <code>task_plan.md</code> when this arm's session writes them.
             </div>
           </div>
         </div>

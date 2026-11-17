@@ -76,7 +76,7 @@ export function PairSheet({ onClose, onRemote, startScope = "observe", guest }: 
           {phase === "idle" && inviting && (
             <>
               <div className="ra-line">
-                A guest sees only the sessions you share with them, after you let them in, and the names of your places in projects you have not
+                A guest sees only the sessions you share with them, after you let them in, and the names of your arms in projects you have not
                 hidden. They can write in a share's thread; nothing they write reaches an agent unless you send it.
               </div>
               {guest!.id ? (

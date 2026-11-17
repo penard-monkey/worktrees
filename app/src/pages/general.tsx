@@ -45,9 +45,9 @@ export function GeneralPage() {
         <label className="tier-toggle setting-check">
           <input type="checkbox" checked={settings.restore_last}
             onChange={(e) => onChange({ restore_last: e.currentTarget.checked })} />
-          Restore last place on launch
+          Restore last arm on launch
         </label>
-        <div className="hint">Reopens the most recently used place, ready but not started — press Enter to attach.</div>
+        <div className="hint">Reopens the most recently used arm, ready but not started — press Enter to attach.</div>
       </section>
     </Sec>
 
@@ -120,7 +120,7 @@ export function GeneralPage() {
           Show pull requests for GitHub projects
         </label>
         <div className="hint">
-          A chip in a place's header for its branch's PR, a Pull requests tab in the dock, and a
+          A chip in an arm's header for its branch's PR, a Pull requests tab in the dock, and a
           count on its icon. Read through the GitHub CLI (<code>gh</code>) for the selected
           project only, while the window is visible. Off stops every <code>gh</code> call.
         </div>

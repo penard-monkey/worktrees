@@ -72,7 +72,7 @@ export function standing(share: GuestShare, binding: GuestBinding | null, link: 
   if (link.kind === "offline") return { live: false, words: `${owner}'s host is offline` };
   if (share.state === "invited") return { live: false, words: `Asking ${owner} to let you in…` };
   if (share.state === "asked") return { live: false, words: `Waiting for ${owner} to let you in` };
-  if (!binding) return { live: false, words: "Nothing is shared in this place right now" };
+  if (!binding) return { live: false, words: "Nothing is shared in this arm right now" };
   if (binding.state === "ended") return { live: false, words: "Ended: this session moved on, and is shown as it was" };
   return { live: link.kind === "up", words: null };
 }

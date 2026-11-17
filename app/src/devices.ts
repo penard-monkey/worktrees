@@ -179,12 +179,12 @@ export function runsCommandsLabel(host: string | undefined): string {
 /** What one capability lets a device do, for the custom picker. */
 export const CAP_WORDS: Record<Cap, string> = {
   read: "read state, diffs and files",
-  write: "edit files, create and close places, launch agents",
+  write: "edit files, create and close arms, launch agents",
   answer: "answer agents' prompts",
   instruct: "write what agents obey (briefs, AGENTS.md)",
   stream: "terminals and shells",
   admin: "host settings that widen no agent",
-  guest: "only what is shared with this guest, and the host's place names",
+  guest: "only what is shared with this guest, and the host's arm names",
 };
 
 /** "Observe", "Drive + host admin", or the list for a custom set. */

@@ -239,10 +239,10 @@ const count = (h, a) => todoCount(projectTodos(h, a));
   // A local branch with NO review place is a branch nothing points at: it
   // surfaces Repair (uncounted) and its row opens the lane. Once a place holds
   // it, the row only leads there and Repair goes quiet.
-  if (!needsRepair(pend) || todoCount(pend) !== 0) fail("a local agent-instructions branch with no place must surface Repair, uncounted");
-  else ok("a local branch with no review place surfaces Repair (count 0)");
-  if (pend.find((t) => t.id === "agent-pending")?.action !== "review") fail("a branch with no place must offer Review");
-  else ok("a branch with no place offers Review");
+  if (!needsRepair(pend) || todoCount(pend) !== 0) fail("a local agent-instructions branch with no arm must surface Repair, uncounted");
+  else ok("a local branch with no review arm surfaces Repair (count 0)");
+  if (pend.find((t) => t.id === "agent-pending")?.action !== "review") fail("a branch with no arm must offer Review");
+  else ok("a branch with no arm offers Review");
 }
 
 // ── 4b. the review lane ────────────────────────────────────────────────────
@@ -257,18 +257,18 @@ const count = (h, a) => todoCount(projectTodos(h, a));
   else ok("a repo with origin keeps push + PR");
   const placed = projectTodos(null, agent({ ...base, pending_on_origin: false, pending_place: "agent-instructions" }));
   const prow = placed.find((t) => t.id === "agent-pending");
-  if (prow?.action !== "open-lane" || needsRepair(placed)) fail(`a branch under review: ${JSON.stringify(prow)} — it should lead to its place, without Repair`);
-  else ok("a branch under review leads to its place, no Repair");
+  if (prow?.action !== "open-lane" || needsRepair(placed)) fail(`a branch under review: ${JSON.stringify(prow)} — it should lead to its arm, without Repair`);
+  else ok("a branch under review leads to its arm, no Repair");
   const open = projectTodos(null, agent({ ...base, pending_on_origin: true, pending_place: "agent-instructions", pending_merged: false }));
-  if (needsRepair(open)) fail("an open PR with its place must not surface Repair");
+  if (needsRepair(open)) fail("an open PR with its arm must not surface Repair");
   else ok("an open PR under review does not surface Repair");
   const merged = projectTodos(null, agent({ ...base, pending_on_origin: true, pending_place: "agent-instructions", pending_merged: true }));
   const mrow = merged.find((t) => t.id === "agent-pending");
-  if (mrow?.action !== "remove-lane" || !needsRepair(merged) || todoCount(merged) !== 0) fail(`a merged PR: ${JSON.stringify(mrow)} — it should offer Remove the place via uncounted Repair`);
-  else ok("a merged PR offers to remove its place (uncounted Repair)");
+  if (mrow?.action !== "remove-lane" || !needsRepair(merged) || todoCount(merged) !== 0) fail(`a merged PR: ${JSON.stringify(mrow)} — it should offer Remove the arm via uncounted Repair`);
+  else ok("a merged PR offers to remove its arm (uncounted Repair)");
   const mergedNoPlace = projectTodos(null, agent({ ...base, pending_on_origin: true, pending_merged: true }));
-  if (mergedNoPlace.some((t) => t.action === "remove-lane")) fail("merged with no place: nothing to remove");
-  else ok("merged with no place offers no removal");
+  if (mergedNoPlace.some((t) => t.action === "remove-lane")) fail("merged with no arm: nothing to remove");
+  else ok("merged with no arm offers no removal");
 }
 
 // ── 5. the surfaces read this module, not their own arithmetic ─────────────
@@ -286,7 +286,7 @@ const count = (h, a) => todoCount(projectTodos(h, a));
   const at = app.indexOf("todo-mini|");
   const block = at < 0 ? "" : app.slice(app.lastIndexOf("{pv.ok && (() => {", at), app.indexOf("})()}", at));
   if (!block) fail("App.tsx: no todo-mini badge block found");
-  else if (/\bsel\b|\bselected\b/.test(block)) fail("the todo-mini badge is gated on sel/selected — a project badge must not need an open place");
+  else if (/\bsel\b|\bselected\b/.test(block)) fail("the todo-mini badge is gated on sel/selected — a project badge must not need an open arm");
   else ok("the header badge is not gated on sel/selected");
   const agentSrc = read("../src/AgentSetup.tsx");
   if (!/const todo = todoCount\(projectTodos\(/.test(agentSrc)) fail("AgentSetupSection's 'N to fix' is recounted instead of derived from projectTodos");

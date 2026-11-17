@@ -116,7 +116,7 @@ if (!call || !/intoRepo/.test(call[1]) || !/provider/.test(call[1])) {
   if (!/waitingBy\s*\?\s*!!waitingBy\[provider\]\?\.has\(selected\.path\)/.test(rd)) fail("the drop's waiting check is not keyed on the receiving harness (waiting_by)");
   else ok("the waiting check keys on the receiving harness");
   // The chip shows what will be PASTED (mention::address), not a bare slug.
-  if (!/label: from \? `place \$\{from\}:\$\{item\.slug\}` : `place \$\{item\.slug\}`/.test(rd)) fail("the drag chip no longer shows the address that will be pasted");
+  if (!/label: from \? `arm \$\{from\}:\$\{item\.slug\}` : `arm \$\{item\.slug\}`/.test(rd)) fail("the drag chip no longer shows the address that will be pasted");
   else ok("the drag chip shows the exact address that will be pasted");
   // Names and `private` from the registry as last read, not the workspace snapshot.
   if (!/const pv = \(root: string\) => crossProject\?\.projects/.test(rd)) fail("the drop reads names/private from ws rather than crossProject");
@@ -132,7 +132,7 @@ for (const [name, [d, s, e, ref], want, caretAfter] of [
   ["mid-draft: the reference alone, spaced", ["ab cd", 2, 2, TOKEN], `ab ${TOKEN} cd`, TOKEN],
   ["after a space: no second space", ["ab ", 3, 3, TOKEN], `ab ${TOKEN} `, TOKEN],
   ["a selection is replaced", ["ab cd ef", 3, 5, TOKEN], `ab ${TOKEN} ef`, TOKEN],
-  ["an address needs no lead-in", ["", 0, 0, "place a:b"], "place a:b ", "place a:b"],
+  ["an address needs no lead-in", ["", 0, 0, "arm a:b"], "arm a:b ", "arm a:b"],
 ]) {
   const got = referenceInDraft(d, s, e, ref);
   if (got.draft !== want) fail(`${name}: got ${JSON.stringify(got.draft)}`);

@@ -155,7 +155,7 @@ export function AgentsPage() {
             </button>
           ))}
         </div>
-        <div className="hint">Preselected for new worktrees when more than one agent is installed. Entering a place keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
+        <div className="hint">Preselected for new worktrees when more than one agent is installed. Entering an arm keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
       </section>
     </Sec>
 
@@ -188,7 +188,7 @@ export function AgentsPage() {
           Show a Chat | Terminal switch on each agent (preview)
         </label>
         <div className="hint">
-          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each place
+          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each arm
           remembers your choice. Chat shows recent turns, waiting prompts, and a message box.
           Terminal is one click away for tool output, diffs, and slash commands.
         </div>

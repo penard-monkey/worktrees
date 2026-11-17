@@ -133,7 +133,7 @@ export function GuestUnder({ projectName, localNames }: { projectName: string; l
       {g.hosts.map((hv) => {
         const p = placed(hv, projectName, localNames);
         if (!p.shares.length && !p.projects.length && !(p.status && hv.link.kind !== "up")) return null;
-        return <HostGroup key={hv.host.id} hv={hv} shares={p.shares} projects={p.projects} heading={`${hv.owner}’s Places`} openShareId={g.open?.host === hv.host.id ? g.open.share : null} />;
+        return <HostGroup key={hv.host.id} hv={hv} shares={p.shares} projects={p.projects} heading={`${hv.owner}’s Arms`} openShareId={g.open?.host === hv.host.id ? g.open.share : null} />;
       })}
     </>
   );
@@ -153,7 +153,7 @@ export function SharedWithMe({ localNames }: { localNames: readonly string[] }) 
       <div className="project-h"><span className="pname">Shared with me</span></div>
       <div className="kids">
         {groups.map(({ hv, shares, projects }) => (
-          <HostGroup key={hv.host.id} hv={hv} shares={shares} projects={projects} heading={`${hv.owner}’s Places`} openShareId={g.open?.host === hv.host.id ? g.open.share : null} />
+          <HostGroup key={hv.host.id} hv={hv} shares={shares} projects={projects} heading={`${hv.owner}’s Arms`} openShareId={g.open?.host === hv.host.id ? g.open.share : null} />
         ))}
       </div>
     </div>

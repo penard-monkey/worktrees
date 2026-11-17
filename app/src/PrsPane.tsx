@@ -182,10 +182,10 @@ export function PrsPane({ reply, slug, placeName, onSelectPlace, onError }: Prop
           Offline — as of {new Date(reply.fetched_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </div>
       )}
-      {mine && <Group title="This place" rows={1} open>{row(mine)}</Group>}
-      {inPlace.length > 0 && <Group title="In a place" rows={inPlace.length} open>{inPlace.map(row)}</Group>}
+      {mine && <Group title="This arm" rows={1} open>{row(mine)}</Group>}
+      {inPlace.length > 0 && <Group title="In an arm" rows={inPlace.length} open>{inPlace.map(row)}</Group>}
       {noPlace.length > 0 && (
-        <Group title="No place" rows={noPlace.length} open={showNoPlace} onToggle={() => setShowNoPlace((o) => !o)}>
+        <Group title="No arm" rows={noPlace.length} open={showNoPlace} onToggle={() => setShowNoPlace((o) => !o)}>
           {noPlace.map(row)}
         </Group>
       )}
@@ -203,7 +203,7 @@ export function PrsPane({ reply, slug, placeName, onSelectPlace, onError }: Prop
         <CtxMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           <button className="pop-item" onClick={() => { openUrl(menu.p.url).catch(onError); setMenu(null); }}>Open on GitHub</button>
           {menu.p.place && menu.p.place !== slug && (
-            <button className="pop-item" onClick={() => { onSelectPlace(menu.p.place!); setMenu(null); }}>Go to place</button>
+            <button className="pop-item" onClick={() => { onSelectPlace(menu.p.place!); setMenu(null); }}>Go to arm</button>
           )}
           <button className="pop-item" onClick={() => { copyToClipboard(menu.p.url).catch(onError); setMenu(null); }}>Copy link</button>
         </CtxMenu>

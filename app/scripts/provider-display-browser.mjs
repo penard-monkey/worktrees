@@ -19,7 +19,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.locator('[data-testid="chat-agent"][aria-label^="Codex"]').first().waitFor();
     await page.locator('[data-testid="chat-field"]').fill("Are you there?");
     await page.locator('[data-testid="chat-send"]').click();
-    await page.locator('[data-testid="chat-line"]', { hasText: "No agent is running in this place." }).waitFor();
+    await page.locator('[data-testid="chat-line"]', { hasText: "No agent is running in this arm." }).waitFor();
 
     const row = page.locator('li.row[data-slug="messaging"]');
     await row.click();
@@ -39,8 +39,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     await page.locator('[data-testid="chat-field"]').fill("Are you there?");
     await page.locator('[data-testid="chat-send"]').click();
-    await page.locator('[data-testid="chat-line"]', { hasText: "No agent is running in this place." }).waitFor();
-    assert.equal(await page.locator('[data-testid="chat-line"]').textContent(), "No agent is running in this place.");
+    await page.locator('[data-testid="chat-line"]', { hasText: "No agent is running in this arm." }).waitFor();
+    assert.equal(await page.locator('[data-testid="chat-line"]').textContent(), "No agent is running in this arm.");
     console.log(`ok — ${name}: Codex mark, cell, turns and neutral no-agent line after Claude switch`);
 
     // A delayed snapshot can still name Claude while the transcript reader

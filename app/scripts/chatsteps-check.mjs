@@ -185,7 +185,7 @@ const kinds = (items) => items.map((it) => it.k);
   let asked = [];
   let answer = () => Promise.resolve({ tool: "Bash", input: "set -e\nmake", truncated: false, bytes: 11, call_id: "a", harness: "claude", session: "calls", note: "" });
   globalThis.__chatStepsInvoke = (cmd, args) => { asked.push([cmd, args]); return answer(); };
-  if (Object.keys(calls().open).length) fail("a place opens with no call open, a failed one included");
+  if (Object.keys(calls().open).length) fail("an arm opens with no call open, a failed one included");
   await C.toggleCall(target, "a", r.calls[0]);
   if (!eq(asked, [["agent_tool_call", { repo: "/r", slug: "calls", call_id: "a" }]])) fail(`opening asks for that call — ${JSON.stringify(asked)}`);
   else if (!calls().open.a || calls().read.a?.state !== "done" || calls().read.a.text !== "set -e\nmake") fail(`the answer lands on the row — ${JSON.stringify(calls())}`);
@@ -261,7 +261,7 @@ const kinds = (items) => items.map((it) => it.k);
   ];
   const bad = cases.filter(([a, want]) => C.underRoot(a, root) !== want || C.underRoot(a, root + "/") !== want);
   if (bad.length) fail(`underRoot: ${JSON.stringify(bad.map(([a, want]) => [a, C.underRoot(a, root), want]))}`);
-  else ok("the place's root comes off each path that starts with it, and nothing else");
+  else ok("the arm's root comes off each path that starts with it, and nothing else");
 }
 
 // 10. ChatPane draws a summary as TEXT: no markdown, no link, no raw HTML.

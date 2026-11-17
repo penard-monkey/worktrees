@@ -246,8 +246,8 @@ export function PushToggle({ ctl, which }: { ctl: AgentSetupCtl; which: "fix" | 
  *  in its lane. `place` is the place holding it, when there is one. */
 export function PendingHint({ pending, onOrigin, place = null, hasOrigin = true }: { pending: string; onOrigin: boolean; place?: string | null; hasOrigin?: boolean }) {
   const lane = place
-    ? <>Its review place is <code>{place}</code>: the agent there explains the change and applies or abandons it on your word.</>
-    : <>Review opens a place for it with an agent that explains the change and applies or abandons it on your word.</>;
+    ? <>Its review arm is <code>{place}</code>: the agent there explains the change and applies or abandons it on your word.</>
+    : <>Review opens an arm for it with an agent that explains the change and applies or abandons it on your word.</>;
   return onOrigin ? (
     <div className="hint">
       Branch <code>{pending}</code> is waiting: merge its PR to finish. If that PR was closed,{" "}
@@ -450,7 +450,7 @@ export function RulesSection({ ctl, onError }: { ctl: AgentSetupCtl; onError: (m
       {rules?.pending && !(ctl.ran === "rules" && ctl.outcome) && <PendingHint pending={rules.pending} onOrigin={rules.pending_on_origin} place={ctl.status?.repo.pending_place} hasOrigin={ctl.status?.repo.has_origin} />}
       <div className="hint">
         Teaches every agent in this repository — including one worktrees did not start, and a
-        teammate's — how it is worked on here: places, spinning up a lane with a brief, which worktrees
+        teammate's — how it is worked on here: arms, spinning up a lane with a brief, which worktrees
         tool to use when, planning, finishing and close-out. Apply adds a short managed section at the
         end of AGENTS.md (nothing outside its markers is touched), the <code>close-out</code> skill, and a
         <code> .claude/close-out.md</code> for this repository's own settings. It also makes the Agent

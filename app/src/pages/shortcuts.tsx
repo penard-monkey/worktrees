@@ -13,7 +13,7 @@ export function ShortcutsPage() {
             ["⌘K", "Quick switcher"],
             ["⌘,", "Open Settings"],
             ["⌘1", "Home (briefing)"],
-            ["⌘2", "Places — reveal the sidebar and focus the filter"],
+            ["⌘2", "Arms — reveal the sidebar and focus the filter"],
             ["⌘E", "Open selection in editor"],
             ["⌘F", "Find — in the terminal, or in the open file"],
             ["⌘S", "Save the markdown file you are editing in Source view"],

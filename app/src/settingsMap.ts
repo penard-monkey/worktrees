@@ -197,7 +197,7 @@ export type SectionDef = {
 
 export const SECTIONS: readonly SectionDef[] = [
   // ── General
-  { id: "restore-last", page: "general", tier: "beginner", label: "Startup", keywords: ["reopen", "restore", "last place", "on launch", "open at start"], keys: ["restore_last"] },
+  { id: "restore-last", page: "general", tier: "beginner", label: "Startup", keywords: ["reopen", "restore", "last arm", "last place", "place", "on launch", "open at start"], keys: ["restore_last"] },
   { id: "restore-window", page: "general", tier: "advanced", label: "Restore window", keywords: ["window size", "window position", "remember window", "reopen window"], keys: ["restore_window"], localOnly: true },
   { id: "editor", page: "general", tier: "beginner", label: "Editor", keywords: ["code editor", "ide", "vscode", "vs code", "cursor", "zed", "open in editor"], keys: ["editor_cmd"] },
   { id: "terminal-command", page: "general", tier: "advanced", label: "Terminal command", keywords: ["terminal app", "external terminal", "open in terminal", "iterm", "ghostty"], keys: ["terminal_cmd"] },
@@ -217,10 +217,10 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "theme-pair", page: "appearance", tier: "advanced", label: "Light ↔ dark pair", keywords: ["dark mode", "light mode", "follow system", "system theme", "auto theme"], keys: ["theme_light", "theme_dark"], applies: (s) => s.theme === "system" },
   { id: "density", page: "appearance", tier: "advanced", label: "Density", keywords: ["compact", "spacing", "padding", "dense", "row height"], keys: ["density"] },
   // ── Layout
-  { id: "sidebar", page: "layout", tier: "beginner", label: "Sidebar", keywords: ["nav", "navigation", "places list", "pin sidebar", "hide sidebar", "hover reveal"], keys: ["nav_pinned", "nav_hover_reveal"] },
-  { id: "layout", page: "layout", tier: "beginner", label: "Layout", keywords: ["swap sides", "dock side", "places side", "move panels", "left", "right"], keys: ["places_side", "dock_side"] },
-  { id: "nav-width", page: "layout", tier: "advanced", label: "Nav width", keywords: ["sidebar width", "places width", "wider sidebar", "nav size"], keys: ["nav_width"] },
-  { id: "nav-tiers", page: "layout", tier: "advanced", label: "Nav tiers", keywords: ["hide idle places", "hide dormant places", "nav groups", "sidebar sections"], keys: ["hidden_tiers"] },
+  { id: "sidebar", page: "layout", tier: "beginner", label: "Sidebar", keywords: ["nav", "navigation", "arms list", "places list", "place", "places", "pin sidebar", "hide sidebar", "hover reveal"], keys: ["nav_pinned", "nav_hover_reveal"] },
+  { id: "layout", page: "layout", tier: "beginner", label: "Layout", keywords: ["swap sides", "dock side", "arms side", "places side", "place", "places", "move panels", "left", "right"], keys: ["places_side", "dock_side"] },
+  { id: "nav-width", page: "layout", tier: "advanced", label: "Nav width", keywords: ["sidebar width", "arms width", "places width", "place", "places", "wider sidebar", "nav size"], keys: ["nav_width"] },
+  { id: "nav-tiers", page: "layout", tier: "advanced", label: "Nav tiers", keywords: ["hide idle arms", "hide dormant arms", "hide idle places", "hide dormant places", "place", "places", "nav groups", "sidebar sections"], keys: ["hidden_tiers"] },
   { id: "dock-lower", page: "layout", tier: "advanced", label: "Terminal placement", keywords: ["terminal position", "terminal below", "split terminal", "reference column"], keys: ["dock_lower"] },
   { id: "usage-meter", page: "layout", tier: "advanced", label: "Usage meter", keywords: ["usage", "quota meter", "plan meter", "rate limit", "status bar"], keys: ["usage_place"] },
   { id: "tree-guides", page: "layout", tier: "expert", label: "Tree guide lines", keywords: ["indent guides", "tree lines", "nav lines", "outline"], keys: ["nav_guides"] },
@@ -292,7 +292,7 @@ export const SECTIONS: readonly SectionDef[] = [
   // Group chat's beta: beta.ts's `groupChatBeta`, handed in (`VisCtx.groupChat`),
   // since this file imports no value; not handed in, the section is off.
   // Beginner once the beta is on (S3): it is where people are removed.
-  { id: "guests", page: "remote", tier: "beginner", label: "Guests", keywords: ["guest", "invite", "invite someone", "people", "join", "share", "share a session", "bret", "group chat", "place names", "hide project"], scope: "computer", read: "guests_list", keys: ["use_these_ask_note"], applies: (s, c) => c.groupChat?.(s) === true },
+  { id: "guests", page: "remote", tier: "beginner", label: "Guests", keywords: ["guest", "invite", "invite someone", "people", "join", "share", "share a session", "bret", "group chat", "arm names", "place names", "place", "places", "hide project"], scope: "computer", read: "guests_list", keys: ["use_these_ask_note"], applies: (s, c) => c.groupChat?.(s) === true },
   // ── Updates
   { id: "version", page: "updates", tier: "beginner", label: "Version", keywords: ["update", "upgrade", "check for updates", "auto update", "release", "about"], keys: ["update_auto_check"] },
   { id: "agent-clis", page: "updates", tier: "advanced", label: "Agent CLIs", keywords: ["update claude", "update codex", "upgrade", "cli versions", "harness updates"], scope: "computer", write: "update_harness" },
@@ -463,7 +463,7 @@ export function pageFooter(page: PageId, ctx: VisCtx): { count: number; next: Mo
 export const RESET_SCOPES = [
   { id: "look", label: "Appearance & layout", hint: "Theme, sizes, fonts, the sidebar, the layout, the dock's width and tab, and the nav's sort." },
   { id: "behavior", label: "Window behaviour", hint: "Startup, commands, the default agent and models, chat view, notifications, pull requests, the file viewer's preferences, scrollback and the update check." },
-  { id: "memory", label: "Per-place memory", hint: "Each place's panels, terminal tabs and their names, open files, collapsed docs, and each project's order and folding." },
+  { id: "memory", label: "Per-arm memory", hint: "Each arm's panels, terminal tabs and their names, open files, collapsed docs, and each project's order and folding." },
   { id: "silenced", label: "Silenced suggestions", hint: "Every \"Stop suggesting this\", every dismissed init banner, and the dismissed update bubble — they can ask again." },
   { id: "above", label: "Settings above my mode", hint: "Every window setting this mode does not show, so nothing hidden keeps acting." },
   { id: "everything", label: "Everything", hint: "All of the above." },

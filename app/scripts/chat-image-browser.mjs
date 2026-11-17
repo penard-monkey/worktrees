@@ -74,16 +74,16 @@ async function show(browserType, name) {
         };
       });
       console.log("  notes:", JSON.stringify(view.notes));
-      check(view.agentImgs === 2, `the reply shows its two place images (${view.agentImgs})`);
+      check(view.agentImgs === 2, `the reply shows its two arm images (${view.agentImgs})`);
       check(view.userImgs === 1, `the user's own message shows its image (${view.userImgs})`);
-      check(view.thumbs === 2 && view.thumbRows === 2, `a Read of an image has a thumbnail, in the place (its file) and outside it (the picture Claude was shown) (${view.thumbs})`);
+      check(view.thumbs === 2 && view.thumbRows === 2, `a Read of an image has a thumbnail, in the arm (its file) and outside it (the picture Claude was shown) (${view.thumbs})`);
       check(view.sizes.some(([w]) => w === 640) && view.sizes.some(([w]) => w === 64), `the images decode at their own size (${JSON.stringify(view.sizes)})`);
       check(view.broken === 0, "no broken image anywhere");
       check(!view.srcs.some((s) => /example\.com/.test(s)) && view.srcs.every((s) => s.startsWith("data:") || s === "" || /^(blob:|http:\/\/localhost)/.test(s)),
         "a remote image is never an <img> src, and nothing but data: URIs is loaded");
       const has = (re) => view.notes.some((n) => re.test(n));
       check(has(/remote image not loaded: Remote logo \(https:\/\/example\.com\/logo\.png\)/), "the remote image is a note");
-      check(has(/outside this place: \/etc\/secret\.png/), "an absolute path outside the place is a note naming it");
+      check(has(/outside this place: \/etc\/secret\.png/), "an absolute path outside the arm is a note naming it");
       check(has(/outside this place: \.\.\/other\/secret\.png/), "a .. escape is a note naming it");
       check(has(/image not shown — outside this place: shots\/linked\.png/), "a link out, refused by the host, shows the host's words");
       check(has(/\[Notes\]/), "a text file is a note");

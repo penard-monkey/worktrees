@@ -151,7 +151,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
     out.push({
       id: "pi-mcp",
       title: "Let pi drive your worktrees",
-      body: "pi lanes can report back, wait for other places and create or close worktrees as tools — the same server Claude and Codex use.",
+      body: "pi lanes can report back, wait for other arms and create or close worktrees as tools — the same server Claude and Codex use.",
       cta: "Set up…",
       to: { cat: "pi", focus: "pi-mcp" },
       fingerprint: "absent",
@@ -166,7 +166,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
     out.push({
       id: "kimi-mcp",
       title: "Let kimi drive your worktrees",
-      body: "kimi lanes can report back, wait for other places and create or close worktrees as tools — the same server Claude, Codex and pi use.",
+      body: "kimi lanes can report back, wait for other arms and create or close worktrees as tools — the same server Claude, Codex and pi use.",
       cta: "Set up…",
       to: { cat: "kimi", focus: "kimi-mcp" },
       fingerprint: "off",
@@ -201,7 +201,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (g && g.settings.enabled && g.harnesses.some((h) => h.installed)) {
     out.push({
       id: "agent-guidance",
-      title: "Your agents now learn to work in places",
+      title: "Your agents now learn to work in arms",
       body: "Claude, Codex and pi get the worktrees skill and rule when Worktrees launches them. Review what they are told, and whether Claude may be stopped from branching in (main).",
       cta: "Review…",
       to: { cat: "guidance", focus: "agent-guidance" },
@@ -257,7 +257,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
     out.push({
       id: "planning",
       title: "Let Worktrees keep your agents' plans",
-      body: "One plan folder per place, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.",
+      body: "One plan folder per arm, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.",
       cta: "Review…",
       to: { cat: "projects", focus: "planning" },
       fingerprint: `v${pl.version}`,

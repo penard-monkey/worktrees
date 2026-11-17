@@ -587,10 +587,10 @@ function harness({ version = VERSION, gate = null, subtle, remedy, onError, remo
   h.error(r4?.[K.id], K.clientLocal);
   h.error(r3?.[K.id], cloneErr);
   h.reply(r2?.[K.id], [{ slug: "s" }]);
-  h.error(r1?.[K.id], "no such place");
+  h.error(r1?.[K.id], "no such arm");
   const [o1, o2, o3, o4] = await Promise.all([p1, p2, p3, p4]);
   check(same(o2, { ok: [{ slug: "s" }] }), "a reply that arrives first resolves its own call");
-  check(o1.err === "no such place", "a string err rejects with that string");
+  check(o1.err === "no such arm", "a string err rejects with that string");
   check(typeof o3.err === "object" && same(o3.err, cloneErr), "clone_project's CloneError object rejects UNCHANGED — the dialog branches on its kind");
   check(o4.err === K.clientLocal, `a client-local command rejects with "${K.clientLocal}", unchanged`);
   check(h.warns.some((w) => w.includes("open_editor")), "…and the refusal is named for the developer (console)");

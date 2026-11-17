@@ -89,9 +89,9 @@ export function LayoutPage() {
           })}
         </div>
         <div className="hint">
-          ⌘B and the Places icon switch between pinned and hidden. With auto-hide, the sidebar
+          ⌘B and the Arms icon switch between pinned and hidden. With auto-hide, the sidebar
           slides over the terminal when the pointer reaches the rail or on ⌘B, and closes on Esc
-          or when you open a place.
+          or when you open an arm.
         </div>
       </section>
     </Sec>
@@ -105,7 +105,7 @@ export function LayoutPage() {
         <LayoutTiles places={settings.places_side} dock={settings.dock_side}
           onPick={(places, dock) => onChange({ places_side: places, dock_side: dock })} />
         <div className="hint">
-          Applies to all places. Places and the reference panels (Files, Terminal, Docs, Plan) each
+          Applies to all arms. Arms and the reference panels (Files, Terminal, Docs, Plan) each
           take an edge; on the same edge their rails become one. Widths, ⌘B and ⌘J are unchanged.
           Tab still walks the panels in their classic order. You can also drag a section by the
           grip in its header, or click the grip for a menu.
@@ -209,7 +209,7 @@ export function LayoutPage() {
         <div className="hint">
           Where account plan limits live. Strip is a row across the bottom of the window, so it
           stays put through ⌘B and is the only one that also shows on Home. Footer puts them
-          under the terminal, on a place only. Rail is a tile beside the ＋ and ⚙ icons. Hover
+          under the terminal, on an arm only. Rail is a tile beside the ＋ and ⚙ icons. Hover
           any of them for the full windows and how long until each resets. Off stops the checks.
         </div>
       </section>
@@ -223,7 +223,7 @@ export function LayoutPage() {
             onChange={(e) => onChange({ nav_guides: e.currentTarget.checked })} />
           Draw the vertical guides
         </label>
-        <div className="hint">The 1px rails that connect a project to its places. Off leaves the indentation alone.</div>
+        <div className="hint">The 1px rails that connect a project to its arms. Off leaves the indentation alone.</div>
       </section>
     </Sec>
 
@@ -247,10 +247,10 @@ export function LayoutPage() {
           onChange={(e) => onChange({ done_steps: clampSteps(+e.currentTarget.value) })}
         />
         <div className="hint">
-          The purple dot marks a place where Claude finished, fading in steps:{" "}
+          The purple dot marks an arm where Claude finished, fading in steps:{" "}
           {doneBounds(settings.done_horizon_secs, settings.done_steps).map(fmtSecs).join(" · ")}.
           The first step is always {fmtSecs(DONE_FIRST_SECS)} and is the one that lights the project folder.
-          A finish you have not looked at yet holds the first step, however old it is, until you select the place.
+          A finish you have not looked at yet holds the first step, however old it is, until you select the arm.
         </div>
       </section>
     </Sec>

@@ -235,7 +235,7 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
   };
   const places = span('<nav\n        className="rail"\n');
   const dock = span('<nav className="rail rail-right"');
-  if (!places) fail("App.tsx: the Places rail (`<nav className=\"rail\"` on its own line) is gone — renamed?");
+  if (!places) fail("App.tsx: the Arms rail (`<nav className=\"rail\"` on its own line) is gone — renamed?");
   if (!dock) fail("App.tsx: the dock rail (`<nav className=\"rail rail-right\"`) is gone — renamed?");
   if (places && dock) {
     if (!/\{!merged && \(\s*$/.test(app.slice(dock[0] - 40, dock[0]))) fail("App.tsx: the dock rail is not wrapped in `{!merged && (` — merged, its buttons would show twice");
@@ -267,7 +267,7 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
     }
     const hAt = placesRail.indexOf("onPointerOver={(e) => {");
     const hEnd = hAt < 0 ? -1 : placesRail.indexOf("\n        }}", hAt);
-    if (hAt < 0 || hEnd < 0) fail("the Places rail has no `onPointerOver={(e) => { … }}` — what decides the hover edge now?");
+    if (hAt < 0 || hEnd < 0) fail("the Arms rail has no `onPointerOver={(e) => { … }}` — what decides the hover edge now?");
     else {
       const body = placesRail.slice(hAt + "onPointerOver={(e) => {".length, hEnd);
       const ElementStub = class {};

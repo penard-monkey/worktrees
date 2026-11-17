@@ -455,7 +455,7 @@ export function StatusBody({
         </div>
         <div className="hint">
           Abandon and Archive are labels — the worktree and its branch stay on disk, and the
-          place drops out of the live list. Remove is the one that deletes.
+          arm drops out of the live list. Remove is the one that deletes.
         </div>
       </section>
     </>

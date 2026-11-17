@@ -33,7 +33,7 @@ for (const engine of ["webkit", "chromium"]) {
     for (const pv of ws.projects) for (const p of pv.snapshot?.places ?? []) if (p.agent_sessions?.claude?.up) return p.slug;
     return null;
   });
-  if (!slug) { fail(`${tag}: the mock has a place with a live Claude`); await browser.close(); continue; }
+  if (!slug) { fail(`${tag}: the mock has an arm with a live Claude`); await browser.close(); continue; }
   await page.evaluate(() => window.__mock.guestDevice());
   await page.evaluate((slug) => document.querySelector(`.nav-scroll [data-slug="${CSS.escape(slug)}"]`)?.click(), slug);
   await page.waitForSelector("[data-testid=share-with]", { timeout: 6000 }).catch(() => {});

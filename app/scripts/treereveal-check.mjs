@@ -34,13 +34,13 @@ if (has("treePath")) {
   // macOS: /tmp is /private/tmp. The place path is what the user registered;
   // every row the backend lists is canonical.
   const ROOT = "/tmp/w/feature", CANON = "/private/tmp/w/feature";
-  eq("a path under the place path moves onto the canonical root",
+  eq("a path under the arm path moves onto the canonical root",
     F.treePath(ROOT, CANON, `${ROOT}/docs/a.md`), `${CANON}/docs/a.md`);
   eq("an already canonical path is untouched",
     F.treePath(ROOT, CANON, `${CANON}/docs/a.md`), `${CANON}/docs/a.md`);
   eq("a sibling sharing the root as a name prefix is not rewritten",
     F.treePath(ROOT, CANON, `${ROOT}-2/a.md`), `${ROOT}-2/a.md`);
-  eq("a canonical place needs no rewrite", F.treePath(CANON, CANON, `${CANON}/a.md`), `${CANON}/a.md`);
+  eq("a canonical arm needs no rewrite", F.treePath(CANON, CANON, `${CANON}/a.md`), `${CANON}/a.md`);
   eq("no canonical root yet: unchanged", F.treePath(ROOT, "", `${ROOT}/a.md`), `${ROOT}/a.md`);
   eq("a trailing slash on either root is ignored",
     F.treePath(`${ROOT}/`, `${CANON}/`, `${ROOT}/a.md`), `${CANON}/a.md`);

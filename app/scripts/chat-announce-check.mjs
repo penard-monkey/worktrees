@@ -105,7 +105,7 @@ const plusReply = [...base, turn(T0 + 200, "Thanks", [text(T0 + 201, "You're wel
   // The store held a read made before the chat was shown (another visit):
   // it is not the baseline, the first read landing after it is.
   const { news } = walk([now(base, { turnsAt: SHOWN - 5000, promptAt: SHOWN - 5000 }), now(plusReply, { prompt: readable("A") })]);
-  check(news.every(silent), "a place switched to: what its first fresh read holds is history, not news (the store's older read is no baseline)");
+  check(news.every(silent), "an arm switched to: what its first fresh read holds is history, not news (the store's older read is no baseline)");
 }
 {
   const { news } = walk([now(base), now(plusReply, { after: 20 })], { visible: false });

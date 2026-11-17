@@ -150,8 +150,8 @@ globalThis.__blob = {
   },
 };
 const s = await S.loadSettings();
-eq("a place left on Chat loads on Chat", s.place_panels[A].agent_view, "chat");
-eq("a place left on Terminal loads on Terminal", s.place_panels[B].agent_view, "terminal");
+eq("an arm left on Chat loads on Chat", s.place_panels[A].agent_view, "chat");
+eq("an arm left on Terminal loads on Terminal", s.place_panels[B].agent_view, "terminal");
 eq("a misspelt view is dropped, not kept", "agent_view" in s.place_panels[BAD], false);
 eq("a non-string view is dropped", "agent_view" in s.place_panels[NUM], false);
 eq("a record with no view is not given one", "agent_view" in s.place_panels[BARE], false);
@@ -166,7 +166,7 @@ globalThis.__blob = globalThis.__saved ?? {};
 const s2 = await S.loadSettings();
 eq("Chat survives a save and a reload", s2.place_panels?.[A]?.agent_view, "chat");
 eq("Terminal survives a save and a reload", s2.place_panels?.[B]?.agent_view, "terminal");
-eq("an unknown per-place field survives a save", s2.place_panels?.[A]?.a_newer_builds_field, 7);
+eq("an unknown per-arm field survives a save", s2.place_panels?.[A]?.a_newer_builds_field, 7);
 eq("an unknown global survives a save", s2.a_newer_builds_key, "kept");
 
 // ── 2. read: stored choice wins, else provider rule, never a global ─────────
@@ -177,8 +177,8 @@ for (const provider of ["claude", "codex", "kimi"])
 for (const provider of ["pi"])
   eq(`agentViewFor: absent is Terminal for ${provider}`, S.agentViewFor(s, C, provider), "terminal");
 eq("agentViewFor: an existing record with no view uses provider default", S.agentViewFor(s, BARE, "codex"), "chat");
-eq("agentViewFor: no place is Terminal", S.agentViewFor(s, null, "claude"), "terminal");
-eq("agentViewFor: a global cannot seed a place that never chose",
+eq("agentViewFor: no arm is Terminal", S.agentViewFor(s, null, "claude"), "terminal");
+eq("agentViewFor: a global cannot seed an arm that never chose",
   S.agentViewFor({ ...s, agent_view: "terminal" }, C, "claude"), "chat");
 eq("agentViewFor does not depend on chat_view (the choice is KEPT while it is off)",
   S.agentViewFor({ ...s, chat_view: false }, A, "claude"), "chat");
@@ -189,36 +189,36 @@ eq("panelsFor leaves agent_view behind (no record)", "agent_view" in S.panelsFor
 const n1 = S.withAgentView(s, C, "chat", "pi");
 eq("a first switch makes a record with a closed dock and the view, nothing else",
   n1.place_panels[C], { dock_open: false, agent_view: "chat" });
-eq("…so that place still inherits the dock tab", S.panelsFor(n1, C).dock_tab, s.dock_tab);
+eq("…so that arm still inherits the dock tab", S.panelsFor(n1, C).dock_tab, s.dock_tab);
 eq("…and the dock width", S.panelsFor(n1, C).dock_width, s.dock_width);
 eq("…and its dock is still closed", S.panelsFor(n1, C).dock_open, false);
-ok("every other place's record is the same object",
+ok("every other arm's record is the same object",
   Object.keys(s.place_panels).every((k) => n1.place_panels[k] === s.place_panels[k]));
 eq("no global changes", flat(n1), flat(s));
-eq("a switch in one place leaves a never-touched Claude place on Chat", S.agentViewFor(n1, "/r|d", "claude"), "chat");
-ok("Chat in a Claude place that never chose writes nothing", S.withAgentView(s, C, "chat", "claude") === s);
-ok("Terminal in a pi place that never chose writes nothing", S.withAgentView(s, C, "terminal", "pi") === s);
+eq("a switch in one arm leaves a never-touched Claude arm on Chat", S.agentViewFor(n1, "/r|d", "claude"), "chat");
+ok("Chat in a Claude arm that never chose writes nothing", S.withAgentView(s, C, "chat", "claude") === s);
+ok("Terminal in a pi arm that never chose writes nothing", S.withAgentView(s, C, "terminal", "pi") === s);
 eq("switching default Claude Chat to Terminal writes an explicit choice",
   S.withAgentView(s, C, "terminal", "claude").place_panels[C]?.agent_view, "terminal");
-ok("Chat in a place already on Chat writes nothing", S.withAgentView(s, A, "chat", "claude") === s);
+ok("Chat in an arm already on Chat writes nothing", S.withAgentView(s, A, "chat", "claude") === s);
 const n2 = S.withAgentView(s, A, "terminal", "claude");
 eq("back to Terminal keeps the rest of the record", n2.place_panels[A], { ...s.place_panels[A], agent_view: "terminal" });
 
 // ── 4. updatePanels carries it, never invents it, never globalises it ──────
 const wa = world(s, "a");
 wa.update({ dock_open: false });
-eq("a dock act keeps the place's Chat", wa.state.place_panels[A].agent_view, "chat");
+eq("a dock act keeps the arm's Chat", wa.state.place_panels[A].agent_view, "chat");
 wa.update((cur) => ({ dock_open: !cur.dock_open }));
 eq("…through the function form too (⌘J)", wa.state.place_panels[A].agent_view, "chat");
 eq("…and the save carries it", wa.saved?.place_panels?.[A]?.agent_view, "chat");
 eq("a dock act makes no global agent_view", "agent_view" in wa.state, false);
 const wb = world(s, "b");
 wb.update({ dock_tab: "plan" });
-eq("a place on Terminal stays on Terminal", wb.state.place_panels[B].agent_view, "terminal");
+eq("an arm on Terminal stays on Terminal", wb.state.place_panels[B].agent_view, "terminal");
 const wc = world(wa.state, "c");
 wc.update({ dock_open: true, dock_tab: "docs" });
-eq("a dock act in a place that never chose writes no view", "agent_view" in wc.state.place_panels[C], false);
-eq("…so it reads Claude's Chat default after a place on Chat was written", S.agentViewFor(wc.state, C, "claude"), "chat");
+eq("a dock act in an arm that never chose writes no view", "agent_view" in wc.state.place_panels[C], false);
+eq("…so it reads Claude's Chat default after an arm on Chat was written", S.agentViewFor(wc.state, C, "claude"), "chat");
 eq("…and still no global agent_view", "agent_view" in wc.state, false);
 const wn = world(n1, "c");
 wn.update({ dock_open: true });
@@ -231,7 +231,7 @@ eq("pre-hydration, the stash never holds a view", "agent_view" in wp.preHydratio
 // ── 5. App.tsx reads it in one place and writes it in one place ────────────
 const chatOn = [...app.matchAll(/const chatOn = ([^;\n]+);/g)];
 eq("one `const chatOn =` in App.tsx", chatOn.length, 1);
-ok("chatOn waits for hydration, then reads chat_view and the place's own view",
+ok("chatOn waits for hydration, then reads chat_view and the arm's own view",
   chatOn.length === 1 && /^settingsReady && settings\.chat_view && agentViewFor\(settings, viewKey, provider\) === "chat"$/.test(chatOn[0][1]),
   `found: ${chatOn[0]?.[1]}`);
 ok("the switch waits for settings hydration",

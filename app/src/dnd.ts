@@ -99,7 +99,7 @@ export function landingNote(target: Tier, lands: Tier): string | null {
   if (lands === "active")
     return `still Active — the tmux session is running. Close it to reach ${TIER_LABEL[target]}.`;
   if (target === "idle")
-    return `Idle is derived from when a place was last opened — this one reads ${TIER_LABEL[lands]}.`;
+    return `Idle is derived from when an arm was last opened — this one reads ${TIER_LABEL[lands]}.`;
   return `landed in ${TIER_LABEL[lands]}.`;
 }
 
@@ -235,8 +235,8 @@ export function mentionPlan(i: MentionInput): MentionPlan | null {
   if (i.fromRepo === i.intoRepo) return { ok: true, foreign: false, token: claude };
   if (i.reach === null) return null;
   if (i.reach === "off") return { ok: false, hint: "cross-project reach is off — turn it on in Settings → Agent policy" };
-  if (!i.fromRegistered) return { ok: false, hint: "that place's project is not registered, so it has no name to address it by" };
-  if (i.fromPrivate) return { ok: false, hint: "that project is private; its places cannot be referenced from other projects" };
+  if (!i.fromRegistered) return { ok: false, hint: "that arm's project is not registered, so it has no name to address it by" };
+  if (i.fromPrivate) return { ok: false, hint: "that project is private; its arms cannot be referenced from other projects" };
   if (!i.intoRegistered) return { ok: false, hint: "this session's project is not registered, so it reaches no other project" };
   if (i.intoPrivate) return { ok: false, hint: "this session's project is private, so it reaches no other project" };
   return { ok: true, foreign: true, token: false };

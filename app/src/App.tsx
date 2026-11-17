@@ -248,7 +248,7 @@ function refusalLine(output: string): string {
   const line = lines.find((l) => l.toLowerCase().includes("not started")) ?? lines[lines.length - 1] ?? "";
   // "Ask the user before overriding" is core speaking to an AGENT caller; in
   // this dialog the reader is the user, and the button is the asking.
-  return line.split(". The place is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
+  return line.split(". The arm is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
 }
 
 function LaunchRefusedDialog({ refused, onClose, onForce }: {
@@ -1427,7 +1427,7 @@ function QuickSwitch({ open, items, rank, busyPaths, waitingPaths, draftPaths, o
         <input
           ref={inputRef}
           className="qs-input"
-          placeholder="Jump to a place…"
+          placeholder="Jump to an arm…"
           value={query}
           autoFocus
           spellCheck={false}
@@ -1436,7 +1436,7 @@ function QuickSwitch({ open, items, rank, busyPaths, waitingPaths, draftPaths, o
         />
         <div className="qs-list" ref={listRef}>
           {results.length === 0 ? (
-            <div className="qs-empty">No places match</div>
+            <div className="qs-empty">No arms match</div>
           ) : (
             results.map((it, i) => {
               const { pv, p } = it;
@@ -2508,7 +2508,7 @@ function NewPlaceDialog({
                 <span className="np-hint">
                   {NEEDS_MODEL[provider]
                     ? "pi starts on the model named here — never on pi's own default"
-                    : `leave on the CLI's default, or name one for this place's ${HARNESS_LABEL[provider]}`}
+                    : `leave on the CLI's default, or name one for this arm's ${HARNESS_LABEL[provider]}`}
                 </span>
                 {provider === "pi" && <PiTrustNote status={piStatus} />}
                 {provider === "kimi" && <KimiTrustNote status={kimiStatus} />}
@@ -6804,7 +6804,7 @@ function App() {
     const r = await runCmd("close_place", { repo, slug, yes: armed, session: expect || null });
     if (r?.needs_confirm) {
       if (expect && r.needs_confirm !== expect)
-        setNotice(`${expect} is gone — ${r.needs_confirm} is in this place now. Nothing was killed.`);
+        setNotice(`${expect} is gone — ${r.needs_confirm} is in this arm now. Nothing was killed.`);
       setCloseSess(r.needs_confirm);
       setConfirmRm(key); // arm; any open menu stays open
       return false;
@@ -7419,7 +7419,7 @@ function App() {
         intoSlug: sel.slug, intoSession: agent.name, name: nameOf(p), intoPath: intoChat ? selected?.path ?? null : null,
         provider, foreign: plan.foreign, token: plan.token,
         // What will be PASTED (core's `mention::address`), not just the slug.
-        label: from ? `place ${from}:${item.slug}` : `place ${item.slug}`,
+        label: from ? `arm ${from}:${item.slug}` : `arm ${item.slug}`,
         intoName: selected ? nameOf(selected) : sel.slug,
       };
     }
@@ -7507,7 +7507,7 @@ function App() {
         .then((text) => insertReference(path, text))
         .catch(async (e) => {
           const { unsupportedFeature } = await import("./ipcws");
-          fail(unsupportedFeature(e, "dropping a place into the chat") ?? e);
+          fail(unsupportedFeature(e, "dropping an arm into the chat") ?? e);
         });
       return;
     }
@@ -8170,7 +8170,7 @@ function App() {
         const kr = keyRef.current;
         if (!kr.dockOpen && kr.dockEligible && !kr.dockFits) {
           setNotice(kr.navPinned
-            ? "The window is too narrow for the reference panels — widen it, or unpin Places (⌘B)."
+            ? "The window is too narrow for the reference panels — widen it, or unpin Arms (⌘B)."
             : "The window is too narrow for the reference panels — widen it to show them.");
         }
       } else if (e.metaKey && k === "t") {
@@ -8673,7 +8673,7 @@ function App() {
     let said = done;
     if (patch.dock_lower === "terminal") {
       const why = !dockShown ? "when you open the reference panels (⌘J)"
-        : !selected?.tmux_session.up ? "while this place's session is running"
+        : !selected?.tmux_session.up ? "while this arm's session is running"
         : !lowerFits(spaceH) ? "once the window is tall enough"
         : null;
       if (why) said = `Terminal set to sit below the reference panel — it shows there ${why}`;
@@ -9255,7 +9255,7 @@ function App() {
   ];
   // What `DockRailGroup` renders, wherever it is hosted (see there).
   const dockRailItems: DockRailItem[] = DOCK_RAIL.filter((d) => d.key !== "prs" || prsOn);
-  const dockWhy = !dockEligible ? "select a place first" : !dockFits ? "window too narrow" : null;
+  const dockWhy = !dockEligible ? "select an arm first" : !dockFits ? "window too narrow" : null;
   const onDockRailPick = (key: Settings["dock_tab"], on: boolean) => {
     if (key === "prs" && !on) prs.refresh(TAB_MAX_AGE_S);
     pickDockTab(key);
@@ -9352,9 +9352,9 @@ function App() {
         <button
           className={"rail-icon" + (settings.nav_pinned || navRevealed ? " active" : " remembered")}
           title={
-            settings.nav_pinned ? "Places — pinned; click to unpin (⌘B)"
-              : navRevealed ? "Places — showing; click to pin (⌘B)"
-                : "Places — hidden; click to pin (⌘B)"
+            settings.nav_pinned ? "Arms — pinned; click to unpin (⌘B)"
+              : navRevealed ? "Arms — showing; click to pin (⌘B)"
+                : "Arms — hidden; click to pin (⌘B)"
           }
           data-testid="places-rail"
           onClick={() => setNavPinned(!settings.nav_pinned)}
@@ -9434,7 +9434,7 @@ function App() {
             <Icons.TriangleAlert size={13} />{attentionCount}
           </button>
           <div className="menu-wrap">
-            <button className={"icon-btn" + (settings.sort_mode !== "recent" ? " on" : "")} title="sort places" onClick={() => setSortOpen(!sortOpen)}><Icons.ArrowUpDown /></button>
+            <button className={"icon-btn" + (settings.sort_mode !== "recent" ? " on" : "")} title="sort arms" onClick={() => setSortOpen(!sortOpen)}><Icons.ArrowUpDown /></button>
             {sortOpen && (
               <div className="popover sortpop">
                 <div className="pop-hint">sort places</div>
@@ -9455,7 +9455,7 @@ function App() {
           <button className="icon-btn" title="focus search" onClick={() => searchRef.current?.focus()}><Icons.Search /></button>
         </div>
         <input
-          ref={searchRef} className="search" placeholder="filter places…" value={filter}
+          ref={searchRef} className="search" placeholder="filter arms…" value={filter}
           onChange={(e) => setFilter(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); enterFirstMatch(); } }}
         />
@@ -9547,7 +9547,7 @@ function App() {
                     <b
                       className="slug"
                       data-track="topbar.name"
-                      title={selected.declared?.title ? "Double-click to rename" : "Double-click to name this place"}
+                      title={selected.declared?.title ? "Double-click to rename" : "Double-click to name this arm"}
                       onDoubleClick={() => setRenaming(true)}
                     >
                       {selected.is_main ? "◆ " : ""}{nameOf(selected)}
@@ -9763,7 +9763,7 @@ function App() {
                           onClick={() => openStatus(sel.repo, sel.slug)}>Status check…</button>
                       )}
                       <button className="pop-item" onClick={() => { closeMenu(); setRenaming(true); }}>
-                        {selected.declared?.title ? "Rename…" : "Name this place…"}
+                        {selected.declared?.title ? "Rename…" : "Name this arm…"}
                       </button>
                       {selected.declared?.title && (
                         <button className="pop-item" onClick={() => { closeMenu(); setTitle(sel.repo, sel.slug, ""); }}>
@@ -9793,7 +9793,7 @@ function App() {
             {selected && sel ? (
               <>
                 {liveHere.length === 0 && (
-                  <div className="agent-actions" aria-label="Agents in this place">
+                  <div className="agent-actions" aria-label="Agents in this arm">
                     {HARNESSES.map((provider) => (
                       <button key={provider} className="ctrl sm" onClick={() => requestOpenAgent(provider)}>
                         Open {HARNESS_LABEL[provider]}
@@ -9972,7 +9972,7 @@ function App() {
                     <img className="home-logo" src={logoUrl} alt="" />
                     <div className="home-id">
                       <h1>Hecaton</h1>
-                      <div className="home-tag">A place for every work stream.</div>
+                      <div className="home-tag">An arm for every work stream.</div>
                     </div>
                   </div>
                   {/* The two moments a workspace starts from: a new user makes a
@@ -9997,7 +9997,7 @@ function App() {
                   </div>
                   <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
                   <div className="resume">
-                    {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
+                    {resume.length === 0 && <div className="empty small">No arms yet — open a project to start.</div>}
                     {resume.map(({ pv, p }) => (
                       <div className="resume-row" data-track="home.resume" key={pv.root + p.slug} onClick={() => enterPlace(pv.root, p)} onContextMenu={(e) => placeCtx(e, pv.root, p)}>
                         <span className={"status-dot" + dotClass(p)} style={dotStyle(p)} title={dotTitle(p)} />
@@ -10104,7 +10104,7 @@ function App() {
                   <button
                     className="ctrl sm icon-only"
                     aria-label="Refresh the documentation index"
-                    title="Re-walk this place for documents"
+                    title="Re-walk this arm for documents"
                     data-track="docs.refresh"
                     onClick={reloadFiles}
                   >
@@ -10144,7 +10144,7 @@ function App() {
                         data-track="dock.plan.ask_main"
                         disabled={!mainSession || askingMain}
                         title={mainSession && mainHarness
-                          ? `Put a fixed prompt at (main)'s ${HARNESS_LABEL[mainHarness]} prompt asking it to review this place's progress and update its brief and plan. Switches to (main); nothing is sent until you press Enter there.`
+                          ? `Put a fixed prompt at (main)'s ${HARNESS_LABEL[mainHarness]} prompt asking it to review this arm's progress and update its brief and plan. Switches to (main); nothing is sent until you press Enter there.`
                           : mainOfSel.tmux_session.up
                             ? "(main)'s session is up but no agent is running in it — start an agent session in (main) first"
                             : "(main) has no session — open it first"}
@@ -10167,7 +10167,7 @@ function App() {
                     <button
                       className="ctrl sm icon-only"
                       aria-label="Refresh the plan"
-                      title="Re-read this place's plan"
+                      title="Re-read this arm's plan"
                       data-track="dock.plan.refresh"
                       onClick={reloadFiles}
                     >
@@ -11098,7 +11098,7 @@ function App() {
             <button
               className={"pop-item danger" + (armed ? " armed" : "")}
               data-testid="ws-remove" data-track="nav.workspace.remove"
-              title="removes the workspace only — its projects, places and branches stay"
+              title="removes the workspace only — its projects, arms and branches stay"
               onClick={() => wsRemove(w.id)}
             >{armed ? "Confirm remove?" : "Remove workspace"}</button>
           </CtxMenu>

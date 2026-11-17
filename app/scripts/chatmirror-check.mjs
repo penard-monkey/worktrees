@@ -200,7 +200,7 @@ for (const fn of ["answerWords", "sendWords", "stopWords"]) {
 
 // A stale provider must not survive into the red composer line once the host
 // says no agent is there. The host cannot say which provider ran last.
-const noAgentLine = "No agent is running in this place.";
+const noAgentLine = "No agent is running in this arm.";
 for (const name of ["Claude", "Codex"]) {
   const send = C.sendWords(C.AGENT_ERR.noLanePrefix + "old-session", name).line;
   const stop = C.stopWords(C.AGENT_ERR.noAgent, name).line;

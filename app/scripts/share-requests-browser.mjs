@@ -36,7 +36,7 @@ for (const engine of ["webkit", "chromium"]) {
     }
     return { up, down };
   });
-  if (!pick.up || !pick.down) { fail(`${tag}: the mock has a live place and an idle one (${JSON.stringify(pick)})`); await browser.close(); continue; }
+  if (!pick.up || !pick.down) { fail(`${tag}: the mock has a live arm and an idle one (${JSON.stringify(pick)})`); await browser.close(); continue; }
   await page.evaluate(({ up, down }) => {
     window.__mock.guestDevice(); // a request comes from Bret's paired device
     window.__mock.guestRequest(up.repo, up.slug, "could I watch?");
@@ -52,8 +52,8 @@ for (const engine of ["webkit", "chromium"]) {
   check(rows.length === 2, `${tag}: both requests are in the corner with no lane open (${rows.length})`);
   const live = rows.find((r) => r.text.includes(pick.up.slug));
   const idle = rows.find((r) => r.text.includes(pick.down.slug) && !r.text.includes("could I watch"));
-  check(live && live.share && live.hit && live.text.includes("could I watch?"), `${tag}: the live place's request shows its note, offers Share… and takes a click`);
-  check(idle && !idle.share && /no live session/.test(idle.why ?? ""), `${tag}: the idle place's request says it has no live session (${idle?.why})`);
+  check(live && live.share && live.hit && live.text.includes("could I watch?"), `${tag}: the live arm's request shows its note, offers Share… and takes a click`);
+  check(idle && !idle.share && /no live session/.test(idle.why ?? ""), `${tag}: the idle arm's request says it has no live session (${idle?.why})`);
   // Share… opens the share dialog on that place, the asker ticked.
   await page.evaluate((slug) => [...document.querySelectorAll("[data-testid=share-request-alert]")].find((e) => e.textContent.includes(slug)).querySelector("[data-testid=share-request-share]").click(), pick.up.slug);
   await page.waitForSelector(".ls-modal", { timeout: 4000 }).catch(() => {});

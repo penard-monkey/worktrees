@@ -79,7 +79,7 @@ eq("moved to the end", W.rootsMoved(wsOrder.workspaces[0], "/p", null), ["/q", "
 eq("an unregistered row moves like any other", W.rootsMoved(wsOrder.workspaces[0], "/gone", "/p"), ["/gone", "/p", "/q", "/r"]);
 eq("dropped where it already is: the same list", W.rootsMoved(wsOrder.workspaces[0], "/q", "/gone"), ["/p", "/q", "/gone", "/r"]);
 eq("moving in A leaves B's list as it was", W.rootsMoved(wsOrder.workspaces[1], "/zzz", null), ["/r", "/p", "/zzz"]);
-eq("Move up steps one place", W.rootsStepped(wsOrder.workspaces[0], "/q", -1), ["/q", "/p", "/gone", "/r"]);
+eq("Move up steps one arm", W.rootsStepped(wsOrder.workspaces[0], "/q", -1), ["/q", "/p", "/gone", "/r"]);
 eq("Move down steps an unregistered row", W.rootsStepped(wsOrder.workspaces[0], "/gone", 1), ["/p", "/q", "/r", "/gone"]);
 eq("Move up on the first is disabled", W.rootsStepped(wsOrder.workspaces[0], "/p", -1), null);
 eq("Move down on the last is disabled", W.rootsStepped(wsOrder.workspaces[0], "/r", 1), null);

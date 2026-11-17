@@ -221,7 +221,7 @@ export function ChatPane(props: ChatPaneProps) {
       );
     } else body = <p className="chat-note" role="status">Reading the conversation…</p>;
   } else if (data.reason) {
-    body = <p className="chat-note" data-testid="chat-no-agent">No agent is running in this place.</p>;
+    body = <p className="chat-note" data-testid="chat-no-agent">No agent is running in this arm.</p>;
   } else {
     body = (
       <>

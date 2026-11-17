@@ -50,7 +50,7 @@ for (const engine of ["webkit", "chromium"]) {
       }
       return out;
     });
-    if (live.length < 2) { fail(`${tag}: the mock has two live places (${live.length})`); await browser.close(); continue; }
+    if (live.length < 2) { fail(`${tag}: the mock has two live arms (${live.length})`); await browser.close(); continue; }
     let acts = 0;
     const press = async (sel) => { acts++; await page.click(sel); await page.waitForTimeout(250); };
     const fill = async (sel, v) => { acts++; await page.fill(sel, v); await page.waitForTimeout(150); };
@@ -64,7 +64,7 @@ for (const engine of ["webkit", "chromium"]) {
     };
 
     await ctxOn(live[0].slug);
-    check(await page.$("[data-testid=ctx-share]"), `${tag}: the place's menu offers Share this session…`);
+    check(await page.$("[data-testid=ctx-share]"), `${tag}: the arm's menu offers Share this session…`);
     await shot(page, "h-owner-1-ctx-menu");
     await press("[data-testid=ctx-share]");
     await page.waitForSelector("[data-testid=share-dialog]");
@@ -107,7 +107,7 @@ for (const engine of ["webkit", "chromium"]) {
 
     // The first lane is shared: its menu no longer offers a first share.
     await ctxOn(live[0].slug);
-    check(!(await page.$("[data-testid=ctx-share]")), `${tag}: a shared place's menu has no Share this session…`);
+    check(!(await page.$("[data-testid=ctx-share]")), `${tag}: a shared arm's menu has no Share this session…`);
     await page.keyboard.press("Escape");
 
     // Same name, another case: refused before asking, with the way that works.

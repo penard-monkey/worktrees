@@ -167,7 +167,7 @@ async function run(engine, name) {
   }, JELLY);
   ok(await until(main, () => document.querySelector("[data-testid=ideas-rail]")?.dataset.waiting === "true"), `${tag} main window: the lightbulb ambers while a conversation waits`);
   const navSlugs = await main.evaluate(() => [...document.querySelectorAll(".nav-scroll li.row[data-slug]")].map((r) => r.dataset.slug));
-  ok(!navSlugs.some((sl) => sl.includes("idea")), `${tag} main window: no place for the conversation in the nav`);
+  ok(!navSlugs.some((sl) => sl.includes("idea")), `${tag} main window: no arm for the conversation in the nav`);
   await main.evaluate(async ({ id, conv, fp }) => window.__TAURI_INTERNALS__.invoke("idea_answer", { id, conv, choice: 1, fingerprint: fp }), { id: JELLY, ...fp });
   ok(await until(main, () => !document.querySelector("[data-testid=ideas-rail]")?.dataset.waiting), `${tag} main window: and plain again once it is answered`);
   await main.close();

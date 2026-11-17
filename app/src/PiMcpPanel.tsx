@@ -19,7 +19,7 @@ export type PiMcpStatus = {
 type Outcome = { ok: boolean; output: string; status: PiMcpStatus };
 
 const VERDICT: Record<PiMcpStatus["state"], string> = {
-  installed: "Connected — pi lanes can report, wait for and message other places, and create or close worktrees.",
+  installed: "Connected — pi lanes can report, wait for and message other arms, and create or close worktrees.",
   "read-only": "Connected with read-only tools.",
   disabled: "In pi's config but disabled (from pi's /mcp). Repair turns it back on.",
   stale: "Configured, but the worktrees binary it names is gone.",

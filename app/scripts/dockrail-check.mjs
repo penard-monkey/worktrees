@@ -122,12 +122,12 @@ globalThis.__blob = {
 };
 const s = await S.loadSettings();
 eq("a persisted global dock_tab of a removed tab loads as files", s.dock_tab, "files");
-eq("a place left on a removed tab loads as files", s.place_panels["/r|old"].dock_tab, "files");
-eq("a place on a live tab keeps it", s.place_panels["/r|kept"].dock_tab, "plan");
+eq("an arm left on a removed tab loads as files", s.place_panels["/r|old"].dock_tab, "files");
+eq("an arm on a live tab keeps it", s.place_panels["/r|kept"].dock_tab, "plan");
 // Absent stays absent: filling it in would freeze the global seed into a place
 // that never set it (the `place_panels` seed trap in CLAUDE.md).
-eq("a place with no dock_tab is not given one", "dock_tab" in s.place_panels["/r|bare"], false);
-eq("panelsFor hands the old place Files", S.panelsFor(s, "/r|old").dock_tab, "files");
+eq("an arm with no dock_tab is not given one", "dock_tab" in s.place_panels["/r|bare"], false);
+eq("panelsFor hands the old arm Files", S.panelsFor(s, "/r|old").dock_tab, "files");
 for (const t of S.DOCK_TABS) {
   globalThis.__blob = { settings_rev: 999, dock_tab: t };
   eq(`a live tab "${t}" survives a load`, (await S.loadSettings()).dock_tab, t);

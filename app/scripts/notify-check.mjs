@@ -29,10 +29,10 @@ const eq = (got, want, what) => (JSON.stringify(got) === JSON.stringify(want) ? 
   const t0 = 1_000_000;
   N.onVisibility(n, true, t0);
   eq(N.onWaitingSnapshot(n, ["a"], t0, "waiting", true), [], "the first snapshot is a baseline: what already waits is not news");
-  eq(N.onWaitingSnapshot(n, ["a", "b"], t0 + 1, "waiting", true), ["b"], "a place that STARTS waiting while hidden is announced");
+  eq(N.onWaitingSnapshot(n, ["a", "b"], t0 + 1, "waiting", true), ["b"], "an arm that STARTS waiting while hidden is announced");
   eq(N.onWaitingSnapshot(n, ["a", "b"], t0 + 2, "waiting", true), [], "a replayed snapshot (a reconnect, a new socket) announces nothing");
   eq(N.onWaitingSnapshot(n, ["a"], t0 + 3, "waiting", true), [], "leaving the set announces nothing");
-  eq(N.onWaitingSnapshot(n, ["a", "b"], t0 + 4, "waiting", true), [], "a set that flickers does not announce the same place twice");
+  eq(N.onWaitingSnapshot(n, ["a", "b"], t0 + 4, "waiting", true), [], "a set that flickers does not announce the same arm twice");
   eq(N.onWaitingSnapshot(n, ["a"], t0 + N.RENOTIFY_MS + 5, "waiting", true), [], "…");
   eq(N.onWaitingSnapshot(n, ["a", "b"], t0 + N.RENOTIFY_MS + 6, "waiting", true), ["b"], "after RENOTIFY_MS a new wait is news again");
   eq(N.onWaitingSnapshot(n, ["a", "b", "c"], t0 + N.RENOTIFY_MS + 7, "waiting", false), [], "nothing while the window is visible");

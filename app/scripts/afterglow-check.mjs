@@ -97,7 +97,7 @@ for (const h of DONE_HORIZONS) {
     if (doneTier(NOW - h, NOW, b) !== 0) fail(`${tag}: age === the horizon still lights a dot`);
     if (doneTier(NOW - h - 1, NOW, b) !== 0) fail(`${tag}: age past the horizon still lights a dot`);
     if (doneTier(NOW + 3600, NOW, b) !== 1) fail(`${tag}: a stamp from the future (clock skew) is not tier 1`);
-    if (doneTier(0, NOW, b) !== 0) fail(`${tag}: a place with no last_worked_epoch lights a dot`);
+    if (doneTier(0, NOW, b) !== 0) fail(`${tag}: an arm with no last_worked_epoch lights a dot`);
 
     // Opacity: monotone down across the tiers, never outside 0..1.
     const ops = Array.from({ length: n }, (_, i) => doneOpacity(i + 1, n));
@@ -124,7 +124,7 @@ eq([doneOpacity(1, 3), doneOpacity(2, 3), doneOpacity(3, 3)], [1, 0.65, 0.3],
   // seenEpoch: the two stamps, and the upgrade path. `last_seen_epoch` did not
   // exist before this feature, so `last_opened_epoch` has to stand in — or every
   // place a user ever worked in lights up at once on first launch.
-  if (seenEpoch(undefined, undefined) !== 0) fail(`seenEpoch(undefined, undefined) = ${seenEpoch(undefined, undefined)} — a place with neither stamp must read as never seen`);
+  if (seenEpoch(undefined, undefined) !== 0) fail(`seenEpoch(undefined, undefined) = ${seenEpoch(undefined, undefined)} — an arm with neither stamp must read as never seen`);
   if (seenEpoch(500, undefined) !== 500) fail("seenEpoch: a lone seen stamp must be used");
   if (seenEpoch(undefined, 500) !== 500) fail("seenEpoch: a lone opened stamp must be the fallback");
   if (seenEpoch(500, 900) !== 900) fail("seenEpoch: the LATER of the two wins — an enter after the last ack is still a look");
@@ -132,7 +132,7 @@ eq([doneOpacity(1, 3), doneOpacity(2, 3), doneOpacity(3, 3)], [1, 0.65, 0.3],
 
   // isUnread: a place that never worked has nothing to be unread about, and the
   // ack is idempotent because equality counts as seen.
-  if (isUnread(0, 0)) fail("isUnread(0, 0) — a place Claude never finished in must not read as unread");
+  if (isUnread(0, 0)) fail("isUnread(0, 0) — an arm Claude never finished in must not read as unread");
   if (isUnread(0, 100)) fail("isUnread(0, 100) — no work, no unread");
   if (!isUnread(NOW - 60, NOW - 120)) fail("isUnread: a finish after the last look must be unread");
   if (isUnread(NOW - 60, NOW - 60)) fail("isUnread: seen EXACTLY at the finish must read as seen — the ack would otherwise re-fire forever");
@@ -152,7 +152,7 @@ eq([doneOpacity(1, 3), doneOpacity(2, 3), doneOpacity(3, 3)], [1, 0.65, 0.3],
       fail(`doneTierSeen: a seen finish must be exactly doneTier — ${t} vs ${doneTier(NOW - age, NOW, B)} at ${age}s`);
   }
   // No stamp at all is still an empty slot, unread rule or not.
-  if (doneTierSeen(0, 0, NOW, B) !== 0) fail("doneTierSeen(0, 0, …) lights a dot — a place with no last_worked_epoch has nothing to show");
+  if (doneTierSeen(0, 0, NOW, B) !== 0) fail("doneTierSeen(0, 0, …) lights a dot — an arm with no last_worked_epoch has nothing to show");
   if (doneTierSeen(0, NOW, NOW, B) !== 0) fail("doneTierSeen(0, seen, …) lights a dot");
   // The fallback, end to end: seen absent but ENTERED after the finish ⇒ read.
   {
@@ -248,11 +248,11 @@ if (!/const unseenWork = \(p: Place\) => isUnread\(/.test(app))
 if (!/const unreadOf = \(p: Place\) => !activityOf\(p\) && unseenWork\(p\)/.test(app))
   fail("App.tsx: `unreadOf` no longer subtracts live activity — busy and waiting own the dot slot, and the ember may not paint over them");
 if (/\bunreadOf\([^)]*\)\)\s*ack\(/.test(app))
-  fail("App.tsx: an `ack` is guarded on `unreadOf` — a place whose session is busy or waiting can then never spend its unread signal, and its ring returns on the next restart");
+  fail("App.tsx: an `ack` is guarded on `unreadOf` — an arm whose session is busy or waiting can then never spend its unread signal, and its ring returns on the next restart");
 if (!/\bunseenWork\([^)]*\)\)\s*ack\(/.test(app))
   fail("App.tsx: no `ack` is guarded on `unseenWork` — the enter path has stopped acking, or is acking unguarded (a store write per click)");
 if (!/const selPending = !!selected && unseenWork\(selected\)/.test(app))
-  fail("App.tsx: the dwell effect's predicate is not `unseenWork` — a selected place whose session is waiting would never ack");
+  fail("App.tsx: the dwell effect's predicate is not `unseenWork` — a selected arm whose session is waiting would never ack");
 
 const settings = read("../src/settings.ts");
 for (const k of ["done_horizon_secs", "done_steps"]) {

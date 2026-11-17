@@ -146,7 +146,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
     const { ctx, page } = await open(browser);
     const app = await box(page, ".app");
     await drag(page, ".nav-head .grip", app.r - 60, app.cy);
-    ok((await sides(page)).p === "right", "Places dragged to the right edge");
+    ok((await sides(page)).p === "right", "Arms dragged to the right edge");
     const space = await box(page, ".space-body");
     await drag(page, ".agent-label .grip", space.l + 100, space.cy);
     const s = await sides(page), dock = await box(page, ".dock"), main = await box(page, ".main");

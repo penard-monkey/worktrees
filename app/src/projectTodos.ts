@@ -170,7 +170,7 @@ export function projectTodos(
       const row = (label: string, action: TodoAction, repair = false): Todo =>
         ({ id: "agent-pending", label, action, section: "agent", n: 0, sev: "info", repair });
       if (repo.pending_merged && place) {
-        out.push(row(`PR merged — remove its review place '${place}'`, "remove-lane", true));
+        out.push(row(`PR merged — remove its review arm '${place}'`, "remove-lane", true));
       } else if (place) {
         out.push(row(repo.pending_on_origin
           ? `PR waiting to merge (branch ${b}) — under review in place '${place}'`

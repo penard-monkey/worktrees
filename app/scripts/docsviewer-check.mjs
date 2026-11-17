@@ -723,7 +723,7 @@ console.log("── one filter shortcut, and the index's order ──");
     .map(([n]) => n);
   is(
     hits, ["Viewer"],
-    "`/` is bound in exactly one place\n"
+    "`/` is bound in exactly one arm\n"
     + "     (pre-fix: DocsNav and IndexView each bound it in CAPTURE phase with preventDefault, and both are\n"
     + "      mounted on the index route — the later registration won and the nav's filter was unreachable)",
   );

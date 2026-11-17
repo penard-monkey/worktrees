@@ -311,7 +311,7 @@ if (S.SETTINGS_REV !== 5) fail(`SETTINGS_REV is ${S.SETTINGS_REV}, expected 5`);
   }
   for (const k of keys.everything) if (!(k in D)) fail(`Reset names \`${k}\`, which DEFAULTS does not have`);
   for (const k of [...M.PLACE_MEMORY_KEYS, "offers_dismissed", "init_dismissed", "update_dismissed"]) {
-    if (keys.look.has(k)) fail(`the default reset scope (look) clears \`${k}\` — a theme reset must not take per-place memory or a silenced suggestion`);
+    if (keys.look.has(k)) fail(`the default reset scope (look) clears \`${k}\` — a theme reset must not take per-arm memory or a silenced suggestion`);
   }
   const patch = M.resetPatch("everything", { ...c, defaults: D });
   for (const k of keep) if (k in patch) fail(`resetPatch writes \`${k}\`, which it must keep`);

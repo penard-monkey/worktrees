@@ -102,7 +102,7 @@ async function run(engine, name) {
   ok(g.length === 2 && g[0].name === "Everything" && g[1].name === "Tools", `${tag} two workspaces, in order: ${JSON.stringify(g.map((x) => x.name))}`);
   ok(g[0].projects.length === 2 && g[0].gone.join() === "not registered", `${tag} Everything: two projects and one "not registered"`);
   ok(g[1].projects.length === 1 && g[0].projects.includes(g[1].projects[0]), `${tag} Tools shares a project with Everything`);
-  ok(g[0].places > 0 && g[1].places > 0, `${tag} every place of each project is drawn (${g[0].places}, ${g[1].places})`);
+  ok(g[0].places > 0 && g[1].places > 0, `${tag} every arm of each project is drawn (${g[0].places}, ${g[1].places})`);
 
   // layout
   const lay = await page.evaluate(() => {
@@ -123,7 +123,7 @@ async function run(engine, name) {
   await page.waitForTimeout(150);
   await page.click("[data-testid=nav-view-projects]");
   await page.waitForTimeout(150);
-  ok(await page.$$eval(`.nav-scroll li.row.sel[data-slug="${slug}"]`, (r) => r.length === 1), `${tag} the place selected under a workspace is selected in All projects`);
+  ok(await page.$$eval(`.nav-scroll li.row.sel[data-slug="${slug}"]`, (r) => r.length === 1), `${tag} the arm selected under a workspace is selected in All projects`);
 
   // menu: Add to workspace (from All projects)
   const firstRoot = await page.$eval(".nav-scroll .project[data-project-root]", (p) => p.dataset.projectRoot);
@@ -186,7 +186,7 @@ async function run(engine, name) {
   ok(await page.$eval("[data-testid=ctx-ws-remove]", (b) => b.nextElementSibling?.dataset.testid === "ctx-ws-proj-up"), `${tag} …and sit beside Remove from workspace`);
   await page.click("[data-testid=ctx-ws-proj-down]");
   await page.waitForTimeout(100);
-  ok((await order("Everything")).join() === [pb, pa, pg].join(), `${tag} Move down moves it one place`);
+  ok((await order("Everything")).join() === [pb, pa, pg].join(), `${tag} Move down moves it one arm`);
   ok((await order("Tools")).join() === T0.join(), `${tag} …and another workspace's order is unchanged`);
   await ctxOn(page, hdrOf("Everything", pg));
   ok((await page.$eval("[data-testid=ctx-ws-proj-down]", (b) => b.disabled)) && !(await page.$eval("[data-testid=ctx-ws-proj-up]", (b) => b.disabled)),

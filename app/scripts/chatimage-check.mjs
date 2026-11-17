@@ -61,19 +61,19 @@ try {
   // ── the rule, through the real Markdown ──────────────────────────────────
   const shows = (md) => /loading image…/.test(html(md)) && !/<img/.test(html(md));
   check(shows("![Preview](.worktrees-attachments/p.png)"), "a relative path shows (the image is asked for)");
-  check(shows(`![Abs](${place}/shots/a.jpg)`), "an absolute path under the place shows");
+  check(shows(`![Abs](${place}/shots/a.jpg)`), "an absolute path under the arm shows");
   check(shows("![Enc](shots/my%20pic.png)"), "a percent-encoded path shows");
   for (const [md, needle, why] of [
     ["![Logo](https://example.com/l.png)", "remote image not loaded: Logo (https://example.com/l.png)", "a remote URL"],
     ["![Logo](//cdn.example.com/l.png)", "remote image not loaded", "a protocol-relative URL"],
     ["![x](data:image/png;base64,AAAA)", "data: sources are never loaded", "a data: URI"],
     ["![x](file:///etc/passwd.png)", "file: sources are never loaded", "a file: URL"],
-    ["![Secret](/etc/secret.png)", "outside this place: /etc/secret.png", "an absolute path elsewhere"],
-    [`![Sib](/work/proj/.worktrees/other/a.png)`, "outside this place: /work/proj/.worktrees/other/a.png", "another place's tree"],
-    ["![Up](../other/s.png)", "outside this place: ../other/s.png", "a .. escape"],
-    ["![Up](shots/../../s.png)", "outside this place: shots/../../s.png", "a .. in the middle"],
-    [`![Dots](${place}/../x.png)`, "outside this place", "an absolute path with .."],
-    ["![Prefix](/work/proj/.worktrees/feat-xyz/a.png)", "outside this place", "a sibling whose name starts like the place"],
+    ["![Secret](/etc/secret.png)", "outside this arm: /etc/secret.png", "an absolute path elsewhere"],
+    [`![Sib](/work/proj/.worktrees/other/a.png)`, "outside this arm: /work/proj/.worktrees/other/a.png", "another arm's tree"],
+    ["![Up](../other/s.png)", "outside this arm: ../other/s.png", "a .. escape"],
+    ["![Up](shots/../../s.png)", "outside this arm: shots/../../s.png", "a .. in the middle"],
+    [`![Dots](${place}/../x.png)`, "outside this arm", "an absolute path with .."],
+    ["![Prefix](/work/proj/.worktrees/feat-xyz/a.png)", "outside this arm", "a sibling whose name starts like the arm"],
   ]) {
     const h = html(md);
     check(h.includes(needle) && !/<img|loading image/.test(h), `${why} is a note naming it and no image`);
@@ -110,11 +110,11 @@ try {
   const [p1, p2, p3] = [IV.loadPlaceImage(placeRef, "n.png", t0), IV.loadPlaceImage(placeRef, "n.png", t0), IV.loadPlaceImage(placeRef, "n.png", t0)];
   await Promise.all([p1, p2, p3]);
   check(calls.length === 1, "three bubbles naming one image share ONE call");
-  check(IV.peekPlaceImage({ repo: "/work/proj", slug: "other" }, "a.png") === null, "the cache is per place");
-  globalThis.__invoke = async () => { throw "outside this place: /etc/x.png"; };
+  check(IV.peekPlaceImage({ repo: "/work/proj", slug: "other" }, "a.png") === null, "the cache is per arm");
+  globalThis.__invoke = async () => { throw "outside this arm: /etc/x.png"; };
   let refused = null;
   await IV.loadPlaceImage(placeRef, "z.png", t0).catch((e) => { refused = String(e); });
-  check(refused === "outside this place: /etc/x.png" && IV.peekPlaceImage(placeRef, "z.png") === null, "a refusal reaches the viewer as the host's words and is not cached");
+  check(refused === "outside this arm: /etc/x.png" && IV.peekPlaceImage(placeRef, "z.png") === null, "a refusal reaches the viewer as the host's words and is not cached");
   IV.clearPlaceImages();
   globalThis.__invoke = async (_c, args) => ({ b64: "x".repeat(10 * 1024 * 1024), size: 1, truncated: false, mtime: 1, mime: "image/png", etag: `e-${args.path}`, unchanged: false });
   for (const n of ["1", "2", "3", "4"]) await IV.loadPlaceImage(placeRef, `${n}.png`, t0);
@@ -128,7 +128,7 @@ try {
   const c1 = await IV.loadCallImage(cref, t0);
   await IV.loadCallImage(cref, t0 + 999_999);
   check(calls.length === 1 && calls[0].cmd === "agent_call_image" && calls[0].call_id === "toolu_x" && c1.b64 === "PNGDATA", "a Read's picture is asked for once by its call id, and kept (its pixels never change)");
-  check(IV.peekCallImage(cref)?.mime === "image/png" && IV.peekPlaceImage(placeRef, "toolu_x") === null, "a call's picture and a place image never share a key");
+  check(IV.peekCallImage(cref)?.mime === "image/png" && IV.peekPlaceImage(placeRef, "toolu_x") === null, "a call's picture and an arm image never share a key");
   IV.clearPlaceImages();
   globalThis.__invoke = async () => { throw "not shown on this device: this picture is a file Claude read, which only the host's own console may see"; };
   let said = null;
@@ -141,7 +141,7 @@ try {
   const uses = pane.match(/<Markdown [^>]*renderImage=\{renderImage\}/g) ?? [];
   check(uses.length === 2, `ChatPane gives both the user's and the agent's bubble the hook (${uses.length} of 2)`);
   check(/readImagePath\(c\.name, c\.summary, c\.failed\)/.test(pane) && /ImageView[^>]*thumb/.test(pane), "a Read of an image draws a thumbnail");
-  check(/call=\{byCall \?/.test(pane) && /thumb\?\.kind === "note" && !!c\.call_id/.test(pane), "a Read outside the place falls back to the picture the call was shown, only with a call id");
+  check(/call=\{byCall \?/.test(pane) && /thumb\?\.kind === "note" && !!c\.call_id/.test(pane), "a Read outside the arm falls back to the picture the call was shown, only with a call id");
   check(!/read_file_base64/.test(pane + fs.readFileSync(path.join(ROOT, "src/chatImageNode.tsx"), "utf8")), "the chat never asks for an image through the project-wide read");
   const fp = fs.readFileSync(path.join(ROOT, "src/FilesPane.tsx"), "utf8");
   check(!/function ImageView/.test(fp) && /from "\.\/ImageView"/.test(fp), "FilesPane uses the shared ImageView, not a copy");

@@ -137,9 +137,9 @@ check(total >= 10_000 && total <= 60_000, "the re-reads cover a slow start and t
   const t = { path: "/p/three", repo: "/p", slug: "three", session: "sbx-three" };
   void C.loadTurns(t);
   await settle();
-  await answer("other", { err: "no agent is running in this place" });
+  await answer("other", { err: "no agent is running in this arm" });
   const v = view(t);
-  check(!startingUp(v) && v.turns.error === "no agent is running in this place", "another failure is not 'starting'");
+  check(!startingUp(v) && v.turns.error === "no agent is running in this arm", "another failure is not 'starting'");
   check(held.length === 0, "…and is not re-read on the schedule", JSON.stringify(held.map((h) => h.ms)));
 }
 

@@ -461,7 +461,7 @@ export function UpdatesPage() {
         {releasesErr && <div className="hint">✗ {releasesErr}</div>}
         <div className="hint">
           For when a release breaks something. Installs the app{update?.cli_version ? " and the CLI" : ""} at
-          that version and relaunches; “Update app” brings you back to the latest. Your places and settings are kept.
+          that version and relaunches; “Update app” brings you back to the latest. Your arms and settings are kept.
         </div>
         <ManualInstall
           tag={pickTag || update?.latest || "vX.Y.Z"}

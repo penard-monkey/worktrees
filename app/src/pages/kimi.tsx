@@ -24,7 +24,7 @@ export function KimiPage() {
     </Sec>
     <Sec id="kimi-policy">
       <Pointer to="kimi-trust" label="Agent policy">
-        Folder trust: <b>{!kimi.status ? "…" : allowed === 0 ? "kimi asks in every place" : `${allowed} allowed repo${allowed === 1 ? "" : "s"}`}</b>
+        Folder trust: <b>{!kimi.status ? "…" : allowed === 0 ? "kimi asks in every arm" : `${allowed} allowed repo${allowed === 1 ? "" : "s"}`}</b>
       </Pointer>
     </Sec>
   </Page>;

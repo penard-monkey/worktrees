@@ -296,7 +296,7 @@ function makeChat(opts) {
 const T0 = 1_793_470_000;
 const SHAPES = [
   (n) => `Short reply ${n}.`,
-  (n) => `Reply ${n}: ` + "the reader keeps the place it was reading while the window moves. ".repeat(4),
+  (n) => `Reply ${n}: ` + "the reader keeps the arm it was reading while the window moves. ".repeat(4),
   (n) => `Reply ${n} with a list:\n\n1. one\n2. two\n3. three\n\n` + "and a fence below it. ".repeat(3),
 ];
 const turnOf = (n) => ({ at: T0 + n * 120, user: `Message ${n}: do step ${n}.`, reply: SHAPES[n % 3](n), tools: n % 3 === 2 ? ["Read", "Edit"] : [], truncated: false });

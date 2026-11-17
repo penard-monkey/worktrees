@@ -106,7 +106,7 @@ export function LimitsSection({ onReport, onProblems }: {
     {!s ? <div className="hint">Checking…</div> : <>
       <div className="hint">
         How many agents may be live on this machine at once, across every project, and how much memory must be
-        free before another starts. Worktrees refuses a launch past them and says which; the place and its brief
+        free before another starts. Worktrees refuses a launch past them and says which; the arm and its brief
         are still created, and Launch anyway overrides it once.
       </div>
       <div className="slot-rows">

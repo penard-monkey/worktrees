@@ -76,7 +76,7 @@ eq("…the same location the open dock reports once its strip has restored onto 
 eq("⌘J hiding a strip that restored onto sh 1 (never picked) keeps the location",
   navLoc({ open: false, tab: "terminal", termFront: front(undefined), navSeenFront: { current: { "/r|p1": 1 } } })?.dock,
   navLoc({ open: true, tab: "terminal", termFront: front(1) })?.dock);
-eq("a stale front from ANOTHER place never leaks into a closed dock's location",
+eq("a stale front from ANOTHER arm never leaks into a closed dock's location",
   navLoc({ open: false, tab: "terminal", termFront: { key: "/r|other", id: 5 } })?.dock, { tab: "terminal" });
 eq("dock OPEN on Terminal while the strip restores: not known yet, so not recorded",
   navLoc({ open: true, tab: "terminal", termFront: front(undefined) }), null);
@@ -154,7 +154,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   t.apply(fileAt(P1, "/p1/b.md"));
   t.stats[1].res(true); await tick();
   t.stats[0].res(true); await tick();
-  eq("two Backs within ONE place: the stale answer does not replace the newer file", t.opened, ["/p1/b.md"]);
+  eq("two Backs within ONE arm: the stale answer does not replace the newer file", t.opened, ["/p1/b.md"]);
 }
 { // you clicked somewhere else while the stat was out
   const t = app();

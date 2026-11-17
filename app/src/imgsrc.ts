@@ -29,12 +29,12 @@ export function chatImageSrc(src: string, alt: string, root: string): ImageSrc {
   if (SCHEME.test(raw) && !/^[a-z]:[\\/]/i.test(raw)) return { kind: "note", text: `[image not shown, ${raw.slice(0, raw.indexOf(":"))}: sources are never loaded: ${what}]` };
   let path = raw;
   try { path = decodeURIComponent(raw); } catch { /* an unescaped % is part of the name */ }
-  if (path.includes("\0") || path.includes("\\")) return { kind: "note", text: `[image not shown: not a path in this place: ${what}]` };
+  if (path.includes("\0") || path.includes("\\")) return { kind: "note", text: `[image not shown: not a path in this arm: ${what}]` };
   const base = root.replace(/\/+$/, "");
   const parts = path.startsWith("/")
     ? (path === base || path.startsWith(base + "/") ? path.slice(base.length + 1).split("/") : null)
     : path.split("/");
-  if (!parts || parts.some((p) => p === "..") ) return { kind: "note", text: `[image not shown: outside this place: ${path}]` };
+  if (!parts || parts.some((p) => p === "..") ) return { kind: "note", text: `[image not shown: outside this arm: ${path}]` };
   const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase();
   if (!ext || !IMAGE_EXTS.includes(ext)) return { kind: "note", text: `[${alt || path}]` };
   return { kind: "show", path };

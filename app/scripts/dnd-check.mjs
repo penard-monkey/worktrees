@@ -89,9 +89,9 @@ eq("drop on a dormant tier also unpins — else pinned wins and nothing moves",
   { pinned: false, lifecycle: "archived" });
 eq("a pinned row dropped on Archived really lands in Archived",
   D.dropIntent(place({ declared: { pinned: true } }), "archived", NOW, "pinned").lands, "archived");
-eq("dropping a LIVE place on Closed still reads Active",
+eq("dropping a LIVE arm on Closed still reads Active",
   D.dropIntent(place({ tmux_session: { up: true } }), "closed", NOW, "active").lands, "active");
-eq("dropping a cold, never-opened place on Idle lands in Closed",
+eq("dropping a cold, never-opened arm on Idle lands in Closed",
   D.dropIntent(place({ declared: { pinned: true } }), "idle", NOW, "pinned").lands, "closed");
 ok("…and that mismatch is explained",
   /Idle is derived/.test(D.landingNote("idle", "closed")));

@@ -232,7 +232,7 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
   check(!h.last().start, "it is still someone else's after coming back");
   await h.failed("nothing to reconnect to", { declined: true });
   void h.m.now(); await ticks();
-  check(h.tries.length === 8 && h.last().manual && h.last().start, "a press may start the app's own in its place");
+  check(h.tries.length === 8 && h.last().manual && h.last().start, "a press may start the app's own in its arm");
   await h.up(true, true);
   h.m.lost("closed");
   h.clk.advance(500); await ticks();

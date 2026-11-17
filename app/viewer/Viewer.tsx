@@ -387,14 +387,14 @@ export function Viewer() {
   if (gone) {
     return (
       <div className="gone" data-gone="1">
-        <h1>This place is gone.</h1>
+        <h1>This arm is gone.</h1>
         <p>
           The server answered <code>410 Gone</code>. The worktree these documents came from has been removed, so
           there is nothing left to read and nothing left to poll.
         </p>
         <p className="gone-note">
           Nothing is left on screen to read: this replaces the whole page, because the document it was showing
-          belonged to a worktree that no longer exists. Close the tab, or reopen the documents from a place that
+          belonged to a worktree that no longer exists. Close the tab, or reopen the documents from an arm that
           is still there.
         </p>
       </div>
@@ -415,7 +415,7 @@ export function Viewer() {
       >
         ☰ documents
       </button>
-      <span className="nav-path">{route.kind === "doc" ? route.path : "documents in this place"}</span>
+      <span className="nav-path">{route.kind === "doc" ? route.path : "documents in this arm"}</span>
       {route.kind === "doc" && <ViewControls {...docView} />}
     </>
   );

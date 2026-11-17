@@ -305,7 +305,7 @@ ok(topOf(box, "block 20") === -12, `an edit above the fold keeps the block being
 await commit(["new a", "partial"], "stub");
 ok(box.scrollTop === 0, "a stub document clamps the box (the browser's doing, not ours)");
 await commit(texts, "v2-again");
-ok(topOf(box, "block 20") === -12, `a stub read mid-write does not lose the place: the full file comes back to it (block 20 at ${topOf(box, "block 20")}px, want -12)`);
+ok(topOf(box, "block 20") === -12, `a stub read mid-write does not lose the arm: the full file comes back to it (block 20 at ${topOf(box, "block 20")}px, want -12)`);
 
 // The anchored block itself was edited away: fall back to the pixel.
 await scrollTo(box, 10 * 30);
@@ -331,7 +331,7 @@ ok(box2.scrollTop === 0, `a different document in a reused box starts at the top
 // …and going back to the first restores it.
 key = "k1";
 await commit(box.blocks.map((b) => b.textContent), "v3");
-ok(box2.blocks[25].getBoundingClientRect().top === -5, "switching back to the first document restores its place");
+ok(box2.blocks[25].getBoundingClientRect().top === -5, "switching back to the first document restores its arm");
 
 // Duplicate text is the norm in a plan: planning-with-files puts the same
 // `**Status:** pending` line under every phase. A phase inserted above moves

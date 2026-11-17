@@ -48,7 +48,7 @@ if (at < 0) {
     // The place identity must stay in there too, or switching places stops
     // re-reading the strip.
     check(list.includes("repo") && list.includes("slug"),
-      "…and still re-runs on a place switch");
+      "…and still re-runs on an arm switch");
   }
 }
 

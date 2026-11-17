@@ -46,7 +46,7 @@ const js = (await transformWithEsbuild(slice, "usage-slice.ts", { loader: "ts" }
 const { titleKey, comboName, keyForTarget } = new Function(`${js}; return { titleKey, comboName, keyForTarget };`)();
 
 // The three the brief names, straight off real controls in App.tsx.
-eq(titleKey("Places — pinned; click to unpin (⌘B)"), "places", "titleKey/places");
+eq(titleKey("Arms — pinned; click to unpin (⌘B)"), "arms", "titleKey/arms");
 eq(titleKey("attention — dirty / …"), "attention", "titleKey/attention");
 eq(titleKey("Enter — open the session"), "enter", "titleKey/enter");
 // …and the rest of the shapes the app really uses
@@ -100,8 +100,8 @@ function el({ track, testid, title, tag = "button", parent = null }) {
 eq(keyForTarget(el({ track: "nav.row", testid: "row", title: "my-project — my-slug" })), "nav.row", "data-track wins");
 eq(keyForTarget(el({ testid: "attn-filter", title: "attention — dirty" })), "attn-filter", "data-testid beats title");
 eq(keyForTarget(el({ testid: "sync-mini|/Users/me/workspace/thing" })), null, "an interpolated data-testid is not a key");
-eq(keyForTarget(el({ title: "Places — pinned; click to unpin (⌘B)" })), "places", "title, on a button");
-eq(keyForTarget(el({ title: "Places — pinned", tag: "span" })), null, "a title on a non-control is not a key");
+eq(keyForTarget(el({ title: "Arms — pinned; click to unpin (⌘B)" })), "arms", "title, on a button");
+eq(keyForTarget(el({ title: "Arms — pinned", tag: "span" })), null, "a title on a non-control is not a key");
 eq(keyForTarget(null), null, "no target, no key");
 
 // ── half 2: the controls that MUST carry an explicit key ────────────────────
@@ -111,14 +111,14 @@ eq(keyForTarget(null), null, "no target, no key");
 // one-word slug reads exactly like a label — so this is the assertion that the
 // belt is actually fastened.
 const SITES = [
-  ["../src/App.tsx", "title={p.declared?.title ? `${p.declared.title} — ${p.slug}` : p.slug}", "nav.row", "the place row's title is the place's name"],
+  ["../src/App.tsx", "title={p.declared?.title ? `${p.declared.title} — ${p.slug}` : p.slug}", "nav.row", "the arm row's title is the arm's name"],
   ["../src/App.tsx", "data-testid={`stray-mini|${pv.root}`}", "nav.project.strays", "this data-testid carries the project root"],
   ["../src/App.tsx", "data-testid={`sync-mini|${pv.root}`}", "nav.project.sync", "this data-testid carries the project root"],
   ["../src/App.tsx", 'className="project-h"', "nav.project", "the project header's label is the repo path"],
   ["../src/App.tsx", "title={`config unreadable", "nav.project.broken", "this title carries the config parse error"],
   ["../src/App.tsx", "title={`${closeSess} was adopted", "place.close.confirm", "this title STARTS with the tmux session name"],
-  ["../src/App.tsx", 'className={"qs-row"', "switch.row", "a ⌘K row is a place"],
-  ["../src/App.tsx", 'className="resume-row"', "home.resume", "a Home resume row is a place"],
+  ["../src/App.tsx", 'className={"qs-row"', "switch.row", "a ⌘K row is an arm"],
+  ["../src/App.tsx", 'className="resume-row"', "home.resume", "a Home resume row is an arm"],
   ["../src/FilesPane.tsx", "title={title}", "files.row", "a tree row's title is the file path"],
   ["../src/ProfilesPanel.tsx", "title={p.dir ?? undefined}", "profiles.pick", "this title is the profile's config directory"],
 ];

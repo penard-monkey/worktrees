@@ -305,14 +305,14 @@ export function attachWords(err: string, name: string): SendWords {
   }
   if (err.startsWith(`${ATTACH_ERR.size}: `)) return { line: `Not attached: ${shown} is over the ${sizeWords(Number(detail(ATTACH_ERR.size)))} limit.` };
   if (err.startsWith(`${ATTACH_ERR.files}: `)) {
-    return { line: `Not attached: this place already holds ${detail(ATTACH_ERR.files)} attachments. Each is removed after 7 days.` };
+    return { line: `Not attached: this arm already holds ${detail(ATTACH_ERR.files)} attachments. Each is removed after 7 days.` };
   }
   if (err.startsWith(`${ATTACH_ERR.bytes}: `)) {
-    return { line: `Not attached: this place’s attachments already take ${sizeWords(Number(detail(ATTACH_ERR.bytes)))}. Each is removed after 7 days.` };
+    return { line: `Not attached: this arm’s attachments already take ${sizeWords(Number(detail(ATTACH_ERR.bytes)))}. Each is removed after 7 days.` };
   }
   if (err.startsWith(`${ATTACH_ERR.budget}: `)) return { line: `Not attached: too much was uploaded too quickly. Try again in ${detail(ATTACH_ERR.budget)} s.` };
   if (err === ATTACH_ERR.unsafe) {
-    return { line: "Not attached: this place’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
+    return { line: "Not attached: this arm’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
   }
   return { line: `Not attached: ${err}` };
 }
@@ -359,7 +359,7 @@ export function sendWords(err: string, agent: string): SendWords {
     return { line: `${agent}’s input already has text in it, typed in the terminal. Send it or clear it there, then try again.`, terminal: true };
   }
   if (err === AGENT_ERR.noComposer) return { line: `${agent} isn’t at its prompt yet (starting up, or a screen this app doesn’t know). Try again in a moment.`, terminal: true };
-  if (err.startsWith(AGENT_ERR.noLanePrefix)) return { line: "No agent is running in this place." };
+  if (err.startsWith(AGENT_ERR.noLanePrefix)) return { line: "No agent is running in this arm." };
   // A host that takes one line here, whatever this client believed: an older
   // host's own words, and a dead end without the way out.
   if (err.includes("only ONE line is typed")) return { line: `${agent} takes one line at a time here. Join the lines to send this.`, join: true };
@@ -409,7 +409,7 @@ export function stopWords(err: string, agent: string): SendWords {
   }
   if (err === AGENT_ERR.noComposer) return { line: `${agent} isn’t at its prompt (starting up, or a screen this app doesn’t know). Stop it in the terminal.`, terminal: true };
   if (err.startsWith(AGENT_ERR.stopUnsupportedPrefix)) return { line: `${agent} can’t be stopped from here yet. Stop it in the terminal.`, terminal: true };
-  if (err === AGENT_ERR.noAgent) return { line: "No agent is running in this place." };
+  if (err === AGENT_ERR.noAgent) return { line: "No agent is running in this arm." };
   return { line: `Not stopped: ${err}`, terminal: true };
 }
 

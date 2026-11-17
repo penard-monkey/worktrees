@@ -90,7 +90,7 @@ export function IndexView({
           {shown === entries.length ? `${entries.length} documents` : `${shown} of ${entries.length}`}
         </span>
       </div>
-      {entries.length === 0 && <div className="index-empty">this place has no documents</div>}
+      {entries.length === 0 && <div className="index-empty">this arm has no documents</div>}
       {entries.length > 0 && shown === 0 && <div className="index-empty">nothing matches “{q}”</div>}
       {groups.map(([dir, rows]) => (
         <section className="index-group" key={dir}>

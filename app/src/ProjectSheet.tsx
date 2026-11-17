@@ -425,7 +425,7 @@ export function ProjectSheet({
                           {firstFix && <AgentFixButton ctl={agent} onPress={() => setTodoRan(true)} />}
                           {t.action === "review" && (
                             <button className="ctrl sm" data-testid="todo-review" disabled={agent.running}
-                              title="open a place on agent-instructions with an agent that explains it and applies or abandons it on your word"
+                              title="open an arm on agent-instructions with an agent that explains it and applies or abandons it on your word"
                               onClick={() => onReviewLane(root)}>
                               Review
                             </button>
@@ -438,12 +438,12 @@ export function ProjectSheet({
                           )}
                           {t.action === "remove-lane" && (
                             <button className="ctrl sm" data-testid="todo-remove-lane" disabled={laneBusy}
-                              title="the PR is merged: remove the review place and the branch (GitHub is asked again first; a place with uncommitted changes is refused)"
+                              title="the PR is merged: remove the review arm and the branch (GitHub is asked again first; an arm with uncommitted changes is refused)"
                               onClick={async () => {
                                 setLaneBusy(true);
                                 try { await onRemoveLane(root); } finally { await agent.load(); setLaneBusy(false); }
                               }}>
-                              {laneBusy ? "Removing…" : "Remove the place"}
+                              {laneBusy ? "Removing…" : "Remove the arm"}
                             </button>
                           )}
                           {t.id === "agent-pending" && agent.outcome?.pr_url && (

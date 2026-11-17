@@ -63,7 +63,7 @@ for (const [name, engine] of [["chromium", pw.chromium], ["webkit", pw.webkit]])
     ok(Array.isArray(before) && before.length === 0, `${tag} off: no guest row was called (${JSON.stringify(before)})`);
     await selectAgentPlace(page);
     const lane = await has(page, ".agent-row");
-    ok(lane, `${tag} a place with its agent up is selected (the lane draws)`);
+    ok(lane, `${tag} an arm with its agent up is selected (the lane draws)`);
     ok(!(await has(page, "[data-testid=lane-share]")), `${tag} off: no lane share bar`);
 
     // ON

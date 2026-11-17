@@ -68,7 +68,7 @@ if (/\bt\b|\.planning\/t/.test(inv.replace(".planning/.active_plan", ""))) fail(
 else ok("invalid_pointer names no topic or path to write to");
 const main = resolutionLine({ ...base, level: "show", how_resolved: "show_path", plan_rel: "docs/goals.md", plan_scope: "main" });
 if (!/main's copy/.test(main)) fail(`main scope is not labelled as main's copy: ${main}`);
-else ok("main scope is labelled main's copy, never this place's own plan");
+else ok("main scope is labelled main's copy, never this arm's own plan");
 
 console.log(bad ? `\n${bad} failure(s)` : "\nall good");
 process.exit(bad ? 1 : 0);

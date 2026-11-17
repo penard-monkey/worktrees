@@ -47,7 +47,7 @@ export function renderImage(
     return <span className="md-img-note">[remote image not loaded: {s}]</span>;
   }
   const rel = resolveRel(ctx.dir, s);
-  if (!rel) return <span className="md-img-note">[image refused — path escapes the place root: {s}]</span>;
+  if (!rel) return <span className="md-img-note">[image refused — path escapes the arm root: {s}]</span>;
   // NOT `loading="lazy"`. Chrome defers a lazy image past a viewport-distance
   // threshold (~2500px), and a deferred image has made no request at all —
   // `complete: false`, `naturalWidth: 0`, `currentSrc` empty, and nothing in

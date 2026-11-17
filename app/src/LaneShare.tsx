@@ -901,7 +901,7 @@ export function ShareAlerts() {
  *  (its lane's bar manages it), one with no live session. `live` null: not
  *  known yet (no snapshot), so the Share is offered and the host decides. */
 export function requestWords(r: Pick<ShareRequest, "project">, live: boolean | null, shared: boolean): { why: string | null; share: boolean } {
-  if (r.project === null) return { why: "It is not a place this host shows.", share: false };
+  if (r.project === null) return { why: "It is not an arm this host shows.", share: false };
   if (shared) return { why: "It is shared already: Sharing… on its lane adds a guest.", share: false };
   if (live === false) return { why: "It has no live session: start its agent there, then share it.", share: false };
   return { why: null, share: true };

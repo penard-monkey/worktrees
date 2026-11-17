@@ -187,7 +187,7 @@ export function UsagePanel() {
         <div className="ver-rows">
           <div className="ver-row"><span className="ver-path" title={data?.file ?? ""}>{data?.file || "…"}</span></div>
         </div>
-        <div className="hint">Control names and surfaces only — never a place name, a path, or anything you typed. Never sent anywhere.</div>
+        <div className="hint">Control names and surfaces only — never an arm name, a path, or anything you typed. Never sent anywhere.</div>
         <div className="ver-actions">
           <button className="ctrl sm" onClick={reveal} {...hostOnly("Reveal in Finder")}>Reveal file</button>
           <button className={"ctrl sm danger" + (clearArmed ? " armed" : "")} onClick={doClear}>
