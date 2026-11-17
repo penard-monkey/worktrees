@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { invoke } from "./ipc";
+import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
+import { useArmed } from "./useArmed";
 
 // AI profiles: the rules / skills / MCP / model a worktrees-launched `claude`
 // runs with, instead of the user's global ~/.claude setup.
@@ -65,7 +65,9 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
   const [clean, setClean] = useState<string>("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [armed, setArmed] = useState("");
+  // Delete and Remove are two clicks, and the arm expires (useArmed).
+  const arm = useArmed<string>();
+  const armed = arm.armed ?? "";
   const [gitUrl, setGitUrl] = useState("");
   const [preview, setPreview] = useState<GitPreview | null>(null);
 
@@ -103,7 +105,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
     setErr("");
     // Otherwise an armed Delete on one profile is still armed when you come
     // back to it, and the next single click deletes.
-    setArmed("");
+    arm.disarm();
   };
 
   /// Blur fires whether or not anything changed, and `save` bumps
@@ -179,7 +181,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
       fail(e, "delete profile");
     } finally {
       setBusy(false);
-      setArmed("");
+      arm.disarm();
     }
   };
 
@@ -194,8 +196,8 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
 
   const addSkillFromDisk = async () => {
     try {
-      const dir = await openDialog({ directory: true, title: "Choose a skill directory" });
-      if (!dir || typeof dir !== "string") return;
+      const dir = await pickDirForHost("Choose a skill directory");
+      if (!dir) return;
       const e = await invoke<SkillEntry>("skill_install_local", { path: dir });
       await reload();
       const caps = e?.capabilities ?? [];
@@ -250,7 +252,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
     } catch (e) {
       fail(e, "remove skill");
     } finally {
-      setArmed("");
+      arm.disarm();
     }
   };
 
@@ -414,7 +416,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
                   ) : null}
                   <button
                     className={"ctrl sm danger" + (armed === "skill:" + s.name ? " armed" : "")}
-                    onClick={() => (armed === "skill:" + s.name ? removeSkill(s.name) : setArmed("skill:" + s.name))}
+                    onClick={() => arm.confirm("skill:" + s.name, () => void removeSkill(s.name))}
                   >
                     {armed === "skill:" + s.name ? "Really remove?" : "Remove"}
                   </button>
@@ -430,7 +432,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
               Also load my global <code>~/.claude/skills</code>
             </label>
             <div className="ver-actions">
-              <button className="ctrl sm" onClick={addSkillFromDisk} disabled={busy}>
+              <button className="ctrl sm" onClick={addSkillFromDisk} disabled={busy} {...hostOnly("Choosing a folder")}>
                 Add from folder…
               </button>
             </div>
@@ -517,7 +519,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
               </button>
               <button
                 className="ctrl sm"
-                onClick={() => draft.dir && revealItemInDir(draft.dir).catch((e) => fail(e, "reveal"))}
+                onClick={() => draft.dir && revealOnHost(draft.dir).catch((e) => fail(e, "reveal"))}
                 disabled={!draft.dir || draft.ever_launched === false}
                 // usage: one branch of this title is the profile's DIRECTORY
                 // (no key at all), the other is a sentence that reduces to
@@ -525,12 +527,13 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
                 // rows, neither of them its name.
                 data-track="profiles.reveal"
                 title={draft.ever_launched === false ? "Nothing there until its first launch" : draft.dir ?? ""}
+                {...hostOnly("Reveal in Finder")}
               >
                 Reveal files
               </button>
               <button
                 className={"ctrl sm danger" + (armed === "profile:" + draft.id ? " armed" : "")}
-                onClick={() => (armed === "profile:" + draft.id ? remove(draft.id) : setArmed("profile:" + draft.id))}
+                onClick={() => arm.confirm("profile:" + draft.id, () => void remove(draft.id))}
               >
                 {armed === "profile:" + draft.id ? "Really delete?" : "Delete"}
               </button>

@@ -34,6 +34,14 @@ pub const EXIT_FINDINGS: i32 = 2;
 /// findings / `3` target not found / `4` needs confirmation.
 pub const EXIT_NEEDS_CONFIRM: i32 = 4;
 
+/// A harness refused to START because its model host did not answer (pi's
+/// reachability probe): the worktree and its brief exist, only the agent is
+/// not running. Distinct from `1` so a caller can offer "launch anyway" —
+/// the app's button, the CLI's `--force` — for exactly this and nothing else. A
+/// harness that CANNOT run (pi missing, node below its floor) is a plain `1`:
+/// forcing it would only start something broken.
+pub const EXIT_LAUNCH_REFUSED: i32 = 5;
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -171,6 +179,26 @@ pub enum Code {
     /// root) is in the message. `ls --json` carries the same list as `strays`,
     /// which is how the app flags it without running doctor.
     StrayWorktree,
+    /// This repo's registry entry lies inside another registered project's
+    /// tree, or another entry lies inside this one — a repo checked out under
+    /// another repo's ignored directory. Nothing is broken: a session's project
+    /// is still the one `Project::discover` finds where it was launched, and
+    /// the registry entry it is matched to is the one whose root EQUALS that
+    /// project's root, never the nearest enclosing one (cross-project §2.2).
+    /// Warn, because a person reading the nav does not expect one project to
+    /// contain another.
+    NestedProject,
+    /// Another registered project resolves to the SAME session prefix, so the
+    /// two share one tmux namespace: `<prefix>-<slug>` can name a session of
+    /// either, and Claude's `--name` (the full session name) collides with it.
+    /// Addressing across projects is unaffected (it uses registry names), but
+    /// `close`, `send` and a peer's `SendMessage` can reach the wrong repo's
+    /// session. Warn; the fix is a prefix for one of them.
+    PrefixCollision,
+    /// Agent guidance was not delivered to a harness that is installed (today:
+    /// Codex, when the user set their own `developer_instructions`, or when it
+    /// could not tell). Info only — the user's own text winning is the design.
+    GuidanceSkipped,
     /// An invariant this tool is supposed to guarantee did not hold. ⚠ Not in
     /// §7's slug list either: it exists so an internal inconsistency is REPORTED
     /// rather than turned into a silent skip, which is the failure class the
@@ -278,6 +306,9 @@ mod tests {
         for (c, s) in [
             (Code::MissingSource, "missing-source"),
             (Code::StrayWorktree, "stray-worktree"),
+            (Code::NestedProject, "nested-project"),
+            (Code::PrefixCollision, "prefix-collision"),
+            (Code::GuidanceSkipped, "guidance-skipped"),
             (Code::NotLinked, "not-linked"),
             (Code::UnsafePath, "unsafe-path"),
             (Code::Shadowed, "shadowed"),

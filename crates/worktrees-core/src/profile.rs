@@ -244,6 +244,13 @@ pub struct Profile {
     /// launch runs `--strict-mcp-config` and drops any user-scope server.
     #[serde(default)]
     pub worktrees_mcp_mutations: bool,
+    /// Narrow cross-project reach for sessions under this profile (`off` or
+    /// `read`). It can only NARROW the user's `cross_project` setting — the
+    /// server takes the lower of the two (`reach::Reach`) — so a client-work
+    /// profile can be kept to its own repo whatever the global switch says.
+    /// `None` leaves the user's setting alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_mcp_cross_project: Option<String>,
 
     /// `--model`, when the profile pins one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -473,6 +480,58 @@ pub struct AiLaunch {
     /// `launch_cmd`, after `--name` for Claude: another AI tool
     /// would read it as something else entirely.
     pub opener: Option<String>,
+    /// Harness arguments that depend on the worktree, each ALREADY
+    /// shell-quoted (`harness::Adapter::place_flags` — Codex's permission mode,
+    /// whose auto-review sandbox needs the repo's git common dir). Filled by
+    /// `ops::ai_launch_for`, emitted by `launch_cmd` through the adapter's
+    /// `launch_args` head, right after the executable (before a `resume`
+    /// subcommand). Empty for claude.
+    pub place_flags: Vec<String>,
+    /// Agent guidance (`guidance::delivery`): words that go right after the
+    /// executable's own head words, already shell-quoted. Empty unless the repo
+    /// is worktrees-managed and the harness takes guidance per launch. Filled
+    /// by `ops::ai_launch_for`, emitted by `launch_cmd` for every adapter.
+    pub guidance: Vec<String>,
+    /// Owned planning's Claude plugin (`--plugin-dir <claude-plan>`), already
+    /// shell-quoted. Its OWN field and its own branch in `ops::ai_launch_for`:
+    /// it must not ride the guidance gate, which drops every flag when the
+    /// user turns guidance off (owned-planning §3.3). Emitted right after
+    /// `guidance`.
+    pub planning: Vec<String>,
+    /// The prompt plugin (`--plugin-dir <claude-prompt>`, already
+    /// shell-quoted): Claude's PermissionRequest hook, which keeps what a
+    /// permission prompt asks so serve can show one taller than its pane whole
+    /// (`pending`). On every Claude launch, whatever guidance and planning say;
+    /// filled by `ops::ai_launch_for`. Emitted after the adapter's tail
+    /// (`--name`) and before the opener, so it never comes between the ai
+    /// word and a resume arg.
+    pub prompt_hook: Vec<String>,
+    /// The model the user chose for THIS launch, validated
+    /// (`choice::validate_model`). Emitted by the adapter through the
+    /// registry's `model_arg`, on a fresh launch only — never on a resume, which
+    /// keeps the session's own model. `None`: the harness's default, which pi
+    /// does not have (`harness::Pi::prepare` resolves one or refuses).
+    pub model: Option<String>,
+    /// This launch resumes the place's conversation. Claude carries its resume
+    /// words in `cmd`; Codex resolves an exact UUID in `prepare`, and pi derives
+    /// its session id. Also tells the adapter not to replace the resumed model.
+    pub resume: bool,
+    /// The EXACT session a resume must attach to, for a harness that names one
+    /// (Codex). Resolved ONCE by the caller (`ops::resume_plan`) and carried
+    /// here, rather than re-derived in `prepare`: deriving it there meant the
+    /// history was walked twice per open, and left a fallback branch that no
+    /// test could reach — the branch guarding the very bug this exists for.
+    /// `None` with `resume` set means "nothing to attach to", which degrades to
+    /// a fresh launch and never to a picker.
+    pub resume_id: Option<String>,
+    /// The id a FRESH Claude conversation is to have (`--session-id <uuid>`),
+    /// chosen by the caller and recorded before the launch: an idea session
+    /// (`ideasessions`) knows its transcript's path without a probe. Only a UUID
+    /// is emitted, and never on a resume. `None` everywhere else.
+    pub session_id: Option<String>,
+    /// Launch even though the model host did not answer (`--force`, the app's
+    /// "launch anyway"). Never overrides a harness that cannot run at all.
+    pub force: bool,
 }
 
 /// Compose the profiled launch for claude: the config-dir swap plus the flags
@@ -523,6 +582,15 @@ pub fn claude_launch(base: &AiLaunch, p: &Profile, m: &Materialized) -> AiLaunch
         // the app's auto-resume gate match the PROGRAM, never this string.
         match_word: base.match_word.clone(),
         opener: base.opener.clone(),
+        place_flags: Vec::new(),
+        guidance: base.guidance.clone(),
+        planning: base.planning.clone(),
+        prompt_hook: base.prompt_hook.clone(),
+        model: base.model.clone(),
+        resume: base.resume,
+        resume_id: base.resume_id.clone(),
+        session_id: base.session_id.clone(),
+        force: base.force,
     }
 }
 
@@ -533,7 +601,7 @@ pub fn claude_launch(base: &AiLaunch, p: &Profile, m: &Materialized) -> AiLaunch
 /// must call THIS, so the copies cannot drift apart again.
 pub fn ai_word_of(ai_cmd: &str) -> String {
     let full = ai_cmd.split_whitespace().next().unwrap_or("");
-    let word = if full.is_empty() { "claude" } else { full };
+    let word = if full.is_empty() { crate::provider::CLAUDE.match_word } else { full };
     basename(word)
 }
 
@@ -543,10 +611,10 @@ fn basename(p: &str) -> String {
 
 /// Is this launch really claude, and was it really prepared?
 ///
-/// Moved here from the app (`lib.rs`) when the automation runner needed the
-/// identical guard: both are HEADLESS `claude -p` paths, neither has a pane a
-/// person can look at, and a second copy of this reasoning would be a second
-/// answer to "may we run this".
+/// Lives in core because the guard is about HEADLESS `claude -p` paths, which
+/// have no pane a person can look at; any surface that adds one must use this
+/// rather than a second copy of the reasoning about "may we run this". (The
+/// automation runner was the second caller until automations were removed.)
 ///
 /// ⚠ NOT `ai.match_word`. `ops::ai_launch_for` fails CLOSED when a profile
 /// cannot be materialized: it replaces `cmd` with a `printf '…' >&2` sentinel
@@ -572,7 +640,7 @@ pub fn claude_launch_check(cmd: &str, match_word: &str) -> Result<(), String> {
     }
     if match_word == "claude" {
         return Err(
-            "your AI profile could not be prepared, so claude was not launched — see the app log (Settings → Logs)"
+            "your AI profile could not be prepared, so claude was not launched — see the app log (Settings → Data & privacy → Logs)"
                 .into(),
         );
     }
@@ -588,6 +656,15 @@ impl AiLaunch {
             cmd: ai_cmd.to_string(),
             match_word: ai_word_of(ai_cmd),
             opener: None,
+            place_flags: Vec::new(),
+            guidance: Vec::new(),
+            planning: Vec::new(),
+            prompt_hook: Vec::new(),
+            model: None,
+            resume: false,
+            resume_id: None,
+            session_id: None,
+            force: false,
         }
     }
 
@@ -597,9 +674,15 @@ impl AiLaunch {
     /// `sh -ic` runs. The caller separately wraps the whole body in `tmux::sq`
     /// for tmux's own parse — two nested layers, each quoting for a different
     /// reader.
+    ///
+    /// The harness's own `launch_env` follows the profile's (empty for every
+    /// harness today; it is where a per-launch value would ride).
     pub fn shell_prefix(&self) -> String {
+        let harness = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty());
+        let extra = harness.map(|a| a.launch_env(self)).unwrap_or_default();
         self.env
             .iter()
+            .chain(extra.iter())
             // Values are quoted; a KEY cannot be, since `K=v` is shell syntax.
             // `env` is a pub field, so the day a phase adds profile-defined env
             // vars a key of `X; evil #` would inject straight into the inner
@@ -640,23 +723,25 @@ impl AiLaunch {
     /// neither: `ai_word_of(cmd)` is the program actually run, and `match_word`
     /// alone would say `claude` for the printf case too.
     pub fn launch_cmd(&self, session: &str) -> String {
-        let provider = ai_word_of(&self.cmd);
-        if self.cmd.is_empty() || (provider != "claude" && provider != "codex") {
+        let Some(adapter) = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty()) else {
             return self.cmd.clone();
+        };
+        // The adapter's words: `head` right after the executable (so a resume
+        // SUBCOMMAND like Codex's `resume --last` comes after them), `tail` on
+        // the end — before the opener, which must never follow `-r` directly.
+        let args = adapter.launch_args(self, session);
+        let split = self.cmd.find(char::is_whitespace).unwrap_or(self.cmd.len());
+        let mut cmd = self.cmd[..split].to_string();
+        for w in args.head.iter().chain(&self.guidance).chain(&self.planning) {
+            cmd.push(' ');
+            cmd.push_str(w);
         }
-        // Worktrees-owned Codex panes use ChatGPT account sign-in. Put the
-        // config override immediately after the executable, before a possible
-        // `resume` subcommand, and leave Codex's own browser OAuth flow and
-        // credential store to the CLI. No Worktrees API key is created or read.
-        let mut cmd = if provider == "codex" {
-            let split = self.cmd.find(char::is_whitespace).unwrap_or(self.cmd.len());
-            format!("{} -c forced_login_method=chatgpt{}", &self.cmd[..split], &self.cmd[split..])
-        } else { self.cmd.clone() };
-        if provider == "claude" && !session.is_empty() {
-            cmd.push_str(" --name ");
-            cmd.push_str(&shell_quote(session));
+        cmd.push_str(&self.cmd[split..]);
+        for w in args.tail.iter().chain(&self.prompt_hook) {
+            cmd.push(' ');
+            cmd.push_str(w);
         }
-        if let Some(o) = self.opener.as_deref().filter(|o| !o.trim().is_empty()) {
+        if let Some(o) = self.opener.as_deref().filter(|o| !o.trim().is_empty() && adapter.opener_in_argv()) {
             cmd.push(' ');
             cmd.push_str(&shell_quote(o));
         }
@@ -668,6 +753,9 @@ impl AiLaunch {
         format!("{}{}; {}", self.shell_prefix(), self.launch_cmd(session), keep)
     }
 }
+
+/// The `-c` value that lets Codex fall back to CLAUDE.md (see `launch_cmd`).
+pub const CODEX_DOC_FALLBACK: &str = r#"project_doc_fallback_filenames=["CLAUDE.md"]"#;
 
 /// A shell-safe environment variable NAME.
 fn is_env_name(k: &str) -> bool {
@@ -745,17 +833,10 @@ pub struct Materialized {
 fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let dir = path.parent().ok_or("no parent dir")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    // Temp in the SAME directory so rename(2) is atomic (same filesystem).
-    // The name carries pid + a counter as well as the target's name: two
-    // materializations of the SAME profile would otherwise pick the identical
-    // temp path, and one could rename the other's half-written file into place —
-    // exposing exactly the partial file this dance exists to prevent.
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("f");
-    let uniq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = dir.join(format!(".{name}.{}.{uniq}.tmp", std::process::id()));
-    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    // A temp of its own per call (`fsx`): two materializations of the SAME
+    // profile must not share one, or one could rename the other's half-written
+    // file into place — exposing exactly the partial file this exists to prevent.
+    crate::fsx::write_atomic(path, bytes, None).map_err(|e| e.to_string())
 }
 
 /// Every filesystem location materialization touches, in one struct.
@@ -859,7 +940,13 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
     if p.worktrees_mcp {
         match paths.worktrees_bin.clone().filter(|b| b.is_absolute()) {
             Some(bin) => {
-                let args: Vec<&str> = if p.worktrees_mcp_mutations { vec!["mcp", "--mutations"] } else { vec!["mcp"] };
+                let mut args: Vec<&str> = if p.worktrees_mcp_mutations { vec!["mcp", "--mutations"] } else { vec!["mcp"] };
+                // Only a value the server understands is passed; anything else
+                // would be read there as `off` anyway (it fails closed), but a
+                // stanza should not carry noise into every launch.
+                if let Some(l) = p.worktrees_mcp_cross_project.as_deref().and_then(crate::reach::Level::parse) {
+                    args.extend(["--cross-project", l.as_str()]);
+                }
                 servers.insert(
                     "worktrees".to_string(),
                     serde_json::json!({
@@ -1122,20 +1209,44 @@ fn global_mcp_servers(user: &serde_json::Value) -> Map<String, serde_json::Value
 /// every materialization — an absolute path baked into a profile goes stale the
 /// moment the binary moves or the profile is carried to another machine.
 pub fn worktrees_bin() -> Option<PathBuf> {
+    worktrees_bin_in(
+        std::env::var_os("WORKTREES_CLI_BIN").map(PathBuf::from),
+        std::env::current_exe().ok(),
+        std::env::var("PATH").ok().as_deref(),
+    )
+}
+
+/// The seam behind [`worktrees_bin`]: the override, this executable and `PATH`.
+///
+/// Never a CLI an app bundle carries ([`is_bundled_cli`]): what this returns
+/// is written into the user's global MCP configs, hooks and tmux panes, all of
+/// which outlive the app, and that copy is the app's own.
+fn worktrees_bin_in(over: Option<PathBuf>, exe: Option<PathBuf>, path: Option<&str>) -> Option<PathBuf> {
     // The sandbox app builds this branch's CLI before launch. MCP entries made
     // while testing it must point at that binary, not an older installed CLI.
-    if let Some(bin) = std::env::var_os("WORKTREES_CLI_BIN").map(PathBuf::from)
-        .filter(|p| p.is_absolute() && is_exec(p)) {
+    if let Some(bin) = over.filter(|p| p.is_absolute() && !is_bundled_cli(p) && is_exec(p)) {
         return Some(bin);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if exe.file_name().and_then(|s| s.to_str()) == Some("worktrees") {
+    if let Some(exe) = exe {
+        if exe.file_name().and_then(|s| s.to_str()) == Some("worktrees") && !is_bundled_cli(&exe) {
             return Some(exe);
         }
     }
-    // The app links core in-process, so current_exe() is the app bundle — fall
-    // back to whatever `worktrees` is on PATH.
-    bin_on_path("worktrees")
+    // The app links core in-process, so current_exe() is the app bundle; serve
+    // runs as the bundle's CLI. Either way, whatever `worktrees` is on PATH.
+    on_path(path, "worktrees").find(|c| !is_bundled_cli(c))
+}
+
+/// True for the CLI an app bundle carries for its own use (`sidecar.sh`):
+/// `<x>.app/Contents/MacOS/worktrees`, or on Linux `usr/lib/<x>/worktrees`,
+/// which is `/usr/lib/worktrees` from a .deb and `$APPDIR/usr/lib/worktrees`
+/// in an AppImage. Told apart by WHERE it is, because nothing else differs: it
+/// is the same build install.sh ships, and serve is started with `APPDIR`
+/// scrubbed (`childenv`), so the variable says nothing there.
+pub fn is_bundled_cli(p: &Path) -> bool {
+    let up = |n: usize| p.ancestors().nth(n).and_then(Path::file_name);
+    let is = |n: usize, name: &str| up(n) == Some(std::ffi::OsStr::new(name));
+    (is(1, "MacOS") && is(2, "Contents")) || (is(2, "lib") && is(3, "usr"))
 }
 
 /// The first executable named `name` on `PATH`, as an absolute path.
@@ -1146,12 +1257,16 @@ pub fn worktrees_bin() -> Option<PathBuf> {
 /// cloned repo. A repo shipping a file named `worktrees` would otherwise be
 /// written into mcp.json as a command for claude to spawn.
 pub fn bin_on_path(name: &str) -> Option<PathBuf> {
-    std::env::var("PATH").ok().and_then(|path| {
-        path.split(':')
-            .filter(|d| d.starts_with('/'))
-            .map(|d| PathBuf::from(d).join(name))
-            .find(|c| is_exec(c))
-    })
+    on_path(std::env::var("PATH").ok().as_deref(), name).next()
+}
+
+/// Every executable named `name` on `path`, in order ([`bin_on_path`]'s rules).
+fn on_path<'a>(path: Option<&'a str>, name: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
+    path.unwrap_or("")
+        .split(':')
+        .filter(|d| d.starts_with('/'))
+        .map(move |d| PathBuf::from(d).join(name))
+        .filter(|c| is_exec(c))
 }
 
 /// The Codex CLI may be bundled with its VS Code extension instead of linked
@@ -1389,9 +1504,7 @@ fn write_atomic(path: &Path, ps: &Profiles) -> Result<(), String> {
     let dir = path.parent().ok_or("no parent dir for profiles")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_string_pretty(ps).map_err(|e| e.to_string())?;
-    let tmp = dir.join(".profiles.json.tmp");
-    fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    crate::fsx::write_atomic(path, json.as_bytes(), None).map_err(|e| e.to_string())
 }
 
 /// Read-under-lock → mutate → atomic write. Preserves unknown keys and every
@@ -1634,6 +1747,15 @@ mod tests {
             cmd: "claude --append-system-prompt-file /data/profiles/work/rules.md".into(),
             match_word: ai_word_of("claude"),
             opener: None,
+            place_flags: Vec::new(),
+            guidance: Vec::new(),
+            planning: Vec::new(),
+            prompt_hook: Vec::new(),
+            model: None,
+            resume: false,
+            resume_id: None,
+            session_id: None,
+            force: false,
         };
         assert_eq!(l.match_word, "claude", "adoption matches the program, not the env prefix");
         assert_eq!(l.shell_prefix(), "CLAUDE_CONFIG_DIR='/data/profiles/work' ");
@@ -1663,6 +1785,15 @@ mod tests {
             cmd: "claude -r".into(),
             match_word: "claude".into(),
             opener: None,
+            place_flags: Vec::new(),
+            guidance: Vec::new(),
+            planning: Vec::new(),
+            prompt_hook: Vec::new(),
+            model: None,
+            resume: false,
+            resume_id: None,
+            session_id: None,
+            force: false,
         };
         assert_eq!(
             l.pane0_body(keep),
@@ -1675,11 +1806,17 @@ mod tests {
         let keep = "exec \"${SHELL:-/bin/sh}\"";
         // The name rides after everything the launch already carried…
         assert_eq!(AiLaunch::plain("claude").launch_cmd("proj-feat"), "claude --name 'proj-feat'");
-        assert_eq!(AiLaunch::plain("codex").launch_cmd("proj-feat"), "codex -c forced_login_method=chatgpt");
-        assert_eq!(AiLaunch::plain("codex resume --last").launch_cmd("proj-feat"), "codex -c forced_login_method=chatgpt resume --last");
+        // Codex: sign-in, the CLAUDE.md fallback, inline mode, then the
+        // permission flags — all before a `resume` subcommand, which would
+        // otherwise own them.
+        let fb = r#"-c 'project_doc_fallback_filenames=["CLAUDE.md"]' --no-alt-screen"#;
+        assert_eq!(AiLaunch::plain("codex").launch_cmd("proj-feat"), format!("codex -c forced_login_method=chatgpt {fb}"));
+        let mut resumed = AiLaunch::plain("codex resume --last");
+        resumed.place_flags = vec!["--approve-for-me".into()];
+        assert_eq!(resumed.launch_cmd("proj-feat"), format!("codex -c forced_login_method=chatgpt {fb} --approve-for-me resume --last"));
         let mut codex = AiLaunch::plain("codex");
         codex.opener = Some("Read .planning/brief.md and begin.".into());
-        assert_eq!(codex.launch_cmd("proj-feat"), "codex -c forced_login_method=chatgpt 'Read .planning/brief.md and begin.'");
+        assert_eq!(codex.launch_cmd("proj-feat"), format!("codex -c forced_login_method=chatgpt {fb} 'Read .planning/brief.md and begin.'"));
         // …including the resume arg, which must NOT be followed by the opener:
         // `-r` takes an optional session id and would swallow it.
         let mut l = AiLaunch::plain("claude -r");
@@ -1695,6 +1832,15 @@ mod tests {
             cmd: "claude --model 'opus'".into(),
             match_word: "claude".into(),
             opener: None,
+            place_flags: Vec::new(),
+            guidance: Vec::new(),
+            planning: Vec::new(),
+            prompt_hook: Vec::new(),
+            model: None,
+            resume: false,
+            resume_id: None,
+            session_id: None,
+            force: false,
         };
         assert_eq!(
             prof.pane0_body_for(keep, "proj-x"),
@@ -1713,6 +1859,30 @@ mod tests {
         // An empty name adds no flag; a quote in the name is quoted, not injected.
         assert_eq!(AiLaunch::plain("claude").launch_cmd(""), "claude");
         assert_eq!(AiLaunch::plain("claude").launch_cmd("a'b"), "claude --name 'a'\\''b'");
+    }
+
+    #[test]
+    fn the_planning_plugin_follows_guidance_on_the_launch_line() {
+        let mut l = AiLaunch::plain("claude");
+        l.guidance = vec!["--plugin-dir".into(), "'/g/claude'".into()];
+        l.planning = vec!["--plugin-dir".into(), "'/p/claude-plan'".into()];
+        let cmd = l.launch_cmd("repo-x");
+        let (g, p) = (cmd.find("/g/claude").unwrap(), cmd.find("/p/claude-plan").unwrap());
+        assert!(g < p, "{cmd}");
+        assert!(cmd.starts_with("claude --plugin-dir '/g/claude' --plugin-dir '/p/claude-plan'"), "{cmd}");
+        // with guidance off, planning still rides
+        l.guidance.clear();
+        assert!(l.launch_cmd("repo-x").starts_with("claude --plugin-dir '/p/claude-plan'"));
+        // and the prompt plugin rides after `--name` and before the opener,
+        // so a resume arg stays beside the ai word
+        l.prompt_hook = vec!["--plugin-dir".into(), "'/h/claude-prompt'".into()];
+        assert_eq!(l.launch_cmd("repo-x"), "claude --plugin-dir '/p/claude-plan' --name 'repo-x' --plugin-dir '/h/claude-prompt'");
+        l.planning.clear();
+        let r = AiLaunch { cmd: "claude -r".into(), opener: Some("Read .planning/brief.md and begin.".into()), ..l.clone() };
+        assert_eq!(
+            r.launch_cmd("repo-x"),
+            "claude -r --name 'repo-x' --plugin-dir '/h/claude-prompt' 'Read .planning/brief.md and begin.'"
+        );
     }
 
     #[test]
@@ -1736,6 +1906,15 @@ mod tests {
             cmd: "claude".into(),
             match_word: "claude".into(),
             opener: None,
+            place_flags: Vec::new(),
+            guidance: Vec::new(),
+            planning: Vec::new(),
+            prompt_hook: Vec::new(),
+            model: None,
+            resume: false,
+            resume_id: None,
+            session_id: None,
+            force: false,
         };
         assert_eq!(l.shell_prefix(), "CLAUDE_CONFIG_DIR='/tmp/a dir/it'\\''s' ");
     }
@@ -2137,12 +2316,131 @@ mod tests {
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
         assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
 
+        // a profile may narrow cross-project reach; the server takes the lower
+        let pn = Profile { worktrees_mcp_cross_project: Some("off".into()), ..pm.clone() };
+        let out = materialize_with(&paths, &pn, "/w", "/repo").unwrap();
+        let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
+        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations", "--cross-project", "off"]));
+        let pj = Profile { worktrees_mcp_cross_project: Some("junk".into()), ..pm.clone() };
+        let out = materialize_with(&paths, &pj, "/w", "/repo").unwrap();
+        let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
+        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+
         // unresolvable → warn and carry on, never a failed launch
         paths.worktrees_bin = None;
         let out = materialize_with(&paths, &p, "/w", "/repo").unwrap();
         assert!(out.warnings.iter().any(|w| w.contains("no `worktrees` binary")), "{:?}", out.warnings);
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
         assert!(mcp["mcpServers"].get("worktrees").is_none());
+    }
+
+    /// An executable `worktrees` at `rel` under `root`.
+    fn exe_at(root: &Path, rel: &str) -> PathBuf {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn the_cli_an_app_bundle_carries_is_never_handed_out() {
+        // serve runs as the app's private sidecar, so current_exe() is inside
+        // the bundle — an AppImage's is a mount that dies with the app. What is
+        // handed out ends up in the user's global MCP config, hooks and panes.
+        let t = tmp("bundled");
+        let user = exe_at(&t.0, "home/.local/bin/worktrees");
+        let path = format!("{}:/usr/bin", user.parent().unwrap().display());
+        let bundles = [
+            exe_at(&t.0, "Applications/Worktrees Server.app/Contents/MacOS/worktrees"),
+            exe_at(&t.0, "tmp/.mount_worktrAbC123/usr/lib/worktrees/worktrees"),
+            exe_at(&t.0, "deb/usr/lib/worktrees/worktrees"),
+        ];
+        for b in &bundles {
+            assert_eq!(worktrees_bin_in(None, Some(b.clone()), Some(&path)), Some(user.clone()), "as {}", b.display());
+            // ...and with no CLI installed, none: mcp_status says cli-missing
+            assert_eq!(worktrees_bin_in(None, Some(b.clone()), Some("/nonexistent")), None, "as {}", b.display());
+            // not on PATH either, even listed ahead of the user's CLI
+            let ahead = format!("{}:{path}", b.parent().unwrap().display());
+            assert_eq!(worktrees_bin_in(None, None, Some(&ahead)), Some(user.clone()), "PATH {ahead}");
+            // nor as the sandbox's override
+            assert_eq!(worktrees_bin_in(Some(b.clone()), None, Some(&path)), Some(user.clone()), "override {}", b.display());
+        }
+    }
+
+    #[test]
+    fn a_cli_outside_a_bundle_is_still_itself() {
+        // What main has always done: the CLI points at itself, the app (in-process,
+        // `Contents/MacOS/app`) at PATH, and the sandbox at its override.
+        let t = tmp("unbundled");
+        let user = exe_at(&t.0, "home/.local/bin/worktrees");
+        let other = exe_at(&t.0, "opt/homebrew/bin/worktrees");
+        let path = format!("{}:{}", other.parent().unwrap().display(), user.parent().unwrap().display());
+        for own in [
+            user.clone(),
+            exe_at(&t.0, "repo/target/release/worktrees"),
+            exe_at(&t.0, "usr/local/lib/worktrees/worktrees"),
+            exe_at(&t.0, "home/.cargo/bin/worktrees"),
+        ] {
+            assert_eq!(worktrees_bin_in(None, Some(own.clone()), Some(&path)), Some(own.clone()));
+        }
+        let app = exe_at(&t.0, "Applications/worktrees.app/Contents/MacOS/app");
+        assert_eq!(worktrees_bin_in(None, Some(app.clone()), Some(&path)), Some(other.clone()));
+        let built = exe_at(&t.0, "wt/target/release/worktrees");
+        assert_eq!(worktrees_bin_in(Some(built.clone()), Some(app.clone()), Some(&path)), Some(built));
+        assert_eq!(worktrees_bin_in(Some("rel/worktrees".into()), Some(app), Some(&path)), Some(other));
+    }
+
+    #[test]
+    fn a_bundled_cli_is_told_apart_by_where_it_is() {
+        for p in [
+            "/Applications/worktrees.app/Contents/MacOS/worktrees",
+            "/Users/x/scratch/Worktrees Server.app/Contents/MacOS/worktrees",
+            "/repo/target/release/bundle/macos/worktrees.app/Contents/MacOS/worktrees",
+            "/usr/lib/worktrees/worktrees",
+            "/tmp/.mount_worktrAbC123/usr/lib/worktrees/worktrees",
+            "/tmp/squashfs-root/usr/lib/worktrees/worktrees",
+        ] {
+            assert!(is_bundled_cli(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/Users/x/.local/bin/worktrees",
+            "/opt/homebrew/bin/worktrees",
+            "/opt/homebrew/Cellar/worktrees/0.42.0/bin/worktrees",
+            "/usr/local/bin/worktrees",
+            "/usr/local/lib/worktrees/worktrees",
+            "/usr/bin/worktrees",
+            "/home/x/.cargo/bin/worktrees",
+            "/repo/target/release/worktrees",
+            "/lib/worktrees",
+            "worktrees",
+        ] {
+            assert!(!is_bundled_cli(Path::new(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn every_place_a_bundle_puts_the_cli_is_one_the_rule_knows() {
+        // tauri.conf.json's `files` decide where each format carries it; a
+        // layout the rule missed would hand the bundle's copy out again.
+        let conf = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/src-tauri/tauri.conf.json")).unwrap();
+        let conf: serde_json::Value = serde_json::from_str(&conf).unwrap();
+        let b = &conf["bundle"];
+        let mut seen = 0;
+        for (files, root) in [
+            (&b["macOS"]["files"], "/Applications/worktrees.app/Contents"), // macOS `files` are under Contents
+            (&b["linux"]["deb"]["files"], "/"),
+            (&b["linux"]["appimage"]["files"], "/tmp/.mount_worktrAbC123"),
+        ] {
+            for (dest, src) in files.as_object().expect("a `files` table") {
+                if src == "binaries/worktrees" {
+                    let at = Path::new(root).join(dest.trim_start_matches('/'));
+                    assert!(is_bundled_cli(&at), "{} is not recognised as the bundle's CLI", at.display());
+                    seen += 1;
+                }
+            }
+        }
+        assert_eq!(seen, 3, "one CLI per bundle format");
     }
 
     #[test]

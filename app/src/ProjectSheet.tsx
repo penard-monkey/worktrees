@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useEscape } from "./useEscape";
 import * as Icons from "./icons";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./ipc";
 import type { ProfilesInfo } from "./ProfilesPanel";
+import { AgentFixButton, AgentSetupSection, RulesSection, openPr, useAgentSetup, type AgentSetupStatus } from "./AgentSetup";
+import { projectTodos, type Remedies, type Todo, type TodoHealth } from "./projectTodos";
+import { LEVEL_WORDS, ProjectRow, writeProjectPlanning, type PlanningStatus } from "./PlanningPanel";
+import { useArmed } from "./useArmed";
 
 // Right-side slide-over for ONE project (proposal §10). It stays a sheet:
 // unlike Settings, it is about the thing selected in the tree behind it.
@@ -88,6 +92,49 @@ export function issueCount(r: DoctorReport | null | undefined): number {
   return (r?.findings ?? []).filter((f) => f.severity !== "info").length;
 }
 
+/** What each actionable finding needs, by the ONE command (or the lack of
+ * one) that clears it. The To do list turns this into a row per remedy, and it
+ * has to be right, because a row's button is a promise: `issueCount` under a
+ * Relink button claimed a plain relink would clear a `copy-stale` it
+ * deliberately leaves alone (materialize::plan_one), a `no-slot` that only
+ * provision allocates, and an `unknown-key` nothing but an edit removes.
+ *
+ * Same population as `issueCount` (non-info), so the four always sum to it.
+ * The codes are `diag::Code`, kebab-cased. `dangling-link` is NOT relink's:
+ * it travels with `missing-source` (the file is gone from main), which no
+ * command here can conjure. Anything unknown — a code added to core after this
+ * list — lands in `manual`, the one bucket that promises no button. */
+export function remedies(r: DoctorReport | null | undefined): Remedies {
+  const out: Remedies = { relink: 0, force: 0, provision: 0, stray: 0, registry: 0, manual: 0 };
+  for (const f of r?.findings ?? []) {
+    if (f.severity === "info") continue;
+    switch (f.code) {
+      case "not-linked":
+      case "wrong-mode":
+        out.relink++; break;
+      case "shadowed":
+      case "copy-stale":
+        out.force++; break;
+      case "no-slot":
+      case "missing-port":
+        out.provision++; break;
+      // Named, not left to `default:`. Its remedy is a `git worktree move`, and
+      // the manual bucket this used to land in says "edit .worktrees.toml".
+      case "stray-worktree":
+        out.stray++; break;
+      // Facts about the project REGISTRY, not this repo's config: one
+      // registered project inside another, or two sharing a session prefix.
+      // Neither is fixed by editing .worktrees.toml (manual's promise).
+      case "nested-project":
+      case "prefix-collision":
+        out.registry++; break;
+      default:
+        out.manual++;
+    }
+  }
+  return out;
+}
+
 /** A report that did not RUN — `cmd_doctor` exited on a guard (an unreadable
  * `.worktrees.toml`, a bad worktree name) before it could emit any JSON, so
  * `findings: []` here means "nothing was measured", never "nothing is wrong".
@@ -114,8 +161,44 @@ export function ProjectSheet({
   onClose,
   onReport,
   onConfigWritten,
+  todoFocus = false,
+  health = null,
+  agentStatus = null,
+  onAgentLoaded,
+  planning = null,
+  onPlanningChanged,
+  onOpenPlanningSettings,
+  onReviewLane,
+  onOpenLane,
+  onRemoveLane,
 }: {
   open: boolean;
+  /** Open the `agent-instructions` branch's review lane (a place + an agent on
+   *  a brief). Also called by the sheet itself after a LOCAL Fix / Apply. */
+  onReviewLane: (root: string) => void;
+  /** Go to the place already reviewing the branch. */
+  onOpenLane: (root: string, slug: string) => void;
+  /** Remove a review place whose PR GitHub calls merged (core re-asks). */
+  onRemoveLane: (root: string) => Promise<void>;
+  /** App's `planning_status` — the ONE copy Settings → Planning also shows,
+   *  so a change in either is a change in both. */
+  planning?: PlanningStatus | null;
+  onPlanningChanged: (s: PlanningStatus) => void;
+  /** Settings → Planning: the global default and the explanation live there. */
+  onOpenPlanningSettings: () => void;
+  /** Opened from "Repair / upgrade…" or the header's to-do badge: bring the
+   *  To do list into view (it is the first section, so this is belt-and-braces
+   *  for a sheet that was already scrolled). */
+  todoFocus?: boolean;
+  /** App's last sweep for this root — what the To do list shows until the
+   *  sheet's own doctor run and agent probe land, so it is never empty for the
+   *  second those take. */
+  health?: TodoHealth | null;
+  agentStatus?: AgentSetupStatus | null;
+  /** Every agent-setup read this sheet makes (on open, Re-check, after a
+   *  Fix) — App stores it, so the header badge and the menu agree with the
+   *  sheet at once instead of at the next 5-minute sweep. */
+  onAgentLoaded: (root: string, s: AgentSetupStatus) => void;
   /** Worktrees registered outside `.worktrees/` (from the snapshot's `strays`). */
   strays?: Stray[];
   root: string;
@@ -139,8 +222,10 @@ export function ProjectSheet({
   // Arm-then-confirm for the one destructive control in this sheet (`--force`),
   // same two-click shape as .pop-item.danger / .ctrl.sm.danger elsewhere. It is
   // disarmed by every state change below — an armed button surviving a re-check
-  // would fire against findings it was never aimed at.
-  const [armed, setArmed] = useState(false);
+  // would fire against findings it was never aimed at — and it expires
+  // (useArmed), so one armed and forgotten does not fire on a stray click.
+  const arm = useArmed<"force">();
+  const armed = arm.armed === "force";
 
   // Errors are NEVER swallowed: they surface in this sheet's own error area AND
   // land in app.log (ProjectSheet has no fail() — same shape as SettingsSheet).
@@ -149,11 +234,27 @@ export function ProjectSheet({
     invoke("log_event", { level: "error", msg: m }).catch(() => {});
   }, []);
 
+  // For a section that shows its OWN error inline (Agent setup): log it, but do
+  // not also paint it into the Health section's error area.
+  const logError = useCallback((m: string) => {
+    invoke("log_event", { level: "error", msg: m }).catch(() => {});
+  }, []);
+
+  // The agent-setup state, owned here so the To do row and the Agent setup
+  // section press ONE Fix with one arm (see `useAgentSetup`).
+  const agent = useAgentSetup(root, open, onAgentLoaded, logError, onReviewLane);
+  const [laneBusy, setLaneBusy] = useState(false);
+  // Set when a To do row ran something, so that row's output shows beside it
+  // instead of only in the section further down.
+  const [todoRan, setTodoRan] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const todoRef = useRef<HTMLElement | null>(null);
+
   // One re-read of everything this sheet shows. Also the `finally` step of every
   // action below — see the hazard note on `run`.
   const refresh = useCallback(async () => {
     setChecking(true);
-    setArmed(false);
+    arm.disarm();
     try {
       // The mock harness returns null for an unmocked command, so every typed
       // invoke here has to tolerate null rather than assume a shape.
@@ -179,7 +280,8 @@ export function ProjectSheet({
     setLog("");
     setErr(null);
     setShowToml(false);
-    setArmed(false);
+    arm.disarm();
+    setTodoRan(false);
     refresh();
     // On sheet-open only: profiles_info does a filesystem probe per profile, so
     // it must never ride the 3s poll.
@@ -193,6 +295,10 @@ export function ProjectSheet({
 
   useEscape(onClose, open);
 
+  useEffect(() => {
+    if (open && todoFocus) todoRef.current?.scrollIntoView({ block: "nearest" });
+  }, [open, todoFocus]);
+
   // Every action shares this shape, copied from the CLI-update block in
   // SettingsSheet INCLUDING the hazard it already solved: state is re-read in
   // `finally` BEFORE the buttons come back, because a stale-enabled button in
@@ -200,7 +306,7 @@ export function ProjectSheet({
   const run = async (kind: "relink" | "force" | "provision" | "init", cmdline: string, cmd: string, args: Record<string, unknown>) => {
     if (running) return;
     setRunning(kind);
-    setArmed(false);
+    arm.disarm();
     setErr(null);
     setLog(`$ worktrees ${cmdline}\n`);
     try {
@@ -248,6 +354,25 @@ export function ProjectSheet({
   // not what it was triggered by.
   const forceable = broken ? [] : forcible(report);
   const offerForce = forceable.some((f) => f.severity !== "info");
+  // The sheet's own reads win once they exist; App's sweep fills the gap.
+  const todoHealth: TodoHealth | null = report
+    ? { issues, error: broken ? (report.error ?? "doctor could not run") : null, remedies: remedies(broken ? null : report) }
+    : health;
+  const canProvision = !!cfg?.ports && !cfg?.error;
+  // The Health section's --force arm, shared: one armed state, whichever of
+  // the two buttons armed it.
+  const reseed = () => arm.confirm("force", () => {
+    run("force", "relink --all --force", "relink", { repo: root, slug: null, force: true });
+  });
+  const todos = projectTodos(todoHealth, agent.status ?? agentStatus);
+  const canRelink = !!cfg?.exists && !cfg?.error;
+  const show = (section: Todo["section"]) => {
+    const sel = section === "health" ? '[data-section="health"]'
+      : section === "strays" ? '[data-section="strays"]'
+      : section === "rules" ? '[data-testid="project-rules"]'
+      : '[data-testid="agent-setup"]';
+    bodyRef.current?.querySelector<HTMLElement>(sel)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
 
   return (
     <div className="scrim" onClick={onClose}>
@@ -257,7 +382,87 @@ export function ProjectSheet({
           <button className="icon-btn" title="close (Esc)" onClick={onClose}><Icons.X /></button>
         </header>
 
-        <div className="settings-body">
+        <div className="settings-body" ref={bodyRef}>
+          {(todos.length > 0 || todoFocus) && (
+            <section className="setting" ref={todoRef} data-testid="project-todos">
+              <label>To do</label>
+              {todos.length === 0 ? (
+                <div className="hint">✓ Nothing to repair or upgrade here.</div>
+              ) : (
+                <div className="todo-list">
+                  {todos.map((t, i) => {
+                    // The Fix commit carries the dirs AND the skills: its button
+                    // shows once, on the first row that uses it, and the other
+                    // row's label already says "same commit".
+                    const firstFix = t.action === "agent-fix" && todos.findIndex((x) => x.action === "agent-fix") === i;
+                    return (
+                      <div className="todo-row" key={t.id} data-todo={t.id}>
+                        <span className={"todo-dot " + t.sev} />
+                        <span className="todo-label">{t.label}</span>
+                        <span className="todo-acts">
+                          {t.action === "relink" && (
+                            <button className="ctrl sm" data-testid="todo-relink" disabled={busy || !canRelink}
+                              title={canRelink ? "worktrees relink --all" : "no readable .worktrees.toml — see Health"}
+                              onClick={() => { setTodoRan(true); run("relink", "relink --all", "relink", { repo: root, slug: null, force: false }); }}>
+                              {running === "relink" ? "Relinking…" : "Relink"}
+                            </button>
+                          )}
+                          {t.action === "force" && (
+                            <button className={"ctrl sm danger" + (armed ? " armed" : "")} data-testid="todo-force"
+                              disabled={busy || !canRelink}
+                              title="re-seed declared copies from main and move a shadowing file aside as .bak"
+                              onClick={() => { setTodoRan(true); reseed(); }}>
+                              {running === "force" ? "Re-seeding…" : armed ? `Overwrite ${forceable.length} file${forceable.length === 1 ? "" : "s"}?` : "Re-seed…"}
+                            </button>
+                          )}
+                          {t.action === "provision" && (
+                            <button className="ctrl sm" data-testid="todo-provision" disabled={busy || !canProvision}
+                              title={canProvision ? "worktrees provision --all" : "no [ports] in a readable .worktrees.toml — see Health"}
+                              onClick={() => { setTodoRan(true); run("provision", "provision --all", "provision", { repo: root, slug: null }); }}>
+                              {running === "provision" ? "Provisioning…" : "Provision"}
+                            </button>
+                          )}
+                          {firstFix && <AgentFixButton ctl={agent} onPress={() => setTodoRan(true)} />}
+                          {t.action === "review" && (
+                            <button className="ctrl sm" data-testid="todo-review" disabled={agent.running}
+                              title="open a place on agent-instructions with an agent that explains it and applies or abandons it on your word"
+                              onClick={() => onReviewLane(root)}>
+                              Review
+                            </button>
+                          )}
+                          {t.action === "open-lane" && agent.status?.repo.pending_place && (
+                            <button className="ctrl sm" data-testid="todo-open-lane"
+                              onClick={() => onOpenLane(root, agent.status!.repo.pending_place!)}>
+                              Open
+                            </button>
+                          )}
+                          {t.action === "remove-lane" && (
+                            <button className="ctrl sm" data-testid="todo-remove-lane" disabled={laneBusy}
+                              title="the PR is merged: remove the review place and the branch (GitHub is asked again first; a place with uncommitted changes is refused)"
+                              onClick={async () => {
+                                setLaneBusy(true);
+                                try { await onRemoveLane(root); } finally { await agent.load(); setLaneBusy(false); }
+                              }}>
+                              {laneBusy ? "Removing…" : "Remove the place"}
+                            </button>
+                          )}
+                          {t.id === "agent-pending" && agent.outcome?.pr_url && (
+                            <button className="ctrl sm" onClick={() => openPr(agent.outcome!.pr_url!, logError)}>
+                              Open PR <Icons.ExternalLink size={12} />
+                            </button>
+                          )}
+                          <button className="ctrl sm" data-testid={`todo-show|${t.id}`} onClick={() => show(t.section)}>Details</button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {todoRan && log && <pre className="update-log">{log}</pre>}
+              {todoRan && agent.log && <pre className="update-log">{agent.log}</pre>}
+            </section>
+          )}
+
           <section className="setting">
             <label>
               Config
@@ -297,21 +502,36 @@ export function ProjectSheet({
                 </>
               )}
             </div>
+            {/* One home for the file's actions, and they are mutually
+                exclusive: Open when it exists, Write when it does not. Before
+                this, a project with no config offered ONLY a disabled Open —
+                the create action lived in "Suggested config", which renders
+                only when `qualifies`, so a repo with no credential files, no
+                ports and no compose could not get a config at all. That is the
+                exact repo the To-do sends here telling you to edit one. */}
             <div className="ver-actions">
-              <button className="ctrl sm" onClick={openConfig} disabled={!cfg?.exists}>Open .worktrees.toml</button>
+              {cfg?.exists ? (
+                <button className="ctrl sm" onClick={openConfig}>Open .worktrees.toml</button>
+              ) : (
+                <button className="ctrl sm" disabled={busy} data-testid="config-write"
+                  onClick={() => run("init", "init", "init_write", { repo: root })}>
+                  {running === "init" ? "Writing…" : "Write .worktrees.toml"}
+                </button>
+              )}
               <button className="ctrl sm" onClick={refresh} disabled={checking || busy}>
                 {checking ? "Checking…" : "Re-check"}
               </button>
             </div>
             <div className="hint">
               Committed project structure, shared with the CLI. Read-only here — edit the file.
+              {!cfg?.exists && " Writing one is safe: it starts as a documented template that changes no behaviour until you fill it in."}
             </div>
             {cfg?.error && <pre className="update-log">{cfg.error}</pre>}
             {cfg?.warnings.map((w, i) => <div className="hint" key={i}>! {w}</div>)}
           </section>
 
           {strays.length > 0 && (
-            <section className="setting">
+            <section className="setting" data-section="strays">
               <label>
                 Worktrees outside .worktrees/
                 <span className="upd-tag warn">{strays.length}</span>
@@ -371,7 +591,7 @@ export function ProjectSheet({
             ) : null}
           </section>
 
-          <section className="setting">
+          <section className="setting" data-section="health">
             <label>
               Health
               {broken ? <span className="upd-tag warn">unchecked</span> : null}
@@ -427,10 +647,7 @@ export function ProjectSheet({
                   className={"ctrl sm danger" + (armed ? " armed" : "")}
                   disabled={busy}
                   title="re-seed declared copies from main and move a shadowing file aside as .bak"
-                  onClick={() => {
-                    if (!armed) { setArmed(true); return; }
-                    run("force", "relink --all --force", "relink", { repo: root, slug: null, force: true });
-                  }}
+                  onClick={reseed}
                 >
                   {running === "force"
                     ? "Re-seeding…"
@@ -460,6 +677,13 @@ export function ProjectSheet({
             {err && <pre className="update-log">{err}</pre>}
           </section>
 
+          <AgentSetupSection ctl={agent} onError={logError} />
+
+          <RulesSection ctl={agent} onError={logError} />
+
+          <PlanningSheetSection root={root} open={open} status={planning} onStatus={onPlanningChanged}
+            onOpenSettings={onOpenPlanningSettings} onError={logError} />
+
           {canSuggest && suggestion && (
             <section className="setting">
               <label>Suggested config<span className="upd-tag warn">init</span></label>
@@ -480,10 +704,6 @@ export function ProjectSheet({
                 <button className="ctrl sm" onClick={() => setShowToml((v) => !v)}>
                   {showToml ? "Hide preview" : "Preview"}
                 </button>
-                <button className="ctrl sm" disabled={busy}
-                  onClick={() => run("init", "init", "init_write", { repo: root })}>
-                  {running === "init" ? "Writing…" : "Write .worktrees.toml"}
-                </button>
               </div>
               <div className="hint">
                 Nothing is written until you press Write. Credential files fail SILENTLY when a
@@ -499,6 +719,50 @@ export function ProjectSheet({
   );
 }
 
+/** The sheet's Planning section (owned-planning §2.2): this project's row from
+ *  Settings → Planning — the same `ProjectRow`, so the control, the show-only
+ *  path and a refused full's text cannot drift — plus what is in effect and
+ *  why. Module scope: `ProjectRow` owns a half-typed path. */
+function PlanningSheetSection({ root, open, status, onStatus, onOpenSettings, onError }: {
+  root: string;
+  open: boolean;
+  status: PlanningStatus | null;
+  onStatus: (s: PlanningStatus) => void;
+  onOpenSettings: () => void;
+  onError: (m: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  // Re-read on open, as Settings → Planning does: `worktrees plan level` may
+  // have changed it. One read, into App's state — not a second poll.
+  useEffect(() => {
+    if (!open) return;
+    invoke<PlanningStatus | null>("planning_status")
+      .then((s) => { if (s) onStatus(s); })
+      .catch((e) => onError(`planning_status: ${String(e)}`));
+  }, [open]);
+  const p = status?.projects.find((x) => x.root === root) ?? null;
+  const dflt = status?.default === "full" ? "full" : "off";
+  const why = !p ? "" : p.level !== null ? "set for this project"
+    : `inherits your default: ${status?.default === "unset" ? "not chosen yet" : status?.default}`;
+  return <section className="setting" data-testid="project-planning">
+    <label>Planning</label>
+    {!status ? <div className="hint">Checking…</div>
+      : !p ? <div className="hint">This project is not in your planning settings yet.</div>
+      : <>
+        <ProjectRow p={p} dflt={dflt} busy={busy} label="This project" onSet={async (level, path, scope) => {
+          setBusy(true);
+          try { return await writeProjectPlanning(root, level, path, scope, onStatus); }
+          finally { setBusy(false); }
+        }} />
+        <div className="hint" data-testid="project-planning-effective">In effect: <b>{LEVEL_WORDS[p.effective]}</b> — {why}.</div>
+      </>}
+    <div className="ver-actions">
+      <button className="ctrl sm" data-testid="project-planning-settings" onClick={onOpenSettings}>Default &amp; how it works…</button>
+    </div>
+    <div className="hint">Your default for every project, and what planning writes, are in Settings → Projects.</div>
+  </section>;
+}
+
 // The §9 passive nudge, in the nav under a qualifying project's header. Box
 // treatment copied from .nav-newform (the app has no banner component, and
 // inventing a second card idiom for one line of text is not worth it).
@@ -507,6 +771,47 @@ export function ProjectSheet({
 // that later gains a credential file re-suggests (§9). It persists in
 // ui-state.json's `init_dismissed`, alongside `collapsed` / `manual_order` —
 // which are also per-project-root maps.
+/** Worktrees git registers for this repo that live outside `.worktrees/` —
+ *  made by hand, or by another tool (Claude Code's own worktree feature puts
+ *  them in `.claude/worktrees/`). Every command here is keyed on the place dir,
+ *  so a stray is invisible to `ls`, to the nav and to this app, while holding a
+ *  branch and often uncommitted work.
+ *
+ *  The data has always been in the snapshot (`ls --json`'s `strays`) and the
+ *  adopt commands have always been in the project sheet. What was missing was a
+ *  signal anyone could read: a bare `⊟` in the header strip, explained only in
+ *  a `title`. Eight of them sat unnoticed in a real project, four with
+ *  uncommitted changes and one twelve commits ahead.
+ *
+ *  NOT an offer, and deliberately not built on `offers.ts`. That registry is
+ *  for after-update suggestions, its context may "ask about the MACHINE, never
+ *  about which screen you are on" (a stray is per-PROJECT), and every offer is
+ *  dismissible — which its own doc rules out for this class: a problem "belongs
+ *  in Settings where it cannot be silenced". Hence no dismiss button here. The
+ *  banner leaves when the strays do, which is the only thing that should
+ *  silence it.
+ *
+ *  Borrows `.init-banner`'s box, amber edge included: unlike the MCP card this
+ *  IS something being wrong. */
+export function StrayBanner({ count, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <div className="init-banner">
+      <div className="init-banner-h">
+        <span className="init-banner-i">⊟</span>
+        {count} outside <code>.worktrees/</code>
+      </div>
+      <p>
+        Git registers {count === 1 ? "this worktree" : `these ${count} worktrees`} for this project, but
+        {count === 1 ? " it lives" : " they live"} outside <code>.worktrees/</code> — so nothing here can
+        see {count === 1 ? "it" : "them"}, and {count === 1 ? "it is" : "they are"} not listed above.
+      </p>
+      <div className="ver-actions">
+        <button className="ctrl sm" data-track="nav.project.strays.adopt" onClick={onOpen}>Adopt…</button>
+      </div>
+    </div>
+  );
+}
+
 export function InitBanner({ suggestion, onOpen, onDismiss }: {
   suggestion: InitSuggestion;
   onOpen: () => void;

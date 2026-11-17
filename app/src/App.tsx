@@ -1,35 +1,75 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { adaptClaude, adaptCodex, adaptKimi, checking, compactUsage, detailMessage, expired, stateLabel, stripLimits, summaryLimit, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
+import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
+import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType } from "react";
+import { Channel, engineState, grantHas, invoke, listen } from "./ipc";
+import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
+import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
+import { copyToClipboard } from "./clipboard";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { clampSteps, doneBounds, doneOpacity, doneTierSeen, isUnread, seenEpoch } from "./afterglow";
 import * as Icons from "./icons";
+import { SubMenu } from "./SubMenu";
 import { CtxMenu } from "./CtxMenu";
 import { useEscape } from "./useEscape";
-import { ShellPane, TerminalPane } from "./TerminalPane";
+import { batchJobs, bytes, changedSincePush, chosenIds, connectedHubs, defaultPushHubs, holders, newestHub, projectNames, type HubDash, type SyncItem, type SyncJob } from "./hubs";
+import { destAt, destinations, GRIP_LABEL, isCurrent, resetPatch, undoOf, zoneOf, type Dest, type Geometry, type Grip, type LayoutPatch } from "./arrange";
+import { cloneSource, dirNameProblem, isCloneError, type CloneProgress } from "./clone";
+import { setTermScrollback, ShellPane, TerminalPane } from "./TerminalPane";
+import { newNotifier, onDone, onVisibility, onWaitingSnapshot, type NotifyMode } from "./notify";
+import { notify } from "./notifyhost";
+import { AgentViewSwitch, ChatPane } from "./ChatPane";
+import { LaneShareBar, LaneThread, openShareDialog, ShareDialogHost, useShareStart } from "./LaneShare";
+import { JoinDialog } from "./JoinHost";
+import { insertReference } from "./chat";
 import { DocsPane } from "./DocsPane";
 import { PlanPane } from "./PlanPane";
-import { AutomationsPane } from "./AutomationsPane";
-import { FilesPane, FileView } from "./FilesPane";
-import { SettingsSheet } from "./SettingsSheet";
+import { FilesPane, FileView, type DockAt } from "./FilesPane";
+import { FeedbackRailButton } from "./FeedbackSection";
+import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
 import { type McpStatus } from "./McpPanel";
-import { dismissPatch, pendingOffers, type Offer } from "./offers";
+import { dismissPatch, offersTitle, pendingOffers, type Offer } from "./offers";
+import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
+import { UpdateBubble } from "./UpdateBubble";
 import type { CatId } from "./SettingsSheet";
 import {
-  driftedSlugs, InitBanner, issueCount, ProjectSheet, reportFailed,
+  driftedSlugs, InitBanner, issueCount, ProjectSheet, remedies, reportFailed, StrayBanner,
   type DoctorReport, type InitSuggestion,
 } from "./ProjectSheet";
+import type { AgentSetupStatus, UserSkill } from "./AgentSetup";
+import type { CodexMcpStatus } from "./CodexMcpPanel";
+import type { PiMcpStatus } from "./PiMcpPanel";
+import type { KimiMcpStatus, KimiStatus } from "./KimiPanel";
+import type { GuidanceStatus } from "./GuidancePanel";
+import type { CrossProjectStatus } from "./CrossProjectPanel";
+import { cliSkew, initialPick, pickToWrite, PlanningChoice, type PlanningPick, type PlanningStatus } from "./PlanningPanel";
+import { needsRepair, projectTodos, todoCount, type Remedies } from "./projectTodos";
 import { StatusBody, StatusSheet, type StatusReport } from "./StatusSheet";
 import { installUsage, setSurface, trackChord } from "./usage";
 import { fileInfo } from "./filekind";
-import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, panelsFor, placeKey, saveSettings, stepMdZoom, stepZoom, viewportWidth, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
+import { fromDevice, instructionLine, instructionTitle, launchedTitle, deviceLabel, type By, type LaunchedBy, type RemoteInstruction } from "./provenance";
+import { canStep as canStepNav, empty as emptyHistory, goTo as goToNav, label as labelNav, locKey, prune as pruneNav, reachable as reachableNav, record as recordNav, type History as NavHistory, type Loc } from "./navHistory";
+import { agentViewFor, applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, lowerFracFor, lowerRange, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
 import {
   alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex,
   predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier,
+  mentionPlan,
 } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
+import {
+  VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey,
+  type NavView, type WsColor, type WsDef, type WsHit, type WsList,
+} from "./workspaces";
+import { groupChatBeta, ideasBeta } from "./beta";
+import { publishGroupChat } from "./betaLive";
+import { publishLanes } from "./laneLive";
 import { remoteHostLabel, remoteTitle, remoteWebUrl } from "./remote";
+import { PrsPane } from "./PrsPane";
+import { ageOf, prOfPlace, prsShown, prSummary, TAB_MAX_AGE_S, useProjectPrs } from "./prs";
+import { setSettingsOpener, useDeviceList } from "./remoteStore";
+import { GuestToasts, GuestUnder, SharedWithMe } from "./GuestNav";
+import { GuestSpace } from "./GuestSession";
+import { closeShare, useGuests } from "./guest";
 // The Guardian mark, traced from the Blue + Mint handoff's refined board into
 // vector and re-rendered (app/brand/). The app-tile version, per the handoff:
 // the dark #11121A tile is part of the artwork, so `.home-logo` must not
@@ -62,35 +102,171 @@ function CodexInstallDialog({ onClose, onReport }: { onClose: () => void; onRepo
   </div>;
 }
 
-type ProviderSwitch = {
+/** Under a pi choice: what pi will load of the repo's own. An allowed repo
+ *  launches with --approve, and its `.pi/` extensions run inside pi — the user
+ *  granted that, and should see it at the moment it takes effect (§8 item 5). */
+function PiTrustNote({ status }: { status: PiStatus | null }) {
+  if (!status) return null;
+  if (status.repo_allowed) {
+    return <span className="np-hint warn" data-testid="pi-trust-note">This repo is allowed: pi loads its .pi/ and .agents/skills, and runs its extensions.</span>;
+  }
+  return <span className="np-hint" data-testid="pi-trust-note">
+    {status.trust === "ask"
+      ? "pi asks before loading this repo's .pi/ and .agents/skills."
+      : "pi skips this repo's own .pi/ and .agents/skills (AGENTS.md and CLAUDE.md still load)."}
+  </span>;
+}
+
+/** What a kimi lane in this repo will meet, said where the agent is chosen. */
+function KimiTrustNote({ status }: { status: KimiStatus | null }) {
+  if (!status) return null;
+  if (status.launch?.source === "allowance") {
+    return <span className="np-hint warn" data-testid="kimi-trust-note">This repo is allowed: kimi starts trusted and runs its .mcp.json servers.</span>;
+  }
+  return <span className="np-hint" data-testid="kimi-trust-note">
+    kimi asks to trust this new folder first — answer it in the terminal; the brief is typed in after.
+  </span>;
+}
+
+/** `kimi_status` for `repo`, read while `on`. */
+function useKimiStatus(repo: string, on: boolean): KimiStatus | null {
+  const [st, setSt] = useState<KimiStatus | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    // No note is the fallback, but the failure still reaches app.log.
+    invoke<KimiStatus>("kimi_status", { repo }).then((v) => { if (alive) setSt(v); })
+      .catch((e) => { invoke("log_event", { level: "warn", msg: `kimi_status ${repo}: ${String(e)}` }).catch(() => {}); });
+    return () => { alive = false; };
+  }, [repo, on]);
+  return on ? st : null;
+}
+
+/** `pi_status` for `repo`, read while `on`. */
+function usePiStatus(repo: string, on: boolean): PiStatus | null {
+  const [st, setSt] = useState<PiStatus | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    // No note is the fallback, but the failure still reaches app.log.
+    invoke<PiStatus>("pi_status", { repo }).then((v) => { if (alive) setSt(v); })
+      .catch((e) => { invoke("log_event", { level: "warn", msg: `pi_status ${repo}: ${String(e)}` }).catch(() => {}); });
+    return () => { alive = false; };
+  }, [repo, on]);
+  return on ? st : null;
+}
+
+/** "Switch agent…" (pi-harness §2.4): one sheet choosing harness AND model,
+ *  instead of an N×M list of menu items. `live` is what is running now, if
+ *  anything; the confirm text names both the outgoing and the incoming choice. */
+type AgentSwitch = {
   repo: string;
   slug: string;
   placeName: string;
-  from: "claude" | "codex";
-  to: "claude" | "codex";
-  session: string;
+  live: { harness: Harness; session: string; model: string | null } | null;
+  /** The harness the sheet opens on. */
+  to: Harness;
 };
 
-function ProviderSwitchDialog({ pending, onClose, onConfirm }: {
-  pending: ProviderSwitch;
+function AgentSwitchSheet({ pending, defaultModels, onClose, onConfirm, onError }: {
+  pending: AgentSwitch;
+  defaultModels: Partial<Record<Harness, string>>;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (to: Harness, model: string) => void;
+  onError: (e: unknown) => void;
 }) {
   useEscape(onClose);
-  const from = pending.from === "claude" ? "Claude" : "Codex";
-  const to = pending.to === "claude" ? "Claude" : "Codex";
+  const [to, setTo] = useState<Harness>(pending.to);
+  const models = useAgentModels(to, onError);
+  const piStatus = usePiStatus(pending.repo, to === "pi");
+  const kimiStatus = useKimiStatus(pending.repo, to === "kimi");
+  const [pick, setPick] = useState<{ h: Harness; m: string } | null>(null);
+  const model = pick?.h === to ? pick.m : defaultModel(models, defaultModels[to], to);
+  const live = pending.live;
+  const from = live ? agentLabel(live.harness, live.model) : null;
+  const incoming = model ? `${HARNESS_LABEL[to]} · ${model}` : HARNESS_LABEL[to];
+  // Same harness, same model: nothing would change. Same harness, another
+  // model: the session is closed and relaunched fresh, since a resume keeps
+  // its own model by design.
+  const same = !!live && live.harness === to && (!model || model === live.model);
+  const ok = !same && !(NEEDS_MODEL[to] && !model) && (!model || modelOk(model));
   return <div className="scrim scrim-center" onClick={onClose}>
-    <div className="sync-modal rm-modal" role="dialog" aria-modal="true"
-      aria-label={`Switch from ${from} to ${to}`} data-testid="provider-switch-dialog"
+    <div className="sync-modal nw-modal" role="dialog" aria-modal="true"
+      aria-label="Switch agent" data-testid="agent-switch-sheet"
       onClick={(e) => e.stopPropagation()}>
-      <header className="sync-h"><b>Switch from {from} to {to}?</b></header>
-      <div className="sync-body">
-        <div>In {pending.placeName}, switching closes the current {from} session <code>{pending.session}</code>.</div>
-        <div className="sync-live">Any work still running in that session will stop. Your worktree and files stay in place.</div>
+      <header className="sync-h"><b>{live ? "Switch agent" : "Open an agent"}</b><span className="sync-hub">{pending.placeName}</span></header>
+      <div className="sync-body nw-body">
+        <div className="np-field">
+          <span className="np-label">Agent</span>
+          <div className="seg" role="group" aria-label="Agent provider">
+            {HARNESSES.map((h) => (
+              <button key={h} type="button" data-testid={`switch-harness-${h}`}
+                className={to === h ? "on" : ""} aria-pressed={to === h}
+                onClick={() => setTo(h)}>{HARNESS_LABEL[h]}</button>
+            ))}
+          </div>
+        </div>
+        <div className="np-field">
+          <span className="np-label">Model</span>
+          <ModelPicker harness={to} value={model} options={models} testid="switch-model"
+            onChange={(m) => setPick({ h: to, m })} />
+          {to === "pi" && <PiTrustNote status={piStatus} />}
+          {to === "kimi" && <KimiTrustNote status={kimiStatus} />}
+        </div>
+        {live && !same && (
+          <div className="sync-live" data-testid="agent-switch-effect">
+            Closes {from} (<code>{live.session}</code>) and opens {incoming}. Any work still
+            running in that session stops; the worktree and its files stay.
+          </div>
+        )}
+        {same && <div className="np-hint">That is what is running now.</div>}
       </div>
       <footer className="sync-foot">
-        <button className="ctrl" autoFocus onClick={onClose}>Keep {from} open</button>
-        <button className="enter-btn" data-testid="provider-switch-confirm" onClick={onConfirm}>Close {from} and open {to}</button>
+        <button className="ctrl" autoFocus onClick={onClose}>{live ? `Keep ${from}` : "Cancel"}</button>
+        <button className="enter-btn" data-testid="agent-switch-confirm" disabled={!ok}
+          onClick={() => onConfirm(to, model)}>
+          {live && !same ? `Close ${HARNESS_LABEL[live.harness]} and open ${incoming}` : `Open ${incoming}`}
+        </button>
+      </footer>
+    </div>
+  </div>;
+}
+
+/** A launch core refused on an advisory (`diag::EXIT_LAUNCH_REFUSED`: pi's
+ *  model host did not answer, a Claude/Codex plan window is nearly spent): the
+ *  place exists, the agent does not. The user — and only the user — may launch
+ *  anyway. */
+type LaunchRefused = { repo: string; slug: string; provider: Harness; model: string; reason: string };
+
+/** The one line of an op's output that IS the refusal: `new` reports every
+ *  step it took before the launch was refused (the worktree, the brief), and
+ *  those are not the reason. Core's refusal line says "not started"; failing
+ *  that, the last line is the one core wrote last. The "to launch anyway: …"
+ *  tail is the CLI's instruction — the dialog's button is this surface's. */
+function refusalLine(output: string): string {
+  const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
+  const line = lines.find((l) => l.toLowerCase().includes("not started")) ?? lines[lines.length - 1] ?? "";
+  // "Ask the user before overriding" is core speaking to an AGENT caller; in
+  // this dialog the reader is the user, and the button is the asking.
+  return line.split(". The place is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
+}
+
+function LaunchRefusedDialog({ refused, onClose, onForce }: {
+  refused: LaunchRefused; onClose: () => void; onForce: () => void;
+}) {
+  useEscape(onClose);
+  return <div className="scrim scrim-center" onClick={onClose}>
+    <div className="sync-modal rm-modal" role="dialog" aria-modal="true" aria-label="Agent not started"
+      data-testid="launch-refused" onClick={(e) => e.stopPropagation()}>
+      <header className="sync-h"><b>{HARNESS_LABEL[refused.provider]} was not started</b></header>
+      <div className="sync-body">
+        <div data-testid="launch-refused-reason">{refused.reason}.</div>
+        <div className="sync-live">The worktree and its brief are ready. Launch anyway starts
+          {" "}{HARNESS_LABEL[refused.provider]} now, despite the reason above.</div>
+      </div>
+      <footer className="sync-foot">
+        <button className="ctrl" autoFocus onClick={onClose}>Not now</button>
+        <button className="enter-btn" data-testid="launch-anyway" onClick={onForce}>Launch anyway</button>
       </footer>
     </div>
   </div>;
@@ -116,6 +292,13 @@ type Declared = {
   /// Not a known key of `Declared` in Rust — it round-trips through `extra`,
   /// which is why it shows up here as a plain key on the declared JSON.
   status_report?: StatusReport | null;
+  /// Server Edition Phase 2 provenance (store.rs, ./provenance): who launched
+  /// the agent through serve, the last instruction file a paired DEVICE wrote
+  /// here, and who set the note and title through serve.
+  launched_by?: LaunchedBy;
+  last_remote_instruction?: RemoteInstruction;
+  note_by?: By;
+  title_by?: By;
 } | null;
 
 type AgentSession = { name: string; up: boolean; model?: string | null };
@@ -139,7 +322,7 @@ type Place = {
   tmux_session: { name: string; up: boolean };
   /** `model`: what the live agent last replied with, display-named (`Opus 5.5`,
    *  or codex's id verbatim); null before its first reply. */
-  agent_sessions?: { claude: AgentSession; codex: AgentSession };
+  agent_sessions?: Record<Harness, AgentSession>;
   last_commit_epoch?: number | null;
   claude_session_present: boolean;
   /// The AI profile the LIVE session was started with, and whether that profile
@@ -155,19 +338,34 @@ type Place = {
  *  commit rather than letting `new_place` fail on an invalid object name. */
 /** A worktree git registers outside `.worktrees/` — `model::Stray`. */
 type Stray = { path: string; branch: string | null; slug: string };
+/** `app:open-doc` — a session's `show_doc` / `worktrees show`, validated by the
+ *  backend's inbox drain. `line`/`col` are absent from an older CLI's ask. */
+type OpenDocEvent = { repo: string; slug: string; path: string; line?: number | null; col?: number | null };
+/** A per-place record with `key` set to `v`, or removed when `v` is null —
+ *  never written as `null`, because absence is what every reader means by
+ *  "nothing here". */
+function withEntry<T>(rec: Record<string, T>, key: string, v: T | null): Record<string, T> {
+  if (v != null) return { ...rec, [key]: v };
+  if (!(key in rec)) return rec;
+  const { [key]: _gone, ...rest } = rec;
+  return rest;
+}
 type Snapshot = { repo: string; prefix: string; places: Place[]; unborn?: boolean; strays?: Stray[] };
-type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null };
+/** `name`/`private` are the registry's (`worktrees projects`): the name an
+ *  agent in another project addresses this one by. Optional so a snapshot
+ *  from an older backend still type-checks. */
+type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null; name?: string | null; private?: boolean };
 type Workspace = { projects: ProjectView[] };
 /** `needs_confirm` (close only): core stopped because killing this session needs
  *  the user's word, and the string is the session that would die. Not a failure
  *  — a question, so it must never reach the error banner. */
-type DirProbe = { exists: boolean; is_git: boolean; has_commits: boolean };
+type DirProbe = { exists: boolean; is_git: boolean; has_commits: boolean; plan_suggested?: boolean };
 type CmdResult = { ok: boolean; code: number; output: string; slug?: string | null; needs_confirm?: string | null; warnings?: string[] };
 /** Last known `doctor` state for one project root. `slugs` decorates rows,
  * `issues` is the project-level count (placeless findings included, so it equals
  * the sheet's Health badge), `error` means the last run did not produce a report
  * at all — in which case the other two are the last measurement, not this one. */
-type ProjectHealth = { slugs: Set<string>; issues: number; error: string | null };
+type ProjectHealth = { slugs: Set<string>; issues: number; error: string | null; remedies: Remedies };
 
 // Arm keys for the topbar Close (bare control) and the ctx-menu "Close session"
 // (popover). Namespaced so they never collide with the PROJECT remove arms
@@ -186,14 +384,16 @@ const isBareArm = (k: string | null) =>
   !!k && (k.startsWith("hdr|") || k.startsWith("close|") || k.startsWith("closectx|"));
 /** core's `diag::EXIT_NEEDS_CONFIRM` — "I stopped to ask", never a failure. */
 const EXIT_NEEDS_CONFIRM = 4;
+/** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
+ *  host, a nearly spent plan window); offer "Launch anyway". */
+const EXIT_LAUNCH_REFUSED = 5;
 /** The "nothing collapsed" answer for a place with no `docs_collapsed` entry,
  *  which is most of them. One frozen array rather than a fresh `[]` per render:
  *  `DocsPane` derives a `Set` from it with `useMemo`, and a new identity every
  *  render would rebuild that set on every keystroke in the filter box. */
 const EMPTY_PATHS: string[] = [];
-/** The same frozen-empty trick for a project whose snapshot has not arrived:
- *  `AutomationsPane` memoises a slug→place Map off this array, and a fresh `[]`
- *  per render would rebuild it on every poll tick. */
+/** The same frozen-empty trick for a project whose snapshot has not arrived,
+ *  so a lookup against it allocates nothing per render. */
 const EMPTY_PLACES: Place[] = [];
 
 // ⌘1..N nav targets, in the nav's displayed top-to-bottom order. Two entries
@@ -231,14 +431,21 @@ const zoomDir = (e: KeyboardEvent): 1 | -1 | 0 | undefined => ZOOM_BY_KEY[e.key]
  *  dialogs), so a dialog written next year is covered without anyone
  *  remembering to add a flag. The sidebar's `.menu-catch` check is the same
  *  idea; `.menu-catch` itself is NOT included, because a context menu is
- *  dismissed by the very act of pressing a chord elsewhere. */
-const modalOpen = () => !!document.querySelector(".modal-scrim, .scrim");
+ *  dismissed by the very act of pressing a chord elsewhere.
+ *
+ *  `[data-dialog-open]` is the exception the rule needed: a dialog rendered in
+ *  a SHADOW ROOT (the Orfis feedback form) paints its backdrop where no
+ *  light-DOM class can be found, so it marks its host instead. That marker
+ *  must stay style-free — adding `.modal-scrim` to it instead, which is what
+ *  this did first, paints a second full-screen scrim over the dialog's own. */
+const DIALOG_OPEN = ".modal-scrim, .scrim, [data-dialog-open]";
+const modalOpen = () => !!document.querySelector(DIALOG_OPEN);
 /** …and is that dialog Settings, alone? ⌘, is the one chord allowed through the
  *  guard, and only because it CLOSES what is on top. With anything stacked over
  *  Settings (What's new) or any other dialog up, it must do nothing rather than
  *  pull a surface out from under the one being read. */
 const onlySettingsOpen = () =>
-  document.querySelectorAll(".modal-scrim, .scrim").length === 1 &&
+  document.querySelectorAll(DIALOG_OPEN).length === 1 &&
   !!document.querySelector(".settings-modal");
 
 /** Where ⌘F lands. Follows the surface the user last TOUCHED, not the one that
@@ -252,7 +459,9 @@ const onlySettingsOpen = () =>
 function findTarget(s: {
   reading: boolean; dockFile: string | null; dockShown: boolean;
   dockTab: Settings["dock_tab"]; mainTermUp: boolean; last: Surface;
-}): null | "main" | "dock" | "read" {
+  /** The Terminal is in the dock's LOWER slot (Settings → Layout), on screen. */
+  lowerUp: boolean;
+}): null | Surface {
   if (s.reading && s.dockFile) return "read";
   // The Terminal tab renders NO shell when the place's session is down (dock
   // shells are swept with it), and a target that mounts no bar is worse than
@@ -270,12 +479,17 @@ function findTarget(s: {
       : s.dockTab === "docs" ? true
       : s.dockTab === "plan" ? false
       : !!s.dockFile);
+  // The lower slot's shells live and die with the session, like the tab's.
+  const lowerOk = s.lowerUp && s.mainTermUp;
+  if (s.last === "lower" && lowerOk) return "lower";
   if (s.last === "dock" && dockOk) return "dock";
   if (s.mainTermUp) return "main";
   return dockOk ? "dock" : null;
 }
 
-type Surface = "main" | "dock" | "read";
+/** Where a find bar can open. "lower" is the dock's lower slot: inside `.dock`
+ *  but a surface of its own, since the upper tab is ALSO on screen. */
+type Surface = "main" | "dock" | "read" | "lower";
 
 const LIVE_TIERS = ["pinned", "active", "idle"] as const;
 const DORMANT_TIERS = ["saved", "closed", "archived", "abandoned"] as const;
@@ -294,6 +508,161 @@ const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
  *  tmux session and "Copy path" are all still slug-derived — so anywhere this
  *  is rendered the slug must stay reachable rather than be replaced outright. */
 const nameOf = (p: { slug: string; declared?: Declared }) => p.declared?.title?.trim() || p.slug;
+
+/** Is this keydown's target a field where ⌘← / ⌘→ mean line start / end?
+ *  Text inputs, textareas, selects and contenteditable — but NOT xterm's focus
+ *  sink, which is a `<textarea>` too: xterm sends no bytes for ⌘← / ⌘→
+ *  (`Keyboard.ts`: `if (ev.metaKey) break;`), so in a terminal they do nothing
+ *  today and history may have them. */
+const isTextField = (t: EventTarget | null) =>
+  t instanceof Element && !t.classList.contains("xterm-helper-textarea")
+  && !!t.closest('textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]):not([type="color"]):not([type="file"])');
+/** How many entries the ‹ / › right-click list offers. */
+const NAV_MENU_MAX = 12;
+/** Which way a keydown moves through navigation history, if it is a history
+ *  chord at all. ⌘[ / ⌘] everywhere (Safari, Finder, Xcode), matched on the
+ *  key with the PHYSICAL key as fallback — a layout that puts `[` behind ⌥
+ *  still has a BracketLeft. ⌘← / ⌘→ only outside a text field. */
+const navChordDir = (e: KeyboardEvent): -1 | 1 | undefined => {
+  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return undefined;
+  if (e.key === "[" || e.code === "BracketLeft") return -1;
+  if (e.key === "]" || e.code === "BracketRight") return 1;
+  if (isTextField(e.target)) return undefined;
+  if (e.key === "ArrowLeft") return -1;
+  if (e.key === "ArrowRight") return 1;
+  return undefined;
+};
+
+/** ‹ › — back / forward through what the panes showed. Module scope: a
+ *  component defined inside App would remount every render. The tooltip names
+ *  where each one goes. */
+function NavButtons({ canBack, canForward, backTitle, forwardTitle, onStep, onList }: {
+  canBack: boolean; canForward: boolean; backTitle: string; forwardTitle: string; onStep: (dir: -1 | 1) => void;
+  /** Right-click: the entries that way, to jump more than one step. */
+  onList: (dir: -1 | 1, x: number, y: number) => void;
+}) {
+  const list = (dir: -1 | 1) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    const r = e.currentTarget.getBoundingClientRect();
+    onList(dir, r.left, r.bottom + 4);
+  };
+  return (
+    <span className="navhist" role="group" aria-label="Navigation history">
+      <button className="icon-btn" data-testid="nav-back" data-track="nav.back" disabled={!canBack}
+        title={backTitle} aria-label={backTitle} onClick={() => onStep(-1)} onContextMenu={list(-1)}>
+        <Icons.ChevronLeft size={15} />
+      </button>
+      <button className="icon-btn" data-testid="nav-forward" data-track="nav.forward" disabled={!canForward}
+        title={forwardTitle} aria-label={forwardTitle} onClick={() => onStep(1)} onContextMenu={list(1)}>
+        <Icons.ChevronRight size={15} />
+      </button>
+    </span>
+  );
+}
+/** What `updatePanels` may write: a place's panels less `agent_view`, which
+ *  has no global and is written by `withAgentView` alone (see PlacePanels). */
+type DockPatch = Partial<Omit<PlacePanels, "agent_view">>;
+/** One entry of `DOCK_RAIL` (declared inside App, which owns the icons). */
+type DockRailItem = { key: Settings["dock_tab"]; track: string; icon: React.ReactNode; title: string };
+
+/** The dock's tab buttons. Module scope because it renders in ONE of two hosts
+ *  — its own `.rail-right`, or the Places rail when both halves share an edge
+ *  (`railsMerged`) — and a component defined inside App would remount on every
+ *  render. `layout-check.mjs` pins that App renders it exactly twice, under
+ *  complementary `merged` conditions. */
+function DockRailGroup({ items, shown, tab, lower, why, prsView, onPick }: {
+  items: DockRailItem[];
+  /** The dock is on screen (`fit.dockShown`), so the current tab's icon is lit. */
+  shown: boolean;
+  tab: Settings["dock_tab"];
+  /** The section in the lower slot, ON SCREEN — lit with the column, and its
+   *  click focuses it rather than collapsing anything. */
+  lower: Settings["dock_lower"];
+  /** Why every button is disabled, or null when they are live. */
+  why: string | null;
+  prsView: { attention_count: number; open_count: number } | null | undefined;
+  /** `on`: the button was lit when pressed, i.e. the press collapses the dock. */
+  onPick: (key: Settings["dock_tab"], on: boolean) => void;
+}) {
+  return (
+    <>
+      {items.map((d) => {
+        const below = shown && lower === d.key;
+        const on = shown && (tab === d.key || below);
+        return (
+          <button
+            key={d.key}
+            className={"rail-icon" + (on ? " active" : "")}
+            disabled={!!why}
+            // The entry's own key, not an either/or over two of them: a
+            // ternary here files any tab it does not name under another
+            // tab's key, silently. See `DOCK_RAIL`.
+            data-track={d.track}
+            title={why ? `${d.title} — ${why}` : below ? `${d.title} — below the panel; click to focus it` : on ? `hide ${d.title.toLowerCase()} (⌘J)` : `${d.title} (⌘J)`}
+            onClick={() => onPick(d.key, on)}
+          >
+            {d.icon}
+            {/* Open PRs, dim; red and counting only the ones that NEED you
+                (failing, changes requested, conflicting, merged while its
+                place exists) once any do. On the icon, not the nav rows:
+                the nav's dot is agent activity, and a second dot there would
+                have to be read by colour alone (proposal §7). */}
+            {d.key === "prs" && prsView && (prsView.attention_count > 0 || prsView.open_count > 0) && (
+              <span
+                className={"rail-count prs-count" + (prsView.attention_count > 0 ? " attn" : "")}
+                data-testid="prs-count"
+              >
+                {prsView.attention_count > 0 ? prsView.attention_count : prsView.open_count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/** Pending setup offers — the way BACK to the release notes' band, and the
+ *  only mark offers make anywhere outside it. It travels with the dock group
+ *  (foot of the dock rail, or of the merged strip), and the CALLER gates it on
+ *  `offers.length > 0` and nothing else (offers-check.mjs): no place, no
+ *  project, no screen, which is the v0.25.0 lesson. */
+function OffersRailButton({ count, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <button className="rail-icon rail-offers" data-track="offers" title={offersTitle(count)}
+      onClick={() => onOpen()}>
+      <Icons.Sparkles size={17} />
+      <span className="rail-count">{count}</span>
+    </button>
+  );
+}
+
+/** Drag to arrange: the drop zones, painted over the window while a grip is
+ *  held. NOTHING moves until the drop — no live reflow, so no pane is resized
+ *  mid-drag (every distinct grid is a SIGWINCH). Pointer-transparent: the grip
+ *  holds pointer capture, and App hit-tests the zones itself (`destAt`), so
+ *  nothing underneath — an xterm, the nav overlay — can steal the gesture. */
+function ArrangeOverlay({ grip, geo, hover, current }: {
+  grip: Grip; geo: Geometry; hover: string | null; current: (d: Dest) => boolean;
+}) {
+  return (
+    <div className="arrange-catch" data-testid="arrange-overlay" aria-hidden="true">
+      {destinations(grip).map((d) => {
+        const r = zoneOf(d.id, geo);
+        if (!r) return null;
+        const here = current(d);
+        return (
+          <div key={d.id} data-zone={d.id}
+            className={"arrange-zone" + (here ? " here" : hover === d.id ? " hover" : "")}
+            style={{ left: r.left, top: r.top, width: r.right - r.left, height: r.bottom - r.top }}>
+            <span className="arrange-zone-label">{here ? `${d.label} — already here` : d.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 const bucketOf = (p: Place) => (p.declared?.pinned ? "pinned" : p.lifecycle_effective);
 /** Worth a look. `behind` counts only for `(main)`, where the base ref IS
  *  origin/main and ↓ means "pull" — on a worktree it only says the base moved
@@ -384,7 +753,13 @@ const STALE_DAYS = 14;
 
 type Ctx =
   | { kind: "place"; x: number; y: number; repo: string; slug: string }
-  | { kind: "project"; x: number; y: number; root: string }
+  // `ws`: opened on the project's row UNDER a named workspace (workspaces.ts),
+  // which adds "Remove from workspace".
+  | { kind: "project"; x: number; y: number; root: string; ws?: string }
+  // A named workspace's header menu. Its "Add project ▸" and a project's
+  // "Add to workspace ▸" are not menus of their own: each is a SubMenu that
+  // opens beside its row on hover (SubMenu.tsx).
+  | { kind: "ws"; x: number; y: number; id: string }
   // The ⇄ popover. Same state machine as the right-click menus on purpose: only
   // one of them can be open, and every dismissal path already clears it.
   | { kind: "sync"; x: number; y: number; root: string }
@@ -554,9 +929,10 @@ function WhatsNewModal({ version, notes, manual, offers, onTakeOffer, onSilenceO
   version: string;
   notes: string;
   manual: boolean;
-  /// Pending offers, listed under the notes. Empty in the MANUAL view: that one
-  /// is opened from Settings, so the reader is already standing where the links
-  /// would send them.
+  /// Pending offers, pinned above the notes — in the MANUAL view too. That one
+  /// used to get none ("the reader is already in Settings"), which left no way
+  /// back to the band once one offer had been taken: taking closes these notes,
+  /// so the other rows went with them until the next release.
   offers: Offer[];
   onTakeOffer: (o: Offer) => void;
   onSilenceOffer: (o: Offer) => void;
@@ -613,10 +989,12 @@ function WhatsNewModal({ version, notes, manual, offers, onTakeOffer, onSilenceO
              this app (see tokens.css), which also keeps it distinct from
              `--accent`, the generic interactive hue.
 
-             It is NOT the only way to reach the offer, and must not be: this
-             modal appears once per version and never at all on a fresh
-             install, so Settings → Claude carries the same dismissal on
-             demand. */
+             It is NOT the only way to reach the offer, and must not be: the
+             automatic view appears once per version and never at all on a
+             fresh install. The dock rail's sparkles button reopens THIS band
+             for as long as anything is pending, Settings → Updates → Release
+             notes shows it too, and each destination panel carries the same
+             dismissal on demand. */
           <div className="wn-offers">
             {offers.length > 1 && (
               <div className="wn-offers-h">{offers.length} things to set up</div>
@@ -685,6 +1063,132 @@ function TitleEditor({ initial, slug, onCommit, onCancel }: {
   );
 }
 
+// ── named workspaces (idea board phase 2): the nav's pieces, module scope ──
+
+/** The switch at the top of the nav: Workspaces | All projects (Workspaces
+ *  first, the owner's order of 2026-11-14). During a drag
+ *  each segment is a drop zone (`data-ws-switch`): a project held over
+ *  "Workspaces" flips the view to it (spring-load), and a project dragged out
+ *  of a workspace onto "All projects" is taken out of that workspace. */
+function NavViewSwitch({ view, onPick, dropOn }: {
+  view: NavView;
+  onPick: (v: NavView) => void;
+  /** The segment the drag in flight would drop on, lit. */
+  dropOn: NavView | null;
+}) {
+  return (
+    <div className="nav-view" role="tablist" aria-label="nav view">
+      {(["workspaces", "projects"] as const).map((v) => (
+        <button
+          key={v}
+          role="tab"
+          aria-selected={view === v}
+          className={"nav-view-seg" + (view === v ? " on" : "") + (dropOn === v ? " drop-on" : "")}
+          data-drop="ws-switch"
+          data-ws-switch={v}
+          data-testid={`nav-view-${v}`}
+          data-track={v === "projects" ? "nav.view.projects" : "nav.view.workspaces"}
+          onClick={() => onPick(v)}
+        >{VIEW_LABEL[v]}</button>
+      ))}
+    </div>
+  );
+}
+
+/** A workspace's name, typed inline: in its header (rename) or at the foot of
+ *  the list (new). Enter or blur commits, Escape cancels; an empty name is a
+ *  cancel, never an error. */
+function WsNameField({ initial, onCommit, onCancel }: {
+  initial: string;
+  onCommit: (v: string) => void;
+  onCancel: () => void;
+}) {
+  const done = useRef(false);
+  const commit = (v: string) => {
+    if (done.current) return;
+    done.current = true;
+    if (v.trim() && v.trim() !== initial) onCommit(v.trim()); else onCancel();
+  };
+  return (
+    <input
+      className="title-input ws-name-input"
+      data-testid="ws-name-input"
+      defaultValue={initial}
+      autoFocus
+      spellCheck={false}
+      maxLength={80}
+      aria-label="Workspace name"
+      placeholder="workspace name"
+      onFocus={(e) => e.currentTarget.select()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => commit(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit(e.currentTarget.value);
+        else if (e.key === "Escape") { done.current = true; onCancel(); }
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    />
+  );
+}
+
+/** A named workspace's header row. A drag handle for reordering, a drop zone
+ *  for a project (`data-ws-id` on the group around it), and its menu. */
+function WorkspaceHeader({ w, open, naming, rollup, onToggle, onMenu, onArm, onRename, onRenameStart, onRenameCancel }: {
+  w: WsDef;
+  open: boolean;
+  naming: boolean;
+  rollup: "" | "busy" | "waiting" | "done";
+  onToggle: () => void;
+  onMenu: (e: React.MouseEvent) => void;
+  onArm: (e: React.PointerEvent) => void;
+  onRename: (name: string) => void;
+  onRenameStart: () => void;
+  onRenameCancel: () => void;
+}) {
+  return (
+    <div
+      className="ws-h"
+      data-testid="ws-header"
+      data-track="nav.workspace"
+      onContextMenu={onMenu}
+      onPointerDown={naming ? undefined : onArm}
+    >
+      <span className="caret" onClick={onToggle}>{open ? <Icons.ChevronDown size={11} /> : <Icons.ChevronRight size={11} />}</span>
+      <span className={"ws-icon" + (rollup ? " " + rollup : "")}><Icons.Layers size={13} /></span>
+      {naming
+        ? <WsNameField initial={w.name} onCommit={onRename} onCancel={onRenameCancel} />
+        : <span className="ws-name" title="Double-click to rename" onClick={onToggle} onDoubleClick={onRenameStart}>{w.name}</span>}
+      <span className="pcount">{w.projects.length}</span>
+      <button className="mini" title="workspace menu" data-testid="ws-menu" data-track="nav.workspace.menu"
+        onClick={(e) => onMenu(e)}><Icons.Ellipsis size={13} /></button>
+    </div>
+  );
+}
+
+/** A referenced project that is no longer registered. Kept, never dropped for
+ *  the user: they take it out by hand (✕ or the menu). */
+function WsGoneRow({ root, onRemove, onMenu, onArm }: {
+  root: string;
+  onRemove: () => void;
+  onMenu: (e: React.MouseEvent) => void;
+  onArm: (e: React.PointerEvent) => void;
+}) {
+  return (
+    <div className="project ws-gone" data-testid="ws-gone" data-ws-row={root} onContextMenu={onMenu}>
+      <div className="project-h" data-track="nav.project" onPointerDown={onArm}>
+        <span className="rollup broken" title="not registered">⊘</span>
+        <span className="pname" title={root}>{basename(root)}</span>
+        <span className="pgone">not registered</span>
+        <button className="mini" title="take it out of this workspace" data-testid="ws-gone-remove"
+          data-track="nav.workspace.gone.remove" onClick={onRemove}><Icons.X size={13} /></button>
+      </div>
+    </div>
+  );
+}
+
 // A place that does not exist yet — `new` is still running. It stands in the
 // nav where the real row will land, so the seconds of git fetch / worktree add /
 // tmux read as work in progress instead of a dead app. Deliberately inert: no
@@ -706,8 +1210,10 @@ function PendingRow({ label }: { label: string }) {
 // worktree at all (git: "not a valid object name"), so init-only would just
 // move the dead end one click later. Module scope: keeps its busy flag across
 // App's re-renders.
-function InitRepoPrompt({ dir, onInit, onCancel }: {
+function InitRepoPrompt({ dir, into, onInit, onCancel }: {
   dir: string;
+  /** The workspace it then goes into, by name (`wsArrive`), if any. */
+  into?: string | null;
   onInit: (dir: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -717,15 +1223,20 @@ function InitRepoPrompt({ dir, onInit, onCancel }: {
     await onInit(dir);
     setBusy(false);
   };
+  // On the Escape stack like a popover: it holds the overlay nav open
+  // (`navSticky`) until it is answered, and nothing in it takes focus, so the
+  // terminal usually still has the keyboard. Swallowed, not passed on, mid-init.
+  useEscape(() => { if (!busy) onCancel(); });
   return (
     <div className="newform nav-newform">
       <div className="newform-h">
         Not a git repo · <b>{basename(dir)}</b>
-        <button className="mini" title="cancel" onClick={onCancel}><Icons.X size={13} /></button>
+        <button className="mini" title="cancel" disabled={busy} onClick={onCancel}><Icons.X size={13} /></button>
       </div>
       <p className="newform-note">
         <code>{dir}</code> isn't a git repository. Initialize it with an empty first commit?
       </p>
+      {into && <p className="newform-note" data-testid="dialog-into">then adds it to <b>{into}</b></p>}
       <button disabled={busy} onClick={run}>{busy ? "Initializing…" : "git init + first commit"}</button>
     </div>
   );
@@ -778,6 +1289,49 @@ const draftTitle = (d: Draft) =>
 const DRAFT_LEAD = 48;
 const draftLead = (d: Draft) =>
   d.text.length > DRAFT_LEAD ? d.text.slice(0, DRAFT_LEAD) + "…" : d.text;
+
+/** The harness whose session is live in `p`, or null. One harness runs per
+ *  place; if a stray pair is ever up at once, the first in registry order
+ *  (Claude) is named, matching the snapshot, which keeps `tmux_session` on
+ *  Claude's in that case. */
+function liveAgent(p: Place): Harness | null {
+  return liveHarness(p.agent_sessions);
+}
+
+/** Every harness live in `a`, in registry order. */
+function liveAgents(a: Place["agent_sessions"] | null | undefined): Harness[] {
+  return HARNESSES.filter((h) => a?.[h]?.up);
+}
+
+/** The nav row's provider mark: the Claude spark or the OpenAI blossom (Codex),
+ *  nothing when no agent is live. The SVG is aria-hidden, so the span carries
+ *  the label; `title` is the hover. Sized in `em` by `.g-agent svg`, so it
+ *  follows the glyph cluster's font (and `--ui-rem`), not a fixed px. */
+const HARNESS_MARK: Record<Harness, ComponentType<{ size?: number }>> = {
+  claude: Icons.ClaudeMark,
+  codex: Icons.OpenAIMark,
+  pi: Icons.PiMark,
+  kimi: Icons.KimiMark,
+};
+
+/** How a live agent is named on a row: the harness, and for pi the model too —
+ *  a pi lane is defined by which model it runs (`pi · qwen3.6-27b`), where
+ *  Claude's and Codex's model is a detail. */
+function agentLabel(agent: Harness, model?: string | null): string {
+  if (agent === "pi" && model) return `pi · ${model.includes("/") ? model.slice(model.indexOf("/") + 1) : model}`;
+  return HARNESS_LABEL[agent];
+}
+
+function AgentMark({ agent, model }: { agent: Harness | null; model?: string | null }) {
+  if (!agent) return null;
+  const label = `${agentLabel(agent, model)} session live`;
+  const Mark = HARNESS_MARK[agent];
+  return (
+    <span className={"g g-agent g-agent-" + agent} title={label} aria-label={label} role="img">
+      <Mark />
+    </span>
+  );
+}
 
 function QuickSwitch({ open, items, rank, busyPaths, waitingPaths, draftPaths, onPick, onClose }: {
   open: boolean;
@@ -971,13 +1525,22 @@ function TermTabRename({ initial, onCommit, onCancel }: {
   );
 }
 
-function TerminalTabs({ repo, slug, sessionUp, termVersion, focusToken, addToken, hydratedTick, names, onRename, tabs, onTabs, activeTab, onActiveTab, onError, findOpen, findToken, onFindClose }: {
+function TerminalTabs({ repo, slug, sessionUp, termVersion, focusToken, addToken, hydratedTick, names, onRename, tabs, onTabs, activeTab, onActiveTab, goto, onFront, onError, root, onOpenPath, findOpen, findToken, onFindClose }: {
   repo: string; slug: string; sessionUp: boolean; termVersion: number; focusToken: number; addToken: number;
+  /** ⌘-clickable paths in the shells (see `TermLinks`). */
+  root: string; onOpenPath: (path: string, line?: number, col?: number) => void;
   /** Bumped once, when persisted settings land — see the restore below. */
   hydratedTick: number;
   names: Record<number, string>; onRename: (index: number, name: string | null) => void;
   tabs: number[]; onTabs: (ids: number[]) => void;
   activeTab: number | null; onActiveTab: (index: number | null) => void;
+  /** Navigation history putting a tab back in front. `seq` makes a repeat a new
+   *  request. A tab that is gone is not resurrected: the front tab stays. */
+  goto?: { id: number; seq: number } | null;
+  /** The tab actually in front, every time it changes — restore and fallback
+   *  included, which `onActiveTab` deliberately is not. What history records.
+   *  `undefined` = not known yet (restoring, or unmounted); `null` = no tab. */
+  onFront?: (repo: string, slug: string, id: number | null | undefined) => void;
   onError: (e: unknown) => void;
   /** ⌘F goes to whichever shell tab is showing — only that one is mounted */
   findOpen?: boolean; findToken?: number; onFindClose?: () => void;
@@ -1028,6 +1591,21 @@ function TerminalTabs({ repo, slug, sessionUp, termVersion, focusToken, addToken
     onActiveTabRef.current(id);
   }, []);
   const restoringRef = useRef(true);
+  const onFrontRef = useRef(onFront);
+  onFrontRef.current = onFront;
+  const front = ids === null ? undefined : active;
+  useEffect(() => {
+    onFrontRef.current?.(repo, slug, front);
+    // Unmounting (the dock left the Terminal tab) makes it unknown again, or the
+    // next mount's first render would read the old front as already restored.
+    return () => onFrontRef.current?.(repo, slug, undefined);
+  }, [repo, slug, front]);
+  // While the restore is in flight there is nothing to pick from — it reads
+  // `activeTab`, which history has already written, so it lands there itself.
+  useEffect(() => {
+    if (!goto || restoringRef.current) return;
+    if (idsRef.current.includes(goto.id)) pick(goto.id);
+  }, [goto?.seq, pick]);
   // names is read by the restore, which must NOT re-run on every rename
   const namesRef = useRef(names);
   namesRef.current = names;
@@ -1121,6 +1699,9 @@ function TerminalTabs({ repo, slug, sessionUp, termVersion, focusToken, addToken
     setRestartToken((t) => t + 1); // remount the pane → shell_open spawns afresh
   };
   const [restartToken, setRestartToken] = useState(0);
+  // A new connection to the engine re-attaches the shell (its key carries it):
+  // the same remount a restart uses, and the ring replays behind its seam.
+  const engineGen = useEngine().gen;
 
   const addTab = useCallback(() => {
     if (restoringRef.current) return; // don't add a tab the restore is about to overwrite
@@ -1191,8 +1772,9 @@ function TerminalTabs({ repo, slug, sessionUp, termVersion, focusToken, addToken
             </div>
           </div>
         ) : (
-          <ShellPane key={repo + "|" + slug + ":" + active + ":" + restartToken} repo={repo} slug={slug}
+          <ShellPane key={repo + "|" + slug + ":" + active + ":" + restartToken + ":" + engineGen} repo={repo} slug={slug}
             index={active} termVersion={termVersion} focusToken={focusToken}
+            root={root} onOpenPath={onOpenPath} onError={onError}
             findOpen={findOpen} findToken={findToken} onFindClose={onFindClose} />
         )
       ) : (
@@ -1610,7 +2192,7 @@ type Verdict = {
  *  Module scope (CLAUDE.md): it owns its fields, and App re-renders on the 3s
  *  poll — defined inside App() it would remount and drop focus per keystroke. */
 function NewPlaceDialog({
-  project, prefix, places, unborn, initial, initialBase, defaultProvider,
+  project, prefix, places, unborn, initial, initialBase, defaultProvider, defaultModels, choices, onPickProject,
   onCreate, onClose, onOpenPlace, onInitialCommit, onError,
 }: {
   project: string;
@@ -1621,11 +2203,17 @@ function NewPlaceDialog({
   places: Place[];
   unborn: boolean;
   /** A REJECTED create, handed back so a typo costs one edit and not a retype. */
-  initial: { branch: string; name: string; base: string; provider: "claude" | "codex" } | null;
+  initial: { branch: string; name: string; base: string; provider: Harness; model?: string } | null;
   /** ctx-menu "New worktree from this branch…" — a base, nothing else. */
   initialBase: string;
-  defaultProvider: "claude" | "codex";
-  onCreate: (branch: string, name: string, base: string, provider: "claude" | "codex") => void;
+  defaultProvider: Harness;
+  defaultModels: Partial<Record<Harness, string>>;
+  /** ⌘N with no current project: the projects to pick from, shown in the header.
+   *  Picking one re-keys the dialog (the caller's `key` carries the project), so
+   *  places/prefix/unborn and the branch list are all read afresh. */
+  choices?: { root: string; name: string }[];
+  onPickProject?: (root: string) => void;
+  onCreate: (branch: string, name: string, base: string, provider: Harness, model: string) => void;
   onClose: () => void;
   onOpenPlace: (slug: string) => void;
   onInitialCommit: (repo: string) => Promise<void>;
@@ -1634,8 +2222,17 @@ function NewPlaceDialog({
   const [branch, setBranch] = useState(initial?.branch ?? "");
   const [base, setBase] = useState(initial?.base || initialBase);
   const [name, setName] = useState(initial?.name ?? "");
-  const [provider, setProvider] = useState<"claude" | "codex">(initial?.provider ?? defaultProvider);
-  const [available, setAvailable] = useState<{ claude: boolean; codex: boolean } | null>(null);
+  const [provider, setProvider] = useState<Harness>(initial?.provider ?? defaultProvider);
+  const [available, setAvailable] = useState<Record<Harness, boolean> | null>(null);
+  const models = useAgentModels(provider, onError);
+  const piStatus = usePiStatus(project, provider === "pi");
+  const kimiStatus = useKimiStatus(project, provider === "kimi");
+  // "" until the user picks: the effective model is then the harness's default
+  // (Settings), or pi's first ready one. A choice survives a harness flip only
+  // if the user made it for THAT harness.
+  const [modelPick, setModelPick] = useState<{ h: Harness; m: string } | null>(
+    initial?.model !== undefined ? { h: initial.provider, m: initial.model } : null);
+  const model = modelPick?.h === provider ? modelPick.m : defaultModel(models, defaultModels[provider], provider);
   // Until this flips, the folder name MIRRORS the branch. Emptying the field
   // hands it back — which is what the hint under it says.
   const [touched, setTouched] = useState(!!initial?.name);
@@ -1644,16 +2241,25 @@ function NewPlaceDialog({
 
   useEffect(() => {
     let alive = true;
+    // Which agents the host has. The Claude and Codex answers come from
+    // admin-only rows: a device paired without admin offers both, and the
+    // host says so at launch if one is missing — never an error at open.
+    const admin = grantHas("admin");
     Promise.all([
-      invoke<McpStatus>("mcp_status", { repo: project }),
-      invoke<{ codex_bin: string | null }>("codex_mcp_status"),
-    ]).then(([claude, codex]) => {
+      admin ? invoke<McpStatus>("mcp_status", { repo: project }) : Promise.resolve(null),
+      admin ? invoke<{ codex_bin: string | null }>("codex_mcp_status") : Promise.resolve(null),
+      invoke<PiStatus>("pi_status", { repo: project }).catch(() => null),
+      invoke<{ kimi_bin: string | null }>("kimi_status", { repo: project }).catch(() => null),
+    ]).then(([claude, codex, pi, kimi]) => {
       if (!alive) return;
-      const next = { claude: !!claude.claude_bin, codex: !!codex.codex_bin };
+      const next: Record<Harness, boolean> = {
+        claude: claude ? !!claude.claude_bin : true, codex: codex ? !!codex.codex_bin : true, pi: !!pi?.preflight.pi_path, kimi: !!kimi?.kimi_bin,
+      };
       setAvailable(next);
       // A rejected create reopens with the user's exact choice, even if CLI
       // availability changed while the operation was running.
-      if (!initial && next.claude !== next.codex) setProvider(next.claude ? "claude" : "codex");
+      const installed = HARNESSES.filter((h) => next[h]);
+      if (!initial && installed.length === 1) setProvider(installed[0]);
     }).catch((e) => { if (alive) onError(e); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one read per open
@@ -1765,8 +2371,9 @@ function NewPlaceDialog({
   // nothing has been decided yet, and a field greyed out before you have typed
   // anything reads as broken, not as inert.
   const baseUsed = !b || !verdict || !!verdict.usesBase || verdict.outcome === "unknown";
-  const ready = !!b && !verdict?.blocking && !busy;
-  const submit = () => { if (ready) onCreate(b, sendName, base.trim(), provider); };
+  const modelMissing = NEEDS_MODEL[provider] && !model;
+  const ready = !!b && !verdict?.blocking && !busy && !modelMissing && (!model || modelOk(model));
+  const submit = () => { if (ready) onCreate(b, sendName, base.trim(), provider, model); };
 
   return (
     <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
@@ -1783,7 +2390,14 @@ function NewPlaceDialog({
         }}>
         <header className="sync-h">
           <b>New worktree</b>
-          <span className="sync-hub">{basename(project)}</span>
+          {choices && onPickProject ? (
+            <select className="np-input nw-project" aria-label="project for the new worktree" data-testid="nw-project"
+              value={project} onChange={(e) => onPickProject(e.target.value)}>
+              {choices.map((c) => <option key={c.root} value={c.root}>{c.name}</option>)}
+            </select>
+          ) : (
+            <span className="sync-hub">{basename(project)}</span>
+          )}
         </header>
 
         {unborn ? (
@@ -1873,19 +2487,32 @@ function NewPlaceDialog({
                 </span>
               </label>
 
-              {available?.claude && available.codex && (
+              {HARNESSES.filter((h) => available?.[h]).length > 1 && (
                 <div className="np-field">
                   <span className="np-label">Start with</span>
                   <div className="seg" role="group" aria-label="Agent provider">
-                    {(["claude", "codex"] as const).map((choice) => (
+                    {HARNESSES.filter((h) => available?.[h]).map((choice) => (
                       <button key={choice} type="button" data-testid={`nw-provider-${choice}`}
                         className={provider === choice ? "on" : ""} aria-pressed={provider === choice}
-                        onClick={() => setProvider(choice)}>{choice === "claude" ? "Claude" : "Codex"}</button>
+                        onClick={() => setProvider(choice)}>{HARNESS_LABEL[choice]}</button>
                     ))}
                   </div>
                   <span className="np-hint">You can switch agents later; the current session closes first.</span>
                 </div>
               )}
+
+              <div className="np-field">
+                <span className="np-label">Model</span>
+                <ModelPicker harness={provider} value={model} options={models} testid="nw-model"
+                  disabled={busy} onChange={(m) => setModelPick({ h: provider, m })} />
+                <span className="np-hint">
+                  {NEEDS_MODEL[provider]
+                    ? "pi starts on the model named here — never on pi's own default"
+                    : `leave on the CLI's default, or name one for this place's ${HARNESS_LABEL[provider]}`}
+                </span>
+                {provider === "pi" && <PiTrustNote status={piStatus} />}
+                {provider === "kimi" && <KimiTrustNote status={kimiStatus} />}
+              </div>
 
               {/* The preview follows the VERDICT, not the fields. Saying "will
                   create <derived slug>" under a verdict that says an existing
@@ -2003,39 +2630,9 @@ function usePopPos(shown: boolean, side: "up" | "right" | "left") {
   return { trigRef, popRef, style };
 }
 
-// ── Claude plan usage (nav footer) ──────────────────────────────────────────
-// The same bars as Claude Code's /usage panel: 5h session window, weekly
-// all-models, plus any model-scoped weekly bucket ("Fable"). Backend
-// (`claude_usage`) never errors on missing data — it answers
-// source: "unavailable" and we render nothing, so a machine without Claude Code
-// credentials just has a plain nav.
-//
-// Module scope with props, per CLAUDE.md: it owns poll state, which a component
-// declared inside App() would throw away (and re-fetch) on every render.
-type UsageLimit = {
-  kind: string;
-  label: string;
-  percent: number;
-  severity: string;
-  resets_at: number | null;
-};
-// source: oauth | cached | statusline | unavailable (lib.rs). Everything that
-// is not "oauth" is a reading we are STANDING IN with — dimmed, and named in
-// the panel — rather than a live one.
-type UsageInfo = { source: string; fetched_at: number; limits: UsageLimit[] };
-
-/** What the widget is actually showing, for the tooltip and the panel's head.
- *  "cached" is the last live answer, kept on screen through a failed poll: the
- *  endpoint 429s for minutes at a time and the widget used to vanish for the
- *  whole episode. */
-function usageSourceLabel(source: string): string {
-  return source === "oauth" ? "live"
-    : source === "cached" ? "last good reading"
-      : "statusline snapshot";
-}
-
-// 180s — the endpoint is undocumented and has rate-limited hard before; the
-// backend also caps real fetches at one per 120s.
+// ── Account plan usage ────────────────────────────────────────────────────
+// Account scope: place changes never select a different meter. Each provider
+// owns its request lifecycle; expected failures stay visible in its own slot.
 const USAGE_POLL_MS = 180_000;
 /// Afterglow re-tier cadence. Boundaries then land within ±60s of true, which is
 /// invisible at 15m/2h/12h — and it is a pure recompute, no I/O.
@@ -2049,13 +2646,6 @@ const SEEN_DWELL_MS = 1000;
 // absolute, so a 15s tick keeps the minute display honest without touching the
 // rate-limited endpoint (polling harder to animate a clock would be absurd).
 const USAGE_TICK_MS = 15_000;
-
-/** "5h" / "7d" for the two standard windows; model buckets keep their name. */
-function usageTick(l: UsageLimit): string {
-  if (l.kind === "session") return "5h";
-  if (l.kind === "weekly_all") return "7d";
-  return l.label;
-}
 
 /** Seconds-until-reset → two units, biggest first: "2d 5h", "3h 02m", "42m",
  *  "<1m". Empty once the window has rolled over — a window whose reset is in the
@@ -2111,263 +2701,181 @@ function useWindowAwake() {
  *  somewhere else does not flash a panel. */
 const USAGE_HOVER_MS = 140;
 
-/** The poll and the countdown, lifted OUT of the widget so App owns them.
- *
- *  Two reasons it does not live in the meter any more: the meter now has three
- *  possible hosts (Settings → Appearance → Usage meter) and one poller must
- *  serve all of them, and `enabled: false` has to mean the endpoint is never
- *  called — an "off" that still fetches every 180s would be a lie. */
-function useUsage(enabled: boolean, pageVisible: boolean, onError: (e: unknown) => void) {
-  const [info, setInfo] = useState<UsageInfo | null>(null);
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+/** Where each harness's plan usage comes from. A harness with none (pi: a
+ *  local model has no plan, §6) has no entry and is never polled. */
+const USAGE_READ: Partial<Record<Harness, () => Promise<PlanUsage>>> = {
+  claude: () => invoke<ClaudeUsage>("claude_usage").then(adaptClaude),
+  codex: () => invoke<CodexUsage>("codex_usage").then(adaptCodex),
+  kimi: () => invoke<KimiUsage>("kimi_usage").then(adaptKimi),
+};
 
-  // Own timer, deliberately separate from the poll effect: cheap, and it must
-  // keep running between the 180s pulls — but only while the window is actually
-  // on screen. Nobody needs a countdown animated at a minimized window.
+/** Provider reads settle independently. Hidden windows do not fetch, and late
+ * replies cannot overwrite a newer request or repopulate a disabled provider. */
+function useProviderUsage(provider: Harness, enabled: boolean, pageVisible: boolean, onError: (e: unknown) => void) {
+  const [info, setInfo] = useState<PlanUsage>(() => checking(provider));
   useEffect(() => {
-    if (!enabled || !pageVisible) return;
-    setNowSec(Math.floor(Date.now() / 1000)); // re-zero: we may have been away for hours
-    const id = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), USAGE_TICK_MS);
-    return () => clearInterval(id);
-  }, [enabled, pageVisible]);
-
+    setInfo(checking(provider));
+  }, [provider, enabled]);
   useEffect(() => {
-    if (!enabled) {
-      // Drop what we hold: turning the meter off and on again should show the
-      // endpoint's answer, not a snapshot from before it was switched off.
-      setInfo(null);
-      return;
-    }
+    if (!enabled) return;
     let alive = true;
+    let generation = 0;
     const pull = () => {
-      // a pull is also the moment to re-zero the countdown clock: coming back
-      // from sleep, the 15s tick may be up to a tick behind
-      setNowSec(Math.floor(Date.now() / 1000));
-      invoke<UsageInfo>("claude_usage")
-        .then((u) => { if (alive) setInfo(u); })
-        .catch((e) => { if (alive) onError(e); });
+      if (document.visibilityState === "hidden") return;
+      const request = ++generation;
+      const read = USAGE_READ[provider];
+      if (!read) return;
+      const result = read();
+      result.then(value => { if (alive && request === generation) setInfo(value); })
+        .catch(error => {
+          if (!alive || request !== generation) return;
+          setInfo({ ...checking(provider), state: "unavailable" });
+          onError(error);
+        });
     };
-    // Hidden → no pull and no interval. The guard covers the immediate pull too:
-    // this effect re-runs on the hidden edge, and invoking there would spend a
-    // fetch on the transition into going quiet. Coming back re-runs it visible,
-    // so the catch-up pull is free. A doubled pull with the focus listener below
-    // is harmless: the backend caps real fetches at one per 120s.
     if (pageVisible) pull();
-    const id = pageVisible ? setInterval(pull, USAGE_POLL_MS) : null;
-    // coming back to the window is exactly when a stale bar is most visible
+    const timer = pageVisible ? setInterval(pull, USAGE_POLL_MS) : null;
     window.addEventListener("focus", pull);
-    return () => {
-      alive = false;
-      if (id) clearInterval(id);
-      window.removeEventListener("focus", pull);
-    };
-  }, [enabled, onError, pageVisible]);
-
-  // One gate for every host: a null `info` is what makes App skip the strip row
-  // and the footer row entirely, rather than painting an empty 26px band.
-  const ready = enabled && !!info && info.source !== "unavailable" && info.limits.length > 0;
-  return { info: ready ? info : null, nowSec };
+    return () => { alive = false; if (timer) clearInterval(timer); window.removeEventListener("focus", pull); };
+  }, [provider, enabled, pageVisible, onError]);
+  return info;
 }
 
-/** The three full rows — what the sidebar used to carry, now the hover detail.
- *  Unchanged from the sidebar version on purpose: this is the reading, and the
- *  compact forms above it are only a summary of it. */
-function UsageRows({ info, nowSec }: { info: UsageInfo; nowSec: number }) {
-  // no row has a live reset (endpoint dropped the field, or every window has
-  // already rolled over) → no column at all, rather than a strip of blanks
-  const anyEta = info.limits.some((l) => l.resets_at && l.resets_at > nowSec);
-  return (
-    <div className="usage">
-      {info.limits.map((l) => {
-        const pct = Math.max(0, Math.min(100, Math.round(l.percent)));
-        const tone = l.severity === "normal" ? "" : l.severity === "warning" ? " warn" : " over";
-        const eta = l.resets_at ? fmtEta(l.resets_at - nowSec) : "";
-        const resets = l.resets_at ? `, resets ${new Date(l.resets_at * 1000).toLocaleString()}` : "";
-        return (
-          <div
-            className={"usage-row" + tone}
-            key={l.kind + "|" + l.label}
-            title={`${l.label} — ${pct}% used${eta ? `, ${eta} left` : ""}${resets}`}
-          >
-            <span className="usage-label">{usageTick(l)}</span>
-            <span className="usage-bar"><i style={{ width: `${pct}%` }} /></span>
+function useUsage(enabled: boolean, claude: boolean, codex: boolean, kimi: boolean, pageVisible: boolean, onError: (e: unknown) => void) {
+  const c = useProviderUsage("claude", enabled && claude, pageVisible, onError);
+  const x = useProviderUsage("codex", enabled && codex, pageVisible, onError);
+  const k = useProviderUsage("kimi", enabled && kimi, pageVisible, onError);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    if (!enabled || (!claude && !codex && !kimi) || !pageVisible) return;
+    const tick = () => setNowSec(Math.floor(Date.now() / 1000));
+    tick();
+    const timer = setInterval(tick, USAGE_TICK_MS);
+    window.addEventListener("focus", tick);
+    return () => { clearInterval(timer); window.removeEventListener("focus", tick); };
+  }, [enabled, claude, codex, kimi, pageVisible]);
+  // A reading is stamped when its reader FINISHES, after the focus tick above;
+  // re-reading the clock as it lands keeps `fetched_at` from sitting in the
+  // future, so `FUTURE_SLACK_SECS` only has real skew left to cover.
+  useEffect(() => setNowSec(Math.floor(Date.now() / 1000)), [c, x, k]);
+  const info = enabled ? [...(claude ? [c] : []), ...(codex ? [x] : []), ...(kimi ? [k] : [])].map(i => viewUsage(i, nowSec)) : [];
+  return { info: info.length ? info : null, nowSec };
+}
+
+function UsageRows({ info, nowSec }: { info: PlanUsage; nowSec: number }) {
+  return <div className="usage">
+    {info.limits.map((l, index) => {
+      const past = expired(info, l, nowSec);
+      const pct = Math.round(l.percent);
+      const eta = l.resets_at ? fmtEta(l.resets_at - nowSec) : "";
+      const bucketHeading = info.provider === "codex" && l.bucket !== "codex" && info.limits[index - 1]?.bucket !== l.bucket;
+      return <Fragment key={l.id}>
+        {bucketHeading && <div className="usage-bucket" title={l.bucketLabel}>{l.bucketLabel}</div>}
+        <div className={"usage-row" + (l.severity === "warning" ? " warn" : l.severity === "over" ? " over" : "")}
+          title={`${l.bucketLabel} ${l.label}${past ? " — awaiting update" : ` — ${pct}% used`}${l.resets_at ? `, resets ${new Date(l.resets_at * 1000).toLocaleString()}` : ""}`}>
+          <span className="usage-label">{l.label}</span>
+          {past ? <span className="usage-awaiting">Awaiting update</span> : <>
+            <span className="usage-bar"><i style={{ width: `${Math.max(0, Math.min(100, l.percent))}%` }} /></span>
             <span className="usage-pct">{pct}%</span>
-            {/* column is reserved even when a row's reset has passed, so the
-                three ETAs stay right-aligned with each other */}
-            {anyEta && <span className="usage-eta">{eta}</span>}
-          </div>
-        );
-      })}
-    </div>
-  );
+            <span className="usage-eta">{l.resets_at === null ? "Reset unknown" : eta ? `in ${eta}` : ""}</span>
+          </>}
+        </div>
+      </Fragment>;
+    })}
+  </div>;
 }
 
-/** The meter: a compact trigger at rest, the full rows on hover.
- *
- *  `shape` is what it looks like, `side` is where the detail goes — the rail is
- *  44px wide, so its tile carries no text at all and its panel flies right
- *  instead of up. Both hosts of the "line" shape are the last row of their box,
- *  so both drop upward. */
+/** The harness logo before a provider's name in the usage strip and panel —
+ *  the nav row's marks and sizes (`.g-agent-*`), not `AgentMark`, whose label
+ *  says a session is live. Decorative: the trigger's aria-label names it. */
+function UsageMark({ provider }: { provider: Harness }) {
+  const Mark = HARNESS_MARK[provider];
+  return <span className={"g-agent g-agent-" + provider} aria-hidden="true"><Mark /></span>;
+}
+
+/** The rail tile's tint: the worst severity across every window the strip
+ *  would show, so the 32px tile still says "near a limit" without a number. */
+function tileSeverity(info: PlanUsage[], nowSec: number): string {
+  const all = info.flatMap(i => stripLimits(i, nowSec).map(l => l.severity));
+  return all.includes("over") ? "over" : all.includes("warning") ? "warning" : "normal";
+}
+
 function UsageMeter({ info, nowSec, shape, side, status, onError }: {
-  info: UsageInfo;
-  nowSec: number;
-  shape: "line" | "tile";
-  side: "up" | "right" | "left";
-  /** Set only by the rail host, where the tile IS the status indicator: there
-   *  is no room beside it for a chip, so the badge rides the tile and the
-   *  reading joins the panel this trigger already opens. The line hosts get a
-   *  `StatusChip` next to them instead and pass nothing here. */
-  status?: ClaudeStatusInfo | null;
-  onError?: (e: unknown) => void;
+  info: PlanUsage[]; nowSec: number; shape: "line" | "tile"; side: "up" | "right" | "left";
+  status?: ClaudeStatusInfo | null; onError?: (e: unknown) => void;
 }) {
   const [hovering, setHovering] = useState(false);
-  // A click PINS the panel open: the numbers are worth reading with the pointer
-  // somewhere else, and on the rail the panel is not big enough to park on.
   const [pinned, setPinned] = useState(false);
   const armed = useRef<number | null>(null);
   const shown = hovering || pinned;
   const { trigRef, popRef, style: popStyle } = usePopPos(shown, side);
-
+  const close = () => { setPinned(false); setHovering(false); };
+  useEscape(close, pinned);
   useEffect(() => () => { if (armed.current) window.clearTimeout(armed.current); }, []);
-
   useEffect(() => {
     if (!pinned) return;
     const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      // The trigger's own click toggles `pinned` itself; closing here too would
-      // unpin and immediately re-pin.
-      if (trigRef.current?.contains(t)) return;
-      // …and the PANEL is no longer inert: a pinned one takes the pointer
-      // (`.usage-pop.pinned`, App.css) so the status band's link out to
-      // status.claude.com can be clicked. Without this arm, pointerdown on that
-      // link unpins, React unmounts the panel, and the `click` that would have
-      // opened the URL never lands on anything — a link that does nothing, and
-      // only in the rail host.
-      if (popRef.current?.contains(t)) return;
-      setPinned(false);
-      setHovering(false);
+      if (trigRef.current?.contains(e.target as Node) || popRef.current?.contains(e.target as Node)) return;
+      setPinned(false); setHovering(false);
     };
-    // Bubble phase and NO stopPropagation: Escape here must not be taken away
-    // from the terminal (vim, a prompt) for as long as the panel is pinned, and
-    // an Escape that also reaches something else is harmless.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setPinned(false);
-      setHovering(false);
-    };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onDown, true);
-    };
+    return () => window.removeEventListener("pointerdown", onDown, true);
   }, [pinned]);
-
-  const arm = () => {
-    if (armed.current) window.clearTimeout(armed.current);
-    armed.current = window.setTimeout(() => setHovering(true), USAGE_HOVER_MS);
-  };
-  const disarm = () => {
-    if (armed.current) window.clearTimeout(armed.current);
-    armed.current = null;
-    setHovering(false);
-  };
-
-  // anything but a live oauth answer: a local statusline snapshot, or the last
-  // good reading held over a failed poll. Both are dimmed and both say so in
-  // the panel — the distinction that matters here is live / not live, and the
-  // `.stale` styling is written once against that.
-  const stale = info.source !== "oauth";
-  const segs = info.limits.map((l) => {
-    const pct = Math.max(0, Math.min(100, Math.round(l.percent)));
-    return {
-      key: l.kind + "|" + l.label,
-      tick: usageTick(l),
-      pct,
-      tone: l.severity === "normal" ? "" : l.severity === "warning" ? " warn" : " over",
-    };
-  });
-  const worst = segs.reduce((a, b) => (b.pct > a.pct ? b : a), segs[0]);
-
-  return (
-    <>
-      <button
-        ref={trigRef}
-        type="button"
-        className={"usage-trig " + shape + (stale ? " stale" : "") + (pinned ? " pinned" : "")}
-        data-testid="usage-meter"
-        aria-label="Claude plan usage"
-        aria-expanded={shown}
-        title={
-          (stale
-            ? `Claude usage — ${usageSourceLabel(info.source)} from ${new Date(info.fetched_at * 1000).toLocaleString()}`
-            : `Claude plan usage — ${worst.tick} at ${worst.pct}%`) + " · click to keep open"
-        }
-        onPointerEnter={arm}
-        onPointerLeave={disarm}
-        onFocus={() => setHovering(true)}
-        onBlur={() => setHovering(false)}
-        onClick={() => setPinned((v) => !v)}
-      >
-        {/* The flex container is this SPAN, never the button. WebKit shrink-
-            wraps a `<button>` that is itself a flex container without counting
-            its `overflow: hidden` children, so the box comes out too narrow and
-            the labels — the only shrinkable items — lose every pixel: bars and
-            percentages, no "5h"/"7d". Chrome sizes it correctly, which is why
-            the mock harness passed and the real app did not.
-            Today's rows laid ACROSS rather than down, which is why each segment
-            keeps the `usage-row` class: every severity rule in App.css is
-            written against it, so warn/over colour the line for free. */}
-        <span className={"usage-shape " + shape}>
-          {shape === "line"
-            ? segs.map((g) => (
-                <span className={"usage-row usage-seg" + g.tone} key={g.key}>
-                  <span className="usage-label">{g.tick}</span>
-                  <span className="usage-bar"><i style={{ width: `${g.pct}%` }} /></span>
-                  <span className="usage-pct">{g.pct}%</span>
-                </span>
-              ))
-            : segs.map((g) => (
-                <span className={"usage-row" + g.tone} key={g.key}>
-                  <span className="usage-bar"><i style={{ width: `${g.pct}%` }} /></span>
-                </span>
-              ))}
-        </span>
-        {/* Always red, never amber: the bars under it are already amber at
-            `warning` severity, and two ambers 4px apart meaning unrelated
-            things ("your weekly is nearly spent" / "the API is degraded") is
-            not a distinction anyone can read at 32px. Degraded vs. down is
-            made in words, in the panel. Geometry is `.rail-icon.upd::after`'s,
-            unchanged — the rail already teaches this dot. */}
-        {status && <span className="usage-badge" aria-hidden="true" />}
-      </button>
-      {shown && (
-        <div
-          ref={popRef}
-          className={"usage-pop" + (stale ? " stale" : "") + (pinned ? " pinned" : "")}
-          style={popStyle}
-        >
-          {/* The outage goes ABOVE the plan bars: it is the answer to the
-              question the bars are usually asked ("can I work right now"), and
-              it is the reason the tile is wearing a badge at all. */}
-          {status && (
-            <div className={"status-band" + (status.severity === "down" ? " down" : "")}>
-              <div className="status-band-head">
-                <span className="status-chip-dot" />
-                {statusLabel(status)}
-              </div>
-              <StatusDetail info={status} onError={onError ?? (() => {})} />
-            </div>
-          )}
-          <div className="usage-pop-head">
-            <span>Claude plan usage</span>
-            <span>{usageSourceLabel(info.source)}</span>
-          </div>
-          <UsageRows info={info} nowSec={nowSec} />
+  const compact = compactUsage(info);
+  const names = compact.map(i => HARNESS_LABEL[i.provider]).join(" and ") || "Account";
+  const label = compact.map(i => {
+    const l = summaryLimit(i, nowSec);
+    const bucket = l && l.bucketLabel !== HARNESS_LABEL[i.provider] ? `${l.bucketLabel} ` : "";
+    return `${HARNESS_LABEL[i.provider]} ${l ? `${bucket}${l.label} ${Math.round(l.percent)}% used${i.state === "stale" ? ", stale" : ""}` : stateLabel(i)}`;
+  }).join("; ") || "Usage details";
+  return <>
+    <button ref={trigRef} type="button" data-testid="usage-meter" data-track="plan_usage"
+      className={"usage-trig " + shape + (pinned ? " pinned" : "")} aria-label={`${names} plan usage: ${label}`}
+      aria-expanded={shown} title={`${label} · click to keep open`}
+      onPointerEnter={() => { if (armed.current) clearTimeout(armed.current); armed.current = window.setTimeout(() => setHovering(true), USAGE_HOVER_MS); }}
+      onPointerLeave={() => { if (armed.current) clearTimeout(armed.current); setHovering(false); }}
+      onFocus={() => setHovering(true)} onBlur={() => setHovering(false)} onClick={() => setPinned(v => !v)}>
+      <span className={"usage-shape " + shape}>
+        {shape === "tile" ? <span className={"usage-tile-icon " + tileSeverity(compact, nowSec)}><Icons.ChartColumn size={16} /></span> : <>
+          <span className={"usage-minimal" + (!compact.length ? " only" : "")} aria-hidden="true">Usage ▾</span>
+          {compact.map(i => {
+            const limits = stripLimits(i, nowSec);
+            const summary = summaryLimit({ ...i, limits }, nowSec);
+            const worst = summary ?? limits.reduce<typeof limits[number] | undefined>((a, b) => !a || b.percent > a.percent ? b : a, undefined);
+            return <span key={i.provider} className={"usage-provider-summary" + (i.state === "stale" ? " stale" : "")}>
+              <span className="usage-provider-name"><UsageMark provider={i.provider} /><span className="usage-provider-text">{HARNESS_LABEL[i.provider]}</span></span>
+              {limits.map(l => <span key={l.id} className={"usage-window" + (l === worst ? " worst" : "")}>
+                <span className="usage-window-label">{l.bucket !== i.provider ? `${l.bucketLabel} ` : ""}{l.label}</span>
+                <span className={"usage-bar " + l.severity}><i style={{ width: `${Math.max(0, Math.min(100, l.percent))}%` }} /></span>
+                <span className="usage-pct">{Math.round(l.percent)}%</span>
+              </span>)}
+              {(!limits.length || i.state === "stale") && <span className="usage-state">{stateLabel(i)}</span>}
+            </span>;
+          })}
+        </>}
+      </span>
+      {status && <span className="usage-badge" aria-hidden="true" />}
+    </button>
+    {shown && <div ref={popRef} className={"usage-pop" + (pinned ? " pinned" : "")} style={popStyle}
+      aria-label="Plan usage" role="region" tabIndex={pinned ? 0 : undefined}>
+      {status && <div className={"status-band" + (status.severity === "down" ? " down" : "")}>
+        <div className="status-band-head"><span className="status-chip-dot" />Claude service status: {statusLabel(status)}</div>
+        <StatusDetail info={status} onError={onError ?? (() => {})} />
+      </div>}
+      <div className="usage-pop-head"><span>Plan usage</span><span>Account limits · used %</span></div>
+      {info.map(i => i.provider === "codex" && i.state === "missing_cli"
+        ? <p key={i.provider} className="usage-message" data-provider="codex">Codex CLI was not found.</p>
+        : <section className={"usage-provider-detail" + (i.state === "stale" ? " stale" : "")} key={i.provider} data-provider={i.provider}>
+        <div className="usage-provider-head"><strong><UsageMark provider={i.provider} />{HARNESS_LABEL[i.provider]}</strong>
+          <span>{i.state === "stale" ? "Stale" : i.state === "ready" ? "Updated" : stateLabel(i)}
+            {i.fetched_at !== null && <time title={new Date(i.fetched_at * 1000).toLocaleString()}> · {Math.max(0, Math.floor((nowSec - i.fetched_at) / 60))} min ago</time>}
+          </span>
         </div>
-      )}
-    </>
-  );
+        {detailMessage(i) && <p className="usage-message">{detailMessage(i)}</p>}
+        <UsageRows info={i} nowSec={nowSec} />
+      </section>)}
+    </div>}
+  </>;
 }
 
 // ── Claude service status (status.claude.com) ───────────────────────────────
@@ -2393,11 +2901,13 @@ function UsageMeter({ info, nowSec, shape, side, status, onError }: {
 // mode with no usage data has no tile to badge, and a chip with nowhere to live
 // would just be silence.
 //
-// The one live collision to know about: the tile's bars are already severity-
-// coloured (`.usage-row.warn`/`.over`), so at 92% weekly the tile is ALREADY
-// amber. That is why `.usage-badge` is only ever `--danger` red — degraded vs.
-// down is a distinction the popover makes in words, and two ambers 4px apart
-// meaning unrelated things is not a distinction anyone can read.
+// The one live collision to know about: the tile's chart bars carry plan
+// usage (`.usage-tile-icon`), so at 92% weekly the tile is ALREADY amber. That
+// is why `.usage-badge` is only ever `--danger` red, and why the bars stop at
+// amber even for an over-limit window: on the tile, red means the service and
+// nothing else. Degraded vs. down, and near vs. over, are distinctions the
+// popover makes in words; two colours 4px apart meaning unrelated things are
+// not a distinction anyone can read.
 
 type StatusComponent = { name: string; status: string };
 type StatusIncident = {
@@ -2601,13 +3111,6 @@ type SyncStatusView = {
   hub_copy: string | null;
 };
 type SyncDir = "push" | "pull";
-/** One project the hub has been pushed to, from any machine (core's
- *  `ManifestBrief`). `local_root` is where it lives — on the Mac that pushed it,
- *  and, because both Macs keep the same paths, where it will land here. */
-type HubProject = { name: string; local_root: string; pushed_at: number; host: string };
-/** `sync_hub_list` — the hub's own status, with no project involved. The one
- *  sync call a machine with an EMPTY workspace can make. */
-type HubList = { hub: string | null; hub_error: string | null; projects: HubProject[] };
 /** An import in flight: the project being adopted and where it will land. Held
  *  by App (not derived from the preview) so the modal can name the destination
  *  from the first frame — before the preview returns, and even if it fails. */
@@ -2636,6 +3139,12 @@ type SyncPreview = {
 };
 /** One sample from the Channel while an apply runs (core's `SyncProgress`). */
 type SyncProgressEvt = { percent: number | null; rate: string | null; current: string | null };
+/** `sync_batch_preview`: one row per job, a preview or the reason there is none. */
+type BatchRow = { index: number; hub: string; preview: SyncPreview | null; error: string | null };
+/** What `sync_batch_apply`'s Channel carries (api's `BatchEvent`). */
+type BatchEvt = { index: number; state: "running" | "done" | "failed"; progress?: SyncProgressEvt; result?: CmdResult };
+/** "3d ago" / "just now". */
+const agoText = (epoch: number) => { const a = ago(epoch); return a === "now" ? "just now" : `${a} ago`; };
 
 /** Middle-truncate a path: the head says which project, the tail says which
  *  file, and the modal's width must not move when either grows. */
@@ -2710,10 +3219,12 @@ function SyncMenuItems({ status, root, onOpen }: {
 /** The ⇄ popover: where this project syncs, the two actions, and when it last
  *  went anywhere. The last-push line is the question the drive itself cannot
  *  answer — "did I already push this from the other Mac?" */
-function SyncPopover({ status, root, onOpen }: {
+function SyncPopover({ status, root, onOpen, onHubs }: {
   status: SyncStatusView | undefined;
   root: string;
   onOpen: (root: string, dir: SyncDir) => void;
+  /** The hub dashboard: every hub, and another one to sync with. */
+  onHubs: () => void;
 }) {
   const head = status?.hub_copy ? "hub copy" : status?.hub ? basename(status.hub) : status ? "no hub" : "sync";
   const why = status?.hub_copy ?? status?.hub_error ?? "";
@@ -2728,6 +3239,7 @@ function SyncPopover({ status, root, onOpen }: {
           ? `last push: ${when === "now" ? "just now" : `${when} ago`} from ${status.pushed_host || "?"}`
           : "never pushed"}
       </div>
+      <button className="pop-item" data-testid="sync-all-hubs" onClick={onHubs}>All hubs…</button>
     </>
   );
 }
@@ -2882,6 +3394,71 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
   );
 }
 
+/** One live session of a project's places, as serve's `project_sessions`
+ *  (and `remove_project`'s `left_running`) lists it: `ops::live_places`. */
+type LiveSession = { slug: string; session: string; agent: Harness | null };
+
+/** Removing a project whose places have LIVE sessions. Unregistering closes
+ *  nothing, so without this the sessions — an agent mid-turn included — kept
+ *  running with nothing left to show them. Shown only when there are some
+ *  (the arm alone still removes a project with none); the list is core's
+ *  (`project_sessions`), never re-derived from the snapshot here.
+ *
+ *  "Close them" goes through `close_place`, place by place, bound to the
+ *  session shown (`session`): the existing close path, with its consent rule.
+ *  Module scope (CLAUDE.md): App re-renders on every refresh tick. */
+function RemoveProjectDialog({ name, root, sessions, busy, error, onClose, onKeep, onCloseAll }: {
+  name: string;
+  root: string;
+  sessions: LiveSession[];
+  busy: boolean;
+  /** Why closing stopped, verbatim. The project stays registered then. */
+  error: string;
+  onClose: () => void;
+  onKeep: () => void;
+  onCloseAll: () => void;
+}) {
+  useEscape(() => { if (!busy) onClose(); });
+  const agents = sessions.filter((s) => s.agent).length;
+  const n = sessions.length;
+  return (
+    <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
+      <div className="sync-modal rm-modal" role="dialog" aria-label={`Remove project ${name}`}
+        data-testid="rmproj-dialog" onClick={(e) => e.stopPropagation()}>
+        <header className="sync-h"><b>Remove project</b></header>
+        <div className="sync-body">
+          <div className="rm-id">
+            <div className="rm-name">{name}</div>
+            <div className="rm-path">{root}</div>
+          </div>
+          <div className="sync-live rmproj-live" data-testid="rmproj-sessions">
+            <div>
+              <span className="rmproj-warn">⚠</span> {n} live {n === 1 ? "session" : "sessions"}
+              {agents > 0 && <>, {agents} running an agent</>}. Removing the project closes nothing, and
+              worktrees will no longer show {n === 1 ? "it" : "them"}:
+            </div>
+            {sessions.map((s) => (
+              <div key={s.session} className="rmproj-row">
+                <code>{s.session}</code> in {s.slug}
+                {s.agent && <span className="rm-opt-note"> · {HARNESS_LABEL[s.agent] ?? s.agent} running</span>}
+              </div>
+            ))}
+          </div>
+          <div className="rm-note">Nothing on disk changes either way: the repository and its worktrees stay.</div>
+          {error && <div className="sync-err" data-testid="rmproj-error">{error}</div>}
+        </div>
+        <footer className="sync-foot">
+          <button className="ctrl" data-testid="rmproj-cancel" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="ctrl" data-testid="rmproj-keep" onClick={onKeep} disabled={busy}>Keep them running</button>
+          <button className="enter-btn danger" data-testid="rmproj-close" onClick={onCloseAll} disabled={busy}>
+            {busy ? "Closing…" : `Close ${n === 1 ? "it" : "them"} + remove`}
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 /** The name rule, mirrored from `lib.rs::valid_project_name` for the inline
  *  hint. The BACKEND decides — it re-validates every field it is handed — so a
  *  drift here can only make this message worse, never let a bad name through. */
@@ -2905,28 +3482,72 @@ function nameProblem(n: string): string {
  *  Module scope (CLAUDE.md): this component owns two text inputs — inside App()
  *  it would be a new identity on every 3s refresh tick, and typing would lose
  *  both its state and the focus ring. */
-function NewProjectDialog({ defaultLocation, busy, error, onBrowse, onCreate, onClose }: {
+/** "Add existing…" after the folder pick: the repo is on disk, so this is the
+ *  one dialog that can pre-set planning from the repo's own `[plan]` section
+ *  (owned-planning §2.3). The suggestion pre-sets the choice and says why; it
+ *  never applies itself. Module scope (CLAUDE.md): it owns a text input. */
+function AddProjectDialog({ dir, suggested, planningDefault, into, onAdd, onClose }: {
+  dir: string;
+  /** The workspace it then goes into, by name (`wsArrive`), if any. */
+  into?: string | null;
+  suggested: boolean;
+  planningDefault: PlanningStatus["default"] | undefined;
+  onAdd: (pick: PlanningPick) => void;
+  onClose: () => void;
+}) {
+  const [pick, setPick] = useState<PlanningPick>(() => initialPick(planningDefault, suggested));
+  const goRef = useRef<HTMLButtonElement | null>(null);
+  // preventScroll: `.sync-modal` hides its overflow (AGENTS.md).
+  useEffect(() => { goRef.current?.focus({ preventScroll: true }); }, []);
+  useEscape(onClose);
+  const ready = pick.level !== "show" || !!pick.path.trim();
+  return (
+    <div className="scrim scrim-center" onClick={onClose}>
+      <div className="sync-modal" role="dialog" aria-label="Add project" data-testid="add-project-dialog"
+        onClick={(e) => e.stopPropagation()}>
+        <header className="sync-h"><b>Add project</b></header>
+        <div className="sync-body">
+          <div className="np-path" data-testid="add-path">will add <code>{dir}</code></div>
+          {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
+          <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} suggested={suggested} />
+        </div>
+        <footer className="sync-foot">
+          <button className="ctrl" onClick={onClose}>Cancel</button>
+          <button ref={goRef} className="enter-btn" data-testid="add-go" disabled={!ready} onClick={() => ready && onAdd(pick)}>Add</button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function NewProjectDialog({ defaultLocation, planningDefault, busy, error, into, onBrowse, onCreate, onClose }: {
   defaultLocation: string;
+  /** The workspace it then goes into, by name (`wsArrive`), if any. */
+  into?: string | null;
+  /** The global planning default the choice starts from. A fresh `git init`
+   *  has no `.worktrees.toml`, so there is no repo suggestion to read here. */
+  planningDefault: PlanningStatus["default"] | undefined;
   busy: boolean;
   /** The backend's refusal, verbatim (exists / not a name / mkdir failed). */
   error: string;
   /** Browse… fills the FIELD rather than submitting: the pick is one way to
    *  answer the question, not a second way to ask it. */
   onBrowse: () => Promise<string | null>;
-  onCreate: (location: string, name: string) => void;
+  onCreate: (location: string, name: string, pick: PlanningPick) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [loc, setLoc] = useState(defaultLocation);
+  const [pick, setPick] = useState<PlanningPick>(() => initialPick(planningDefault, false));
   const nameRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => { nameRef.current?.focus(); }, []);
   useEscape(() => { if (!busy) onClose(); });
   const trimmedName = name.trim();
   const trimmedLoc = loc.trim().replace(/\/+$/, "");
   const problem = nameProblem(trimmedName);
-  const ready = !!trimmedName && !!trimmedLoc && !problem && !busy;
+  const ready = !!trimmedName && !!trimmedLoc && !problem && !busy && (pick.level !== "show" || !!pick.path.trim());
   const full = `${trimmedLoc || "…"}/${trimmedName || "…"}`;
-  const submit = () => { if (ready) onCreate(trimmedLoc, trimmedName); };
+  const submit = () => { if (ready) onCreate(trimmedLoc, trimmedName, pick); };
   return (
     <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
       <div className="sync-modal" role="dialog" aria-label="New project" data-testid="new-project-dialog"
@@ -2947,7 +3568,7 @@ function NewProjectDialog({ defaultLocation, busy, error, onBrowse, onCreate, on
                 spellCheck={false} autoCapitalize="off" autoCorrect="off"
                 onChange={(e) => setLoc(e.currentTarget.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
-              <button className="ctrl" data-testid="np-browse" disabled={busy}
+              <button className="ctrl" data-testid="np-browse" disabled={busy} {...hostOnly("Choosing a folder")}
                 onClick={async () => { const d = await onBrowse(); if (d) setLoc(d); }}>Browse…</button>
             </div>
           </label>
@@ -2956,6 +3577,8 @@ function NewProjectDialog({ defaultLocation, busy, error, onBrowse, onCreate, on
           <div className="np-path" data-testid="np-path">
             will create <code>{full}</code>
           </div>
+          {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
+          <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={busy} />
           {problem && <div className="sync-err" data-testid="np-error">{problem}</div>}
           {!problem && error && <div className="sync-err" data-testid="np-error">{error}</div>}
         </div>
@@ -2970,79 +3593,523 @@ function NewProjectDialog({ defaultLocation, busy, error, onBrowse, onCreate, on
   );
 }
 
-/** "Import from hub…" — the workspace-level picker.
+/** "Clone from URL…" — a URL, the folder it goes in, and the path that makes.
  *
- *  Every other sync surface hangs off a project ROW, which a project that is
- *  not in the workspace does not have. That is exactly the state a brand-new
- *  Mac is in: the drive holds everything and the app can see none of it. This
- *  lists what the hub has, says where each one would land, and hands the pick
- *  to the same preview/confirm modal every other sync goes through.
+ *  Core does the clone (`worktrees_core::clone`, the CLI's `worktrees clone`
+ *  too); this owns the fields and says out loud, before anything is written,
+ *  which folder will be created. The preview's name comes from `cloneSource`,
+ *  a mirror of core's parser that `clone-check.mjs` pins to core's own table.
+ *
+ *  While a clone runs, the dialog cannot be dismissed by Escape or the scrim:
+ *  the only way out is the Cancel button, which cancels the CLONE (and core
+ *  removes the folder it had started) — a closed dialog over a clone still
+ *  running would be a clone nobody can stop.
+ *
+ *  Module scope (CLAUDE.md): it owns three text inputs, and App re-renders on
+ *  every refresh tick. */
+function CloneDialog({ defaultParent, planningDefault, running, cancelling, progress, error, note, into, onBrowse, onClone, onCancel, onClose }: {
+  defaultParent: string;
+  /** The workspace it then goes into, by name (`wsArrive`), if any. */
+  into?: string | null;
+  /** The global planning default only: the repo does not exist until the
+   *  clone finishes, so a `[plan]` suggestion becomes a post-clone line. */
+  planningDefault: PlanningStatus["default"] | undefined;
+  running: boolean;
+  cancelling: boolean;
+  progress: CloneProgress | null;
+  /** The backend's refusal or git's failure, already worded by core. */
+  error: string;
+  /** A non-error outcome to say (a cancelled clone). */
+  note: string;
+  onBrowse: () => Promise<string | null>;
+  onClone: (url: string, parent: string, name: string, pick: PlanningPick) => void;
+  onCancel: () => void;
+  onClose: () => void;
+}) {
+  const [url, setUrl] = useState("");
+  const [pick, setPick] = useState<PlanningPick>(() => initialPick(planningDefault, false));
+  const [parent, setParent] = useState(defaultParent);
+  const [name, setName] = useState("");
+  const urlRef = useRef<HTMLInputElement | null>(null);
+  // preventScroll: `.sync-modal` hides its overflow, and a plain focus() may
+  // scroll that box to reveal the input (AGENTS.md: never autofocus inside an
+  // overflow-hidden ancestor without it).
+  useEffect(() => { urlRef.current?.focus({ preventScroll: true }); }, []);
+  useEscape(() => { if (!running) onClose(); });
+  const src = cloneSource(url);
+  const srcOk = "url" in src;
+  const folder = name.trim() || (srcOk ? src.name : "");
+  const nameBad = name.trim() ? dirNameProblem(name.trim()) : "";
+  const trimmedParent = parent.trim().replace(/\/+$/, "");
+  // Only once something is typed: an empty field is a question, not an error.
+  const problem = url.trim() && !srcOk ? src.error : nameBad;
+  const ready = srcOk && !!trimmedParent && !nameBad && !running && (pick.level !== "show" || !!pick.path.trim());
+  const submit = () => { if (ready) onClone(src.url, trimmedParent, name.trim(), pick); };
+  const pct = progress?.percent ?? null;
+  return (
+    <div className="scrim scrim-center" onClick={() => !running && onClose()}>
+      <div className="sync-modal nw-modal" role="dialog" aria-label="Clone from URL" data-testid="clone-dialog"
+        onClick={(e) => e.stopPropagation()}>
+        <header className="sync-h"><b>Clone from URL</b></header>
+        <div className="sync-body">
+          <label className="np-field">
+            <span className="np-label">Repository URL</span>
+            <input ref={urlRef} className="np-input" data-testid="clone-url" value={url} disabled={running}
+              placeholder="https://github.com/owner/repo, git@host:owner/repo.git or owner/repo"
+              spellCheck={false} autoCapitalize="off" autoCorrect="off"
+              onChange={(e) => setUrl(e.currentTarget.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+          </label>
+          <label className="np-field">
+            <span className="np-label">Clone into</span>
+            <div className="np-row">
+              <input className="np-input" data-testid="clone-parent" value={parent} disabled={running}
+                spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                onChange={(e) => setParent(e.currentTarget.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+              <button className="ctrl" data-testid="clone-browse" disabled={running} {...hostOnly("Choosing a folder")}
+                onClick={async () => { const d = await onBrowse(); if (d) setParent(d); }}>Change…</button>
+            </div>
+          </label>
+          <label className="np-field">
+            <span className="np-label">Folder name</span>
+            <input className="np-input" data-testid="clone-name" value={name} disabled={running}
+              placeholder={srcOk ? src.name : "from the URL"}
+              spellCheck={false} autoCapitalize="off" autoCorrect="off"
+              onChange={(e) => setName(e.currentTarget.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+          </label>
+          <div className="np-path" data-testid="clone-path">
+            will create <code>{`${trimmedParent || "…"}/${folder || "…"}`}</code>
+          </div>
+          {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
+          <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={running} />
+          {problem && <div className="sync-err" data-testid="clone-problem">{problem}</div>}
+          {running && (
+            <div className="sync-prog" data-testid="clone-prog">
+              {pct === null ? (
+                <div className="sync-bar indet"><div className="sync-bar-fill" /></div>
+              ) : (
+                <div className="sync-bar">
+                  <div className="sync-bar-fill" data-testid="clone-bar-fill" data-pct={pct} style={{ width: `${pct}%` }} />
+                </div>
+              )}
+              <div className="sync-prog-line">
+                <span data-testid="clone-phase">
+                  {cancelling ? "Cancelling…" : progress?.phase ? `${progress.phase}${pct !== null ? ` ${pct}%` : ""}` : "Connecting…"}
+                </span>
+                {!cancelling && progress?.detail && <span className="sync-rate">{progress.detail}</span>}
+              </div>
+            </div>
+          )}
+          {!running && error && <div className="sync-err" data-testid="clone-error">{error}</div>}
+          {!running && !error && note && <div className="sync-skipped" data-testid="clone-note">{note}</div>}
+        </div>
+        <footer className="sync-foot">
+          <button className="ctrl" data-testid="clone-cancel" disabled={cancelling}
+            onClick={running ? onCancel : onClose}>Cancel</button>
+          <button className="enter-btn" data-testid="clone-go" disabled={!ready} onClick={submit}>
+            {running ? "Cloning…" : "Clone"}
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/** "Hubs…" — every hub, what each holds, and how this Mac's projects compare.
+ *
+ *  Replaces the "Import from hub" picker and keeps its two promises: it is
+ *  reachable with ZERO projects (Home, the add-project menu), and a project
+ *  that is only on a hub is imported from here (a row action, the same
+ *  preview/confirm modal every pull goes through). It adds the hub list — kind,
+ *  free space, which are CHOSEN (a push's default targets; the first is the
+ *  primary the CLI uses) — and a project × hub grid you can multi-select and
+ *  push or pull in one go.
  *
  *  Module scope (CLAUDE.md) — App re-renders on every 3s refresh tick. */
-function ImportPicker({ list, loading, error, known, onPick, onClose }: {
-  list: HubList | null;
+function HubsDashboard({ dash, loading, error, sel, onSel, onChoose, onForget, onPush, onPull, onImport, onClose }: {
+  dash: HubDash | null;
   loading: boolean;
   error: string;
-  /** Roots already in the workspace — those rows are dead, with the reason on
-   *  them: importing one would mirror --delete over a tree the user is using. */
-  known: Set<string>;
-  onPick: (p: HubProject) => void;
+  sel: Set<string>;
+  onSel: (name: string, on: boolean) => void;
+  /** The whole chosen list, in order. */
+  onChoose: (ids: string[]) => void;
+  onForget: (id: string) => void;
+  onPush: (items: SyncItem[]) => void;
+  onPull: (items: SyncItem[]) => void;
+  onImport: (name: string, hub: string, dest: string) => void;
   onClose: () => void;
 }) {
   useEscape(onClose);
-  const projects = list?.projects ?? [];
+  const hubs = dash?.hubs ?? [];
+  const conn = connectedHubs(dash);
+  const chosen = chosenIds(dash);
+  const names = projectNames(dash);
+  const local = (n: string) => dash?.local.find((l) => l.name === n) ?? null;
+  const canPush = (n: string) => { const l = local(n); return !!l && !l.hub_copy && conn.length > 0; };
+  // Only a project that is HERE joins a batch pull. One that is only on a hub
+  // is an import, whose destination (a folder the hub's manifest names) is
+  // shown in the single import modal — the row's "import" link.
+  const canPull = (n: string) => { const l = local(n); return !!l && !l.hub_copy && holders(dash, n).length > 0; };
+  const picked = names.filter((n) => sel.has(n));
+  const items: SyncItem[] = picked.map((n) => ({ name: n, repo: local(n)?.root ?? null }));
+  const pushOk = picked.length > 0 && picked.every(canPush);
+  const pullOk = picked.length > 0 && picked.every(canPull);
+  const toggleChosen = (id: string, on: boolean) => onChoose(on ? [...chosen, id] : chosen.filter((c) => c !== id));
+  const makePrimary = (id: string) => onChoose([id, ...chosen.filter((c) => c !== id)]);
   return (
     <div className="scrim scrim-center" onClick={onClose}>
-      <div className="sync-modal" role="dialog" aria-label="Import from hub" data-testid="import-picker"
+      <div className="sync-modal hubs-modal" role="dialog" aria-label="Hubs" data-testid="hubs-dash"
         onClick={(e) => e.stopPropagation()}>
         <header className="sync-h">
-          <b>Import from hub</b>
-          {list?.hub && <span className="sync-hub">{list.hub}</span>}
+          <b>Hubs</b>
+          <span className="sync-hub">drives and shares that projects sync through</span>
         </header>
         <div className="sync-body">
-          {loading && <div className="sync-pending" data-testid="import-loading">Reading the hub…</div>}
-          {error && <div className="sync-err" data-testid="import-error">{error}</div>}
-          {/* No hub is not an error — it is a drive that is not plugged in. It
-              reads as the reason, dimmed, with nothing to click. */}
-          {list && !list.hub && (
-            <div className="sync-skipped" data-testid="import-nohub">
-              {list.hub_error || "no hub found"}
+          {loading && !dash && <div className="sync-pending" data-testid="hubs-loading">Reading the hubs…</div>}
+          {error && <div className="sync-err" data-testid="hubs-error">{error}</div>}
+          {dash && hubs.length === 0 && (
+            <div className="sync-skipped" data-testid="hubs-none">
+              {dash.default_error || "no hub connected — plug in a drive or mount a share"}
             </div>
           )}
-          {list?.hub && projects.length === 0 && (
-            <div className="sync-skipped" data-testid="import-empty">
-              nothing has been pushed to this hub yet — run a push on the other Mac first
+          {hubs.length > 0 && (
+            <section className="hubs-list" data-testid="hubs-list">
+              {hubs.map((h) => (
+                <div key={h.id} className={"hub-row" + (h.connected ? "" : " off")} data-testid="hub-row" data-id={h.id}
+                  data-connected={h.connected ? "1" : "0"} data-chosen={h.chosen ?? ""}>
+                  <input type="checkbox" checked={h.chosen !== null} data-testid="hub-chosen"
+                    title="push to this hub by default — the first chosen is the primary, the hub the CLI uses (a pull here takes the newest copy)"
+                    onChange={(e) => toggleChosen(h.id, e.currentTarget.checked)} />
+                  <Icons.HardDrive size={14} />
+                  <span className="hub-name">{h.name}</span>
+                  <span className="hub-kind">{h.kind}</span>
+                  <span className="hub-where" title={h.path ?? h.id}>
+                    {h.connected && h.slow
+                      ? <span data-testid="hub-slow">not answering — showing what it held last time</span>
+                      : h.connected
+                      ? <>{h.free_bytes != null ? `${bytes(h.free_bytes)} free` : h.path}</>
+                      : <>not connected{h.last_seen ? ` · seen ${agoText(h.last_seen)}` : ""}</>}
+                  </span>
+                  <span className="hub-tags">
+                    {h.chosen === 0 && <span className="import-tag" data-testid="hub-primary">primary</span>}
+                    {h.chosen !== null && h.chosen > 0 && (
+                      <button className="hub-link" data-testid="hub-make-primary" onClick={() => makePrimary(h.id)}>make primary</button>
+                    )}
+                    {h.configured && <span className="import-tag" title="[sync] hub / $WORKTREES_SYNC_HUB outranks the choice">configured</span>}
+                    {!h.connected && (
+                      <button className="hub-link" data-testid="hub-forget" onClick={() => onForget(h.id)}
+                        title="forget this hub (its drive is not touched)">forget</button>
+                    )}
+                  </span>
+                </div>
+              ))}
+              {dash?.default_error && <div className="sync-warn" data-testid="hubs-default-error">{dash.default_error}</div>}
+            </section>
+          )}
+          {dash && names.length > 0 && (
+            <div className="hubs-grid-wrap">
+              <table className="hubs-grid" data-testid="hubs-grid">
+                <thead>
+                  <tr>
+                    <th />
+                    <th className="hg-name">project</th>
+                    {hubs.map((h) => (
+                      <th key={h.id} className={h.connected ? "" : "off"} title={h.connected ? h.path ?? "" : "not connected — last known"}>{h.name}</th>
+                    ))}
+                    <th>this Mac</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {names.map((n) => {
+                    const l = local(n);
+                    const usable = canPush(n) || canPull(n);
+                    const changed = l ? changedSincePush(dash, l) : null;
+                    const newest = holders(dash, n)[0];
+                    return (
+                      <tr key={n} data-testid="hubs-proj" data-name={n} className={sel.has(n) ? "sel" : ""}>
+                        <td>
+                          <input type="checkbox" data-testid="hubs-proj-sel" disabled={!usable} checked={sel.has(n)}
+                            onChange={(e) => onSel(n, e.currentTarget.checked)} />
+                        </td>
+                        <td className="hg-name">{n}</td>
+                        {hubs.map((h) => {
+                          const p = h.projects.find((x) => x.name === n);
+                          return (
+                            <td key={h.id} className={"hg-cell" + (h.connected ? "" : " off")} data-testid="hubs-cell"
+                              title={p ? `pushed ${new Date(p.pushed_at * 1000).toLocaleString()} from ${p.host || "?"}` : "not on this hub"}>
+                              {p ? <>{agoText(p.pushed_at)}<span className="hg-host"> · {p.host || "?"}</span></> : <span className="hg-none">—</span>}
+                            </td>
+                          );
+                        })}
+                        <td className="hg-here" data-testid="hubs-here">
+                          {l ? (
+                            l.hub_copy ? <span className="hg-none" title={l.hub_copy}>hub copy</span> : (
+                              <>
+                                {l.branch ?? "?"}
+                                {(l.dirty ?? 0) > 0 && <span className="hg-dirty"> · {l.dirty} dirty</span>}
+                                {changed === true && <> · <span className="hg-changed" data-testid="hubs-changed" title="changed here since the newest push">changed</span></>}
+                                {changed === null && <span className="hg-none"> · never pushed</span>}
+                              </>
+                            )
+                          ) : newest ? (
+                            <button className="hub-link" data-testid="hubs-import"
+                              title={`import into ${newest.p.local_root} from ${newest.hub.name}`}
+                              onClick={() => onImport(n, newest.hub.id, newest.p.local_root)}>import</button>
+                          ) : <span className="hg-none">not here</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-          {projects.map((p) => {
-            const here = known.has(p.local_root);
-            return (
-              <button
-                key={p.name}
-                className="import-row"
-                data-testid="import-row"
-                data-name={p.name}
-                data-known={here ? "1" : "0"}
-                disabled={here}
-                title={here ? "already in workspace" : `import into ${p.local_root}`}
-                onClick={() => onPick(p)}
-              >
-                <span className="import-name">{p.name}</span>
-                {here && <span className="import-tag" data-testid="import-known">already in workspace</span>}
-                <span className="import-dest">{p.local_root}</span>
-                <span className="import-when">
-                  {p.pushed_at
-                    ? `pushed ${ago(p.pushed_at) === "now" ? "just now" : `${ago(p.pushed_at)} ago`} from ${p.host || "?"}`
-                    : "never pushed"}
-                </span>
-              </button>
-            );
-          })}
         </div>
         <footer className="sync-foot">
+          <span className="hubs-count" data-testid="hubs-count">{picked.length ? `${picked.length} selected` : "select projects to sync several at once"}</span>
           <button className="ctrl" onClick={onClose}>Close</button>
+          <button className="ctrl" data-testid="hubs-pull" disabled={!pullOk} onClick={() => onPull(items)}>Pull…</button>
+          <button className="enter-btn" data-testid="hubs-push" disabled={!pushOk} onClick={() => onPush(items)}>Push…</button>
         </footer>
       </div>
+    </div>
+  );
+}
+
+/** One preview row's label: where it goes. */
+function jobLabel(dir: SyncDir, name: string, hub: string) {
+  return dir === "push" ? <>{name} <span className="sync-arrow">→</span> {hub}</> : <>{hub} <span className="sync-arrow">→</span> {name}</>;
+}
+
+/** Many projects × many hubs: ONE combined preview, one confirm, then the
+ *  transfers run one at a time (the backend's `sync_batch_apply`), each row
+ *  showing its own bar and then its own outcome. A row whose preview failed is
+ *  shown with its reason and is not sent. Push ticks hubs (all of them get the
+ *  latest copy); pull picks ONE hub per project, the newest by default. */
+function BatchSyncModal({ dir, items, dash, jobs, pushHubs, onPushHubs, pullFrom, onPullFrom, rows, loading, busy, states, done, error, sessions, onSessions, onConfirm, onClose }: {
+  dir: SyncDir;
+  items: SyncItem[];
+  dash: HubDash | null;
+  jobs: SyncJob[];
+  pushHubs: string[];
+  onPushHubs: (ids: string[]) => void;
+  pullFrom: Record<string, string>;
+  onPullFrom: (name: string, hub: string) => void;
+  /** Previews in job order (null while loading). */
+  rows: BatchRow[] | null;
+  loading: boolean;
+  busy: boolean;
+  /** By job index: the run's latest event. */
+  states: Record<number, BatchEvt>;
+  done: boolean;
+  error: string;
+  sessions: boolean;
+  onSessions: (on: boolean) => void;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  useEscape(() => { if (!busy) onClose(); });
+  const conn = connectedHubs(dash);
+  const hubName = (id: string) => dash?.hubs.find((h) => h.id === id)?.name ?? id;
+  const runnable = (rows ?? []).filter((r) => r.preview);
+  const deletes = runnable.reduce((n, r) => n + (r.preview?.plan.deletes ?? 0), 0);
+  const live = runnable.flatMap((r) => r.preview?.live_sessions ?? []);
+  const verb = dir === "push" ? "Push" : "Pull";
+  const locked = busy || done;
+  const failed = Object.values(states).filter((s) => s.state === "failed").length;
+  return (
+    <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
+      <div className="sync-modal hubs-modal" role="dialog" aria-label={`${verb} ${items.length} projects`} data-testid="batch-modal"
+        onClick={(e) => e.stopPropagation()}>
+        <header className="sync-h">
+          <b>{verb} {items.length === 1 ? items[0].name : `${items.length} projects`}</b>
+          <span className="sync-hub">{jobs.length} transfer{jobs.length === 1 ? "" : "s"}, one at a time</span>
+        </header>
+        <div className="sync-body">
+          {dir === "push" ? (
+            <div className="batch-hubs" data-testid="batch-hubs">
+              <span className="sync-dest-l">to</span>
+              {conn.length === 0 && <span className="sync-warn">no hub connected</span>}
+              {conn.length > 0 && pushHubs.length === 0 && dash?.default_error && (
+                <span className="sync-warn" data-testid="batch-hub-why">{dash.default_error} — tick a hub to push to</span>
+              )}
+              {conn.map((h) => (
+                <label key={h.id} className="sync-opt">
+                  <input type="checkbox" data-testid="batch-hub" data-id={h.id} disabled={locked} checked={pushHubs.includes(h.id)}
+                    onChange={(e) => onPushHubs(e.currentTarget.checked ? [...pushHubs, h.id] : pushHubs.filter((x) => x !== h.id))} />
+                  {h.name} <span className="hub-kind">{h.kind}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <div className="batch-hubs" data-testid="batch-sources">
+              {items.map((it) => {
+                const hs = holders(dash, it.name);
+                return (
+                  <label key={it.name} className="sync-opt">
+                    <span className="hg-name">{it.name}</span> from
+                    {hs.length <= 1
+                      ? <span data-testid="batch-source">{hs[0] ? `${hs[0].hub.name} (${agoText(hs[0].p.pushed_at)})` : "no hub holds it"}</span>
+                      : (
+                        <select data-testid="batch-source" disabled={locked} value={pullFrom[it.name] ?? ""}
+                          onChange={(e) => onPullFrom(it.name, e.currentTarget.value)}>
+                          {hs.map(({ hub, p }, i) => (
+                            <option key={hub.id} value={hub.id}>
+                              {hub.name} — pushed {agoText(p.pushed_at)} from {p.host || "?"}{i === 0 ? " (newest)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          {loading && <div className="sync-pending" data-testid="batch-pending">Previewing…</div>}
+          {error && <div className="sync-err" data-testid="batch-error">{error}</div>}
+          {rows && rows.map((r) => {
+            const j = jobs[r.index];
+            if (!j) return null;
+            const name = j.repo ? basename(j.repo) : j.name ?? "?";
+            const st = states[r.index];
+            const plan = r.preview?.plan;
+            return (
+              <div key={`${r.index}-${r.hub}`} className="batch-row" data-testid="batch-row" data-state={st?.state ?? (r.error ? "error" : "ready")}>
+                <div className="batch-row-h">
+                  <span className="batch-label">{jobLabel(dir, name, hubName(r.hub))}</span>
+                  {plan && (
+                    <span className="sync-counts" data-testid="batch-counts">
+                      <b>{plan.sends}</b> to send{plan.deletes > 0 && <> · <b className="sync-del">{plan.deletes}</b> to delete</>}
+                    </span>
+                  )}
+                  {st?.state === "done" && <span className="batch-ok" data-testid="batch-ok">✓</span>}
+                  {st?.state === "failed" && <span className="sync-del" data-testid="batch-failed">✗</span>}
+                </div>
+                {r.error && <div className="sync-err" data-testid="batch-row-error">{r.error} — skipped</div>}
+                {plan && plan.delete_paths.length > 0 && !st && (
+                  <ul className="sync-dels">
+                    {plan.delete_paths.map((p) => <li key={p}>{p}</li>)}
+                    {plan.deletes > plan.delete_paths.length && <li className="sync-more">… and {plan.deletes - plan.delete_paths.length} more</li>}
+                  </ul>
+                )}
+                {r.preview && r.preview.live_sessions.length > 0 && !st && (
+                  <div className="sync-live">
+                    <b>{r.preview.live_sessions.length} live tmux session{r.preview.live_sessions.length > 1 ? "s" : ""} in {r.preview.dst}</b>
+                    <ul>{r.preview.live_sessions.map((s) => <li key={s}>● {s}</li>)}</ul>
+                  </div>
+                )}
+                {st?.state === "running" && (
+                  <SyncBar progress={st.progress ?? null} determinate={!!r.preview?.skipped_available} verb={verb} />
+                )}
+                {st?.result && (
+                  <div className={st.result.ok ? "sync-done" : "sync-err"} data-testid="batch-result">{st.result.output}</div>
+                )}
+              </div>
+            );
+          })}
+          {!locked && live.length > 0 && (
+            <div className="sync-warn">A pull mirrors with --delete over the trees those sessions are using.</div>
+          )}
+          {dir === "pull" && !done && (
+            <div className="sync-skipped" data-testid="batch-no-install">
+              A registered rebuild is not run in a batch — pull one project on its own to run it.
+            </div>
+          )}
+          {!done && (
+            <label className="sync-opt">
+              <input type="checkbox" checked={sessions} disabled={locked} onChange={(e) => onSessions(e.currentTarget.checked)} />
+              Include Claude sessions (additive — never deletes the other Mac's history)
+            </label>
+          )}
+          {done && (
+            <div className={failed ? "sync-warn" : "sync-done"} data-testid="batch-summary">
+              {failed ? `${failed} of ${Object.keys(states).length} transfers failed — the others finished.` : "all transfers finished."}
+            </div>
+          )}
+        </div>
+        <footer className="sync-foot">
+          <button className="ctrl" onClick={onClose} disabled={busy}>{done ? "Close" : "Cancel"}</button>
+          {!done && (
+            <button className={"enter-btn" + (deletes > 0 ? " danger" : "")} data-testid="batch-go"
+              disabled={busy || loading || runnable.length === 0} onClick={onConfirm}>
+              {busy ? `${verb}ing…` : `${verb} ${runnable.length} transfer${runnable.length === 1 ? "" : "s"}`}
+            </button>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/** The single sync's hub selector. One hub: a label. A push lists every
+ *  connected hub as a tick box, the current one ticked — ticking a second
+ *  hands the push to the combined preview (one copy per hub). A pull picks ONE
+ *  source among the hubs that hold the project, each with its age, newest
+ *  first. A remembered hub that is not connected is never offered here. */
+function HubPick({ dir, name, dash, hubId, locked, shown, onHub, onMulti }: {
+  dir: SyncDir;
+  /** The modal's own error line: the reason is not said twice. */
+  shown: string;
+  name: string;
+  dash: HubDash | null;
+  hubId: string | null;
+  locked: boolean;
+  onHub: (id: string) => void;
+  onMulti: (ids: string[]) => void;
+}) {
+  if (!dash) return null;
+  const conn = connectedHubs(dash);
+  const named = hubId ? dash.hubs.find((h) => h.id === hubId) : undefined;
+  // No hub picked: the chosen one is unplugged (or there is no default). Say
+  // why, and let the user tick a drive themselves — the app never picks a
+  // replacement on its own (hubs-check.mjs).
+  const why = !hubId && dash.default_error && dash.default_error !== shown
+    ? <div className="sync-warn" data-testid="sync-hub-why">{dash.default_error}</div>
+    : null;
+  if (dir === "push") {
+    if (conn.length === 0) return why;
+    if (named && conn.length === 1) {
+      return <div className="sync-hubpick" data-testid="sync-hubpick"><span className="sync-dest-l">to</span>
+        <span data-testid="sync-hub-label">{named.name}</span></div>;
+    }
+    return (
+      <>
+        {why}
+        <div className="sync-hubpick" data-testid="sync-hubpick">
+          <span className="sync-dest-l">to</span>
+          {conn.map((h) => (
+            <label key={h.id} className="sync-opt">
+              <input type="checkbox" data-testid="sync-hub" data-id={h.id} disabled={locked} checked={h.id === hubId}
+                onChange={(e) => {
+                  if (!e.currentTarget.checked) return; // the one ticked hub stays: untick it in the combined preview
+                  if (hubId) onMulti([hubId, h.id]); else onHub(h.id);
+                }} />
+              {h.name} <span className="hub-kind">{h.kind}</span>
+            </label>
+          ))}
+        </div>
+      </>
+    );
+  }
+  const hs = holders(dash, name);
+  if (hs.length === 0) return null;
+  if (hs.length === 1) {
+    return <div className="sync-hubpick" data-testid="sync-hubpick"><span className="sync-dest-l">from</span>
+      <span data-testid="sync-hub-label">{hs[0].hub.name} — pushed {agoText(hs[0].p.pushed_at)} from {hs[0].p.host || "?"}</span></div>;
+  }
+  return (
+    <div className="sync-hubpick" data-testid="sync-hubpick">
+      <span className="sync-dest-l">from</span>
+      <select data-testid="sync-hub-select" disabled={locked} value={hubId ?? ""} onChange={(e) => onHub(e.currentTarget.value)}>
+        {hs.map(({ hub, p }, i) => (
+          <option key={hub.id} value={hub.id}>
+            {hub.name} — pushed {agoText(p.pushed_at)} from {p.host || "?"}{i === 0 ? " (newest)" : ""}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
@@ -3050,9 +4117,17 @@ function ImportPicker({ list, loading, error, known, onPick, onClose }: {
 // Module scope with props (CLAUDE.md): a component defined inside App() is a new
 // identity every render, so the checkbox below would lose its state — and the
 // modal re-renders on every refresh tick while an apply runs.
-function SyncModal({ dir, project, adopt, preview, loading, busy, error, live, done, sessions, onSessions, install, onInstall, progress, onConfirm, onClose }: {
+function SyncModal({ dir, project, adopt, dash, hubId, onHub, onMulti, preview, loading, busy, error, live, done, sessions, onSessions, install, onInstall, progress, onConfirm, onClose }: {
   dir: SyncDir;
   project: string;
+  /** The hubs (`sync_hubs`), for the selector; null until it has loaded. */
+  dash: HubDash | null;
+  /** The hub this sync goes to / comes from, by id (null = the backend's
+   *  default chain). */
+  hubId: string | null;
+  onHub: (id: string) => void;
+  /** Push only: a second hub ticked — hand off to the combined preview. */
+  onMulti: (ids: string[]) => void;
   /** Non-null ⇒ this is an IMPORT: the project has no tree here, and `dest` is
    *  the path the transfer is about to create. Known from the picker, so it is
    *  on screen before the preview returns. */
@@ -3095,6 +4170,8 @@ function SyncModal({ dir, project, adopt, preview, loading, busy, error, live, d
           {preview && <span className="sync-hub">{preview.hub}</span>}
         </header>
         <div className="sync-body">
+          <HubPick dir={dir} name={adopt ? adopt.name : project} dash={dash} hubId={hubId} locked={busy || !!done} shown={error}
+            onHub={onHub} onMulti={onMulti} />
           {/* The destination is the WHOLE of what an import asks consent for:
               a folder this Mac has never had, about to be created and filled
               from a drive. It leads the modal, it is on screen from the first
@@ -3187,6 +4264,8 @@ function App() {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<{ repo: string; slug: string } | null>(null);
+  // A share open as a guest (group chat §7) stands in for a place.
+  const guestOpen = useGuests().open !== null;
   const [filter, setFilter] = useState("");
   // The sidebar's TRANSIENT half: is the unpinned overlay on screen right now.
   // Never persisted — a reveal is a peek, and an app that reopened holding one
@@ -3196,10 +4275,13 @@ function App() {
   // question you ask ("what needs me?"), not a mode you live in.
   const [attnOnly, setAttnOnly] = useState(false);
   const [newFor, setNewFor] = useState<string | null>(null);
+  /** The dialog was opened by ⌘N with no current project, so it carries a picker. */
+  const [newChoose, setNewChoose] = useState(false);
+  useEffect(() => { if (!newFor) setNewChoose(false); }, [newFor]);
   const [newBase, setNewBase] = useState("");
   // What a REJECTED create had typed in it, so reopening the form restores the
   // fields instead of handing back three empty boxes. Null for a fresh form.
-  const [newDraft, setNewDraft] = useState<{ branch: string; name: string; base: string; provider: "claude" | "codex" } | null>(null);
+  const [newDraft, setNewDraft] = useState<{ branch: string; name: string; base: string; provider: Harness; model?: string } | null>(null);
   // Places whose `new` is still running. Creating one takes seconds of network
   // and disk (git fetch, worktree add, materialize, tmux) and the nav had NO
   // representation of it, so the app read as hung — the whole complaint. Each
@@ -3210,6 +4292,17 @@ function App() {
   const pendingSeq = useRef(0);
   // A picked folder that is not a repo yet, awaiting the `git init` offer.
   const [initAsk, setInitAsk] = useState<string | null>(null);
+  /** The workspace a project arriving through a dialog goes into once it is
+   *  registered — set only when the dialog was opened from that workspace's
+   *  menu (`wsArrive`), null from the nav footer. One per dialog, so a clone
+   *  still running is not retargeted by a dialog opened beside it. */
+  const [initInto, setInitInto] = useState<string | null>(null);
+  const [npInto, setNpInto] = useState<string | null>(null);
+  const [cloneInto, setCloneInto] = useState<string | null>(null);
+  // Add existing's confirm step (planning choice), and Clone's post-clone
+  // planning line (owned-planning §2.3).
+  const [addAsk, setAddAsk] = useState<{ dir: string; suggested: boolean; into: string | null } | null>(null);
+  const [planHint, setPlanHint] = useState<{ root: string; name: string } | null>(null);
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [confirmRm, setConfirmRm] = useState<string | null>(null);
   // The armed Close needs one fact more than `confirmRm` can carry: WHICH tmux
@@ -3224,26 +4317,65 @@ function App() {
   // stop, so it does not share the error register.
   const [notice, setNotice] = useState("");
   const [codexInstallPrompt, setCodexInstallPrompt] = useState(false);
-  const [pendingProviderSwitch, setPendingProviderSwitch] = useState<ProviderSwitch | null>(null);
+  const [agentSwitch, setAgentSwitch] = useState<AgentSwitch | null>(null);
+  const [launchRefused, setLaunchRefused] = useState<LaunchRefused | null>(null);
   // Which topbar popover is open. One member since the Lifecycle ▾ popover left
   // — kept as a union rather than a boolean because the state machine (one
   // popover at a time, every dismissal path through closeMenu) is the point.
   const [menu, setMenu] = useState<"more" | null>(null);
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // ── named workspaces (idea board phase 2, `workspaces.ts`) ──
+  // `null` until the first `workspaces_list` answers, and for good when it
+  // cannot (a remote window: the rows are console-only), which hides the
+  // switch rather than offering a view that cannot load.
+  const [wsList, setWsList] = useState<WsList | null>(null);
+  // The workspace whose name is being edited inline, or "new" for the
+  // "New workspace" field.
+  const [wsNaming, setWsNaming] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
-  const [activeProvider, setActiveProvider] = useState<"claude" | "codex">("claude");
+  // A persisted Off must suppress even the first usage request at startup.
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [activeProvider, setActiveProvider] = useState<Harness>(HARNESSES[0]);
   // Where Settings was asked to open. One state, never a boolean beside it:
   // `settingsOpen` is derived, so "the sheet is up" and "which section it went
   // to" cannot disagree. `{}`-with-no-cat is the ordinary ⌘, open.
   const [settingsAt, setSettingsAt] = useState<{ cat: CatId; focus?: string } | null>(null);
+  /** ⌘F while Settings is the only dialog up: focus its header search. */
+  const [settingsFindToken, setSettingsFindToken] = useState(0);
   const settingsOpen = settingsAt !== null;
   const openSettings = useCallback((at?: { cat: CatId; focus?: string }) => {
-    setSettingsAt(at ?? { cat: "appearance" });
+    setSettingsAt(at ?? { cat: "general" });
   }, []);
+  // The remote-access notice and the device alerts live outside App
+  // (EngineGate) and open Settings through this.
+  useEffect(() => {
+    setSettingsOpener((cat) => openSettings({ cat }));
+    return () => setSettingsOpener(null);
+  }, [openSettings]);
+  // `deviceLabel` (provenance.ts) names devices from the Devices list: a new
+  // list re-renders the place header that names them.
+  useDeviceList();
   const [switchOpen, setSwitchOpen] = useState(false);
   const [termVersion, setTermVersion] = useState(0);
   const [termFocus, setTermFocus] = useState(0);
+  // The chat view (settings.chat_view, a preview): a stored `agent_view` wins;
+  // otherwise Claude/Codex/Kimi start on Chat and pi on Terminal. Only this
+  // writes a choice. Gate the switch on `settingsReady`: before hydration the
+  // default is only a guess, and its shallow stash would replace the whole
+  // `place_panels` map.
+  const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
+    setSettings((prev) => {
+      const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
+      if (next !== prev && hydrated.current) saveSettings(next);
+      return next;
+    });
+    // The hidden terminal must not keep the keyboard; the way back hands it over.
+    if (on) {
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && a.closest(".agent-term")) a.blur();
+    } else setTermFocus((v) => v + 1);
+  }, []);
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
   // ── nav drag & drop (see navdrag.ts for the gesture, dnd.ts for the rules) ──
@@ -3260,6 +4392,9 @@ function App() {
   >(null);
   const [whatsNew, setWhatsNew] = useState<{ version: string; notes: string; manual?: boolean } | null>(null);
   const [projSheet, setProjSheet] = useState<string | null>(null);
+  // Opened from "Repair / upgrade…" or the header's to-do badge: the sheet
+  // brings its To do list into view.
+  const [projSheetTodo, setProjSheetTodo] = useState(false);
   /** The per-place status check (right-click → Status check…, or the topbar ⋯).
    *  Holds `{repo, slug}` rather than a Place: the 3s refresh swaps every Place
    *  object, and the sheet re-fetches its own report anyway. */
@@ -3284,7 +4419,7 @@ function App() {
   }, []);
   /** `adopt` non-null ⇒ an IMPORT: there is no local root yet, so `root` is ""
    *  and the backend is addressed by hub NAME instead. */
-  const [sync, setSync] = useState<{ root: string; dir: SyncDir; adopt: Adopt | null } | null>(null);
+  const [sync, setSync] = useState<{ root: string; dir: SyncDir; adopt: Adopt | null; hub: string | null; back: boolean } | null>(null);
   const [syncPrev, setSyncPrev] = useState<SyncPreview | null>(null);
   const [syncLoading, setSyncLoading] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -3308,6 +4443,14 @@ function App() {
   const [npOpen, setNpOpen] = useState(false);
   const [npBusy, setNpBusy] = useState(false);
   const [npErr, setNpErr] = useState("");
+  /** "Clone from URL…". `cloneId` is non-null while a clone runs — the id
+   *  `clone_cancel` addresses — and the dialog cannot be closed until it ends. */
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneId, setCloneId] = useState<string | null>(null);
+  const [cloneCancelling, setCloneCancelling] = useState(false);
+  const [cloneProg, setCloneProg] = useState<CloneProgress | null>(null);
+  const [cloneErr, setCloneErr] = useState("");
+  const [cloneNote, setCloneNote] = useState("");
   /** The remove-worktree confirmation. Identified by `repo`+`slug` rather than
    *  by holding the `Place`: the 3s refresh replaces every Place object, and a
    *  captured one would go stale while the dialog sits open — the render looks
@@ -3315,13 +4458,27 @@ function App() {
   const [rm, setRm] = useState<{ repo: string; slug: string } | null>(null);
   const [rmBusy, setRmBusy] = useState(false);
   const [rmErr, setRmErr] = useState("");
-  /** The import picker (workspace-level, no project). Its own small state: the
-   *  hub listing is a different question from any project's sync status, and a
-   *  machine with an empty workspace has no project to hang it off. */
-  const [importOpen, setImportOpen] = useState(false);
-  const [importList, setImportList] = useState<HubList | null>(null);
-  const [importLoading, setImportLoading] = useState(false);
-  const [importErr, setImportErr] = useState("");
+  /** Removing a PROJECT whose places have live sessions (RemoveProjectDialog):
+   *  the list core gave when the remove was confirmed. */
+  const [rmProj, setRmProj] = useState<{ root: string; name: string; sessions: LiveSession[] } | null>(null);
+  const [rmProjBusy, setRmProjBusy] = useState(false);
+  const [rmProjErr, setRmProjErr] = useState("");
+  /** The hub dashboard (workspace-level, no project — reachable with an empty
+   *  workspace). `hubDash` is also the single sync's selector data. */
+  const [hubsOpen, setHubsOpen] = useState(false);
+  const [hubDash, setHubDash] = useState<HubDash | null>(null);
+  const [hubLoading, setHubLoading] = useState(false);
+  const [hubErr, setHubErr] = useState("");
+  const [hubSel, setHubSel] = useState<Set<string>>(new Set());
+  /** Many projects × many hubs (BatchSyncModal). `back` = return to the
+   *  dashboard when it closes. */
+  const [batch, setBatch] = useState<{ dir: SyncDir; items: SyncItem[]; pushHubs: string[]; pullFrom: Record<string, string>; back: boolean } | null>(null);
+  const [batchRows, setBatchRows] = useState<BatchRow[] | null>(null);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchErr, setBatchErr] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchDone, setBatchDone] = useState(false);
+  const [batchStates, setBatchStates] = useState<Record<number, BatchEvt>>({});
   // Per-project doctor state. Structurally identical to busyPaths/waitingPaths
   // (the house pattern for row decoration that is NOT in the snapshot) —
   // deliberately outside `Place`, because `Place.stack` is reserved for the infra
@@ -3338,12 +4495,17 @@ function App() {
   // What `worktrees init` would suggest per project (§9's nudge). Probed ONCE per
   // project — it walks the checkout, so it is not poll-path work either.
   const [suggest, setSuggest] = useState<Record<string, InitSuggestion>>({});
+  // `worktrees agent-setup status` per project — half of each project's
+  // to-do count (`projectTodos`, with `health`). Rides the same 5-minute sweep
+  // as `suggest`: it reads the default-branch ref, which a merge or a pull
+  // moves from OUTSIDE the app.
+  const [agentSetup, setAgentSetup] = useState<Record<string, AgentSetupStatus>>({});
   // Badge = actionable updates. CLI via the pinned-tag installer; the app via
   // tauri-plugin-updater (signed bundles) — both one click in Settings now.
   const cliStale = !!(upd?.latest && upd.cli_version && vnewer(upd.latest, upd.cli_version));
   const cliMissing = !!(upd?.latest && !upd.cli_version);
   const appStale = !!(upd?.latest && vnewer(upd.latest, upd.app_version));
-  const updateAvail = cliStale || cliMissing || appStale;
+  const updateAvail = cliStale || cliMissing || appStale || !!upd?.harnesses?.some((h) => h.update_available);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
 
@@ -3378,11 +4540,23 @@ function App() {
   // right dock: which file the Files tab is viewing (null = none). Reset per
   // place, then restored from `files_open` by the effect below the reset.
   const [dockFile, setDockFile] = useState<string | null>(null);
+  // …and the line it was opened AT, if any (a ⌘-clicked `ops.rs:1022`, an
+  // agent's `show_doc {line}`). `seq` makes a second click on the same line a
+  // NEW request — the viewer re-scrolls to it even if you scrolled away.
+  const [dockAt, setDockAt] = useState<DockAt | null>(null);
+  const dockAtSeq = useRef(0);
+  /** Bumped by every `openDockFile`; the Files tree reveals the open file on
+   *  each bump (and on every change of `dockFile`, which covers the restore). */
+  const [revealToken, setRevealToken] = useState(0);
+  // What the viewer shows RIGHT NOW, for the async restore below: it must not
+  // land on top of a file opened while it was in flight.
+  const dockFileRef = useRef(dockFile);
+  dockFileRef.current = dockFile;
   // Reading mode (⌘⇧E): the open file takes over the main pane. Closed by a
   // place switch or by the file going away — an overlay with nothing under it
   // would hide the terminal for no reason.
   const [reading, setReading] = useState(false);
-  useEffect(() => { setDockFile(null); setReading(false); setRenaming(false); }, [sel?.repo, sel?.slug]);
+  useEffect(() => { setDockFile(null); setDockAt(null); setReading(false); setRenaming(false); }, [sel?.repo, sel?.slug]);
   /** Reopen whatever this place was last viewing (`files_open`).
    *
    *  SEPARATE from the reset above, and deliberately so: the reset must stay
@@ -3403,30 +4577,47 @@ function App() {
    *  answer lands last and reopens ITS file over the one you are now in. */
   useEffect(() => {
     if (!sel) return;
-    const remembered = settingsRef.current.files_open?.[placeKey(sel.repo, sel.slug)];
+    const key = placeKey(sel.repo, sel.slug);
+    const remembered = settingsRef.current.files_open?.[key];
     if (!remembered) return; // no invoke at all for the common case
+    const at = settingsRef.current.files_open_at?.[key];
+    // History is putting an entry back here, and the entry decides what the
+    // viewer shows — including nothing. Asked NOW, not in the `.then`: the
+    // parked entry is consumed in this same commit, long before the stat
+    // answers.
+    const parked = navPendingRef.current;
+    if (parked?.place && parked.place.repo === sel.repo && parked.place.slug === sel.slug) return;
     let alive = true;
     invoke<boolean>("file_readable", { path: remembered })
-      .then((ok) => { if (alive && ok) setDockFile(remembered); })
+      .then((ok) => {
+        // `dockFileRef`: something was opened while `file_readable` was in
+        // flight — an agent's `show_doc` or a ⌘-click in the first second
+        // after launch, before hydration's re-run of this effect resolved —
+        // and an explicit open outranks a remembered one. Without it the
+        // restore landed last and replaced the file just asked for (seen in
+        // the harness: a `showDoc` at reload + 1.2s showed DESIGN.md).
+        if (!alive || !ok || dockFileRef.current) return;
+        navAmend.current = true; // the app reopened it, you did not: refine this visit
+        setDockFile(remembered);
+        // The marked line comes back with its file — it is part of what you
+        // were looking at, the same as the dock's tab or width.
+        setDockAt(at ? { line: at.line, col: at.col, seq: ++dockAtSeq.current } : null);
+      })
       .catch(() => { /* a restore is best-effort — never a banner */ });
     return () => { alive = false; };
   }, [sel?.repo, sel?.slug, hydratedTick]);
   useEffect(() => { if (!dockFile) setReading(false); }, [dockFile]);
-  // ⌘J / the rail says "hide files" — leaving a full-pane reader behind would
-  // make that a lie. Same for flipping the dock to the Terminal tab.
-  const filesDockShown = eff.dock_open && eff.dock_tab === "files";
   // The file the Plan tab is showing, reported UP by `PlanPane` so the dock
   // header's "open" button can hand it to the Files tab. Null while the tab is
   // not mounted (the pane clears it on unmount) or the place has no plan.
   const [planPath, setPlanPath] = useState<string | null>(null);
-  useEffect(() => { if (!filesDockShown) setReading(false); }, [filesDockShown]);
   // ⌘⇧T bumps this → the dock's Terminal tab adds a shell (if mounted/visible).
   const [newTermToken, setNewTermToken] = useState(0);
   // ⌘F — which surface owns the find bar. Exactly ONE at a time app-wide: the
   // file side paints through the global CSS highlight registry, so two live
   // bars would overwrite each other's hits, and a bar left open behind the
   // reader would be highlighting a file nobody can see.
-  const [findOn, setFindOn] = useState<null | "main" | "dock" | "read">(null);
+  const [findOn, setFindOn] = useState<null | Surface>(null);
   // bumps on every ⌘F so a second press re-focuses and selects the field
   const [findToken, setFindToken] = useState(0);
   const closeFind = useCallback(() => setFindOn(null), []);
@@ -3444,6 +4635,7 @@ function App() {
       const t = e.target;
       if (!(t instanceof Element)) return;
       if (t.closest(".reading")) lastSurface.current = "read";
+      else if (t.closest(".dock-lower")) lastSurface.current = "lower";
       else if (t.closest(".dock")) lastSurface.current = "dock";
       else if (t.closest(".main")) lastSurface.current = "main";
     };
@@ -3528,27 +4720,92 @@ function App() {
 
   // every surfaced error also lands in the app log (Settings → Logs)
   const fail = useCallback((e: unknown) => {
+    // While the engine is gone every call fails for that one reason, which the
+    // engine banner (EngineGate) already says — and the log it would go to is
+    // the engine's. A toast per failed poll would only bury the banner.
+    if (engineState().kind !== "up") return;
     const m = String(e);
     setErr(m);
     invoke("log_event", { level: "error", msg: m }).catch(() => {});
   }, []);
+  // Settings → General → Beta features (beta.ts): the Ideas window and named
+  // workspaces. Every surface of either asks THIS, never the settings key.
+  const ideasOn = ideasBeta(settings);
+  // Group chat (beta): every surface of it in this window asks this, and the
+  // ones outside App (main.tsx's guest connections, RemoteLayer) hear it
+  // through betaLive. Off until the settings load, like every switch.
+  const groupChatOn = groupChatBeta(settings);
+  useEffect(() => publishGroupChat(groupChatOn), [groupChatOn]);
+  // *Share this session…* (group chat start design A, F10): offered where the
+  // lane's bar would offer *Share with…*, and Home's *Join with a link…*.
+  const shareStart = useShareStart();
+  const [joining, setJoining] = useState(false);
+  // The places with a live Claude or Codex, for the corner's share requests
+  // (laneLive.ts): a request for a place with no live session says so.
+  useEffect(() => {
+    if (!ws || !groupChatOn) return;
+    publishLanes(ws.projects.flatMap((pv) => (pv.snapshot?.places ?? [])
+      .filter((p) => liveAgents(p.agent_sessions).some((h) => h === "claude" || h === "codex"))
+      .map((p) => [pv.root, p.slug] as const)));
+  }, [ws, groupChatOn]);
+  // Turning it off closes an Ideas window that is open (a shim command, which
+  // closes it the way its own close button does, so winstate records it shut
+  // and the next launch does not bring it back). Only on a change seen in
+  // this session: at launch the flag is simply off, and the debug-only
+  // WORKTREES_OPEN_COMPANION window must stay up.
+  const ideasWas = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!settingsReady) return;
+    const was = ideasWas.current;
+    ideasWas.current = ideasOn;
+    if (was === true && !ideasOn) {
+      invoke("close_companion").catch((e) => invoke("log_event", { level: "warn", msg: `beta: could not close the Ideas window: ${String(e)}` }).catch(() => {}));
+    }
+  }, [settingsReady, ideasOn]);
+  // The Ideas companion window (the rail's lightbulb, ⌘⇧I). A shim command,
+  // so it works while the engine is down too — which is why its failure is
+  // shown here rather than through `fail`, which stays quiet then.
+  const openIdeas = useCallback(() => {
+    invoke("open_companion").catch((e) => setErr(`Could not open the Ideas window: ${String(e)}`));
+  }, []);
+  // The engine came back (a Reconnect: `gen` counts connections, 1 is the
+  // first). What it knows may have moved on while this page could not hear it —
+  // a new serve, places opened elsewhere — so re-pull as `places:changed` would.
+  // Terminals re-attach on their own: `gen` is in their keys.
+  const engineGen = useEngine().gen;
 
   // ONE poller for the Claude plan bars, whichever of the three hosts is
   // showing them (Settings → Appearance → Usage meter). It lives up here rather
   // than inside the meter because the placement setting decides where the meter
   // MOUNTS, and a poller that moved with it would refetch on every change of
   // mind — and because "off" has to reach the effect, not just the render.
-  const usage = useUsage(settings.usage_place !== "off", pageVisible, fail);
+  const usage = useUsage(settingsReady && settings.usage_place !== "off", settings.usage_claude, settings.usage_codex, settings.usage_kimi, pageVisible, fail);
   // Claude's own service status. Polled independently of the usage endpoint —
   // they fail for different reasons, and a machine with no Claude Code
   // credentials (no bars at all) still wants to be told the API is down.
   const claudeStatus = useClaudeStatus(settings.usage_place !== "off", pageVisible, fail);
+  // The selected project's pull requests (prs.ts). ONE poller for the header
+  // chip, the dock tab and the rail badge, for the same reason as `usage`
+  // above: the tab mounting must not be what decides whether `gh` runs, and
+  // "off" (Settings → Behavior) has to reach the effect, not just the render.
+  // Places go in with their CURRENT branches; the backend maps, we draw.
+  const prPlaces = useMemo(
+    () => (ws?.projects.find((pv) => pv.root === sel?.repo)?.snapshot?.places ?? EMPTY_PLACES)
+      // detached HEAD (null) is no branch, so no PR
+      .filter((p) => !!p.branch).map((p) => ({ slug: p.slug, branch: p.branch! })),
+    [ws, sel?.repo],
+  );
+  const prs = useProjectPrs(settingsReady && settings.pull_requests, sel?.repo ?? null, prPlaces, pageVisible, fail);
+  const prsOn = prsShown(prs.reply);
   // The rail can only badge a tile that EXISTS. No usage data, no tile — so the
   // indicator falls back to the window-wide strip rather than inventing a rail
   // icon that appears mid-incident, which is the one thing the rail must not do
   // (it would change length exactly when you are confused about why Claude
   // stopped answering).
   const statusOnTile = settings.usage_place === "rail" && usage.info ? claudeStatus : null;
+  // While remote access is on, the bottom bar says so (§4.1), on a place and
+  // on Home alike. Which bar is `remoteNoticeHost`'s, beside the chip's.
+  const remoteNotice = useRemoteNotice();
 
   // The message a FAILED refresh put in the banner, so a later successful one can
   // retract it — and ONLY it. A blanket clear here is not an option: refresh also
@@ -3655,14 +4912,51 @@ function App() {
   useEffect(() => {
     invoke<McpStatus>("mcp_status", { repo: null }).then(setMcpStatus).catch(() => setMcpStatus(null));
   }, []);
+  // The two Codex offers' inputs, probed the same way and for the same reason
+  // (once, at startup, failures swallowed). Both are MACHINE facts: neither is
+  // read from a project, so neither offer can grow a project precondition.
+  const [codexMcp, setCodexMcp] = useState<CodexMcpStatus | null>(null);
+  const [userSkills, setUserSkills] = useState<UserSkill[] | null>(null);
+  const [piMcp, setPiMcp] = useState<PiMcpStatus | null>(null);
+  const [kimiMcp, setKimiMcp] = useState<KimiMcpStatus | null>(null);
+  // Agent guidance (agent-guidance §4.5): machine-level as well — it reads the
+  // worktrees settings file and which agents are installed, never a project.
+  const [guidance, setGuidance] = useState<GuidanceStatus | null>(null);
+  // Cross-project reach (cross-project P1b): the user's level and the
+  // registered projects. Machine-level — the offer's input, the Settings
+  // section's state, and what the nav drag consults before a foreign drop.
+  const [crossProject, setCrossProject] = useState<CrossProjectStatus | null>(null);
+  // Owned planning (owned-planning §2): the global default, each project's
+  // level, and the plan hook's CLI version beside the app's. Machine-level —
+  // the `planning` offer's input, Settings → Planning's state, the Add dialogs'
+  // default and the Plan tab's version warning.
+  const [planning, setPlanning] = useState<PlanningStatus | null>(null);
+  // Re-read when the SET of projects changes (added, removed, reordered in the
+  // app): the drag consults it for names and `private`, and a project added
+  // a moment ago must not read as unregistered.
+  const projectRoots = ws?.projects.map((p) => p.root).join("\n") ?? "";
+  useEffect(() => {
+    if (!projectRoots) return;
+    invoke<CrossProjectStatus>("cross_project_status").then(setCrossProject).catch(() => {});
+    invoke<PlanningStatus>("planning_status").then(setPlanning).catch(() => {});
+  }, [projectRoots]);
+  useEffect(() => {
+    invoke<CrossProjectStatus>("cross_project_status").then(setCrossProject).catch(() => setCrossProject(null));
+    invoke<PlanningStatus>("planning_status").then(setPlanning).catch(() => setPlanning(null));
+    invoke<CodexMcpStatus>("codex_mcp_status").then(setCodexMcp).catch(() => setCodexMcp(null));
+    invoke<PiMcpStatus>("pi_mcp_status").then(setPiMcp).catch(() => setPiMcp(null));
+    invoke<KimiMcpStatus>("kimi_mcp_status").then(setKimiMcp).catch(() => setKimiMcp(null));
+    invoke<UserSkill[]>("agent_user_skills").then(setUserSkills).catch(() => setUserSkills(null));
+    invoke<GuidanceStatus>("agent_guidance_status").then(setGuidance).catch(() => setGuidance(null));
+  }, []);
 
-  // Offers: things set up nowhere, listed in the release notes and badged on
-  // the gear until taken or silenced. Derived — no surface computes its own
+  // Offers: things set up nowhere, listed in the release notes and counted by
+  // the dock rail's sparkles button until taken or silenced. Derived — no surface computes its own
   // answer, which is how the Home card and the Settings panel came to disagree
   // about whether there was anything to say.
   const offers = useMemo(
-    () => pendingOffers({ mcp: mcpStatus }, settings.offers_dismissed ?? {}),
-    [mcpStatus, settings.offers_dismissed],
+    () => pendingOffers({ mcp: mcpStatus, codexMcp, piMcp, kimiMcp, userSkills, guidance, crossProject, planning }, settings.offers_dismissed ?? {}),
+    [mcpStatus, codexMcp, piMcp, kimiMcp, userSkills, guidance, crossProject, planning, settings.offers_dismissed],
   );
   const takeOffer = useCallback((o: Offer) => {
     setSettingsAt(o.to);
@@ -3678,25 +4972,37 @@ function App() {
   }, []);
   // The MCP offer specifically, for Settings → Claude's "stop suggesting this".
   const mcpOffer = offers.find((o) => o.id === "mcp-server") ?? null;
+  const codexMcpOffer = offers.find((o) => o.id === "codex-mcp") ?? null;
+  const skillsOffer = offers.find((o) => o.id === "codex-skills") ?? null;
+  const piMcpOffer = offers.find((o) => o.id === "pi-mcp") ?? null;
+  const kimiMcpOffer = offers.find((o) => o.id === "kimi-mcp") ?? null;
+  const guidanceOffer = offers.find((o) => o.id === "agent-guidance") ?? null;
+  const guidanceChangeOffer = offers.find((o) => o.id === "agent-guidance-changed") ?? null;
+  const crossProjectOffer = offers.find((o) => o.id === "cross-project") ?? null;
+  const planningOffer = offers.find((o) => o.id === "planning") ?? null;
 
-  // The rail dot already means "something in Settings needs you" (an update).
-  // An unacted offer is the same claim, so it lights the same dot rather than
-  // inventing a second indicator next to it.
-  const railAlert = updateAvail || offers.length > 0;
-  // An offer is not an update, and until now they painted the same dot: you
-  // could not tell "the CLI is behind" from "you never set the server up"
-  // without hovering a gear, which nobody does. Same 6px dot in the same place
-  // — a second shape would be a second idea — recoloured to the band's purple
-  // when an offer is the only thing pending. With an update ALSO pending the
-  // dot stays accent (the older meaning) and the tooltip names both.
-  const railOfferOnly = offers.length > 0 && !updateAvail;
-  const railTitle = updateAvail && offers.length > 0
-    ? "settings — update available · setup suggested"
-    : updateAvail
-      ? "settings — update available"
-      : offers.length > 0
-        ? "settings — setup suggested"
-        : "settings (⌘,)";
+  // The gear's dot means an UPDATE, and only that. Offers used to light it too
+  // (purple when they were the only thing pending), but a dot on the gear leads
+  // to Settings, which lists no offers — you landed on Appearance and hunted.
+  // They have their own button now, at the foot of the dock rail, with a count
+  // and a click that opens the list itself; two marks for one fact would be the
+  // "second competing badge" that button was designed not to be.
+  const railAlert = updateAvail;
+  const railTitle = updateAvail ? "settings — update available" : "settings (⌘,)";
+  // The bubble announces a release ONCE per tag (updatepoll.ts::bubbleTag); the
+  // dot above stays until you update. Showing Settings → Updates by any route
+  // (opened at it, or clicked to inside the sheet) counts as having seen it — the bubble's own "Update…" goes there, and a
+  // bubble re-appearing when you close the sheet you opened to read the same
+  // news would be the nag this is built not to be.
+  const [gearEl, setGearEl] = useState<HTMLButtonElement | null>(null);
+  const bubble = updateNews({ release: upd?.latest, worktreesNewer: appStale || cliStale,
+    harnesses: upd?.harnesses ?? [], dismissed: settings.update_dismissed || undefined });
+  const dismissBubble = useCallback((key: string) => {
+    updateSettings({ update_dismissed: key });
+  }, []);
+  const onSettingsCat = useCallback((c: CatId) => {
+    if (c === "updates" && bubble) dismissBubble(bubble.key);
+  }, [bubble, dismissBubble]);
   const recheckTmux = useCallback(async () => {
     try {
       const ok = await invoke<boolean>("tmux_check", { refresh: true });
@@ -3722,6 +5028,17 @@ function App() {
   // `pageVisible`, so the listener never has to be torn down and re-registered
   // (and can't act on a stale value).
   const pendingRefresh = useRef(false);
+  // Once per connection, not per `refresh` identity: the ref remembers which
+  // `gen` was already caught up.
+  const caughtUp = useRef(engineGen);
+  useEffect(() => {
+    if (engineGen === caughtUp.current) return;
+    caughtUp.current = engineGen;
+    if (engineGen > 1) {
+      refresh();
+      setPlacesToken((v) => v + 1);
+    }
+  }, [engineGen, refresh]);
   useEffect(() => {
     const un = listen("places:changed", () => {
       if (document.visibilityState === "hidden") { pendingRefresh.current = true; return; }
@@ -3755,11 +5072,44 @@ function App() {
   // state: no extra invokes.
   const [busyPaths, setBusyPaths] = useState<Set<string>>(new Set());
   const [waitingPaths, setWaitingPaths] = useState<Set<string>>(new Set());
+  // The same waiting set, per harness (`waiting_by`): the nav drag refuses a
+  // drop only when the agent it would paste INTO is the one stopped on a
+  // person, which is how `drop_reference` decides. Absent from an older
+  // backend's payload, in which case the merged set stands in.
+  const [waitingBy, setWaitingBy] = useState<Record<string, Set<string>> | null>(null);
+  // Notify while the window is hidden (settings-reorg §6 item 9). notify.ts
+  // decides — once per thing, never from a baseline or a replayed snapshot —
+  // and the notification plugin sends (notifyhost.ts). Refs, so the
+  // listeners below are registered once and read the CURRENT mode and names.
+  const notifier = useRef(newNotifier());
+  const notifyMode = useRef<NotifyMode>(DEFAULTS.notify_hidden);
+  notifyMode.current = settings.notify_hidden;
+  const placeLabel = useRef<(path: string) => string>((path) => path.split("/").pop() ?? path);
   useEffect(() => {
-    const un = listen<{ busy: string[]; waiting: string[] }>("sessions:busy", (e) => {
+    const seen = () => onVisibility(notifier.current, document.visibilityState === "hidden", Date.now());
+    seen();
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
+  useEffect(() => {
+    const un = listen<{ busy: string[]; waiting: string[]; waiting_by?: Record<string, string[]> }>("sessions:busy", (e) => {
+      for (const path of onWaitingSnapshot(notifier.current, e.payload.waiting, Date.now(), notifyMode.current, document.visibilityState === "hidden")) {
+        notify("An agent is waiting for you", `${placeLabel.current(path)} stopped on a question.`);
+      }
       setBusyPaths(new Set(e.payload.busy));
       setWaitingPaths(new Set(e.payload.waiting));
+      setWaitingBy(e.payload.waiting_by
+        ? Object.fromEntries(Object.entries(e.payload.waiting_by).map(([k, v]) => [k, new Set(v)]))
+        : null);
     });
+    return () => { un.then((f) => f()).catch(() => {}); };
+  }, []);
+  // Phase S: an idea conversation waiting on the person ambers the Ideas
+  // lightbulb, and nothing else in this window shows idea sessions (they are
+  // never places). Busy shows nothing.
+  const [ideaWaiting, setIdeaWaiting] = useState(false);
+  useEffect(() => {
+    const un = listen<{ waiting?: string[] }>("ideas:sessions", (e) => setIdeaWaiting((e.payload?.waiting?.length ?? 0) > 0));
     return () => { un.then((f) => f()).catch(() => {}); };
   }, []);
   const activityOf = (p: Place): "busy" | "waiting" | "" =>
@@ -3793,6 +5143,9 @@ function App() {
   const [donePaths, setDonePaths] = useState<Map<string, number>>(new Map());
   useEffect(() => {
     const un = listen<{ path: string; epoch: number }>("sessions:done", (e) => {
+      if (onDone(notifier.current, e.payload.path, Date.now(), notifyMode.current, document.visibilityState === "hidden")) {
+        notify("An agent finished", `${placeLabel.current(e.payload.path)} finished its turn.`);
+      }
       setDonePaths((m) => {
         const next = new Map(m);
         next.set(e.payload.path, Math.max(next.get(e.payload.path) ?? 0, e.payload.epoch));
@@ -3923,15 +5276,23 @@ function App() {
     const tier = doneOf(p);
     return tier > 1 ? { opacity: doneOpacity(tier, doneSteps) } : undefined;
   };
+  // Which agent the dot is about. A place runs one provider at a time, so the
+  // live one is the only honest name; with nothing live the afterglow could be
+  // either, and it says "Agent" rather than guess.
+  const agentName = (p: Place) => {
+    const a = liveAgent(p);
+    return a ? HARNESS_LABEL[a] : "Agent";
+  };
   const dotTitle = (p: Place) => {
     const act = activityOf(p);
-    if (act === "busy") return "Claude working";
-    if (act === "waiting") return "Claude needs input";
+    const who = agentName(p);
+    if (act === "busy") return `${who} working`;
+    if (act === "waiting") return `${who} needs input`;
     if (!doneOf(p)) return undefined;
     const a = ago(workedAt(p));
     if (unreadOf(p))
-      return a === "now" ? "Claude finished just now — not seen yet" : `Claude finished ${a} ago — not seen yet`;
-    return a === "now" ? "Claude finished just now" : `Claude finished ${a} ago`;
+      return a === "now" ? `${who} finished just now — not seen yet` : `${who} finished ${a} ago — not seen yet`;
+    return a === "now" ? `${who} finished just now` : `${who} finished ${a} ago`;
   };
 
   // ── project config: drift + the init suggestion ──
@@ -3956,11 +5317,12 @@ function App() {
           [root]: {
             slugs: prev?.slugs ?? new Set<string>(),
             issues: prev?.issues ?? 0,
+            remedies: prev?.remedies ?? { relink: 0, force: 0, provision: 0, stray: 0, registry: 0, manual: 0 },
             error: r?.error ?? "doctor produced no report",
           },
         };
       }
-      return { ...h, [root]: { slugs: driftedSlugs(r), issues: issueCount(r), error: null } };
+      return { ...h, [root]: { slugs: driftedSlugs(r), issues: issueCount(r), remedies: remedies(r), error: null } };
     });
   }, []);
   // A BACKGROUND doctor failure is logged, never banner'd — the user didn't ask
@@ -4004,6 +5366,16 @@ function App() {
       invoke("log_event", { level: "warn", msg: `init_suggest ${root}: ${String(e)}` }).catch(() => {});
     }
   }, []);
+  const probeAgentSetup = useCallback(async (root: string) => {
+    try {
+      const s = await invoke<AgentSetupStatus | null>("agent_setup_status", { repo: root });
+      if (s) setAgentSetup((m) => ({ ...m, [root]: s }));
+    } catch (e) {
+      // A repo with no commits yet refuses here; that is not worth a toast on
+      // every sweep, but it is never silent either.
+      invoke("log_event", { level: "warn", msg: `agent_setup_status ${root}: ${String(e)}` }).catch(() => {});
+    }
+  }, []);
   useEffect(() => {
     const roots = rootsKey ? rootsKey.split("\n") : [];
     // A removed project must not keep its drift decoration or its suggestion
@@ -4015,6 +5387,7 @@ function App() {
         : Object.fromEntries(Object.entries(m).filter(([k]) => live.has(k)));
     setHealth((m) => prune(m));
     setSuggest((m) => prune(m));
+    setAgentSetup((m) => prune(m));
     if (roots.length === 0) return;
     // The init probe rides the doctor sweep rather than running once per root:
     // `.worktrees.toml` can appear from OUTSIDE the app (a merge, a pull, the
@@ -4025,6 +5398,7 @@ function App() {
       roots.filter((r) => okRoots.current.has(r)).forEach((r) => {
         sweepDoctor(r);
         probeSuggest(r);
+        probeAgentSetup(r);
       });
     // Slow timer, not the poll — but it still shells out per root, so it stops
     // while the window is off screen. The guard sits BEFORE the immediate sweep
@@ -4037,7 +5411,7 @@ function App() {
     sweep();
     const t = setInterval(sweep, 5 * 60_000);
     return () => clearInterval(t);
-  }, [rootsKey, sweepDoctor, probeSuggest, pageVisible]);
+  }, [rootsKey, sweepDoctor, probeSuggest, probeAgentSetup, pageVisible]);
 
   // uncaught frontend errors → app log (the "it just didn't respond" killers)
   useEffect(() => {
@@ -4053,42 +5427,62 @@ function App() {
     };
   }, []);
 
-  // update check: once shortly after launch (delayed off the startup path);
-  // manual re-check from Settings. Offline → latest stays null, no nagging.
-  const checkUpdate = useCallback(async () => {
-    try { setUpd(await invoke<UpdateInfo>("check_update")); } catch { /* offline */ }
+  // update check: polled hourly while visible (updatepoll.ts owns the
+  // schedule); manual re-check from Settings. Resolves true when the release
+  // feed answered, which is what the poll's backoff keys on.
+  //
+  // `keepLatest` is the POLL's: a background check that cannot reach GitHub
+  // keeps the last tag it saw, so an hour offline does not blink the gear's dot
+  // (and the bubble) out and back. The manual check replaces it — Settings says
+  // "couldn't reach the release feed" from a null `latest`, and that has to stay
+  // true of the check you just pressed.
+  //
+  // `force` is the Settings button's: the host probes the agent CLIs again
+  // instead of answering from its three-minute cache. A forced check joins
+  // only a forced one in flight, never the poll's, which may be a cache hit.
+  const updateCheckInFlight = useRef<{ promise: Promise<UpdateInfo | null>; force: boolean } | null>(null);
+  const checkUpdate = useCallback(async (keepLatest = false, force = false) => {
+    const inFlight = updateCheckInFlight.current;
+    let pending = inFlight && (inFlight.force || !force) ? inFlight.promise : null;
+    if (!pending) {
+      const started = invoke<UpdateInfo>("check_update", force ? { force: true } : undefined).catch(() => null);
+      const entry = { promise: started, force };
+      updateCheckInFlight.current = entry;
+      void started.finally(() => { if (updateCheckInFlight.current === entry) updateCheckInFlight.current = null; });
+      pending = started;
+    }
+    const u = await pending;
+    if (!u) return false;
+    // Each caller applies its own policy to the shared answer. A manual click
+    // that joined the hourly check must still show an unreachable feed as such.
+    setUpd((prev) => {
+      if (!keepLatest || !prev) return u;
+      const harnesses = (u.harnesses ?? []).map((h) => {
+        const old = prev.harnesses?.find((v) => v.tool === h.tool);
+        return !h.latest_version && old?.latest_version
+          ? { ...h, latest_version: old.latest_version,
+              update_available: !!h.installed_version && vnewer(old.latest_version, h.installed_version) }
+          : h;
+      });
+      return { ...u, latest: u.latest ?? prev.latest, harnesses };
+    });
+    return !!u.latest;
   }, []);
-  // Gate on the setting AND keep it in the deps: a timer scheduled pre-hydration
-  // (under DEFAULTS, update_auto_check=true) is CANCELLED by this effect's cleanup
-  // when hydration lands with the toggle off — re-running the flag INSIDE the
-  // callback would already have fired. Manual "Check for updates" is unaffected.
+  // Gate on the setting AND keep it in the deps: a poll started pre-hydration
+  // (under DEFAULTS, update_auto_check=true) is STOPPED by this effect's cleanup
+  // when hydration lands with the toggle off — its first check is 3s out, so
+  // nothing has fired yet. Manual "Check for updates" is unaffected.
   useEffect(() => {
     if (!settings.update_auto_check) return;
-    const t = setTimeout(checkUpdate, 3000);
-    return () => clearTimeout(t);
+    return startUpdatePoll(() => checkUpdate(true), browserPollEnv());
   }, [checkUpdate, settings.update_auto_check]);
 
-  // Push the auto-fetch cadence to the backend watcher (which owns the pass loop
-  // but can't read the opaque settings blob). Fires post-hydration and on every
-  // change of the setting; before hydration `settings` still holds DEFAULTS
-  // (fetch_interval_min=0 → off), so an early push is a harmless no-op. Idempotent
-  // (a plain store), so re-syncing the same value costs nothing.
-  useEffect(() => {
-    invoke("set_fetch_interval", { mins: settings.fetch_interval_min }).catch(() => {});
-  }, [settings.fetch_interval_min]);
-
-  // Same shape, same reason, for what a dock shell tab keeps between runs: the
-  // shell path in the backend decides whether to restore a ring and whether to
-  // generate a ZDOTDIR, and it cannot read the settings blob to find out.
-  // Pre-hydration this pushes the DEFAULTS (both on), which is also what the
-  // backend already assumes — so an early push is a no-op rather than a window
-  // in which a tab quietly opens blank.
-  useEffect(() => {
-    invoke("set_term_history_opts", {
-      persistScrollback: settings.term_persist_scrollback,
-      perTabHistory: settings.term_per_tab_history,
-    }).catch(() => {});
-  }, [settings.term_persist_scrollback, settings.term_per_tab_history]);
+  // No effect here pushes host policy — the auto-fetch cadence, the two
+  // dock-shell switches, Codex permissions, pi trust. The host keeps them
+  // (host-policy.json), loads them at boot, and only a Settings control the
+  // user operates changes them; under one engine per host, a push from here
+  // made whichever client loaded last decide for every client
+  // (`hostpolicy-check.mjs`).
 
   // hydrate persisted settings BEFORE first meaningful paint. A pre-hydration
   // interaction (⌘B at launch) must neither be visually reverted nor let its
@@ -4104,6 +5498,7 @@ function App() {
       hydrated.current = true;
       applySettings(merged);
       setSettings(merged);
+      setSettingsReady(true);
       // Lets the file restore run for a place that was selected while this
       // invoke was still in flight.
       setHydratedTick((n) => n + 1);
@@ -4165,7 +5560,7 @@ function App() {
    *
    *  Stable (refs only, functional setState) so `toggleDock` can stay
    *  dependency-free for the keydown effect. */
-  const updatePanels = useCallback((patch: Partial<PlacePanels> | ((cur: PlacePanels) => Partial<PlacePanels>)) => {
+  const updatePanels = useCallback((patch: DockPatch | ((cur: PlacePanels) => DockPatch)) => {
     setSettings((prev) => {
       const s = selRef.current;
       const key = s ? placeKey(s.repo, s.slug) : null;
@@ -4184,6 +5579,11 @@ function App() {
       // global into a place on the next dock toggle and then hand that value
       // back to the global for the next place to inherit.
       const dif = p.files_diff ?? stored?.files_diff;
+      // The chat view's `agent_view` is carried into THIS place's record and
+      // nowhere else: it has no global (PlacePanels), so it stays out of
+      // `panels`, which is spread over the globals below, and out of the patch
+      // type, which reaches the pre-hydration stash. `withAgentView` writes it.
+      const view = stored?.agent_view;
       const panels: PlacePanels = {
         dock_open: p.dock_open ?? cur.dock_open,
         dock_tab: p.dock_tab ?? cur.dock_tab,
@@ -4198,7 +5598,7 @@ function App() {
         // "last used" seed rather than an echo of wherever you last clicked.
         ...(p.files_md_zoom === undefined ? { files_md_zoom: prev.files_md_zoom } : null),
         ...(p.files_diff === undefined ? { files_diff: prev.files_diff } : null),
-        ...(key ? { place_panels: { ...(prev.place_panels ?? {}), [key]: panels } } : null),
+        ...(key ? { place_panels: { ...(prev.place_panels ?? {}), [key]: view !== undefined ? { ...panels, agent_view: view } : panels } } : null),
       };
       applySettings(next);
       if (hydrated.current) saveSettings(next);
@@ -4214,6 +5614,15 @@ function App() {
       return next;
     });
   }, []);
+  // A place left on the Pull requests tab, reopened where there is no such tab
+  // (a project not on GitHub, or the feature switched off): fall back to Files,
+  // once, rather than a tab whose icon does not exist. Waits for THIS project's
+  // answer — `prs.reply` is per project — so a project switch that has not
+  // been answered yet does not send a GitHub place to Files.
+  const prsGone = settingsReady && (!settings.pull_requests || (!!prs.reply && !prsOn));
+  useEffect(() => {
+    if (prsGone && eff.dock_tab === "prs") updatePanels({ dock_tab: "files" });
+  }, [prsGone, eff.dock_tab, updatePanels]);
 
   /** Open a file in the Files tab AND remember it for the selected place.
    *
@@ -4222,15 +5631,42 @@ function App() {
    *  act (nothing closes the viewer but leaving), so "null" never has to mean
    *  "forget this place's file" and the reset cannot race the restore into
    *  deleting the very entry it is about to read. */
-  const openDockFile = useCallback((path: string) => {
+  const openDockFile = useCallback((path: string, at?: { line?: number; col?: number }) => {
     setDockFile(path);
+    // …and tell the Files tree to bring it into view. A token, not the path:
+    // opening the file that is ALREADY open changes no path, and is exactly
+    // the "where is this?" that should scroll back to it.
+    setRevealToken((t) => t + 1);
+    // A file opened without a line (a tree row, a markdown link) CLEARS the
+    // mark: the line belonged to the previous ask, not to this file.
+    const line = at?.line;
+    setDockAt(line ? { line, col: at?.col, seq: ++dockAtSeq.current } : null);
     const cur = selRef.current;
     if (!cur) return;
     const key = placeKey(cur.repo, cur.slug);
     // Functional: the record must be read as it is at WRITE time, not as it was
     // when this closure was made — the same rule `manual_order`'s splice follows.
-    updateSettings((prev) => ({ files_open: { ...prev.files_open, [key]: path } }));
+    updateSettings((prev) => ({
+      files_open: { ...prev.files_open, [key]: path },
+      files_open_at: withEntry(prev.files_open_at ?? {}, key, line ? { line, ...(at?.col ? { col: at.col } : {}) } : null),
+    }));
   }, [updateSettings]);
+  /** The viewer dismissed the mark (the user chose a view). Forgotten for the
+   *  place too, or coming back would put it up again. */
+  const clearDockAt = useCallback(() => {
+    navAmend.current = true; // dismissing a mark is not a navigation
+    setDockAt(null);
+    const cur = selRef.current;
+    if (!cur) return;
+    const key = placeKey(cur.repo, cur.slug);
+    updateSettings((prev) => (prev.files_open_at?.[key] ? { files_open_at: withEntry(prev.files_open_at, key, null) } : {}));
+  }, [updateSettings]);
+  /** ⌘-click on a path in any terminal of the selected place: the Files tab,
+   *  opened if it was not, on that file at that line. */
+  const openPathFromTerm = useCallback((path: string, line?: number, col?: number) => {
+    openDockFile(path, { line, col });
+    updatePanels({ dock_tab: "files", dock_open: true });
+  }, [openDockFile, updatePanels]);
 
   // ── "show me this document", from a Claude session ────────────────────────
   // `worktrees show` / the MCP `show_doc` tool drop a request in
@@ -4244,11 +5680,14 @@ function App() {
   // the same handler as `setSel` would store the dock state against the place
   // you are leaving, not the one being opened. The request is parked until the
   // selection it names has actually landed.
-  const [pendingDoc, setPendingDoc] = useState<{ repo: string; slug: string; path: string } | null>(null);
+  const [pendingDoc, setPendingDoc] = useState<OpenDocEvent | null>(null);
   useEffect(() => {
-    const un = listen<{ repo: string; slug: string; path: string }>("app:open-doc", (e) => {
+    const un = listen<OpenDocEvent>("app:open-doc", (e) => {
       setSel({ repo: e.payload.repo, slug: e.payload.slug });
       setPendingDoc(e.payload);
+      // The person should SEE it: the engine has no window to raise, so the
+      // shim does it (a client-local command; the mock answers with nothing).
+      invoke("raise_window").catch(() => {});
     });
     return () => { un.then((f) => f()).catch(() => {}); };
   }, []);
@@ -4263,7 +5702,7 @@ function App() {
     // `selRef.current` is correct by here: this effect is exactly the wait for
     // the selection to land, which is why the request was parked in the first
     // place.
-    openDockFile(pendingDoc.path);
+    openDockFile(pendingDoc.path, { line: pendingDoc.line ?? undefined, col: pendingDoc.col ?? undefined });
     updatePanels({ dock_tab: "files", dock_open: true });
     setPendingDoc(null);
   }, [pendingDoc, sel, updatePanels, openDockFile]);
@@ -4275,8 +5714,8 @@ function App() {
    *  years ago would still be carrying a dock width. */
   const dropPanels = useCallback((
     shouldDrop: (key: string) => boolean,
-    fields: readonly ("place_panels" | "term_tab_names" | "term_tab_active" | "term_tabs" | "docs_collapsed" | "files_open")[] =
-      ["place_panels", "term_tab_names", "term_tab_active", "term_tabs", "docs_collapsed", "files_open"],
+    fields: readonly ("place_panels" | "term_tab_names" | "term_tab_active" | "term_tabs" | "docs_collapsed" | "files_open" | "files_open_at")[] =
+      ["place_panels", "term_tab_names", "term_tab_active", "term_tabs", "docs_collapsed", "files_open", "files_open_at"],
   ) => {
     setSettings((prev) => {
       // The default sweeps EVERY per-place map, not just the panels: they are
@@ -4381,6 +5820,9 @@ function App() {
   // the factor is unchanged, so this covers hydration and every later step with
   // one invoke each.
   useEffect(() => { applyZoom(settings.app_zoom); }, [settings.app_zoom]);
+  // Settings → Terminal → Scrollback: every live terminal now, and every new
+  // one (TerminalPane clamps it to the replay floor whatever it is handed).
+  useEffect(() => { setTermScrollback(settings.term_scrollback); }, [settings.term_scrollback]);
 
   // theme "system": re-apply when macOS appearance flips
   useEffect(() => {
@@ -4396,13 +5838,16 @@ function App() {
 
   const selected: Place | null =
     (sel && ws?.projects.find((p) => p.root === sel.repo)?.snapshot?.places.find((pl) => pl.slug === sel.slug)) || null;
-  const selectedAgents: Place["agent_sessions"] | null = selected?.agent_sessions ?? (selected ? {
-    claude: selected.tmux_session,
-    codex: { name: `${selected.tmux_session.name}~agent~codex`, up: false },
-  } : null);
+  // A snapshot from before `agent_sessions` existed: the place's session is the
+  // default harness's, and every other harness is down in its own sidecar.
+  const selectedAgents: Place["agent_sessions"] | null = selected?.agent_sessions ?? (selected
+    ? Object.fromEntries(HARNESSES.map((h, i) => [h, i === 0 ? selected.tmux_session
+      : { name: `${selected.tmux_session.name}~agent~${h}`, up: false }])) as Record<Harness, AgentSession>
+    : null);
+  const liveHere = liveAgents(selectedAgents);
   const reconciledLegacyAgents = useRef(new Set<string>());
   useEffect(() => {
-    if (!sel || !selectedAgents?.claude.up || !selectedAgents.codex.up) return;
+    if (!sel || liveHere.length < 2) return;
     const key = `${sel.repo}|${sel.slug}|${settings.default_provider}`;
     if (reconciledLegacyAgents.current.has(key)) return;
     reconciledLegacyAgents.current.add(key);
@@ -4416,9 +5861,23 @@ function App() {
         else { setActiveProvider(settings.default_provider); void refresh(); }
       })
       .catch((e) => setErr(String(e)));
-  }, [sel?.repo, sel?.slug, selectedAgents?.claude.up, selectedAgents?.codex.up, settings.default_provider, refresh]);
-  const planProvider = selectedAgents?.[activeProvider].up ? activeProvider
-    : selectedAgents?.claude.up ? "claude" : "codex";
+  }, [sel?.repo, sel?.slug, liveHere.join(","), settings.default_provider, refresh]);
+  // With nothing live, `agentSession` is null and this names nobody.
+  const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
+  // The Plan tab's "Ask (main)": the orchestrator of the selected place's OWN
+  // project, and the agent live in it. A snapshot from before
+  // `agent_sessions` existed is the default harness on `tmux_session`, as
+  // `selectedAgents` reads it. Null on (main) itself — it has no one to ask.
+  const mainOfSel = selected && !selected.is_main && sel
+    ? ws?.projects.find((p) => p.root === sel.repo)?.snapshot?.places.find((pl) => pl.is_main) ?? null
+    : null;
+  const mainHarness: Harness | null = mainOfSel
+    ? (mainOfSel.agent_sessions ? liveAgent(mainOfSel) : mainOfSel.tmux_session.up ? HARNESSES[0] : null)
+    : null;
+  const mainSession = mainOfSel && mainHarness
+    ? mainOfSel.agent_sessions?.[mainHarness].name ?? mainOfSel.tmux_session.name
+    : null;
+  const [askingMain, setAskingMain] = useState(false);
   // The status chip's host, declared HERE and not up with `statusOnTile`,
   // because the footer renders under `selected && sel` — and `selected` is a
   // LOOKUP into the workspace, so it is null for the seconds between a restored
@@ -4427,6 +5886,15 @@ function App() {
   // and it appeared nowhere at all. The strip is the only always-available host.
   const statusChipHost: "strip" | "footer" | null =
     !claudeStatus || statusOnTile ? null
+      : settings.usage_place === "footer" && selected ? "footer"
+        : "strip";
+  // The remote-access notice joins the bar the user already sees, by the
+  // chip's rule and for the chip's reason: a place's footer only when the
+  // meter lives there, otherwise the strip — the one bar that is there on
+  // Home, through a restored selection, and for "rail" and "off" (a 44px tile
+  // has no room for a sentence). One bar, never a second row above it.
+  const remoteNoticeHost: "strip" | "footer" | null =
+    !remoteNotice ? null
       : settings.usage_place === "footer" && selected ? "footer"
         : "strip";
   // The topbar's remote link needs the base before it can render — re-read on
@@ -4502,6 +5970,12 @@ function App() {
   // `fit` itself is deliberately NOT one of them: the widths are symmetric, so
   // mirroring changes where the columns sit and never how wide they are.
   const mirrored = settings.places_side === "right";
+  // The dock's own edge (settings rev 4). Independent of `mirrored`: reference
+  // left with the agent on the right is `places_side: "left"` + this. Same
+  // edge as Places ⇒ the two rails are one strip (`railsMerged`), which is
+  // what `fit` and the grid below both have to know.
+  const dockLeft = settings.dock_side === "left";
+  const merged = railsMerged(settings);
 
   // Dock only makes sense with a place selected (Files/Terminal need a worktree).
   const dockEligible = !!selected && !!sel;
@@ -4511,16 +5985,51 @@ function App() {
   // ⌘J that can't visibly do anything is at least honest about why.
   const dockFits = fitLayout({ ...eff, dock_open: true }, dockEligible, vw).dockShown;
 
+  // ── the dock's lower slot (Settings → Navigation → Terminal) ──
+  // `lowerSet` is the preference; `lowerOn` is whether it is ON SCREEN — the
+  // dock shown, the place's session up (with it down there are no shells, and
+  // an empty strip would hold 40% of the column on every dormant place), and
+  // the column tall enough for both halves. Too short (a high app zoom on a
+  // small window), the Terminal renders as a tab again and the setting is left
+  // alone, the same way `fit` degrades the dock without touching `dock_open`.
+  //
+  // The height is `.space-body`'s, which the dock column always equals and
+  // which is mounted from launch — so it is MEASURED before the dock first
+  // opens. Measuring the dock itself meant guessing on its first frame, and a
+  // wrong guess moved the shells between hosts: two attaches, two replays.
+  const lowerSet = settings.dock_lower === "terminal";
+  const [spaceH, setSpaceH] = useState(0);
+  const spaceRO = useRef<ResizeObserver | null>(null);
+  const spaceRef = useCallback((el: HTMLElement | null) => {
+    spaceRO.current?.disconnect();
+    spaceRO.current = null;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSpaceH(el.clientHeight));
+    ro.observe(el);
+    spaceRO.current = ro;
+    setSpaceH(el.clientHeight);
+  }, []);
+  const lowerOn = lowerSet && dockShown && !!selected?.tmux_session.up && lowerFits(spaceH);
+  const dockLower: Settings["dock_lower"] = lowerOn ? "terminal" : null;
+  // What the UPPER half shows: never the section in the lower slot.
+  const shownTab = upperTab(eff.dock_tab, dockLower);
+  // ⌘J / the rail says "hide files" — leaving a full-pane reader behind would
+  // make that a lie. Same for flipping the dock to the Terminal tab. Keyed on
+  // `shownTab` (what is ON SCREEN), like every other reader of the tab.
+  const filesDockShown = eff.dock_open && shownTab === "files";
+  useEffect(() => { if (!filesDockShown) setReading(false); }, [filesDockShown]);
+
   // A find bar cannot outlive the thing it is searching. Closing the dock,
   // flipping its tab, leaving reading mode or switching place all unmount the
   // surface — without this the state would say "open" against nothing, and the
   // next ⌘F on that surface would look like a no-op (same value, no re-render).
-  useEffect(() => { if (!dockShown) setFindOn((f) => (f === "dock" ? null : f)); }, [dockShown]);
-  useEffect(() => { setFindOn((f) => (f === "dock" ? null : f)); }, [eff.dock_tab]);
+  useEffect(() => { if (!dockShown) setFindOn((f) => (f === "dock" || f === "lower" ? null : f)); }, [dockShown]);
+  useEffect(() => { setFindOn((f) => (f === "dock" ? null : f)); }, [shownTab]);
+  useEffect(() => { if (!lowerOn) setFindOn((f) => (f === "lower" ? null : f)); }, [lowerOn]);
   useEffect(() => { if (!reading) setFindOn((f) => (f === "read" ? null : f)); }, [reading]);
   // The reader covers the dock, so a dock bar opened behind it is invisible —
   // and its highlights would sit painted on a file nobody can see.
-  useEffect(() => { if (reading) setFindOn((f) => (f === "dock" ? null : f)); }, [reading]);
+  useEffect(() => { if (reading) setFindOn((f) => (f === "dock" || f === "lower" ? null : f)); }, [reading]);
   // The main pane unmounts when the session goes down. Without this `findOn`
   // stays "main", and the next TerminalPane — a brand new session — mounts
   // with a find bar already open on it.
@@ -4586,8 +6095,13 @@ function App() {
     // this effect's deps stable): a vanished target must never leave confirmRm
     // armed — for the project branch that would resurrect a one-click remove.
     if (ctx.kind === "place" && !ctxPlace) { setCtx(null); setConfirmRm(null); }
-    if (ctx.kind === "project" && !ws.projects.some((v) => v.root === ctx.root)) { setCtx(null); setConfirmRm(null); }
-  }, [ctx, ctxPlace, ws]);
+    // A root that left the registry is still a row under the workspace that
+    // references it (its menu has Remove from workspace and Move up/down), so
+    // the menu stays while that workspace still holds it.
+    const held = !!ctx.kind && ctx.kind === "project" && !!ctx.ws
+      && !!wsList?.workspaces.find((w) => w.id === ctx.ws)?.projects.some((p) => p.root === ctx.root);
+    if (ctx.kind === "project" && !held && !ws.projects.some((v) => v.root === ctx.root)) { setCtx(null); setConfirmRm(null); }
+  }, [ctx, ctxPlace, ws, wsList]);
 
   /** Apply a DECLARED change to the workspace already in hand, so the UI shows
    *  it now instead of after a full git sweep.
@@ -4687,7 +6201,9 @@ function App() {
       // asking about it, so the question is moot, not broken (the refresh above
       // shows the place dormant, and doClose says so, through `notice`, which
       // nothing here touches once the run has started).
-      if (!r.ok && r.code !== EXIT_NEEDS_CONFIRM) setErr(r.output || `${name} failed (exit ${r.code})`);
+      // EXIT_LAUNCH_REFUSED is a question too — "launch anyway?" — and the
+      // caller asks it in a dialog that carries core's reason.
+      if (!r.ok && r.code !== EXIT_NEEDS_CONFIRM && r.code !== EXIT_LAUNCH_REFUSED) setErr(r.output || `${name} failed (exit ${r.code})`);
       // Warnings on a SUCCESSFUL op used to go nowhere but app.log. That is fine
       // for cosmetic notes and wrong for the ones that change what a session can
       // do — an AI profile skipping a skill, or a launch that could not apply the
@@ -4706,26 +6222,60 @@ function App() {
     () => new Set((ws?.projects ?? []).filter((p) => p.snapshot?.unborn).map((p) => p.root)),
     [ws],
   );
-  const addProject = async () => {
+  const addProject = async (into: string | null = null) => {
     try {
-      const dir = await open({ directory: true, title: "Add a git project" });
-      if (typeof dir !== "string") return;
+      const dir = await pickDirForHost("Add a git project");
+      if (dir === null) return;
       setErr("");
       // Probe BEFORE add_project: a plain folder is a normal thing to pick for a
       // new project, and the answer is an offer (`git init`), not an error.
       const probe = await invoke<DirProbe>("probe_dir", { dir });
       if (!probe.is_git) {
         setInitAsk(dir);
+        setInitInto(into);
         // The offer renders INSIDE the nav, so the nav has to be on screen —
         // and `initAsk` is one of the sticky conditions, so it stays there.
         revealNav(false);
         return;
       }
-      commitWs(await invoke<Workspace>("add_project", { dir }));
+      setAddAsk({ dir, suggested: !!probe.plan_suggested, into });
     } catch (e) { fail(e); }
   };
-  const openNewProject = () => {
+  /** The project a write just added: the root present now and not before. */
+  const newRoot = (before: Workspace | null, after: Workspace): string | null => {
+    const had = new Set((before?.projects ?? []).map((p) => p.root));
+    return after.projects.find((p) => !had.has(p.root))?.root ?? null;
+  };
+  /** Write a dialog's planning choice — only when it differs from the default
+   *  (`pickToWrite`), so inherit stays the common case. A refusal (full over a
+   *  tracked `.planning/`, a path outside the repo) is said, and the project
+   *  stays added at its default. */
+  const applyPick = async (root: string | null, pick: PlanningPick) => {
+    const w = pickToWrite(pick, planning?.default);
+    if (!root || !w) return;
+    try {
+      setPlanning(await invoke<PlanningStatus>("set_project_planning", {
+        root, level: w.level, planPath: w.level === "show" ? w.path : null, scope: w.level === "show" ? w.scope : null,
+      }));
+    } catch (e) {
+      setNotice(`Added at your default planning — the choice was refused: ${String((e as { message?: string })?.message ?? e)}`);
+    }
+  };
+  const confirmAdd = async (pick: PlanningPick) => {
+    const ask = addAsk;
+    if (!ask) return;
+    setAddAsk(null);
+    try {
+      const before = ws;
+      const after = await invoke<Workspace>("add_project", { dir: ask.dir });
+      await wsArrive(ask.into, before, after, ask.dir);
+      commitWs(after);
+      await applyPick(newRoot(before, after), pick);
+    } catch (e) { fail(e); }
+  };
+  const openNewProject = (into: string | null = null) => {
     closeCtx();
+    setNpInto(into);
     setNpErr("");
     setNpOpen(true);
   };
@@ -4734,8 +6284,7 @@ function App() {
    *  this" — the field stays the thing the Create button reads. */
   const browseLocation = async (): Promise<string | null> => {
     try {
-      const dir = await open({ directory: true, title: "Where should the project live?" });
-      return typeof dir === "string" ? dir : null;
+      return await pickDirForHost("Where should the project live?");
     } catch (e) { fail(e); return null; }
   };
   /** `<location>/<name>` — created, `git init`-ed with a first commit and added
@@ -4743,13 +6292,21 @@ function App() {
    *  refuses an existing target, and reuses the same `init_repo` path the
    *  add-a-plain-folder offer runs). Errors stay IN the dialog: the fields that
    *  caused them are still on screen and still editable. */
-  const createProject = async (location: string, name: string) => {
+  const createProject = async (location: string, name: string, pick: PlanningPick) => {
     setNpBusy(true);
     setNpErr("");
     try {
       setErr("");
-      commitWs(await invoke<Workspace>("create_project", { location, name }));
+      const before = ws;
+      const into = npInto;
+      const after = await invoke<Workspace>("create_project", { location, name });
+      await wsArrive(into, before, after, null);
+      commitWs(after);
       setNpOpen(false);
+      await applyPick(newRoot(before, after), pick);
+      // The folder that just worked is the next dialog's default — for this
+      // one and for "Clone from URL…" alike (one remembered answer).
+      updateSettings({ projects_parent: location });
     } catch (e) {
       setNpErr(String((e as { message?: string })?.message ?? e));
       fail(e);
@@ -4770,12 +6327,78 @@ function App() {
     let best = "";
     let n = 0;
     for (const [p, c] of counts) if (c > n) { best = p; n = c; }
-    return best || "~/workspace";
-  }, [ws]);
+    return settings.projects_parent || best || "~/workspace";
+  }, [ws, settings.projects_parent]);
+
+  const openClone = (into: string | null = null) => {
+    closeCtx();
+    setCloneInto(into);
+    setCloneErr("");
+    setCloneNote("");
+    setCloneProg(null);
+    setCloneOpen(true);
+  };
+  /** Change… — fills the "Clone into" FIELD, starting from what it holds. */
+  const browseCloneParent = async (): Promise<string | null> => {
+    try {
+      return await pickDirForHost("Clone into which folder?");
+    } catch (e) { fail(e); return null; }
+  };
+  /** Clone, add, select. Every failure stays IN the dialog with the fields
+   *  still editable; a cancel is not a failure and says so quietly. */
+  const runClone = async (url: string, parent: string, name: string, pick: PlanningPick) => {
+    const id = `clone-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setCloneId(id);
+    setCloneCancelling(false);
+    setCloneErr("");
+    setCloneNote("");
+    setCloneProg(null);
+    const onProgress = new Channel<CloneProgress>();
+    onProgress.onmessage = (p) => setCloneProg(p);
+    const into = cloneInto;
+    try {
+      setErr("");
+      const done = await invoke<{ workspace: Workspace; root: string; dir: string; has_submodules: boolean }>(
+        "clone_project", { id, url, parent, name: name || null, onProgress });
+      await wsArrive(into, ws, done.workspace, done.root);
+      commitWs(done.workspace);
+      updateSettings({ projects_parent: parent });
+      setCloneOpen(false);
+      await applyPick(done.root, pick);
+      // The repo exists only now, so its `[plan]` suggestion is a line AFTER
+      // the clone rather than a pre-set choice — and only while the project is
+      // not already at full.
+      const st = await invoke<PlanningStatus>("planning_status").catch(() => null);
+      if (st) setPlanning(st);
+      const eff = st?.projects.find((p) => p.root === done.root)?.effective;
+      if (eff !== "full" && await invoke<boolean>("planning_suggested", { root: done.root }).catch(() => false))
+        setPlanHint({ root: done.root, name: done.dir.split("/").filter(Boolean).pop() ?? done.dir });
+      const pv = done.workspace.projects.find((p) => p.root === done.root);
+      const main = pv?.snapshot?.places.find((p) => p.is_main);
+      if (main) selectSlug(done.root, main.slug);
+      if (done.has_submodules)
+        setNotice(`${done.dir} has submodules, which were not fetched — run \`git submodule update --init --recursive\` there if you need them.`);
+    } catch (e) {
+      if (isCloneError(e) && e.kind === "cancelled") setCloneNote("Cancelled — the partial clone was removed.");
+      else setCloneErr(isCloneError(e) ? e.message : String((e as { message?: string })?.message ?? e));
+    } finally {
+      setCloneId(null);
+      setCloneCancelling(false);
+    }
+  };
+  const cancelClone = async () => {
+    if (!cloneId) return;
+    setCloneCancelling(true);
+    try { await invoke<boolean>("clone_cancel", { id: cloneId }); } catch (e) { fail(e); }
+  };
   const initRepo = async (dir: string) => {
     try {
       setErr("");
-      commitWs(await invoke<Workspace>("init_repo", { dir }));
+      const before = ws;
+      const into = initInto;
+      const after = await invoke<Workspace>("init_repo", { dir });
+      await wsArrive(into, before, after, dir);
+      commitWs(after);
       setInitAsk(null);
     } catch (e) { fail(e); }
   };
@@ -4796,8 +6419,58 @@ function App() {
       // fresh "+" tab after re-add land on a surviving index, inheriting a cwd
       // it never visited.
       dropPanels((k) => k.startsWith(root + "|"), ["place_panels"]);
+      // Untracked: its places are nowhere to go back to (`navAlive` would skip
+      // them anyway — this is so the history stops carrying them).
+      commitHist((h) => pruneNav(h, (l) => l.place?.repo === root));
       if (sel?.repo === root) setSel(null);
     } catch (e) { fail(e); }
+  };
+  /** The armed remove, confirmed: a project whose places have live sessions
+   *  asks what to do with them (RemoveProjectDialog); one with none is removed
+   *  at once, as it always was. An older host has no `project_sessions` and
+   *  answers `unknown command`, so any failure to ask removes the old way —
+   *  the arm was the confirmation then. */
+  const confirmRemoveProject = async (root: string) => {
+    let sessions: LiveSession[] = [];
+    try {
+      sessions = (await invoke<{ sessions?: LiveSession[] }>("project_sessions", { root })).sessions ?? [];
+    } catch (e) {
+      invoke("log_event", { level: "warn", msg: `project_sessions ${root}: ${String(e)}` }).catch(() => {});
+    }
+    if (sessions.length === 0) return removeProject(root);
+    const name = ws?.projects.find((p) => p.root === root)?.name ?? basename(root);
+    setRmProjErr("");
+    setRmProj({ root, name, sessions });
+  };
+  /** "Close them + remove": each place through `close_place`, bound to the
+   *  session the dialog showed, then the remove. A place that did not close
+   *  keeps the project registered — the user asked for both, and doing half
+   *  would hide what is still running. */
+  const closeAndRemoveProject = async () => {
+    if (!rmProj || rmProjBusy) return;
+    const { root, sessions } = rmProj;
+    setRmProjBusy(true);
+    try {
+      for (const slug of [...new Set(sessions.map((s) => s.slug))]) {
+        // The place's own session (not a `~agent~` sidecar), when one was
+        // listed: close takes the sidecars with it.
+        const own = sessions.find((s) => s.slug === slug && !s.session.includes("~agent~"));
+        const r = await invoke<CmdResult>("close_place", { repo: root, slug, yes: true, session: own?.session ?? null });
+        if (!r.ok) {
+          setRmProjErr(r.needs_confirm
+            ? `${own?.session ?? slug} is no longer the session in ${slug} — ${r.needs_confirm} is. Nothing was closed there, and the project is still registered.`
+            : (r.output || `closing ${slug} failed (exit ${r.code})`) + " The project is still registered.");
+          await refresh();
+          return;
+        }
+      }
+      setRmProj(null);
+      await removeProject(root);
+    } catch (e) {
+      setRmProjErr(String(e));
+    } finally {
+      setRmProjBusy(false);
+    }
   };
   // Two-click arm for the project ctx-menu item (shares confirmRm with the two
   // Close-session arms; key namespaced "proj|" so it never collides). Removing a
@@ -4806,7 +6479,7 @@ function App() {
     const key = `proj|${root}`;
     if (confirmRm !== key) { setConfirmRm(key); return; } // arm; menu stays open
     closeCtx();
-    removeProject(root);
+    void confirmRemoveProject(root);
   };
   // Two-click arm for the project-header ✕ (key namespaced "hdr|"). Unlike the
   // popover surfaces there's no dismissal path to clear the arm, so it also
@@ -4815,8 +6488,141 @@ function App() {
     const key = `hdr|${root}`;
     if (confirmRm !== key) { setConfirmRm(key); return; }
     setConfirmRm(null);
-    removeProject(root);
+    void confirmRemoveProject(root);
   };
+  // ── named workspaces (`workspaces.ts`) ──
+  // The view showing. Workspaces only once the list has loaded: a window that
+  // cannot reach the console rows (remote) has no switch and stays here.
+  // Named workspaces left the beta on 2026-11-14 (beta.ts): no flag decides
+  // this any more.
+  const navView: NavView = wsList && settings.nav_view === "workspaces" ? "workspaces" : "projects";
+  const setNavView = (v: NavView) => { if (v !== settings.nav_view) updateSettings({ nav_view: v }); };
+  /** Every row answers with the whole list; a failure is the error banner
+   *  and leaves the list as it was. */
+  const wsRun = (cmd: string, args: Record<string, unknown>): Promise<WsList | null> =>
+    invoke<WsList>(cmd, args).then((l) => { setWsList(l); return l; }).catch((e) => { fail(e); return null; });
+  const wsById = (id: string) => wsList?.workspaces.find((w) => w.id === id) ?? null;
+  // Re-read whenever the registry's roots change: "not registered" is the
+  // registry's answer, joined in by the row.
+  const wsRegKey = (ws?.projects ?? []).map((pv) => pv.root).join("\n");
+  // Always fetched: a window that cannot reach the row (a remote one: it is
+  // console-only) gets null, which takes the switch and every workspace menu
+  // item with it.
+  useEffect(() => {
+    let alive = true;
+    invoke<WsList>("workspaces_list").then((l) => { if (alive) setWsList(l); }).catch(() => { if (alive) setWsList(null); });
+    return () => { alive = false; };
+  }, [wsRegKey]);
+  /** Adding never asks. */
+  const wsAddProject = (id: string, root: string) => {
+    const w = wsById(id);
+    if (!w || w.projects.some((p) => p.root === root)) return;
+    void wsRun("workspace_set_projects", { id, roots: rootsWith(w, root) });
+  };
+  /** A workspace menu's New project / Add existing / Clone, once the project
+   *  is registered: put it in workspace `id` (null = opened from the nav
+   *  footer, nothing to do). Awaited BEFORE the caller commits the new
+   *  registry, whose re-key re-reads the list — so that read sees this write.
+   *  The list is read fresh: the dialog may have sat open while it changed. A
+   *  failure is said and leaves the project registered, outside the workspace. */
+  const wsArrive = async (id: string | null, before: Workspace | null, after: Workspace, dir: string | null) => {
+    if (!id) return;
+    const root = arrivedRoot((before?.projects ?? []).map((p) => p.root), after.projects.map((p) => p.root), dir);
+    if (!root) return;
+    const l = await invoke<WsList>("workspaces_list").catch((e) => { fail(e); return null; });
+    const w = l?.workspaces.find((x) => x.id === id);
+    if (!l || !w) { if (l) setWsList(l); return; }
+    if (w.projects.some((p) => p.root === root)) { setWsList(l); return; }
+    await wsRun("workspace_set_projects", { id, roots: rootsWith(w, root) });
+  };
+  /** Taking a project out of a workspace (never out of the registry) offers
+   *  Undo, which puts the list back exactly as it was. */
+  const wsRemoveProject = (id: string, root: string) => {
+    const w = wsById(id);
+    if (!w) return;
+    const prev = w.projects.map((p) => p.root);
+    void wsRun("workspace_set_projects", { id, roots: rootsWithout(w, root) }).then((l) => {
+      if (!l) return;
+      setUndo({
+        text: `${basename(root)} taken out of ${w.name}`,
+        run: () => { setUndo(null); void wsRun("workspace_set_projects", { id, roots: prev }); },
+      });
+    });
+  };
+  /** Re-order the projects inside ONE workspace: the whole list through
+   *  `workspace_set_projects` (it keeps the order given, and keeps a root that
+   *  has left the registry). Optimistic, as `wsReorder` is, so the row does not
+   *  snap back for the length of a round trip. `roots` is null at an edge. */
+  const wsSetOrder = (id: string, roots: string[] | null) => {
+    const w = wsById(id);
+    if (!w || !roots || roots.join("\n") === w.projects.map((p) => p.root).join("\n")) return;
+    const by = new Map(w.projects.map((p) => [p.root, p]));
+    setWsList((cur) => cur && { workspaces: cur.workspaces.map((x) => x.id !== id ? x : { ...x, projects: roots.map((r) => by.get(r)!).filter(Boolean) }) });
+    void wsRun("workspace_set_projects", { id, roots }).then((l) => { if (!l) invoke<WsList>("workspaces_list").then(setWsList).catch(() => {}); });
+  };
+  const wsMoveProject = (id: string, root: string, before: string | null) => {
+    const w = wsById(id);
+    if (w) wsSetOrder(id, rootsMoved(w, root, before));
+  };
+  /** A workspace card's color: one of `WS_COLORS`, or null for the theme's
+   *  accent. Optimistic, as `wsReorder` is. */
+  const wsSetColor = (id: string, color: WsColor | null) => {
+    setWsList((cur) => cur && { workspaces: cur.workspaces.map((x) => x.id === id ? { ...x, color } : x) });
+    void wsRun("workspace_set_color", { id, color }).then((l) => { if (!l) invoke<WsList>("workspaces_list").then(setWsList).catch(() => {}); });
+  };
+  const wsReorder = (ids: string[]) => {
+    setWsList((cur) => cur && { workspaces: ids.map((i) => cur.workspaces.find((w) => w.id === i)!).filter(Boolean) });
+    void wsRun("workspace_reorder", { ids }).then((l) => { if (!l) invoke<WsList>("workspaces_list").then(setWsList).catch(() => {}); });
+  };
+  /** A project waiting to go into the workspace being named ("Add to
+   *  workspace ▸ New workspace…"). */
+  const [wsNewWith, setWsNewWith] = useState<string | null>(null);
+  const wsCreate = (name: string) => {
+    const root = wsNewWith;
+    setWsNaming(null);
+    setWsNewWith(null);
+    void wsRun("workspace_create", { name }).then((l) => {
+      const made = l?.workspaces[l.workspaces.length - 1];
+      if (made && root) void wsRun("workspace_set_projects", { id: made.id, roots: [root] });
+    });
+  };
+  const wsRename = (id: string, name: string) => {
+    setWsNaming(null);
+    void wsRun("workspace_rename", { id, name });
+  };
+  /** Removing a workspace removes the list and nothing else — no project,
+   *  place or branch. It asks (an armed second click), since its id cannot be
+   *  given back. */
+  const wsRemove = (id: string) => {
+    const key = `ws|${id}`;
+    if (confirmRm !== key) { setConfirmRm(key); return; }
+    closeCtx();
+    void wsRun("workspace_remove", { id });
+  };
+  const toggleWs = (key: string) =>
+    updateSettings((prev) => ({ ws_collapsed: { ...prev.ws_collapsed, [key]: !prev.ws_collapsed?.[key] } }));
+  const wsMenu = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu(null);
+    setConfirmRm(null);
+    setCtx({ kind: "ws", x: e.clientX, y: e.clientY, id });
+  };
+  /** The same menu opened from a button, anchored under it. */
+  const wsMenuAt = (e: React.MouseEvent, id: string) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    e.stopPropagation();
+    setMenu(null);
+    setConfirmRm(null);
+    setCtx({ kind: "ws", x: r.left, y: r.bottom + 2, id });
+  };
+  const startNewWorkspace = (withRoot: string | null = null) => {
+    closeCtx();
+    setWsNewWith(withRoot);
+    setNavView("workspaces");
+    setWsNaming("new");
+  };
+
   // Auto-disarm the TIMED arms: the project-header ✕ ("hdr|") and both Close
   // arms ("close|" bare, "closectx|" in the menu). The first two have no popover
   // to dismiss them at all; the ctx one does, but a menu can sit open for hours
@@ -4866,6 +6672,7 @@ function App() {
   /** The same verb addressed by slug — the nav filter's Enter has a row element,
    *  not a `Place` (see `enterFirstMatch`). */
   const selectSlug = (repo: string, slug: string) => {
+    closeShare();
     setSel({ repo, slug });
     setMenu(null);
     closeCtx();
@@ -4878,8 +6685,10 @@ function App() {
   // Only EXPLICIT gestures reach here: double-click or the ▸ button on a nav row,
   // the topbar/empty-state Enter, the ctx-menu entries, quick-switch, and the
   // home Resume rows. A plain nav click goes to `selectPlace` above.
-  const ensureCodexCli = async (provider: "claude" | "codex") => {
+  const ensureCodexCli = async (provider: Harness) => {
     if (provider !== "codex") return true;
+    // An admin-only read: without it the launch itself says if codex is missing.
+    if (!grantHas("admin")) return true;
     try {
       const status = await invoke<{ codex_bin: string | null }>("codex_mcp_status");
       if (status.codex_bin) return true;
@@ -4888,9 +6697,9 @@ function App() {
     return false;
   };
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
-    const agents = p.agent_sessions;
-    const provider = agents?.claude.up && !agents.codex.up ? "claude"
-      : agents?.codex.up && !agents.claude.up ? "codex" : settings.default_provider;
+    const live = liveAgents(p.agent_sessions);
+    const provider = live.length === 1 ? live[0] : settings.default_provider;
+    closeShare();
     setSel({ repo, slug: p.slug });
     setActiveProvider(provider);
     setMenu(null);
@@ -4905,38 +6714,76 @@ function App() {
       // place to answer the question its session is waiting on still spends the
       // signal — and an enter into a place with nothing unseen writes nothing.
       if (unseenWork(p)) ack(repo, p);
-      await runCmd("open_place", { repo, slug: p.slug, fresh, provider });
+      // The harness's default model rides along; core ignores it on a resume
+      // (a resumed session keeps its own model).
+      const model = settings.default_models[provider] ?? "";
+      const r = await runCmd("open_place", { repo, slug: p.slug, fresh, provider, model: model || null });
+      noteRefusal(r, repo, p.slug, provider, model);
     })();
   };
-  const openAgent = (provider: "claude" | "codex") => {
+  /** Core refused to START the agent on an advisory (a dead model host, a
+   *  nearly spent plan window): the place is fine, so ask whether to launch
+   *  anyway rather than paint an error. */
+  const noteRefusal = (r: CmdResult | null, repo: string, slug: string, provider: Harness, model: string) => {
+    if (r?.code === EXIT_LAUNCH_REFUSED) setLaunchRefused({ repo, slug, provider, model, reason: refusalLine(r.output) });
+  };
+  const openAgent = (provider: Harness, chosen = "", opts?: { fresh?: boolean; force?: boolean }) => {
     if (!sel) return;
+    const model = chosen || (settings.default_models[provider] ?? "");
+    const { repo, slug } = sel;
     setActiveProvider(provider);
     setTermFocus((v) => v + 1);
     (async () => {
-      if (await ensureCodexCli(provider))
-        await runCmd("open_place", { repo: sel.repo, slug: sel.slug, fresh: !settings.ai_auto_resume, provider });
+      if (!(await ensureCodexCli(provider))) return;
+      const r = await runCmd("open_place", {
+        repo, slug, provider, fresh: opts?.fresh ?? !settings.ai_auto_resume,
+        model: model || null, force: !!opts?.force,
+      });
+      noteRefusal(r, repo, slug, provider, model);
     })();
   };
-  const requestOpenAgent = (provider: "claude" | "codex") => {
+  /** The sheet, opened on `to` — with what is live now, so it can say what
+   *  switching closes. */
+  const openSwitch = (to: Harness) => {
     if (!sel || !selected) return;
-    const from = provider === "claude" ? "codex" : "claude";
-    const current = selectedAgents?.[from];
-    if (current?.up) {
-      setPendingProviderSwitch({ repo: sel.repo, slug: sel.slug, placeName: nameOf(selected), from, to: provider, session: current.name });
+    const h = liveHere[0];
+    const cur = h ? selectedAgents?.[h] : undefined;
+    setAgentSwitch({
+      repo: sel.repo, slug: sel.slug, placeName: nameOf(selected), to,
+      live: h && cur ? { harness: h, session: cur.name, model: cur.model ?? null } : null,
+    });
+  };
+  const requestOpenAgent = (provider: Harness) => {
+    if (!sel || !selected) return;
+    // Switching away from a live agent asks first; so does a harness that
+    // cannot start without a model being named (pi).
+    if (liveHere.some((h) => h !== provider) || (NEEDS_MODEL[provider] && !settings.default_models[provider])) {
+      openSwitch(provider);
       return;
     }
     openAgent(provider);
   };
-  const confirmProviderSwitch = () => {
-    if (!pendingProviderSwitch) return;
-    const pending = pendingProviderSwitch;
-    setPendingProviderSwitch(null);
+  const confirmAgentSwitch = (to: Harness, model: string) => {
+    if (!agentSwitch) return;
+    const pending = agentSwitch;
+    setAgentSwitch(null);
+    const live = pending.live;
     if (sel?.repo !== pending.repo || sel.slug !== pending.slug ||
-        !selectedAgents?.[pending.from].up || selectedAgents[pending.from].name !== pending.session) {
+        (live && (!selectedAgents?.[live.harness]?.up || selectedAgents[live.harness].name !== live.session))) {
       setNotice("The active session changed. Check the worktree and try switching again.");
       return;
     }
-    openAgent(pending.to);
+    if (live && live.harness === to) {
+      // Same agent, another model: a resume would keep the old one, so close
+      // this session and start fresh on the new model.
+      (async () => {
+        const r = await runCmd("close_place", { repo: pending.repo, slug: pending.slug, yes: false, session: live.session, provider: to });
+        if (r?.ok) openAgent(to, model, { fresh: true });
+      })();
+      return;
+    }
+    // A new model on another agent is a fresh start there too.
+    openAgent(to, model, model ? { fresh: true } : undefined);
   };
 
   // ── close ──
@@ -4991,8 +6838,7 @@ function App() {
   const copyText = (text: string) => {
     closeCtx();
     closeMenu(); // also dismiss the topbar ⋯ popover (its "Copy path" routes here)
-    if (!navigator.clipboard) { fail("clipboard unavailable"); return; }
-    navigator.clipboard.writeText(text).catch(fail);
+    copyToClipboard(text).catch(fail);
   };
   /** Open a project (`place` null → the repo home) or a place (its branch's
    *  page when the branch is on origin, else the home) in the browser. Which
@@ -5010,10 +6856,12 @@ function App() {
   };
   const revealPlace = (path: string) => {
     closeCtx();
-    revealItemInDir(path).catch((e) => fail(e));
+    revealOnHost(path).catch((e) => fail(e));
   };
-  // Settings → "Release notes": the What's-new sheet again, with the FULL
-  // released history (every section ≤ the running version), on top of Settings.
+  // Settings → "Release notes" and the dock rail's offers button: the What's-new
+  // sheet again, with the FULL released history (every section ≤ the running
+  // version) and the pending-offers band pinned above it — on top of Settings
+  // when opened from there (`.stacked`), on its own from the rail.
   const showReleaseNotes = async () => {
     try {
       const ci = await invoke<{ version: string; changelog: string }>("get_changelog");
@@ -5030,23 +6878,36 @@ function App() {
   const dismissInit = (root: string, hash: string) => {
     updateSettings({ init_dismissed: { ...(settings.init_dismissed ?? {}), [root]: hash } });
   };
-  // Settings → Data → "Reset to defaults". Preserve last_seen_version so the
-  // What's-new sheet doesn't re-fire, push through the same apply/persist/refit
-  // path as every other change, and reset the React state that MIRRORS settings
-  // (the revealed overlay + per-project collapsed) so the UI doesn't show stale
-  // nav state.
+  // Project sheet opened AT its To do list (the header badge, and the
+  // project menu's "Repair / upgrade…").
+  const openRepair = (root: string) => {
+    closeCtx();
+    setProjSheetTodo(true);
+    setProjSheet(root);
+  };
+  // Settings → Data & privacy → Reset, with a scope (settings-reorg §6 item
+  // 7). The sheet builds the patch (`settingsMap.resetPatch`: each key of the
+  // scope back to its default; never `last_seen_version`, the migration
+  // markers or the mode) and it goes through the same apply/persist/refit
+  // path as every other change. The React state that MIRRORS settings resets
+  // with it: the revealed overlay when the sidebar's keys moved, the
+  // per-project folding when `collapsed` did.
   //
-  // ⚠ This DOES clear `init_dismissed`, so every dismissed init banner comes
-  // back. That is the right behavior and is deliberate: "reset to defaults" is
-  // asked for when the UI is in an unknown state, the banner is a suggestion
-  // rather than a destructive action, and each one is one click to dismiss
-  // again. `last_seen_version` is the only exception because re-showing What's
-  // new for a version you already read is noise with no corresponding signal.
-  const onReset = () => {
-    const next = { ...DEFAULTS, last_seen_version: settings.last_seen_version };
-    updateSettings(next);
-    setNavRevealed(false);
-    setCollapsed(next.collapsed);
+  // "Silenced suggestions" (and Everything) clears `init_dismissed` and
+  // `offers_dismissed`, so every dismissed banner and offer comes back. That
+  // is what the scope says; the default scope (Appearance & layout) no longer
+  // takes them, or forty places' memory, with a theme.
+  const onReset = (patch: Partial<Settings>) => {
+    updateSettings(patch);
+    if ("nav_pinned" in patch || "nav_hover_reveal" in patch) setNavRevealed(false);
+    if (patch.collapsed) setCollapsed(patch.collapsed);
+  };
+  // Settings → Projects → "Project settings…": the project's own sheet stays
+  // the editor for its file; Settings closes so the sheet is not under it.
+  const openProjectFromSettings = (root: string) => {
+    setSettingsAt(null);
+    setProjSheetTodo(false);
+    setProjSheet(root);
   };
   // A dialog, so there is no nav to bring back — but the draft MUST be cleared:
   // it belongs to the create that was rejected, and reopening for a different
@@ -5105,6 +6966,7 @@ function App() {
       const r = await runCmd("remove_place", { repo, slug, delBranch, force });
       if (r?.ok) {
         dropPanels((k) => k === placeKey(repo, slug));
+        commitHist((h) => pruneNav(h, (l) => l.place?.repo === repo && l.place.slug === slug));
         if (sel?.repo === repo && sel?.slug === slug) setSel(null);
         setRm(null);
       } else {
@@ -5137,15 +6999,53 @@ function App() {
     // Re-read on every open: a hub is a drive someone plugs in and pulls out.
     loadSyncStatus(root);
   };
+  /** The hub dashboard's data, also the single sync's selector. Re-read on
+   *  every open: a hub is a drive someone plugs in and pulls out. */
+  const loadHubs = (lite = false): Promise<HubDash | null> => {
+    setHubLoading(true);
+    return invoke<HubDash>("sync_hubs", { lite })
+      .then((d) => { setHubDash(d); setHubErr(""); return d; })
+      .catch((e) => { setHubErr(String((e as { message?: string })?.message ?? e)); fail(e); return null; })
+      .finally(() => setHubLoading(false));
+  };
+  /** Previews race when the hub changes mid-flight; only the latest lands. */
+  const syncSeq = useRef(0);
+  /** Opens race the same way: `openSyncFor`'s hub lookup is per open. */
+  const syncOpenSeq = useRef(0);
+  const previewSync = (root: string, dir: SyncDir, adopt: Adopt | null, hub: string | null) => {
+    const seq = ++syncSeq.current;
+    setSyncPrev(null);
+    setSyncErr("");
+    setSyncLive([]);
+    setSyncLoading(true);
+    invoke<SyncPreview>("sync_preview", {
+      repo: adopt ? null : root,
+      name: adopt ? adopt.name : null,
+      direction: dir,
+      withSessions: settings.sync_with_sessions,
+      hub,
+    })
+      .then((p) => { if (seq === syncSeq.current) { setSyncPrev(p); setSyncLive(p.live_sessions); } })
+      // In the modal, not the banner: it is the answer to the question the modal
+      // just asked. Logged too — `fail`'s job — so it is never only on screen.
+      .catch((e) => { if (seq === syncSeq.current) setSyncErr(String((e as { message?: string })?.message ?? e)); fail(e); })
+      .finally(() => { if (seq === syncSeq.current) setSyncLoading(false); });
+  };
   /** Open the modal and fetch its preview. `adopt` non-null addresses the
    *  backend by hub NAME (there is no local root yet); everything downstream —
    *  the modal, the confirm, the progress bar — is the same code path, which is
-   *  the point: an import is a pull that happens to have no row yet. */
-  const openSyncFor = (root: string, dir: SyncDir, adopt: Adopt | null) => {
+   *  the point: an import is a pull that happens to have no row yet.
+   *
+   *  The hub: the one asked for, else a push's primary default and a pull's
+   *  NEWEST copy — read from `sync_hubs` first, so the selector and the
+   *  preview agree from the first frame. No hubs at all → null, and the
+   *  backend's own chain answers (and explains). */
+  const openSyncFor = (root: string, dir: SyncDir, adopt: Adopt | null, hub: string | null = null, back = false) => {
     // Also what closes the popover: an open menu must never survive under a
     // modal (closeCtx's contract, which also disarms any two-click confirm).
     closeCtx();
-    setSync({ root, dir, adopt });
+    setHubsOpen(false);
+    setSync({ root, dir, adopt, hub, back });
     setSyncPrev(null);
     setSyncErr("");
     setSyncDone("");
@@ -5153,24 +7053,31 @@ function App() {
     setSyncProg(null);
     setSyncInstall(false);
     setSyncLoading(true);
-    invoke<SyncPreview>("sync_preview", {
-      repo: adopt ? null : root,
-      name: adopt ? adopt.name : null,
-      direction: dir,
-      withSessions: settings.sync_with_sessions,
-    })
-      .then((p) => { setSyncPrev(p); setSyncLive(p.live_sessions); })
-      // In the modal, not the banner: it is the answer to the question the modal
-      // just asked. Logged too — `fail`'s job — so it is never only on screen.
-      .catch((e) => { setSyncErr(String((e as { message?: string })?.message ?? e)); fail(e); })
-      .finally(() => setSyncLoading(false));
+    const name = adopt ? adopt.name : basename(root);
+    // A second open before this one's hubs answer must not have its modal
+    // previewed (or applied) with THIS open's project: only the latest lands.
+    const open = ++syncOpenSeq.current;
+    // `lite`: the selector needs the hubs and what they hold, not every
+    // project's git state — and a stalled share answers within its deadline.
+    void loadHubs(true).then((d) => {
+      if (open !== syncOpenSeq.current) return;
+      const id = hub ?? (dir === "push" ? defaultPushHubs(d)[0] ?? null : newestHub(d, name));
+      setSync((s) => (s ? { ...s, hub: id } : s));
+      previewSync(root, dir, adopt, id);
+    });
   };
   const openSync = (root: string, dir: SyncDir) => openSyncFor(root, dir, null);
+  const changeSyncHub = (id: string) => {
+    if (!sync) return;
+    setSync({ ...sync, hub: id });
+    previewSync(sync.root, sync.dir, sync.adopt, id);
+  };
   const closeSync = () => {
-    // Cancelling an IMPORT goes back to the picker it came from — the reason to
+    // Cancelling one opened FROM the dashboard goes back to it — the reason to
     // cancel is usually "wrong project", and the list is the answer to that.
-    // Never after a completed one: the project is in the nav now.
-    const back = !!sync?.adopt && !syncDone && !syncBusy;
+    const back = !!sync?.back && !syncBusy;
+    syncSeq.current++;
+    syncOpenSeq.current++;
     setSync(null);
     setSyncPrev(null);
     setSyncErr("");
@@ -5178,26 +7085,112 @@ function App() {
     setSyncLive([]);
     setSyncProg(null);
     setSyncInstall(false);
-    if (back) setImportOpen(true);
+    if (back) openHubs();
   };
-  // ── import from hub (adoption: a project the workspace has never had) ──
-  const openImport = () => {
+  // ── the hub dashboard ──
+  const openHubs = () => {
     closeCtx();
-    setImportOpen(true);
-    setImportList(null);
-    setImportErr("");
-    setImportLoading(true);
-    invoke<HubList>("sync_hub_list")
-      .then((l) => setImportList(l))
-      .catch((e) => { setImportErr(String((e as { message?: string })?.message ?? e)); fail(e); })
-      .finally(() => setImportLoading(false));
+    setHubsOpen(true);
+    setHubSel(new Set());
+    void loadHubs();
   };
-  /** Pick one → the same modal every sync goes through, in adoption mode. The
-   *  picker closes: two stacked scrims would hide which question is being
-   *  answered. */
-  const pickImport = (p: HubProject) => {
-    setImportOpen(false);
-    openSyncFor("", "pull", { name: p.name, dest: p.local_root });
+  const chooseHubs = (ids: string[]) => {
+    invoke<string[]>("sync_hub_choose", { ids })
+      .then(() => loadHubs())
+      .catch((e) => { setHubErr(String((e as { message?: string })?.message ?? e)); fail(e); });
+  };
+  const forgetHub = (id: string) => {
+    invoke<boolean>("sync_hub_forget", { hub: id })
+      .then(() => loadHubs())
+      .catch((e) => { setHubErr(String((e as { message?: string })?.message ?? e)); fail(e); });
+  };
+  /** A hub-only project → the same modal every pull goes through, as an
+   *  import, from the hub the row offered (its newest copy). */
+  const importFromHub = (name: string, hub: string, dest: string) => {
+    openSyncFor("", "pull", { name, dest }, hub, true);
+  };
+  // ── many projects × many hubs ──
+  const batchSeq = useRef(0);
+  const batchJobList = useMemo(
+    () => (batch ? batchJobs(batch.dir, batch.items, batch.pushHubs, batch.pullFrom) : []),
+    [batch],
+  );
+  const openBatch = (dir: SyncDir, items: SyncItem[], pushHubs?: string[], back = true) => {
+    closeCtx();
+    setHubsOpen(false);
+    const pullFrom: Record<string, string> = {};
+    if (dir === "pull") for (const it of items) { const h = newestHub(hubDash, it.name); if (h) pullFrom[it.name] = h; }
+    setBatch({ dir, items, pushHubs: pushHubs ?? defaultPushHubs(hubDash), pullFrom, back });
+    setBatchStates({});
+    setBatchDone(false);
+    setBatchErr("");
+  };
+  // The combined preview follows the jobs: ticking a hub or picking another
+  // source re-asks, and only the latest answer lands.
+  const batchKey = JSON.stringify(batchJobList);
+  useEffect(() => {
+    if (!batch || batchBusy || batchDone) return;
+    const seq = ++batchSeq.current;
+    setBatchRows(null);
+    if (batchJobList.length === 0) { setBatchLoading(false); return; }
+    setBatchLoading(true);
+    setBatchErr("");
+    invoke<BatchRow[]>("sync_batch_preview", { jobs: batchJobList, direction: batch.dir, withSessions: settings.sync_with_sessions })
+      .then((rows) => { if (seq === batchSeq.current) setBatchRows(rows); })
+      .catch((e) => { if (seq === batchSeq.current) setBatchErr(String((e as { message?: string })?.message ?? e)); fail(e); })
+      .finally(() => { if (seq === batchSeq.current) setBatchLoading(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batchKey, batch?.dir, settings.sync_with_sessions]);
+  /** One confirm, then the backend runs the jobs that previewed, ONE AT A
+   *  TIME. Each job's events land on its own row; a failed one does not stop
+   *  the rest, and the summary counts them. */
+  const confirmBatch = async () => {
+    if (!batch || !batchRows || batchBusy) return;
+    const ready = batchRows.filter((r) => r.preview);
+    const jobs = ready.map((r) => ({ ...batchJobList[r.index], confirmed: (r.preview?.live_sessions.length ?? 0) > 0 }));
+    const back = ready.map((r) => r.index); // apply index → preview row index
+    setBatchBusy(true);
+    setBatchErr("");
+    const onEvent = new Channel<BatchEvt>();
+    onEvent.onmessage = (e) => {
+      const at = back[e.index];
+      if (at === undefined) return;
+      setBatchStates((m) => ({ ...m, [at]: { ...e, index: at, progress: e.progress ?? (e.state === "running" ? m[at]?.progress : undefined) } }));
+    };
+    try {
+      const outs = await invoke<{ index: number; hub: string; result: CmdResult }[]>("sync_batch_apply", {
+        jobs, direction: batch.dir, withSessions: settings.sync_with_sessions, onEvent,
+      });
+      // The answer is authoritative: the Channel drops a frame when a slow
+      // client's outbox is full (progress is a sample), and a dropped `done`
+      // must not leave a row looking unfinished.
+      setBatchStates((m) => {
+        const next = { ...m };
+        for (const o of outs ?? []) {
+          const at = back[o.index];
+          if (at !== undefined) next[at] = { index: at, state: o.result.ok ? "done" : "failed", result: o.result };
+        }
+        return next;
+      });
+    } catch (e) {
+      setBatchErr(String((e as { message?: string })?.message ?? e));
+      fail(e);
+    }
+    setBatchBusy(false);
+    setBatchDone(true);
+    // Pushes moved stamps; pulls (and imports) moved trees.
+    void refresh();
+    for (const it of batch.items) if (it.repo) loadSyncStatus(it.repo);
+  };
+  const closeBatch = () => {
+    if (batchBusy) return;
+    const back = batch?.back;
+    batchSeq.current++;
+    setBatch(null);
+    setBatchRows(null);
+    setBatchStates({});
+    setBatchDone(false);
+    if (back) openHubs();
   };
   /** The nav footer's add menu — the one place a project arrives from, whichever
    *  of the three ways it arrives by. Anchored to the button and rendered
@@ -5210,13 +7203,6 @@ function App() {
     setConfirmRm(null);
     setCtx({ kind: "add", x: r.left, y: r.top });
   };
-  /** Roots the workspace already tracks — a hub project pointing at one of them
-   *  is not importable (it is already here, and importing would mirror
-   *  --delete over it). The row says so instead of failing later. */
-  const knownRoots = useMemo(
-    () => new Set((ws?.projects ?? []).map((p) => p.root)),
-    [ws],
-  );
   // `confirmed` says a HUMAN was shown the live sessions — the modal's warning
   // block IS that showing. Core re-lists them at apply time, so a session that
   // started since comes back as a fresh question rather than being mirrored over.
@@ -5235,10 +7221,11 @@ function App() {
       name: sync.adopt ? sync.adopt.name : null,
       direction: sync.dir, withSessions: settings.sync_with_sessions,
       confirmed: syncLive.length > 0, install: sync.dir === "pull" && syncInstall,
+      hub: sync.hub,
       onProgress,
     });
     setSyncBusy(false);
-    if (!r) { setSyncErr("sync could not start — see Settings → Logs."); return; }
+    if (!r) { setSyncErr("sync could not start — see Settings → Data & privacy → Logs."); return; }
     if (r.code === EXIT_NEEDS_CONFIRM) {
       // Sessions appeared between preview and apply: re-render the warning with
       // the list core actually saw, and let the user answer THAT one.
@@ -5251,10 +7238,10 @@ function App() {
     if (!r.ok) { setSyncErr(r.output || `sync ${sync.dir} failed (exit ${r.code})`); return; }
     setSyncDone(r.output);
     // An import's new project is now in the workspace (runCmd already refreshed,
-    // and `places:changed` re-pulls again): the picker's listing is stale, and
-    // the row it was offering is a row in the nav now.
-    if (sync.adopt) setImportOpen(false);
-    else loadSyncStatus(sync.root); // the push stamp the next menu shows
+    // and `places:changed` re-pulls again). A push moved the stamp the next
+    // menu shows. Either way the dashboard's grid is stale.
+    if (!sync.adopt) loadSyncStatus(sync.root);
+    void loadHubs();
   };
   const placeCtx = (e: React.MouseEvent, repo: string, p: Place) => {
     e.preventDefault();
@@ -5263,12 +7250,12 @@ function App() {
     setConfirmRm(null);
     setCtx({ kind: "place", x: e.clientX, y: e.clientY, repo, slug: p.slug });
   };
-  const projectCtx = (e: React.MouseEvent, root: string) => {
+  const projectCtx = (e: React.MouseEvent, root: string, inWs?: string) => {
     e.preventDefault();
     e.stopPropagation();
     setMenu(null);
     setConfirmRm(null);
-    setCtx({ kind: "project", x: e.clientX, y: e.clientY, root });
+    setCtx({ kind: "project", x: e.clientX, y: e.clientY, root, ...(inWs ? { ws: inWs } : {}) });
     // Re-read on every open rather than once: a hub is a drive someone plugs in
     // and pulls out, so a cached "no hub" would outlive the truth.
     if (ws?.projects.find((v) => v.root === root)?.ok) { loadSyncStatus(root); loadRemote(root).catch(fail); }
@@ -5302,9 +7289,18 @@ function App() {
     | { kind: "tier"; repo: string; tier: Tier; before: string | null; lands: Tier; patch: DeclPatch }
     | { kind: "reject"; hint: string }
     | { kind: "project"; before: string | null }
+    // Named workspaces (`workspaces.ts`): a project into or out of one, and a
+    // workspace moved between the others.
+    | { kind: "ws-add"; id: string; root: string }
+    | { kind: "ws-remove"; id: string; root: string }
+    | { kind: "ws-move"; id: string; root: string; before: string | null }
+    | { kind: "ws-order"; before: string | null }
     // Dropping a place onto the TERMINAL is not a move at all — it types a
-    // reference to that place into the Claude session running there.
-    | { kind: "mention"; repo: string; slug: string; intoSlug: string; intoSession: string; name: string };
+    // reference to that place into the Claude session running there. Onto the
+    // CHAT (`intoPath`) it goes into the draft at the cursor instead, and the
+    // person sends it with the rest of their message.
+    | { kind: "mention"; repo: string; slug: string; intoRepo: string; intoSlug: string; intoSession: string; name: string; intoPath: string | null;
+        provider: Harness; foreign: boolean; token: boolean; label: string; intoName: string };
 
   const placeAt = (repo: string, slug: string) =>
     ws?.projects.find((v) => v.root === repo)?.snapshot?.places.find((p) => p.slug === slug) ?? null;
@@ -5336,8 +7332,41 @@ function App() {
     return { rows, y: naturalTop(y, gapTop, gapH) };
   };
 
+  /** What a pointer is over, for the named-workspace drops: one segment of the
+   *  view switch, or a workspace group (its header or any row in it). */
+  const wsHitAt = (el: HTMLElement | null): WsHit => {
+    const seg = el?.closest<HTMLElement>("[data-ws-switch]");
+    if (seg) return { kind: "switch", view: seg.dataset.wsSwitch === "workspaces" ? "workspaces" : "projects" };
+    const g = el?.closest<HTMLElement>("[data-ws-id]");
+    return g ? { kind: "group", id: g.dataset.wsId! } : null;
+  };
+
   const resolveDrop = (item: DragItem, x: number, y: number): DropTarget | null => {
     const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (item.kind === "workspace") {
+      // Between workspaces: the groups' own geometry, the project reorder's
+      // rule. Anywhere else (the switch, the right side): nothing.
+      const list = navScrollRef.current;
+      if (navView !== "workspaces" || !list || !el || !list.contains(el)) return null;
+      const { rows, y: ny } = rowGeometry(list, y, item.id, "[data-ws-id]", (n) => n.dataset.wsId!, ".drop-gap.ws");
+      return { kind: "ws-order", before: rows[pointerIndex(rows, ny)]?.slug ?? null };
+    }
+    if (item.kind === "project" && (navView === "workspaces" || el?.closest("[data-ws-switch]"))) {
+      // In the Workspaces view a project drag adds or removes, never reorders
+      // the registry; over the switch in All projects it only springs.
+      const hit = wsHitAt(el);
+      // Over the group it was dragged out of, the pointer picks the slot among
+      // THAT workspace's rows (registered or not), the project reorder's rule.
+      let before: string | null = null;
+      if (hit?.kind === "group" && item.ws === hit.id) {
+        const zone = navScrollRef.current?.querySelector<HTMLElement>(`[data-ws-id="${CSS.escape(hit.id)}"]`);
+        if (zone) {
+          const { rows, y: ny } = rowGeometry(zone, y, item.root, "[data-ws-row]", (n) => n.dataset.wsRow!, ".drop-gap.wsp");
+          before = rows[pointerIndex(rows, ny)]?.slug ?? null;
+        }
+      }
+      return projectDrop(item, hit, wsList, before);
+    }
     if (item.kind === "project") {
       const list = navScrollRef.current;
       // Anywhere in the list column counts, not just over a project node. The
@@ -5355,19 +7384,43 @@ function App() {
 
     // The terminal, checked first: it is nowhere near the nav's tier zones, and
     // a drop there means something completely different from a reorder.
-    if (el?.closest('[data-drop="mention"]')) {
-      if (!sel || !selectedAgents?.claude.up) return null;
-      if (item.repo !== sel.repo) {
-        // Not a cosmetic guard. The MCP server is pinned to the repo it was
-        // launched in and no tool takes a repo path, so a foreign project's
-        // slug cannot resolve in that session — the token would be dead text.
-        return { kind: "reject", hint: "a session can only reference worktrees from its own project" };
-      }
+    const termEl = el?.closest<HTMLElement>('[data-drop="mention"]');
+    if (termEl) {
+      if (!sel) return null;
+      const provider = (termEl.dataset.dropProvider ?? "claude") as Harness;
+      const agent = selectedAgents?.[provider];
+      const intoChat = termEl.dataset.dropInto === "chat";
+      // Names and `private` from `crossProject` — the registry as last read,
+      // refreshed by every Settings write — rather than `ws`, which only
+      // catches up on the next list_workspace.
+      const pv = (root: string) => crossProject?.projects.find((v) => v.root === root);
+      // The plan is `dnd.ts::mentionPlan` — the frontend's half of core's
+      // `reach::plan_drop`, checked against it by drop-check.mjs. Within one
+      // project a Claude pane gets the `@`-mention; another project's place,
+      // or any place into Codex or pi, is a plain-text address. The backend
+      // decides again on drop; this only words the chip and the refusal.
+      const plan = mentionPlan({
+        fromRepo: item.repo, intoRepo: sel.repo, provider, agentUp: !!agent?.up,
+        reach: crossProject ? crossProject.level : null,
+        fromPrivate: !!pv(item.repo)?.private, intoPrivate: !!pv(sel.repo)?.private,
+        fromRegistered: !!pv(item.repo)?.name, intoRegistered: !!pv(sel.repo)?.name,
+        // A draft is not the pane: nothing reaches an agent that is waiting.
+        waiting: !intoChat && !!selected && (waitingBy ? !!waitingBy[provider]?.has(selected.path) : waitingPaths.has(selected.path)),
+      });
+      if (!plan || !agent) return null;
+      // Never fall through to the pane: a drop on the chat does not paste.
+      if (intoChat && !selected) return null;
+      if (!plan.ok) return { kind: "reject", hint: plan.hint };
       const p = placeAt(item.repo, item.slug);
       if (!p) return null;
+      const from = pv(item.repo)?.name;
       return {
-        kind: "mention", repo: item.repo, slug: item.slug,
-        intoSlug: sel.slug, intoSession: selectedAgents.claude.name, name: nameOf(p),
+        kind: "mention", repo: item.repo, slug: item.slug, intoRepo: sel.repo,
+        intoSlug: sel.slug, intoSession: agent.name, name: nameOf(p), intoPath: intoChat ? selected?.path ?? null : null,
+        provider, foreign: plan.foreign, token: plan.token,
+        // What will be PASTED (core's `mention::address`), not just the slug.
+        label: from ? `place ${from}:${item.slug}` : `place ${item.slug}`,
+        intoName: selected ? nameOf(selected) : sel.slug,
       };
     }
 
@@ -5407,6 +7460,13 @@ function App() {
   const springRef = useRef<{ key: string; timer: number } | null>(null);
   const onDragZone = (zone: HTMLElement | null, item: DragItem | null) => {
     if (springRef.current) { clearTimeout(springRef.current.timer); springRef.current = null; }
+    // The view switch springs too: a project held over "Workspaces" in All
+    // projects flips the nav, so the drag can go on to land on a workspace.
+    if (item && item.kind !== "place" && zone?.dataset.wsSwitch) {
+      const to = springsTo(item, wsHitAt(zone), navView);
+      if (to) springRef.current = { key: "nav-view", timer: window.setTimeout(() => setNavView(to), 500) };
+      return;
+    }
     const key = zone?.dataset.gkey;
     if (item?.kind !== "place" || !zone || !key || zone.dataset.open === "1") return;
     springRef.current = {
@@ -5420,6 +7480,16 @@ function App() {
       if (target?.kind === "reject") setNotice(target.hint);
       return;
     }
+    if (target.kind === "ws-add") { wsAddProject(target.id, target.root); return; }
+    if (target.kind === "ws-remove") { wsRemoveProject(target.id, target.root); return; }
+    if (target.kind === "ws-move") { wsMoveProject(target.id, target.root, target.before); return; }
+    if (item.kind === "workspace") {
+      if (target.kind !== "ws-order" || target.before === item.id) return;
+      const ids = (wsList?.workspaces ?? []).map((w) => w.id);
+      const next = idsMoved(ids, item.id, target.before);
+      if (next.join() !== ids.join()) wsReorder(next);
+      return;
+    }
     if (item.kind === "project") {
       // Narrow on the TARGET too: the union now carries a shape with no
       // `before` at all, and a project item can only ever land on a project.
@@ -5429,12 +7499,24 @@ function App() {
       reorderProjects(roots);
       return;
     }
+    if (target.kind === "mention" && target.intoPath) {
+      const path = target.intoPath;
+      invoke<string>("place_reference", {
+        repo: target.repo, slug: target.slug, intoRepo: target.intoRepo, intoSlug: target.intoSlug, provider: target.provider,
+      })
+        .then((text) => insertReference(path, text))
+        .catch(async (e) => {
+          const { unsupportedFeature } = await import("./ipcws");
+          fail(unsupportedFeature(e, "dropping a place into the chat") ?? e);
+        });
+      return;
+    }
     if (target.kind === "mention") {
       invoke<string>("drop_reference", {
-        repo: target.repo, slug: target.slug,
-        intoSlug: target.intoSlug, intoSession: target.intoSession,
+        repo: target.repo, slug: target.slug, intoRepo: target.intoRepo,
+        intoSlug: target.intoSlug, intoSession: target.intoSession, provider: target.provider,
       })
-        .then((token) => setNotice(`${token} \u2192 ${target.name}'s session`))
+        .then((token) => setNotice(`${token} \u2192 ${target.intoName}'s ${HARNESS_LABEL[target.provider]}`))
         .catch((e) => fail(e));
       return;
     }
@@ -5603,7 +7685,7 @@ function App() {
     return () => clearTimeout(t);
   }, [undo]);
 
-  const createPlace = async (repo: string, branch: string, name: string, base: string, provider: "claude" | "codex") => {
+  const createPlace = async (repo: string, branch: string, name: string, base: string, provider: Harness, model: string) => {
     if (!branch) return;
     if (!(await ensureCodexCli(provider))) return;
     // Dismiss the form and put a ghost row in the nav IMMEDIATELY — the click is
@@ -5618,15 +7700,21 @@ function App() {
     setNewBase("");
     setNewDraft(null);
     try {
-      const r = await runCmd("new_place", { repo, branch, base: base || null, name: name || null, provider });
+      const r = await runCmd("new_place", { repo, branch, base: base || null, name: name || null, provider, model: model || null });
       // Select core's ACTUAL final slug (origin/ stripped, holder-reuse applied);
       // fall back to the old derivation only if the backend didn't report one.
       if (r?.ok) { setActiveProvider(provider); setSel({ repo, slug: r.slug ?? label }); }
+      // The worktree and brief exist; only the agent was refused. Select the
+      // place and ask — putting the form back would offer to create it twice.
+      else if (r?.code === EXIT_LAUNCH_REFUSED) {
+        setSel({ repo, slug: r.slug ?? label });
+        noteRefusal(r, repo, r.slug ?? label, provider, model);
+      }
       // A rejected create is usually a fixable typo (a base that does not exist,
       // a branch checked out in another worktree). Put the form back with what
       // was typed still in it — dismissing on submit must not also mean losing
       // the input. `runCmd` owns the banner, so this only restores the fields.
-      else if (r) { setNewDraft({ branch, name, base, provider }); setNewBase(base); setNewFor(repo); }
+      else if (r) { setNewDraft({ branch, name, base, provider, model }); setNewBase(base); setNewFor(repo); }
     } finally {
       // `runCmd` awaits its own refresh() before returning, so the real row is
       // already in `ws` by now — the ghost hands over with no empty frame
@@ -5634,6 +7722,36 @@ function App() {
       // forever (runCmd has already put the reason in the error banner).
       setPendingNew((v) => v.filter((x) => x.id !== id));
     }
+  };
+  // The `agent-instructions` branch's review lane: a place with core's brief
+  // and the default agent, which explains the change and lands or abandons it
+  // on the user's word. Opened after a LOCAL Fix / Apply and from the To do
+  // row. A refused launch leaves the place ready and asks "Launch anyway?" —
+  // nothing is forced behind the user's back.
+  const reviewLane = async (repo: string) => {
+    const provider = settings.default_provider;
+    const model = settings.default_models[provider] ?? "";
+    if (!(await ensureCodexCli(provider))) return;
+    setProjSheet(null);
+    setProjSheetTodo(false);
+    const r = await runCmd("rules_review", { repo, provider, model: model || null });
+    if (r?.slug && (r.ok || r.code === EXIT_LAUNCH_REFUSED)) {
+      setActiveProvider(provider);
+      setSel({ repo, slug: r.slug });
+      setTermFocus((v) => v + 1);
+    }
+    if (r?.slug) noteRefusal(r, repo, r.slug, provider, model);
+    probeAgentSetup(repo);
+  };
+  const openLane = (repo: string, slug: string) => {
+    setProjSheet(null);
+    setProjSheetTodo(false);
+    setSel({ repo, slug });
+    setTermFocus((v) => v + 1);
+  };
+  const removeLane = async (repo: string) => {
+    await runCmd("rules_lane_remove", { repo });
+    await probeAgentSetup(repo);
   };
   // The switcher owns its own text now; this just runs the op and reports.
   const doSwitch = async (branch: string) => {
@@ -5785,12 +7903,26 @@ function App() {
   };
   // Right rail → dock tab. Clicking the ACTIVE tab collapses the dock (VS Code's
   // model), which is why the topbar no longer carries its own dock toggle.
-  const pickDockTab = (tab: Settings["dock_tab"]) =>
+  //
+  // The section in the LOWER slot is not a tab: its icon focuses it, opening
+  // the column first when ⌘J had closed it, and never collapses anything (⌘J
+  // does). It writes no `dock_tab`, so the upper half keeps what it showed.
+  // `!dockShown || lowerOn` rather than `lowerSet` alone: a column too short
+  // for both halves shows the Terminal as a plain tab, and there the icon is
+  // a plain tab's.
+  const [lowerFocus, setLowerFocus] = useState(0);
+  const pickDockTab = (tab: Settings["dock_tab"]) => {
+    if (tab === settings.dock_lower && (!dockShown || lowerOn)) {
+      if (!eff.dock_open) updatePanels({ dock_open: true });
+      setLowerFocus((v) => v + 1);
+      return;
+    }
     updatePanels(
-      eff.dock_open && eff.dock_tab === tab
+      eff.dock_open && shownTab === tab
         ? { dock_open: false }
         : { dock_tab: tab, dock_open: true },
     );
+  };
   // right dock (Files / Terminal) — remembered per place, with the global value
   // as the seed. Stable useCallback (updatePanels reads the place from a ref),
   // so the keydown effect still registers once.
@@ -5803,11 +7935,13 @@ function App() {
   const focusPlaces = useCallback(() => { revealNav(true); }, [revealNav]);
   // ⌘-digit / ⌘E read live state (selection, editor cmd) — hold it in a ref so
   // the keydown listener stays stable (registered once, no per-render churn).
-  const keyRef = useRef({ selectedPath: null as string | null, editorCmd: settings.editor_cmd, switchOpen, dockFile: null as string | null, reading: false, settingsOpen: false, filesTabOpen: false, mdPreview: false, mdZoom: DEFAULTS.files_md_zoom, appZoom: DEFAULTS.app_zoom, dockShown: false, dockTab: "files" as Settings["dock_tab"], mainTermUp: false, findOn: null as null | Surface });
-  const filesTabOpen = eff.dock_open && eff.dock_tab === "files";
+  // The history step, for the chord handler below (stable effect, live function).
+  const navStepRef = useRef<(dir: -1 | 1) => void>(() => {});
+  const keyRef = useRef({ selectedPath: null as string | null, editorCmd: settings.editor_cmd, switchOpen, dockFile: null as string | null, reading: false, settingsOpen: false, filesTabOpen: false, mdPreview: false, mdZoom: DEFAULTS.files_md_zoom, appZoom: DEFAULTS.app_zoom, dockShown: false, dockTab: "files" as Settings["dock_tab"], mainTermUp: false, findOn: null as null | Surface, lowerUp: false, lowerSet: false, dockOpen: false, dockEligible: false, dockFits: true, navPinned: false, ideasOn: false });
+  const filesTabOpen = eff.dock_open && shownTab === "files";
   keyRef.current = {
     selectedPath: selected?.path ?? null, editorCmd: settings.editor_cmd, switchOpen, dockFile, reading, settingsOpen,
-    filesTabOpen,
+    filesTabOpen, ideasOn,
     // ⌘+/⌘−/⌘0 only mean something while a RENDERED markdown doc is on screen —
     // in the dock's Files tab or in the reader. Anywhere else the chord is left
     // alone rather than silently adjusting a size nobody can see.
@@ -5818,7 +7952,20 @@ function App() {
     // App zoom is global by nature — one window, one page zoom.
     appZoom: settings.app_zoom,
     // ⌘F: which surfaces can take the bar, and which one already has it.
-    dockShown, dockTab: eff.dock_tab, mainTermUp: !!selected?.tmux_session.up, findOn,
+    dockShown, dockTab: shownTab, mainTermUp: !!selected?.tmux_session.up, findOn,
+    lowerUp: lowerOn, lowerSet,
+    // ⌘J's "no room" notice.
+    dockOpen: eff.dock_open, dockEligible, dockFits, navPinned: settings.nav_pinned,
+  };
+  const newWorktreeRef = useRef<() => void>(() => {});
+  newWorktreeRef.current = () => {
+    const roots = (ws?.projects ?? []).filter((p) => p.ok).map((p) => p.root);
+    const cur = sel && roots.includes(sel.repo) ? sel.repo : null;
+    setNewBase(""); setNewDraft(null);
+    if (cur) { setNewChoose(false); setNewFor(cur); }
+    else if (roots.length === 1) { setNewChoose(false); setNewFor(roots[0]); }
+    else if (roots.length > 1) { setNewChoose(true); setNewFor(roots[0]); }
+    else void addProject();
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -5872,9 +8019,10 @@ function App() {
       // dialog), so a dialog added later is covered without anyone remembering
       // to add a flag. Same reasoning as the sidebar's `.menu-catch` check.
       //
-      // Three exceptions. Two of them CLOSE what is on top rather than moving
+      // Four exceptions. Two of them CLOSE what is on top rather than moving
       // anything behind it: ⌘, when Settings is the only thing up, and ⌘K when
-      // the palette already owns the keyboard. The third is page zoom, which
+      // the palette already owns the keyboard. ⌘F with Settings alone finds IN
+      // it (its header search). The fourth is page zoom, which
       // changes the view and moves nothing — it cannot disturb what a dialog is
       // holding, and "make everything bigger" is exactly what you reach for
       // while squinting at Settings, whose own size slider is right there. The
@@ -5886,8 +8034,11 @@ function App() {
         const plain = e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat;
         const closesSettings = plain && e.key === "," && onlySettingsOpen();
         const closesPalette = plain && e.key.toLowerCase() === "k" && keyRef.current.switchOpen;
+        // ⌘F with Settings alone moves nothing behind it either: it focuses the
+        // sheet's own search box (the ⌘F branch below sends it there).
+        const findsInSettings = plain && e.key.toLowerCase() === "f" && onlySettingsOpen();
         const pageZoom = dir !== undefined && !e.altKey;
-        if (!closesSettings && !closesPalette && !pageZoom) return;
+        if (!closesSettings && !closesPalette && !findsInSettings && !pageZoom) return;
       }
       // ⌘⇧T — new dock terminal. The chord this started as; ⌘T (in the
       // meta-only section below) is the advertised one now and ⌘⇧T is kept as
@@ -5911,6 +8062,15 @@ function App() {
         // over the Terminal tab is noise. (Behind a dialog it never gets here:
         // the modal guard above returned.)
         setReading((v) => (v ? false : keyRef.current.filesTabOpen && !!keyRef.current.dockFile));
+        return;
+      }
+      // ⌘⇧I — the Ideas companion window (open, or bring it forward). Shift-
+      // guarded, so above the meta-only gate like ⌘⇧T. `e.code` too, so a
+      // layout whose I key types another letter still has it.
+      // Beta (beta.ts): off, the chord is not taken at all, as before Ideas.
+      if (keyRef.current.ideasOn && e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && !e.repeat && (e.key.toLowerCase() === "i" || e.code === "KeyI")) {
+        e.preventDefault();
+        openIdeas();
         return;
       }
       // ⌘+ / ⌘− / ⌘0 — OVERALL app size; ⌘⌥ the same keys — the rendered
@@ -5961,6 +8121,16 @@ function App() {
         if (next !== cur) updateSettings({ app_zoom: next });
         return;
       }
+      // ⌘[ / ⌘] — and ⌘← / ⌘→ outside a text field — back / forward through
+      // navigation history. Above the meta-only gate because repeat is
+      // allowed (hold to walk back), and below the modal guard, so under a
+      // dialog the chord is unbound rather than moving what is behind it.
+      const navDir = navChordDir(e);
+      if (navDir !== undefined) {
+        e.preventDefault();
+        navStepRef.current(navDir);
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey) || e.repeat || e.shiftKey || e.altKey) return;
       const k = e.key.toLowerCase();
       // ⌘K — quick switcher. A meta chord fires PAST the embedded terminal (like
@@ -5968,6 +8138,18 @@ function App() {
       if (e.metaKey && k === "k") {
         e.preventDefault();
         setSwitchOpen((v) => !v);
+        return;
+      }
+      // ⌘N — new worktree. "Current project" is the SELECTED place's repo (`sel`,
+      // not `selected`, which is null for the seconds before the first list).
+      // Home / nothing selected has none: one project opens straight onto it,
+      // several open the dialog with a project picker, none offers Add project.
+      // Fires from a text field too (as in every Mac app) — the modal guard
+      // above already keeps it from stacking on another dialog. Meta only: Ctrl+N
+      // is the shell's (next history line) and never reaches here.
+      if (e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && (k === "n" || e.code === "KeyN")) {
+        e.preventDefault();
+        newWorktreeRef.current();
         return;
       }
       // (The palette's own "swallow the other chords" check used to live here.
@@ -5982,6 +8164,15 @@ function App() {
         // the embedded terminal, like ⌘B.
         e.preventDefault();
         toggleDock();
+        // Opening a dock the window has no room for changes nothing on
+        // screen; the rail's tooltip was the only place that said why, and
+        // with the reference panels beside Places a silent ⌘J reads as broken.
+        const kr = keyRef.current;
+        if (!kr.dockOpen && kr.dockEligible && !kr.dockFits) {
+          setNotice(kr.navPinned
+            ? "The window is too narrow for the reference panels — widen it, or unpin Places (⌘B)."
+            : "The window is too narrow for the reference panels — widen it to show them.");
+        }
       } else if (e.metaKey && k === "t") {
         // ⌘T — new terminal, macOS Terminal's chord and the ADVERTISED one now
         // (⌘⇧T, handled above, stays as a silent alias). ⌘-only like ⌘J, so
@@ -5998,8 +8189,12 @@ function App() {
         // does nothing; this branch doesn't fight that, it relies on it.
         e.preventDefault();
         const kr = keyRef.current;
-        if (kr.dockShown && kr.dockTab === "terminal") setNewTermToken((v) => v + 1);
-        else {
+        if (kr.dockShown && (kr.dockTab === "terminal" || kr.lowerUp)) setNewTermToken((v) => v + 1);
+        else if (kr.lowerSet && !kr.dockShown) {
+          // The Terminal lives in the lower slot: bring the column back
+          // rather than turning the upper half into a Terminal tab.
+          updatePanels({ dock_open: true });
+        } else {
           // The same write the right rail makes (pickDockTab) — one
           // updatePanels carrying only the two fields this act chose, so no
           // seeded value gets frozen into a place that never set it.
@@ -6009,12 +8204,18 @@ function App() {
         // ⌘, opens Settings (macOS convention) — a meta chord is safe past the
         // term-host (its passthrough concerns are ctrl-only). Esc already closes.
         e.preventDefault();
-        setSettingsAt((v) => (v ? null : { cat: "appearance" }));
+        setSettingsAt((v) => (v ? null : { cat: "general" }));
       } else if (e.metaKey && k === "f") {
         // ⌘F — find. Which surface depends on where the user is (see findTarget);
         // a second press re-selects the field rather than toggling the bar shut,
         // which is what every other find bar does.
         e.preventDefault();
+        // Settings up (and alone — the guard above let nothing else through):
+        // its header search is the find field, never the terminal under it.
+        if (onlySettingsOpen()) {
+          setSettingsFindToken((v) => v + 1);
+          return;
+        }
         // `lastSurface` is read HERE, live. A copy taken during render goes
         // stale the moment the user does something that changes no React state
         // — clicking into a terminal to focus it, clicking the open file's
@@ -6088,6 +8289,11 @@ function App() {
     () => (ws?.projects ?? []).flatMap((pv) => (pv.snapshot?.places ?? []).map((p) => ({ pv, p }))),
     [ws],
   );
+  // A notification names the place as the nav does: project / place.
+  placeLabel.current = (path: string) => {
+    const hit = allPlaces.find(({ p }) => p.path === path);
+    return hit ? `${hit.pv.name ?? hit.pv.root.split("/").pop()} / ${hit.p.slug}` : path.split("/").pop() ?? path;
+  };
   const stats = useMemo(() => {
     let live = 0, dirty = 0;
     for (const { p } of allPlaces) { if (p.tmux_session.up) live++; if (p.dirty) dirty++; }
@@ -6137,6 +8343,244 @@ function App() {
     if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
   }, [ws, settings.restore_last, restoreTarget, sel]);
 
+  // ── navigation history: ‹ › and ⌘[ ⌘] / ⌘← ⌘→ ─────────────────────────────
+  // OBSERVED, not instrumented: the location is derived from the state that
+  // decides what the panes show, and every change is handed to the rules in
+  // navHistory.ts — so a way of navigating added later is recorded without
+  // anyone remembering to. Default is a PUSH; the app's own moves (the launch
+  // restore below) AMEND. A missed system path costs an extra entry, a missed
+  // user path would have been a silent hole. docs/proposals/nav-history.md.
+  //
+  // Declared BELOW the launch restore on purpose: effects run in declaration
+  // order, so by the time this one runs in the commit where `ws` first lands,
+  // `restoredOnce` is already set. Home is recorded in that commit and the
+  // restored place lands a render later, well inside COALESCE_MS, so it
+  // REPLACES Home as entry 0 — launching is not a navigation you go back from.
+  // The dock shell actually in front, reported by the tab strip (see `onFront`).
+  const [termFront, setTermFront] = useState<{ key: string; id: number | null | undefined } | null>(null);
+  /** The front tab each place's strip last actually SHOWED. Outlives the strip
+   *  (an unmount reports `undefined`), so a closed dock can name the shell the
+   *  strip will come back on even where nothing was ever picked — the restore
+   *  does not write `term_tab_active`. */
+  const navSeenFront = useRef<Record<string, number>>({});
+  const onTermFront = useCallback((repo: string, slug: string, id: number | null | undefined) => {
+    const key = placeKey(repo, slug);
+    if (id === null) delete navSeenFront.current[key];
+    else if (id !== undefined) navSeenFront.current[key] = id;
+    setTermFront({ key, id });
+  }, []);
+  const [hist, setHist] = useState<NavHistory>(emptyHistory);
+  const histRef = useRef(hist);
+  // A place selected before its snapshot resolves (or after it was removed
+  // elsewhere) is not somewhere to record yet — null skips the observation.
+  // The dock part is what it is ON, whether or not it is open: ⌘J is layout,
+  // not a place (docs/proposals/nav-history.md, decision 2).
+  const frontHere = sel && termFront?.key === placeKey(sel.repo, sel.slug) ? termFront.id : undefined;
+  // Is there a tab strip on screen to report a front shell? Only the open dock
+  // on its Terminal tab mounts one (the `<aside className="dock">` condition).
+  // The lower slot is a strip too, under any upper tab.
+  const stripUp = dockShown && (shownTab === "terminal" || lowerOn);
+  // With the strip up but still restoring, the front shell is not known yet —
+  // not "none" — so the observation waits rather than recording a location
+  // that was never on screen. With NO strip there is nothing to wait for: the
+  // shell is the one the strip will restore onto when it mounts (the one it
+  // last showed, else the remembered tab), so ⌘J lands on the same location
+  // rather than a new one. Waiting there instead left the place unrecorded — and,
+  // since the dock state seeds every place visited next, all of those too.
+  const shellHere = stripUp ? frontHere
+    : sel ? navSeenFront.current[placeKey(sel.repo, sel.slug)] ?? settings.term_tab_active?.[placeKey(sel.repo, sel.slug)] : undefined;
+  const navLoc: Loc | null = !sel ? { place: null } : !selected ? null : stripUp && frontHere === undefined ? null : {
+    place: { repo: sel.repo, slug: sel.slug },
+    dock: {
+      tab: shownTab,
+      ...(dockFile ? { file: { path: dockFile, line: dockAt?.line, col: dockAt?.col } } : {}),
+      // The shell in front (see `shellHere`).
+      ...(shellHere != null ? { shell: shellHere } : {}),
+    },
+  };
+  const navKey = navLoc ? locKey(navLoc) : null;
+  const navLocRef = useRef(navLoc);
+  navLocRef.current = navLoc;
+  const commitHist = useCallback((f: (h: NavHistory) => NavHistory) => {
+    const next = f(histRef.current);
+    if (next === histRef.current) return;
+    histRef.current = next;
+    setHist(next);
+  }, []);
+  /** Can history land here? A place removed (here or by an agent) is skipped,
+   *  not shown as a dead end. Read through a ref: the chord handler is stable. */
+  const wsNavRef = useRef(ws);
+  wsNavRef.current = ws;
+  const navAlive = useCallback((l: Loc) => !l.place
+    || !!wsNavRef.current?.projects.find((p) => p.root === l.place!.repo)?.snapshot?.places.some((pl) => pl.slug === l.place!.slug), []);
+  /** History is putting a location back. Observations are ignored until the
+   *  panes show it (or 1.5 s pass — then whatever DID land amends the entry,
+   *  so a target that could only be reached partly is recorded as it was). A
+   *  pointer press hands control back early: you are navigating again. */
+  const navApplying = useRef<{ key: string; place: string | null; timer: number } | null>(null);
+  const endApplying = useCallback(() => {
+    if (navApplying.current) window.clearTimeout(navApplying.current.timer);
+    navApplying.current = null;
+  }, []);
+  /** Set by a path where the APP moves the panes on its own, just before it
+   *  does: the next observed change amends the current entry instead of
+   *  pushing one. */
+  const navAmend = useRef(false);
+  useEffect(() => {
+    if (!restoredOnce.current || !navLoc) return;
+    const ap = navApplying.current;
+    if (ap) {
+      if (ap.key === navKey) { endApplying(); return; }
+      // A selection history did not ask for — ⌘K, ⌘1, Enter in the filter, an
+      // agent's show_doc — is a visit of your own, not the apply landing: hand
+      // control back and record it. (A pointer press already does this.)
+      if ((navLoc.place ? locKey({ place: navLoc.place }) : null) === ap.place) return;
+      endApplying();
+    }
+    const mode = navAmend.current ? "amend" : "push";
+    navAmend.current = false;
+    commitHist((h) => recordNav(h, navLoc, Date.now(), mode));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navKey, !!ws]);
+  useEffect(() => {
+    const take = () => endApplying();
+    window.addEventListener("pointerdown", take, true);
+    return () => window.removeEventListener("pointerdown", take, true);
+  }, [endApplying]);
+  const navGo = useCallback((i: number) => {
+    const loc = histRef.current.entries[i];
+    if (!loc || i === histRef.current.index) return;
+    commitHist((h) => goToNav(h, i));
+    endApplying();
+    navApplyGen.current++; // any answer still out belongs to the entry being left
+    setNavMenu(null);
+    const key = locKey(loc);
+    navApplying.current = {
+      key,
+      place: loc.place ? locKey({ place: loc.place }) : null,
+      timer: window.setTimeout(() => {
+        navApplying.current = null;
+        const now = navLocRef.current;
+        if (now) commitHist((h) => recordNav(h, now, Date.now(), "amend"));
+      }, 1500),
+    };
+    const cur = selRef.current;
+    const samePlace = loc.place ? cur?.repo === loc.place.repo && cur?.slug === loc.place.slug : !cur;
+    // A new object for the SAME place would re-run every effect keyed on `sel`.
+    if (!samePlace) setSel(loc.place ? { repo: loc.place.repo, slug: loc.place.slug } : null);
+    setNavPending(loc.place ? loc : null);
+    setMenu(null);
+    setCtx(null);
+    setConfirmRm(null);
+  }, [commitHist, endApplying]);
+  /** The dock half of an entry being put back, applied once the selection it
+   *  names has landed — the `pendingDoc` shape, for the same reason:
+   *  `updatePanels` and `openDockFile` write for `selRef.current`, which is
+   *  assigned during render, so calling them beside `setSel` would write the
+   *  place being left. Each part is written only where it DIFFERS from what is
+   *  showing, so nothing seeded is frozen into `place_panels`. */
+  const [navPending, setNavPending] = useState<Loc | null>(null);
+  const [navShellGoto, setNavShellGoto] = useState<{ id: number; seq: number } | null>(null);
+  const navShellSeq = useRef(0);
+  /** Bumped by every apply and every history step — see `current` below. */
+  const navApplyGen = useRef(0);
+  const navPendingRef = useRef(navPending);
+  navPendingRef.current = navPending;
+  useEffect(() => {
+    const loc = navPending;
+    if (!loc?.place || !loc.dock) return;
+    if (sel?.repo !== loc.place.repo || sel?.slug !== loc.place.slug) return;
+    setNavPending(null);
+    // This apply's ticket. The file check below is asynchronous, and by the
+    // time it answers history may have moved on — to another place (⌘[ ⌘[
+    // faster than a stat) or to another entry in this one. An answer for an
+    // entry that is no longer the one being shown is dropped, or it opens one
+    // place's file inside another and the observer records that as a visit.
+    // Same race, same answer, as the `files_open` restore's `alive`.
+    const gen = ++navApplyGen.current;
+    const current = () => gen === navApplyGen.current
+      && selRef.current?.repo === loc.place!.repo && selRef.current?.slug === loc.place!.slug;
+    const d = loc.dock;
+    let show = false; // the entry differs from the dock: open it, that is what Back is FOR
+    if (d.tab !== eff.dock_tab) show = true;
+    const want = d.file;
+    if (want && (want.path !== dockFile || want.line !== dockAt?.line)) {
+      show = true;
+      if (want.path === dockFile) {
+        openDockFile(want.path, { line: want.line, col: want.col });
+      } else {
+        // A file can be deleted, renamed or left behind by a branch switch
+        // between the visit and the Back — the restore's check, the restore's
+        // answer, plus a line saying why the viewer is empty.
+        invoke<boolean>("file_readable", { path: want.path })
+          .then((ok) => {
+            if (!current()) return;
+            if (ok) openDockFile(want.path, { line: want.line, col: want.col });
+            else setNotice(`${want.path.slice(want.path.lastIndexOf("/") + 1)} no longer exists.`);
+          })
+          .catch(() => {});
+      }
+    } else if (!want && dockFile) {
+      // Back to "nothing open". Not `openDockFile`: clearing is not a choice of
+      // file, and the place's remembered file stays remembered.
+      setDockFile(null);
+      setDockAt(null);
+    }
+    if (d.tab === "terminal" && d.shell != null && (d.tab !== eff.dock_tab || d.shell !== frontHere)) {
+      show = true;
+      // Written first, so a tab strip that MOUNTS for this (the dock was on
+      // another tab) restores straight onto it; the token covers one that is
+      // already on screen.
+      setTermTab(sel.repo, sel.slug, d.shell);
+      setNavShellGoto({ id: d.shell, seq: ++navShellSeq.current });
+    }
+    if (show && (d.tab !== eff.dock_tab || !eff.dock_open)) updatePanels({ dock_tab: d.tab, dock_open: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navPending, sel]);
+  const navStep = useCallback((dir: -1 | 1) => {
+    const [i] = reachableNav(histRef.current, dir, navAlive);
+    if (i !== undefined) navGo(i);
+  }, [navAlive, navGo]);
+  navStepRef.current = navStep;
+  // Mouse buttons 4 / 5 (back / forward), the same step. On release, like a
+  // browser; unbound under a dialog like the chords.
+  useEffect(() => {
+    const onUp = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (modalOpen()) return;
+      navStepRef.current(e.button === 3 ? -1 : 1);
+    };
+    window.addEventListener("mouseup", onUp);
+    return () => window.removeEventListener("mouseup", onUp);
+  }, []);
+  const navName = (repo: string, slug: string) => {
+    const pl = ws?.projects.find((p) => p.root === repo)?.snapshot?.places.find((x) => x.slug === slug);
+    return pl ? nameOf(pl) : slug;
+  };
+  const navTitle = (dir: -1 | 1) => {
+    const [i] = reachableNav(hist, dir, navAlive);
+    if (i === undefined) return dir < 0 ? "Back" : "Forward";
+    return `${dir < 0 ? "Back" : "Forward"} to ${labelNav(hist.entries[i], navName)} (${dir < 0 ? "⌘[" : "⌘]"})`;
+  };
+  // Right-click on ‹ / ›: up to NAV_MENU_MAX entries that way, nearest first.
+  // Disabled buttons fire no contextmenu in WebKit, and an empty list is not
+  // offered either.
+  const [navMenu, setNavMenu] = useState<{ dir: -1 | 1; x: number; y: number } | null>(null);
+  const openNavMenu = useCallback((dir: -1 | 1, x: number, y: number) => {
+    if (reachableNav(histRef.current, dir, navAlive).length) setNavMenu({ dir, x, y });
+  }, [navAlive]);
+  const navButtons = (
+    <NavButtons
+      canBack={canStepNav(hist, -1, navAlive)}
+      canForward={canStepNav(hist, 1, navAlive)}
+      backTitle={navTitle(-1)}
+      forwardTitle={navTitle(1)}
+      onStep={navStep}
+      onList={openNavMenu}
+    />
+  );
+
   // ── nav resizer (drag the nav's INNER edge — the one facing the terminal) ──
   // Both resizers clamp against the LIVE viewport, so a drag can never push the
   // center pane under its floor. `window.innerWidth` is read inside the move
@@ -6155,7 +8599,7 @@ function App() {
         // The dock is only reserved against while the sidebar is a COLUMN. As an
         // overlay it covers the terminal rather than sharing the row with it, so
         // reserving would cap the drag against width nothing is competing for.
-        nav_width: clampNav(startW + (mirrored ? startX - ev.clientX : ev.clientX - startX), settings.nav_pinned && dockShown ? eff.dock_width : 0, window.innerWidth),
+        nav_width: clampNav(startW + (mirrored ? startX - ev.clientX : ev.clientX - startX), settings.nav_pinned && dockShown ? eff.dock_width : 0, window.innerWidth, railsWidth(settings)),
       });
     const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
     window.addEventListener("mousemove", move);
@@ -6163,18 +8607,179 @@ function App() {
   };
 
   // ── dock resizer (drag the dock's inner edge — moving AWAY from its window
-  //    edge GROWS it). Unmirrored that is the dock's left edge and leftward;
-  //    mirrored the dock is the left-hand panel, so it is the right edge and
-  //    rightward. Same pairing as the nav above: sign here, handle in CSS. ──
+  //    edge GROWS it). On the right (the default) that is the dock's left edge
+  //    and leftward; with `dock_side: "left"` the dock is the left-hand panel
+  //    beside the agent, so it is the right edge and rightward. Keyed on the
+  //    DOCK's side, not on `mirrored`: the two are independent since rev 4.
+  //    Same pairing as the nav above: sign here, handle in CSS. ──
   const onDockResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
     const startW = eff.dock_width;
     const move = (ev: MouseEvent) =>
       updatePanels({
-        dock_width: clampDock(startW + (mirrored ? ev.clientX - startX : startX - ev.clientX), fit.navShown ? fit.navW : 0, window.innerWidth),
+        dock_width: clampDock(startW + (dockLeft ? ev.clientX - startX : startX - ev.clientX), fit.navShown ? fit.navW : 0, window.innerWidth, railsWidth(settings)),
       });
     const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
+
+  // ── drag to arrange (arrange.ts) ──
+  // A grip in a section header: drag it over the zones and drop, or press it
+  // (click / Enter) for a Move… menu of the same destinations — the keyboard
+  // path. Either way ONE settings write, an Undo banner, and an aria-live line.
+  // The grip takes pointer capture on press, so a drag that crosses an xterm
+  // or the nav overlay stays the grip's; App hit-tests the zones itself.
+  const [arrange, setArrange] = useState<{ grip: Grip; geo: Geometry; hover: string | null } | null>(null);
+  const arrangeRef = useRef(arrange);
+  arrangeRef.current = arrange;
+  const [moveMenu, setMoveMenu] = useState<{ grip: Grip; x: number; y: number; el: HTMLElement } | null>(null);
+  // The aria-live line. Keyed on a counter so the same words twice (Undo,
+  // then Undo again) are announced twice — a live region only speaks on change.
+  const [arranged, setArranged] = useState({ text: "", n: 0 });
+  const announce = (text: string) => setArranged((a) => ({ text, n: a.n + 1 }));
+  // `started`: the threshold was crossed and the overlay asked for, but React
+  // has not rendered it yet (`arrangeRef` is still null) — moves in that gap
+  // must not re-measure and re-start.
+  const dragFrom = useRef<{ x: number; y: number; id: number; started: boolean } | null>(null);
+  // Set when a release ENDS a drag, so the click the browser derives from that
+  // same release does not also open the menu. Cleared on the next task too:
+  // a drop that unmounts its own grip (the Terminal's, moved into the tabs)
+  // gets no click at all, and a flag left standing would eat the next one.
+  const suppressGripClick = useRef(false);
+  const suppressNextGripClick = () => {
+    suppressGripClick.current = true;
+    window.setTimeout(() => { suppressGripClick.current = false; }, 0);
+  };
+  const measureGeo = (): Geometry | null => {
+    const r = (q: string) => {
+      const b = document.querySelector(q)?.getBoundingClientRect();
+      return b ? { left: b.left, top: b.top, right: b.right, bottom: b.bottom } : null;
+    };
+    const app = r(".app"), space = r(".space-body");
+    return app && space ? { app, space, dock: r(".dock") } : null;
+  };
+  /** One write, one announcement, and the way back. Returns the undo (null
+   *  when nothing changed). `banner: false` is for Settings → Reset, whose
+   *  Undo is drawn beside the button: the float-stack is under the sheet's
+   *  scrim, and its 8s clock would run out unseen. */
+  const commitLayout = (patch: LayoutPatch, done: string, { banner = true } = {}): (() => void) | null => {
+    const prev = undoOf(patch, settings);
+    if (Object.keys(patch).every((k) => patch[k as keyof LayoutPatch] === prev[k as keyof LayoutPatch])) return null;
+    // The Terminal below the panel is a preference; whether it is ON SCREEN
+    // also needs the column open, a live session and the height. Saying it
+    // "moved" when none of that holds would be a lie the screen contradicts.
+    let said = done;
+    if (patch.dock_lower === "terminal") {
+      const why = !dockShown ? "when you open the reference panels (⌘J)"
+        : !selected?.tmux_session.up ? "while this place's session is running"
+        : !lowerFits(spaceH) ? "once the window is tall enough"
+        : null;
+      if (why) said = `Terminal set to sit below the reference panel — it shows there ${why}`;
+    }
+    updateSettings(patch);
+    announce(said);
+    const run = () => { updateSettings(prev); setUndo(null); announce("Layout restored"); };
+    if (banner) setUndo({ text: said, run });
+    return run;
+  };
+  const endArrange = () => {
+    dragFrom.current = null;
+    setArrange(null);
+    document.body.classList.remove("dragging");
+  };
+  // Esc cancels a drag in flight. The release that follows still produces a
+  // click on the captured grip; it must not open the menu.
+  // The button is usually still held then, so the suppression waits for the
+  // release (`dragCancelled`) rather than starting now.
+  const dragCancelled = useRef(false);
+  useEscape(() => { dragCancelled.current = true; endArrange(); }, !!arrange);
+  const gripProps = (g: Grip) => ({
+    className: "grip",
+    "data-grip": g,
+    title: `Move ${GRIP_LABEL[g]} — drag, or click for a menu`,
+    // No `aria-haspopup="menu"`: the Move… list is a group of buttons (Tab
+    // walks it), not an ARIA menu with arrow keys, and it must not say it is.
+    "aria-label": `Move ${GRIP_LABEL[g]}…`,
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      dragCancelled.current = false;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      dragFrom.current = { x: e.clientX, y: e.clientY, id: e.pointerId, started: false };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+      const f = dragFrom.current;
+      if (!f || f.id !== e.pointerId) return;
+      const a = arrangeRef.current;
+      if (!a) {
+        if (f.started || Math.hypot(e.clientX - f.x, e.clientY - f.y) < 5) return;
+        const geo = measureGeo();
+        if (!geo) return;
+        f.started = true;
+        document.body.classList.add("dragging");
+        setArrange({ grip: g, geo, hover: destAt(g, geo, e.clientX, e.clientY)?.id ?? null });
+        return;
+      }
+      const hover = destAt(a.grip, a.geo, e.clientX, e.clientY)?.id ?? null;
+      if (hover !== a.hover) setArrange({ ...a, hover });
+    },
+    onPointerUp: () => {
+      const a = arrangeRef.current;
+      dragFrom.current = null;
+      if (dragCancelled.current) { dragCancelled.current = false; suppressNextGripClick(); return; }
+      if (!a) return; // a press without a drag: the click opens the menu
+      suppressNextGripClick();
+      endArrange();
+      const d = destinations(a.grip).find((x) => x.id === a.hover);
+      if (d && !isCurrent(d, settings)) commitLayout(d.patch, d.done);
+    },
+    onPointerCancel: () => endArrange(),
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (suppressGripClick.current) { suppressGripClick.current = false; return; }
+      const r = e.currentTarget.getBoundingClientRect();
+      setMoveMenu({ grip: g, x: r.left, y: r.bottom + 4, el: e.currentTarget });
+    },
+  });
+  const closeMoveMenu = () => {
+    const el = moveMenu?.el;
+    setMoveMenu(null);
+    // Back to the grip, as a menu opened from a button does — not into the
+    // terminal, which would take the next keystroke as input. A move can
+    // unmount the grip it came from (the Terminal's, into the tabs): then the
+    // reference panels' grip, which carries the Terminal's places from there.
+    const back = el?.isConnected ? el : document.querySelector<HTMLElement>('[data-grip="reference"]');
+    // After the commit's render, or the reference grip may not exist yet.
+    window.setTimeout(() => (back?.isConnected ? back : document.querySelector<HTMLElement>('[data-grip="reference"]'))?.focus({ preventScroll: true }), 0);
+  };
+  const resetLayout = () => commitLayout(resetPatch(DEFAULTS), "Layout reset to Classic", { banner: false });
+
+  // ── lower-slot splitter: a GUIDE line follows the pointer and the split is
+  //    written once, on release. Live writes would refit the shell per pause
+  //    (the 80ms settle coalesces a steady drag, not a hesitant one), and every
+  //    distinct grid is a SIGWINCH and a reprinted prompt. ──
+  const [lowerGuide, setLowerGuide] = useState<number | null>(null);
+  const onLowerSplit = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const dock = (e.currentTarget as HTMLElement).closest(".dock");
+    if (!dock) return;
+    const r = dock.getBoundingClientRect();
+    // Clamped to what THIS column can hold (`lowerRange`), so a release can
+    // never turn the slot into a tab — there is no control to bring it back.
+    const range = lowerRange(r.height);
+    if (!range) return;
+    const fracAt = (y: number) => Math.min(range[1], Math.max(range[0], (r.bottom - y) / r.height));
+    const guideAt = (y: number) => setLowerGuide(Math.round(r.height * (1 - fracAt(y))));
+    guideAt(e.clientY);
+    const move = (ev: MouseEvent) => guideAt(ev.clientY);
+    const up = (ev: MouseEvent) => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      setLowerGuide(null);
+      const frac = Math.round(fracAt(ev.clientY) * 100) / 100;
+      if (frac !== settings.dock_lower_frac) updateSettings({ dock_lower_frac: frac });
+    };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
@@ -6243,6 +8848,11 @@ function App() {
           {draftPaths.has(p.path) && (
             <span className="g g-draft" title={draftTitle(draftPaths.get(p.path)!)}>✎</span>
           )}
+          {/* Which agent is live here. Shape carries it, not hue — the dot
+              slot already owns colour, and a second hued mark on the row would
+              read as a second state. Outside `glyphs()` like ✎, so truncation
+              cannot drop it. */}
+          <AgentMark agent={liveAgent(p)} model={(() => { const a = liveAgent(p); return a ? p.agent_sessions?.[a]?.model : null; })()} />
           {/* Age and the enter button share ONE grid cell, stacked: the slot is
               always as wide as the wider of the two, so swapping them on hover
               cannot move the name beside it. Visibility (not display) does the
@@ -6272,8 +8882,22 @@ function App() {
     </div>
   );
 
-  const ProjectNode = ({ pv }: { pv: ProjectView }) => {
-    const open = !collapsed[pv.root];
+  /** `inWs`: drawn UNDER a named workspace. The same node and the same place
+   *  rows as All projects; only its collapse is its own, its drag carries the
+   *  workspace, and its ✕ takes it out of the workspace instead of
+   *  unregistering it. */
+  //
+  // A render FUNCTION, called as `ProjectNode({ pv })`, never `<ProjectNode/>`:
+  // it holds no hooks, and as a component defined in here it had a new
+  // identity every render, so React remounted the whole subtree on every
+  // poll tick. The module-level components inside it (the guest rows' *Ask*
+  // form, the banners) lost their state with it: the guest's half-typed ask
+  // closed under them in the 2026-11-14 rehearsal (guest-ask-browser.mjs).
+  // Where a guest host's rows go: under a local project of the same NAME.
+  const localNames = (ws?.projects ?? []).map((pv) => basename(pv.root));
+  const ProjectNode = ({ pv, inWs }: { pv: ProjectView; inWs?: string }) => {
+    const open = inWs ? !settings.ws_collapsed?.[wsProjectKey(inWs, pv.root)] : !collapsed[pv.root];
+    const toggle = () => (inWs ? toggleWs(wsProjectKey(inWs, pv.root)) : toggleProject(pv.root));
     const places = (pv.snapshot?.places ?? []).filter(visiblePlace);
     const main = places.find((p) => p.is_main) ?? null;
     // In-flight creates for this project. Checked against the UNFILTERED
@@ -6325,20 +8949,20 @@ function App() {
     );
 
     return (
-      <div className="project" data-project-root={pv.root} data-drop="project">
+      <div className="project" data-project-root={pv.root} data-drop="project" data-ws-row={inWs ? pv.root : undefined}>
         <div
           className="project-h"
           // usage: the header's own label is the repo path; the buttons inside
           // it carry their own keys, which `closest` finds first.
           data-track="nav.project"
-          onContextMenu={(e) => projectCtx(e, pv.root)}
-          onPointerDown={(e) => arm(e, { kind: "project", root: pv.root })}
+          onContextMenu={(e) => projectCtx(e, pv.root, inWs)}
+          onPointerDown={(e) => arm(e, inWs ? { kind: "project", root: pv.root, ws: inWs } : { kind: "project", root: pv.root })}
         >
-          <span className="caret" onClick={() => toggleProject(pv.root)}>{open ? <Icons.ChevronDown size={11} /> : <Icons.ChevronRight size={11} />}</span>
+          <span className="caret" onClick={toggle}>{open ? <Icons.ChevronDown size={11} /> : <Icons.ChevronRight size={11} />}</span>
           {pv.ok
             ? <span className={"picon" + (rollup ? " " + rollup : "")} title={rollup === "busy" ? "a session is working" : rollup === "waiting" ? "a session needs input" : rollup === "done" ? (rollupUnread ? "a session finished — not seen yet" : "a session just finished") : undefined}><FolderIcon /></span>
             : <span className="rollup broken" title="repo gone">⊘</span>}
-          <span className="pname" title={pv.root} onClick={() => toggleProject(pv.root)}>{basename(pv.root)}</span>
+          <span className="pname" title={pv.root} onClick={toggle}>{basename(pv.root)}</span>
           {pv.ok ? <span className="pcount">{places.length}</span> : <span className="pgone">repo gone</span>}
           {/* An unreadable .worktrees.toml is a PROJECT-level fact — no row can
               carry it, and the row glyphs are deliberately frozen at their last
@@ -6352,6 +8976,26 @@ function App() {
               onClick={() => setProjSheet(pv.root)}
             >⚑</button>
           ) : null}
+          {/* The project's things to do — doctor findings plus what the agent
+              setup Fix PR would carry (`projectTodos`, the same model as the
+              menu's "Repair / upgrade…" and the sheet's To do list). Always
+              visible, like ⚑ and ⊟: it is the only sign a COLLAPSED project
+              gives, and it replaced the per-project "Agent setup" banner,
+              which lived inside `.kids` and so vanished on collapse. Hue in
+              the dot, the number in a text token (accent-as-text fails
+              contrast in the light themes). */}
+          {pv.ok && (() => {
+            const n = todoCount(projectTodos(health[pv.root], agentSetup[pv.root]));
+            return n > 0 ? (
+              <button
+                className="mini ptodo"
+                data-testid={`todo-mini|${pv.root}`}
+                data-track="nav.project.todo"
+                title={`${n} thing${n === 1 ? "" : "s"} to repair or upgrade — open the list`}
+                onClick={() => openRepair(pv.root)}
+              ><span className="todo-dot warn" />{n}</button>
+            ) : null;
+          })()}
           {/* Also project-level: worktrees git registers OUTSIDE .worktrees/
               (made by hand, or by another tool). No row can carry one — the
               whole point is that it has no row. Comes with every snapshot
@@ -6364,7 +9008,7 @@ function App() {
               data-track="nav.project.strays"
               title={`${pv.snapshot!.strays!.length} worktree${pv.snapshot!.strays!.length === 1 ? "" : "s"} registered outside .worktrees/ — this app can't see ${pv.snapshot!.strays!.length === 1 ? "it" : "them"}. Open the project sheet for the adopt command.`}
               onClick={() => setProjSheet(pv.root)}
-            >⊟</button>
+            >⊟{pv.snapshot!.strays!.length}</button>
           ) : null}
           {/* The sync entry point David asked for on day one: hover-revealed,
               next to + and ×, opening the popover the ctx menu duplicates.
@@ -6374,15 +9018,25 @@ function App() {
             <button className="mini" title="Sync" data-testid={`sync-mini|${pv.root}`} data-track="nav.project.sync"
               onClick={(e) => openSyncPop(e, pv.root)}>⇄</button>
           )}
-          <button className="mini" title="new worktree" data-track="nav.project.new" onClick={() => { setNewFor(newFor === pv.root ? null : pv.root); setNewBase(""); setNewDraft(null); }}><Icons.Plus size={13} /></button>
-          <button
-            className={"mini" + (confirmRm === `hdr|${pv.root}` ? " armed" : "")}
-            data-track="nav.project.remove"
-            title={confirmRm === `hdr|${pv.root}` ? "click again to remove from workspace" : "remove project"}
-            onClick={() => removeProjectHdr(pv.root)}
-          >
-            {confirmRm === `hdr|${pv.root}` ? "remove?" : <Icons.X size={13} />}
-          </button>
+          <button className="mini pnew" title="new worktree (⌘N)" data-track="nav.project.new" onClick={() => { setNewFor(newFor === pv.root ? null : pv.root); setNewBase(""); setNewDraft(null); }}><Icons.Plus size={13} /></button>
+          {inWs ? (
+            <button
+              className="mini"
+              data-testid="ws-project-remove"
+              data-track="nav.workspace.project.remove"
+              title="take it out of this workspace (it stays in All projects)"
+              onClick={() => wsRemoveProject(inWs, pv.root)}
+            ><Icons.X size={13} /></button>
+          ) : (
+            <button
+              className={"mini" + (confirmRm === `hdr|${pv.root}` ? " armed" : "")}
+              data-track="nav.project.remove"
+              title={confirmRm === `hdr|${pv.root}` ? "click again to remove from All projects" : "remove project"}
+              onClick={() => removeProjectHdr(pv.root)}
+            >
+              {confirmRm === `hdr|${pv.root}` ? "remove?" : <Icons.X size={13} />}
+            </button>
+          )}
         </div>
 
         {open && pv.ok && (
@@ -6401,6 +9055,13 @@ function App() {
                 />
               );
             })()}
+            {/* Above the places, like the init nudge: a stray has no row by
+                construction — that IS the condition — so the only honest place
+                for it is beside the list it is missing from. Not dismissible
+                (see `StrayBanner`), and it disappears when the strays do. */}
+            {(pv.snapshot?.strays?.length ?? 0) > 0 && (
+              <StrayBanner count={pv.snapshot!.strays!.length} onOpen={() => setProjSheet(pv.root)} />
+            )}
             {main && <ul className="places"><PlaceRow repo={pv.root} p={main} /></ul>}
             {/* above the tier groups, not inside one: which tier it lands in is
                 not known until it exists */}
@@ -6450,9 +9111,120 @@ function App() {
                 </div>
               );
             })()}
+            {/* A host this machine is a guest of: its owner's shares and
+                place names for a project of the same name (group chat §7),
+                after this machine's own places. */}
+            {groupChatOn && <GuestUnder projectName={basename(pv.root)} localNames={localNames} />}
           </div>
         )}
       </div>
+    );
+  };
+
+  /** The Workspaces view: each named workspace, then its projects, then every
+   *  place of each project exactly as All projects draws it (`ProjectNode`).
+   *  A render FUNCTION, not a component: it holds no state of its own, and a
+   *  component defined in here would remount every render. */
+  const wsGapAt = (id: string | null) =>
+    drag?.item.kind === "workspace" && drag.target?.kind === "ws-order" && drag.target.before === id;
+  /** The gap a project drag opens inside its own workspace, above `before`. */
+  const wsRowGapAt = (id: string, before: string | null) =>
+    drag?.item.kind === "project" && drag.target?.kind === "ws-move" && drag.target.id === id && drag.target.before === before;
+  const workspacesNav = () => {
+    const list = wsList?.workspaces ?? [];
+    const pvOf = (root: string) => ws?.projects.find((v) => v.root === root) ?? null;
+    return (
+      <>
+        {list.length === 0 && wsNaming !== "new" && (
+          <div className="empty small ws-empty" data-testid="ws-empty">
+            No workspaces yet. A workspace gathers projects that belong together.
+            <button className="ws-new-btn" data-testid="ws-new-first" data-track="nav.workspace.new"
+              onClick={() => startNewWorkspace()}><Icons.Plus size={12} /> New workspace</button>
+          </div>
+        )}
+        {list.map((w) => {
+          const open = !settings.ws_collapsed?.[w.id];
+          const places = w.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []).filter(visiblePlace));
+          const rollup = places.some((p) => activityOf(p) === "busy") ? "busy"
+            : places.some((p) => activityOf(p) === "waiting") ? "waiting"
+              : places.some((p) => doneOf(p) === 1) ? "done" : "";
+          const dropOn = drag?.target?.kind === "ws-add" && drag.target.id === w.id;
+          const dragged = drag?.item.kind === "workspace" && drag.item.id === w.id;
+          return (
+            <Fragment key={w.id}>
+              {wsGapAt(w.id) && <div className="drop-gap ws" />}
+              <div
+                className={"ws-group" + (dropOn ? " drop-on" : "") + (dragged ? " dragged" : "")}
+                data-ws-id={w.id}
+                data-ws-color={wsColorOf(w) ?? undefined}
+                data-drop="workspace"
+                data-testid="ws-group"
+              >
+                <WorkspaceHeader
+                  w={w}
+                  open={open}
+                  naming={wsNaming === w.id}
+                  rollup={rollup}
+                  onToggle={() => toggleWs(w.id)}
+                  onMenu={(e) => wsMenu(e, w.id)}
+                  onArm={(e) => arm(e, { kind: "workspace", id: w.id })}
+                  onRename={(name) => wsRename(w.id, name)}
+                  onRenameStart={() => setWsNaming(w.id)}
+                  onRenameCancel={() => setWsNaming(null)}
+                />
+                {open && (
+                  <div className="ws-kids">
+                    {w.projects.length === 0 && (
+                      <div className="empty small ws-drop-hint">
+                        {/* The view this hint sits in lists no project to drag,
+                            so it leads with the button; a drag reaches here only
+                            from All projects, by holding over the view switch. */}
+                        No projects yet. Add one with the button, or drag one from
+                        All projects and hold it over Workspaces until this view opens.
+                        {/* The workspace menu again, anchored here: one menu,
+                            two anchors. */}
+                        <button className="ctrl ws-empty-add" data-testid="ws-empty-add" data-track="nav.workspace.empty.add"
+                          onClick={(e) => wsMenuAt(e, w.id)}><Icons.Plus size={12} /> Add a project</button>
+                      </div>
+                    )}
+                    {w.projects.map((p) => {
+                      const pv = p.registered ? pvOf(p.root) : null;
+                      return (
+                        <Fragment key={p.root}>
+                          {wsRowGapAt(w.id, p.root) && <div className="drop-gap proj wsp" />}
+                          {pv
+                            ? ProjectNode({ pv, inWs: w.id })
+                            : (
+                              <WsGoneRow
+                                root={p.root}
+                                onRemove={() => wsRemoveProject(w.id, p.root)}
+                                onMenu={(e) => projectCtx(e, p.root, w.id)}
+                                onArm={(e) => arm(e, { kind: "project", root: p.root, ws: w.id })}
+                              />
+                            )}
+                        </Fragment>
+                      );
+                    })}
+                    {wsRowGapAt(w.id, null) && <div className="drop-gap proj wsp" />}
+                  </div>
+                )}
+              </div>
+            </Fragment>
+          );
+        })}
+        {wsGapAt(null) && <div className="drop-gap ws" />}
+        {wsNaming === "new"
+          ? (
+            <div className="ws-new-row">
+              <Icons.Layers size={13} />
+              <WsNameField initial="" onCommit={wsCreate} onCancel={() => { setWsNaming(null); setWsNewWith(null); }} />
+            </div>
+          )
+          : list.length > 0 && (
+            <button className="ws-new-btn" data-testid="ws-new" data-track="nav.workspace.new"
+              onClick={() => startNewWorkspace()}><Icons.Plus size={12} /> New workspace</button>
+          )}
+      </>
     );
   };
 
@@ -6477,8 +9249,17 @@ function App() {
     { key: "terminal" as Settings["dock_tab"], track: "dock.terminal", icon: <Icons.SquareTerminal size={17} />, title: "Terminal" },
     { key: "docs" as Settings["dock_tab"], track: "dock.docs", icon: <Icons.BookText size={17} />, title: "Docs" },
     { key: "plan" as Settings["dock_tab"], track: "dock.plan", icon: <Icons.ListChecks size={17} />, title: "Plan" },
-    { key: "automations" as Settings["dock_tab"], track: "dock.automations", icon: <Icons.Zap size={17} />, title: "Automations" },
+    // Rendered only for a project that resolved to GitHub (`prsOn`) — see the
+    // rail's map below. A GitLab or local-only project gets no icon at all.
+    { key: "prs" as Settings["dock_tab"], track: "dock.prs", icon: <Icons.GitPullRequest size={17} />, title: "Pull requests" },
   ];
+  // What `DockRailGroup` renders, wherever it is hosted (see there).
+  const dockRailItems: DockRailItem[] = DOCK_RAIL.filter((d) => d.key !== "prs" || prsOn);
+  const dockWhy = !dockEligible ? "select a place first" : !dockFits ? "window too narrow" : null;
+  const onDockRailPick = (key: Settings["dock_tab"], on: boolean) => {
+    if (key === "prs" && !on) prs.refresh(TAB_MAX_AGE_S);
+    pickDockTab(key);
+  };
 
   // `minmax(0, 1fr)` — a bare `1fr` is `minmax(auto, 1fr)`, which refuses to
   // shrink below the center pane's content and pushes the fixed columns off the
@@ -6506,26 +9287,37 @@ function App() {
   // A hidden nav contributes no track (it is `display: none` or, revealed,
   // absolutely positioned) and simply leaves a gap in the numbering. Orders
   // only have to be MONOTONIC, never contiguous, so nothing else has to know.
-  const shell: [key: string, track: string | null][] = mirrored
-    ? [
-      ["railRight", "var(--rail-w)"], // the mirrored shell leads with the dock's rail
-      ["space", "minmax(0, 1fr)"], // terminal + dock, under one header
-      ["nav", fit.navShown ? `${fit.navW}px` : null],
-      ["rail", "var(--rail-w)"], // Places' rail, now against the window's right edge
-    ]
-    : [
-      ["rail", "var(--rail-w)"],
-      ["nav", fit.navShown ? `${fit.navW}px` : null],
-      ["space", "minmax(0, 1fr)"], // terminal + dock, under one header
-      ["railRight", "var(--rail-w)"], // right rail — permanent, like the left one
-    ];
+  //
+  // FOUR shapes, the 2×2 of `places_side` × `dock_side`. When both halves share
+  // an edge the dock's rail is not rendered at all — its buttons join `.rail`
+  // — so that shape has three tracks, and `railRight` has no entry for its
+  // (absent) child to read. Where the DOCK sits inside `.space` is not here
+  // either: it is a flex `order` on `.dock` (see there).
+  const navTrack: [string, string | null] = ["nav", fit.navShown ? `${fit.navW}px` : null];
+  const spaceTrack: [string, string | null] = ["space", "minmax(0, 1fr)"]; // terminal + dock, under one header
+  const shell: [key: string, track: string | null][] = merged
+    ? mirrored
+      ? [spaceTrack, navTrack, ["rail", "var(--rail-w)"]] // agent left: one strip at the right edge
+      : [["rail", "var(--rail-w)"], navTrack, spaceTrack] // reference left: one strip at the left edge
+    : mirrored
+      ? [
+        ["railRight", "var(--rail-w)"], // the mirrored shell leads with the dock's rail
+        spaceTrack,
+        navTrack,
+        ["rail", "var(--rail-w)"], // Places' rail, now against the window's right edge
+      ]
+      : [
+        ["rail", "var(--rail-w)"],
+        navTrack,
+        spaceTrack,
+        ["railRight", "var(--rail-w)"], // right rail — permanent, like the left one
+      ];
   const ord = Object.fromEntries(shell.map(([k], i) => [k, i + 1])) as Record<string, number>;
   const gridCols = shell.map(([, t]) => t).filter(Boolean).join(" ");
   // The overlay's width. `clampNav` with NO dock reservation, unlike the pinned
   // column: the overlay covers the terminal rather than sharing the row with
   // it, so there is nothing to reserve width away from.
-  const navOverlayW = clampNav(settings.nav_width, 0, vw);
-
+  const navOverlayW = clampNav(settings.nav_width, 0, vw, railsWidth(settings));
   return (
     <div className="appwrap">
     {/* `.app` stays exactly the four-column grid it was. The strip is its
@@ -6540,7 +9332,17 @@ function App() {
       <nav
         className="rail"
         style={{ order: ord.rail }}
-        onPointerEnter={() => navPointer("rail", true)}
+        // The rail is the auto-hide nav's hot edge — EXCEPT the dock's buttons
+        // when they share the strip (`.rail-group`): reaching for Terminal must
+        // not slide Places over the reference panel you are about to open.
+        // `pointerover` rather than `pointerenter`, because enter fires once for
+        // the whole rail and cannot tell which part the pointer is on; the
+        // guard keeps it to transitions, so moving between buttons re-arms
+        // nothing.
+        onPointerOver={(e) => {
+          const inside = !(e.target instanceof Element && e.target.closest(".rail-group"));
+          if (navOver.current.rail !== inside) navPointer("rail", inside);
+        }}
         onPointerLeave={() => navPointer("rail", false)}
       >
         {/* `active` while the sidebar is on screen either way, `remembered`
@@ -6559,18 +9361,41 @@ function App() {
         >
           <Icons.ListTree size={17} />
         </button>
+        {/* Merged strip: the dock's buttons follow Places, under a hairline.
+            The same component the dock's own rail renders below, never both. */}
+        {merged && (
+          <>
+            <div className="rail-group">
+              {/* Inside the group, so the hairline is not a hover edge either. */}
+              <div className="rail-sep" />
+              <DockRailGroup items={dockRailItems} shown={dockShown} tab={shownTab} lower={dockLower} why={dockWhy}
+                prsView={prs.reply?.view} onPick={onDockRailPick} />
+            </div>
+          </>
+        )}
         <div className="rail-spacer" />
+        {merged && offers.length > 0 && <OffersRailButton count={offers.length} onOpen={showReleaseNotes} />}
         {/* The same three-way menu as the footer's: with the sidebar hidden this
             is the ONLY way in, and a shortcut that silently answers one of the
             three questions is the inconsistency the menu exists to remove. */}
         {/* Usage, when the rail is its host. Above the two buttons, so the
-            rail's actions stay together at the very bottom. */}
+            rail's actions stay together at the very bottom. Its popover side
+            follows `places_side` alone: the tile never leaves the Places rail,
+            merged strip or not, so the Places edge IS this rail's edge. */}
         {settings.usage_place === "rail" && usage.info && (
           <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="tile" side={mirrored ? "left" : "right"}
             status={statusOnTile} onError={fail} />
         )}
+        {/* The Ideas companion: a window of its own (Ideas phase 0). The
+            rail is the one strip every layout shows, and this sits with the
+            app-wide actions rather than with Places. */}
+        {ideasOn && <button className={"rail-icon" + (ideaWaiting ? " rail-waiting" : "")} data-waiting={ideaWaiting || undefined}
+          title={ideaWaiting ? "Ideas — a conversation is waiting on you (⌘⇧I)" : "Ideas — open the Ideas window (⌘⇧I)"} data-testid="ideas-rail" onClick={openIdeas}><Icons.Lightbulb size={17} /></button>}
         <button className="rail-icon" title="add project" data-testid="add-menu-rail" onClick={openAddMenu}><Icons.FolderPlus size={17} /></button>
-        <button className={"rail-icon" + (railAlert ? " upd" : "") + (railOfferOnly ? " upd-offer" : "")} data-track="settings" title={railTitle} onClick={() => openSettings()}><Icons.Settings size={17} /></button>
+        {/* Renders nothing unless the widget initialized, so a build with no
+            Orfis configuration leaves the rail exactly as it was. */}
+        <FeedbackRailButton />
+        <button ref={setGearEl} className={"rail-icon" + (railAlert ? " upd" : "")} data-track="settings" title={railTitle} onClick={() => openSettings()}><Icons.Settings size={17} /></button>
       </nav>
 
       {/* ── the sidebar ──
@@ -6591,10 +9416,11 @@ function App() {
         onPointerEnter={() => navPointer("nav", true)}
         onPointerLeave={() => navPointer("nav", false)}
       >
-        <button className={"home-item" + (sel ? "" : " on")} onClick={() => { setSel(null); setMenu(null); closeCtx(); hideNav(); }}>
+        <button className={"home-item" + (sel || guestOpen ? "" : " on")} onClick={() => { closeShare(); setSel(null); setMenu(null); closeCtx(); hideNav(); }}>
           <HomeIcon /> Home
         </button>
         <div className="nav-head">
+          <button {...gripProps("places")}><Icons.GripVertical size={13} /></button>
           <span className="nav-title">PLACES</span>
           {/* Attention is a FILTER here, not a lens of its own: the count is the
               whole answer most of the time, and the rows it would list are the
@@ -6634,19 +9460,29 @@ function App() {
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); enterFirstMatch(); } }}
         />
         {initAsk && (
-          <InitRepoPrompt dir={initAsk} onInit={initRepo} onCancel={() => setInitAsk(null)} />
+          <InitRepoPrompt dir={initAsk} into={initInto ? wsById(initInto)?.name : null} onInit={initRepo} onCancel={() => setInitAsk(null)} />
+        )}
+        {wsList && (
+          <NavViewSwitch
+            view={navView}
+            onPick={setNavView}
+            dropOn={drag?.target?.kind === "ws-remove" ? "projects" : null}
+          />
         )}
         <div className="nav-scroll" ref={navScrollRef}>
+          {navView === "workspaces" ? workspacesNav() : <>
           {ws && ws.projects.length === 0 && <div className="empty small">No projects yet.<br />Add one from the rail.</div>}
           {attnOnly && attentionCount === 0
             ? <div className="empty small">Nothing needs attention.</div>
             : ws?.projects.map((pv) => (
                 <Fragment key={pv.root}>
                   {projGapAt(pv.root) && <div className="drop-gap proj" />}
-                  <ProjectNode pv={pv} />
+                  {ProjectNode({ pv })}
                 </Fragment>
               ))}
           {projGapAt(null) && <div className="drop-gap proj" />}
+          {groupChatOn && <SharedWithMe localNames={localNames} />}
+          </>}
         </div>
         {/* Overlay only. Pinned, the sidebar is furniture you have already
             decided about; unpinned it is a thing that just appeared, and this is
@@ -6676,11 +9512,28 @@ function App() {
         {/* tmux missing is an APP-level condition, not a per-place one, so it
             stays above the space header rather than under it. */}
         {!tmuxOk && <TmuxBanner onRecheck={recheckTmux} />}
+        {/* A share open as a guest covers the workbench rather than replacing
+            it: the terminals underneath keep their size, so tmux sees no
+            resize, and they are as they were when the share closes. */}
+        {groupChatOn && guestOpen && <div className="guest-overlay"><GuestSpace /></div>}
 
         {selected && sel && (
           <>
             <header className="topbar">
+              {navButtons}
               <div className="identity">
+                {/* Which project this place belongs to — the same name the nav's
+                    project header shows (`basename(root)`). `(main)` named after
+                    its own project would read "x / ◆ x", so it says it once.
+                    Display only: the separator is a real text node (a `::before`
+                    on an ellipsising span dangles) and sits OUTSIDE the name so
+                    the name can ellipsise without taking it along. */}
+                {!(selected.is_main && nameOf(selected) === basename(sel.repo)) && (
+                  <span className="topbar-proj" title={sel.repo} data-track="topbar.project">
+                    <span className="topbar-proj-name">{basename(sel.repo)}</span>
+                    <span className="topbar-proj-sep" aria-hidden="true">/</span>
+                  </span>
+                )}
                 {renaming ? (
                   <TitleEditor
                     key={sel.repo + "|" + sel.slug}
@@ -6729,7 +9582,7 @@ function App() {
                   ? showBranch && <span className="branch">{selected.branch}</span>
                   : (
                     <HeaderBranch
-                      key={sel.repo + "|" + sel.slug}
+                      key={"branch|" + sel.repo + "|" + sel.slug}
                       repo={sel.repo}
                       slug={sel.slug}
                       branch={selected.branch}
@@ -6753,6 +9606,25 @@ function App() {
                       title={`Open ${remoteTitle(url)}`}
                       onClick={() => openUrl(url).catch(fail)}>
                       <Icons.ExternalLink size={13} />
+                    </button>
+                  );
+                })()}
+                {/* This branch's PR — by the place's LOCAL branch, never its
+                    upstream (prs.ts / core `pr_for`). Hue in the DOT only; the
+                    words stay --txt-hi/--txt-dim, the status-chip contrast rule.
+                    Goes with the other badges in the squeeze. A merged PR stays
+                    here until the place is removed: a squash-merge is invisible
+                    to git, and this is the one place that says it landed. */}
+                {!fit.tight && (() => {
+                  const pr = prOfPlace(prs.reply, sel.slug);
+                  if (!pr || !prsOn) return null;
+                  return (
+                    <button className="pr-chip" data-track="topbar.pr" data-testid="topbar-pr"
+                      title={`${prSummary(pr)} — open on GitHub`}
+                      onClick={() => openUrl(pr.url).catch(fail)}>
+                      <span className={"pr-dot " + pr.tone} aria-hidden="true" />
+                      <span className="pr-chip-num">#{pr.number}</span>
+                      <span className="pr-chip-label">{pr.label}</span>
                     </button>
                   );
                 })()}
@@ -6780,6 +9652,15 @@ function App() {
                     )}
                     {selected.lifecycle_effective !== "active" && (
                       <span className={"life " + selected.lifecycle_effective}>{selected.lifecycle_effective}</span>
+                    )}
+                    {/* §7.3: an instruction file a paired device wrote here,
+                        marked out of band — never inside the file. */}
+                    {fromDevice(selected.declared?.last_remote_instruction) && (
+                      <span className="s remote-edit" data-testid="remote-instruction"
+                        title={instructionTitle(selected.declared!.last_remote_instruction!)}>
+                        <span className="remote-dot" aria-hidden="true" />
+                        {instructionLine(selected.declared!.last_remote_instruction!)}
+                      </span>
                     )}
                   </span>
                 )}
@@ -6814,6 +9695,13 @@ function App() {
                         {selected.profile_stale ? " · restart to apply" : ""}
                       </span>
                     ) : null}
+                    {/* §7.5: this live agent was launched from a paired device. */}
+                    {fromDevice(selected.declared?.launched_by) && (
+                      <span className="live-badge device-badge" data-testid="launched-by"
+                        title={launchedTitle(selected.declared!.launched_by!)}>
+                        from {deviceLabel(selected.declared!.launched_by!)}
+                      </span>
+                    )}
                   </>
                 ) : (
                   <button className="enter-btn with-icon" onClick={() => enterPlace(sel.repo, selected)}>Enter <Icons.ChevronRight size={13} /></button>
@@ -6842,6 +9730,11 @@ function App() {
                   <button className="ctrl icon-only" title="more actions" onClick={() => (menu === "more" ? closeMenu() : (setConfirmRm(null), setMenu("more")))}><Icons.Ellipsis /></button>
                   {menu === "more" && (
                     <div className="popover right">
+                      {groupChatOn && shareStart(sel.repo, sel.slug) && (
+                        <button className="pop-item" data-testid="topbar-share" onClick={() => { closeMenu(); openShareDialog(sel.repo, sel.slug); }}>
+                          Share this session…
+                        </button>
+                      )}
                       {selected.tmux_session.up && (
                         confirmRm === closeKey(sel.repo, sel.slug) ? (
                           <button className="pop-item danger armed"
@@ -6853,12 +9746,12 @@ function App() {
                             onClick={() => closeFromMenu(sel.repo, sel.slug, false)}>Close session</button>
                         )
                       )}
-                      {selectedAgents?.claude.up !== selectedAgents?.codex.up && (
-                        <button className="pop-item" data-testid="topbar-switch-provider" onClick={() => {
+                      {liveHere.length === 1 && (
+                        <button className="pop-item" data-testid="topbar-switch-agent" onClick={() => {
                           closeMenu();
-                          requestOpenAgent(selectedAgents?.claude.up ? "codex" : "claude");
+                          openSwitch(liveHere[0]);
                         }}>
-                          Switch to {selectedAgents?.claude.up ? "Codex" : "Claude"}
+                          Switch agent…
                         </button>
                       )}
                       {/* Live sessions only. A session-less place shows the same
@@ -6895,38 +9788,72 @@ function App() {
             `position: relative` lives here now (it used to be on `.main`) so it
             anchors the reading overlay — which therefore reaches across the
             dock for free, instead of needing a negative inline offset. */}
-        <div className="space-body">
+        <div className="space-body" ref={spaceRef}>
           <main className="main">
             {selected && sel ? (
               <>
-                {!selectedAgents?.claude.up && !selectedAgents?.codex.up && (
+                {liveHere.length === 0 && (
                   <div className="agent-actions" aria-label="Agents in this place">
-                    {(["claude", "codex"] as const).map((provider) => (
+                    {HARNESSES.map((provider) => (
                       <button key={provider} className="ctrl sm" onClick={() => requestOpenAgent(provider)}>
-                        Open {provider === "claude" ? "Claude" : "Codex"}
+                        Open {HARNESS_LABEL[provider]}
                       </button>
                     ))}
                   </div>
                 )}
-                {(selectedAgents?.claude.up || selectedAgents?.codex.up) ? (
+                {liveHere.length > 0 ? (
                   <div className="agent-grid">
-                    {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => (
+                    {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => {
+                      const viewKey = sel.repo + "|" + sel.slug;
+                      const chatOn = settingsReady && settings.chat_view && agentViewFor(settings, viewKey, provider) === "chat";
+                      return (
                       <div className="agent-cell" key={provider} onFocusCapture={() => setActiveProvider(provider)}>
                         <div className="agent-label">
+                          {/* Only beside an open reference column: with it closed there
+                              is nothing to be left or right of, and a drop would move
+                              something nobody can see. */}
+                          {dockShown && <button {...gripProps("agent")}><Icons.GripVertical size={12} /></button>}
                           <span className="agent-name">
-                            {provider === "claude" ? "Claude" : "Codex"}
+                            {HARNESS_LABEL[provider]}
                             {selectedAgents?.[provider].model && (
                               <span className="agent-model" title="the model this session last replied with">
                                 {selectedAgents[provider].model}
                               </span>
                             )}
                           </span>
+                          {settingsReady && settings.chat_view && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
                         </div>
-                        <TerminalPane key={selectedAgents![provider].name} provider={provider} session={selectedAgents![provider].name}
-                          termVersion={termVersion} focusToken={termFocus} focusEnabled={provider === planProvider}
-                          findOpen={findOn === "main"} findToken={findToken} onFindClose={closeFind} />
+                        {groupChatOn && <LaneShareBar repo={sel.repo} slug={sel.slug} harness={provider} up={!!selectedAgents?.[provider].up} />}
+                        <div className="agent-row">
+                        {/* The terminal stays mounted under the chat — hidden and
+                            inert, at its own size — so no resize reaches the pty
+                            and the way back keeps its scrollback. */}
+                        <div className={"agent-body" + (chatOn ? " chatting" : "")}>
+                          <div className="agent-term" inert={chatOn || undefined}>
+                            <TerminalPane key={selectedAgents![provider].name + ":" + engineGen} provider={provider} session={selectedAgents![provider].name}
+                              termVersion={termVersion} focusToken={termFocus} focusEnabled={provider === planProvider && !chatOn}
+                              root={selected.path} onOpenPath={openPathFromTerm} onError={fail}
+                              findOpen={findOn === "main" && !chatOn} findToken={findToken} onFindClose={closeFind} />
+                          </div>
+                          {chatOn && (
+                            <ChatPane key={viewKey} repo={sel.repo} slug={sel.slug} path={selected.path}
+                              provider={provider} session={selectedAgents![provider].name}
+                              activity={busyPaths.has(selected.path) ? "busy"
+                                : (waitingBy ? !!waitingBy[provider]?.has(selected.path) : waitingPaths.has(selected.path)) ? "waiting" : ""}
+                              doneAt={donePaths.get(selected.path) ?? 0}
+                              paneDraft={draftPaths.get(selected.path) ?? null}
+                              uiRem={settings.ui_rem}
+                              onTerminal={() => setChatView(viewKey, provider, false)}
+                              onOpenPath={(path, at) => openPathFromTerm(path, at.line, at.col)}
+                              reloadToken={placesToken} onError={fail} />
+                          )}
+                        </div>
+                        {groupChatOn && <LaneThread repo={sel.repo} slug={sel.slug} session={selectedAgents![provider].name} up={!!selectedAgents?.[provider].up}
+                          askNote={settings.use_these_ask_note} onNeverAsk={() => updateSettings({ use_these_ask_note: false })} />}
+                        </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   /* No session, so nothing is competing for this space — and the
@@ -6999,73 +9926,96 @@ function App() {
                   </div>
                 )}
 
-                {/* What is left of the status bar. It used to carry two things
-                    and now carries at most one: the branch switcher moved into
-                    the header chip (where it is reachable from Home-less places
-                    and from every usage placement), and the tmux facts were
-                    deleted outright — "up" is the nav dot, "pane0 claude" is the
-                    agent dot, and the session name is the prefix plus the slug
-                    already in the header. So the row exists only when it is the
-                    usage meter's host, and only when there is usage to show. */}
-                {((settings.usage_place === "footer" && usage.info) || statusChipHost === "footer") && (
+                {/* What is left of the status bar. The branch switcher moved
+                    into the header chip (where it is reachable from Home-less
+                    places and from every usage placement), and the tmux facts
+                    were deleted outright — "up" is the nav dot, "pane0 claude"
+                    is the agent dot, and the session name is the prefix plus the
+                    slug already in the header. So the row exists only when it
+                    is the usage meter's host: the meter, when there is usage to
+                    show, and the status chip and the remote-access notice, which
+                    follow the meter here (`statusChipHost`, `remoteNoticeHost`).
+                    The chip and the notice share the far end (`.bar-end`), the
+                    notice last: the chip comes and goes with Claude's health,
+                    and the notice stays put while remote access is on. */}
+                {((settings.usage_place === "footer" && usage.info) || statusChipHost === "footer" || remoteNoticeHost === "footer") && (
                   <footer className="statusbar">
                     {settings.usage_place === "footer" && usage.info && (
                       <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="line" side="up" />
                     )}
-                    {statusChipHost === "footer" && claudeStatus && (
-                      <StatusChip info={claudeStatus} side="up" onError={fail} />
+                    {((statusChipHost === "footer" && claudeStatus) || remoteNoticeHost === "footer") && (
+                      <span className="bar-end">
+                        {statusChipHost === "footer" && claudeStatus && (
+                          <StatusChip info={claudeStatus} side="up" onError={fail} />
+                        )}
+                        {remoteNoticeHost === "footer" && remoteNotice && <RemoteNotice st={remoteNotice} />}
+                      </span>
                     )}
                   </footer>
                 )}
               </>
             ) : (
-              <div className="briefing">
-                <div className="home-hero">
-                  {/* Empty alt: the <h1> beside it already supplies the
-                      accessible name, so alt="Hecaton" would have a screen
-                      reader say it twice. */}
-                  <img className="home-logo" src={logoUrl} alt="" />
-                  <div className="home-id">
-                    <h1>Hecaton</h1>
-                    <div className="home-tag">A place for every work stream.</div>
-                  </div>
-                </div>
-                {/* The two moments a workspace starts from: a new user makes a
-                    project, a new MACHINE imports one it already owns. Adding a
-                    repo that is already on disk is the third way in and lives in
-                    the nav footer's menu, one click away, beside these. */}
-                <div className="home-actions">
-                  <button className="enter-btn big home-open with-icon" data-testid="new-project-home" onClick={openNewProject}>
-                    <Icons.Plus size={15} /> New project…
-                  </button>
-                  <button className="ctrl home-import with-icon" data-testid="import-open-home" onClick={openImport}>
-                    <Icons.Import size={13} /> Import from hub…
-                  </button>
-                </div>
-                <div className="chips">
-                  <span className="chip"><span className="dot" style={{ background: "var(--ok)" }} /> {stats.live} live</span>
-                  <span className="chip"><span className="dot" style={{ background: "var(--dirty)" }} /> {stats.dirty} dirty</span>
-                </div>
-                <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
-                <div className="resume">
-                  {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
-                  {resume.map(({ pv, p }) => (
-                    <div className="resume-row" data-track="home.resume" key={pv.root + p.slug} onClick={() => enterPlace(pv.root, p)} onContextMenu={(e) => placeCtx(e, pv.root, p)}>
-                      <span className={"status-dot" + dotClass(p)} style={dotStyle(p)} title={dotTitle(p)} />
-                      <span className="rr-name">{p.declared?.pinned ? "★ " : ""}{nameOf(p)}</span>
-                      <span className="rr-proj">{basename(pv.root)}</span>
-                      <span className="rr-life">{p.lifecycle_effective}</span>
-                      {/* Same line as ⌘K's, for the same reason: the Home
-                          briefing is the other place you pick from. */}
-                      {draftPaths.get(p.path) && (
-                        <span className="rr-draft" title={draftTitle(draftPaths.get(p.path)!)}>
-                          ✎ {draftLead(draftPaths.get(p.path)!)}
-                        </span>
-                      )}
-                      <span className="rr-age">{ago(activityAt(p))}</span>
-                      <button className="enter-btn sm with-icon">Enter <Icons.ChevronRight size={12} /></button>
+              /* Home scrolls in its own box. Without it a briefing taller
+                 than the pane overflowed `.main` and was clipped with nothing
+                 to scroll (measured: in a 900×420 window the last resume row
+                 ended at y 534 and its Enter could not be hit).
+                 `.briefing`'s auto margins still centre it, and resolve to 0
+                 once it overflows. */
+              <div className="home-scroll">
+                <div className="briefing">
+                  {/* Home has no topbar, so the pair sits at the top of the view —
+                      the same buttons, the same place on screen. */}
+                  <div className="navhist-home">{navButtons}</div>
+                  <div className="home-hero">
+                    {/* Empty alt: the <h1> beside it already supplies the
+                        accessible name, so alt="Hecaton" would say it twice. */}
+                    <img className="home-logo" src={logoUrl} alt="" />
+                    <div className="home-id">
+                      <h1>Hecaton</h1>
+                      <div className="home-tag">A place for every work stream.</div>
                     </div>
-                  ))}
+                  </div>
+                  {/* The two moments a workspace starts from: a new user makes a
+                      project, a new MACHINE imports one it already owns. Adding a
+                      repo that is already on disk is the third way in and lives in
+                      the nav footer's menu, one click away, beside these. */}
+                  <div className="home-actions">
+                    <button className="enter-btn big home-open with-icon" data-testid="new-project-home" onClick={() => openNewProject()}>
+                      <Icons.Plus size={15} /> New project…
+                    </button>
+                    <button className="ctrl home-import with-icon" data-testid="hubs-open-home" onClick={openHubs}>
+                      <Icons.HardDrive size={13} /> Hubs…
+                    </button>
+                    {/* The guest's way in (S4, F5): the link a host's Share… sent. */}
+                    {groupChatOn && (
+                      <button className="ctrl home-import" data-testid="join-home" onClick={() => setJoining(true)}>Join with a link…</button>
+                    )}
+                  </div>
+                  <div className="chips">
+                    <span className="chip"><span className="dot" style={{ background: "var(--ok)" }} /> {stats.live} live</span>
+                    <span className="chip"><span className="dot" style={{ background: "var(--dirty)" }} /> {stats.dirty} dirty</span>
+                  </div>
+                  <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
+                  <div className="resume">
+                    {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
+                    {resume.map(({ pv, p }) => (
+                      <div className="resume-row" data-track="home.resume" key={pv.root + p.slug} onClick={() => enterPlace(pv.root, p)} onContextMenu={(e) => placeCtx(e, pv.root, p)}>
+                        <span className={"status-dot" + dotClass(p)} style={dotStyle(p)} title={dotTitle(p)} />
+                        <span className="rr-name">{p.declared?.pinned ? "★ " : ""}{nameOf(p)}</span>
+                        <span className="rr-proj">{basename(pv.root)}</span>
+                        <span className="rr-life">{p.lifecycle_effective}</span>
+                        {/* Same line as ⌘K's, for the same reason: the Home
+                            briefing is the other place you pick from. */}
+                        {draftPaths.get(p.path) && (
+                          <span className="rr-draft" title={draftTitle(draftPaths.get(p.path)!)}>
+                            ✎ {draftLead(draftPaths.get(p.path)!)}
+                          </span>
+                        )}
+                        <span className="rr-age">{ago(activityAt(p))}</span>
+                        <button className="enter-btn sm with-icon">Enter <Icons.ChevronRight size={12} /></button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -7076,20 +10026,21 @@ function App() {
               column of its own. That is what puts it under the space header
               instead of beside it.
 
-              And it is why the mirror reaches it with an `order` of its own
+              And it is why `dock_side` reaches it with an `order` of its own
               rather than through `shell` above: that array orders the GRID's
               children, and the dock is not one of them. `.reading` is
               `position: absolute; inset: 0` against `.space-body`, so it keeps
               covering terminal and dock together either way round. */}
           {dockShown && selected && sel && (
-            <aside className="dock" style={{ order: mirrored ? -1 : 0, flex: `0 0 ${fit.dockW}px` }}>
+            <aside className="dock" style={{ order: dockLeft ? -1 : 0, flex: `0 0 ${fit.dockW}px` }}>
               <div className="dock-resizer" onMouseDown={onDockResize} />
               {/* the rail owns tab selection AND collapse, so this is a title, not
                   a control strip */}
               <div className="dock-tabs">
-                <span className="dock-title">{DOCK_RAIL.find((d) => d.key === eff.dock_tab)?.title ?? "Files"}</span>
+                <button {...gripProps("reference")}><Icons.GripVertical size={13} /></button>
+                <span className="dock-title">{DOCK_RAIL.find((d) => d.key === shownTab)?.title ?? "Files"}</span>
                 <span className="dock-spacer" />
-                {eff.dock_tab === "files" && (
+                {shownTab === "files" && (
                   <>
                     <button
                       className="ctrl sm icon-only"
@@ -7149,7 +10100,7 @@ function App() {
                     </button>
                   </>
                 )}
-                {eff.dock_tab === "docs" && (
+                {shownTab === "docs" && (
                   <button
                     className="ctrl sm icon-only"
                     aria-label="Refresh the documentation index"
@@ -7160,7 +10111,20 @@ function App() {
                     ↻
                   </button>
                 )}
-                {eff.dock_tab === "plan" && (
+                {shownTab === "prs" && prs.reply?.state === "ok" && (
+                  <button
+                    className="ctrl sm prs-refresh"
+                    aria-label="Refresh pull requests"
+                    title={prs.reply.fetched_at
+                      ? `Fetched ${new Date(prs.reply.fetched_at).toLocaleTimeString()} — click to refresh`
+                      : "Refresh"}
+                    data-track="dock.prs.refresh"
+                    onClick={() => prs.refresh(0)}
+                  >
+                    ↻ {prs.reply.fetched_at ? ageOf(new Date(prs.reply.fetched_at).toISOString()) : ""}
+                  </button>
+                )}
+                {shownTab === "plan" && (
                   <>
                     {planPath && (
                       <button
@@ -7172,6 +10136,32 @@ function App() {
                       >
                         {/* The Files tab's own rail icon: it says WHERE this goes. */}
                         <Icons.Folder size={13} />
+                      </button>
+                    )}
+                    {planPath && mainOfSel && (
+                      <button
+                        className="ctrl sm"
+                        data-track="dock.plan.ask_main"
+                        disabled={!mainSession || askingMain}
+                        title={mainSession && mainHarness
+                          ? `Put a fixed prompt at (main)'s ${HARNESS_LABEL[mainHarness]} prompt asking it to review this place's progress and update its brief and plan. Switches to (main); nothing is sent until you press Enter there.`
+                          : mainOfSel.tmux_session.up
+                            ? "(main)'s session is up but no agent is running in it — start an agent session in (main) first"
+                            : "(main) has no session — open it first"}
+                        onClick={() => {
+                          if (!mainSession || askingMain) return;
+                          setAskingMain(true);
+                          const repo = sel.repo;
+                          invoke("plan_ask_main", { root: selected.path, session: mainSession, provider: mainHarness })
+                            .then(() => {
+                              setNotice("Prompt pasted into (main) — press Enter there to send it.");
+                              selectSlug(repo, mainOfSel.slug);
+                            })
+                            .catch(fail)
+                            .finally(() => setAskingMain(false));
+                        }}
+                      >
+                        Ask (main)
                       </button>
                     )}
                     <button
@@ -7187,25 +10177,28 @@ function App() {
                 )}
               </div>
               <div className="dock-body">
-                {eff.dock_tab === "automations" ? (
-                  // Keyed on the PROJECT, not the place: what this tab shows is
-                  // the project's — the same two lists from any of its places —
-                  // so a switch between places of one project must NOT remount
-                  // it and throw away an open run (proposal §7.1).
-                  <AutomationsPane
-                    key={sel.repo}
-                    repo={sel.repo}
-                    projectName={basename(sel.repo)}
-                    places={ws?.projects.find((pv) => pv.root === sel.repo)?.snapshot?.places ?? EMPTY_PLACES}
-                    pageVisible={pageVisible}
-                    reloadToken={placesToken}
-                    mdZoom={eff.files_md_zoom}
-                    onSelectPlace={(slug) => selectSlug(sel.repo, slug)}
-                    onPatchDeclared={(slug, patch, effective) => patchDeclared(sel.repo, slug, patch, effective)}
-                    onRefresh={refresh}
-                    onError={fail}
-                  />
-                ) : eff.dock_tab === "plan" ? (
+                {shownTab === "prs" ? (
+                  // Keyed on the project: the list is the project's, the same
+                  // from any of its places, so a place switch keeps its open
+                  // groups.
+                  prs.reply && prsOn && settings.pull_requests ? (
+                    <PrsPane
+                      key={sel.repo}
+                      reply={prs.reply}
+                      slug={sel.slug}
+                      placeName={(slug) => {
+                        const pl = (ws?.projects.find((pv) => pv.root === sel.repo)?.snapshot?.places ?? EMPTY_PLACES).find((x) => x.slug === slug);
+                        return pl ? nameOf(pl) : slug;
+                      }}
+                      onSelectPlace={(slug) => selectSlug(sel.repo, slug)}
+                      onError={fail}
+                    />
+                  ) : (
+                    // only until the effect beside `prsGone` moves this place
+                    // to Files, or the first answer for this project lands
+                    <div className="prs-empty" data-testid="prs-empty" data-state="none" />
+                  )
+                ) : shownTab === "plan" ? (
                   // Keyed on the place like DocsPane: a switch remounts, so no
                   // previous place's plan can paint under the new place's name.
                   <PlanPane
@@ -7222,11 +10215,12 @@ function App() {
                     activity={activityOf(selected)}
                     draft={draftPaths.get(selected.path)?.text}
                     mdZoom={eff.files_md_zoom}
-                    onOpen={(p) => { openDockFile(p); updatePanels({ dock_tab: "files", dock_open: true }); }}
+                    onOpen={(p, at) => { openDockFile(p, at); updatePanels({ dock_tab: "files", dock_open: true }); }}
                     onPlanPath={setPlanPath}
+                    cliSkew={cliSkew(planning)}
                     onError={fail}
                   />
-                ) : eff.dock_tab === "docs" ? (
+                ) : shownTab === "docs" ? (
                   // Keyed on the place: the index, the filter and the selection
                   // are all per place, and remounting is cheaper than five
                   // reset effects that each have to remember to exist.
@@ -7256,10 +10250,13 @@ function App() {
                     findToken={findToken}
                     onFindClose={closeFind}
                   />
-                ) : eff.dock_tab === "files" ? (
+                ) : shownTab === "files" ? (
                   <FilesPane
                     root={selected.path}
                     openPath={dockFile}
+                    revealToken={revealToken}
+                    at={dockAt}
+                    onAtClear={clearDockAt}
                     dockW={fit.dockW}
                     layout={settings.files_layout}
                     splitPct={settings.files_split_pct}
@@ -7298,10 +10295,48 @@ function App() {
                     onTabs={(ids) => setTermTabs(sel.repo, sel.slug, ids)}
                     activeTab={(settings.term_tab_active ?? {})[sel.repo + "|" + sel.slug] ?? null}
                     onActiveTab={(index) => setTermTab(sel.repo, sel.slug, index)}
+                    goto={navShellGoto}
+                    onFront={onTermFront}
                     onError={fail}
+                    root={selected.path} onOpenPath={openPathFromTerm}
                     findOpen={findOn === "dock"} findToken={findToken} onFindClose={closeFind} />
                 )}
               </div>
+
+              {/* ── the lower slot: the SAME shells as the Terminal tab (same
+                  repo/slug, same backend sessions and rings), never a second
+                  instance — a pty has one size, and two xterms on one shell
+                  would SIGWINCH each other. Moving the Terminal between tab and
+                  slot is an unmount + mount, i.e. one ring replay: what a tab
+                  click has always cost. The agent's box is untouched by any of
+                  it; the splitter resizes the SHELL, once, on release. */}
+              {lowerOn && (
+                <>
+                  <div className="dock-lower-split" role="separator" aria-orientation="horizontal"
+                    aria-label="Resize the terminal below the panel" onMouseDown={onLowerSplit} />
+                  {lowerGuide !== null && <div className="dock-lower-guide" style={{ top: lowerGuide }} />}
+                  <div className="dock-lower" style={{ flexBasis: `${lowerFracFor(spaceH, settings.dock_lower_frac) * 100}%` }}>
+                    {/* Over the strip's empty right end rather than a row of
+                        its own: the slot is already short. */}
+                    <button {...gripProps("terminal")}><Icons.GripVertical size={12} /></button>
+                      <TerminalTabs key={sel.repo + "|" + sel.slug}
+                        repo={sel.repo} slug={sel.slug} sessionUp={selected.tmux_session.up}
+                        termVersion={termVersion} focusToken={termFocus + lowerFocus} addToken={newTermToken}
+                        hydratedTick={hydratedTick}
+                        names={(settings.term_tab_names ?? {})[sel.repo + "|" + sel.slug] ?? {}}
+                        onRename={(index, name) => renameTermTab(sel.repo, sel.slug, index, name)}
+                        tabs={(settings.term_tabs ?? {})[sel.repo + "|" + sel.slug] ?? []}
+                        onTabs={(ids) => setTermTabs(sel.repo, sel.slug, ids)}
+                        activeTab={(settings.term_tab_active ?? {})[sel.repo + "|" + sel.slug] ?? null}
+                        onActiveTab={(index) => setTermTab(sel.repo, sel.slug, index)}
+                        goto={navShellGoto}
+                        onFront={onTermFront}
+                        onError={fail}
+                        root={selected.path} onOpenPath={openPathFromTerm}
+                        findOpen={findOn === "lower"} findToken={findToken} onFindClose={closeFind} />
+                  </div>
+                </>
+              )}
             </aside>
           )}
 
@@ -7318,6 +10353,9 @@ function App() {
               <FileView
                 key={dockFile}
                 path={dockFile}
+                root={selected.path}
+                at={dockAt}
+                onAtClear={clearDockAt}
                 reloadToken={placesToken}
                 onOpen={openDockFile}
                 onOpenEditor={editIn}
@@ -7343,37 +10381,57 @@ function App() {
         </div>
       </div>
 
-      {/* ── right rail: mirrors the left one. Permanent, so the dock always has
-          a visible affordance; the active icon collapses the dock. Disabled
-          with no place selected — Files/Terminal both need a worktree. */}
-      <nav className="rail rail-right" style={{ order: ord.railRight }}>
-        {DOCK_RAIL.map((d) => {
-          const on = dockShown && eff.dock_tab === d.key;
-          const why = !dockEligible ? "select a place first" : !dockFits ? "window too narrow" : null;
-          return (
-            <button
-              key={d.key}
-              className={"rail-icon" + (on ? " active" : "")}
-              disabled={!!why}
-              // The entry's own key, not an either/or over two of them: a
-              // ternary here files any tab it does not name under another
-              // tab's key, silently. See `DOCK_RAIL`.
-              data-track={d.track}
-              title={why ? `${d.title} — ${why}` : on ? `hide ${d.title.toLowerCase()} (⌘J)` : `${d.title} (⌘J)`}
-              onClick={() => pickDockTab(d.key)}
-            >
-              {d.icon}
-            </button>
-          );
-        })}
-      </nav>
+      {/* ── the dock's rail: mirrors the Places one. Permanent while the two
+          halves sit on opposite edges, so the dock always has a visible
+          affordance; the active icon collapses the dock. Disabled with no
+          place selected — Files/Terminal both need a worktree. On the SAME
+          edge it is not rendered: its buttons are in `.rail` above. */}
+      {!merged && (
+        <nav className="rail rail-right" style={{ order: ord.railRight }}>
+          <DockRailGroup items={dockRailItems} shown={dockShown} tab={shownTab} lower={dockLower} why={dockWhy}
+            prsView={prs.reply?.view} onPick={onDockRailPick} />
+          {/* Offers at the foot of the dock rail, because that end is empty in
+              every layout. Gated on the offers and nothing else. */}
+          {offers.length > 0 && (
+            <>
+              <div className="rail-spacer" />
+              <OffersRailButton count={offers.length} onOpen={showReleaseNotes} />
+            </>
+          )}
+        </nav>
+      )}
+
+      {arrange && <ArrangeOverlay grip={arrange.grip} geo={arrange.geo} hover={arrange.hover} current={(d) => isCurrent(d, settings)} />}
+      {moveMenu && (
+        <CtxMenu x={moveMenu.x} y={moveMenu.y} onClose={closeMoveMenu}>
+          <div className="pop-head">Move {GRIP_LABEL[moveMenu.grip]}</div>
+          {/* The reference panels' menu also carries the Terminal's two
+              places while it is a TAB — then it has no grip of its own. */}
+          {[...destinations(moveMenu.grip),
+            ...(moveMenu.grip === "reference" && !lowerOn ? destinations("terminal").map((d) => ({ ...d, label: `Terminal: ${d.label.toLowerCase()}` })) : [])]
+            .map((d, i) => {
+              const here = isCurrent(d, settings);
+              return (
+                <button key={d.id} className="pop-item" disabled={here} autoFocus={i === destinations(moveMenu.grip).findIndex((x) => !isCurrent(x, settings))}
+                  data-dest={d.id}
+                  onClick={() => { closeMoveMenu(); commitLayout(d.patch, d.done); }}>
+                  {d.label}{here && <span className="pop-dim"> — already here</span>}
+                </button>
+              );
+            })}
+        </CtxMenu>
+      )}
+      <div className="sr-only" aria-live="polite" data-testid="arrange-live"><span key={arranged.n}>{arranged.text}</span></div>
 
       {/* error surface lives OUTSIDE the nav — must stay visible in rail-only
           mode. ONE bottom-anchored stack: the undo banner and the landing note
           routinely arrive from the same drop, and as two fixed elements at the
           same coordinates the undo banner sat exactly on top of the note it
           was supposed to accompany. Undo first in DOM = above on screen. */}
-      {(err || notice || undo) && (
+      {groupChatOn && <GuestToasts />}
+      {groupChatOn && <ShareDialogHost />}
+      {groupChatOn && joining && <JoinDialog groupChat={groupChatOn} onClose={() => setJoining(false)} />}
+      {(err || notice || undo || planHint) && (
         <div className="float-stack">
           {/* One click back from a slip of the wrist — a drag rewrites declared
               state, and the row it moves can land in a collapsed group or a
@@ -7384,8 +10442,33 @@ function App() {
               <button className="undo-btn" onClick={undo.run}>Undo</button>
             </div>
           )}
-          {err && <div className="err err-float" title="dismiss" onClick={() => setErr("")}>{err}</div>}
-          {!err && notice && <div className="err err-float notice" title="dismiss" onClick={() => setNotice("")}>{notice}</div>}
+          {err && (
+            <div className="err err-float has-dismiss" title="dismiss" onClick={() => { if (!window.getSelection()?.toString()) setErr(""); }}>
+              <span className="float-text">{err}</span>
+              <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="err-dismiss" onClick={() => setErr("")}><Icons.X size={14} /></button>
+            </div>
+          )}
+          {!err && notice && (
+            <div className="err err-float notice has-dismiss" title="dismiss" onClick={() => { if (!window.getSelection()?.toString()) setNotice(""); }}>
+              <span className="float-text">{notice}</span>
+              <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="notice-dismiss" onClick={() => setNotice("")}><Icons.X size={14} /></button>
+            </div>
+          )}
+          {!err && !notice && planHint && (
+            <div className="err err-float notice plan-hint" data-testid="plan-hint">
+              <span>{planHint.name} uses worktrees planning — turn it on for this project?</span>
+              <button className="ctrl sm" data-testid="plan-hint-on" onClick={async () => {
+                const h = planHint;
+                setPlanHint(null);
+                // Written outright, not through `applyPick`: the user may have
+                // picked off in the dialog, and "full equals the default" must
+                // not swallow this.
+                try { setPlanning(await invoke<PlanningStatus>("set_project_planning", { root: h.root, level: "full", planPath: null, scope: null })); }
+                catch (e) { setNotice(`Planning was not turned on: ${String((e as { message?: string })?.message ?? e)}`); }
+              }}>Turn on</button>
+              <button className="ctrl sm" onClick={() => setPlanHint(null)}>Not now</button>
+            </div>
+          )}
         </div>
       )}
       {/* The dragged row's label, riding the pointer. Rendered at the app root
@@ -7395,10 +10478,17 @@ function App() {
           className={"drag-ghost" + (drag.target?.kind === "reject" ? " no" : "")}
           style={{ left: drag.x, top: drag.y }}
         >
-          {drag.item.kind === "project" ? basename(drag.item.root) : nameOf({ slug: drag.item.slug, declared: placeAt(drag.item.repo, drag.item.slug)?.declared })}
+          {drag.item.kind === "project" ? basename(drag.item.root)
+            : drag.item.kind === "workspace" ? (wsById(drag.item.id)?.name ?? "")
+              : nameOf({ slug: drag.item.slug, declared: placeAt(drag.item.repo, drag.item.slug)?.declared })}
           {drag.target?.kind === "reject" && <span className="drag-why">{drag.target.hint}</span>}
           {drag.target?.kind === "tier" && <span className="drag-why">→ {TIER_LABEL[drag.target.lands]}</span>}
-          {drag.target?.kind === "mention" && <span className="drag-why">→ reference in this session</span>}
+          {drag.target?.kind === "ws-add" && <span className="drag-why">→ add to {wsById(drag.target.id)?.name}</span>}
+          {drag.target?.kind === "ws-remove" && <span className="drag-why">→ take out of {wsById(drag.target.id)?.name}</span>}
+          {drag.target?.kind === "ws-move" && <span className="drag-why">→ move within {wsById(drag.target.id)?.name}</span>}
+          {drag.target?.kind === "mention" && <span className="drag-why">{drag.target.intoPath
+            ? (drag.target.token ? "→ reference in your message" : `→ adds “${drag.target.label}” to your message`)
+            : drag.target.token ? "→ reference in this session" : `→ types “${drag.target.label}” here`}</span>}
         </div>
       )}
 
@@ -7414,9 +10504,22 @@ function App() {
         editorCmd={settings.editor_cmd}
         suggestion={projSheet ? suggest[projSheet] ?? null : null}
         strays={projSheet ? ws?.projects.find((p) => p.root === projSheet)?.snapshot?.strays ?? [] : []}
-        onClose={() => setProjSheet(null)}
+        onClose={() => { setProjSheet(null); setProjSheetTodo(false); }}
         onReport={takeReport}
         onConfigWritten={(root) => { probeSuggest(root); refresh(); }}
+        todoFocus={projSheetTodo}
+        health={projSheet ? health[projSheet] ?? null : null}
+        agentStatus={projSheet ? agentSetup[projSheet] ?? null : null}
+        // Every read the sheet makes lands here, so the header count and the
+        // menu agree with the sheet at once. (User skills are machine-wide and
+        // live in Settings.)
+        onAgentLoaded={(root, st) => setAgentSetup((m) => ({ ...m, [root]: st }))}
+        planning={planning}
+        onPlanningChanged={setPlanning}
+        onOpenPlanningSettings={() => { setProjSheet(null); setProjSheetTodo(false); openSettings({ cat: "projects", focus: "planning" }); }}
+        onReviewLane={(root) => { void reviewLane(root); }}
+        onOpenLane={openLane}
+        onRemoveLane={removeLane}
       />
 
       {/* Per-place status check (right-click a worktree → Status check…, or the
@@ -7467,19 +10570,41 @@ function App() {
         }}
       />
 
-      <SettingsSheet open={settingsOpen} at={settingsAt} settings={settings} onChange={(patch) => {
+      <SettingsSheet open={settingsOpen} at={settingsAt} findToken={settingsFindToken} settings={settings} onResetLayout={resetLayout} onChange={(patch) => {
         updateSettings(patch);
         if (patch.default_provider === "codex") void ensureCodexCli("codex");
       }} onClose={() => setSettingsAt(null)}
-        update={upd} cliStale={cliStale} cliMissing={cliMissing} appStale={appStale} onCheckUpdate={checkUpdate}
-        onShowNotes={showReleaseNotes} onReset={onReset}
-        repo={sel?.repo ?? ""} onReport={(m) => setNotice(m)}
+        update={upd} cliStale={cliStale} cliMissing={cliMissing} appStale={appStale} onCheckUpdate={checkUpdate} onCatShown={onSettingsCat}
+        onShowNotes={showReleaseNotes} onReset={onReset} onOpenProject={openProjectFromSettings}
+        repo={sel?.repo ?? ""} onReport={(m) => setNotice(m)} onFail={fail}
         mcpStatus={mcpStatus} onMcpChanged={setMcpStatus}
-        mcpOfferPending={!!mcpOffer} onSilenceMcpOffer={() => mcpOffer && silenceOffer(mcpOffer)} />
+        mcpOfferPending={!!mcpOffer} onSilenceMcpOffer={() => mcpOffer && silenceOffer(mcpOffer)}
+        onCodexMcpChanged={setCodexMcp}
+        codexMcpOfferPending={!!codexMcpOffer} onSilenceCodexMcpOffer={() => codexMcpOffer && silenceOffer(codexMcpOffer)}
+        onPiMcpChanged={setPiMcp}
+        piMcpOfferPending={!!piMcpOffer} onSilencePiMcpOffer={() => piMcpOffer && silenceOffer(piMcpOffer)}
+        onKimiMcpChanged={setKimiMcp}
+        kimiMcpOfferPending={!!kimiMcpOffer} onSilenceKimiMcpOffer={() => kimiMcpOffer && silenceOffer(kimiMcpOffer)}
+        userSkills={userSkills} onUserSkillsChanged={setUserSkills}
+        skillsOfferPending={!!skillsOffer} onSilenceSkillsOffer={() => skillsOffer && silenceOffer(skillsOffer)}
+        guidance={guidance} onGuidanceChanged={setGuidance}
+        guidanceOfferPending={!!guidanceOffer} onSilenceGuidanceOffer={() => guidanceOffer && silenceOffer(guidanceOffer)}
+        guidanceChangeOfferPending={!!guidanceChangeOffer} onSilenceGuidanceChangeOffer={() => guidanceChangeOffer && silenceOffer(guidanceChangeOffer)}
+        crossProject={crossProject} onCrossProjectChanged={setCrossProject}
+        crossProjectOfferPending={!!crossProjectOffer} onSilenceCrossProjectOffer={() => crossProjectOffer && silenceOffer(crossProjectOffer)}
+        planning={planning} onPlanningChanged={setPlanning}
+        planningOfferPending={!!planningOffer} onSilencePlanningOffer={() => planningOffer && silenceOffer(planningOffer)} />
 
       {codexInstallPrompt && <CodexInstallDialog onClose={() => setCodexInstallPrompt(false)} onReport={(m) => setNotice(m)} />}
-      {pendingProviderSwitch && <ProviderSwitchDialog pending={pendingProviderSwitch}
-        onClose={() => setPendingProviderSwitch(null)} onConfirm={confirmProviderSwitch} />}
+      {agentSwitch && <AgentSwitchSheet pending={agentSwitch} defaultModels={settings.default_models}
+        onClose={() => setAgentSwitch(null)} onConfirm={confirmAgentSwitch} onError={fail} />}
+      {launchRefused && <LaunchRefusedDialog refused={launchRefused}
+        onClose={() => setLaunchRefused(null)}
+        onForce={() => {
+          const r = launchRefused;
+          setLaunchRefused(null);
+          if (sel?.repo === r.repo && sel.slug === r.slug) openAgent(r.provider, r.model, { fresh: true, force: true });
+        }} />}
 
       {/* ⌘K quick switcher — a full overlay independent of the nav (works in
           rail-only mode). Gated on switchOpen so it MOUNTS FRESH each open (query
@@ -7496,7 +10621,7 @@ function App() {
       {whatsNew && (
         <WhatsNewModal
           version={whatsNew.version} notes={whatsNew.notes} manual={!!whatsNew.manual}
-          offers={whatsNew.manual ? [] : offers}
+          offers={offers}
           onTakeOffer={(o) => { updateSettings({ last_seen_version: whatsNew.version }); setWhatsNew(null); takeOffer(o); }}
           onSilenceOffer={silenceOffer}
           onClose={() => { updateSettings({ last_seen_version: whatsNew.version }); setWhatsNew(null); }}
@@ -7518,8 +10643,11 @@ function App() {
           unborn={unbornProjects.has(newFor)}
           initial={newDraft}
           initialBase={newBase}
+          choices={newChoose ? ws?.projects.filter((p) => p.ok).map((p) => ({ root: p.root, name: basename(p.root) })) : undefined}
+          onPickProject={(root) => { setNewFor(root); setNewBase(""); setNewDraft(null); }}
           defaultProvider={settings.default_provider}
-          onCreate={(b, n, ba, provider) => createPlace(newFor, b, n, ba, provider)}
+          defaultModels={settings.default_models}
+          onCreate={(b, n, ba, provider, model) => createPlace(newFor, b, n, ba, provider, model)}
           onClose={() => { setNewFor(null); setNewBase(""); setNewDraft(null); }}
           onOpenPlace={(slug) => {
             setNewFor(null); setNewBase(""); setNewDraft(null);
@@ -7532,21 +10660,71 @@ function App() {
       {npOpen && (
         <NewProjectDialog
           defaultLocation={defaultLocation}
+          planningDefault={planning?.default}
           busy={npBusy}
           error={npErr}
+          into={npInto ? wsById(npInto)?.name : null}
           onBrowse={browseLocation}
           onCreate={createProject}
           onClose={() => { setNpOpen(false); setNpErr(""); }}
         />
       )}
-      {importOpen && (
-        <ImportPicker
-          list={importList}
-          loading={importLoading}
-          error={importErr}
-          known={knownRoots}
-          onPick={pickImport}
-          onClose={() => setImportOpen(false)}
+      {addAsk && (
+        <AddProjectDialog dir={addAsk.dir} suggested={addAsk.suggested} planningDefault={planning?.default}
+          into={addAsk.into ? wsById(addAsk.into)?.name : null}
+          onAdd={confirmAdd} onClose={() => setAddAsk(null)} />
+      )}
+      {cloneOpen && (
+        <CloneDialog
+          defaultParent={defaultLocation}
+          planningDefault={planning?.default}
+          running={cloneId !== null}
+          cancelling={cloneCancelling}
+          progress={cloneProg}
+          error={cloneErr}
+          note={cloneNote}
+          into={cloneInto ? wsById(cloneInto)?.name : null}
+          onBrowse={browseCloneParent}
+          onClone={runClone}
+          onCancel={cancelClone}
+          onClose={() => setCloneOpen(false)}
+        />
+      )}
+      {hubsOpen && (
+        <HubsDashboard
+          dash={hubDash}
+          loading={hubLoading}
+          error={hubErr}
+          sel={hubSel}
+          onSel={(n, on) => setHubSel((m) => { const x = new Set(m); if (on) x.add(n); else x.delete(n); return x; })}
+          onChoose={chooseHubs}
+          onForget={forgetHub}
+          onPush={(items) => openBatch("push", items)}
+          onPull={(items) => openBatch("pull", items)}
+          onImport={importFromHub}
+          onClose={() => setHubsOpen(false)}
+        />
+      )}
+      {batch && (
+        <BatchSyncModal
+          dir={batch.dir}
+          items={batch.items}
+          dash={hubDash}
+          jobs={batchJobList}
+          pushHubs={batch.pushHubs}
+          onPushHubs={(ids) => setBatch({ ...batch, pushHubs: ids })}
+          pullFrom={batch.pullFrom}
+          onPullFrom={(n, h) => setBatch({ ...batch, pullFrom: { ...batch.pullFrom, [n]: h } })}
+          rows={batchRows}
+          loading={batchLoading}
+          busy={batchBusy}
+          states={batchStates}
+          done={batchDone}
+          error={batchErr}
+          sessions={settings.sync_with_sessions}
+          onSessions={(on) => updateSettings({ sync_with_sessions: on })}
+          onConfirm={confirmBatch}
+          onClose={closeBatch}
         />
       )}
       {sync && (
@@ -7554,6 +10732,10 @@ function App() {
           dir={sync.dir}
           project={sync.adopt ? sync.adopt.name : basename(sync.root)}
           adopt={sync.adopt}
+          dash={hubDash}
+          hubId={sync.hub}
+          onHub={changeSyncHub}
+          onMulti={(ids) => { const root = sync.root; closeSync(); openBatch("push", [{ name: basename(root), repo: root }], ids, false); }}
           preview={syncPrev}
           loading={syncLoading}
           busy={syncBusy}
@@ -7583,13 +10765,40 @@ function App() {
           onClose={() => { setRm(null); setRmErr(""); }}
         />
       )}
+      {rmProj && (
+        <RemoveProjectDialog
+          name={rmProj.name}
+          root={rmProj.root}
+          sessions={rmProj.sessions}
+          busy={rmProjBusy}
+          error={rmProjErr}
+          onClose={() => { setRmProj(null); setRmProjErr(""); }}
+          onKeep={() => { const root = rmProj.root; setRmProj(null); void removeProject(root); }}
+          onCloseAll={() => void closeAndRemoveProject()}
+        />
+      )}
       {menu && <div className="menu-catch" onClick={closeMenu} />}
 
+      {/* ── right-click: ‹ / › history list ── */}
+      {navMenu && (
+        <CtxMenu x={navMenu.x} y={navMenu.y} onClose={() => setNavMenu(null)}>
+          <div className="pop-hint">{navMenu.dir < 0 ? "back" : "forward"}</div>
+          {reachableNav(hist, navMenu.dir, navAlive).slice(0, NAV_MENU_MAX).map((i) => (
+            <button key={i} className="pop-item" data-testid="nav-menu-item"
+              onClick={() => { setNavMenu(null); navGo(i); }}>
+              {labelNav(hist.entries[i], navName)}
+            </button>
+          ))}
+        </CtxMenu>
+      )}
       {/* ── right-click: place ── */}
       {ctx?.kind === "place" && ctxPlace && (
         <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
           <div className="pop-hint">{ctxPlace.is_main ? "◆ main" : ctxPlace.slug}</div>
           <button className="pop-item" onClick={() => enterPlace(ctx.repo, ctxPlace)}>Enter <Icons.ChevronRight size={12} /></button>
+          {groupChatOn && shareStart(ctx.repo, ctxPlace.slug) && (
+            <button className="pop-item" data-testid="ctx-share" onClick={() => { const r = ctx.repo, sl = ctxPlace.slug; closeCtx(); openShareDialog(r, sl); }}>Share this session…</button>
+          )}
           {!ctxPlace.tmux_session.up && ctxPlace.claude_session_present && (
             settings.ai_auto_resume ? (
               <button className="pop-item" onClick={() => enterPlace(ctx.repo, ctxPlace, { fresh: true })}>Open fresh (skip resume)</button>
@@ -7608,7 +10817,7 @@ function App() {
               )}
               <button className="pop-item" onClick={() => copyText(`tmux attach -t ${shq(ctxPlace.tmux_session.name)}`)}>Copy attach command</button>
               {settings.terminal_cmd.trim() && (
-                <button className="pop-item" onClick={() => {
+                <button className="pop-item" {...hostOnly("Open in terminal")} onClick={() => {
                   const session = ctxPlace.tmux_session.name;
                   closeCtx();
                   invoke("open_terminal", { cmd: settings.terminal_cmd, session }).catch((e) => fail(e));
@@ -7658,8 +10867,8 @@ function App() {
               onClick={() => openStatus(ctx.repo, ctxPlace.slug)}>Status check…</button>
           )}
           <button className="pop-item" onClick={() => openRemote(ctx.repo, ctxPlace)}>Open on {remoteHostLabel(remoteBase[ctx.repo])}</button>
-          <button className="pop-item" onClick={() => revealPlace(ctxPlace.path)}>Reveal in Finder</button>
-          <button className="pop-item" onClick={() => editIn(ctxPlace.path)}>Open in editor</button>
+          <button className="pop-item" {...hostOnly("Reveal in Finder")} onClick={() => revealPlace(ctxPlace.path)}>Reveal in Finder</button>
+          <button className="pop-item" {...hostOnly("Open in editor")} onClick={() => editIn(ctxPlace.path)}>Open in editor</button>
           <button className="pop-item" onClick={() => copyText(ctxPlace.path)}>Copy path</button>
           {ctxPlace.branch && <button className="pop-item" onClick={() => copyText(ctxPlace.branch!)}>Copy branch</button>}
           {!ctxPlace.is_main && (
@@ -7682,18 +10891,20 @@ function App() {
               modal, and a popover left open under it is still open when it
               returns (closeMenu discipline). */}
           <button className="pop-item" data-testid="add-new"
-            onClick={openNewProject}>New project…</button>
-          <button className="pop-item" data-testid="add-existing"
+            onClick={() => openNewProject()}>New project…</button>
+          <button className="pop-item" data-testid="add-existing" {...hostOnly("Choosing a folder")}
             onClick={() => { closeCtx(); addProject(); }}>Add existing…</button>
-          <button className="pop-item" data-testid="add-import"
-            onClick={() => { closeCtx(); openImport(); }}>Import from hub…</button>
+          <button className="pop-item" data-testid="add-clone"
+            onClick={() => openClone()}>Clone from URL…</button>
+          <button className="pop-item" data-testid="add-hubs"
+            onClick={openHubs}>Hubs…</button>
         </CtxMenu>
       )}
 
       {/* ── the ⇄ popover (anchored to the project header's mini button) ── */}
       {ctx?.kind === "sync" && (
         <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
-          <SyncPopover status={syncStatus[ctx.root]} root={ctx.root} onOpen={openSync} />
+          <SyncPopover status={syncStatus[ctx.root]} root={ctx.root} onOpen={openSync} onHubs={openHubs} />
         </CtxMenu>
       )}
 
@@ -7704,13 +10915,37 @@ function App() {
         return (
           <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
             <div className="pop-hint">{basename(ctx.root)}</div>
-            <button className="pop-item" onClick={() => { closeCtx(); openNewForm(ctx.root, ""); }}>New worktree…</button>
+            {pv && <button className="pop-item" onClick={() => { closeCtx(); openNewForm(ctx.root, ""); }}>New worktree…</button>}
             {main && <button className="pop-item" onClick={() => enterPlace(ctx.root, main)}>Enter main ▸</button>}
             {pv?.ok && (
               <button className="pop-item" onClick={() => { closeCtx(); mutate(invoke("fetch_origin", { root: ctx.root })); }}>Fetch origin</button>
             )}
             {pv?.ok && <SyncMenuItems status={syncStatus[ctx.root]} root={ctx.root} onOpen={openSync} />}
             {pv?.ok && (() => {
+              // "Repair / upgrade…": everything a button can change here —
+              // doctor findings PLUS the agent-setup items the Fix PR carries
+              // (`projectTodos`). Offered only when there is something, or for
+              // an uncounted row that still needs this sheet (`needsRepair`: a
+              // doctor that could not run, rules to apply or update) — those
+              // show the item with no number.
+              const todos = projectTodos(health[ctx.root], agentSetup[ctx.root]);
+              if (!needsRepair(todos)) return null;
+              const n = todoCount(todos);
+              return (
+                <button className="pop-item" data-testid="proj-repair" onClick={() => openRepair(ctx.root)}>
+                  Repair / upgrade…
+                  {n > 0 && <span className="todo-count"><span className="todo-dot warn" />{n}</span>}
+                </button>
+              );
+            })()}
+            {pv?.ok && (() => {
+              // "Project settings…" keeps doctor's WHOLE count (`issueCount`),
+              // what the sheet's Health tag says. Repair's number above is a
+              // different question — what a button can clear: the relink /
+              // re-seed / provision share of those findings (`remedies`), plus
+              // the agent-setup items. So the two differ both ways, by the
+              // findings only an edit clears and by the agent setup; both read
+              // the same `health`, so neither can be stale against the other.
               // The badge is the SHEET's count (issueCount), not the row-glyph set:
               // those two answer different questions, and a placeless finding used
               // to make them disagree with no way to tell which was lying. When the
@@ -7718,7 +10953,7 @@ function App() {
               // — say so instead of showing a number.
               const h = health[ctx.root];
               return (
-                <button className="pop-item" onClick={() => { closeCtx(); setProjSheet(ctx.root); }}>
+                <button className="pop-item" onClick={() => { closeCtx(); setProjSheetTodo(false); setProjSheet(ctx.root); }}>
                   Project settings…
                   {h?.error
                     ? <span className="upd-tag warn" title={h.error}>unchecked</span>
@@ -7738,29 +10973,164 @@ function App() {
               </button>
             )}
             <button className="pop-item" onClick={() => copyText(ctx.root)}>Copy path</button>
-            <button className="pop-item" onClick={() => revealPlace(ctx.root)}>Reveal in Finder</button>
-            <button className="pop-item" onClick={() => editIn(ctx.root)}>Open in editor</button>
+            <button className="pop-item" {...hostOnly("Reveal in Finder")} onClick={() => revealPlace(ctx.root)}>Reveal in Finder</button>
+            <button className="pop-item" {...hostOnly("Open in editor")} onClick={() => editIn(ctx.root)}>Open in editor</button>
+            {wsList && (
+              <>
+                <div className="ctx-sep" />
+                {/* The drags' twins (`workspaces.ts`): add opens the list of
+                    workspaces that do not hold it yet; remove takes it out of
+                    the workspace this row is under, never the registry. */}
+                {pv?.ok && (() => {
+                  const can = addableTo(wsList, ctx.root);
+                  const root = ctx.root;
+                  return (
+                    <SubMenu label="Add to workspace" testId="ctx-ws-add" track="nav.project.ws.add">
+                      <div className="pop-hint">add {basename(root)} to</div>
+                      {can.map((w) => (
+                        <button key={w.id} className="pop-item" data-testid="ws-add-item" data-track="nav.project.ws.add.item"
+                          onClick={() => { closeCtx(); wsAddProject(w.id, root); }}>
+                          <Icons.Layers size={12} /> {w.name}
+                        </button>
+                      ))}
+                      {can.length === 0 && (wsList?.workspaces.length ?? 0) > 0 && <div className="pop-hint">already in every workspace</div>}
+                      <div className="ctx-sep" />
+                      <button className="pop-item" data-testid="ws-add-new" data-track="nav.project.ws.add.new"
+                        onClick={() => startNewWorkspace(root)}>New workspace…</button>
+                    </SubMenu>
+                  );
+                })()}
+                {ctx.ws && (
+                  <button className="pop-item" data-testid="ctx-ws-remove" data-track="nav.project.ws.remove"
+                    onClick={() => { const { ws: id, root } = ctx; closeCtx(); if (id) wsRemoveProject(id, root); }}>
+                    Remove from workspace
+                  </button>
+                )}
+                {ctx.ws && (() => {
+                  const w = wsById(ctx.ws);
+                  const up = w ? rootsStepped(w, ctx.root, -1) : null;
+                  const down = w ? rootsStepped(w, ctx.root, 1) : null;
+                  const id = ctx.ws;
+                  return (
+                    <>
+                      <button className="pop-item" data-testid="ctx-ws-proj-up" data-track="nav.project.ws.up" disabled={!up}
+                        onClick={() => { closeCtx(); if (id) wsSetOrder(id, up); }}>Move up</button>
+                      <button className="pop-item" data-testid="ctx-ws-proj-down" data-track="nav.project.ws.down" disabled={!down}
+                        onClick={() => { closeCtx(); if (id) wsSetOrder(id, down); }}>Move down</button>
+                    </>
+                  );
+                })()}
+              </>
+            )}
+            {pv && (
+              <>
+                <div className="ctx-sep" />
+                <button
+                  className={"pop-item danger" + (confirmRm === `proj|${ctx.root}` ? " armed" : "")}
+                  onClick={() => removeProjectCtx(ctx.root)}
+                >
+                  {confirmRm === `proj|${ctx.root}` ? "Confirm remove?" : "Remove from All projects"}
+                </button>
+              </>
+            )}
+          </CtxMenu>
+        );
+      })()}
+      {/* ── a named workspace's menu ── */}
+      {ctx?.kind === "ws" && (() => {
+        const ids = (wsList?.workspaces ?? []).map((w) => w.id);
+        const w = wsById(ctx.id);
+        if (!w) return null;
+        const up = idsStepped(ids, w.id, -1);
+        const down = idsStepped(ids, w.id, 1);
+        const armed = confirmRm === `ws|${w.id}`;
+        const addable = projectsAddable(w, (ws?.projects ?? []).filter((p) => p.ok).map((p) => p.root));
+        return (
+          <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
+            <div className="pop-hint">{w.name}</div>
+            {/* Every way a project arrives, each ending with it IN this
+                workspace: one already registered (the list), or the nav
+                footer's three acts with this workspace as their continuation
+                (`wsArrive`). Hubs… stays in the footer: a hub import is not
+                one project. */}
+            <SubMenu label="Add project" testId="ws-add-project" track="nav.workspace.add">
+              <div className="pop-hint">add to {w.name}</div>
+              {addable.map((root) => (
+                <button key={root} className="pop-item" data-testid="ws-projects-item" data-track="nav.workspace.add.item"
+                  title={root} onClick={() => { const id = w.id; closeCtx(); wsAddProject(id, root); }}>
+                  {basename(root)}
+                </button>
+              ))}
+              {addable.length === 0 && (
+                <button className="pop-item" data-testid="ws-projects-none" disabled>every project is in it</button>
+              )}
+            </SubMenu>
+            <button className="pop-item" data-testid="ws-add-new-project" data-track="nav.workspace.add.new"
+              onClick={() => openNewProject(w.id)}>New project…</button>
+            <button className="pop-item" data-testid="ws-add-existing" data-track="nav.workspace.add.existing"
+              {...hostOnly("Choosing a folder")}
+              onClick={() => { closeCtx(); addProject(w.id); }}>Add existing…</button>
+            <button className="pop-item" data-testid="ws-add-clone" data-track="nav.workspace.add.clone"
+              onClick={() => openClone(w.id)}>Clone from URL…</button>
+            <div className="ctx-sep" />
+            <button className="pop-item" data-testid="ws-rename" data-track="nav.workspace.rename"
+              onClick={() => { closeCtx(); setWsNaming(w.id); }}>Rename…</button>
+            {/* The card's color, from the themes' own palette (WS_COLORS). */}
+            <SubMenu label="Color" testId="ws-color" track="nav.workspace.color">
+              <button className="pop-item" data-testid="ws-color-item" data-color="" data-track="nav.workspace.color.item"
+                title="the theme's accent" onClick={() => { const id = w.id; closeCtx(); wsSetColor(id, null); }}>
+                <span className="check">{!wsColorOf(w) && <Icons.Check size={12} />}</span>
+                <span className="ws-swatch" /> Default
+              </button>
+              {WS_COLORS.map((c) => (
+                <button key={c.id} className="pop-item" data-testid="ws-color-item" data-color={c.id} data-track="nav.workspace.color.item"
+                  onClick={() => { const id = w.id; closeCtx(); wsSetColor(id, c.id); }}>
+                  <span className="check">{wsColorOf(w) === c.id && <Icons.Check size={12} />}</span>
+                  <span className="ws-swatch" style={{ "--sw": `var(--hue-${c.id})` } as React.CSSProperties} /> {c.label}
+                </button>
+              ))}
+            </SubMenu>
+            <button className="pop-item" data-testid="ws-move-up" data-track="nav.workspace.up" disabled={!up}
+              onClick={() => { closeCtx(); if (up) wsReorder(up); }}>Move up</button>
+            <button className="pop-item" data-testid="ws-move-down" data-track="nav.workspace.down" disabled={!down}
+              onClick={() => { closeCtx(); if (down) wsReorder(down); }}>Move down</button>
             <div className="ctx-sep" />
             <button
-              className={"pop-item danger" + (confirmRm === `proj|${ctx.root}` ? " armed" : "")}
-              onClick={() => removeProjectCtx(ctx.root)}
-            >
-              {confirmRm === `proj|${ctx.root}` ? "Confirm remove?" : "Remove from workspace"}
-            </button>
+              className={"pop-item danger" + (armed ? " armed" : "")}
+              data-testid="ws-remove" data-track="nav.workspace.remove"
+              title="removes the workspace only — its projects, places and branches stay"
+              onClick={() => wsRemove(w.id)}
+            >{armed ? "Confirm remove?" : "Remove workspace"}</button>
           </CtxMenu>
         );
       })()}
     </div>
     {/* The window-wide host: under rail, sidebar, terminal and dock alike, so it
-        survives ⌘B and is the only placement that is also there on Home. No
-        `info`, no row — an empty 26px band would be worse than no band. */}
-    {((settings.usage_place === "strip" && usage.info) || statusChipHost === "strip") && (
+        survives ⌘B and is the only placement that is also there on Home. It
+        also carries the status chip and the remote-access notice wherever the
+        footer does not (`statusChipHost`, `remoteNoticeHost`). Nothing to
+        carry, no row — an empty 26px band would be worse than no band. */}
+    {bubble && !settingsOpen && (
+      <UpdateBubble
+        items={bubble.items} releaseTag={bubble.releaseTag} appVersion={upd?.app_version} cliVersion={upd?.cli_version}
+        appStale={appStale} cliStale={cliStale} anchor={gearEl} side={mirrored ? "right" : "left"}
+        onUpdate={() => openSettings({ cat: "updates" })}
+        onNotes={() => { if (bubble.releaseTag) openUrl(`${RELEASES_URL}/tag/${bubble.releaseTag}`).catch(fail); }}
+        onDismiss={() => dismissBubble(bubble.key)}
+      />
+    )}
+    {((settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
       <div className="usage-strip">
         {settings.usage_place === "strip" && usage.info && (
           <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="line" side="up" />
         )}
-        {statusChipHost === "strip" && claudeStatus && (
-          <StatusChip info={claudeStatus} side="up" onError={fail} />
+        {((statusChipHost === "strip" && claudeStatus) || remoteNoticeHost === "strip") && (
+          <span className="bar-end">
+            {statusChipHost === "strip" && claudeStatus && (
+              <StatusChip info={claudeStatus} side="up" onError={fail} />
+            )}
+            {remoteNoticeHost === "strip" && remoteNotice && <RemoteNotice st={remoteNotice} />}
+          </span>
         )}
       </div>
     )}

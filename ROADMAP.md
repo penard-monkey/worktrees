@@ -2,8 +2,1390 @@
 
 Parking lot for work we've decided to keep but not do now. Each item links
 the session summary that spawned it (see docs/sessions/). Groomed during the
-close-out ritual (global `/close-out` skill; this repo's settings in
-`.claude/close-out.md`).
+close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
+this repo's settings in `.claude/close-out.md`).
+
+- **SimpleX bridge experiment, parked.** `docs/proposals/simplex-transport.md`
+  answers whether SimpleX can carry worktrees communications: no as the
+  channel's transport (keep D6), never linked (AGPL-3.0 throughout), nothing in
+  the iOS app. The one thing worth trying later is a one-way "mentions to my
+  SimpleX" bridge through the user's own `simplex-chat -p` (§8: two Macs, preset
+  relays, two days, kill criteria). David parked it on 2026-11-06: the worktrees
+  mobile app is the communication path for now. Needs his OK before anything
+  SimpleX is installed or run, since public relays see metadata.
+  _From: 2026-11-06, simplex-investigation_
+- **A stop's words after an Enter at the terminal (#613).** Three related cases, all
+  rare, none mixing text into a send.
+  - A message of identical lines plus Enter at the terminal reads as `Behind`, not
+    `Lost`, because the call in the emptied box is also a prefix of the message. A
+    mid-feed stop then says "could not be read". Before the last call it ends
+    `Unconfirmed`, stamped and audited `ok` (`delivered: false`), though the terminal
+    really submitted the start. A `whole` box that holds a stable strict prefix could
+    answer `Lost`. The input is contrived, so low priority.
+  - Enter at the terminal after the last paste also ends `Unconfirmed`, stamped, audit
+    `ok`, though the whole message went. The person may resend it.
+  - "Stayed empty" is the wording on a stop that can follow a submitted fragment (one
+    run recorded 3247 bytes). The words allow for it but read weaker than the facts.
+  _From: [2026-11-05 chat-composer-refs-lines](docs/sessions/2026-11-05-chat-composer-refs-lines/summary.md), review-613-3_
+- **What #613 did not prove.** A resize mid-send: the size is read once at the start,
+  and it is a WIDTH shrink that can bury typed text (a height shrink turns into a
+  `Lost` stop). The fake pane cannot express a resize, a torn draw or a moved cursor.
+  Codex's live run predates #613's last two review rounds, which do not touch its
+  path; Codex has no per-call or before-Enter content proof either way.
+  _From: [2026-11-05 chat-composer-refs-lines](docs/sessions/2026-11-05-chat-composer-refs-lines/summary.md)_
+- **Check #611 and #613 in the real app.** Neither has been driven there; each PR's
+  body has the steps for David. Re-run `docs/claude-paste-manual-checks.md` when
+  Claude is upgraded, as the thresholds are undocumented.
+  _From: [2026-11-05 chat-composer-refs-lines](docs/sessions/2026-11-05-chat-composer-refs-lines/summary.md)_
+- **Remove this lane's two leftover volumes once Podman is back.** The engine behind
+  `docker` broke when the disk filled, so they could not be removed. `(main)` runs
+  this once the machine is repaired:
+  `docker volume rm wt-push-target wt-push-registry`
+  _From: 2026-11-04, push-notifications-host_
+- **First real APNs delivery, waiting on Bret's key.** Nothing in #612 has reached
+  Apple, and no real `.p8` has been parsed (a `ring`-generated PKCS#8 stands in, so
+  `key.rs`'s parser is unproved on Apple's file). Needs Bret's `.p8` imported with
+  `worktrees serve push key-import`, and Push enabled on
+  `com.brethash.worktrees.ios`. It is the first check of the headers, the JWT and
+  the trust chain against Apple itself.
+  _From: 2026-11-04, push-notifications-host_
+- **Sound on a push (awaiting David).** Pushes are silent, as the design's `aps` has
+  no `sound`, even Time Sensitive ones, and the phone asks for sound permission
+  anyway. `(main)` is putting it to David. It is one constant: `payload::SOUND`.
+  _From: 2026-11-04, push-notifications-host_
+- **This Mac's connections to its own LAN address never reach `accept`.** A bare
+  Python socket shows it: `connect` succeeds and `accept` times out, while loopback
+  works. So `serve::remote::tests` and `remote_bin` hang locally with no output,
+  which holds a gate slot, while CI passes them. Cause not investigated. It may also
+  explain the local `serve::remote` hang recorded from chat-full-command below. The
+  dial in those tests has no timeout, so a bound would turn the hang into a failure.
+  Seen again in #611 and #613 (a handshake timeout, os error 35), where CI was the
+  only witness for those tests.
+  _From: 2026-11-04, push-notifications-host; 2026-11-05, chat-composer-refs-lines_
+- **`push_test`'s words in the remote-off race.** A `push_test` that meets the kill
+  switch answers `unavailable: the host could not reach Apple. Try again later.`
+  That is slightly wrong: Apple was not the reason. It can only arise in that race,
+  since a phone with remote off has no connection.
+  _From: 2026-11-04, push-notifications-host_
+- **A `permission` step cannot be opened (awaiting David's decision).** A command
+  someone approved at a prompt still shows only its first line in the chat, on
+  desktop and phone: `Step::Tool` turns into `Step::Permission` and loses its
+  `call_id` and `ran`. Tool rows open since #607; this one does not. `(main)` is
+  putting it to David.
+  _From: 2026-11-04, chat-full-command_
+- **`a_proven_client_below_the_protocol_floor_is_told_to_update_and_never_served`
+  hung locally, unexplained.** During #607's gates, `cargo test -p worktrees-cli`
+  sat about 30 minutes in this `serve::remote` test on a Mac, and was killed. Cause
+  not investigated, and #607 does not touch that code. It did not reproduce in CI:
+  `rust (macos-latest)` passed it on the heads checked. A hang like this holds the
+  gate slot, so a bound on the test's waits may be worth having either way.
+  _From: 2026-11-04, chat-full-command_
+- **CI flake: `serve::tests::writes_to_one_stream_reach_the_pty_in_the_order_they_were_sent`.**
+  Reported by `(main)` on main's CI, macos-latest, at `fa3b003`. Not looked into
+  in this session.
+  _From: 2026-11-04, chat-full-command_
+- **Chat double send (#606): what it leaves open.**
+  - **The nav ✎ and ⌘K read the same stale sample.** A composer sample caught
+    between a send's paste and Enter still shows there for up to 15 s. Only the
+    chat's notice ignores it (`draftIsOwnSend`).
+  - **A 4001–4096 character line is unmeasured against a live Claude.** The clip
+    rule follows `turns::finish`'s shape, but how Claude records a line that long
+    was not seen. `LINE_MAX` is 4096 bytes, so only that range depends on it.
+  - **Codex, pi and kimi are unsurveyed.** All 50 audited sends matched Claude
+    transcripts, as exact text or with one trailing space. A harness that changes
+    a line's interior would still leave a pending bubble.
+  _From: [2026-11-04 chat-double-send](docs/sessions/2026-11-04-chat-double-send/summary.md)._
+
+- **Remote access (Phase 2 slice 6): what the host side leaves open.**
+  - **A host UI for remote access.** Turning it on, the pairing dialog (scope
+    first, the QR, the code, Allow/Deny), the device list, the kill switch,
+    the pause question ("Use this address" / "Keep it off") and the alerts of
+    §5.3 are CLI-only (`worktrees serve remote|pair|call`). The app shows one
+    line while remote access is on and the app owns its engine.
+  - **Linux mDNS.** Not built: zbus adds 30 crates to the CLI even with only
+    its `tokio` feature, and `avahi-publish` cannot pin an interface. Options:
+    a minimal D-Bus client of our own for one entry group (AddAddress with
+    NO_REVERSE, AddService with `host`, Commit, StateChanged), or accept zbus.
+    Until then the address code is how a Linux host's devices follow a move.
+  - **The CI runners' scratch interfaces (CHECKLIST D1/D2)**, so
+    `tests/remote_net_linux.rs` (§4.6 steps 2, 4, 5) runs in CI and the macOS
+    half exists at all. (main) runs the dispatch.
+  - **Unify the two handshake-v1 clients**: `serve/client.rs` (loopback, the
+    CLI's `serve call|remote|pair`) and `crates/worktrees-remote`'s.
+  - **Unmeasured on hardware**: the Local Network and Application Firewall
+    prompts for an ad-hoc serve and whether a rebuild re-asks (B6); the mDNS
+    wire from a second Mac, a name conflict, and the Sleep Proxy (B2, B3);
+    `IPV6_BOUND_IF` across hosts (B1); a listener whose address leaves on
+    macOS (B4). `.planning/two-mac-test.md` of the slice-6 lane has the steps.
+  _From: 2026-10-22, feat/p2-remote-listener (Phase 2 slice 6, host side)_
+- **`app/scripts/plan-usage-browser.mjs` runs nowhere, so it rots.** It is
+  an optional Playwright gate that no CI job or Make target runs. It went red
+  on main as soon as the mock enabled kimi by default, and nobody noticed until
+  #542 changed the layout it asserts. Either give it a CI job (WebKit on the
+  macOS runner, against `dev:mock`) or fold its WebKit-only layout checks into
+  a `*-check.mjs` that runs in CI.
+  _From: [2026-10-22 usage-strip-fixes](docs/sessions/2026-10-22-usage-strip-fixes/summary.md)_
+- **A lane whose environment sets `WORKTREES_VIEWER_JS` fails two gate tests.**
+  `open_docs_viewer_without_a_bundle_is_a_clear_refusal` (cli) and
+  `a_build_with_no_viewer_bundle_refuses_the_open` (api) refuse to run with it
+  set, which is correct. The gate list in AGENTS.md does not mention it, so
+  every such lane sees two failures and has to re-run them under
+  `env -u WORKTREES_VIEWER_JS`. Fix one of three ways: unset it in the gate
+  commands, have the tests clear it for themselves, or stop exporting it into
+  lanes. Hit again in #611's gates.
+  _From: [2026-10-22 usage-strip-fixes](docs/sessions/2026-10-22-usage-strip-fixes/summary.md); 2026-11-05, chat-composer-refs-lines_
+- **Check #542's fix in the real app.** The false "unavailable" was a timing
+  bug that the mock's instant replies cannot reproduce. Return to the window
+  with Codex and kimi enabled and confirm the strip never says "unavailable"
+  for a reading the panel calls "0 min ago".
+  _From: [2026-10-22 usage-strip-fixes](docs/sessions/2026-10-22-usage-strip-fixes/summary.md)_
+- **Option A for the bundled CLI: offer to put the app's sidecar `worktrees`
+  on `PATH`.** Since v0.43.0 the app bundle carries the CLI (tauri.conf.json's
+  per-format `files` mappings — not `externalBin`, AGENTS.md says why) and uses
+  it ONLY to start `worktrees serve` — option B of the 2026-10-17 design
+  discussion. `install.sh` stays the way the CLI reaches `PATH`, exactly as
+  before, so the engine agents run and the
+  `worktrees mcp` every Claude session launches stay independent of the app's
+  presence. Option A — a link from `~/.local/bin/worktrees` into the bundle,
+  the VS Code / Docker Desktop shape — fixes the version drift between the
+  app's engine and the `PATH` CLI by construction and is the destination. B
+  went first because: (1) a place is durable and the app is a view onto it —
+  under A, moving or trashing the app fails every agent's `worktrees new` and
+  every session's MCP server, and the updater replacing the bundle opens a
+  window where the link points at nothing; (2) A is macOS-shaped — an
+  AppImage mounts at a per-launch path and Windows symlinks need admin or
+  developer mode; (3) A is B plus a `PATH` write plus four guards
+  (refresh-on-launch, remove-on-uninstall, consent not silence, never from a
+  `.sbx`/debug build), each a place to get wrong in the plan's largest phase,
+  and B → A is a one-way door in the right direction. Do A as an opt-in
+  Settings offer — "use the app's CLI on your PATH" — once `serve` is stable,
+  the same shape as the MCP setup offer. Signing is not a factor: macOS stays
+  ad-hoc either way (`install.sh` already strips quarantine recursively, so a
+  sidecar runs from a terminal); only the iOS target needs Apple signing.
+  B shipped in v0.43.0 (#513, inside #525), on macOS and Linux:
+  `Contents/MacOS/worktrees`, and `usr/lib/worktrees/worktrees` in the AppImage
+  and .deb (= `resource_dir()/worktrees` for both), mapped in by
+  tauri.conf.json's per-format `files` keys, which only the bundler reads —
+  staged and checked by `app/scripts/sidecar.sh` — so a `tauri dev` or sandbox
+  app has no bundled copy. But a dev app's `resource_dir()` IS its exe dir
+  (`target/debug`), and `target/debug/worktrees` sits there whenever the debug
+  CLI has been built, so a resolver that looks next to `current_exe()` or in
+  `resource_dir()` finds THAT one; A's "never from a debug build" guard must
+  key on more than "the file exists" (the shim's own `engine::serve_bin`
+  already ignores `resource_dir()` in dev). On
+  Linux, A is a link from `~/.local/bin/worktrees` into an AppImage mount that
+  exists only while the app runs — so A there means extracting, or the .deb.
+  A also meets D1's rule: `profile::is_bundled_cli` refuses a path inside a
+  bundle, and A's `~/.local/bin/worktrees → <bundle>` link passes it today
+  only because `on_path` does not canonicalise. Decide which answer A wants
+  before it ships, and pin it with a test.
+  _From: 2026-10-17, feat/server-edition; [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **The AppImage's links and Docs button open the browser with the AppImage's
+  libraries.** tauri-plugin-opener (`open` 5.4.0) runs `xdg-open` from the
+  app's PATH — whose first entry is the AppImage's own bundled `xdg-open` — with
+  the app's whole environment, `LD_LIBRARY_PATH` into the AppDir included, so
+  a browser it STARTS (not one already running, which takes the URL over IPC)
+  loads the AppImage's GTK stack. `worktrees_core::childenv` fixes this for
+  every spawn that is ours (tmux, panes, the dock's shells, editors, git); the
+  opener is tauri's. The shape: route `openUrl`/`openPath`/`revealItemInDir`
+  through an app command that spawns `xdg-open` (the SYSTEM one, from the
+  scrubbed PATH) via `childenv::scrub`, on Linux only. Not measured with a real
+  browser in Docker.
+  _From: 2026-10-20, feat/sidecar-bundle_
+
+- **Re-run the update rehearsal against the published v0.43.0.** The
+  rehearsal ran on the PR stack, before D1–D7 were fixed; every fix since has
+  only unit tests as its witness. Re-run it from the real feed with the
+  archived recipe: adopt inside the 120 s grace, the self-stop after it, a
+  `worktrees show` held while no app is up, D1's `mcp_status` naming
+  `~/.local/bin/worktrees`, and D6 across a downgrade. Never run at all: an
+  in-app update on Linux (AppImage or .deb) and the x86_64 macOS bundle
+  (cross-built, never executed). Residue to confirm, not fix: a downgrade
+  inside the grace still runs two engines (the release note is the only
+  guard), and with AppImage extract-and-run a crash leaves serve on a deleted
+  tree for up to 2 min.
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md) ([report](docs/sessions/2026-10-21-server-edition/rehearsal-report.md))_
+
+- **Run `docs/engine-client-manual-checks.md` by hand, on a bundled build and
+  on Linux.** Nobody has clicked in the app as serve's client. The lanes drove
+  `tauri dev` (page origin `http://localhost:1420`) by PID; the bundled app on
+  `tauri://localhost` never ran, so `crypto.subtle` and a `ws://` socket from
+  there are measured only in a standalone WKWebView. "Reconnect now" was never
+  pressed in WKWebView and the countdown banner was seen only in Chromium. Do
+  step 3's `kill -9` with the window VISIBLE: a covered window reads `hidden`
+  and defers retries by design.
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **The CLI updater runs `install.sh` with nothing but TLS behind it.**
+  `update_cli` fetches it from `raw.githubusercontent.com/<repo>/<tag>/`. The
+  release's `checksums.txt` lists the binaries and app bundles, not
+  `install.sh`, so there is nothing to check it against. A checksum would come
+  from the same GitHub origin and add little. The step worth taking is a
+  signature: publish `install.sh` as a release asset with a `.sig` from the
+  updater key, and have `update_cli` verify it against that key's public half.
+  The public half is in `tauri.conf.json` today, and `update_cli` runs in
+  serve, so serve needs its own copy. Tags that predate the signature need a
+  fallback. Found by
+  reading during the private-staging fix (`fsx::PrivateDir`); the staging
+  itself is done.
+
+- **A flood at the machine's connect rate can still crowd a slow client
+  out of serve.** At the unauthenticated caps a newcomer displaces the
+  connection that has waited longest on its client (Phase 2 slice 4). That
+  fixed the measured flood: 0 of 49 new clients got in before, all of them
+  after, and a flood of 512 sockets from one process let them all in too.
+  But every displacement closes an attacker socket, which reconnects at
+  once and displaces the next. One core keeps that chain at ~27,000 a
+  second, so the 256 slots turn over every ~10 ms, and a client slower than
+  that per handshake step is displaced in turn. At 1,024 to 2,048 sockets
+  from one process, measured, few or none got in. Before the proof, a peer
+  without the token looks exactly like a real client, so no slot rule fixes
+  this. Two do: an admission tag in `hello` (an HMAC of the client's nonce
+  under the token with its own label, so a stale serve's port gains nothing
+  it can authenticate with), which is a handshake change for its owner; or
+  the peer's uid on loopback (Linux `sock_diag`; macOS has no cheap
+  equivalent).
+  _From: Phase 2 slice 4, `feat/p2-resource-limits` (2026-10-21)_
+
+- **The app's terminal does not attach again when its stream ends
+  unexpectedly.** Since Phase 2 slice 4, a stream whose client falls 2 MiB
+  behind ends with `{end: true}`, and §6 says "the client attaches again
+  (tmux repaints)". `ipcws.ts` releases the handler, and `TerminalPane` goes
+  quiet until the place is switched. A reading client never reaches the
+  share: `yes` in a dock shell delivered 1,370 MiB in 10 s with serve flat at
+  7 MB. So this needs a WebView that stops reading, or a remote reader
+  behind a slow link. Re-attach on an end frame nobody asked for.
+  _From: Phase 2 slice 4, `feat/p2-resource-limits` (2026-10-21)_
+
+- **Phase 2 §6 leftovers that need later slices.**
+  (1) Lane keys come from the raw arguments; §6 wants the RESOLVED, owned
+  stream (§3.3's `attach(id)`). The resolver runs inside the job, after the
+  lane is chosen, and needs I/O (the registry, tmux, the disk), so keying on
+  its answer means resolving on the reader first. Harmless meanwhile: lanes
+  are per connection, so a raw key orders only that connection's requests,
+  and the cap bounds how many there are.
+  (2) §5.3's alert for "a limit tripped by one device repeatedly". The
+  budget's episodes for a device's own limits live on the device and are
+  recorded with it as the actor, so the counts are in the audit log; the
+  threshold and the host notification are not built.
+  (3) A stream ended at its outbox share (`{end: true}`) is in neither log.
+  The sink that ends it is the body's (`Frames`), and handing it the audit
+  would put the audit within a body's reach, which #534 rules out; the
+  session would have to notice the end instead.
+  (4) Keepalive (ping 20 s, close after 60 s), remote connections 32 total,
+  and TLS handshakes 8 / 2 per source belong to the remote listener
+  (slice 6).
+  (5) tungstenite keeps its write buffer's capacity after a large reply
+  (`write_out_buffer` drains a `Vec`, which never shrinks), so a connection
+  that once sent a 5 MiB file holds that much until it closes. Found by
+  reading tungstenite 0.30, not measured.
+  _From: Phase 2 slice 4, `feat/p2-resource-limits` (2026-10-21)_
+
+- **Two Linux packaging leftovers.** (1) The glibc floor: the CLI and both
+  Linux bundles build on Ubuntu 24.04 runners, so they need its glibc; building
+  on 22.04 would widen reach (measure what they actually require first,
+  `objdump -T`). (2) The shim's app.log on Linux is
+  `$HOME/.local/share/<identifier>/logs`, which ignores `XDG_DATA_HOME`, while
+  tauri's own dirs honour it (`log_dir` in `app/src-tauri/src/lib.rs`).
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **`TerminalPane.tsx`'s `term_resize` has no `.catch`.** The transport's
+  `resize` (~:105) fires `invoke("term_resize", …)` bare, so once the engine is
+  gone it surfaces as "Uncaught (in promise)". Give it the pane's failure path,
+  or a `.catch` that logs.
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **transport-check's `rustFn` misses a ONE-LINE duplicate fn.** Its regex
+  ends a fn at the next column-0 `}`, so a duplicate written on one line has no
+  `}` of its own, is swallowed into the real fn's match, and the "more than one
+  definition" guard never fires (a multi-line duplicate is caught). Count
+  `fn <name>\b` occurrences separately from extracting the body.
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **The fsx guard cannot see a test module declared from another file.**
+  `fsx::tests`'s `live_lines` drops a column-0 `#[cfg(test)]` item, but
+  `#[cfg(test)] mod tests;` puts a whole FILE under test, which a scan of that
+  file cannot know: `serve/tests.rs` carries an `OWN_TEMP_NAMES` row, and
+  `childenv-check.mjs` a special rule, for exactly that. Teach both to read the
+  declaring `mod.rs`.
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **A new place with no provider launches Claude whatever `ai_cmd` says.**
+  `worktrees_api::ops::new_place` turns `provider: None` into
+  `harness::default_adapter()` (claude), ignoring a project's `ai_cmd = none`;
+  v0.42.0 did the same. The app always sends a provider, so only a socket
+  client meets it — and since v0.43.0 any authenticated client can. Decide what
+  "no provider" means (probably the project's own setting, `none` included).
+  (Rehearsal N2.)
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **`claude_status` is fetched twice on every "window visible".** In both
+  v0.42.0 and v0.43.x, each visibility change logged two `claude_status` curls
+  (rehearsal N3). Probably two callers pulling on one event; share the request
+  in flight. A different defect from the negative-TTL item further down.
+  _From: [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
+- **A device's fetch: what the pin does not cover yet.** `fetchpolicy`
+  (gap 17) pins a device's clone and skill preview. Three things are left:
+  - **An exact conditional rewrite.** The host can have a
+    `url.<x>.insteadOf` under `includeIf "gitdir:…"` whose value is EXACTLY
+    the device's URL. A device clone into a directory that condition matches
+    still goes to `<x>`, because git gives that tie to the host's rule. The
+    pre-flight `ls-remote --get-url` runs outside any repository, so it cannot
+    see the rule. A device would have to know the host's config to use it.
+    Closing it needs the pre-flight to run as if inside the target.
+  - **Later fetches of a device's clone are not pinned.** `fetch_origin`, a
+    new place's base and the auto-fetch dial the clone's `origin` as git
+    resolves it. That is on purpose: a project's own LAN remote is
+    legitimate. The clone keeps `http.followRedirects=false`, and its origin
+    is https, so a re-resolved name meets TLS. Revisit if Phase 2 lets a
+    device change a remote's URL.
+  - **ssh for devices.** It is refused, and the module doc says why. A pinned
+    form would need `-o HostName`/`HostKeyAlias`, no
+    `ProxyCommand`/`ProxyJump`/`ForwardAgent`, and an answer to the ssh agent
+    offering every key to a stranger's server.
+  _From: 2026-10-22, feat/p2-fetch-policy (Phase 2 gap 17)_
+
+- ~~**Before v0.42.0: drive #482 (scroll keep) in the real app.**~~ Done 2026-10-15: David ran it in the sandbox, worked fine. Only the
+  mock was measured, and AGENTS.md says refresh timing needs the real app.
+  Run `app/scripts/sandbox.sh --app` by hand (no scripted input), open a long
+  markdown file in the dock Files tab, and scroll to the middle. Then:
+  (1) leave it through three `places:changed` ticks; (2) have a Claude lane
+  append above the fold; (3) have it rewrite the file with the Write tool
+  (the truncate-then-write stub); (4) flip Files → Plan → Files, switch
+  place and back; (5) repeat once in ⌘⇧E reading mode. Each should keep the
+  paragraph you were reading. See
+  docs/sessions/2026-10-15-md-scroll-keep/.
+
+- **Drive one kimi lane in the real app: v0.43.0 shipped kimi without it.**
+  This was asked for "before the release that ships kimi"; it was raised three
+  times and the release went out without it, so kimi in the app is shipped and
+  still undriven. Everything automatable passed (bats, unit, mock harness, a
+  live CLI run on a private tmux socket), but the app itself (WKWebView
+  layout, real refresh timing, the trust note against a real `kimi_status`,
+  the meter) has not been driven — and since v0.43.0 the app is serve's
+  client, so the drive now covers that path too. `docs/kimi-manual-checks.md`
+  §10 is a numbered walk-through: new kimi place, trust modal, opener, dots,
+  send, resume, Settings → Kimi, the meter. Run it by hand in
+  `app/scripts/sandbox.sh --app`. While kimi is installed, also time real
+  `kimi web`'s SIGTERM → exit against `kimi_usage::GRACE` (2 s, never
+  measured; §9b only states it). See docs/sessions/2026-10-19-kimi-harness/
+  and [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md).
+- **Copying an MCP server to Codex puts its literal env values on argv.**
+  `mcpmigrate.rs:180` turns each literal `env` entry of a Claude user-scope
+  stdio server (status `CopyLiteralEnv`, usually an API key) into
+  `codex mcp add … --env KEY=VALUE`, which `apply()` runs via `codexmcp::run`
+  (`:389`), so the value is in `ps` for that call's life. The module warns about
+  it, and codex's CLI has no stdin or file form for `--env`. The way around it
+  is to write codex's config directly instead of going through the CLI. That is
+  not done here because worktrees never writes `~/.codex` itself (codex's own
+  state, the same rule as `~/.claude.json`), so it needs a decision first: an
+  upstream stdin form, `--env` by NAME with the value inherited from our
+  environment if codex supports that, or an explicit exception. The http branch
+  is clean, since it passes only the variable's NAME (`--bearer-token-env-var`).
+  _From: 2026-10-20, claude-token-argv (#520 review)_
+- **A kimi or Codex launch can wait ~14s behind the usage meter.** Both
+  readers (`kimi_usage::read_cached`, `codex_usage::read_cached`) hold their
+  cache lock across the probe, by design, so concurrent callers share one
+  server rather than starting several. But the launch gate (`Adapter::prepare`
+  → `quota::gate` → `usage()`) takes the same lock, so a launch that lands
+  while the app's meter is mid-probe waits for it: up to the reader's budget
+  (12–13s) plus the 2s kill grace, inline in the app's `run_op`. Options: let
+  the gate answer from the cache's last reading without waiting
+  (`try_lock`, and fail open), or probe on a worker and hand the gate the
+  previous answer. Inherited from Codex's shape; kimi copied it on purpose.
+  _From: 2026-10-19, kimi-harness (#511 review)_
+- **A Project-sheet action prints its result in a different section.**
+  `ProjectSheet.tsx` has one `log` for every `run()` (relink, force, provision,
+  init) and renders it once, at the bottom of the `health` section — about 160
+  lines below the Config section's "Write .worktrees.toml" button. So that
+  button's output, including the reason it did nothing, appears somewhere the
+  eye does not connect to the press: the reported symptom was "the button goes
+  disabled and then reappears with seemingly no effect", and the explanation
+  was on screen the whole time, in another panel. Render each action's result
+  next to the control that started it (or key the existing block to the action
+  that ran). The underlying `init` bug is fixed; this is why it could not be
+  seen.
+  _From: 2026-10-15, fix/init-template-write_
+- **572 of the bats suite's 755 `[[ ]]` assertions are inert.** A standalone
+  `[[ ]]` does not trip bats' errexit (measured on 1.12.0: a false `[ 1 -eq 2 ]`
+  in mid-test aborts, a false `[[ ... ]]` does not), so only the 183 that happen
+  to be a test's last line decide anything. They are almost all `$output` string
+  checks, which is the suite's main way of asserting behaviour — a test written
+  this way passes with the feature deleted. Convert them to
+  `grep -qF "x" <<<"$output"`, or wire up the `bats-assert` submodule already
+  vendored at `test/lib/bats-assert` and unused. Mechanical but large, and worth
+  doing in one pass so the suite's green means something; expect real failures
+  to surface as it lands.
+  _From: 2026-10-15, fix/init-template-write_
+- **106 of the bats suite's 110 negated assertions (`! cmd`) are inert too.**
+  Bash exempts a `!`-negated command from errexit, so a mid-test
+  `! tmux_session_exists x` passes whether or not the session exists (measured
+  on bats 1.12.0: `! true` mid-test passes, `! true || false` fails). Only the
+  ones that are a test's last line decide anything. Append `|| false` to each,
+  in the same pass as the `[[ ]]` conversion above; `test/slots.bats` already
+  has.
+  _From: 2026-10-22, feat/slots-config_
+- **The slots' machine default reads a container's HOST memory.** On Linux it
+  takes `/proc/meminfo` MemTotal, which a container shows as its host's (or
+  Docker VM's): measured under `docker --cpus 4 --memory 6g`, the probe read
+  4 cores (available_parallelism honours the CPU quota) and 7 GiB, not 6.
+  Reading cgroup v2 `memory.max` and taking the lower would match the CPU side.
+  Low stakes — a container rarely runs several gates — so it waits.
+  _From: 2026-10-22, feat/slots-config_
+- **Drive "Ask (main)" (#489) once in the real app.** Only the mock was
+  driven. By hand in `app/scripts/sandbox.sh --app`, on a place with a brief:
+  (1) (main) idle at an empty prompt → the prompt lands, the app switches, and
+  Enter sends it; (2) half-typed text in (main) → refused; (3) (main) on a
+  `/model` selector → "couldn't read (main)'s prompt"; (4) (main) at a shell
+  → disabled tooltip. See docs/sessions/2026-10-15-plan-ask-main/.
+
+- **Drive the `agent-instructions` review lane (#502) once in the real app.**
+  Only the mock and real git in unit/bats tests were driven. Use a scratch repo
+  under the cache dir in `app/scripts/sandbox.sh --app`, by hand: Apply rules →
+  the lane opens and its agent explains; say "apply" (no remote: main
+  fast-forwards and the session ends last); repeat and say "abandon"; and with an
+  origin, land → PR → merge → To do "Remove the place".
+  _From: [2026-10-15 rules-review-lane](docs/sessions/2026-10-15-rules-review-lane/summary.md)_
+
+- **`engine::tests::a_closed_port_under_a_pid_that_never_goes_falls_through_to_a_start_after_the_bound` flaked once on macos-latest.**
+  `app (macos-latest)` failed it at `app/src-tauri/src/engine.rs:1058` with
+  "gave up before the bound (16.584µs)" on #590's first head (run
+  41354989908), and it passed on the next run. `settle` returned at once
+  instead of waiting 300ms, so the closed port the test got from
+  `TcpListener::bind("127.0.0.1:0")` and then dropped was probably taken by a
+  parallel test, which made `settle` see an open port. Make the port probe
+  injectable (the `_in` seam, as `answer_with` takes the clock) so the test
+  scripts "closed" instead of borrowing a real port.
+  Second sighting: #587's head `e91c049` (run 41357933313, "gave up before the
+  bound (41.25µs)"), a branch that does not touch `app/src-tauri`; it passed
+  on a re-run of the failed job.
+  _From: [2026-11-01 chat-composer-scrollbars](docs/sessions/2026-11-01-chat-composer-scrollbars/summary.md),
+  [2026-11-01 sync-hubs](docs/sessions/2026-11-01-sync-hubs/summary.md)_
+
+- **Sync hubs: what #587 left out.**
+  - A batch does not re-ask when a live session appears between preview and
+    apply. That transfer is reported as failed, with the sessions named.
+    Offer a confirm on that row, as the single modal does.
+  - A batch never runs a registered `install` after a pull.
+  - AFP share ids are not measured. Older macOS reported `afp_<session>/<vol>`,
+    which would make the id change per mount (the hub would read "not
+    connected", never be swapped).
+  - `volumes()` `statfs`es every `/Volumes` entry with no deadline. Only the
+    manifest listing is bounded, so a share whose server vanished can still
+    stall a hub list.
+  - `sync_hub_list` is kept for older clients and no longer called by the app.
+  - SSH hubs are designed (`docs/sync-ssh-design.md`) and deliberately not
+    scheduled.
+  _From: [2026-11-01 sync-hubs](docs/sessions/2026-11-01-sync-hubs/summary.md)_
+
+- **`agents::tests::an_earlier_turns_mark_does_not_prove_a_stop` fails in full
+  local `cargo test -p worktrees-api` runs on David's Mac** ("Not inside a git
+  repository", `agents.rs:2013`). It failed 4 of 5 full runs on 2026-11-01,
+  including with the session's new tests skipped. It passes alone and in CI on
+  both OSes. Not investigated: find which parallel test makes its temp repo
+  undiscoverable.
+  _From: [2026-11-01 sync-hubs](docs/sessions/2026-11-01-sync-hubs/summary.md)_
+
+- **`a_real_size_change_still_reaches_the_shell` (app pty test) flaked once.**
+  It failed in one full `cargo test -p app --lib` run with "the trap shell never
+  came up" (lib.rs ~10608) and then passed on rerun. It spawns a real shell on a
+  pty and waits on a deadline, so it is probably the same scheduler-stall family
+  as `proc_cwd_follows_a_live_shell_into_a_new_directory` below. Widen the
+  deadline or poll for readiness instead of a fixed wait.
+  _From: [2026-10-15 rules-review-lane](docs/sessions/2026-10-15-rules-review-lane/summary.md)_
+
+- **Drop AGENTS.md's "personal copy outranks" paragraph.** The global
+  `~/.claude/skills/close-out` is retired (claude-skills #1, link removed by
+  its `install.sh`), so the paragraph under "Close-out ritual" that says the
+  personal copy wins on this machine is now false. It says to drop it at
+  retirement; it is an AGENTS.md edit, so it needs David's OK.
+  _From: [2026-10-15 project-rules](docs/sessions/2026-10-15-project-rules/summary.md)_
+
+- **A drift check between the menu's Repair and the sheet's Apply.**
+  `projectTodos.ts`'s `UNCOUNTED_REPAIR` (and the `rules-outdated` gate)
+  decide by row id whether "Repair / upgrade…" leads to a working button;
+  the button's enablement lives separately in `AgentSetup.tsx`
+  (`writable` / `rulesTodo` / `can`). #500 shipped a mismatch between them
+  (a blocked root's outdated block) that review caught. `todos-check.mjs`
+  already slices `remedies()` out of ProjectSheet; slice `rulesTodo` the same
+  way, and assert every `rules-*` fixture gets the same answer from both.
+  _From: [2026-10-15 project-rules](docs/sessions/2026-10-15-project-rules/summary.md)_
+
+- **Rules block v2: say `tmux -L <name>` under "Never touch".** The managed
+  block (`crates/worktrees-core/src/guidance/rules-block.md`) lists another
+  place's tree, a shared branch, `~/.claude.json` and a running app, but not
+  the user's tmux server. Inside a lane `$TMUX` is set, so a bare `tmux …`
+  (or `TMUX_TMPDIR` "isolation") talks to the real server; one probe's bare
+  `kill-server` took every session down (AGENTS.md, the `-L` note). Launched
+  sessions get it from the per-launch `worktrees` skill; a hand-started
+  session reading only the block does not. Bumping the block's text is a
+  version bump: every repo carrying v1 reads `outdated` until re-applied.
+  _From: review of #496 (2026-10-15)._
+
+- **Rules block v2: one wording for where planning files live.** The block
+  says plans are in `.planning/` inside each place; this repo's AGENTS.md
+  ("Planning docs") and `.claude/close-out.md` say the three ROOT files,
+  which is what `planning-with-files` writes. Both are gitignored and the
+  close-out skill tars whichever exists, so nothing breaks, but two
+  documents in one file now name two places. The block should say "either
+  layout" (or the generator should pick the one `planning-with-files`
+  uses). Same version-bump cost as above; do both in one v2.
+  _From: review of #496 (2026-10-15)._
+
+- **pi has no composer reader, so "Ask (main)" on a pi orchestrator checks
+  only the trust modal.** A draft in pi's box would have the prompt glued
+  onto it. A `pi::composer_on_screen` (Empty / Text / unknown → refuse),
+  captured from real pi fixtures as `docs/pi-manual-checks.md` does, would
+  close it for `plan_ask_main` and `plan_prompt` alike.
+
+- **`ops::plan_update_prompt`'s slug filter refuses legal branch names**
+  (`fix+retry`, `issue#12`, non-ASCII), because `slugify` maps only `/`. The
+  refusal is honest. Widen it to `+#@` if anyone hits it; none of those mean
+  anything to a composer.
+
+- ~~**Before v0.42.0: flip the layout by hand in the real app (#490, #495).**~~
+  **Done 2026-10-15** — David ran the layout flips (one agent resize per
+  merge/split flip, none for Classic ⇄ Mirrored, counted with a tmux
+  `client-resized` hook) and the #495 drags (nothing during a drag, at most one
+  per drop, a place row dragged from the hover-revealed nav) in
+  `sandbox.sh --app`; the app behaved. The procedure is in
+  docs/sessions/2026-10-15-dock-side-mix/ for the next time the grid changes.
+
+- **A v0.41 downgrade turns "Agent right" back into Classic.** `dock_side`
+  rides on settings rev 4 (migration keyed `from < 4`); a v0.41 build re-saves
+  rev 3 but keeps the key, so the next v0.42 launch re-derives the side from
+  `places_side`. Only after a downgrade, so left as is in #490 (review item 7).
+  Fix if it is ever reported: derive only when the RAW stored blob lacks
+  `dock_side` (it is merged over DEFAULTS before `migrate` runs, so test
+  before the merge), not on the rev. See docs/sessions/2026-10-15-dock-side-mix/.
+
+- **Automations — removed 2026-10-10; revisit later.** Built in v0.29.0
+  (#325, #326), removed by #477: "it hasn't been very useful and it is
+  confusing". Design kept in
+  [docs/proposals/automations.md](docs/proposals/automations.md). What
+  confused, read off the code and UI before deleting them: (1) **the schedule
+  never ran.** The editor offered "Every morning" / "Weekly" and rows read
+  "every morning · 08:00", over a hint that "scheduled runs arrive in the next
+  version" — phase 2 (the clock) was never built in eleven releases, so the
+  only trigger was a Run button and the headline promise was false. (2) **A
+  project-wide thing in a per-place surface.** It was a dock tab beside Files
+  and Plan, whose contents follow the selected place, but its list was the
+  same for every place and its runs deliberately ran in no place at all. (3)
+  **Too much vocabulary for one verb:** brief, scope, tier (with exactly one
+  value, `report`), run, finding, proposal, dropped, applied — before anyone
+  had seen it produce a finding worth acting on. (4) Its output overlapped
+  surfaces that already answer "what needs attention" (health verdicts, MCP
+  `place_status`, the status check's "Ask Claude"). If it comes back: ship the
+  trigger it advertises or advertise none, put it where project-scope things
+  live, and start from one concrete sweep someone keeps asking for rather than
+  a general brief runner.
+
+- **`~/.cache/worktrees` scratch has no retention.** Agents write
+  `<project>/<tree>/` scratch by convention and nothing deletes it, including
+  `remove_worktree`: 12G on 2026-10-08 (85 worktrees dirs vs 10 live places).
+  Options: delete a place's scratch dir on removal, or an age sweep (use
+  `find -mtime`, not BSD `-newermt`). Either changes what the tool deletes —
+  David's call. Never extend it to compose volumes; those go only via
+  `compose_down`. See docs/sessions/2026-10-09-investigate-ci-retention/.
+- **Orfis feedback: release verification is still owed.** Shipped ENABLED in
+  #466 after the main path was exercised by hand against a laptop endpoint.
+  Not claimed, and still the right list: a packaged `tauri build` against
+  production, a queued report surviving quit and relaunch, `429` and offline
+  retry, duplicate submission, and a stored row inspected to confirm the
+  payload carries nothing beyond the documented fields
+  (`docs/orfis-feedback.md`).
+  _From: [2026-10-08 orfis-feedback](docs/sessions/2026-10-08-orfis-feedback/summary.md)_
+- **Orfis feedback: the four form-spacing rules are jobmepls' deviation.**
+  `app/src/feedbackStyle.ts` carries them because the SDK gives the form's
+  rows no spacing at all (`gap` is on `.panel`, and the whole `<form>` is one
+  child). jobmepls' own `styles.ts` calls them "worth upstreaming" — if Orfis
+  adopts them the vendored sheet will carry them and our copy becomes
+  redundant. Check at the next re-vendor, and regenerate the sheet
+  (rem → px at 16) while you are there.
+  _From: [2026-10-08 orfis-feedback](docs/sessions/2026-10-08-orfis-feedback/summary.md)_
+- **Orfis feedback: `setTheme()` buys nothing.** It only swaps the SDK's own
+  eight colour properties, and an outer-document rule beats `:host` whatever
+  the specificity, so `[data-orfis]` in tokens.css always wins. The
+  `[data-theme]` observer in `feedbackWidget.ts` is harmless but could go.
+  _From: [2026-10-08 orfis-feedback](docs/sessions/2026-10-08-orfis-feedback/summary.md)_
+- **tmux -N: `wait_out_refusal` costs ~1s on the COMMON cold start.** tmux
+  leaves its socket behind when the server exits normally, so the first
+  `new`/`open` after every session has closed waits 5×200ms for a "refusal"
+  that is just a stale socket. Shorten it (e.g. 3×100ms) or document the cost
+  (`tmux.rs` `wait_out_refusal`). See docs/sessions/2026-10-08-tmux-no-start/.
+- **tmux -N: AGENTS.md says every call goes through `tmux::tmux()`.** Two sites
+  spawn directly and add `no_start_args()` themselves: `attach_or_switch`
+  (`tmux.rs`) and the app's pty attach (`term_open`). Name both. See docs/sessions/2026-10-08-tmux-no-start/.
+- **tmux -N: `no_start_args`' doc says attach starts a server "under a tty".**
+  The review says it can without one too; correct the comment. See docs/sessions/2026-10-08-tmux-no-start/.
+- **tmux -N: the real-tmux witness skips tmux 3.10+.** `"tmux 3."[01]*` also
+  matches `3.10`…`3.19`; anchor the minor (`3.[01]` followed by a non-digit or
+  end). See docs/sessions/2026-10-08-tmux-no-start/.
+- **tmux -N: doctor should name the protection gap on tmux < 3.2.** Below 3.2
+  there is no `-N`, and a refused socket can still orphan a server. Report it
+  and recommend upgrading (nested-lanes design §8). See docs/sessions/2026-10-08-tmux-no-start/.
+- **tmux -N: one extra `tmux -V` per CLI process.** The `-N` verdict costs one
+  spawn on first use. Note it wherever spawn counts are measured or asserted
+  (`spawn-count.sh`). See docs/sessions/2026-10-08-tmux-no-start/.
+- **Owned planning: run the cdv pilot.** Phase 1 shipped (#471, #475) but the
+  real-app pass has not been done by anyone: install a release carrying both,
+  restart cdv `(main)`'s session (stale MCP image creates pointer-less lanes),
+  adopt cdv at full, drive one new lane. Steps in
+  [the build session](docs/sessions/2026-10-09-owned-planning-p1/summary.md).
+- **Owned planning: phase 1 stragglers from #475's review.**
+  - Adding a plain folder through the git-init offer (`initRepo`, App.tsx)
+    skips the planning row — route it to `AddProjectDialog` after the init.
+  - `confirmAdd` drops the user's planning pick silently when the folder was
+    already registered (`newRoot` finds no new root) — say so in one line.
+  - `plancmd::probe_cli` spawns `worktrees plan hook --version` on every
+    `planning_status` and every full-level Claude launch; cache it per
+    path + mtime if it ever shows in a trace.
+  - `PlanningChoice` reads "(your default: off)" while the default is unset —
+    say "not chosen yet".
+  - The on-open `planning_status` re-read can land AFTER a write made while
+    it was in flight and overwrite App's newer state with the older one. Add
+    a generation guard (drop a read that started before the latest write) in
+    BOTH `ProjectSheet.tsx`'s `PlanningSheetSection` and the identical
+    pre-existing read in `PlanningPanel.tsx` (`PlanningSection`'s mount
+    effect). From #479's review.
+  - `PlanningSheetSection`'s `open` prop and its `if (!open) return` are
+    dead: it renders only inside an open sheet that is remounted per root.
+    Drop them the next time the file is touched.
+
+  See [the build session](docs/sessions/2026-10-09-owned-planning-p1/summary.md).
+- **Owned planning: phase 2 and 3 (phase 1 shipped in #471 and #475; cdv is
+  the pilot).** Phase 2:
+  - `[plan] project` (goals read from main's copy, a `project` line on every
+    place);
+  - `worktrees plan migrate|show|archive`, and archive-on-remove;
+  - the Plan tab topic picker;
+  - `[plan] show` as a repo suggestion, the folder picker and the own-hooks
+    hint;
+  - the ProjectSheet section's migrate button (the section itself shipped
+    in v0.41.0, sharing Settings → Planning's row).
+
+  Phase 3:
+  - the pi extension, after a trust-modal probe;
+  - a Codex hook trust probe;
+  - a Stop reminder via JSON `additionalContext`, only after a probe shows it
+    reaching the model;
+  - the upstream issue on the planning-with-files skill's root-only hooks.
+
+  Open decisions are in [proposal §11](docs/proposals/owned-planning.md).
+  See [the session](docs/sessions/2026-10-09-owned-planning/summary.md).
+- **Nested lanes: shallow-tree implementation and remaining decisions.** #458
+  merged the design only: opt-in hubs, first-class flat lanes, parent-aware
+  Git/close-out and scoped worktrees mutations. Settle the open choices in
+  [proposal §11](docs/proposals/nested-lanes.md), then build phase 2 after tmux
+  phase 1a routing/sandbox namespace/restart-based drain. Review policy belongs
+  to the owner, never the tool. `tmux-no-start` and `tmux-routing` are separate
+  active lanes; do not duplicate their work. See
+  [session archive](docs/sessions/2026-10-08-nested-lanes/summary.md).
+- **Tmux phase 1b: verified lease and socket recovery.** Follow #458's separate
+  design for endpoint/PID/start identity, startup serialization and bounded
+  SIGUSR1 recovery. This does not block nested lanes after phase 1a. Test on
+  isolated named servers on both platforms; the separate non-launch `-N`
+  hotfix does not protect intentional launch paths. See
+  [session archive](docs/sessions/2026-10-08-nested-lanes/summary.md).
+- **Pull requests: `sandbox.sh --app` hand test still pending.** Phase 1
+  shipped in #455 without it; David runs it before v0.40.0. Look for: a Finder
+  launch (bare PATH) finding keyring auth; app.log's `pull requests: <root>: ok
+  (N open) in Nms` lines and their cadence (selected project, visible window,
+  ~120s). See docs/sessions/2026-10-07-pr-view/.
+- **Pull requests: the remembered-tab → Files fallback WRITES.** `App.tsx`'s
+  `prsGone` effect calls `updatePanels({dock_tab: "files"})`, which freezes a
+  `place_panels` entry for a place never opened and resets the global
+  `dock_tab` seed. It also fires with the dock closed. That is the "a
+  `place_panels` field whose global twin is a SEED" trap. Substitute at render
+  instead: `eff.dock_tab === "prs" && prsGone ? "files" : eff.dock_tab`.
+  See docs/sessions/2026-10-07-pr-view/.
+- **Pull requests: `diagnostics`' `gh: None` means "on".** An older caller
+  that sends no flag still runs `gh`; say so in a comment on the parameter.
+  See docs/sessions/2026-10-07-pr-view/.
+- **Pull requests: `not_github` answers use the normal TTL.** A GitLab or
+  local-only project is re-resolved, and re-probed with `gh auth token`, every
+  time its cache entry expires. Give `not_github` a much longer TTL (it only
+  changes when the remotes do). See docs/sessions/2026-10-07-pr-view/.
+- **Pull requests: an Enterprise https remote on a non-default port.** #465
+  fixed the scp-with-any-user half (`me@host:o/r`, aliases via `ssh -G`).
+  `parse_remote` still drops an https port, so `gh` is asked about the bare host.
+  Decide whether that is the right host for a GHE on `:8443`.
+  See docs/sessions/2026-10-07-pr-view/ and docs/sessions/2026-10-08-ssh-host-alias/.
+- **Pull requests: `PrCache.entries` is keyed by project root, not by resolved
+  repo.** Two registered projects on the same GitHub repo (e.g. a clone and a
+  submodule checkout) each run their own `gh api graphql` fetch. Key the
+  snapshot by `RepoRef` and keep the per-root part (push owner, places) per root.
+  See docs/sessions/2026-10-08-ssh-host-alias/.
+- **SSH alias resolution ignores `core.sshCommand -F <file>`.** `ssh -G` reads
+  the default config, so a repo whose `core.sshCommand`/`GIT_SSH_COMMAND` points ssh
+  at another config file resolves against the wrong one, and falls back to the
+  literal host. Read the configured command's `-F` if anyone hits it.
+  See docs/sessions/2026-10-08-ssh-host-alias/.
+- **Pull requests: a `gh auth token` timeout reads as "not signed in".**
+  `probe_auth` maps `RunErr::Timeout` to `NoHostToken`, so a wedged `gh`
+  tells the user to log in. Give the timeout its own state.
+  See docs/sessions/2026-10-07-pr-view/.
+- **Pull requests: an unauthenticated GHE remote is undiscoverable.** It
+  looks like any non-GitHub host (§2), so nothing tells the user that a `gh`
+  login would light it up. If wanted: a per-repo "treat as GitHub" override in
+  `ui-state.json` (this machine's choice), never `.worktrees.toml`.
+  See docs/sessions/2026-10-07-pr-view/.
+- **Markdown path links: the name menu is cut off before it is sorted.**
+  `resolve_doc_path` stops at `DOC_NAME_CHOICES_MAX` (12) while collecting, then
+  sorts, so which 12 you see depends on `ls-files` order. Collect all, sort,
+  truncate, and title the menu "12 of N". See docs/sessions/2026-10-07-md-path-links/.
+- **`resolve_doc_paths` trusts its `root`.** An empty or relative root reaches
+  `git -C ""`, which means the current directory. Reject a non-absolute or empty root up front
+  (the same family as AGENTS.md's `git -C ""` note). See docs/sessions/2026-10-07-md-path-links/.
+- **The mock hard-codes `resolve_doc_paths`' caps (64, 12).** Import
+  `DOC_PATHS_BATCH` and mirror the choices max, so a change on the Rust side
+  cannot leave the harness answering differently. See docs/sessions/2026-10-07-md-path-links/.
+- **A failed path-link batch is not retried until the next generation.** That is acceptable
+  (the paths stay plain text), but the `mdpaths.ts` comment implies more; make it say so. See docs/sessions/2026-10-07-md-path-links/.
+- **The doc name index rebuilds every time `placesToken` moves** (roughly every 30 s while
+  anything changes). That is 20–35 ms when a bare name misses its stat. If it ever shows,
+  key the cache on the git index's mtime instead of the generation. See docs/sessions/2026-10-07-md-path-links/.
+- **Pre-existing: App's inline `onOpen` for the Plan and Files panes breaks
+  Markdown's memo.** A new arrow every App render means new props, so
+  `block()` re-runs on a big plan for every render of App (~165 ms per 1 MB).
+  `useDocPathLinks` already shields its own half with a ref; `useCallback` the
+  host props. See docs/sessions/2026-10-07-md-path-links/.
+- **The Plan tab's "open in Files" reveals nothing while gitignored files are
+  hidden.** `task_plan.md` and friends are gitignored, so with Show ignored off
+  the row is not in the listing and the reveal is (deliberately) a quiet no-op.
+  The one button whose whole job is "show me this file in Files" is the one that
+  never reveals. Options: turn on Show ignored for that open, or list the single
+  ignored path on the way down. See docs/sessions/2026-10-06-tree-reveal/.
+- **The mock's `list_dir` never canonicalises**, so `/tmp` → `/private/tmp` (and
+  any symlinked place path) is never exercised by the harness; `treePath` is
+  covered only by `treereveal-check.mjs`. A `?canonroot=` knob that serves rows
+  under a different prefix than the place path would close it. See docs/sessions/2026-10-06-tree-reveal/.
+- **Deep rows in a narrow dock overflow sideways, and the reveal ignores it.**
+  `scrollRowIntoBox` moves `scrollTop` only; a revealed row indented past the
+  tree's width stays clipped at the left. Decide whether to also set
+  `scrollLeft` (and whether rows should ellipsise instead). See docs/sessions/2026-10-06-tree-reveal/.
+- **A rapid A-then-B open leaves A's partly opened chain open.** A reveal of A
+  that has not reached its row when B arrives is replaced, but the folders it
+  already opened stay open. VS Code behaves the same; worth deciding rather than
+  inheriting. See docs/sessions/2026-10-06-tree-reveal/.
+- **Resting `+` contrast, unmeasured.** The always-visible `+` on a project row
+  uses `--txt-mute` (`rgb(86,95,137)` in tokyo-night), the token `.mini` already
+  uses, but its ratio was never measured per theme against `--bg-tree`. Compare
+  it with the app's own numbers before calling it a defect. See
+  docs/sessions/2026-10-06-nav-plus-cmdn/.
+- **⌘N with zero projects, never driven in a browser.** It calls `addProject`
+  (the folder picker); the mock was only exercised with one, several, and one
+  broken project. See docs/sessions/2026-10-06-nav-plus-cmdn/.
+- **An agent with a PTY still passes `may_attach`.** An agent whose shell
+  allocates a PTY (Codex's exec can) has ttys on stdin and stdout, so it can
+  still `switch-client` the app's client. A stricter guard needs a signal that
+  the caller is the user. One option is an env var set in agent launches, e.g.
+  `WORKTREES_AGENT=1`, which makes `attach_or_switch` refuse. See
+  [the session](docs/sessions/2026-10-03-no-steal-client/summary.md).
+
+- **`rollout_turn_since`: one enormous line is copied quadratically.** Each
+  64 KiB step re-copies the whole carry (`buf.extend_from_slice(&carry)`, then
+  `carry = buf[..hi].to_vec()`). A single line of L bytes costs about
+  L²/128 KiB of copying. A 50 MB tool result in one line is ~20 GB of memmove,
+  once per growth step that has to cross it. Fix: keep the carried bytes as a
+  list of chunks and join them only once the line's start is found. Or skip a
+  line's body once it is longer than any turn marker, because a boundary line
+  is short. Review nice-to-have 2 on #434. See
+  [the session](docs/sessions/2026-10-03-codex-turn-tail/summary.md).
+
+- **`codex_tail` assumes a rollout only GROWS.** A file at the same path that
+  is replaced by a LONGER one reads as growth. The scan then floors at the old
+  length and keeps the old file's cached turn for everything below it. A
+  shrink is handled (scanned from scratch). Codex appends to its rollouts, so
+  this is theoretical today. If it ever matters, key the cache on (inode,
+  length) or on a hash of the first line (`session_meta`). Review
+  nice-to-have 3 on #434. See
+  [the session](docs/sessions/2026-10-03-codex-turn-tail/summary.md).
+
+- **pi lanes write outside their place.** The pi lane that drafted #434
+  edited the (main) checkout as well as its own worktree; the orchestrator
+  reverted (main) by hand. pi's own fixtures also fitted inside the window
+  they were meant to exceed, so they passed on main. Until pi's lane prompt
+  or tooling keeps it in its own tree: check `git status` in (main) after
+  any pi lane, and treat its tests as unproven until they are shown red. See
+  [the session](docs/sessions/2026-10-03-codex-turn-tail/summary.md).
+
+- **Header crumb leaves a 12px gap when it collapses.** At 900px with the nav
+  pinned the project crumb is 0px wide but its flex `gap` still sits before the
+  place name. Not looked at in the real app either (only the mock, Chromium and
+  WebKit). See [the session](docs/sessions/2026-10-03-topbar-project/summary.md).
+
+- **Clone from URL…: the real-app hand test is owed.** Cancel during a large
+  clone; the folder should be gone and the dialog should say so. Also clone a
+  private repo over https with a working keychain or gh helper. This Mac has no
+  github.com https keychain entry, so only an injected gh helper was proven.
+  Optional: offer Clone on the Home screen beside New project / Import (it is
+  only in the nav's add menu today). See
+  [the session](docs/sessions/2026-10-03-clone-project/summary.md).
+
+- **In-app editor (CodeMirror 6) — parked.** Proposal in closed PR #444,
+  branch `in-app-editor-proposal` (kept on GitHub on purpose — the proposal is
+  `docs/proposals/in-app-editor.md` there, not on main). §9's five questions are
+  unanswered: admit CodeMirror 6 as a third "no UI libraries" exception (five
+  core packages, no Lezer grammars, highlighting from `highlight.ts`, behind a
+  boundary check); whether any read-only mode stays for editable text; ⌘S vs
+  autosave; writes to files outside the place; when rename/Trash land. Also in
+  it: New file / New folder from the tree. Measurements (CM6 105 KB gz vs
+  Monaco 701 KB) are in the session's `planning.tar.gz`. See
+  [the session](docs/sessions/2026-10-06-in-app-editor/summary.md).
+
+- **Two live bugs in the dock's markdown editor** (`FilesPane.tsx`
+  `SourceEditor` + `crates/worktrees-api/src/files.rs` `read_file` /
+  `write_file`), whatever happens to the in-app editor:
+  1. **CRLF is rewritten to LF on save.** A `<textarea>` normalises line breaks
+     (measured in WebKit: `"a\r\nb\r\n"` reads back `"a\nb\n"`), so the first
+     keystroke makes every line ending differ and ⌘S writes the file as LF.
+     Fix shape: `read_file` reports the EOL; the save re-applies CRLF (or the
+     view refuses to edit a mixed-EOL file).
+  2. **Non-UTF-8 is corrupted on save.** `read_file` decodes with
+     `from_utf8_lossy`, so an invalid byte becomes U+FFFD in the buffer and is
+     written back. Fix shape: report `utf8: false` and make the view read-only.
+  (A third, two saves racing on the fixed temp `.{name}.wt-tmp`, is gone:
+  since #523 each save gets its own random temp through `fsx::write_atomic`,
+  with the mode set on the handle before the rename.)
+  Each needs a fail-first test (a CRLF round-trip through `write_file` alone
+  will pass — the loss is in the textarea, so pin it in the harness too). See
+  [the session](docs/sessions/2026-10-06-in-app-editor/summary.md).
+
+- **Context usage per session (parked).** Proposal in
+  `docs/proposals/context-usage.md`; six open questions (§11) for David before
+  phase 1 — exact Claude window via a statusline hook or table + ratchet,
+  nav mark threshold-gated vs always on, a personal 1M ceiling, `ls --json`,
+  Codex's 12K-baseline arithmetic, and the `/model` hazard below. See
+  [the session](docs/sessions/2026-10-03-context-usage/summary.md).
+
+- **Claude `/model` silently changes David's default model.** In Claude Code
+  2.1.288, `/model X` writes `model` into `~/.claude/settings.json` ("saved as
+  your default for new sessions"), so a lane that runs `/model` changes the
+  model of every later launch that does not pin one — orchestrator and lanes
+  alike. Decide whether worktrees should always pin `--model` at launch, or
+  warn. Probes must pass `--model` at launch instead (line added to
+  `docs/ai-profiles-manual-checks.md`). See
+  [the session](docs/sessions/2026-10-03-context-usage/summary.md).
+
+- **Cross-project reach: the real-app and token checks are owed.** Every
+  check in `docs/cross-project-manual-checks.md` is open:
+  - reach as an agent sees it, including `place_status` against the other
+    project's nav dot;
+  - the Codex and pi composer drops — what a bracketed paste does there,
+    above all during an approval. The app refuses a drop into a waiting
+    Codex/pi pane until that is measured;
+  - a live Claude↔pi cross-project `report` and reply;
+  - **Q8:** whether Codex's auto-review sandbox binds the `worktrees mcp`
+    server it spawns, or only its shell. Needs Codex tokens;
+  - `create_worktree` into another project from a live Claude, its lane
+    opening on the provenance header;
+  - `@<project>:` in a live Claude session.
+
+  Also never seen in a built app: P0's first-launch merge of the app's old
+  `projects.json` into the registry. See
+  [the session](docs/sessions/2026-10-01-cross-project/summary.md).
+
+- **Cross-project: the drag still types an address for a foreign place.**
+  P4 lists other projects' places in the `@` menu. But the app cannot tell
+  which `worktrees mcp` version a given session holds, and a `place://…`
+  token typed into an older server resolves to nothing, silently. Switch the
+  drag to the token once the server's version is visible to the app, e.g.
+  written beside the session's probe.
+
+  Also: the `slug` descriptions in the MCP tool schemas still say "Place
+  slug". Mention `<project>:<slug>` at the next deliberate schema change;
+  some clients cache descriptions, so results carry the form today. See
+  `docs/proposals/cross-project.md` §6.3.
+
+- **Cross-project reach: what the proposal's P1b deferred.**
+  - A badge on a project header whose session prefix collides with another
+    registered project's. Doctor already reports `prefix-collision` and the
+    project's To do list counts it, but the nav says nothing.
+  - Rename and private controls in the project sheet. Today `private` lives
+    in Settings → Agent guidance → Other projects, and renaming is
+    `worktrees projects rename`.
+
+  See `docs/proposals/cross-project.md` §8 and §9.
+
+- **Cross-project messages: no per-sender share of a log.** A project at
+  `read` can fill another project's message log, and the `MAX_COUNT` prune
+  drops the oldest messages whoever sent them. That is the same power a local
+  agent has, but now across a boundary. A per-`from` share is the fix if it
+  ever matters. See the proposal's §4.1 "Known limits".
+
+- **Hand-test terminal file links and the line viewer in the real app
+  (#399, #400).** Every check ran against the mock in Chromium and headless
+  WebKit, which has no tmux, no Finder and no clipboard. Owed:
+  - in claude's pane with mouse mode ON, a ⌘-click and a right-click on a
+    link that claude never sees, while a plain drag still selects and
+    claude's own click and scroll still work;
+  - the #373 wheel routing and tmux copy-mode, unchanged;
+  - relative links after a `cd` in the tmux pane (`#{pane_current_path}`) and
+    in a dock shell (`proc_cwd`);
+  - a real Finder reveal and a real clipboard write from the link menu;
+  - WKWebView's `navigator.platform` is `MacIntel`, so the gesture is ⌘ and
+    not Ctrl;
+  - `show_doc` with a `line` from a restarted lane (a running session keeps
+    the old MCP server and the old tool schema);
+  - an app relaunch brings the marked line back with its file.
+  See [the session](docs/sessions/2026-10-01-open-file/summary.md).
+
+- **The quota refusal has never fired against a REAL spent window.** Every
+  proof of it (`test/quota.bats`, the reviews' fixture runs) goes through the
+  `WORKTREES_USAGE_PROBE` fixture seam. The live mappings
+  (`windows_from_claude`, `windows_from_codex`) and the provider's own
+  `warning` grade have not been seen to refuse anything. Next time a window
+  really is at 80%+, run `worktrees new x --brief …` and check the message,
+  exit 5 and `open x --force`. See
+  [the session](docs/sessions/2026-10-01-quota-gate-pr358/summary.md).
+
+- **A Codex quota refusal says "at 81% of its Codex window".** The refusal
+  uses `Window.label`, and for Codex that is `bucket_label`, the bucket's NAME
+  (`limitName`, falling back to "Codex"), not its span. So it never says 5h or
+  weekly, which is exactly what a user needs to decide between waiting and
+  `[quota]`. The span is available as `Limit::window_minutes`. Build the label
+  from it ("5h", "Weekly") in `windows_from_codex`, keeping the bucket name for
+  non-default buckets. Check the usage meter, which reads the same rows. See
+  [the session](docs/sessions/2026-10-03-quota-settings/summary.md).
+
+- **Should `weekly_warn_pct = 100` still allow a window the provider calls
+  `over`?** With a threshold set, the user's number REPLACES the provider's
+  grade on weekly windows, so at 100 a weekly window at 99.9% graded `over`
+  launches. That is consistent: the user asked to be stopped only at 100%. But
+  "over" at 99.9% probably means the provider rounds or has already started
+  throttling, and launching into it buys nothing. Options:
+  - an `over` grade always refuses, whatever the threshold;
+  - document 100 as "only when the provider says the window is gone".
+  Raised in the #437 review. See
+  [the session](docs/sessions/2026-10-03-quota-settings/summary.md).
+
+- **A slug re-used after `rm` counts as launched for Claude and Codex.** Their
+  `never_launched` (#358) is `!session_present`, which reads transcripts BY
+  PATH, and the old lane's transcripts outlive `rm`. So a refused `--brief`
+  launch in a re-used slug reopens WITHOUT the opener. pi avoids this with
+  its generation counter in declared state; Claude and Codex have no
+  equivalent. The fix shape is a per-place "launched" mark, or transcripts
+  newer than the place's creation.
+
+- **A first launch in a place with an OLD brief now starts on that brief.**
+  Since #358, any fresh `open` of Claude or Codex in a place where they have
+  never run sends the opener whenever `.planning/brief.md` exists. That is
+  right after a refusal. It is questionable as a handover: switching a place
+  to another agent re-runs a brief that may be finished or stale. Decide
+  whether a brief should carry "read" state, or whether the opener should be
+  limited to a refusal's retry.
+
+- **The gate can stall an offline `new` for ~15s (Claude) or ~13s (Codex).**
+  A shorter gate deadline was deferred in #358. The readers' cache and
+  backoff are shared with the app's meter, and a gate-side timeout thread
+  could orphan `codex app-server` when the CLI exits. The README documents
+  the stall. A real fix needs a deadline parameter threaded into both
+  readers, one that does not write a timeout into the shared backoff.
+
+- **What the live-agent cap does not cover yet.** `guard` (resource-guard P2)
+  caps LIVE agents per machine and per provider, and reads memory, under a
+  machine-wide launch lock — so parallel launches from any process count each
+  other, which was the "cross-process launch reservation" this item asked for.
+  Still open: a cap on BUSY lanes (live is the memory signal; busy is the
+  quota-burn signal, and `activity` already derives it), and account/provider
+  budgets that span hubs and machines, with a conservative provider bucket
+  when account identity is unavailable. The quota gate's 120s usage caches
+  inside one `worktrees mcp` process remain. A smaller hole, from #486's
+  review: `agent::live_probes` trusts `kill(pid, 0)`, so a probe file left by a
+  claude that died hard, whose pid now belongs to something long-lived, counts
+  as one agent. It is visible (the refusal names `claude pid N (cwd)`); if it
+  bites, keep a probe only when `proc_pidpath` (macOS) or `/proc/<pid>/comm`
+  names node/claude. See
+  [nested-lanes close-out](docs/sessions/2026-10-08-nested-lanes/summary.md)
+  and [resource-guard close-out](docs/sessions/2026-10-15-resource-guard/summary.md).
+
+- **Settings → "Limits" for `[limits]` and `[slots]` (resource-guard P4).**
+  Both are config-only today: the live-agent cap, the memory floor and slot
+  capacities live in `config.toml`, and the app shows only the refusal
+  ("Launch anyway"). Wanted: a Limits group writing through
+  `config::USER_CONFIG_LOCK` like `[quota]`, showing the RAM-derived default
+  and the current count, plus the "waiting for slot" chip on a place's status
+  row and the `slots` fields in `ls --json`.
+
+- **Spacing out a fan-out: launch and send gaps (resource-guard P3), waiting
+  on David.** Proposed: a shared stamp file per action
+  (`$XDG_STATE_HOME/worktrees/fanout/{launch,send}.stamp`, flock + last epoch-ms)
+  so N parallel `create_worktree`/`new`/`open` or MCP `send` calls from ANY
+  process come out `gap` seconds apart (`[fanout] launch_gap_secs = 5`,
+  `send_gap_secs = 3`, 0 = off). David: app clicks skip the launch gap. Be
+  honest about what it buys: the 2026-10-14 nudge was a raw `tmux send-keys`
+  loop, which no gap sees, and seven multi-minute gates spread over 30 seconds
+  still overlap — slots (#485) are the fix for that shape, the gap is hygiene.
+  `max_in_flight` for sends was considered and dropped: "in flight" after a
+  send only means "busy", which is a busy-lane cap (above), not a gap. See
+  [resource-guard close-out](docs/sessions/2026-10-15-resource-guard/summary.md).
+
+- **`--ai auto`: pick the provider by headroom.** The data is now in core and
+  in one shape (`quota::Window`, `harness::Adapter::usage`), so "start this on
+  whichever installed agent has the most window left" is a small step from the
+  gate that refuses the spent one. Needs a tie-break rule and a say in what
+  happens when nothing can be measured (today: fail open, which would mean
+  "fall back to the configured command").
+
+- **Hand-test agent guidance in the real app (#393, #394).** It was seen
+  working through the CLI (a live Claude `-p` with the plugin and guard, pi at
+  startup, Codex via `prompt-input`) and in headless WebKit against the mock,
+  but never in the running app. In `sandbox.sh --app`:
+  - launch one lane per harness (Claude, Codex, pi) from the app, and check
+    the pane's launch line carries the plugin / skill / rule;
+  - turn the guard on, then in a NEW Claude lane ask for `git checkout -b`
+    in `(main)` and see it refused; switch the guard off in Settings and
+    confirm the very next command is allowed (the toggle is read per call);
+  - resume a lane (`-r`) and launch one under an AI profile: both should
+    still get `--plugin-dir`;
+  - watch `ps` during app start, opening Settings → Agent guidance, and a
+    doctor sweep — no Codex MCP servers may start (the probe is launch-only,
+    because `codex debug prompt-input` starts every configured server);
+  - see the `agent-guidance` offer appear after an actual update, and stay
+    silenced after "Stop suggesting this".
+  See [the session](docs/sessions/2026-10-01-agent-guidance/summary.md).
+
+- **Hand-test the editable agent skill in the real app (#411).** It was seen
+  only in headless WebKit against the mock. No sandbox pass has been done. In
+  `sandbox.sh --app`:
+  - Edit the skill in Settings → Agent guidance and save. Launch a Claude and
+    a pi lane, and check that their `--plugin-dir` / `--skill` directory holds
+    the edit, while a lane that was already running keeps its old directory.
+  - Write a broken `~/.config/worktrees/guidance/SKILL.md` by hand. The
+    "not being used" card should appear, and a new lane should get the
+    default.
+  - **After a real update** that changes the shipped `SKILL.md`, with an edit
+    in place, check that:
+    - the `agent-guidance-changed` offer appears in the release notes and on
+      the dock rail's button;
+    - its deep link lands on the band;
+    - the three compare views render in WKWebView;
+    - Merge into the editor → Save, Keep mine, and Use the new default each
+      retire the offer;
+    - "Stop suggesting this" holds until the NEXT change to the default.
+
+    To fake an update, edit `SKILL.base.json`'s text and hash to an older
+    default.
+  See [the session](docs/sessions/2026-10-02-guidance-editable/summary.md).
+
+- **Update bubble (#413): review follow-ups, and the real-app pass is owed.**
+  - **z-index.** `.upd-bubble` is 35, above the hover-reveal nav overlay
+    (30), so a revealed Places overlay slides UNDER the bubble. Decide which
+    wins: hide the bubble while the overlay is up, or drop it below 30.
+  - **The hourly check runs `cli_binary()` every time.** That is a
+    login-shell `which` plus `--version` across several candidate paths, now
+    once an hour rather than once a launch. Cache it, or split the CLI probe
+    out of `check_update` so the poll fetches only the release tag.
+  - **Optional: Esc dismisses the bubble when focus is INSIDE it.** It
+    deliberately has no `useEscape`, which would take Esc from the terminal
+    while it is up, but a focus-scoped handler would not.
+  - **Never run in the real app.** Only the mock harness and
+    `app/scripts/update-bubble-browser.mjs` (Chromium + WebKit) have run it.
+    David still has to confirm two design calls: the bubble follows the gear
+    to the right when Places is mirrored, and the dot is `--accent` (orange
+    in gruvbox, Frost in nord) rather than a fixed blue.
+  - **The gear dot is 2.4:1 on tokyo-day's rail.** It predates #413;
+    `--accent` is low in tokyo-day app-wide, so a fix is a theme-token
+    change.
+
+  See [the session](docs/sessions/2026-10-02-update-notify/summary.md).
+
+- **Navigation history (#416): two things only the real app can settle.**
+  - **Mouse side buttons in WKWebView.** Back/forward on buttons 4 / 5
+    listens for `mouseup` with `button` 3 / 4 (`App.tsx`, beside `navStep`).
+    Only synthetic events have been seen. Check with a real mouse that
+    WKWebView delivers them at all, and that it does not also run a webview
+    back/forward of its own (the page has no history, but confirm nothing
+    reloads).
+  - **The Home arrows sit under the hover-reveal Places overlay.**
+    `.navhist-home` is absolutely positioned at the top left of `.main`. With
+    the sidebar unpinned and revealed as an overlay, the overlay covers it,
+    so ‹ › on Home cannot be reached while Places is showing. Move the pair
+    clear of the overlay (or into the Home row) and hit-test it with
+    `elementFromPoint` with the overlay up.
+
+  See [the session](docs/sessions/2026-10-02-nav-history/summary.md).
+
+- **`codex_usage::tests::fake_cli_malformed_eof_buffer_cap_and_deadline_are_bounded`
+  is real-time and flaked once on Linux CI** (#394's first run; passed on
+  re-run). It gives a fake Python CLI a 300ms deadline and asserts the
+  `timeout` reason inside 4s. A loaded runner can blow either side. Same
+  cure as #389's heartbeat test: inject the clock rather than race it.
+
+- **Agent guidance phase 3** (`docs/proposals/agent-guidance.md` §4.3, §6):
+  opt-in links of the materialised skill into `~/.claude/skills/worktrees`
+  and `~/.agents/skills/worktrees` (Codex and pi) for sessions the user
+  starts by hand; wire `guidance::VERSION` into the stale-binary warning
+  ("start a new conversation"); sweep old `$XDG_DATA_HOME/worktrees/agent/<hash>/`
+  directories (never the one a running session uses).
+
+- **Look at the offers button in the real app (#384).** It shipped on
+  `offers-check.mjs` and headless Chromium/WebKit against the mock; no one has
+  seen it in WKWebView. In `sandbox.sh --app` (with a throwaway `HOME` that has
+  no worktrees server, keeping the real `PATH` — see AGENTS.md, or no offer
+  appears):
+  - the count badge in tokyo-day and catppuccin-latte (≥ 4.5:1 computed from
+    the tokens, never seen);
+  - press "Set up…", install from the panel, and watch the count drop live
+    (every panel reports back through `on*Changed`, so it should);
+  - with Places mirrored, the button sits bottom-LEFT on the dock rail —
+    decide whether that is right.
+  See [the session](docs/sessions/2026-09-30-offers-reopen/summary.md).
+
+- **A submodule checkout inside a lane misleads `Project::discover`.** From
+  inside one, `main_root` resolves to `.git/worktrees/<lane>/modules/…`
+  (pre-existing). Since agent-guidance phase 1 (#385), the MCP server started
+  there tells the agent a stray-worktree remedy (`git worktree move`) that
+  makes no sense for a submodule. The fix belongs in `discover`, not in the
+  instructions: resolve through `git rev-parse --show-superproject-working-tree`
+  first.
+
+- **Hand-test the pi nav dot in the real app (#382, v0.34.1).** It shipped on
+  unit tests, a mock-harness run and a read-only check of a live lane's
+  derivation. No one has watched the running app. On one pi lane:
+  - the row goes green while pi works, and leaves the afterglow ring when the
+    turn finishes, but not after an Esc;
+  - `WORKTREES_PI_PROJECT_TRUST=ask`, close and reopen (same `~agent~pi`
+    name): the trust modal shows amber, and the dot clears once it is
+    answered;
+  - `/model` in the lane: the label follows within a tick;
+  - a pi in the CANONICAL session: `app.log` must not show a `places:changed`
+    re-list every 3s. That is the loop the review caught.
+  - **a pi TYPED into a place's own pane (#409):** the row's dot is pi's,
+    green while it works, and the place no longer reads as Claude. Only
+    `agent_sessions_for` is unit-tested for this; core, MCP and a live
+    throwaway-tmux probe were checked, the running app never was.
+
+  The Linux half of that detection (`ps -t pts/N`, foreground = pid ==
+  tpgid) is measured on procps-ng 4.0.4 in a container and covered by
+  fixtures; no real Linux desktop has run it.
+
+  See [the session](docs/sessions/2026-09-30-pi-nav-dot/summary.md).
+
+- **Hand-test the wheel in the real app (#373).** It shipped on the check
+  script, Rust tests and a throwaway-tmux probe; no one has scrolled a pane in
+  the app. In `sandbox.sh --app`, on a pi lane and on a plain shell pane:
+  - wheel up and down, and back to the bottom;
+  - type while scrolled back; press Esc while scrolled back;
+  - scroll back, switch to another place, come back, and type (the seeded
+    flag);
+  - an MCP `send` into a pi pane you are scrolled back in (`copy-mode -q`
+    first);
+  - drop a worktree onto a Claude pane while it is scrolled back;
+  - check that Claude's own wheel is unchanged, and that the wheel in `C-b w`
+    moves the selection.
+  See [the session](docs/sessions/2026-09-30-pi-scroll/summary.md).
+
+- **Hand-test the Codex wheel in the real app (#422).** It shipped on unit
+  tests and a throwaway-tmux probe. Lanes that are already running keep the
+  alternate screen, so relaunch a Codex lane first. Then:
+  - scroll back after a long reply, and type to return to live output;
+  - resize the window and the dock while scrolled back and while live, and
+    check that the transcript is not duplicated in history;
+  - trigger an approval prompt, check the amber dot, and answer it;
+  - send into a Codex lane you are scrolled back in.
+  See [the session](docs/sessions/2026-10-02-codex-scroll/summary.md).
+
+- **Does `--no-alt-screen` beat a user's `tui.alternate_screen` config?**
+  Unverified. If a user's `~/.codex/config.toml` forces the alternate screen,
+  and the config wins over the CLI flag, their Codex lanes still cannot be
+  scrolled. Measure it with a per-launch `-c tui.alternate_screen=…` on a
+  throwaway tmux server (never by editing `~/.codex`). If the config wins,
+  `Codex::launch_args` needs the matching `-c` as well. See
+  [the session](docs/sessions/2026-10-02-codex-scroll/summary.md).
+
+- **David: remove the stray Codex trust entry.** The codex-scroll probe
+  answered Codex's "Trust this folder?" prompt by accident, and Codex wrote
+  `[projects."/Users/davidpena/.cache/worktrees/worktrees/codex-scroll/repo"]
+  trust_level = "trusted"` into `~/.codex/config.toml` (around line 48).
+  Agents may not write that file, so delete the two lines by hand. See
+  [the session](docs/sessions/2026-10-02-codex-scroll/summary.md).
+
+- **The wheel scrolls the ACTIVE pane of a split session, not the pane under
+  the pointer.** With tmux `mouse off` there is no pointer-to-pane mapping;
+  `term_wheel` targets `=session:`. This only matters for sessions with split
+  panes, which the app creates only when a place config asks for pane 1.
+  Fixing it means a mouse-aware layer — see the next item.
+
+- **brethash's #357 (tmux `mouse on`) is still open as a possible later
+  layer.** #373 deliberately did not turn tmux's mouse on, because it moves
+  text selection from xterm into tmux copy-mode and off the `copy_text`
+  path. If #357 is picked up, re-check `term_wheel`'s routing: the outer
+  mouse mode would then always be on, every wheel would reach tmux as a mouse
+  event, and `term_wheel` would never run — tmux's own wheel bindings would
+  take over, including for pi.
+
+- **Hand-test Copy path in the real app while a session is printing.** #372
+  moved every "Copy …" to `copy_text` (pbcopy) because macOS 27's WebKit clears
+  a click's activation on every `evaluateJavaScript:`, and Tauri delivers each
+  event and terminal chunk that way. It was reproduced in a bare WKWebView and
+  covered by `clipboard-check.mjs` and a Rust test, but no one has clicked Copy
+  path in the app since. Check a non-ASCII path too. See
+  [the session](docs/sessions/2026-09-30-notallowed-error/summary.md).
+
+- **Decide whether the web clipboard path should come back once WebKit
+  321448@main ships.** That commit (2026-09-19) fixes the activation
+  regression, but it is not in macOS 27.0. The native path costs one `pbcopy`
+  spawn per copy and needs no user gesture. Until the fix is in the minimum
+  macOS the app supports, keep native first. Any other activation-gated API the
+  app adds (`window.open`, `showPicker`, fullscreen) has the same problem on
+  27.0.
+
+- **A CLI route onto the message bus, if a harness without MCP arrives.**
+  The pi proposal's first draft planned `worktrees msg report|list|wait`
+  (cwd-derived `from`) for pi, which then had no MCP. pi 0.99.1, Claude,
+  Codex and opencode all speak MCP, so it was dropped (pi-harness.md §4.6).
+  Revisit only for a harness that has a shell but no MCP client.
+
+- **The new `wait` progress and cancel are unverified with Claude Code and
+  Codex as the client.** Phase 3 made `wait` send `notifications/progress`
+  every 15s to a request carrying a `progressToken`, and stop on
+  `notifications/cancelled` or when stdin closes. That was measured live only
+  with pi as the client; Codex had no tokens during the lane. Still owed,
+  live:
+  - Does Claude Code send a `progressToken` on `tools/call`?
+  - Does it show or ignore the 15s pulses?
+  - Does pressing Esc during a `wait` really cancel it, so the server answers
+    nothing and takes the next call at once?
+  - The same for Codex.
+  See [the session](docs/sessions/2026-09-30-pi-phase3/summary.md).
+
+- **`worktrees mcp` bounds its WHOLE stdin at 8 MiB, not each line.**
+  `cmd_mcp` reads `stdin.lock().take(MAX_LINE)` once, so a long session that
+  sends 8 MiB in total gets a silent EOF — the server exits as if the client
+  hung up. The comment beside it says the intent was a per-line cap (against
+  a client that never sends a newline). Pre-existing; found in the #374
+  review. Bound each line instead (a `take` per `read_line`, or a capped
+  `read_until`). See [the session](docs/sessions/2026-09-30-pi-phase3/summary.md).
+
+- **A copied or restored checkout hides its earlier pi sessions.** pi's
+  sessions for a place count only if they are no older than the place's
+  directory (so a slug re-used after `rm` does not resume the dead lane). A
+  checkout copied with `cp -R` or restored from a backup gets a NEW birth
+  time, so its real earlier sessions drop out: no dot for them, and
+  `open -r` starts fresh. A marker of our own at creation (in the declared
+  store, cleared on `rm`) would tell the two apart. See [the session](docs/sessions/2026-09-30-pi-phase3/summary.md).
+
+- **A pi killed mid-turn and reopened reads busy until its next turn.** Its
+  session file ends on the user's message or a tool call, pi writes nothing
+  on a kill, and a resume (`open -r`) appends nothing until someone types. So
+  `pi::pi_state` reads `Busy` from the file: the place is green in both
+  `place_status` and the nav dot, although pi sits idle at its composer. This
+  is in core and predates the nav dot (#382). A composer on screen with an
+  idle border outranking a busy file, but only when the file has not grown
+  since the pane started, would close it without masking a real turn. Measure
+  what pi 0.99.1 shows after a resumed interrupted turn before choosing.
+
+- **Protect-ours is launch-time only.** The check that refuses `--approve`
+  to a place whose `.pi/mcp.json` defines `worktrees` runs when worktrees
+  launches pi. In a lane already launched with `--approve`, `/reload` makes
+  pi re-read the project's `mcp.json`, so a branch that later gains such a
+  file replaces the tools without a relaunch. Closing that needs pi's side
+  (an extension answering `project_trust`, or pi refusing a project entry
+  that shadows a user one); `docs/pi-manual-checks.md` §9 says so.
+
+- **The pi app surfaces have never been seen in WKWebView.** The model picker
+  (a `<select>` under the harness segment), the Switch agent sheet, the Launch
+  anyway dialog and Settings → pi (since phase 3 also its Worktrees tools
+  block and the "This repo:" trust line) were driven only in headless Chromium
+  against the mock. AGENTS.md records WebKit-only sizing gaps inside buttons
+  and flex rows that Chrome hides. One pass in the real app or the sandbox
+  (`app/scripts/sandbox.sh --app`, by PID only), with a pi lane on a local
+  model. The segmented control also capitalises labels, so pi shows as "Pi"
+  there; decide whether that is fine. See [the session](docs/sessions/2026-09-29-pi-phase2/summary.md).
+
+- **The pi model label after a mid-session `/model` has not been live-tested.**
+  `pi::session_model` takes the newest of the last assistant `provider/model`
+  and the last `model_change`, and pi writes `model_change` at the switch. That
+  is unit-tested but not checked live: only one model was ready on the test
+  machine, and the other configured provider is a paid one. It is section 3
+  of `docs/pi-manual-checks.md`. See [the session](docs/sessions/2026-09-29-pi-phase2/summary.md).
+
+- **The pi mark is a drawn π, not pi's logo.** `icons.tsx::PiMark` is a
+  hand-drawn path, because no logo was to hand; the other agents use their
+  brands (David's "logos over glyphs" call). Swap in pi's mark and re-balance
+  `.g-agent-pi`'s `--agent-mark` for equal ink, the way the spark and blossom
+  were measured. See [the session](docs/sessions/2026-09-29-pi-phase2/summary.md).
+
+- **A fresh pi lane's dot reads idle for its first second or two.** The
+  activity reader has no file until the opener lands as a user message, and
+  pi's border shows no status until the turn starts, so the first sample after
+  launch is idle (measured live: idle at 2s, then busy). MCP `wait` already
+  needs two quiet samples in a row for pi; the nav dot has no such rule. Either
+  treat a pi session younger than a few seconds with no file as busy, or accept
+  the blink. See [the session](docs/sessions/2026-09-29-pi-phase2/summary.md).
+
+- **Codex `-m` was never launched live.** `--model` for Codex maps to `-m`
+  and is unit-tested only (Codex was out of tokens that day). One real `open
+  --ai codex --model <id>` should confirm the flag's position (it rides in the
+  adapter's head words, before a `resume` subcommand, and is never passed on a
+  resume). See [the session](docs/sessions/2026-09-29-pi-phase2/summary.md).
+
+- **Headless Chromium logs an xterm `dimensions` TypeError on a session swap.**
+  It comes from `Viewport.syncScrollArea` after a terminal is disposed, and
+  surfaced while driving pi↔Claude switches in the mock. It is probably the
+  same for Claude↔Codex and harmless in WKWebView, but unverified. Check once
+  in the real app; if real, guard the disposal order in `TerminalPane`. See
+  [the session](docs/sessions/2026-09-29-pi-phase2/summary.md).
+
+- **A long-lived `worktrees mcp` keeps serving a replaced binary, silently.**
+  Each agent session starts its server once; after an install, every running
+  session answers from old code. On 2026-09-27 ten servers were running, some
+  from four days earlier, and a peer reported two already-fixed bugs as live.
+  Cheap fix: record the executable's mtime/inode at startup and, when it
+  changes, add a line to every tool reply ("this server predates the installed
+  worktrees vX; reconnect with /mcp") and flag it in `doctor`. See
+  [the session](docs/sessions/2026-09-27-codex-live-testing/summary.md).
+
+- **`running_model` is still an app-side match, not an adapter method.**
+  `harness::Adapter::running_model` now exists (Codex and pi implement it, and
+  `place_status` uses pi's), but `lib.rs::live_model` still dispatches
+  `"claude"`/`"codex"`/`"pi"` by id because Claude's
+  reader caches transcript tails in the app and logs a failed read through
+  `applog`; moving it into `harness::Adapter` would swallow that error (core
+  cannot log). Move it once core has a log seam, or pass a logger in. See [the session](docs/sessions/2026-09-29-harness-phase1/summary.md).
+
+- **`launch_env` rides in the pane's shell prefix, which is tmux argv.**
+  `harness::Adapter::launch_env` is empty for both harnesses and is emitted by
+  `AiLaunch::shell_prefix`. That is fine for plain values and wrong for a
+  per-launch SECRET (opencode's `OPENCODE_SERVER_PASSWORD`): it would be
+  visible in `ps` and tmux's command line. The harness that first needs one
+  picks the channel (env file, `tmux set-environment`); the trait doc says so.
+  See [the session](docs/sessions/2026-09-29-harness-phase1/summary.md).
+
+- **Finish hand-checking window restore, then quiet its log.** A real
+  full-screen restore is confirmed in `app.log`. Still unobserved: leaving full
+  screen after a restore lands on the pre-full-screen frame, the switch off
+  gives the default window, and a frame on a detached display falls back to
+  macOS placement. After that, drop the per-change `window state saved` line
+  and keep the restore lines. See
+  [the session](docs/sessions/2026-09-23-restore-window/summary.md).
+- **The docs page's `⌘+` has never been tried in Safari, which is where the
+  complaint came from.** The page now binds `⌘+`/`⌘−`/`⌘0` and calls
+  `preventDefault` so the browser does not zoom underneath it. Chrome honours
+  that; Safari has historically let a menu-item shortcut win, and nobody has
+  checked. The Chrome extension refuses to send those chords at all, so the
+  session could only dispatch a synthetic `KeyboardEvent` — which proves our
+  handler runs, not that the browser's own zoom is suppressed. The original
+  symptom (Safari zooms, then resets) was never explained either; nothing in
+  the bundle can cause or fix browser page zoom, which is the argument for the
+  page owning its own. If ⌘+ still page-zooms there, the buttons work
+  regardless and the binding moves to a chord Safari does not own.
+  _From: [2026-09-23 docs-viewer-zoom](docs/sessions/2026-09-23-docs-viewer-zoom/summary.md)_
+
+- **A mermaid diagram does not scale with the docs page's reading size.**
+  `Mermaid.tsx` sets no `fontSize`, so mermaid lays its SVG out at its own
+  default in px and injects its own `<style>`; `.mermaid-host svg` carries
+  `max-width: 100%; height: auto`, which only ever scales it DOWN to fit. At
+  175% the prose is 23px and a diagram's labels are still 16px. Reasoned from
+  the config and the sheet, NOT measured — the docs server was down by
+  close-out. The likely fix is a `fontSize` derived from the zoom at render
+  time, which means re-rendering the diagram on a zoom step rather than
+  restyling it.
+  _From: [2026-09-23 docs-viewer-zoom](docs/sessions/2026-09-23-docs-viewer-zoom/summary.md)_
 
 - **Codex needs a manual check doc, like AI profiles have.** Bats has no fake
   `codex`, so the live side is unguarded: a Claude → Codex → Claude switch
@@ -14,15 +1396,34 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   `/model` in the Codex TUI should change it within a few seconds with no
   message sent. That case was verified only at the snapshot level, because the
   rollout event it relies on (`thread_settings_applied`) is Codex's to rename.
+  Same for the nav dots: a turn lights green and ends in the afterglow ring,
+  and Esc ends it with no ring — they ride `task_started` / `task_complete` /
+  `turn_aborted`, also Codex's to rename.
   _From: [2026-09-23 codex-support](docs/sessions/2026-09-23-codex-support/summary.md),
   [2026-09-23 model-label](docs/sessions/2026-09-23-model-label/summary.md)_
+
+- **The Codex amber dot reads the screen, and the screen is Codex's to
+  change.** `codex::waiting_on_screen` matches the modal footers of the
+  0.157.1 TUI ("Press enter to confirm or esc to cancel", "to submit
+  answer"/"to submit all"). A reworded footer degrades quietly to busy (green)
+  rather than a false amber, so nothing will complain. Add it to the Codex
+  manual check: park a turn on an approval and on a plan-mode question, and
+  watch the dot go amber and back; then open `/model` and `/permissions` mid-turn
+  and check it stays green (on 0.157.1 their footers are "enter select · esc
+  back", and `/experimental`'s is "space toggle · enter save · esc save/close",
+  so neither matches). MCP elicitation's footer was never captured. Also kill a
+  codex mid-turn (`kill <pid>`): the dot must clear within a tick, since
+  nothing writes `turn_aborted` and only the pane going back to its shell says
+  so. Re-probe `notify` for an `approval-requested` event on each Codex
+  upgrade too — if it ever fires, it is the better source.
+  _From: codex-activity-nav (2026-09-26)_
 
 - **`CODEX_WATCH` keeps a removed project's worktrees.** The poll re-checks
   the model of every worktree a snapshot last saw with live Codex. A worktree
   is dropped only when a later snapshot of ITS repo sees Codex down, so
   removing the project while Codex runs leaves the entry until the app
   restarts. That costs a few `read_dir` calls per tick. Prune against
-  `read_projects` in `codex_models_moved`.
+  `read_projects` in `codex_tick` (was `codex_models_moved`).
   _From: [2026-09-23 model-label](docs/sessions/2026-09-23-model-label/summary.md)_
 
 - **`codex::session_present` opens every rollout on each launch.** It walks all
@@ -40,31 +1441,6 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   feasibility). CLAUDE.md's Architecture → Agents paragraph still describes
   agents as Claude-only; update it alongside.
   _From: [2026-09-23 codex-support](docs/sessions/2026-09-23-codex-support/summary.md)_
-
-- **An intermediate directory symlink is still resolved for `[docs]` paths.**
-  `symlink_metadata` refuses to follow only the FINAL component, so
-  `root.join(rel)` and `resolve_rel`'s per-component `read_dir` both walk
-  THROUGH a linked parent: a `[docs] index = "docs/index.md"` or a declared
-  `docs/api` resolves through a `docs -> ../shared-docs` and lists files from
-  outside the place. The walk's own module note claims it "never leaves `root`,
-  because it never follows the one thing that could", and for a tree root and
-  for every entry inside a tree that is true — this is the seam between them.
-  **The symptom today is a row that will not open, not a silent leak**, which is
-  worth knowing before this is ranked as a security item: `docserver::safe_under`
-  canonicalises and requires the result under the canonical root, so it already
-  403s exactly the rows an intermediate link lets the index list. The index and
-  the server disagree, and the index is the one that is wrong.
-  Pre-dates the docs index; the `.planning` instance of it was closed when the
-  working-memory step landed (that one is a constant, so gating it costs one
-  lstat and nothing else). The WRITE side is untouched and out of the index's
-  scope: `ops::write_brief` `create_dir_all`s and writes through a `.planning`
-  symlink at `cmd_new`, which is creation rather than listing. Closing the
-  general case is a behaviour DECISION, not a patch: a repo symlinking its docs directory into a monorepo sibling is a
-  reasonable thing to do, and refusing it silently drops that repo's whole tree.
-  Probably: resolve each component with lstat, and when a link is found, allow
-  it only if its target canonicalises back under the place root — which is the
-  rule `docserver::safe_under` already applies at read time, one layer later.
-  _From: [2026-09-21 planning-docs-index](docs/sessions/2026-09-21-planning-docs-index/summary.md)_
 
 - **`proc_cwd_follows_a_live_shell_into_a_new_directory` is order-dependent.**
   It failed once inside a full `cargo test -p app --lib` run (134 passed, 1
@@ -108,13 +1484,13 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   disposed.
   _From: [2026-09-20 terminal-history](docs/sessions/2026-09-20-terminal-history/summary.md)_
 
-- **`fn claim` is never used** (`app/src-tauri/src/viewer.rs`) — the one
-  warning `cargo check -p app` now emits. Arrived with #311; left alone here
-  because silently editing another change's file inside an unrelated PR is
-  worse than the warning.
-  _From: [2026-09-20 terminal-history](docs/sessions/2026-09-20-terminal-history/summary.md)_
-
-- **The personal skills repo has no remote, and that already cost it once.**
+- ~~**The personal skills repo has no remote, and that already cost it once.**~~
+  Resolved for THIS repo by #496 (2026-10-15): the close-out skill is now
+  tracked here at `.claude/skills/close-out`, written by `worktrees rules
+  apply`, so losing `~/workspace/claude-skills` no longer loses it. That repo
+  also has a remote now (`penard-monkey/claude-skills`), and its global copy
+  is due to be retired once the other repos carry the pack.
+  Original note:
   `~/workspace/claude-skills` — which CLAUDE.md and `.claude/close-out.md`
   both point at — was gone from the machine. The 2026-08-10 session that
   created it recorded the gap in its own follow-ups ("it exists on this
@@ -911,6 +2287,23 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   before it trains everyone to re-run CI on red.
   _From: [2026-08-07 power-consumption session](docs/sessions/2026-08-07-power-consumption/summary.md)_
 
+- **Flaky test: `codex_usage::tests::fake_cli_auth_classification_and_rpc_failure_do_not_invent_logout`**
+  (`crates/worktrees-core/src/codex_usage.rs`) failed on ubuntu CI only, on
+  #443's first run (run 37462006555): `left: "unavailable"`, `right:
+  "unsupported_auth"`. That PR touches no core code, and the same tree passed
+  on the next run and locally. A fake-CLI test, so look first at what it races
+  against (spawn timing, a timeout that a slow runner crosses) before the
+  classification itself. Two leads from 2026-10-21: a fake CLI that fails to
+  spawn reads as `unavailable`, and #526's Linux run lost a codex_usage
+  fake-CLI test to ETXTBSY (another test's fork holding the fake's write fd;
+  `fix/test-exec-etxtbsy`), so re-check this one once that lands. And
+  codex_usage still has the shape #522 took out of kimi_usage: a hard 2 s
+  `Drop` grace (`codex_usage.rs` ~:199) and 2 s wall-clock waits in its
+  fake-CLI lifecycle test. A failure that lasts ≈ the bound (read the
+  previous sorted test's finish against FAILED in the CI log) is a timeout,
+  not a lost signal.
+  _From: 2026-10-06 in-app-editor lane (#443); [2026-10-21 server-edition](docs/sessions/2026-10-21-server-edition/summary.md)_
+
 - **Links in release notes still print raw.** `renderInline` (App.tsx) now
   handles `code`, `**strong**` and `*em*` — the markup the changelog bullets
   actually use — but not `[text](url)`. Nothing renders wrong today: links
@@ -1030,6 +2423,18 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   Also out of reach: 4 registered worktrees outside `.worktrees/` (three under
   `.dmux/`, one sibling) that `provision --all` cannot see.
   _From: [2026-07-28 project-settings session](docs/sessions/2026-07-28-project-settings/summary.md)_
+
+- **A `[compose] project` template on a `_`-led prefix names a stack docker
+  refuses.** Since gap 8 a prefix never starts with `-`; one that would (a
+  checkout in `.dotfiles`, `[project] prefix = "-x"`) starts with `_`. So
+  `project = "{prefix}-wt-{slug}"` renders `_x-wt-feat`, and Docker Compose
+  (v5.1.4, measured) refuses it: a project name must "start with a letter or
+  number". The `-x-wt-feat` it rendered before was refused in the same words,
+  so nothing that worked broke, but no `-`- or `_`-led prefix has ever been
+  able to run a compose stack. The shape of a fix: `compose_project_name`
+  trims leading `_`/`-` after `sanitize_prefix`, and `recorded_compose_project`
+  the same, so teardown still names what was started.
+  _From: Server Edition Phase 2, slice 0 (`fix/p2-slice0-hardening`; the proposal's §8, gap 8)_
 
 - **Project-settings polish** — small, all from the same session:
   - `app/src/mock/install.ts`'s `SUGGESTED_TOML` is a hand-written fixture, not
@@ -1497,12 +2902,15 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   is fed App's startup probe, which runs with `repo: null`, and
   `mcpsetup::status` only consults the local and project scopes with a repo in
   hand. So a machine that registered the server per-project is covered and still
-  gets offered it — a purple gear dot and a release-notes band — until Settings
+  gets offered it — the dock rail's offers button and a release-notes band — until Settings
   → Claude re-probes with the repo and silently corrects the state. Inherited
   from the Home card, but that card sat on one screen behind a project
-  precondition and the dot is on every screen. Either re-probe with `sel?.repo`
+  precondition and the rail button is on every screen. Either re-probe with `sel?.repo`
   when a place is selected, or probe once with the first project root.
   _From: [2026-09-19 mcp-offer-surfaces](docs/sessions/2026-09-19-mcp-offer-surfaces/summary.md)_
+  Since #384 (v0.34.1) the false offer is also counted by the dock rail's
+  button until the user silences it
+  ([2026-09-30 offers-reopen](docs/sessions/2026-09-30-offers-reopen/summary.md)).
 
 - **`cli-missing` could become an offer now.** It is deliberately silent so it
   cannot raise a second banner competing with Settings → Updates, which already
@@ -1549,7 +2957,12 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   annotations, which never appears in `gh pr checks`. It runs only on `v*` tags,
   so the first exercise would have been a release. A ~5-line "parse every file in
   `.github/workflows/`" step in the `lint` job closes the whole class. Found by
-  a human opening the run.
+  a human opening the run. Half-addressed since #513: release.yml now also runs
+  on every packaging PR (release-dry-run.yml calls it with `dry_run: true`), so
+  it is no longer tag-only — but a caller whose callee fails to parse is itself
+  a zero-job startup failure, still absent from `gh pr checks`, so the parse
+  step (or actionlint, which also catches a missing required input) still
+  stands.
   _From: [2026-09-20 live-docs-viewer](docs/sessions/2026-09-20-live-docs-viewer/summary.md)_
 
 - **`image_refs` reports images inside 4-space indented code blocks.** It has no
@@ -1574,3 +2987,6 @@ close-out ritual (global `/close-out` skill; this repo's settings in
   dependency was dropped rather than waited on. Nothing here depends on it any
   more; the entry exists so the reason is not relearned.
   _From: [2026-09-20 live-docs-viewer](docs/sessions/2026-09-20-live-docs-viewer/summary.md)_
+
+- **Homebrew tap — considered and DECLINED (2026-10-09).** Do not re-propose.
+  _From: [2026-10-09 brew-tap](docs/sessions/2026-10-09-brew-tap/summary.md)_

@@ -10,7 +10,9 @@
 //! `updatedAt` can be minutes old while genuinely still busy — so nothing here
 //! expires by age. Liveness is PID-alive (stale files for dead pids are never
 //! cleaned on crash). Everything degrades to "no agent": missing/unreadable dir
-//! → none; unparseable file → skipped; dead pid → skipped.
+//! → none; unparseable file → skipped; dead pid → skipped. A live pid's file
+//! that does not parse is skipped too, but NAMED (`scan_probes`), so a session
+//! worktrees cannot see can be explained rather than just missing.
 //!
 //! This used to live in the app (the nav's busy/waiting dots). It moved here so
 //! the MCP server's `place_status` and the app read ONE truth — an orchestrator
@@ -41,6 +43,11 @@ pub struct ClaudeProbe {
     /// `interactive`, `background`, …
     #[serde(default)]
     pub kind: Option<String>,
+    /// `cli` for the pane's Claude; `sdk-cli` for `claude -p`, `sdk-py` for
+    /// Python Agent SDK children. A child inherits the parent's tmux address,
+    /// so the pane alone cannot distinguish it from the agent that owns it.
+    #[serde(default)]
+    pub entrypoint: Option<String>,
     #[serde(default)]
     pub version: Option<String>,
     /// Set when this session handed its turn to a background job. `Option` is
@@ -62,6 +69,94 @@ pub struct ClaudeProbe {
     /// live under `~/.claude`.
     #[serde(skip)]
     pub root: std::path::PathBuf,
+    /// Where this Claude runs NOW: the live pane its `tmux` field names, once
+    /// [`locate`] found it in a pane list. Not in the file. `None` until then,
+    /// and for a probe outside tmux, whose pane is gone, or whose pane does
+    /// not vouch for it (`probe_pane`).
+    #[serde(skip)]
+    pub live: Option<LivePane>,
+}
+
+/// The pane a Claude runs in now, as [`locate`] found it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LivePane {
+    /// `#{pane_current_path}`: the place it is in, which a folder renamed
+    /// since it started has moved, while its `cwd` has not.
+    pub dir: String,
+    /// The session the pane is in, which a rename has moved the same way.
+    pub session: String,
+}
+
+impl ClaudeProbe {
+    /// The CLI Claude that can own an interactive tmux pane. Background jobs
+    /// may still work for this place, but they cannot supply that pane's chat
+    /// transcript or model even if they inherited its tmux address.
+    pub fn is_interactive_cli(&self) -> bool {
+        self.kind.as_deref() != Some("background") && self.entrypoint.as_deref().is_none_or(|e| e == "cli")
+    }
+
+    /// Whether this probe represents an agent in a place. Claude's SDK/print
+    /// children inherit the interactive parent's tmux pane and cwd, and may
+    /// even say `kind: interactive`; their `entrypoint` identifies them. Older
+    /// probes without that field still count. A background job has its own
+    /// probe and must keep reporting work after its parent parks a turn.
+    pub fn represents_place_agent(&self) -> bool {
+        self.kind.as_deref() == Some("background") || self.is_interactive_cli()
+    }
+
+    /// The directory this Claude is in, which every probe-to-place match keys
+    /// on (`agents_at`, the dots, `place_status`): its live pane's once
+    /// located, else the `cwd` it started in. Claude never rewrites `cwd`, so
+    /// for a project whose folder was renamed it names a folder that is gone.
+    /// A transcript is still found under `cwd`, where Claude filed it.
+    pub fn place_dir(&self) -> &str {
+        self.live.as_ref().map_or(self.cwd.as_str(), |l| l.dir.as_str())
+    }
+
+    /// The tmux session it runs in: its live pane's once located, else the
+    /// name in its `tmux` field, which a session rename leaves behind.
+    pub fn session(&self) -> Option<&str> {
+        self.live.as_ref().map(|l| l.session.as_str()).or_else(|| self.tmux.as_deref().and_then(session_name))
+    }
+}
+
+/// THE rule for where a probe's Claude is: the cwd of the live pane its
+/// `tmux` field names, else its `cwd`. One snapshot, no spawn.
+pub fn probe_dir<'a>(p: &'a ClaudeProbe, panes: &'a crate::tmux::PaneList) -> &'a str {
+    probe_pane(p, panes).map_or(p.cwd.as_str(), |pane| pane.path.as_str())
+}
+
+/// The pane `p`'s `tmux` field names, when it vouches for the probe. A pane id
+/// is unique only per tmux SERVER, and a probe can come from a Claude on
+/// another one (a sandbox sharing `$HOME`): a pane with the same id there is
+/// not this Claude's. So the pane must agree with the probe on something
+/// besides the id — its session is the one the probe names, or its path is
+/// the probe's `cwd` — or the probe's `cwd` must be gone from disk, which is
+/// the moved folder this exists for (its session renamed too, by
+/// `adopt`). The stat runs only for a pane that agrees on neither.
+fn probe_pane<'a>(p: &ClaudeProbe, panes: &'a crate::tmux::PaneList) -> Option<&'a crate::tmux::Pane> {
+    let tmux = p.tmux.as_deref()?;
+    let pane = panes.pane(pane_id(tmux)?)?;
+    let agrees = session_name(tmux) == Some(pane.session.as_str()) || pane.path == p.cwd || !std::path::Path::new(&p.cwd).exists();
+    agrees.then_some(pane)
+}
+
+/// Locate every probe against `panes` (`ClaudeProbe::live`), from the one
+/// snapshot the caller already holds.
+pub fn locate(probes: &mut [ClaudeProbe], panes: &crate::tmux::PaneList) {
+    for p in probes {
+        p.live = probe_pane(p, panes).map(|pane| LivePane { dir: pane.path.clone(), session: pane.session.clone() });
+    }
+}
+
+/// [`live_probes`], located against `panes` when there is a pane list: what
+/// every reader that maps a probe to a place starts from.
+pub fn live_probes_in(panes: Option<&crate::tmux::PaneList>) -> Vec<ClaudeProbe> {
+    let mut probes = live_probes();
+    if let Some(pl) = panes {
+        locate(&mut probes, pl);
+    }
+    probes
 }
 
 /// True when this probe's `busy` is residue from PARKING rather than live work.
@@ -113,7 +208,8 @@ pub fn effective_state(p: &ClaudeProbe) -> String {
 }
 
 /// Scan `<config dir>/sessions/*.json` for EVERY config root and keep only
-/// LIVE-pid probes with a cwd. Any I/O or parse failure degrades to "skipped".
+/// LIVE-pid place-agent probes with a cwd. Every failure degrades to "skipped"; the ones a
+/// caller should be able to explain are in [`scan_probes`].
 ///
 /// Every root, not just `~/.claude`: a profiled session writes its probes under
 /// the profile's own dir, so a $HOME-only scan would leave profiled places
@@ -121,8 +217,94 @@ pub fn effective_state(p: &ClaudeProbe) -> String {
 /// Union is safe because each probe carries its own `cwd` and `pid`, so it is
 /// self-describing: nobody needs to know which profile a place is bound to.
 pub fn live_probes() -> Vec<ClaudeProbe> {
-    let mut out = Vec::new();
-    for root in crate::profile::claude_config_dirs_all() {
+    scan_probes().probes
+}
+
+/// A probe file of a LIVE pid that worktrees cannot read: its bytes are not a
+/// JSON value (a write cut short, garbage) or the read itself failed. Its
+/// session is alive and missing from every reader at once — the agent rows,
+/// the dots, `place_status` — so this is how one of them says why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableProbe {
+    pub path: std::path::PathBuf,
+    /// The file's stem: Claude names a probe `<pid>.json`, and the bytes that
+    /// would say so are the ones that did not parse.
+    pub pid: i32,
+    pub error: String,
+    pub mtime: Option<std::time::SystemTime>,
+}
+
+impl UnreadableProbe {
+    /// The path as a person would type it: `~/.claude/sessions/5389.json`.
+    pub fn shown(&self) -> String {
+        shown_under(&self.path, &std::env::var("HOME").unwrap_or_default())
+    }
+}
+
+fn shown_under(path: &std::path::Path, home: &str) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if !home.is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}
+
+/// `live_probes`, and the live pids' files it had to skip.
+#[derive(Debug, Default)]
+pub struct ProbeScan {
+    pub probes: Vec<ClaudeProbe>,
+    pub unreadable: Vec<UnreadableProbe>,
+}
+
+/// [`live_probes`] with its unreadable files, each logged once per (path,
+/// mtime): the 3 s poll scans on every tick.
+pub fn scan_probes() -> ProbeScan {
+    let scan = scan_probes_in(&crate::profile::claude_config_dirs_all(), pid_alive);
+    let mut seen = UNREADABLE_LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+    for u in not_yet_logged(seen.get_or_insert_with(Default::default), &scan.unreadable) {
+        crate::logsink::log(
+            "warn",
+            &format!(
+                "claude session file {} (pid {}) cannot be read: {} — that session is missing from the agent rows, \
+                 the dots and place_status until Claude rewrites the file",
+                u.path.display(),
+                u.pid,
+                u.error
+            ),
+        );
+    }
+    scan
+}
+
+type LoggedKey = (std::path::PathBuf, Option<std::time::SystemTime>);
+static UNREADABLE_LOGGED: std::sync::Mutex<Option<std::collections::HashSet<LoggedKey>>> = std::sync::Mutex::new(None);
+
+/// The files in `now` that `seen` has not logged at this mtime, which it then
+/// records. `seen` keeps only what is unreadable NOW, so it stays as small as
+/// the problem, and a file that heals and breaks again is said again.
+fn not_yet_logged<'a>(seen: &mut std::collections::HashSet<LoggedKey>, now: &'a [UnreadableProbe]) -> Vec<&'a UnreadableProbe> {
+    let key = |u: &UnreadableProbe| (u.path.clone(), u.mtime);
+    seen.retain(|k| now.iter().any(|u| key(u) == *k));
+    now.iter().filter(|u| seen.insert(key(u))).collect()
+}
+
+/// The FIRST JSON value of a probe file, whatever follows it. A probe written
+/// shorter over a longer one without truncating keeps the longer one's tail:
+/// (main)'s file, written 2026-10-28 by Claude Code 2.1.301 and found
+/// 2026-10-29, was a whole object and one more `}`, and its live session was
+/// missing from every reader until Claude next rewrote the file. The first
+/// value IS the new write. Only this reader of a file worktrees does not own
+/// takes trailing bytes; nothing else should on its strength.
+pub fn parse_probe(bytes: &[u8]) -> Result<ClaudeProbe, serde_json::Error> {
+    match serde_json::Deserializer::from_slice(bytes).into_iter::<ClaudeProbe>().next() {
+        Some(first) => first,
+        None => serde_json::from_slice(bytes), // empty: its own "EOF" error
+    }
+}
+
+/// `scan_probes` over `roots`, with liveness injected so a test owns both.
+pub fn scan_probes_in(roots: &[std::path::PathBuf], pid_alive: impl Fn(i32) -> bool) -> ProbeScan {
+    let mut out = ProbeScan::default();
+    for root in roots {
         let entries = match std::fs::read_dir(root.join("sessions")) {
             Ok(e) => e,
             Err(_) => continue, // dir missing/unreadable → nothing from this root
@@ -132,19 +314,29 @@ pub fn live_probes() -> Vec<ClaudeProbe> {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            let bytes = match std::fs::read(&path) {
-                Ok(b) => b,
-                Err(_) => continue,
+            let error = match std::fs::read(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // its session ended mid-scan
+                Err(e) => e.to_string(),
+                Ok(bytes) => match parse_probe(&bytes) {
+                    Ok(mut probe) => {
+                        probe.root = root.clone();
+                        // A dead pid (a crashed session's stale file) → skip.
+                        if !probe.cwd.is_empty() && pid_alive(probe.pid) && probe.represents_place_agent() {
+                            out.probes.push(probe);
+                        }
+                        continue;
+                    }
+                    // A whole JSON value without pid/cwd/status is not a probe
+                    // (nothing is unreadable about it): skipped, as always.
+                    Err(e) if e.is_data() => continue,
+                    Err(e) => e.to_string(),
+                },
             };
-            let mut probe: ClaudeProbe = match serde_json::from_slice(&bytes) {
-                Ok(p) => p, // missing pid/cwd/status → parse fails → skip
-                Err(_) => continue,
-            };
-            probe.root = root.clone();
-            if probe.cwd.is_empty() || !pid_alive(probe.pid) {
-                continue; // dead pid (or crashed-session stale file) → skip
+            let pid = path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<i32>().ok());
+            if let Some(pid) = pid.filter(|p| pid_alive(*p)) {
+                let mtime = entry.metadata().ok().and_then(|m| m.modified().ok());
+                out.unreadable.push(UnreadableProbe { path, pid, error, mtime });
             }
-            out.push(probe);
         }
     }
     out
@@ -187,15 +379,15 @@ fn rank(state: &str) -> u8 {
 /// The agents running in the place at `path`, most active first. Pure: takes
 /// the probes so the ordering is testable without a filesystem.
 ///
-/// Matched on `cwd == path` — the same key the app's dots use. Paths are
-/// compared raw: a probe's cwd and a place's `path` both derive from the same
-/// realpath-normalized worktree dir. A subagent fork or a `claude` started by
-/// hand in the dock's shell shares the cwd and is listed too; `tmux` and `kind`
-/// tell them apart.
+/// Matched on `place_dir() == path` — the same key the app's dots use: the
+/// probe's live pane's cwd once `locate`d, else its `cwd`. Paths are compared
+/// raw: both derive from the same realpath-normalized worktree dir. A
+/// subagent fork or a `claude` started by hand in the dock's shell shares the
+/// dir and is listed too; `tmux` and `kind` tell them apart.
 pub fn agents_at(probes: &[ClaudeProbe], path: &str) -> Vec<Agent> {
     let mut out: Vec<Agent> = probes
         .iter()
-        .filter(|p| p.cwd == path)
+        .filter(|p| p.represents_place_agent() && p.place_dir() == path)
         .map(|p| Agent {
             provider: "claude",
             state: effective_state(p),
@@ -243,6 +435,82 @@ pub fn pane_id(tmux: &str) -> Option<&str> {
 pub fn session_name(tmux: &str) -> Option<&str> {
     let (s, _) = tmux.split_once(':')?;
     if s.is_empty() { None } else { Some(s) }
+}
+
+// ── where a session's transcript is ──────────────────────────────────────────
+// Claude files a transcript under the project folder of the cwd the session
+// was BORN in, and keeps appending there when `claude --resume <id>` picks it
+// up from another folder; the probe's `cwd` is the resume's. Measured on
+// Claude Code 2.1.325 (2026-11-14): the probe file carries NO transcript path
+// (its keys: asksForConvertedSkills, cwd, entrypoint, kind,
+// messagingSocketPath, name, nameSince, nameSource, peerFeatures,
+// peerProtocol, pid, pidDomain, procStart, sessionId, startedAt, status,
+// statusUpdatedAt, tmux, updatedAt, version), so the folder is found, not read.
+
+/// How long a search that found the session in NO folder is believed. The
+/// poll asks for every live probe each tick; a fresh session has written no
+/// file yet, and re-walking `projects/` for it every 3 s buys nothing.
+const TRANSCRIPT_MISS_SECS: u64 = 30;
+
+/// A search answer per (claude root, session id): the file found in another
+/// project folder, or `None` with when that miss was seen.
+type TranscriptCache = std::collections::HashMap<(std::path::PathBuf, String), (Option<std::path::PathBuf>, std::time::Instant)>;
+
+static TRANSCRIPTS: std::sync::Mutex<Option<TranscriptCache>> = std::sync::Mutex::new(None);
+
+/// THE transcript of session `sid` of a Claude whose probe says `cwd`, under
+/// config dir `claude_root`, for every reader (the chat's turns, the model
+/// label, a Read's picture, the afterglow's backfill, an idea's conversation):
+/// `<root>/projects/<cwd, mangled>/<sid>.jsonl` when that file exists, else
+/// the one file of that name in any other project folder (a session id is a
+/// UUID, so at most one folder holds it: a session resumed from another
+/// folder), else the cwd path, so a reader says what it said before
+/// ("no session file yet"). One `read_dir` of `projects/` and a `stat` per
+/// folder, cached per (root, sid) while the found file exists, and a miss for
+/// [`TRANSCRIPT_MISS_SECS`].
+pub fn transcript_path(claude_root: &std::path::Path, cwd: &str, sid: &str) -> std::path::PathBuf {
+    let here = std::path::Path::new(&crate::project::claude_dir_in(claude_root, cwd)).join(format!("{sid}.jsonl"));
+    if here.is_file() || !crate::codex::is_uuid(sid) {
+        return here;
+    }
+    let key = (claude_root.to_path_buf(), sid.to_string());
+    {
+        let cache = TRANSCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+        match cache.as_ref().and_then(|c| c.get(&key)) {
+            Some((Some(p), _)) if p.is_file() => return p.clone(),
+            Some((None, at)) if at.elapsed().as_secs() < TRANSCRIPT_MISS_SECS => return here,
+            _ => {}
+        }
+    }
+    let found = find_transcript(claude_root, sid);
+    let mut cache = TRANSCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+    cache.get_or_insert_with(Default::default).insert(key, (found.clone(), std::time::Instant::now()));
+    found.unwrap_or(here)
+}
+
+/// The `<sid>.jsonl` in any folder of `<claude_root>/projects/`, uncached.
+/// Real files in real folders only: a link is not followed. The first in
+/// name order, should two folders ever both hold one.
+pub fn find_transcript(claude_root: &std::path::Path, sid: &str) -> Option<std::path::PathBuf> {
+    if !crate::codex::is_uuid(sid) {
+        return None;
+    }
+    let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(claude_root.join("projects"))
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    let name = format!("{sid}.jsonl");
+    dirs.into_iter()
+        .map(|d| d.join(&name))
+        .find(|f| std::fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_file()))
+}
+
+/// [`transcript_path`] for `p`'s session, `None` when the probe names none.
+pub fn probe_transcript(p: &ClaudeProbe) -> Option<std::path::PathBuf> {
+    Some(transcript_path(&p.root, &p.cwd, p.session_id.as_deref()?))
 }
 
 // ── the model a session is running ───────────────────────────────────────────
@@ -343,10 +611,7 @@ pub fn draft_from_screen(screen: &str) -> Option<String> {
     // the shape of a wrapped draft. Reading it would put "No, exit Yes, I trust
     // this folder" on the row as an unsent prompt. (A menu drawn inside a box —
     // the permission prompt — is already immune: its lines start with `│`.)
-    let start = stripped
-        .iter()
-        .enumerate()
-        .rposition(|(i, l)| prompt_body(l).is_some() && i > 0 && is_box_edge(stripped[i - 1].trim()))?;
+    let start = prompt_start(&stripped)?;
     if body_starts_dim(raw[start]) {
         return None;
     }
@@ -376,6 +641,67 @@ pub fn draft_from_screen(screen: &str) -> Option<String> {
         return Some(out);
     }
     Some(text)
+}
+
+/// What claude's input box holds, with ALL whitespace removed, because the pane
+/// wraps and pads it: `Some("")` for an empty box, or one showing its dim
+/// placeholder, `None` for no box. Unlike [`draft_from_screen`], whose job is a
+/// short label, nothing is cut and a blank row does not end it, so the proof
+/// that the box holds a message can reach the end of it (`prompt::composer_holds`).
+/// A tall draft scrolls inside the box, so this is its LAST rows. The box ends
+/// at the LAST edge on the screen: a message can hold a line of `─`, and only
+/// claude's status row is below the real one.
+pub fn composer_text(screen: &str) -> Option<String> {
+    composer_box(screen).map(|(text, _)| text)
+}
+
+/// [`composer_text`], and how many rows the box shows it in: fewer than its
+/// scrolling window means it shows all it holds (`prompt::Drew`).
+pub fn composer_box(screen: &str) -> Option<(String, usize)> {
+    let raw: Vec<&str> = screen.lines().collect();
+    let stripped: Vec<String> = raw.iter().map(|l| strip_escapes(l)).collect();
+    let start = prompt_start(&stripped)?;
+    if body_starts_dim(raw[start]) {
+        return Some((String::new(), 0));
+    }
+    let end = stripped.iter().rposition(|l| is_box_edge(l.trim())).filter(|e| *e > start)?;
+    let mut text = String::from(prompt_body(&stripped[start])?);
+    for row in &stripped[start + 1..end] {
+        text.push_str(row);
+    }
+    Some((text.chars().filter(|c| !c.is_whitespace()).collect(), end - start))
+}
+
+/// Whether `screen` shows claude's input box at all — the question
+/// `draft_from_screen` cannot answer, because its `None` means both "an empty
+/// box" and "no box I recognise". A caller about to TYPE into the pane needs
+/// the difference: a selector, a dialog or a layout this reader does not know
+/// is not an empty composer.
+pub fn prompt_box_on_screen(screen: &str) -> bool {
+    let stripped: Vec<String> = screen.lines().map(strip_escapes).collect();
+    prompt_start(&stripped).is_some()
+}
+
+/// The rows of claude's input box on `screen` (`screen.lines()` indices):
+/// its top edge (the rule a named Claude sets its name into) and its closing
+/// edge, the first edge below the prompt line. What is under the closing
+/// edge is claude's status row — mode and key hints, where no history can
+/// reach (`prompt::turn_shown`). `None` with no box, or one cut off before
+/// it closes.
+pub fn prompt_box_edges(screen: &str) -> Option<(usize, usize)> {
+    let stripped: Vec<String> = screen.lines().map(strip_escapes).collect();
+    let start = prompt_start(&stripped)?;
+    let close = stripped[start + 1..].iter().position(|l| is_box_edge(l.trim()))? + start + 1;
+    Some((start - 1, close))
+}
+
+/// The LAST line that is the top row inside claude's input box: a prompt line
+/// whose line above is the box's own edge (see `draft_from_screen`).
+fn prompt_start(stripped: &[String]) -> Option<usize> {
+    stripped
+        .iter()
+        .enumerate()
+        .rposition(|(i, l)| prompt_body(l).is_some() && i > 0 && is_box_edge(stripped[i - 1].trim()))
 }
 
 /// The text after the prompt character, when `line` IS a prompt line.
@@ -409,7 +735,7 @@ fn prompt_body(line: &str) -> Option<&str> {
 /// newer tmux emits for hyperlinks) and the bare SO/SI bytes `-e` uses for the
 /// DEC line-drawing charset. Plain `-p` output has none and comes back
 /// unchanged.
-fn strip_escapes(line: &str) -> String {
+pub fn strip_escapes(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut dim = false; // unused here; `skip_escape` is the one scanner
     let mut rest = line;
@@ -526,10 +852,52 @@ fn is_box_edge(t: &str) -> bool {
 mod tests {
     use super::*;
 
+    const INTERACTIVE: &str = include_str!("../tests/fixtures/claude-probes/interactive.json");
+    const SDK_PY_CHILD: &str = include_str!("../tests/fixtures/claude-probes/sdk-py-child.json");
+    const SDK_CLI_CHILD: &str = include_str!("../tests/fixtures/claude-probes/sdk-cli-child.json");
+    const BACKGROUND: &str = include_str!("../tests/fixtures/claude-probes/background.json");
+    const EXTRA_CLI: &str = include_str!("../tests/fixtures/claude-probes/extra-cli.json");
+
     fn probe(s: &str) -> ClaudeProbe {
         serde_json::from_str(s).expect("probe must parse")
     }
 
+
+    /// A session resumed from another folder: Claude keeps its transcript in
+    /// the folder of the cwd it was BORN in, while the probe names the resume's.
+    #[test]
+    fn a_resumed_sessions_transcript_is_found_in_its_birth_folder() {
+        let root = std::env::temp_dir().join(format!("wt-resumed-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let sid = "6a94c3da-0000-4000-8000-000000000001";
+        let born = std::path::Path::new(&crate::project::claude_dir_in(&root, "/w/repo/.worktrees/other")).join(format!("{sid}.jsonl"));
+        std::fs::create_dir_all(born.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(crate::project::claude_dir_in(&root, "/w/repo")).unwrap();
+        std::fs::write(&born, "{}\n").unwrap();
+        let here = std::path::Path::new(&crate::project::claude_dir_in(&root, "/w/repo")).join(format!("{sid}.jsonl"));
+        assert_eq!(transcript_path(&root, "/w/repo", sid), born, "found in the folder it was born in");
+        // Cached, and the cache does not outlive the file it found.
+        assert_eq!(transcript_path(&root, "/w/repo", sid), born);
+        // The cwd folder wins when both hold it.
+        std::fs::write(&here, "{}\n").unwrap();
+        assert_eq!(transcript_path(&root, "/w/repo", sid), here);
+        std::fs::remove_file(&here).unwrap();
+        std::fs::remove_file(&born).unwrap();
+        // In no folder: the cwd path, so every reader says what it said before.
+        let gone = "6a94c3da-0000-4000-8000-000000000002";
+        let want = std::path::Path::new(&crate::project::claude_dir_in(&root, "/w/repo")).join(format!("{gone}.jsonl"));
+        assert_eq!(transcript_path(&root, "/w/repo", gone), want);
+        // A session id that is not a UUID is never searched for.
+        std::fs::write(born.with_file_name("x.jsonl"), "{}\n").unwrap();
+        assert_eq!(find_transcript(&root, "x"), None);
+        // A link in a project folder is not followed.
+        let sid3 = "6a94c3da-0000-4000-8000-000000000003";
+        let real = root.join("elsewhere.jsonl");
+        std::fs::write(&real, "{}\n").unwrap();
+        std::os::unix::fs::symlink(&real, born.with_file_name(format!("{sid3}.jsonl"))).unwrap();
+        assert_eq!(find_transcript(&root, sid3), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
     #[test]
     fn model_display_names_a_model_the_way_people_do() {
         assert_eq!(model_display("claude-opus-5-5"), "Opus 5.5");
@@ -656,8 +1024,169 @@ mod tests {
         assert!(agents_at(&agents_at_probes(), "/w/elsewhere").is_empty());
     }
 
+    /// A probe is placed by the live pane it names: a project whose folder was
+    /// renamed keeps its Claude's dot and `place_status`, though the probe
+    /// still names the old folder and the old session. And only by a pane
+    /// that vouches for it — a pane id is unique per tmux server, so a Claude
+    /// on another server whose id collides stays where its `cwd` says. A pane
+    /// that is gone, a row with no id and a probe outside tmux fall back to
+    /// `cwd`.
+    #[test]
+    fn a_probe_is_placed_by_its_live_pane_when_the_pane_vouches_for_it() {
+        use crate::tmux::{Pane, PaneList};
+        let probe = |tmux: Option<&str>, cwd: &str| -> ClaudeProbe {
+            serde_json::from_value(serde_json::json!({ "pid": 1, "cwd": cwd, "status": "busy", "tmux": tmux })).unwrap()
+        };
+        let row = |s: &str, path: &str, id: &str| Pane { session: s.into(), path: path.into(), cmd: "2.1.309".into(), id: Some(id.into()), ..Pane::default() };
+        let gone = "/no/such/old"; // the folder the Claude started in, renamed away
+        let elsewhere = std::env::temp_dir().to_string_lossy().into_owned(); // a cwd that exists
+        let panes = PaneList::from_panes(vec![row("new-(main)", "/u/new", "%115"), row("mine", "/w/mine", "%3"), row("same", &elsewhere, "%4")]);
+        let located = |p: ClaudeProbe| {
+            let mut v = vec![p];
+            locate(&mut v, &panes);
+            v.pop().unwrap()
+        };
+
+        // Moved and renamed: the pane is where it is.
+        let p = located(probe(Some("old-(main):@114.%115"), gone));
+        assert_eq!((p.place_dir(), p.session()), ("/u/new", Some("new-(main)")));
+        assert_eq!(probe_dir(&probe(Some("old-(main):@114.%115"), gone), &panes), "/u/new");
+        assert_eq!(agents_at(std::slice::from_ref(&p), "/u/new").len(), 1);
+        assert!(agents_at(&[p], gone).is_empty(), "not at the folder that is gone");
+
+        // The pane agrees on the session, or on the path: located.
+        assert_eq!(located(probe(Some("mine:@1.%3"), &elsewhere)).place_dir(), "/w/mine");
+        assert_eq!(located(probe(Some("other:@1.%4"), &elsewhere)).session(), Some("same"));
+
+        // Another server's Claude, its pane id colliding with ours: its
+        // session is not the pane's, its cwd exists and is not the pane's.
+        let p = located(probe(Some("sandbox-(main):@0.%3"), &elsewhere));
+        assert_eq!((p.place_dir(), p.session(), p.live.is_some()), (elsewhere.as_str(), Some("sandbox-(main)"), false));
+
+        // A pane that no longer exists, a probe outside tmux, and rows with no
+        // pane id at all (the bats fake): `cwd`, and the name the field gives.
+        let p = located(probe(Some("old-(main):@114.%999"), gone));
+        assert_eq!((p.place_dir(), p.session(), p.live.is_some()), (gone, Some("old-(main)"), false));
+        let p = located(probe(None, gone));
+        assert_eq!((p.place_dir(), p.session()), (gone, None));
+        let mut v = vec![probe(Some("old-(main):@114.%115"), gone)];
+        locate(&mut v, &PaneList::from_rows(vec![("new-(main)".into(), "/u/new".into(), "2.1.309".into())]));
+        assert_eq!(v[0].place_dir(), gone);
+        // Never located at all: `cwd`.
+        assert_eq!(probe(Some("old-(main):@114.%115"), gone).place_dir(), gone);
+    }
+
     fn agents_at_probes() -> Vec<ClaudeProbe> {
         vec![probe(r#"{"pid":1,"cwd":"/w/a","status":"idle"}"#)]
+    }
+
+    /// A config root with an empty `sessions/` under the temp dir. Fixtures go
+    /// in raw, with `fs::write`: never through the reader under test.
+    fn probe_root(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("wtprobe-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("sessions")).unwrap();
+        d
+    }
+
+    /// The (main) probe written 2026-10-28, field for field (values made up): a
+    /// whole object and then ONE more `}`, the tail of a longer file the
+    /// shorter write did not truncate. serde_json called it "trailing
+    /// characters", and the live session vanished from every reader.
+    const SHORT_OVER_LONG: &str = concat!(
+        r#"{"pid":5389,"sessionId":"0d3c5e2a-7f41-4b8e-9a52-6c1d2e3f4a5b","cwd":"/w/worktrees","#,
+        r#""startedAt":1793200000000,"procStart":"Mon Oct 26 09:00:00 2026","version":"2.1.314","#,
+        r#""peerProtocol":1,"peerFeatures":["messages"],"kind":"interactive","entrypoint":"cli","#,
+        r#""pidDomain":"local","asksForConvertedSkills":false,"tmux":"worktrees-(main):@1.%1","#,
+        r#""messagingSocketPath":"/tmp/claude-501/peer.sock","name":"worktrees-(main)","#,
+        r#""nameSource":"flag","nameSince":1793200000000,"updatedAt":1793207615286,"#,
+        r#""status":"idle","statusUpdatedAt":1793207615286}}"#,
+    );
+
+    #[test]
+    fn a_probe_followed_by_a_stray_brace_still_counts() {
+        assert!(serde_json::from_str::<serde_json::Value>(SHORT_OVER_LONG).is_err(), "the fixture is the bug: not one JSON value");
+        let root = probe_root("trailing");
+        std::fs::write(root.join("sessions/5389.json"), SHORT_OVER_LONG).unwrap();
+
+        let scan = scan_probes_in(std::slice::from_ref(&root), |pid| pid == 5389);
+        assert!(scan.unreadable.is_empty(), "{:?}", scan.unreadable);
+        assert_eq!(scan.probes.len(), 1, "a live session hidden by one stray byte");
+        let p = &scan.probes[0];
+        assert_eq!(p.pid, 5389);
+        assert_eq!(p.cwd, "/w/worktrees");
+        assert_eq!(p.status, "idle");
+        assert_eq!(p.name.as_deref(), Some("worktrees-(main)"));
+        assert_eq!(p.tmux.as_deref(), Some("worktrees-(main):@1.%1"));
+        assert_eq!(p.session_id.as_deref(), Some("0d3c5e2a-7f41-4b8e-9a52-6c1d2e3f4a5b"));
+        assert_eq!(p.kind.as_deref(), Some("interactive"));
+        assert_eq!(p.version.as_deref(), Some("2.1.314"));
+        assert_eq!(p.parked_job_id, None);
+        assert_eq!(p.updated_at, Some(1793207615286));
+        assert_eq!(p.status_updated_at, Some(1793207615286));
+        assert_eq!(p.root, root);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A file whose FIRST value does not parse is still skipped, but a live
+    /// pid's is named, so a session that cannot be seen can be said. A dead
+    /// pid's bad file is stale garbage (nothing cleans up after a crash), and a
+    /// whole JSON value that is not a probe is skipped silently as before.
+    #[test]
+    fn a_cut_short_probe_of_a_live_pid_is_reported_and_a_dead_ones_is_not() {
+        let root = probe_root("cut");
+        let s = root.join("sessions");
+        let cut = &SHORT_OVER_LONG[..200];
+        std::fs::write(s.join("5389.json"), cut).unwrap(); // live, cut short
+        std::fs::write(s.join("4242.json"), cut).unwrap(); // dead, cut short
+        std::fs::write(s.join("77.json"), "").unwrap(); // live, empty
+        std::fs::write(s.join("88.json"), r#"{"pid":88,"cwd":"/w/x"}"#).unwrap(); // live, no status: not a probe
+        std::fs::write(s.join("notes.json"), "garbage").unwrap(); // no pid in the name
+        std::fs::write(s.join("99.json"), r#"{"pid":99,"cwd":"/w/y","status":"busy"}"#).unwrap(); // whole, dead
+        let live = |pid: i32| [5389, 77, 88].contains(&pid);
+
+        let scan = scan_probes_in(std::slice::from_ref(&root), live);
+        assert!(scan.probes.is_empty(), "{:?}", scan.probes);
+        let mut got: Vec<(i32, std::path::PathBuf)> = scan.unreadable.iter().map(|u| (u.pid, u.path.clone())).collect();
+        got.sort();
+        assert_eq!(got, vec![(77, s.join("77.json")), (5389, s.join("5389.json"))]);
+        let main = scan.unreadable.iter().find(|u| u.pid == 5389).unwrap();
+        assert!(main.error.contains("EOF"), "the parse error is kept: {}", main.error);
+        assert!(main.mtime.is_some(), "the mtime is what a log line is keyed on");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unreadable_path_is_shown_from_home() {
+        let p = std::path::Path::new("/Users/u/.claude/sessions/5389.json");
+        assert_eq!(shown_under(p, "/Users/u"), "~/.claude/sessions/5389.json");
+        assert_eq!(shown_under(p, "/Users/u2"), "/Users/u/.claude/sessions/5389.json", "a component, not a string prefix");
+        assert_eq!(shown_under(p, ""), "/Users/u/.claude/sessions/5389.json");
+    }
+
+    /// The poll scans every 3 s: one log line per (path, mtime), not per tick.
+    #[test]
+    fn an_unreadable_file_is_logged_once_per_mtime() {
+        let at = |secs: u64| Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs));
+        let u = |path: &str, mtime| UnreadableProbe { path: path.into(), pid: 1, error: "EOF".into(), mtime };
+        let pids = |v: Vec<&UnreadableProbe>| v.into_iter().map(|u| u.path.display().to_string()).collect::<Vec<_>>();
+        let mut seen = std::collections::HashSet::new();
+
+        let tick = vec![u("/s/1.json", at(10))];
+        assert_eq!(pids(not_yet_logged(&mut seen, &tick)), ["/s/1.json"]);
+        assert!(not_yet_logged(&mut seen, &tick).is_empty(), "the next tick says nothing");
+        assert!(not_yet_logged(&mut seen, &tick).is_empty());
+
+        // Rewritten and still bad: said again, once. A second file is its own.
+        let tick = vec![u("/s/1.json", at(20)), u("/s/2.json", at(20))];
+        assert_eq!(pids(not_yet_logged(&mut seen, &tick)), ["/s/1.json", "/s/2.json"]);
+        assert!(not_yet_logged(&mut seen, &tick).is_empty());
+
+        // Healed, then broken again at an mtime once seen: said again, and the
+        // set holds only what is unreadable now.
+        assert!(not_yet_logged(&mut seen, &[]).is_empty());
+        assert!(seen.is_empty());
+        assert_eq!(pids(not_yet_logged(&mut seen, &[u("/s/1.json", at(20))])), ["/s/1.json"]);
     }
 
     /// Most active first: the first entry is the one whose state answers "is
@@ -675,6 +1204,42 @@ mod tests {
         // `agent` JSON leaves absent fields out rather than writing nulls.
         let j = serde_json::to_value(&agents_at(&probes, "/w/b")[0]).unwrap();
         assert_eq!(j, serde_json::json!({"provider":"claude","state":"busy","pid":9}));
+    }
+
+    /// A print or SDK review launched by the pane's Claude inherits its tmux
+    /// address. Even when its probe claims `busy`, it cannot stand for that
+    /// pane in the place rows or the shared place_status activity derivation.
+    #[test]
+    fn sdk_children_do_not_become_the_places_agent() {
+        let own = probe(INTERACTIVE);
+        for child in [probe(SDK_PY_CHILD), probe(SDK_CLI_CHILD)] {
+            for probes in [vec![child.clone(), own.clone()], vec![own.clone(), child.clone()]] {
+                let agents = agents_at(&probes, "/w/probe");
+                assert_eq!(agents.iter().map(|a| a.pid).collect::<Vec<_>>(), [own.pid]);
+                let activity = crate::activity::claude_activity(&probes, "/w/probe").unwrap();
+                assert_eq!(activity.state, crate::activity::State::Idle);
+                assert_eq!(activity.session.as_deref(), Some("wt-probe"));
+            }
+            assert!(agents_at(&[child.clone()], "/w/probe").is_empty());
+            assert!(crate::activity::claude_activity(&[child], "/w/probe").is_none());
+        }
+        // A parked job's own background probe is still a place agent.
+        let agents = agents_at(&[own, probe(BACKGROUND), probe(EXTRA_CLI)], "/w/probe");
+        assert_eq!(agents.iter().map(|a| a.pid).collect::<Vec<_>>(), [1004, 1002, 1005]);
+    }
+
+    #[test]
+    fn scan_keeps_the_interactive_probe_and_background_job_not_sdk_children() {
+        let root = probe_root("interactive-owner");
+        for (name, body) in [("1001", SDK_PY_CHILD), ("1002", INTERACTIVE), ("1003", SDK_CLI_CHILD), ("1004", BACKGROUND), ("1005", EXTRA_CLI)] {
+            std::fs::write(root.join(format!("sessions/{name}.json")), body).unwrap();
+        }
+        let scan = scan_probes_in(std::slice::from_ref(&root), |_| true);
+        let mut pids = scan.probes.iter().map(|p| p.pid).collect::<Vec<_>>();
+        pids.sort_unstable();
+        assert_eq!(pids, [1002, 1004, 1005]);
+        assert!(scan.unreadable.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // ── the unsent prompt ───────────────────────────────────────────────────
@@ -777,6 +1342,23 @@ mod tests {
     // its colour, the prompt line opens on a `39m` reset, and the one thing
     // that tells claude's SUGGESTION from the user's typing is the `2m` (dim)
     // between the prompt's no-break space and the first character.
+
+    #[test]
+    fn a_prompt_box_is_told_apart_from_a_screen_without_one() {
+        assert!(prompt_box_on_screen("─────\n❯ \n─────\n"));
+        // A real idle claude: titled top rule, status line under the box.
+        assert!(prompt_box_on_screen("\
+✻ Baked for 1m 11s · done 1:42 PM
+─────────────────────────────── Marisol WhatsApp contract discussion ─
+❯\u{a0}
+──────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"));
+        assert!(prompt_box_on_screen("─────\n\u{1b}[39m❯\u{a0}\u{1b}[2msuggested\u{1b}[0m\n─────\n"));
+        // The trust selector: a `❯` with no box edge above it.
+        assert!(!prompt_box_on_screen("Do you trust this folder?\n\n❯ No, exit\n  Yes, I trust this folder\n"));
+        assert!(!prompt_box_on_screen("$ ls\nCargo.toml\n$ "));
+    }
 
     #[test]
     fn claudes_own_suggestion_is_not_a_draft() {

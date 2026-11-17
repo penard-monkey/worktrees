@@ -2,17 +2,24 @@ name: ci
 # Prose-only PRs (session archives, roadmap sweeps, working notes) skip the
 # whole suite — nothing below is read by code or tests. CHANGELOG.md is
 # deliberately NOT ignored: it ships inside the app binary via include_str!,
-# and release PRs bump Cargo.toml anyway. paths-ignore skips only when EVERY
+# and release PRs bump Cargo.toml anyway. AGENTS.md is ignored on the same
+# evidence as the CLAUDE.md that imports it: no include_str! reads it, and no
+# test reads the repo's OWN copy — every AGENTS.md in test/ and app/scripts/
+# is a fixture written into a scratch repo, or a comment citing this file. paths-ignore skips only when EVERY
 # changed file matches, so a mixed docs+code PR still runs full CI. main has
 # no required status checks, so a skipped run shows zero checks and merges
 # cleanly. Keep both lists identical (GitHub Actions YAML has no anchors we
 # rely on).
 on:
   push:
-    branches: [main]
+    # staging: the integration branch for working-model PRs (app/scripts/
+    # staging.sh follows it). A merge into it gets a run; nothing is released
+    # from it, so release.yml and publish.yml do not name it.
+    branches: [main, staging]
     paths-ignore:
       - 'docs/**'
       - 'ROADMAP.md'
+      - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'DESIGN.md'
       - 'MIGRATION.md'
@@ -22,6 +29,7 @@ on:
     paths-ignore:
       - 'docs/**'
       - 'ROADMAP.md'
+      - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'DESIGN.md'
       - 'MIGRATION.md'
@@ -41,7 +49,10 @@ jobs:
       - name: bash 3.2 parse gate (real 3.2 via docker) — the shim
         run: docker run --rm -v "$PWD:/s" bash:3.2 bash -n /s/bin/worktrees
 
-  # Rust unit tests + build (fast, no tmux).
+  # Rust unit tests + build. macOS installs tmux: ubuntu-latest ships it, and
+  # without it every test that skips when `tmux -V` fails (the push
+  # waiting-edge witness among them) returned early on macOS, so a regression
+  # there stayed green in CI while failing on a Mac.
   rust:
     strategy:
       fail-fast: false
@@ -50,6 +61,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: install tmux (macos)
+        if: runner.os == 'macOS'
+        run: brew install tmux
       - name: build + test core/cli (GitHub runners ship Rust stable)
         run: |
           cargo build -p worktrees-core -p worktrees-cli --locked
@@ -117,10 +131,10 @@ jobs:
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev
       - uses: pnpm/action-setup@v6
-        with: { version: 11 }
+        with: { package_json_file: app/package.json }
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
       - uses: Swatinem/rust-cache@v2
@@ -130,13 +144,20 @@ jobs:
           pnpm -C app build
       - name: cargo build -p app
         run: cargo build -p app --locked
-      # `build`/`check` do NOT compile `mod tests`, so without this line the app
-      # crate's unit tests only ever run when someone types the command — the
-      # same gap that shipped a broken test module for the CLI crate above.
-      # It matters most on ubuntu: the Linux half of `proc_cwd` (/proc/<pid>/cwd)
-      # is dead code on a mac and this is the only place it is ever executed.
+      # `build`/`check` do NOT compile `mod tests`, so without these lines the
+      # app and api crates' unit tests only ever run when someone types the
+      # command — the same gap that shipped a broken test module for the CLI
+      # crate above. The api line matters most on ubuntu: the Linux half of
+      # `proc_cwd` (/proc/<pid>/cwd) is dead code on a mac, and this is the only
+      # place it is ever executed. It lived in the app crate until the command
+      # layer moved to `worktrees-api`, and for a while after that move it ran
+      # nowhere in CI, under a comment here saying the opposite.
       - name: cargo test -p app
         run: cargo test -p app --lib --locked
+      # No `--lib`: `tests/headless.rs` is the one place the crate is driven
+      # the way `worktrees serve` will drive it, through public API only.
+      - name: cargo test -p worktrees-api
+        run: cargo test -p worktrees-api --locked
       # The `app/scripts/*-check.mjs` family — source-slicing guards for rules
       # tsc and the unit tests cannot see. Last, because they are the cheapest
       # and a compile failure above is the more useful report.

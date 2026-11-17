@@ -1,6 +1,7 @@
 //! Thin wrappers over the `tmux` CLI. Subprocess (there's no native lib), which
 //! also keeps the bats fake-tmux PATH shim intercepting the compiled binary.
 
+use std::collections::HashMap;
 use std::process::{Command, Output};
 
 /// Marker for dock scratch-shell SIDECAR sessions. The dock's Terminal tab can
@@ -18,20 +19,6 @@ use std::process::{Command, Output};
 /// to the sidecar of a place named "long", and closing one could kill the
 /// other's live Claude session.
 pub const SHELL_SIDECAR_MARKER: &str = "~term";
-pub const CODEX_SIDECAR_MARKER: &str = "~agent~codex";
-pub const CLAUDE_SIDECAR_MARKER: &str = "~agent~claude";
-
-/// Codex's managed session name. A provider switch ends the other agent's
-/// session first; `~` cannot occur in a git ref, so this cannot collide with
-/// a place's canonical name.
-pub fn codex_session_name(canonical: &str) -> String {
-    format!("{canonical}{CODEX_SIDECAR_MARKER}")
-}
-
-pub fn claude_session_name(canonical: &str) -> String {
-    format!("{canonical}{CLAUDE_SIDECAR_MARKER}")
-}
-
 /// The sidecar session name for a place's (canonical) session + a 1-based tab
 /// index. Index ≤1 is the bare `~term`; 2+ append `~N`.
 pub fn shell_sidecar_name(session: &str, index: u32) -> String {
@@ -82,11 +69,114 @@ pub fn kill_shell_sidecars(canonical_session: &str) {
 }
 
 pub fn have_tmux() -> bool {
-    Command::new("tmux").arg("-V").output().map(|o| o.status.success()).unwrap_or(false)
+    tmux_version().is_some()
 }
 
+/// `tmux -V`'s output, or `None` when tmux cannot be run. Probed every call on
+/// purpose: the app re-checks after refreshing PATH, so "not installed" must
+/// never stick. Only the `-N` verdict below is cached, and only once a probe
+/// succeeded.
+fn tmux_version() -> Option<String> {
+    let o = tmux_cmd().arg("-V").output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// Every tmux this crate runs. Through `childenv` like every spawn, and here
+/// it matters most: a tmux that starts a server hands that server's
+/// environment to every pane, for the server's whole life.
+fn tmux_cmd() -> Command {
+    crate::childenv::command("tmux")
+}
+
+static NO_START: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// The global options every NON-launching tmux call carries: `["-N"]` on a
+/// tmux that has it (≥ 3.2), else nothing (today's behaviour).
+///
+/// **Why.** A tmux client whose command may start a server (`new-session`,
+/// and `attach-session` under a tty — measured on 3.7c), on finding the socket
+/// refused or missing, takes the lock, UNLINKS the socket and starts a fresh
+/// server. A live server that was only too busy to accept (full listen
+/// backlog) is then orphaned with every session in it, and the next `open`
+/// relaunches agents that are still running. `-N` makes the client fail
+/// instead. Only `tmux_launch` may leave it off.
+pub fn no_start_args() -> &'static [&'static str] {
+    let supported = match NO_START.get() {
+        Some(b) => *b,
+        None => match tmux_version() {
+            Some(v) => *NO_START.get_or_init(|| supports_no_start(&v)),
+            None => false,
+        },
+    };
+    if supported { &["-N"] } else { &[] }
+}
+
+/// Does this `tmux -V` line name a tmux with `-N` (added in 3.2)? `master` is
+/// a source build, newer than any release. Anything unparsable is `false`:
+/// an unknown tmux keeps the behaviour it has always had.
+pub fn supports_no_start(version: &str) -> bool {
+    let Some(v) = version.trim().strip_prefix("tmux ") else { return false };
+    let v = v.trim();
+    if v == "master" {
+        return true;
+    }
+    let v = v.strip_prefix("next-").unwrap_or(v);
+    let mut it = v.splitn(2, '.');
+    let (Some(major), Some(rest)) = (it.next(), it.next()) else { return false };
+    let minor: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    match (major.parse::<u32>(), minor.parse::<u32>()) {
+        (Ok(major), Ok(minor)) => (major, minor) >= (3, 2),
+        _ => false,
+    }
+}
+
+/// Run tmux for anything that must NOT bring a server up — which is every call
+/// but `new-session`. Carries `no_start_args()`, so a new call site is safe by
+/// default; when the server is down it fails exactly as before ("no server
+/// running" / "error connecting to …"), so callers that treat a failure as
+/// "no sessions" are unchanged.
 pub fn tmux(args: &[&str]) -> std::io::Result<Output> {
-    Command::new("tmux").args(args).output()
+    tmux_cmd().args(no_start_args()).args(args).output()
+}
+
+/// Run tmux for a command that is MEANT to start a server when none is up
+/// (`new-session`). The only caller that may omit `-N`; see `no_start_args`.
+pub fn tmux_launch(args: &[&str]) -> std::io::Result<Output> {
+    wait_out_refusal();
+    tmux_cmd().args(args).output()
+}
+
+/// How long `tmux_launch` waits for a server that is REFUSING connections.
+const REFUSED_TRIES: u32 = 5;
+const REFUSED_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Before a launch: if the socket is there but refuses (a busy server's full
+/// backlog — or a dead server's leftover socket), wait a moment. A launch that
+/// meets a refusal unlinks the socket and starts a second server, orphaning
+/// the first; a busy server usually accepts again within milliseconds. After
+/// ~1s it is most likely a stale socket, and the launch goes ahead so tmux's
+/// own stale-socket recovery still works. Narrows the race, cannot close it —
+/// only a `-N` probe can be refused without consequences.
+fn wait_out_refusal() {
+    if no_start_args().is_empty() {
+        return;
+    }
+    for _ in 0..REFUSED_TRIES {
+        match tmux(&["start-server"]) {
+            Ok(o) if !o.status.success() && is_refusal(&String::from_utf8_lossy(&o.stderr)) => {
+                std::thread::sleep(REFUSED_WAIT)
+            }
+            _ => return,
+        }
+    }
+}
+
+/// tmux's client spells ECONNREFUSED — the socket exists and nobody accepted —
+/// as `no server running on <path>`, and every other connect error as
+/// `error connecting to <path> (<strerror>)` (measured on 3.7c). A MISSING
+/// socket is the latter, and means "no server": what a launch is for.
+fn is_refusal(stderr: &str) -> bool {
+    stderr.contains("no server running on ")
 }
 
 /// Does a session named EXACTLY `name` exist? (`list-sessions` + exact match, not
@@ -106,14 +196,20 @@ pub fn session_exists(name: &str) -> bool {
 /// UI refresh; an unchanged value lets the poll skip the full git sweep.
 pub fn session_fingerprint() -> String {
     match tmux(&["list-sessions", "-F", "#{session_name}"]) {
-        Ok(o) if o.status.success() => {
-            let text = String::from_utf8_lossy(&o.stdout);
-            let mut names: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
-            names.sort_unstable();
-            names.join("\n")
-        }
+        Ok(o) if o.status.success() => fingerprint_of(String::from_utf8_lossy(&o.stdout).lines()),
         _ => String::new(),
     }
+}
+
+/// The fingerprint's one spelling, for `session_fingerprint` and
+/// `PaneList::fingerprint` alike: the names sorted, once each, newline-joined.
+/// The poll compares one tick's against the last and hands it to every capture
+/// as the live session list, so the two sources must never disagree on a byte.
+fn fingerprint_of<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let mut names: Vec<&str> = names.filter(|n| !n.is_empty()).collect();
+    names.sort_unstable();
+    names.dedup();
+    names.join("\n")
 }
 
 /// Single-quote `s` for embedding in a shell `-c`/`-ic` string (bash `sq`).
@@ -135,12 +231,175 @@ pub fn worktree_session_excluding(wt: &str, ai_word: &str, exclude_under: Option
     PaneList::fetch()?.session_in(wt, ai_word, exclude_under)
 }
 
-/// Snapshot of `list-panes -a` — every live pane as
-/// `(session, pane_current_path, pane_current_command)`. Fetched ONCE per
-/// caller (one tmux shell-out) and reused: `ls`/`place_json` resolves adopted
-/// sessions for many worktrees against this instead of shelling out per place.
+/// One pane of a `list-panes -a` snapshot.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pane {
+    pub session: String,
+    /// `#{pane_current_path}`.
+    pub path: String,
+    /// `#{pane_current_command}`.
+    pub cmd: String,
+    /// `#{pane_pid}` — what tells two launches under the same session NAME
+    /// apart (a close + open recreates `~agent~pi`). `None` from a tmux row
+    /// that printed no fourth field.
+    pub pid: Option<String>,
+    /// `#{pane_tty}`, normalised to how `ps` spells it (`ttys009`, `pts/3`).
+    pub tty: Option<String>,
+    /// The program word of the tty's FOREGROUND process-group leader, from
+    /// `ps` — resolved only for a pane `foreground_wanted` picks, else `None`.
+    pub fg: Option<String>,
+    /// `#{pane_id}` (`%7`): what a Claude probe's `tmux` field names, so a
+    /// probe stays tied to the pane it runs in through a session rename
+    /// (`agent::locate`). `None` from a row with no sixth field — an older
+    /// row, or the bats fake's five.
+    pub id: Option<String>,
+}
+
+impl Pane {
+    /// The program word attribution keys on. tmux names a wrapper's
+    /// INTERPRETER: pi (and npm's codex) read as `node`, which by itself says
+    /// nothing about which harness it is. pi sets its process title, so the
+    /// tty's foreground leader names it (`ps` comm `pi`). The leader counts
+    /// only when it names a HARNESS: an `npx`-started Claude leads with `npm`,
+    /// and reading that would take the pane away from the `node` heuristic
+    /// that has always called it Claude. Everything else is the pane's own
+    /// command, as before.
+    pub fn program(&self) -> &str {
+        match &self.fg {
+            Some(fg) if is_wrapper(&self.cmd) && crate::provider::by_word(fg).is_some() => fg,
+            _ => self.cmd.rsplit('/').next().unwrap_or(&self.cmd),
+        }
+    }
+}
+
+/// `node`: what tmux shows for any program run through a JS wrapper.
+fn is_wrapper(cmd: &str) -> bool {
+    cmd.rsplit('/').next() == Some("node")
+}
+
+/// A tty as `ps` names it: tmux says `/dev/ttys009` (Linux `/dev/pts/3`), ps
+/// says `ttys009` (`pts/3`). Without this the two never meet.
+pub fn normalize_tty(tty: &str) -> &str {
+    tty.trim().strip_prefix("/dev/").unwrap_or(tty.trim())
+}
+
+/// `list-panes -a` rows (`session\tpath\tcmd[\tpid[\ttty]]`) as panes. A row
+/// with fewer fields is a tmux, or a test shim, that printed fewer: the
+/// missing ones are `None`, never an error.
+pub fn parse_pane_rows(text: &str) -> Vec<Pane> {
+    text.lines()
+        .map(|line| {
+            let mut it = line.splitn(6, '\t');
+            let mut field = || it.next().unwrap_or("").to_string();
+            let (session, path, cmd) = (field(), field(), field());
+            let some = |s: String| (!s.trim().is_empty()).then_some(s);
+            let pid = some(field());
+            let tty = some(field()).map(|t| normalize_tty(&t).to_string());
+            let id = some(field()).filter(|i| PaneId::parse(i).is_some());
+            Pane { session, path, cmd, pid, tty, fg: None, id }
+        })
+        .collect()
+}
+
+/// `ps -A -o tty=,pid=,tpgid=,comm=` → each tty's foreground process-group
+/// leader (`pid == tpgid`), as a program word. `comm` is the last column and
+/// may hold spaces (`npm exec x`) or a path (`/bin/zsh`): the word is the
+/// basename of its first token. Ttys with no controlling terminal (`??`, `?`)
+/// never match a pane's, so they are not filtered here.
+pub fn parse_foreground(ps: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for line in ps.lines() {
+        let mut it = line.split_whitespace();
+        let (Some(tty), Some(pid), Some(tpgid), Some(comm)) = (it.next(), it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        if pid != tpgid || pid.parse::<u32>().is_err() {
+            continue;
+        }
+        let word = comm.rsplit('/').next().unwrap_or(comm).trim_start_matches('-');
+        if !word.is_empty() {
+            out.insert(normalize_tty(tty).to_string(), word.to_string());
+        }
+    }
+    out
+}
+
+/// Every pid `ps_foreground`'s rows put on `tty`, leader or not: an
+/// `npx`-started Claude's group leader is `npm` (`Pane::program`), so the
+/// leader alone would not name the Claude.
+pub fn pids_on_tty(ps: &str, tty: &str) -> Vec<i32> {
+    let tty = normalize_tty(tty);
+    ps.lines()
+        .filter_map(|line| {
+            let mut it = line.split_whitespace();
+            let (t, pid) = (it.next()?, it.next()?);
+            (normalize_tty(t) == tty).then(|| pid.parse().ok()).flatten()
+        })
+        .collect()
+}
+
+/// `#{pane_tty}` of one pane, as `ps` spells it.
+pub fn pane_tty(pane: &PaneId) -> Option<String> {
+    let o = tmux(&["display-message", "-p", "-t", pane.as_str(), "#{pane_tty}"]).ok()?;
+    let tty = String::from_utf8_lossy(&o.stdout);
+    (o.status.success() && !tty.trim().is_empty()).then(|| normalize_tty(&tty).to_string())
+}
+
+/// Whether `pane`'s foreground leader is worth a `ps`: a wrapper (`node`) in a
+/// session whose NAME does not already say what runs there. A provider
+/// sidecar names its harness (`for_pane` rule 2), and a dock shell is never an
+/// agent, so neither costs a spawn — the common case is no `ps` at all.
+fn foreground_wanted(pane: &Pane) -> bool {
+    pane.tty.is_some()
+        && is_wrapper(&pane.cmd)
+        && !crate::provider::is_sidecar(&pane.session)
+        && !is_shell_sidecar(&pane.session)
+}
+
+/// Fill `fg` on the panes that want it, from ONE `ps` run — and none when no
+/// pane wants it. `ps` is a seam so the tests can count it; it is handed the
+/// wanted ttys (normalised, sorted, once each).
+fn resolve_foreground(panes: &mut [Pane], ps: impl FnOnce(&[&str]) -> Option<String>) {
+    resolve_foreground_of(panes, |_| true, ps)
+}
+
+/// `resolve_foreground` over only the panes `pick` keeps.
+fn resolve_foreground_of(panes: &mut [Pane], pick: impl Fn(&Pane) -> bool, ps: impl FnOnce(&[&str]) -> Option<String>) {
+    let wanted = |p: &Pane| foreground_wanted(p) && pick(p);
+    let mut ttys: Vec<&str> = panes.iter().filter(|p| wanted(p)).filter_map(|p| p.tty.as_deref()).collect();
+    if ttys.is_empty() {
+        return;
+    }
+    ttys.sort_unstable();
+    ttys.dedup();
+    let Some(text) = ps(&ttys) else { return };
+    let fg = parse_foreground(&text);
+    for pane in panes.iter_mut().filter(|p| wanted(p)) {
+        pane.fg = pane.tty.as_deref().and_then(|t| fg.get(t)).cloned();
+    }
+}
+
+/// `ps` over just the wanted ttys (`-t a,b`, which macOS and procps both
+/// take): ~9ms here against ~125ms for the whole table. But `-t` fails the
+/// WHOLE call — exit 1, no rows — when any listed tty is gone (macOS: "No such
+/// file or directory"), and a pane can close between `list-panes` and this.
+/// Then, and only then, one `ps -A`.
+pub fn ps_foreground(ttys: &[&str]) -> Option<String> {
+    let run = |sel: &[&str]| {
+        let o = crate::childenv::command("ps").args(sel).args(["-o", "tty=,pid=,tpgid=,comm="]).output().ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    run(&["-t", &ttys.join(",")]).or_else(|| run(&["-A"]))
+}
+
+/// Snapshot of `list-panes -a` — every live pane, one `Pane` row each.
+/// Fetched ONCE per caller (one tmux shell-out, plus one `ps` only when a
+/// `node` pane needs naming) and reused: `ls`/`place_json` resolves adopted
+/// sessions for many worktrees against this instead of shelling out per
+/// place, and every question asked of it afterwards is pure.
+#[derive(Default)]
 pub struct PaneList {
-    panes: Vec<(String, String, String)>,
+    panes: Vec<Pane>,
 }
 
 impl PaneList {
@@ -150,28 +409,66 @@ impl PaneList {
         if !have_tmux() {
             return None;
         }
+        let mut list = PaneList::fetch_unnamed()?;
+        resolve_foreground(&mut list.panes, ps_foreground);
+        Some(list)
+    }
+
+    /// The `list-panes -a` alone: no `tmux -V` probe and no `ps`, so the 3 s
+    /// poll pays the one spawn `session_fingerprint` cost it and gets every
+    /// pane besides. A `node` pane's `fg` stays `None` until the caller names
+    /// the ones it cares about (`name_foregrounds`). `None` when tmux cannot
+    /// answer, which is `session_fingerprint`'s empty string.
+    pub fn fetch_unnamed() -> Option<PaneList> {
         let o = tmux(&[
             "list-panes",
             "-a",
             "-F",
-            "#{session_name}\t#{pane_current_path}\t#{pane_current_command}",
+            "#{session_name}\t#{pane_current_path}\t#{pane_current_command}\t#{pane_pid}\t#{pane_tty}\t#{pane_id}",
         ])
         .ok()?;
         if !o.status.success() {
             return None;
         }
-        let panes = String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .map(|line| {
-                let mut it = line.splitn(3, '\t');
-                (
-                    it.next().unwrap_or("").to_string(),
-                    it.next().unwrap_or("").to_string(),
-                    it.next().unwrap_or("").to_string(),
-                )
-            })
-            .collect();
-        Some(PaneList { panes })
+        Some(PaneList { panes: parse_pane_rows(&String::from_utf8_lossy(&o.stdout)) })
+    }
+
+    /// `session_fingerprint()`, byte for byte, from this snapshot: every live
+    /// session has at least one pane, so the panes name them all.
+    pub fn fingerprint(&self) -> String {
+        fingerprint_of(self.panes.iter().map(|p| p.session.as_str()))
+    }
+
+    pub fn panes(&self) -> &[Pane] {
+        &self.panes
+    }
+
+    /// Name the foreground of the panes `pick` keeps, from ONE `ps` (pass
+    /// `ps_foreground`) — and none when no kept pane is a `node` that a name
+    /// does not already explain. For a caller that filters first, so a `ps`
+    /// is paid only for a pane that survived everything cheaper.
+    pub fn name_foregrounds(&mut self, pick: impl Fn(&Pane) -> bool, ps: impl FnOnce(&[&str]) -> Option<String>) {
+        resolve_foreground_of(&mut self.panes, pick, ps)
+    }
+
+    /// A snapshot from rows a caller already holds, as
+    /// `(session, pane_current_path, pane_current_command)`.
+    pub fn from_rows(panes: Vec<(String, String, String)>) -> PaneList {
+        PaneList::from_panes(panes.into_iter().map(|(session, path, cmd)| Pane { session, path, cmd, ..Pane::default() }).collect())
+    }
+
+    /// A snapshot from whole rows, foreground included — for a caller (a test)
+    /// that already knows what `ps` would have said.
+    pub fn from_panes(panes: Vec<Pane>) -> PaneList {
+        PaneList { panes }
+    }
+
+    /// Which LAUNCH of session `name` this is: its first pane's pid. A session
+    /// closed and reopened under the same name is a new process, so this is
+    /// what "the same session as last time" has to compare — the name alone
+    /// cannot tell a relaunch from a re-list.
+    pub fn session_launch(&self, name: &str) -> Option<&str> {
+        self.panes.iter().filter(|p| p.session == name).find_map(|p| p.pid.as_deref())
     }
 
     /// Does a session named EXACTLY `name` exist, per this snapshot? The
@@ -179,14 +476,47 @@ impl PaneList {
     /// per place: every live session has at least one pane, so `list-panes -a`
     /// names them all and one shell-out replaces N `list-sessions` calls.
     pub fn has_session(&self, name: &str) -> bool {
-        self.panes.iter().any(|(s, _, _)| s == name)
+        self.panes.iter().any(|p| p.session == name)
     }
 
-    /// Recognize an older Codex pane launched under the canonical place name.
-    /// Keep this strict: `node` and version-like names identify Claude on some
-    /// installs, so they cannot distinguish the two providers here.
-    pub fn session_is_codex(&self, name: &str) -> bool {
-        self.panes.iter().any(|(s, _, cmd)| s == name && cmd.rsplit('/').next() == Some("codex"))
+    /// The pane whose id is `id` (`%7`), per this snapshot. Pane ids are
+    /// unique per tmux SERVER, which is why `agent::locate` asks more of a
+    /// match than the id.
+    pub fn pane(&self, id: &str) -> Option<&Pane> {
+        self.panes.iter().find(|p| p.id.as_deref() == Some(id))
+    }
+
+    /// Where each pane of the session named EXACTLY `name` is cwd'd: what
+    /// serve's resolver keys a session to a place on, by the same evidence
+    /// adoption uses (`session_in`).
+    pub fn session_paths<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.panes.iter().filter(move |p| p.session == name).map(|p| p.path.as_str())
+    }
+
+    /// Whether `name` exists and some pane in it is running something other
+    /// than a shell. An agent session is launched as `<agent> …; exec
+    /// "$SHELL"`, so it OUTLIVES the agent: when codex exits (or is killed —
+    /// nothing then writes `turn_aborted`), the session is still there with a
+    /// bare shell in it. Keyed on "not a shell" rather than "is codex": an npm
+    /// install runs codex under `node`, which must not read as exited.
+    pub fn session_runs_program(&self, name: &str) -> bool {
+        self.program_in(name).is_some()
+    }
+
+    /// The program word (`Pane::program`) of the first pane in `name` that is
+    /// running something other than a shell.
+    pub fn program_in(&self, name: &str) -> Option<&str> {
+        self.panes.iter().find(|p| p.session == name && !is_shell_command(&p.cmd)).map(Pane::program)
+    }
+
+    /// Which harness owns canonical session `name`: a non-default harness
+    /// whose program word a pane shows (`codex`, or `pi` named by its tty's
+    /// foreground leader), else Claude — legacy canonical sessions default to
+    /// Claude, including a bare shell.
+    pub fn canonical_provider(&self, name: &str) -> &'static crate::provider::Provider {
+        crate::provider::PROVIDERS.iter().filter(|p| !p.canonical_default)
+            .find(|p| self.panes.iter().any(|pane| pane.session == name && pane.program() == p.match_word))
+            .unwrap_or(crate::provider::CLAUDE)
     }
 
     /// Running provider panes in one place, including sessions left under an
@@ -195,13 +525,73 @@ impl PaneList {
     pub fn agents_in(&self, wt: &str, exclude_under: Option<&str>) -> Vec<(String, &'static str)> {
         let prefix = format!("{wt}/");
         let mut found = Vec::new();
-        for (session, path, cmd) in &self.panes {
-            if is_shell_sidecar(session) || !(path == wt || path.starts_with(&prefix)) { continue; }
+        for pane in &self.panes {
+            let (session, path) = (&pane.session, &pane.path);
+            // An idea conversation (`worktrees~idea~<conv>`) is no place's
+            // agent, wherever its pane is (`ideasessions`).
+            if is_shell_sidecar(session) || crate::ideasessions::is_idea_session(session) || !(path == wt || path.starts_with(&prefix)) { continue; }
             if exclude_under.is_some_and(|dir| path == dir || path.starts_with(&format!("{dir}/"))) { continue; }
-            let provider = if cmd.rsplit('/').next() == Some("codex") { "codex" }
-                else if is_ai_command(cmd, "claude") { "claude" } else { continue };
+            let Some(provider) = crate::provider::for_pane(session, pane.program()) else { continue };
+            let provider = provider.id;
             if !found.iter().any(|(name, _)| name == session) {
                 found.push((session.clone(), provider));
+            }
+        }
+        found
+    }
+
+    /// `agent_pane`'s rule over this snapshot: the pane of session `session`
+    /// that is in the place (never under `exclude_under`) and runs the agent.
+    /// No spawn, for a caller that walks every place (the agent restart).
+    pub fn agent_pane_of(&self, session: &str, place_path: &str, exclude_under: Option<&str>, ai_word: &str) -> Option<&Pane> {
+        let rows: Vec<(&str, &str, &str)> = self
+            .panes
+            .iter()
+            .filter(|p| p.session == session)
+            .filter_map(|p| Some((p.id.as_deref()?, p.path.as_str(), p.cmd.as_str())))
+            .collect();
+        let id = pick_agent_pane(&rows, place_path, exclude_under, ai_word)?;
+        self.pane(id)
+    }
+
+    /// Every session with a pane cwd'd in `wt` — `agents_in`'s path test, and
+    /// its dock-shell exclusion, WITHOUT asking what the pane runs. What serve's
+    /// device-lane cap counts (Server Edition Phase 2, §6): a lane's session is
+    /// in this list from `new-session` on, while its pane is still running the
+    /// shell that will exec the agent — the moment `agents_in` cannot see it
+    /// yet, and exactly when the next launch, queued behind this one, counts.
+    pub fn sessions_in(&self, wt: &str, exclude_under: Option<&str>) -> Vec<String> {
+        let prefix = format!("{wt}/");
+        let mut found: Vec<String> = Vec::new();
+        for pane in &self.panes {
+            let (session, path) = (&pane.session, &pane.path);
+            if session.is_empty() || is_shell_sidecar(session) || crate::ideasessions::is_idea_session(session) || !(path == wt || path.starts_with(&prefix)) { continue; }
+            if exclude_under.is_some_and(|dir| path == dir || path.starts_with(&format!("{dir}/"))) { continue; }
+            if !found.contains(session) {
+                found.push(session.clone());
+            }
+        }
+        found
+    }
+
+    /// Every session on this server with an agent pane, wherever it runs —
+    /// the machine-wide count the live-agent cap reads (`guard`). The SAME
+    /// test as `agents_in`, minus the path filter, so the cap and the nav dots
+    /// never disagree about what an agent is — with one flag: `true` when the
+    /// only evidence is the `node` wrapper rule. Inside a worktree a `node`
+    /// pane is almost surely claude; machine-wide it is as likely a bundler or
+    /// a dev server, so the caller must corroborate it (review of #486).
+    pub fn agent_sessions(&self) -> Vec<(String, &'static str, bool)> {
+        let mut found: Vec<(String, &'static str, bool)> = Vec::new();
+        for pane in &self.panes {
+            if pane.session.is_empty() || is_shell_sidecar(&pane.session) { continue; }
+            let program = pane.program();
+            let Some(provider) = crate::provider::for_pane(&pane.session, program) else { continue };
+            let only_node = program == "node" && !pane.session.contains(crate::provider::SIDECAR_MARKER);
+            match found.iter_mut().find(|(name, _, _)| name == &pane.session) {
+                // Any pane with real evidence settles it for the session.
+                Some(f) => f.2 = f.2 && only_node,
+                None => found.push((pane.session.clone(), provider.id, only_node)),
             }
         }
         found
@@ -217,7 +607,7 @@ impl PaneList {
         let mut best: Option<String> = None;
         let prefix = format!("{wt}/");
         let excl = exclude_under.map(|e| (e.to_string(), format!("{e}/")));
-        for (sess, path, cmd) in &self.panes {
+        for Pane { session: sess, path, cmd, .. } in &self.panes {
             if sess.is_empty() || !(path == wt || path.starts_with(&prefix)) {
                 continue;
             }
@@ -225,7 +615,10 @@ impl PaneList {
             // the worktree and runs a bare shell — never let it be adopted AS the
             // place's session (that would attach the AI view to a plain shell and
             // skip launching Claude). It's addressed by its exact name instead.
-            if is_shell_sidecar(sess) || sess.contains(CODEX_SIDECAR_MARKER) || sess.contains(CLAUDE_SIDECAR_MARKER) {
+            // Nor an idea conversation's session (`worktrees~idea~<conv>`):
+            // it is no place's, and the ideas folder is refused inside a
+            // project (`ideasessions::check_root`) — this holds even so.
+            if is_shell_sidecar(sess) || crate::provider::is_sidecar(sess) || crate::ideasessions::is_idea_session(sess) {
                 continue;
             }
             if let Some((eroot, eprefix)) = &excl {
@@ -244,8 +637,15 @@ impl PaneList {
     }
 }
 
-pub fn session_is_codex(name: &str) -> bool {
-    PaneList::fetch().is_some_and(|panes| panes.session_is_codex(name))
+/// `#{pane_current_command}` names an interactive shell (`-zsh` for a login
+/// shell): what an agent pane shows once the agent itself has gone.
+pub fn is_shell_command(cmd: &str) -> bool {
+    let base = cmd.rsplit('/').next().unwrap_or(cmd).trim_start_matches('-');
+    matches!(base, "zsh" | "bash" | "sh" | "fish" | "dash" | "ksh" | "tcsh" | "csh" | "nu" | "elvish" | "xonsh")
+}
+
+pub fn canonical_provider(name: &str) -> &'static crate::provider::Provider {
+    PaneList::fetch().map(|p| p.canonical_provider(name)).unwrap_or(crate::provider::CLAUDE)
 }
 
 /// Multi-client sizing: by default tmux clamps a window to its SMALLEST
@@ -254,9 +654,14 @@ pub fn session_is_codex(name: &str) -> bool {
 /// cells outside the region ("undeletable" artifacts). `window-size latest` +
 /// `aggressive-resize` make OUR sessions follow the most recently active
 /// client instead. Session-scoped: the user's global tmux config is untouched.
+///
+/// `=<session>:` — exactly that session, its current window. A bare name is a
+/// prefix match, and a session that had just gone would have had its options
+/// set on whichever session's name began with it.
 pub fn tune_session(session: &str) {
-    let _ = tmux(&["set-option", "-t", session, "aggressive-resize", "on"]);
-    let _ = tmux(&["set-option", "-w", "-t", session, "window-size", "latest"]);
+    let target = format!("={session}:");
+    let _ = tmux(&["set-option", "-t", &target, "aggressive-resize", "on"]);
+    let _ = tmux(&["set-option", "-w", "-t", &target, "window-size", "latest"]);
 }
 
 /// `new-session -d -s <session> -c <wt> -P -F '#{pane_id}' <pane0>` → pane id.
@@ -280,6 +685,13 @@ pub struct PaneId(String);
 impl PaneId {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// A `%N` id handed in from outside (`$TMUX_PANE`), or `None` for anything
+    /// else — it becomes a `-t` target, so nothing but that shape is taken.
+    pub fn parse(s: &str) -> Option<PaneId> {
+        let digits = s.strip_prefix('%')?;
+        (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())).then(|| PaneId(s.to_string()))
     }
 }
 
@@ -357,6 +769,215 @@ fn pick_ai_pane<'a>(panes: &[(&'a str, &'a str, &'a str)], ai_word: &str) -> Opt
         .map(|(id, _, _)| *id)
 }
 
+/// The pane in `session` that is the place's agent, as a `%id`: a pane of THAT
+/// session, whose current path is the place (`place_path`, or under it — but
+/// never under `exclude_under`, which the main checkout passes as its
+/// `.worktrees/` root), and whose command is the agent (`is_ai_command`).
+///
+/// All three, because a session NAME alone proves little: two clones of one
+/// repo share a prefix, so `<prefix>-feat~agent~codex` can belong to the other
+/// clone; and a session whose codex exited can have a split pane running vim,
+/// which "the first program pane" would have typed into. No fallback — no
+/// match is a refusal.
+pub fn agent_pane(session: &str, place_path: &str, exclude_under: Option<&str>, ai_word: &str) -> Option<PaneId> {
+    let target = format!("={session}");
+    let o = tmux(&[
+        "list-panes",
+        "-t",
+        &target,
+        "-F",
+        "#{pane_id}\t#{pane_current_path}\t#{pane_current_command}",
+    ])
+    .ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&o.stdout);
+    let rows: Vec<(&str, &str, &str)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, '\t');
+            Some((it.next()?, it.next()?, it.next()?))
+        })
+        .collect();
+    pick_agent_pane(&rows, place_path, exclude_under, ai_word).map(|id| PaneId(id.to_string()))
+}
+
+/// `agent_pane`'s rule, pure: `(pane_id, path, command)` rows of one session.
+fn pick_agent_pane<'a>(
+    rows: &[(&'a str, &str, &str)],
+    place_path: &str,
+    exclude_under: Option<&str>,
+    ai_word: &str,
+) -> Option<&'a str> {
+    let under = |p: &str, dir: &str| p == dir || p.starts_with(&format!("{dir}/"));
+    rows.iter()
+        .find(|(id, path, cmd)| {
+            id.starts_with('%')
+                && under(path, place_path)
+                && !exclude_under.is_some_and(|x| under(path, x))
+                && is_ai_command(cmd, ai_word)
+        })
+        .map(|(id, _, _)| *id)
+}
+
+/// `send-keys` argv that types `text` LITERALLY into `pane`. `-l` makes every
+/// character literal (no key names) and `--` ends option parsing, so text that
+/// begins with `-` is not a flag.
+///
+/// tmux's own command parser still eats a TRAILING `;` as a command separator
+/// — even after `-l --` (measured) — so a message ending in one lost it. A
+/// trailing `\;` is tmux's escape for a literal semicolon there.
+pub fn send_literal_args(pane: &str, text: &str) -> Vec<String> {
+    let text = literal_arg(text);
+    leave_mode(pane)
+        .into_iter()
+        .chain(["send-keys", "-t", pane, "-l", "--"])
+        .map(|s| s.to_string())
+        .chain(std::iter::once(text))
+        .collect()
+}
+
+/// The head of every write into an agent's pane: leave copy-mode first. A pane
+/// the user scrolled back in the app sits in copy-mode, where `send-keys` input
+/// is eaten outright and a paste lands hidden behind the history being read
+/// (both measured on tmux 3.7c). `-q` exits 0 with no mode to leave, which
+/// matters because a `;` list stops at the first failing command. Part of the
+/// SAME invocation, so nothing can re-enter the mode in between.
+fn leave_mode(pane: &str) -> [&str; 5] {
+    ["copy-mode", "-q", "-t", pane, ";"]
+}
+
+fn run_ok(args: &[&str]) -> Result<(), String> {
+    let o = tmux(args).map_err(|e| e.to_string())?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+    }
+}
+
+/// Type `text` into `pane` as KEYSTROKES, without Enter — `send-keys -l`, the
+/// opposite choice from `paste_to_ai`, on purpose: this is a message an agent
+/// is meant to act on as if typed, and Codex's composer queues typed input
+/// mid-turn. The caller presses Enter separately (`press_enter`), after a
+/// pause and a fresh look at the screen, so a TUI's paste-burst detection does
+/// not read it as a newline and a modal that appeared meanwhile is not
+/// answered by it.
+/// `text` as one tmux argument: an argument ENDING in `;` is a command
+/// separator to tmux's argv parser, which eats the `;` (and turns `\\;` into
+/// `;`), wherever the argument sits. Measured on 3.6: a paste of `abc;` landed
+/// as `abc`, and a bare `;` was refused.
+fn literal_arg(text: &str) -> String {
+    match text.strip_suffix(';') {
+        Some(head) => format!("{head}\\;"),
+        None => text.to_string(),
+    }
+}
+
+pub fn send_literal(pane: &PaneId, text: &str) -> Result<(), String> {
+    let args = send_literal_args(pane.as_str(), text);
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    run_ok(&argv)
+}
+
+pub fn press_enter(pane: &PaneId) -> Result<(), String> {
+    press(pane, Key::Enter)
+}
+
+/// A key that answering a prompt may press (`prompt::steps`), or that stops
+/// a running turn. A CLOSED set: nothing a client sends becomes a tmux key
+/// name, and nothing here is text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Up,
+    Down,
+    Enter,
+    /// Opens a prompt's own text field (Claude's `Tab to amend`, Codex's
+    /// `tab to add notes`).
+    Tab,
+    /// `n`: opens the notes field of Claude's preview question (`n to add
+    /// notes`). Pressed only on a fresh capture that shows that question with
+    /// its notes closed: anywhere else it is a letter typed.
+    Notes,
+    /// Stops a running turn (`agent_interrupt`), pressed ONCE and only on a
+    /// screen that shows the turn running (`prompt::turn_shown`): on a
+    /// prompt it cancels it, on an idle Claude it arms `Esc again to clear`,
+    /// and twice it opens Claude's rewind menu.
+    Escape,
+    /// `s`: a model or effort list's "this session only" (Claude's `s to use
+    /// this session only`, Codex's `s session`), whose Enter would SAVE the
+    /// pick as the default (`prompt::answer_key`). Pressed only on a fresh
+    /// capture of that list: anywhere else it is a letter typed.
+    SessionOnly,
+}
+
+impl Key {
+    /// The tmux key name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Key::Up => "Up",
+            Key::Down => "Down",
+            Key::Enter => "Enter",
+            Key::Tab => "Tab",
+            Key::Notes => "n",
+            Key::Escape => "Escape",
+            Key::SessionOnly => "s",
+        }
+    }
+}
+
+/// Press ONE `key` in `pane`, leaving copy-mode first. One key per call: an
+/// Ink TUI handed two arrow sequences in one read may take them as one.
+pub fn press(pane: &PaneId, key: Key) -> Result<(), String> {
+    run_ok(&press_args(pane.as_str(), key))
+}
+
+fn press_args(pane: &str, key: Key) -> Vec<&str> {
+    leave_mode(pane).into_iter().chain(["send-keys", "-t", pane, key.name()]).collect()
+}
+
+#[cfg(test)]
+fn press_enter_args(pane: &str) -> Vec<&str> {
+    press_args(pane, Key::Enter)
+}
+
+/// The visible screen of `pane`, or `None` when tmux cannot say.
+pub fn capture(pane: &PaneId) -> Option<String> {
+    let o = tmux(&["capture-pane", "-p", "-t", pane.as_str()]).ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// [`capture`] with its styling (`-e`): the only way to tell Claude's dim
+/// placeholder from typed text (`agent::draft_from_screen`).
+pub fn capture_styled(pane: &PaneId) -> Option<String> {
+    let o = tmux(&["capture-pane", "-e", "-p", "-t", pane.as_str()]).ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// When a client last did anything in `session` — `#{session_activity}`, epoch
+/// seconds. It moves when a client attaches or types (a key, a mouse or focus
+/// report) and NOT for `send-keys` or `paste-buffer` from the host, and it
+/// outlives the client: measured on tmux 3.7b with a private server (`#{
+/// client_activity}` moves the same way but is gone once its client detaches,
+/// so a keystroke followed by a detach would pass for no activity at all;
+/// `#{window_activity}` moves for everything, the host's keys included). It has
+/// one-second resolution, so a caller compares against a value read BEFORE
+/// its own act and refuses a tie it cannot break. `Err` when tmux cannot say:
+/// callers fail closed.
+pub fn terminal_activity(session: &str) -> Result<u64, String> {
+    let target = format!("={session}:");
+    let o = tmux(&["display-message", "-p", "-t", &target, "#{session_activity}"]).map_err(|e| format!("tmux display-message: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("tmux display-message failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    parse_activity(&String::from_utf8_lossy(&o.stdout))
+}
+
+fn parse_activity(out: &str) -> Result<u64, String> {
+    out.trim().parse::<u64>().map_err(|_| format!("tmux session_activity not a number: {:?}", out.trim()))
+}
+
 /// `%0=zsh %1=vim`, so a refusal can be diagnosed from one log line.
 fn pane_summary(session: &str) -> String {
     let target = format!("={session}");
@@ -427,9 +1048,17 @@ pub fn paste_to_ai(session: &str, ai_word: &str, text: &str) -> Result<(), Strin
     // Name what was there. The last time this rule was wrong it took a survey of
     // 21 live sessions to find out why; the next time should be one log line.
     let pane = ai_pane(session, ai_word)
-        .ok_or_else(|| format!("no Claude running in session {session} (panes: {})", pane_summary(session)))?;
+        .ok_or_else(|| format!("no {ai_word} running in session {session} (panes: {})", pane_summary(session)))?;
+    paste_into(&pane, text)
+}
+
+/// `paste_to_ai`'s paste, into a pane the caller already resolved — so a
+/// caller that READ the pane first (to check its composer) pastes into the
+/// same `%id` it read, not into whatever a second lookup finds.
+pub fn paste_into(pane: &PaneId, text: &str) -> Result<(), String> {
     let buf = format!("worktrees-drop-{}", std::process::id());
-    let [set_argv, paste_argv, del_argv] = paste_commands(&buf, &pane, text);
+    let text = literal_arg(text);
+    let [set_argv, paste_argv, del_argv] = paste_commands(&buf, pane, &text);
     let set = tmux(&set_argv).map_err(|e| e.to_string())?;
     if !set.status.success() {
         return Err(String::from_utf8_lossy(&set.stderr).trim().to_string());
@@ -446,6 +1075,47 @@ pub fn paste_to_ai(session: &str, ai_word: &str, text: &str) -> Result<(), Strin
     }
 }
 
+/// Paste `chunks` as separate bracketed pastes, in ONE tmux invocation so
+/// nothing can come between them and no other paste can take the buffer. Each
+/// stays its own paste to the program in the pane: Claude collapses a big paste
+/// into a placeholder and records it as pasted material (`prompt::feed_claude`).
+pub fn paste_batch(pane: &PaneId, chunks: &[String]) -> Result<(), String> {
+    let buf = format!("worktrees-send-{}", std::process::id());
+    let args = paste_batch_args(&buf, pane.as_str(), chunks);
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done = run_ok(&argv);
+    // tmux drops the rest of a list at an error, the delete with it.
+    if done.is_err() {
+        let _ = tmux(&["delete-buffer", "-b", &buf]);
+    }
+    done
+}
+
+fn paste_batch_args(buf: &str, pane: &str, chunks: &[String]) -> Vec<String> {
+    let mut args: Vec<String> = leave_mode(pane).into_iter().map(str::to_string).collect();
+    for c in chunks {
+        for a in ["set-buffer", "-b", buf, "--"] {
+            args.push(a.into());
+        }
+        args.push(literal_arg(c));
+        for a in [";", "paste-buffer", "-b", buf, "-p", "-t", pane, ";"] {
+            args.push(a.into());
+        }
+    }
+    for a in ["delete-buffer", "-b", buf] {
+        args.push(a.into());
+    }
+    args
+}
+
+/// `pane`'s rows and columns.
+pub fn pane_size(pane: &PaneId) -> Option<(usize, usize)> {
+    let out = tmux(&["display-message", "-p", "-t", pane.as_str(), "#{pane_height} #{pane_width}"]).ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    let (rows, cols) = said.trim().split_once(' ')?;
+    Some((rows.parse().ok()?, cols.parse().ok()?))
+}
+
 /// The three tmux invocations a drop makes, as argv.
 ///
 /// Split out so the exact shape is testable without a tmux server or a PATH
@@ -460,7 +1130,7 @@ fn paste_commands<'a>(buf: &'a str, pane: &'a PaneId, text: &'a str) -> [Vec<&'a
         // `-p` = bracketed paste IF the pane's program asked for mode 2004.
         // A `%id`, which is globally unique and cannot prefix-match another
         // session the way a NAME target can.
-        vec!["paste-buffer", "-b", buf, "-p", "-t", pane.as_str()],
+        leave_mode(pane.as_str()).into_iter().chain(["paste-buffer", "-b", buf, "-p", "-t", pane.as_str()]).collect(),
         vec!["delete-buffer", "-b", buf],
     ]
 }
@@ -498,6 +1168,47 @@ mod paste_tests {
         for argv in [&set, &paste, &del] {
             assert!(!argv.contains(&"send-keys"), "send-keys can type into a confirmation dialog");
         }
+    }
+
+    /// Each chunk is its own bracketed paste, every value is past `--`, and a
+    /// value ending in `;` cannot end the command (measured on 3.6: unescaped,
+    /// `a;` lands as `a`).
+    #[test]
+    fn a_batch_is_separate_pastes_and_a_semicolon_stays_text() {
+        let chunks = ["a;".to_string(), "\nb\\;".to_string(), "\n;".to_string(), "\n-c".to_string()];
+        let args = paste_batch_args("b1", "%7", &chunks);
+        assert_eq!(args[..5], ["copy-mode", "-q", "-t", "%7", ";"]);
+        let sets: Vec<&str> = args.windows(5).filter(|w| w[0] == "set-buffer").map(|w| w[4].as_str()).collect();
+        assert_eq!(sets, ["a\\;", "\nb\\\\;", "\n\\;", "\n-c"]);
+        assert_eq!(args.iter().filter(|a| *a == "paste-buffer").count(), 4);
+        let pastes = args.windows(6).filter(|w| w[0] == "paste-buffer" && w[3] == "-p" && w[5] == "%7").count();
+        assert_eq!(pastes, 4, "every paste bracketed, at the pane id: {args:?}");
+        assert_eq!(args[args.len() - 3..], ["delete-buffer", "-b", "b1"]);
+        assert_eq!(literal_arg("a;b"), "a;b", "only the END of an argument separates");
+    }
+
+    /// A pane the user scrolled back in the app sits in copy-mode, which eats
+    /// `send-keys` input outright and leaves a paste hidden behind history
+    /// (both measured). Every write into an agent's pane leaves the mode first,
+    /// in the SAME tmux invocation so nothing can re-enter it in between, and
+    /// with `-q`, which exits 0 when there is no mode to leave — a `;` list
+    /// stops at the first failing command.
+    #[test]
+    fn a_send_leaves_copy_mode_first() {
+        let pane = PaneId("%7".into());
+        let leave = ["copy-mode", "-q", "-t", "%7", ";"];
+        let [_, paste, _] = paste_commands("buf1", &pane, "x");
+        assert_eq!(paste[..5], leave, "{paste:?}");
+        assert_eq!(paste[5], "paste-buffer");
+        let typed = send_literal_args("%7", "run the tests");
+        assert_eq!(typed[..5], leave, "{typed:?}");
+        assert_eq!(typed[5], "send-keys");
+        let enter = press_enter_args("%7");
+        assert_eq!(enter[..5], leave, "{enter:?}");
+        assert_eq!(enter[5..], ["send-keys", "-t", "%7", "Enter"]);
+        let esc = press_args("%7", Key::Escape);
+        assert_eq!(esc[..5], leave, "{esc:?}");
+        assert_eq!(esc[5..], ["send-keys", "-t", "%7", "Escape"]);
     }
 
     /// Pane 0 is NOT "the AI". `base-index 1` in a user's tmux.conf means there
@@ -592,7 +1303,7 @@ mod paste_tests {
 }
 
 pub fn new_session(session: &str, wt: &str, pane0: &str) -> Result<String, String> {
-    let o = tmux(&["new-session", "-d", "-s", session, "-c", wt, "-P", "-F", "#{pane_id}", pane0])
+    let o = tmux_launch(&["new-session", "-d", "-s", session, "-c", wt, "-P", "-F", "#{pane_id}", pane0])
         .map_err(|e| e.to_string())?;
     if o.status.success() {
         Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -600,6 +1311,62 @@ pub fn new_session(session: &str, wt: &str, pane0: &str) -> Result<String, Strin
         let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
         Err(if err.is_empty() { format!("tmux new-session exited {}", o.status.code().unwrap_or(-1)) } else { err })
     }
+}
+
+/// Restart pane `pane` with `cmd` in `dir`: tmux kills the pane's processes
+/// (`-k`) and runs `cmd` in the SAME pane, so its id, its session, the
+/// session's other panes and windows and every attached client stay as they
+/// are (measured, `docs/proposals/harness-restart.md`). Through `tmux()`, so
+/// it never starts a server.
+pub fn respawn_pane(pane: &PaneId, dir: &str, cmd: &str) -> Result<(), String> {
+    let o = tmux(&["respawn-pane", "-k", "-t", pane.as_str(), "-c", dir, cmd]).map_err(|e| e.to_string())?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+        Err(if err.is_empty() { format!("tmux respawn-pane exited {}", o.status.code().unwrap_or(-1)) } else { err })
+    }
+}
+
+/// The foreground job of a terminal: its process-group leader and every
+/// process in that group (an npm Codex's leader is `node`; the native codex
+/// that holds the rollout is its child, in the same group).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Job {
+    pub leader: i32,
+    pub members: Vec<i32>,
+}
+
+/// The foreground job of each of `ttys`, from ONE `ps -o tty=,pid=,pgid=,tpgid=`
+/// (`-t` over just those ttys, `-A` when one has gone, as `ps_foreground`).
+pub fn foreground_jobs(ttys: &[&str]) -> HashMap<String, Job> {
+    if ttys.is_empty() {
+        return HashMap::new();
+    }
+    let run = |sel: &[&str]| {
+        let o = crate::childenv::command("ps").args(sel).args(["-o", "tty=,pid=,pgid=,tpgid="]).output().ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    run(&["-t", &ttys.join(",")]).or_else(|| run(&["-A"])).map(|t| parse_jobs(&t)).unwrap_or_default()
+}
+
+/// `foreground_jobs`' parse, pure: rows `tty pid pgid tpgid`, keyed by the
+/// normalised tty. A group is the foreground one when its id is the tty's
+/// `tpgid`; its leader is the process whose pid is that id.
+pub fn parse_jobs(ps: &str) -> HashMap<String, Job> {
+    let mut out: HashMap<String, Job> = HashMap::new();
+    for line in ps.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let [tty, pid, pgid, tpgid] = f[..] else { continue };
+        let (Ok(pid), Ok(pgid), Ok(tpgid)) = (pid.parse::<i32>(), pgid.parse::<i32>(), tpgid.parse::<i32>()) else { continue };
+        if pgid != tpgid || tpgid <= 0 {
+            continue;
+        }
+        let job = out.entry(normalize_tty(tty).to_string()).or_default();
+        job.leader = tpgid;
+        job.members.push(pid);
+    }
+    out
 }
 
 pub fn split_window(pane_id: &str, wt: &str, pane1: &str) {
@@ -610,13 +1377,39 @@ pub fn select_pane(pane_id: &str) {
     let _ = tmux(&["select-pane", "-t", pane_id]);
 }
 
+/// Whether an attach/switch may happen at all: only for a person at a terminal.
+/// An agent's shell has no tty on stdin/stdout, yet inherits `$TMUX` from its
+/// pane; a bare `switch-client` there resolves to whichever client tmux deems
+/// current for that session, which is the APP's embedded one, and the lane
+/// took over the user's view. No `-c` is added for the interactive case: with
+/// a tty the caller is a human in their own client, and tmux's pick is theirs.
+pub fn may_attach(stdin_tty: bool, stdout_tty: bool) -> bool {
+    stdin_tty && stdout_tty
+}
+
 /// Attach (or switch-client if already in tmux). stdio inherited so the tty
-/// reaches tmux; failure ignored (headless CI has no tty).
-pub fn attach_or_switch(session: &str) {
-    use std::process::Command;
+/// reaches tmux; failure ignored. Returns false (doing nothing) when there is
+/// no interactive terminal, so the caller can print the detached line.
+pub fn attach_or_switch(session: &str) -> bool {
+    use std::io::IsTerminal;
+    if !may_attach(std::io::stdin().is_terminal(), std::io::stdout().is_terminal()) {
+        return false;
+    }
     let in_tmux = std::env::var("TMUX").map(|v| !v.is_empty()).unwrap_or(false);
     let sub = if in_tmux { "switch-client" } else { "attach" };
-    let _ = Command::new("tmux").args([sub, "-t", session]).status();
+    let _ = tmux_cmd().args(no_start_args()).args([sub, "-t", session]).status();
+    true
+}
+
+/// Rename EXACTLY `old` (`-t =old`) to `new`; false if tmux refused (no such
+/// session, or `new` is taken). A `new` that starts with `-` is refused here
+/// rather than handed to tmux, where the positional would read as a flag.
+pub fn rename_session(old: &str, new: &str) -> bool {
+    if new.is_empty() || new.starts_with('-') {
+        return false;
+    }
+    let eq = format!("={old}");
+    matches!(tmux(&["rename-session", "-t", &eq, new]), Ok(o) if o.status.success())
 }
 
 /// Kill EXACTLY `name` (`-t =name`). NO bare fallback: on tmux ≥ 2.1 the exact
@@ -630,12 +1423,206 @@ pub fn kill_session(name: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_activity_parses_one_number_and_fails_closed() {
+        assert_eq!(parse_activity("1794006790\n"), Ok(1794006790));
+        assert!(parse_activity("").is_err() && parse_activity("soon").is_err());
+    }
+
     use super::*;
 
-    fn pl(rows: &[(&str, &str, &str)]) -> PaneList {
-        PaneList {
-            panes: rows.iter().map(|(s, p, c)| (s.to_string(), p.to_string(), c.to_string())).collect(),
+    /// `tune_session` sets two window options on the session it is given, and
+    /// a tmux target is a PREFIX match: handed a name whose session had gone,
+    /// it tuned whichever session's name began with it. Driven against a
+    /// private server, and the call itself runs in a CHILD — this test binary
+    /// again, filtered to this test, with `TMUX` naming that server's socket —
+    /// because `tmux()` takes its server from the environment, and setting it
+    /// in this process would point every other test's tmux calls there too.
+    #[test]
+    fn tune_session_tunes_only_the_session_named_exactly() {
+        const CHILD: &str = "WT_TUNE_SESSION_CHILD";
+        if let Ok(name) = std::env::var(CHILD) {
+            tune_session(&name);
+            return;
         }
+        if !have_tmux() {
+            eprintln!("skipped: no tmux on PATH");
+            return;
+        }
+        struct Private(std::path::PathBuf);
+        impl Private {
+            fn run(&self, args: &[&str]) -> Output {
+                self.try_run(args).unwrap()
+            }
+            // For the Drop, which must not panic even with no tmux to run.
+            fn try_run(&self, args: &[&str]) -> std::io::Result<Output> {
+                Command::new("tmux").arg("-S").arg(&self.0).args(args).env_remove("TMUX").output()
+            }
+            fn local(&self, session: &str, opt: &str) -> String {
+                let o = self.run(&["show-options", "-w", "-v", "-t", &format!("={session}:"), opt]);
+                String::from_utf8_lossy(&o.stdout).trim().to_string()
+            }
+        }
+        impl Drop for Private {
+            fn drop(&mut self) {
+                let _ = self.try_run(&["kill-server"]);
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        // In the temp dir itself: a unix socket path has a ~104-byte limit.
+        let srv = Private(std::env::temp_dir().join(format!("wtt-{}.sock", std::process::id())));
+        let made = srv.run(&["-f", "/dev/null", "new-session", "-d", "-s", "wtt-lane", "-x", "80", "-y", "24", "sleep 60"]);
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        let tune_in_child = |name: &str| {
+            let st = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "tmux::tests::tune_session_tunes_only_the_session_named_exactly", "--quiet"])
+                .env(CHILD, name)
+                .env("TMUX", format!("{},0,0", srv.0.display()))
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(st.success(), "the child for {name:?}: {st}");
+        };
+
+        tune_in_child("wtt");
+        assert_eq!(srv.local("wtt-lane", "aggressive-resize"), "", "a prefix of its name tuned wtt-lane");
+
+        tune_in_child("wtt-lane");
+        assert_eq!(srv.local("wtt-lane", "aggressive-resize"), "on");
+        assert_eq!(srv.local("wtt-lane", "window-size"), "latest");
+    }
+
+    #[test]
+    fn no_start_is_offered_only_from_tmux_3_2() {
+        assert!(supports_no_start("tmux 3.7c"));
+        assert!(supports_no_start("tmux 3.7c\n"));
+        assert!(supports_no_start("tmux 3.2a"));
+        assert!(supports_no_start("tmux 3.2"));
+        assert!(supports_no_start("tmux 4.0"));
+        assert!(supports_no_start("tmux 3.10"), "minor compared as a number, not text");
+        assert!(supports_no_start("tmux next-3.6"));
+        assert!(supports_no_start("tmux master"));
+        assert!(!supports_no_start("tmux 3.1c"));
+        assert!(!supports_no_start("tmux 2.9a"));
+        assert!(!supports_no_start("tmux 1.9"));
+        assert!(!supports_no_start("tmux next-3.1"));
+        // Unknown means today's behaviour, never a flag an old tmux rejects.
+        assert!(!supports_no_start(""));
+        assert!(!supports_no_start("tmux"));
+        assert!(!supports_no_start("tmux openbsd-7.4"));
+        assert!(!supports_no_start("garbage 3.7"));
+        assert!(!supports_no_start("tmux 3"));
+        assert!(!supports_no_start("tmux x.y"));
+    }
+
+    #[test]
+    fn only_a_refused_socket_delays_a_launch() {
+        assert!(is_refusal("no server running on /private/tmp/tmux-501/default\n"));
+        assert!(!is_refusal("error connecting to /private/tmp/tmux-501/x (No such file or directory)\n"));
+        assert!(!is_refusal(""));
+    }
+
+    #[test]
+    fn only_a_person_at_a_terminal_may_attach() {
+        assert!(may_attach(true, true));
+        assert!(!may_attach(false, true), "an agent's stdin is not a tty");
+        assert!(!may_attach(true, false), "piped output is not a person watching");
+        assert!(!may_attach(false, false));
+    }
+
+    #[test]
+    fn provider_session_names_are_persistent() {
+        for (provider, owner, sidecar, expected) in [
+            (crate::provider::CLAUDE, "claude", false, "repo-feature"),
+            (crate::provider::CLAUDE, "claude", true, "repo-feature~agent~claude"),
+            (crate::provider::CLAUDE, "codex", false, "repo-feature~agent~claude"),
+            (crate::provider::CODEX, "claude", false, "repo-feature~agent~codex"),
+            (crate::provider::CODEX, "codex", false, "repo-feature"),
+            (crate::provider::CODEX, "codex", true, "repo-feature"),
+        ] {
+            assert_eq!(provider.session_name("repo-feature", owner, sidecar), expected);
+        }
+        assert_eq!(crate::provider::CODEX.sidecar_name("repo-feature"), "repo-feature~agent~codex");
+        assert_eq!(crate::provider::CLAUDE.sidecar_name("repo-feature"), "repo-feature~agent~claude");
+        let panes = pl(&[("repo-feature", "/repo", "codex")]);
+        assert_eq!(crate::activity::codex_session_for(&panes, "repo-feature"), "repo-feature");
+        let panes = pl(&[("repo-feature", "/repo", "claude")]);
+        assert_eq!(crate::activity::codex_session_for(&panes, "repo-feature"), "repo-feature~agent~codex");
+    }
+
+    #[test]
+    fn the_agent_pane_must_be_in_the_place_and_running_the_agent() {
+        let w = "/r/.worktrees/feat";
+        assert_eq!(pick_agent_pane(&[("%1", w, "zsh"), ("%2", w, "codex")], w, None, "codex"), Some("%2"));
+        assert_eq!(pick_agent_pane(&[("%1", "/r/.worktrees/feat/src", "codex")], w, None, "codex"), Some("%1"));
+        // A split window running vim after codex exited: no agent, no pane.
+        assert_eq!(pick_agent_pane(&[("%1", w, "zsh"), ("%2", w, "vim")], w, None, "codex"), None);
+        // Same session NAME, another clone's path: not ours.
+        assert_eq!(pick_agent_pane(&[("%1", "/other/.worktrees/feat", "codex")], w, None, "codex"), None);
+        assert_eq!(pick_agent_pane(&[("%1", "/r/.worktrees/feature", "codex")], w, None, "codex"), None);
+        // The main checkout does not own panes in its worktrees.
+        assert_eq!(pick_agent_pane(&[("%1", w, "codex")], "/r", Some("/r/.worktrees"), "codex"), None);
+        assert_eq!(pick_agent_pane(&[("0", w, "codex")], w, None, "codex"), None, "only %N ids enter a PaneId");
+    }
+
+    /// The restart walks every place over ONE snapshot: the same rule as
+    /// `agent_pane`, with the session's panes taken from the list.
+    #[test]
+    fn the_snapshot_finds_the_agent_pane_by_the_same_rule() {
+        let w = "/r/.worktrees/feat";
+        let pane = |s: &str, id: &str, path: &str, cmd: &str| Pane {
+            session: s.into(), path: path.into(), cmd: cmd.into(), id: Some(id.into()), ..Pane::default()
+        };
+        let pl = PaneList::from_panes(vec![
+            pane("r-feat", "%1", w, "zsh"),
+            pane("r-other", "%2", w, "codex"),
+            pane("r-feat", "%3", w, "codex"),
+        ]);
+        assert_eq!(pl.agent_pane_of("r-feat", w, None, "codex").and_then(|p| p.id.as_deref()), Some("%3"));
+        assert!(pl.agent_pane_of("r-feat", w, None, "claude").is_none());
+        assert!(pl.agent_pane_of("r-feat", "/r", Some("/r/.worktrees"), "codex").is_none());
+    }
+
+    /// The foreground job of each tty: the group whose id is the tty's
+    /// `tpgid`, its leader that pid. A background job and a bad row are not.
+    #[test]
+    fn foreground_jobs_keep_the_tty_group_and_its_leader() {
+        let ps = "ttys009 100 100 200\nttys009 200 200 200\nttys009 201 200 200\nttys009 300 300 200\n\
+                  /dev/pts/3 50 50 50\nttys010 x 1 1\nttys011 7 7\n";
+        let jobs = parse_jobs(ps);
+        assert_eq!(jobs.get("ttys009"), Some(&Job { leader: 200, members: vec![200, 201] }));
+        assert_eq!(jobs.get("pts/3"), Some(&Job { leader: 50, members: vec![50] }));
+        assert_eq!(jobs.len(), 2, "{jobs:?}");
+    }
+
+    #[test]
+    fn a_trailing_semicolon_is_escaped_for_tmux() {
+        let a = send_literal_args("%3", "run the tests;");
+        assert_eq!(a[a.len() - 6..], ["send-keys", "-t", "%3", "-l", "--", "run the tests\\;"]);
+        assert_eq!(send_literal_args("%3", "a;b").last().unwrap(), "a;b", "only the TRAILING one is eaten");
+        assert_eq!(send_literal_args("%3", "-x").last().unwrap(), "-x");
+    }
+
+    fn pl(rows: &[(&str, &str, &str)]) -> PaneList {
+        PaneList::from_rows(rows.iter().map(|(s, p, c)| (s.to_string(), p.to_string(), c.to_string())).collect())
+    }
+
+    /// A codex session is `codex …; exec "$SHELL"`: once codex dies the
+    /// session stays up with a bare shell, and must stop reading as a running
+    /// agent. `node` (npm's codex) and `codex` both count as running.
+    #[test]
+    fn a_session_left_with_only_a_shell_runs_no_program() {
+        let list = pl(&[
+            ("p~agent~codex", "/wt/p", "zsh"),
+            ("q~agent~codex", "/wt/q", "codex"),
+            ("r~agent~codex", "/wt/r", "node"),
+            ("s~agent~codex", "/wt/s", "-zsh"),
+        ]);
+        assert!(!list.session_runs_program("p~agent~codex"));
+        assert!(list.session_runs_program("q~agent~codex"));
+        assert!(list.session_runs_program("r~agent~codex"));
+        assert!(!list.session_runs_program("s~agent~codex"), "a login shell is a shell");
+        assert!(!list.session_runs_program("missing"));
     }
 
     #[test]
@@ -745,6 +1732,55 @@ mod tests {
         ]);
     }
 
+    /// `sessions_in` is `agents_in`'s place test with no program test: a
+    /// sidecar whose pane is still the shell that will exec its agent counts,
+    /// a dock shell, a neighbouring directory and a nested place do not.
+    #[test]
+    fn sessions_in_counts_a_starting_lane_but_not_a_dock_shell() {
+        let list = pl(&[
+            ("repo-feat~agent~codex", "/repo/.worktrees/feat", "zsh"),
+            ("repo", "/repo", "zsh"),
+            ("repo~term", "/repo", "zsh"),
+            ("neighbor", "/repository", "claude"),
+        ]);
+        assert_eq!(list.sessions_in("/repo/.worktrees/feat", None), vec!["repo-feat~agent~codex".to_string()]);
+        assert!(list.agents_in("/repo/.worktrees/feat", None).is_empty(), "the gap this closes");
+        assert_eq!(list.sessions_in("/repo", Some("/repo/.worktrees")), vec!["repo".to_string()]);
+    }
+
+    /// npm's codex (and any node-based harness) reports `node`. In a provider
+    /// sidecar the session name says whose it is; before `for_pane` looked at
+    /// it, both of these read as Claude.
+    #[test]
+    fn agents_in_reads_a_node_pane_by_its_sidecar() {
+        let list = pl(&[
+            ("repo-feat~agent~codex", "/wt/feat", "node"),
+            ("repo-feat~agent~pi", "/wt/feat", "node"),
+            ("repo-feat~agent~opencode", "/wt/feat", "node"),
+            ("repo-feat", "/wt/feat", "node"),
+        ]);
+        assert_eq!(list.agents_in("/wt/feat", None), vec![
+            ("repo-feat~agent~codex".into(), "codex"),
+            ("repo-feat~agent~pi".into(), "pi"),
+            ("repo-feat".into(), "claude"),
+        ]);
+    }
+
+    /// Adoption finds a place's CANONICAL session by pane cwd. A provider
+    /// sidecar is never it — including one for a harness this build does not
+    /// know, which runs `node` and would otherwise be the preferred match.
+    #[test]
+    fn session_in_never_adopts_a_sidecar_known_or_not() {
+        let list = pl(&[
+            ("repo-feat~agent~opencode", "/wt/feat", "node"),
+            ("repo-feat~agent~pi", "/wt/feat", "node"),
+            ("repo-feat-hand", "/wt/feat", "zsh"),
+        ]);
+        assert_eq!(list.session_in("/wt/feat", "claude", None).as_deref(), Some("repo-feat-hand"));
+        let only = pl(&[("repo-feat~agent~opencode", "/wt/feat", "node")]);
+        assert_eq!(only.session_in("/wt/feat", "claude", None), None);
+    }
+
     #[test]
     fn shell_sidecar_naming_and_index() {
         assert_eq!(shell_sidecar_name("repo-foo", 1), "repo-foo~term");
@@ -764,5 +1800,200 @@ mod tests {
         assert!(is_shell_sidecar("x~term"));
         assert!(is_shell_sidecar("x~term~9"));
         assert!(!is_shell_sidecar("x-terminal"));
+    }
+
+    /// What `ps -A -o tty=,pid=,tpgid=,comm=` printed on macOS, with pi typed
+    /// into a zsh on ttys009 (captured 2026-10-02): the shell's own row has
+    /// tpgid = pi's pid, a detached daemon has `??`, a comm can be a path or
+    /// carry spaces.
+    const PS_MACOS: &str = "\
+??           1     1 /sbin/launchd
+ttys009  84255 94379 /bin/zsh
+ttys009  94379 94379 pi
+ttys000  78177 84274 /bin/zsh
+ttys000  84274 84274 claude
+ttys000  84388 84274 npm exec chrome-devtools-mcp@latest
+ttys004  50001 50001 -zsh
+";
+    /// The same shape from procps on Linux: `pts/N`, `?` for no tty.
+    const PS_LINUX: &str = "\
+?            1     -1 systemd
+pts/3     2100   2240 bash
+pts/3     2240   2240 pi
+pts/5     3001   3007 bash
+pts/5     3007   3007 npm exec x
+";
+
+    #[test]
+    fn the_foreground_leader_is_read_from_both_platforms_ps() {
+        let mac = parse_foreground(PS_MACOS);
+        assert_eq!(mac.get("ttys009").map(String::as_str), Some("pi"), "the shell under pi is not the leader");
+        assert_eq!(mac.get("ttys000").map(String::as_str), Some("claude"));
+        assert_eq!(mac.get("ttys004").map(String::as_str), Some("zsh"), "a login shell's dash is not part of the word");
+        let linux = parse_foreground(PS_LINUX);
+        assert_eq!(linux.get("pts/3").map(String::as_str), Some("pi"));
+        assert_eq!(linux.get("pts/5").map(String::as_str), Some("npm"), "a comm with spaces is its first word");
+        assert!(parse_foreground("").is_empty());
+        assert!(parse_foreground("ttys1 x x pi\nttys2 7\n").is_empty(), "a malformed row names nothing");
+    }
+
+    /// Every process on the tty, not only its leader: `ps -A`'s fallback rows
+    /// carry every other tty too.
+    #[test]
+    fn every_pid_on_a_tty_is_read_from_both_platforms_ps() {
+        assert_eq!(pids_on_tty(PS_MACOS, "/dev/ttys000"), [78177, 84274, 84388]);
+        assert_eq!(pids_on_tty(PS_MACOS, "ttys009"), [84255, 94379]);
+        assert_eq!(pids_on_tty(PS_LINUX, "pts/5"), [3001, 3007]);
+        assert!(pids_on_tty(PS_MACOS, "ttys0").is_empty(), "a tty, not a prefix");
+        assert!(pids_on_tty("ttys000 x 1 claude\nttys000\n", "ttys000").is_empty(), "a malformed row names nothing");
+    }
+
+    /// tmux spells a tty `/dev/ttys009`, ps `ttys009` — the first cut of this
+    /// compared them raw, and a live pi stayed Claude.
+    #[test]
+    fn a_tty_is_compared_the_way_ps_spells_it() {
+        assert_eq!(normalize_tty("/dev/ttys009"), "ttys009");
+        assert_eq!(normalize_tty("/dev/pts/3"), "pts/3");
+        assert_eq!(normalize_tty("ttys009"), "ttys009");
+        let rows = parse_pane_rows("s\t/w\tnode\t9\t/dev/ttys009");
+        assert_eq!(rows[0].tty.as_deref(), Some("ttys009"));
+        assert_eq!(rows[0].tty.as_deref().and_then(|t| parse_foreground(PS_MACOS).get(t).cloned()).as_deref(), Some("pi"));
+    }
+
+    #[test]
+    fn pane_rows_parse_with_three_four_or_five_fields() {
+        let rows = parse_pane_rows("a\t/w/a\tzsh\nb\t/w/b\tnode\t42\nc\t/w/c\tnode\t43\t/dev/pts/7\nd\t/w/d\tvim\t\t\n");
+        let pane = |session: &str, path: &str, cmd: &str, pid: Option<&str>, tty: Option<&str>| Pane {
+            session: session.into(),
+            path: path.into(),
+            cmd: cmd.into(),
+            pid: pid.map(Into::into),
+            tty: tty.map(Into::into),
+            fg: None,
+            id: None,
+        };
+        assert_eq!(
+            rows,
+            vec![
+                pane("a", "/w/a", "zsh", None, None),
+                pane("b", "/w/b", "node", Some("42"), None),
+                pane("c", "/w/c", "node", Some("43"), Some("pts/7")),
+                pane("d", "/w/d", "vim", None, None),
+            ]
+        );
+        let list = PaneList::from_panes(rows);
+        assert_eq!(list.session_launch("b"), Some("42"));
+        assert_eq!(list.session_launch("a"), None);
+    }
+
+    /// One `ps` per snapshot, and only when a `node` pane outside a sidecar
+    /// needs naming — a sidecar's name already says whose it is, and the app
+    /// fetches a snapshot every 3s.
+    #[test]
+    fn ps_runs_once_and_only_for_a_node_pane_a_name_does_not_explain() {
+        let run = |text: &str| {
+            let mut panes = parse_pane_rows(text);
+            let mut calls = 0;
+            let mut asked = Vec::new();
+            resolve_foreground(&mut panes, |ttys| {
+                calls += 1;
+                asked = ttys.iter().map(|t| t.to_string()).collect();
+                Some(PS_MACOS.to_string())
+            });
+            (calls, panes, asked)
+        };
+        assert_eq!(run("p\t/w\tzsh\t1\t/dev/ttys009\nq\t/w\t2.1.287\t2\t/dev/ttys000").0, 0, "no node pane, no ps");
+        assert_eq!(run("p~agent~pi\t/w\tnode\t1\t/dev/ttys009").0, 0, "a sidecar names its harness");
+        assert_eq!(run("p~term\t/w\tnode\t1\t/dev/ttys009").0, 0, "a dock shell is never an agent");
+        assert_eq!(run("p\t/w\tnode\t1").0, 0, "no tty to look up");
+        let (calls, panes, asked) = run("p\t/w\tnode\t1\t/dev/ttys009\nq\t/w\tnode\t2\t/dev/ttys000\nr\t/w\tzsh\t3\t/dev/ttys004\ns~agent~pi\t/w\tnode\t4\t/dev/ttys005\nt\t/w\tnode\t5\t/dev/ttys009");
+        assert_eq!(calls, 1, "one ps for every pane that wants one");
+        assert_eq!(asked, ["ttys000", "ttys009"], "only the wanted ttys, as ps spells them, once each");
+        let fg: Vec<Option<&str>> = panes.iter().map(|p| p.fg.as_deref()).collect();
+        assert_eq!(fg, [Some("pi"), Some("claude"), None, None, Some("pi")], "only the panes that wanted it");
+    }
+
+    /// The poll's fingerprint comes from its `list-panes -a` now, and it gates
+    /// `places:changed` and is the live-session list every capture is
+    /// filtered by — so it is `session_fingerprint`'s string exactly: a
+    /// session once however many panes it has, sorted, empty for no server.
+    #[test]
+    fn the_pane_fingerprint_is_the_session_fingerprint() {
+        let from_panes = |rows: &str| PaneList::from_panes(parse_pane_rows(rows)).fingerprint();
+        // (what `list-sessions` printed, what `list-panes -a` printed, the fingerprint)
+        let cases = [
+            ("", "", ""),
+            ("repo-main\n", "repo-main\t/w\tzsh\t1\t/dev/ttys001\n", "repo-main"),
+            (
+                "repo-b\nrepo-a~term\nrepo-a\n",
+                "repo-a\t/w/a\t2.1.309\t1\t/dev/ttys001\nrepo-b\t/w/b\tzsh\t2\t/dev/ttys002\nrepo-a\t/w/a\tzsh\t3\t/dev/ttys003\n\
+                 repo-a~term\t/w/a\tzsh\t4\t/dev/ttys004\nrepo-b\t/w/b/src\tvim\t5\t/dev/ttys005\nrepo-a\t/w/a/app\tnode\t6\t/dev/ttys006\n",
+                "repo-a\nrepo-a~term\nrepo-b",
+            ),
+        ];
+        for (sessions, panes, want) in cases {
+            assert_eq!(fingerprint_of(sessions.lines()), want, "list-sessions: {sessions:?}");
+            assert_eq!(from_panes(panes), want, "list-panes -a: {panes:?}");
+        }
+    }
+
+    /// The real `ps`: a tty that is gone fails `-t` outright (macOS: exit 1,
+    /// no rows), so the lookup must fall back to the whole table rather than
+    /// come back empty for every pane in the snapshot.
+    #[test]
+    fn a_vanished_tty_falls_back_to_the_whole_table() {
+        let rows = ps_foreground(&["ttys-gone-999"]).unwrap_or_default();
+        assert!(rows.lines().count() > 1, "fell back to ps -A: {rows:?}");
+    }
+
+    /// `list-panes -a`'s sixth field is the pane id, which ties a Claude probe
+    /// to its pane through a session rename. A five-field row (the bats fake,
+    /// an older row) has none, and neither does a sixth field that is not one.
+    #[test]
+    fn pane_rows_carry_the_pane_id_tmux_gives() {
+        let rows = parse_pane_rows("a\t/w/a\tclaude\t42\t/dev/ttys001\t%7\nb\t/w/b\tzsh\t43\t/dev/ttys002\nc\t/w/c\tzsh\t44\t/dev/ttys003\tjunk\n");
+        assert_eq!(rows[0].id.as_deref(), Some("%7"));
+        assert_eq!(rows[0].tty.as_deref(), Some("ttys001"), "the tty is not glued to the id");
+        assert_eq!(rows[1].id, None, "five fields");
+        assert_eq!((rows[2].id.as_deref(), rows[2].tty.as_deref()), (None, Some("ttys003")), "not a pane id");
+        let list = PaneList::from_panes(rows);
+        assert_eq!(list.pane("%7").map(|p| p.session.as_str()), Some("a"));
+        assert!(list.pane("%70").is_none() && list.pane("%").is_none());
+    }
+
+    fn fg_pane(session: &str, path: &str, cmd: &str, fg: Option<&str>) -> Pane {
+        Pane { session: session.into(), path: path.into(), cmd: cmd.into(), fg: fg.map(Into::into), ..Pane::default() }
+    }
+
+    /// pi typed into a place's own session: tmux says `node`, the tty's
+    /// foreground leader says `pi`. Before, the `node` heuristic handed it to
+    /// Claude, and every reader (dots, place_status, wait, send, `open --ai
+    /// pi`) looked for it in a `~agent~pi` that does not exist.
+    #[test]
+    fn a_node_pane_whose_foreground_is_pi_is_pi() {
+        let list = PaneList::from_panes(vec![fg_pane("repo-feat", "/w/feat", "node", Some("pi"))]);
+        assert_eq!(list.canonical_provider("repo-feat").id, "pi");
+        assert_eq!(list.agents_in("/w/feat", None), vec![("repo-feat".to_string(), "pi")]);
+        assert_eq!(list.program_in("repo-feat"), Some("pi"));
+        assert_eq!(crate::activity::pi_session_for(&list, "repo-feat"), "repo-feat");
+        assert_eq!(crate::activity::codex_session_for(&list, "repo-feat"), "repo-feat~agent~codex");
+        // Unresolved (no ps answer) — the old reading, unchanged.
+        let list = PaneList::from_panes(vec![fg_pane("repo-feat", "/w/feat", "node", None)]);
+        assert_eq!(list.canonical_provider("repo-feat").id, "claude");
+        assert_eq!(list.agents_in("/w/feat", None), vec![("repo-feat".to_string(), "claude")]);
+        assert_eq!(crate::activity::pi_session_for(&list, "repo-feat"), "repo-feat~agent~pi");
+    }
+
+    /// A leader that names no harness leaves the pane to the old heuristic:
+    /// an npx-started Claude leads with `npm`, and must not stop being Claude.
+    /// And a leader only counts on a wrapper pane — tmux's own word wins
+    /// everywhere else.
+    #[test]
+    fn a_foreground_leader_counts_only_when_it_names_a_harness_on_a_wrapper() {
+        let list = PaneList::from_panes(vec![fg_pane("s", "/w", "node", Some("npm"))]);
+        assert_eq!(list.agents_in("/w", None), vec![("s".to_string(), "claude")]);
+        assert_eq!(list.program_in("s"), Some("node"));
+        let list = PaneList::from_panes(vec![fg_pane("s", "/w", "codex", Some("pi"))]);
+        assert_eq!(list.canonical_provider("s").id, "codex");
     }
 }

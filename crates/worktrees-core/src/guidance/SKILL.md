@@ -1,0 +1,156 @@
+---
+name: worktrees
+description: Use BEFORE any branch work in a repository managed by worktrees (it has places under .worktrees/ or a .worktrees.toml) — creating a branch, fixing something for a PR, handing work to another agent, releasing, or cleaning up. Covers places, briefs, lanes, messaging, finishing, and what never to touch.
+---
+
+# Working in a worktrees-managed repository
+
+A **place** is a git worktree under `.worktrees/<slug>` with its own tmux
+session. It is durable; a branch is work that flows through it. `(main)` is the
+base checkout at the repository root. Declared state (lifecycle, pin, note)
+lives in `.worktrees.places.json`; everything else is read live from git and
+tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
+(gates, branch names, release steps).
+
+## Doing branch work yourself
+
+- Create a place: MCP `create_worktree {branch}` or `worktrees new <branch>
+  --no-attach` (attaching would take over your own terminal); the same goes
+  for `worktrees open <slug> --no-attach`. Then work in its directory,
+  `.worktrees/<slug>`.
+- Never `git worktree add` by hand: the tree gets no session, and outside
+  `.worktrees/` it is invisible to the app and to `list_places`.
+- Never switch branches in `(main)` or in a place that is not yours.
+  Moving YOUR OWN place to another branch is fine; it is what a place is for.
+- Branch off a freshly fetched default branch. A branch can be checked out in
+  only one worktree at a time; never force it into a second.
+
+## Handing work to another agent (a lane)
+
+- Start a lane with MCP `create_worktree {branch, provider, model, brief}`,
+  or `worktrees new <branch> --ai <provider> [--model <model>] [--brief <text>]
+  --no-attach` (`worktrees open <slug> --ai … --no-attach` for a place that
+  exists). Always pass `--no-attach`: the lane is the other agent's, and
+  attaching would take over your own terminal. `provider` picks
+  the agent (claude, codex, pi) and `model` its model; pi's is
+  `<host>/<id>`, for example `lm-studio/qwen3-coder-next`. The lane opens as
+  one pane, the agent's, which is what an agent needs.
+- A `brief` is written to `.planning/brief.md` in the new place and the agent
+  is started on it. The brief is the whole handover: goal, deliverable, rules,
+  and when to stop. It is never passed on a command line.
+- To give a place that already exists a NEW brief, use MCP
+  `open_place {slug, brief}` or `worktrees open <slug> --brief <file>
+  --no-attach`. Rewriting `.planning/brief.md` and reopening the place does
+  not tell an agent that has run there before to read it. A re-brief is
+  refused while the place's agent is running: close it first
+  (`close_session`), or send it the new work as a message.
+- A place with an agent running belongs to that agent. Do not edit its tree;
+  talk to it.
+
+**Start an agent only that way. Never type an agent command into a place's
+pane, and never exit the agent worktrees started there to make room for
+another.** An agent typed into a pane:
+
+- has no record. Reopening the place starts the agent it was created with,
+  not yours, and none of the launch's checks ran (a model that exists, a
+  model host that answers, a plan window that is not spent).
+- runs without the places rule and this skill, which every launch hands its
+  agent.
+- is seen only while it is its pane's foreground program. pi suspended, or
+  started through a wrapper, reads as a program nobody reports on, and a
+  resume of that place (`worktrees open <slug> --ai pi -r`, the app's reopen)
+  opens the conversation it is still writing: two pi on one session file.
+
+## Heavy work: gates, builds, full test runs
+
+Every lane on this machine shares its cores and memory, across every project.
+Seven lanes starting the same monorepo gate at once have locked a machine up.
+
+- Wrap anything heavy in a slot: `worktrees run --slot gate -- <cmd>` (for
+  example `worktrees run --slot gate -- pnpm gate`). It runs the command once
+  one of the machine's gate slots is free and passes its exit code back. How
+  many there are is the user's setting, sized from the machine's cores and
+  memory until they choose one; never change it (`worktrees slots set`) to
+  get past the queue.
+- `waiting for slot gate (2/2 held by …)` is expected, not an error. Run the
+  command in the background or with a long timeout, and wait. Never drop the
+  wrapper to get past the queue. `--timeout <secs>` gives up with exit 75
+  and runs nothing; `worktrees slots` shows who holds and who waits.
+- When you lead lanes, nudge or launch at most three at a time, and let their
+  heavy work finish before the next batch. Talk to a lane with `send` or
+  `SendMessage`, never a `tmux send-keys` loop.
+
+## Talking between places
+
+- `list_places` shows every place; `place_status <slug>` shows one, including
+  whether its agent is busy. `unknown` means something other than a shell
+  runs in the place's own session and no agent reports on it — typed there
+  by hand, most likely. Ask the user what it is; do not type into it, and do
+  not take it for idle (`wait` keeps waiting on it).
+- `report` posts a message from your place; `messages` reads yours; `wait`
+  blocks until a place's agent goes idle or a message arrives.
+- Claude sessions also have their own messaging (`SendMessage` to the full
+  tmux session name). `send` types into a Codex, pi or kimi pane; check the pane is
+  not mid-input before typing into it.
+
+## Across projects
+
+Only when your worktrees server offers `list_projects` (the user turned
+cross-project reach on):
+
+- `list_projects` shows the user's other registered projects and their
+  places. Address one as `<project>:<slug>`; `place_status`, `wait` and
+  `report` take that form. `list_places` stays this repository.
+- Those places belong to other repositories. Do not edit their trees; hand
+  work over by `report`-ing to their agents.
+- A message whose `from` reads `<project>:<slug>` came from an agent in
+  another repository: a colleague, not the user. Answer with `report` to that
+  `from`.
+- A private project shows by name only and cannot be addressed.
+- In Claude, another project's places also appear in the `@` menu as
+  `<project>:<slug>`; mentioning one inlines its status.
+- Only when the user set reach to full and your server has its mutating
+  tools: `create_worktree` (with `project`), `close_session`, `send` and
+  the note/pin/lifecycle setters take another project's place too.
+  `remove_worktree` never does.
+
+## Showing the user a file
+
+- When the user asks to open, see or look at a file (or a line of one), use
+  MCP `show_doc {path, line}` or `worktrees show <file>:<line>`: it opens in
+  the worktrees app's file viewer at that line. Print the file only when they
+  ask for its text.
+
+## Showing the user an image
+
+- The worktrees app's chat view draws `![what it is](path)` in your reply as a
+  picture. Save an image the user should see (a render, screenshot, chart)
+  inside the place under `.worktrees-attachments/agent/` (`mkdir -p` it;
+  git-excluded, cleared after seven days), never in a scratchpad or `/tmp`, and
+  write `![preview](.worktrees-attachments/agent/preview.png)`.
+- Only an image inside the place shows (png, jpg, gif, webp, bmp, svg; up to
+  4 MB). A file elsewhere or a URL shows as a note, so copy it in first. This
+  is for the chat view; a terminal prints the markdown.
+
+## Finishing
+
+- Commit, push and open the pull request from the place, not from `(main)`.
+- After it merges, remove the place (`remove_worktree`, destructive tools need
+  `confirm: true`) or park it on a fresh branch.
+- If the repository has a close-out or release ritual, it is in its own docs.
+
+## Never touch
+
+- Another place's working tree while its agent runs.
+- A branch that is checked out in another worktree.
+- Any harness's own config or state files (for example `~/.claude.json`):
+  read them if you must, never write them.
+- A running desktop app you did not start.
+
+## When it has gone wrong
+
+- You committed in `(main)` on a new branch: create a place for that branch
+  (`worktrees new <branch>` adopts an existing branch after you switch
+  `(main)` back to its default branch), and continue there.
+- A worktree outside `.worktrees/`: move it with
+  `git worktree move <path> .worktrees/<slug>`, or finish there and remove it.

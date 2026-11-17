@@ -452,6 +452,69 @@ async function settled(opts) {
   m.dispose();
 }
 
+// ── 7. Settings → Layout: the flip BUDGET (a smoke test, not a guard) ───────
+// Say it plainly: this case does not touch App's grid and passes on a build
+// without Settings → Layout. It pins the arithmetic the layout's resize budget
+// rests on — a same-size "flip" costs 0, one size step of RAIL_W costs exactly
+// 1 after the settle — so that a change to the coalescing cannot quietly make
+// a merge flip cost two. Whether a real flip IS one size step (one commit, no
+// remount, no width-bearing rule landing a frame later) is the real app's to
+// say: ROADMAP's "Before v0.42.0" item has the hand check and its count.
+{
+  const settingsSrc = fs.readFileSync(fileURLToPath(new URL("../src/settings.ts", import.meta.url)), "utf8");
+  const railW = Number(/export const RAIL_W = (\d+);/.exec(settingsSrc)?.[1] ?? NaN);
+  if (!Number.isFinite(railW)) fail("settings.ts: no `export const RAIL_W = <n>;` — the layout case cannot size a merge");
+  else {
+    const m = await settled({ w: 1000, h: 900 });
+    let before = m.resizes().length;
+    m.setSize(1000, 900);                    // Classic -> Mirrored: same box, other edge
+    m.clock.advance(PAST);
+    await tick();
+    const flip = m.resizes().length - before;
+    if (flip === 0) ok("a side flip that keeps the agent's width costs 0 pty resizes");
+    else fail(`a same-width layout flip sent ${flip} resize(s)`);
+    before = m.resizes().length;
+    m.setSize(1000 + railW, 900);            // Classic -> Agent right: the rails merge
+    m.clock.advance(PAST);
+    await tick();
+    const merge = m.resizes().length - before;
+    if (merge === 1) ok(`a flip that merges the rails (+${railW}px) costs exactly 1 pty resize`);
+    else fail(`merging the rails (+${railW}px) sent ${merge} resizes, expected exactly 1`);
+    if (same(m.ptyGrid(), gridFor(1000 + railW, 900))) ok("…and the pty lands on the merged width");
+    else fail(`after the merge the pty is on ${show(m.ptyGrid())}, not ${show(gridFor(1000 + railW, 900))}`);
+    m.dispose();
+  }
+}
+
+// ── 8. drag to arrange: the gesture BUDGET (a smoke test, like case 7) ──────
+// A drag paints zones over the window and writes nothing until the drop, so
+// the pane's box does not change for the whole gesture: 0 resizes however
+// many frames it takes. The drop is one settings write — a size step of one
+// rail at most — so 1. Whether the real gesture keeps its hands off the box
+// is App's to prove: layout-check drives the grip handlers (no write during
+// moves), and arrange-browser counts term_resize at the bridge (0 during the
+// drag, ≤1 per pane on the drop) in Chromium and WebKit.
+{
+  const settingsSrc = fs.readFileSync(fileURLToPath(new URL("../src/settings.ts", import.meta.url)), "utf8");
+  const railW = Number(/export const RAIL_W = (\d+);/.exec(settingsSrc)?.[1] ?? NaN);
+  const m = await settled({ w: 1000, h: 900 });
+  let before = m.resizes().length;
+  for (let i = 0; i < 60; i++) { m.setSize(1000, 900); m.clock.advance(FRAME); }   // the drag: the box holds still
+  m.clock.advance(PAST);
+  await tick();
+  const during = m.resizes().length - before;
+  if (during === 0) ok("a 60-frame drag over the zones costs the pane 0 resizes");
+  else fail(`a drag that leaves the box alone sent ${during} resize(s)`);
+  before = m.resizes().length;
+  m.setSize(1000 + railW, 900);                                                      // the drop merged the rails
+  m.clock.advance(PAST);
+  await tick();
+  const drop = m.resizes().length - before;
+  if (drop === 1) ok("the drop that changes the pane's width costs exactly 1");
+  else fail(`the drop sent ${drop} resizes, expected 1`);
+  m.dispose();
+}
+
 // ── the restored ring is laid out at the width it was RECORDED at ────────────
 // A saved ring is raw bytes wrapped for a grid that no longer exists, and after
 // a restart it usually does not: the window moved, the dock changed width, the
@@ -511,17 +574,59 @@ async function settled(opts) {
 // drift, so raising one without the other is a red gate rather than a quiet
 // regression.
 {
-  const lib = fs.readFileSync(fileURLToPath(new URL("../src-tauri/src/lib.rs", import.meta.url)), "utf8");
-  const ringM = /const SHELL_RING: usize = ([^;]+);/.exec(lib);
+  // The dock shell's ring lives in the command layer now, with the PTY host.
+  const api = fs.readFileSync(
+    fileURLToPath(new URL("../../crates/worktrees-api/src/term.rs", import.meta.url)), "utf8");
+  const ringM = /const SHELL_RING: usize = ([^;]+);/.exec(api);
   const scrollM = /const TERM_SCROLLBACK = (\d+);/.exec(raw);
-  if (!ringM) fail("SHELL_RING not found in lib.rs — has the dock shell's ring been renamed?");
+  const minM = /const TERM_SCROLLBACK_MIN = (\d+);/.exec(raw);
+  if (!ringM) fail("SHELL_RING not found in worktrees-api/src/term.rs — has the dock shell's ring been renamed?");
   else if (!scrollM) fail("TERM_SCROLLBACK not found in TerminalPane.tsx — has the scrollback been inlined again?");
+  else if (!minM) fail("TERM_SCROLLBACK_MIN not found in TerminalPane.tsx — what floors the Scrollback setting?");
   else {
     const ring = ringM[1].split("*").reduce((a, b) => a * Number(b.trim()), 1);
     const scrollback = Number(scrollM[1]);
+    const min = Number(minM[1]);
     const held = scrollback * 80;
     if (held >= ring) ok(`xterm holds a full ring: scrollback ${scrollback} x 80 cols = ${held} >= SHELL_RING ${ring}`);
     else fail(`xterm keeps ${scrollback} lines (~${held} bytes at 80 cols) but the backend replays up to SHELL_RING ${ring} — the oldest ${ring - held} bytes of every replay are dropped`);
+    // Settings → Terminal → Scrollback (settings-reorg §6 item 10): the SETTING
+    // may raise the number, never take it under the floor. Three halves, all
+    // required: the floor holds a ring, settings.ts offers nothing under it,
+    // and the pane clamps whatever it is handed (a hand-edited blob included).
+    if (min * 80 >= ring) ok(`the scrollback floor holds a full ring: ${min} x 80 = ${min * 80} >= ${ring}`);
+    else fail(`TERM_SCROLLBACK_MIN ${min} x 80 = ${min * 80} < SHELL_RING ${ring}: a Scrollback setting at the floor truncates every replay`);
+    const settingsTs = fs.readFileSync(fileURLToPath(new URL("../src/settings.ts", import.meta.url)), "utf8");
+    const stepsM = /export const TERM_SCROLLBACK_STEPS = \[([^\]]+)\]/.exec(settingsTs);
+    const dfltM = /\n  term_scrollback: (\d+),\n/.exec(settingsTs);
+    if (!stepsM) fail("settings.ts: no `export const TERM_SCROLLBACK_STEPS = [...]` — what does Settings offer?");
+    else {
+      const steps = stepsM[1].split(",").map((x) => Number(x.trim()));
+      if (steps.some((n) => !(n >= min))) fail(`settings.ts offers scrollback ${steps.filter((n) => !(n >= min))} below the floor ${min}`);
+      else ok(`every offered scrollback (${steps.join(", ")}) is at or above the floor`);
+      if (!dfltM || Number(dfltM[1]) !== scrollback) fail(`DEFAULTS.term_scrollback (${dfltM?.[1]}) is not TerminalPane's TERM_SCROLLBACK (${scrollback})`);
+      else if (!steps.includes(scrollback)) fail(`the default scrollback ${scrollback} is not one of the offered steps`);
+      else ok(`the default scrollback ${scrollback} is offered and matches the pane's`);
+    }
+    // The pane's setter, evaluated: whatever it is handed, it never goes under.
+    const fn = /export function setTermScrollback\(lines: number\): void \{[\s\S]*?\n\}/.exec(raw)?.[0];
+    if (!fn) fail("TerminalPane.tsx: no setTermScrollback — how does the setting reach a live terminal?");
+    else {
+      const js = (await transformWithEsbuild(`let scrollbackLines = ${scrollback}; const TERM_SCROLLBACK = ${scrollback}; const TERM_SCROLLBACK_MIN = ${min};
+        const liveTerms = new Set([{ options: { scrollback: ${scrollback} } }]);
+        ${fn.replace("export function", "function")}
+        export function run(v) { setTermScrollback(v); return { lines: scrollbackLines, live: [...liveTerms][0].options.scrollback }; }`,
+        "scrollback.ts", { loader: "ts", format: "esm" })).code;
+      const { run } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+      const bad = [0, 100, -5, NaN, min - 1].map((v) => [v, run(v)]).filter(([, r]) => !(r.lines >= min && r.live >= min));
+      if (bad.length) fail(`setTermScrollback let ${bad.map(([v, r]) => `${v} → ${r.lines}`).join(", ")} under the floor ${min}`);
+      else ok("setTermScrollback never goes under the floor (0, 100, -5, NaN, min-1 all clamp)");
+      const up = run(20000);
+      if (up.lines !== 20000 || up.live !== 20000) fail(`setTermScrollback(20000) left ${up.lines} / live ${up.live}: a live terminal must follow the setting`);
+      else ok("setTermScrollback moves every live terminal");
+    }
+    if (!/scrollback: scrollbackLines,/.test(raw)) fail("useTerm does not open terminals with `scrollbackLines` — the setting would apply only to terminals that were already open");
+    else ok("new terminals open with the setting");
   }
 }
 

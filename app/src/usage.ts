@@ -20,7 +20,7 @@
 // Nothing here may ever throw into the UI or raise a toast: a metric that
 // changes the behaviour it measures is worse than no metric.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./ipc";
 
 /** Where the user was when it happened. A FIXED enum — never a place name. */
 export type Surface =
@@ -29,7 +29,7 @@ export type Surface =
   | "dock.terminal"
   | "dock.docs"
   | "dock.plan"
-  | "dock.automations"
+  | "dock.prs"
   | "read"          // reading mode (a rendered file over the whole pane)
   | "home"          // the briefing
   | "nav"           // sidebar / rails
@@ -199,7 +199,7 @@ export function surfaceOf(t: Element): Surface | null {
     if (t.closest(".termtabs, .term-host")) return "dock.terminal";
     if (t.closest(".docspane")) return "dock.docs";
     if (t.closest(".planpane")) return "dock.plan";
-    if (t.closest(".autopane")) return "dock.automations";
+    if (t.closest(".prs-pane, .prs-empty")) return "dock.prs";
     return "dock.files";
   }
   if (t.closest(".rail, .nav")) return "nav";

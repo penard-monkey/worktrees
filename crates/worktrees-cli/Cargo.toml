@@ -11,6 +11,117 @@ path = "src/main.rs"
 
 [dependencies]
 worktrees-core = { workspace = true }
+# The command layer, for `worktrees serve`: the same 143 bodies the desktop app
+# wraps, hosted behind a loopback socket. The api crate deliberately owns no
+# transport (its Cargo.toml says so), so the socket is this crate's.
+worktrees-api = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 # clap is added when subcommand dispatch lands (Increment 1/2). Increment 0 only
 # needs version/help, which is trivial by hand.
+#
+# ── `worktrees serve`'s stack ───────────────────────────────────────────────
+# hyper + tokio are already compiled into this binary by way of worktrees-api
+# (the documentation server), so the HTTP/1.1 half of the WebSocket handshake
+# costs nothing new: hyper parses the upgrade request, the policy (Host,
+# Origin) runs over its typed headers, and a refusal is the service returning
+# `Err`, which hyper answers by closing the connection with no bytes written —
+# the "nothing said" the loopback rule set requires. tungstenite's own
+# `accept_hdr` cannot do that: it WRITES an error response on a refused
+# handshake. `signal` is the SIGINT/SIGTERM path that flushes the rings and
+# removes serve.json; `sync` is the per-connection writer queue that makes
+# frame order a property of the code rather than of timing.
+tokio = { version = "1", features = ["net", "rt-multi-thread", "time", "sync", "signal", "io-util"] }
+hyper = { version = "1.11", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+# The ONE WebSocket crate, and only its frame codec. `handshake` is enabled for
+# exactly one function, `derive_accept_key` (the SHA-1 of the client's key,
+# which is the only thing in RFC 6455 worth not writing by hand); the HTTP side
+# of the handshake is hyper's, above, and the stream is built with
+# `WebSocketStream::from_raw_socket` on the upgraded connection. No `connect`,
+# no TLS features, no `url` — this process never dials anything. Pinned to the
+# minor; the lock pins the patch. New in the lock because of it: tungstenite,
+# data-encoding, sha1 with the digest-0.11 family under it (block-buffer,
+# const-oid, cpufeatures, crypto-common, digest, hybrid-array — the sha2 the
+# docs server already carries is on digest 0.10), and rand with rand_core and
+# chacha20. Thirteen crates, no network code among them.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# Not a dependency so much as a trait import: the stream tokio-tungstenite
+# hands back speaks `futures` `Stream`/`Sink`, and `.next()`/`.send()` on it
+# need those traits in scope. Already in the lock by way of hyper and of
+# tokio-tungstenite itself, with exactly these features; adds nothing.
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# Handshake v1 (`serve/policy.rs`; the spec is (main)'s, OWASP finding H1):
+# each side proves it holds serve.json's token with an HMAC-SHA256 over nonces
+# the OTHER side chose, so the token itself never goes on the wire and a
+# process that wins a dead server's port learns nothing. RustCrypto's `hmac`
+# 0.13 and `sha2` 0.11 are the releases built on the digest 0.11.3 already in
+# the lock for sha1 above; `hmac` turns on digest's `mac` feature, whose
+# `verify_slice` is a constant-time compare by way of `ctutils` (over `cmov`).
+# `sha2` without its default `alloc`/`oid` features: one hash, nothing else.
+# New in the lock, and nothing else moved: hmac 0.13.0, sha2 0.11.1 (beside
+# the docs server's 0.10.9), ctutils 0.4.3, cmov 0.5.4 — all four checked on
+# OSV at those versions: no advisories.
+hmac = "0.13"
+sha2 = { version = "0.11", default-features = false }
+# `getrandom` for the 256-bit session token (already a dep of worktrees-api
+# for the docs server's path token); `libc` for the flock on serve.json and
+# the `kill(pid, 0)` liveness probe of a previous server.
+getrandom = "0.3"
+libc = { workspace = true }
+#
+# ── device identity and pairing (Phase 2 slice 5, §2 and §4.2) ─────────────
+# The server identity is a P-256 key and a self-signed certificate; a device
+# pairs over TLS 1.3 pinned to it, and its proof is bound to that session by
+# an exporter (§2.2). rustls 0.23 (the floor is 0.23.46, §4.2: four advisories
+# against 0.23.42), tokio-rustls 0.26 and ring 0.17 are already in the lock
+# through the app's updater (reqwest), so these three are new EDGES, not new
+# crates. `ring` as the provider, never aws-lc-rs (not in the lock, and a C
+# build); no `tls12` (TLS 1.3 only, §4.2), no `logging`. `io-util` above is
+# tokio's AsyncRead/WriteExt, for the pairing listener's one frame each way.
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+# ring directly for one call: verifying a step-up signature (ECDSA P-256,
+# SHA-256, ASN.1 — what the Secure Enclave's SecKeyCreateSignature makes) over
+# a challenge, against the step-up key's public point (§2.5).
+ring = "0.17"
+# The server's self-signed certificate (§2.1, §4.2 names it). `ring` only: no
+# `pem` (the files are DER), no aws-lc-rs, no x509-parser. New in the lock:
+# rcgen and yasna (its ASN.1 writer); `time` and rustls-pki-types were there.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+#
+# ── the remote listener (Phase 2 slice 6, §4.1) ─────────────────────────────
+# The listener's socket is tied to its interface (IP_BOUND_IF / IPV6_BOUND_IF
+# on macOS, SO_BINDTOIFINDEX on Linux) and bound to one address, never a
+# wildcard: socket2's `bind_device_by_index_v4/_v6`, behind its `all` feature.
+# socket2 0.6.5 is already in the lock, under tokio, with exactly that
+# feature, so this is a new EDGE, not a new crate.
+socket2 = { version = "0.6", features = ["all"] }
+# `worktrees serve pair` prints the pairing link as a QR in the terminal, for
+# a phone's camera (§2.2 step 2), beside the link itself, which a desktop
+# pastes (§2.3). No default features: no `image`, `svg` or `pic`, so the crate
+# brings no dependency of its own. New in the lock: qrcode alone. OSV, at
+# 0.14.1 and for every version: no advisory (2026-10-22).
+qrcode = { version = "0.14", default-features = false }
+#
+# The client half of the same TLS, and pairing's proof and comparison code:
+# one implementation for serve and its devices, in the transport crate the
+# desktop shim and the iOS app dial through. `worktrees remote …` is its CLI.
+worktrees-remote = { workspace = true }
+#
+# ── notifications: serve's one outbound connection (`serve/push/`) ──────────
+# HTTP/2 to the two APNs hosts and nowhere else. `h2` directly, with no HTTP
+# client above it, so there is nothing to follow a redirect, read a proxy from
+# the environment or resolve another host: the request names one URI and a 3xx
+# is a status. It is also the test fixture's server. hyper's own `http2`
+# feature would add the same crate plus features the docs server must not grow.
+# New in the lock: h2 0.4.20 alone, measured by the lock's `name =` lines before
+# and after (22 lines); everything under it (atomic-waker, fnv, indexmap, slab,
+# tokio-util, tracing) was already there. `http` and `bytes` are new edges to
+# crates already in the lock. `cargo deny` passes. Apple's two roots are embedded
+# (`serve/push/roots/`) rather than `webpki-roots`, which would add a crate and a
+# license and trust far more than APNs needs.
+h2 = "0.4"
+http = "1"
+bytes = "1"

@@ -305,6 +305,56 @@ write_config() {
   [[ "$output" != *"feat-new"* ]]
 }
 
+# ── gap 8: a prefix never starts with `-` ─────────────────────────────────────
+# `-` is in sanitize_prefix's allow-list, so a cloned repo's `[project] prefix`
+# (or a checkout in `.dotfiles`) could name every session `-<…>`, a flag to any
+# tmux call that took the name as a positional. The first character maps to
+# `_`, and sessions an older binary named the old way are renamed once.
+
+@test "gap 8: a prefix that starts with - names sessions with _ instead" {
+  write_project_config '[project]' 'prefix = "-x"'
+  run_wt new feat-x --no-install --no-attach
+  [ "$status" -eq 0 ]
+  tmux_session_exists _x-feat-x
+  [ ! -f "$TMUX_STATE/-x-feat-x" ]
+}
+
+@test "gap 8: sessions an older binary named with the leading - are renamed, once" {
+  write_project_config '[project]' 'prefix = "-x"'
+  run_wt new feat-x --no-install --no-attach
+  [ "$status" -eq 0 ]
+  # What an older binary left running: the place's session and a provider
+  # sidecar under the `-`-led name, beside sessions that are not this repo's:
+  # one under another prefix, and one that shares the `-x-` head but names no
+  # place here.
+  rm -f "$TMUX_STATE"/*
+  local wt="$REPO/.worktrees/feat-x"
+  "$SHIMS/tmux" new-session -d -s -x-feat-x -c "$wt" >/dev/null
+  "$SHIMS/tmux" new-session -d -s '-x-feat-x~agent~codex' -c "$wt" >/dev/null
+  "$SHIMS/tmux" new-session -d -s -xy-other -c "$REPO" >/dev/null
+  "$SHIMS/tmux" new-session -d -s -x-unrelated -c "$BATS_TEST_TMPDIR" >/dev/null
+  : > "$TMUX_LOG"
+
+  run_wt ls --json
+  [ "$status" -eq 0 ]
+  tmux_session_exists _x-feat-x
+  tmux_session_exists '_x-feat-x~agent~codex'
+  [ ! -f "$TMUX_STATE/-x-feat-x" ]
+  [ ! -f "$TMUX_STATE/-x-feat-x~agent~codex" ]
+  tmux_session_exists -xy-other
+  tmux_session_exists -x-unrelated
+  [ ! -f "$TMUX_STATE/_x-unrelated" ]
+  # exact-match targets, and the snapshot already reads the new name
+  grep -qxF 'tmux rename-session -t =-x-feat-x _x-feat-x' "$TMUX_LOG"
+  grep -qF '"name":"_x-feat-x","up":true' <<<"$output"
+
+  # Nothing left to rename: a second run renames nothing.
+  : > "$TMUX_LOG"
+  run_wt ls --json
+  [ "$status" -eq 0 ]
+  ! grep -qF 'rename-session' "$TMUX_LOG"
+}
+
 @test "doctor: warns when .worktree-prefix and [project] prefix disagree, naming the winner" {
   echo "legacy" > "$REPO/.worktree-prefix"
   write_project_config '[project]' 'prefix = "teamx"'
@@ -348,16 +398,20 @@ write_config() {
 
   run_wt doctor
   [ "$status" -eq 0 ]                       # a Warn — nothing is broken
-  [[ "$output" == *"repo-(main)"* ]]
-  [[ "$output" == *"teamx-(main)"* ]]
-  [[ "$output" == *"worktrees close main"* ]]   # the CLI spelling, not the (main) slug
+  grep -qF 'live tmux session is `repo-(main)`' <<<"$output"
+  grep -qF '`teamx-(main)`' <<<"$output"
+  # The remedy renames, never closes: `repo-(main)` is provably main's (named
+  # `<X>-(main)`, every pane in the checkout, `repo` no other project's
+  # prefix, `teamx-(main)` free), so the command that adopts it is named.
+  grep -qF "Rename it, closing nothing, with: worktrees projects add '$REPO'" <<<"$output"
+  ! grep -qF "worktrees close" <<<"$output" || false
 
   # a place-scoped run is a question about that place, so main stays out of it
   run_wt new feat-x --no-install --no-attach
   [ "$status" -eq 0 ]
   run_wt doctor feat-x
   [ "$status" -eq 0 ]
-  [[ "$output" != *"(main)"* ]]
+  ! grep -qF "(main)" <<<"$output" || false
 
   # …and the whole scan costs ONE `list-panes -a`, not three tmux subprocesses
   # per place: this sweep grew a place for main, and it must not have grown a
@@ -366,7 +420,7 @@ write_config() {
   run_wt doctor
   [ "$status" -eq 0 ]
   [ "$(grep -c 'list-panes' "$TMUX_LOG")" -eq 1 ]
-  ! grep -q 'list-sessions' "$TMUX_LOG"
+  ! grep -q 'list-sessions' "$TMUX_LOG" || false
 }
 
 # ── AI command precedence chain ──────────────────────────────────────────────
@@ -467,4 +521,142 @@ write_config() {
   run_wt -C "$REPO_LOGICAL" rm -y feat-sym
   [ "$status" -eq 0 ]
   [[ "$output" == *"removed worktree feat-sym"* ]]   # git-removed, NOT plain-deleted
+}
+
+@test "agent-setup status reads the default branch and reports a CLAUDE.md-only root" {
+  cd "$REPO"   # the fixture — never the checkout the suite runs from
+  echo "# rules" > "$REPO/CLAUDE.md"
+  git -C "$REPO" add CLAUDE.md && git -C "$REPO" commit -qm rules && git -C "$REPO" push -q origin main
+  run "$WT_BIN" agent-setup status --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"kind": "claude-only"'* ]]
+  [[ "$output" == *'"fixable": true'* ]]
+  [[ "$output" == *'"pending": null'* ]]
+}
+
+@test "agent-setup fix --push commits on its own branch, pushes, and leaves main alone" {
+  # `fix` PUSHES to origin. From any cwd but the fixture it would push the REAL
+  # repo's branch to its real remote (it did, once). Refuse unless we are in
+  # the fixture and its origin is the fixture's bare repo.
+  cd "$REPO"
+  [ "$(git remote get-url origin)" = "$ORIGIN" ] || { echo "not the fixture origin"; return 1; }
+  echo "# rules" > "$REPO/CLAUDE.md"
+  git -C "$REPO" add CLAUDE.md && git -C "$REPO" commit -qm rules && git -C "$REPO" push -q origin main
+  install_fake_cmd gh
+  export WORKTREES_GH_BIN="$SHIMS/gh"
+  local before; before=$(git -C "$REPO" rev-parse main)
+  run "$WT_BIN" agent-setup fix --push
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" rev-parse main)" = "$before" ]
+  [ "$(git -C "$REPO" show agent-instructions:AGENTS.md)" = "# rules" ]
+  git -C "$REPO" show agent-instructions:CLAUDE.md | grep -qx '@AGENTS.md'
+  git -C "$ORIGIN" rev-parse --verify -q agent-instructions
+  run "$WT_BIN" agent-setup fix
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already exists"* ]]
+}
+
+@test "agent-setup fix without --push commits locally and pushes nothing" {
+  cd "$REPO"
+  [ "$(git remote get-url origin)" = "$ORIGIN" ] || { echo "not the fixture origin"; return 1; }
+  echo "# rules" > "$REPO/CLAUDE.md"
+  git -C "$REPO" add CLAUDE.md && git -C "$REPO" commit -qm rules && git -C "$REPO" push -q origin main
+  run "$WT_BIN" agent-setup fix
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Nothing was pushed"* ]]
+  [ "$(git -C "$REPO" show agent-instructions:AGENTS.md)" = "# rules" ]
+  run git -C "$ORIGIN" rev-parse --verify -q agent-instructions
+  [ "$status" -ne 0 ]
+}
+
+@test "rules apply writes the block, the close-out skill and its settings on a local branch" {
+  cd "$REPO"
+  [ "$(git remote get-url origin)" = "$ORIGIN" ] || { echo "not the fixture origin"; return 1; }
+  printf '# ours\nbe kind\n' > "$REPO/AGENTS.md"
+  git -C "$REPO" add AGENTS.md && git -C "$REPO" commit -qm rules && git -C "$REPO" push -q origin main
+  run "$WT_BIN" rules status --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"applicable": true'* ]]
+  local before; before=$(git -C "$REPO" rev-parse main)
+  run "$WT_BIN" rules apply
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" rev-parse main)" = "$before" ]
+  [ -z "$(git -C "$REPO" status --porcelain)" ]
+  git -C "$REPO" show agent-instructions:AGENTS.md > "$BATS_TEST_TMPDIR/agents.md"
+  head -1 "$BATS_TEST_TMPDIR/agents.md" | grep -qx '# ours'
+  grep -q '^<!-- worktrees:rules v[0-9]* sha=' "$BATS_TEST_TMPDIR/agents.md"
+  grep -qx '<!-- worktrees:rules end -->' "$BATS_TEST_TMPDIR/agents.md"
+  git -C "$REPO" show agent-instructions:.claude/skills/close-out/SKILL.md > "$BATS_TEST_TMPDIR/skill.md"
+  head -2 "$BATS_TEST_TMPDIR/skill.md" | grep -qx 'name: close-out'
+  git -C "$REPO" show agent-instructions:.claude/close-out.md > /dev/null
+  run git -C "$ORIGIN" rev-parse --verify -q agent-instructions
+  [ "$status" -ne 0 ]
+  run "$WT_BIN" guide --close-out
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"# Close-out ritual"* ]]
+}
+
+@test "rules apply opens a review place; land merges with no origin and ends its own session LAST" {
+  cd "$REPO"
+  git -C "$REPO" remote remove origin
+  printf '# ours\n' > "$REPO/AGENTS.md"
+  git -C "$REPO" add AGENTS.md && git -C "$REPO" commit -qm rules
+  run "$WT_BIN" rules apply
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"there is no origin remote"* ]]
+  [[ "$output" == *"Review lane ready in place 'agent-instructions'"* ]]
+  [ -f "$REPO/.worktrees/agent-instructions/.planning/brief.md" ]
+  grep -q 'No `origin` remote' "$REPO/.worktrees/agent-instructions/.planning/brief.md"
+  ls "$TMUX_STATE" | grep -q . && { echo "the CLI must not start an agent"; return 1; }
+  run "$WT_BIN" open agent-instructions --no-attach
+  [ "$status" -eq 0 ]
+  local own; own=$(ls "$TMUX_STATE" | grep -v '^\.' | head -1)
+  local place="$REPO/.worktrees/agent-instructions"
+  [ -n "$own" ]
+  : > "$TMUX_STATE/$own~term"   # a dock shell of the same place
+  # Every git call lands in the same log as tmux's, so the order is visible.
+  printf '#!/bin/sh\necho "git $*" >> "$TMUX_LOG"\nexec %s "$@"\n' "$(command -v git)" > "$SHIMS/git"
+  chmod +x "$SHIMS/git"
+  local tip; tip=$(git -C "$REPO" rev-parse agent-instructions)
+  : > "$TMUX_LOG"
+  # From INSIDE the place, as its agent runs it: the cwd is deleted under us
+  # by `git worktree remove`, before the kills.
+  cd "$place"
+  TMUX=/fake TMUX_PANE=%0 FAKE_TMUX_OWN="$own" run "$WT_BIN" rules land
+  cd "$REPO"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$REPO" rev-parse main)" = "$tip" ]
+  [ ! -d "$REPO/.worktrees/agent-instructions" ]
+  [[ "${lines[${#lines[@]}-1]}" == *"The review place is removed. This session ends now." ]]
+  local kills; kills=$(grep -n 'kill-session' "$TMUX_LOG" | cut -d: -f1 | tr '\n' ' ')
+  local last_git; last_git=$(grep -n '^git ' "$TMUX_LOG" | tail -1 | cut -d: -f1)
+  [ -n "$kills" ]
+  for k in $kills; do [ "$k" -gt "$last_git" ] || { cat "$TMUX_LOG"; return 1; }; done
+  tail -1 "$TMUX_LOG" | grep -q "kill-session -t =$own\$" || { cat "$TMUX_LOG"; return 1; }
+}
+
+@test "rules apply --json keeps stdout one JSON object, the lane inside it" {
+  cd "$REPO"
+  printf '# ours\n' > "$REPO/AGENTS.md"
+  git -C "$REPO" add AGENTS.md && git -C "$REPO" commit -qm rules && git -C "$REPO" push -q origin main
+  "$WT_BIN" rules apply --json > "$BATS_TEST_TMPDIR/out.json" 2>/dev/null
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["lane"]["slug"]=="agent-instructions" and d["lane"]["rc"]==0, d' "$BATS_TEST_TMPDIR/out.json"
+  [ -d "$REPO/.worktrees/agent-instructions" ]
+}
+
+@test "rules abandon needs --yes, then deletes the branch and its place" {
+  cd "$REPO"
+  printf '# ours\n' > "$REPO/AGENTS.md"
+  git -C "$REPO" add AGENTS.md && git -C "$REPO" commit -qm rules && git -C "$REPO" push -q origin main
+  run "$WT_BIN" rules apply
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rules land\` pushes it and opens a PR"* ]]
+  run "$WT_BIN" rules abandon
+  [ "$status" -ne 0 ]
+  git -C "$REPO" rev-parse --verify -q agent-instructions
+  run "$WT_BIN" rules abandon --yes
+  [ "$status" -eq 0 ]
+  run git -C "$REPO" rev-parse --verify -q agent-instructions
+  [ "$status" -ne 0 ]
+  [ ! -d "$REPO/.worktrees/agent-instructions" ]
 }

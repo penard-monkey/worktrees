@@ -5,8 +5,15 @@
 
 use std::process::{Command, Output};
 
+/// Every git this crate runs (through `childenv`, like every spawn: under an
+/// AppImage its `LD_LIBRARY_PATH` would have the user's git load the
+/// AppImage's copies of the libraries git links).
+fn git_cmd() -> Command {
+    crate::childenv::command("git")
+}
+
 pub fn git(cwd: &str, args: &[&str]) -> std::io::Result<Output> {
-    Command::new("git").arg("-C").arg(cwd).args(args).output()
+    git_cmd().arg("-C").arg(cwd).args(args).output()
 }
 
 /// `git -C cwd <args>` with `input` on stdin. For the one invocation whose `-z`
@@ -15,7 +22,7 @@ pub fn git(cwd: &str, args: &[&str]) -> std::io::Result<Output> {
 /// writes at most one path per path read, and `init.rs` bounds the list.
 pub fn git_stdin(cwd: &str, args: &[&str], input: &[u8]) -> std::io::Result<Output> {
     use std::io::Write;
-    let mut child = Command::new("git")
+    let mut child = git_cmd()
         .arg("-C")
         .arg(cwd)
         .args(args)
@@ -54,14 +61,48 @@ pub fn has_commits(cwd: &str) -> bool {
 }
 
 pub fn have_git() -> bool {
-    Command::new("git").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    // A YES is remembered for the process: `Project::discover` asks every
+    // time — once per registered project on a cross-project listing (#407
+    // review) — and git does not vanish under a running command. A NO is
+    // never remembered: the app asks before `fixup_gui_path()` can have run,
+    // and a cached false would outlive the PATH that fixes it.
+    static HAVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if HAVE.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
+    let ok = git_cmd().arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
+    if ok {
+        HAVE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    ok
+}
+
+/// Set once by a process whose STDOUT is a wire protocol (`worktrees mcp`:
+/// newline-delimited JSON-RPC). From then on git's own output — "HEAD is now
+/// at …", "branch 'x' set up to track …" — goes to STDERR instead, because a
+/// non-JSON line on stdout is a parse error for the client. The CLI never sets
+/// it, so a terminal sees exactly what it always did.
+static STDOUT_IS_PROTOCOL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_stdout_is_protocol() {
+    STDOUT_IS_PROTOCOL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn stdout_is_protocol() -> bool {
+    STDOUT_IS_PROTOCOL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Run `git -C cwd <args>` inheriting stdio (git's own messages reach the
 /// terminal, like the bash CLI's un-redirected mutating commands). Returns
-/// whether it exited 0.
+/// whether it exited 0. Under `set_stdout_is_protocol`, git's stdout is sent
+/// to stderr.
 pub fn git_status(cwd: &str, args: &[&str]) -> bool {
-    Command::new("git").arg("-C").arg(cwd).args(args).status().map(|s| s.success()).unwrap_or(false)
+    let mut c = git_cmd();
+    c.arg("-C").arg(cwd).args(args);
+    if stdout_is_protocol() {
+        c.stdout(std::io::stderr());
+    }
+    c.status().map(|s| s.success()).unwrap_or(false)
 }
 
 /// CAPTURED variant of `git_status` for callers that must surface git's own
@@ -76,14 +117,19 @@ pub fn git_status(cwd: &str, args: &[&str]) -> bool {
 ///    caller can route git's real message through `ui.error`.
 pub fn git_status_captured(cwd: &str, args: &[&str]) -> std::result::Result<(), String> {
     use std::io::Write;
-    let out = match Command::new("git").arg("-C").arg(cwd).args(args).output() {
+    let out = match git_cmd().arg("-C").arg(cwd).args(args).output() {
         Ok(o) => o,
         Err(e) => return Err(e.to_string()),
     };
     if out.status.success() {
-        // Passthrough as raw bytes to preserve the exact terminal output.
-        let _ = std::io::stdout().write_all(&out.stdout);
-        let _ = std::io::stdout().flush();
+        // Passthrough as raw bytes to preserve the exact terminal output —
+        // to stderr when stdout is a protocol (`set_stdout_is_protocol`).
+        if stdout_is_protocol() {
+            let _ = std::io::stderr().write_all(&out.stdout);
+        } else {
+            let _ = std::io::stdout().write_all(&out.stdout);
+            let _ = std::io::stdout().flush();
+        }
         let _ = std::io::stderr().write_all(&out.stderr);
         let _ = std::io::stderr().flush();
         Ok(())

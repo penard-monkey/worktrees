@@ -6,7 +6,6 @@
 use std::fs::{File, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::process::Command;
 
 use crate::config::sanitize_prefix;
 use crate::diag::{Code, Finding, Report, Severity};
@@ -50,33 +49,23 @@ fn indent(s: &str) -> String {
 // started under the old one is adopted until it is closed, and `doctor` reports
 // the mismatch so the drift is visible rather than mysterious.
 
-/// The tmux session actually LIVING in `wt`, whatever it is named: the canonical
-/// name when it exists, else any session with a pane cwd'd there.
-///
-/// `slug == "(main)"` must exclude `.worktrees/` — worktree dirs nest under the
-/// main root, so without it main would adopt (and `close`/`rm` would kill) a
-/// worktree's session. Same exclusion `launch` and `place_json` apply.
+/// The tmux session actually LIVING in `wt`, whatever it is named:
+/// `Project::live_session_in`, the one rule the snapshot and serve's agent
+/// rows use too.
 ///
 /// `panes` is an optional PREFETCHED `list-panes -a`. Sweeps that ask about many
-/// places (`doctor`) pass one and pay a single tmux shell-out for the whole run
-/// instead of up to three per place; one-shot callers (`close`, `rm`) pass
-/// `None` and it fetches. One function either way, because a finding that
-/// resolved sessions by a different rule than `close` could name a session
-/// `close` would fail to find.
+/// places (`doctor`) pass one and pay a single tmux shell-out for the whole run;
+/// one-shot callers (`close`, `rm`) pass `None` and it fetches. One function
+/// either way, because a finding that resolved sessions by a different rule
+/// than `close` could name a session `close` would fail to find.
 fn live_session(p: &Project, slug: &str, wt: &str, panes: Option<&tmux::PaneList>) -> Option<String> {
-    let canonical = p.session_name(slug);
-    let exists = match panes {
-        Some(pl) => pl.has_session(&canonical),
-        None => tmux::session_exists(&canonical),
-    };
-    if exists {
-        return Some(canonical);
-    }
-    let exclude = if slug == "(main)" { Some(p.wt_root_dir()) } else { None };
     let ai_word = crate::project::adopt_ai_word();
     match panes {
-        Some(pl) => pl.session_in(wt, &ai_word, exclude),
-        None => tmux::worktree_session_excluding(wt, &ai_word, exclude),
+        Some(pl) => p.live_session_in(slug, wt, pl, &ai_word),
+        // The canonical name by its own `has-session` first, as it always was:
+        // a place whose session has the name pays no `list-panes` (and no `ps`).
+        None if tmux::session_exists(&p.session_name(slug)) => Some(p.session_name(slug)),
+        None => p.live_session_in(slug, wt, &tmux::PaneList::fetch()?, &ai_word),
     }
 }
 
@@ -93,7 +82,190 @@ fn live_session(p: &Project, slug: &str, wt: &str, panes: Option<&tmux::PaneList
 /// that `env` and `match_word` travel BESIDE the command instead of being parsed
 /// back out of it.
 pub fn ai_launch_for(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> crate::profile::AiLaunch {
-    let plain = crate::profile::AiLaunch::plain(ai_cmd);
+    let mut launch = ai_launch_inner(p, ui, wt, ai_cmd);
+    launch.guidance = guidance_for(p, ui, wt, &launch);
+    launch.planning = planning_for(p, ui, wt, &launch);
+    launch.prompt_hook = prompt_hook_for(&launch);
+    kimi_place_files(p, ui, wt, &launch);
+    // AFTER the place files: kimi's trust depends on whether OUR `mcp.json`
+    // is written (`trust::kimi_mcp_shadowed`), and deciding it before the
+    // first launch had written one made the first and second launches
+    // disagree (#509 review).
+    if let Some(a) = crate::harness::for_cmd(&launch.cmd).filter(|_| !launch.cmd.is_empty()) {
+        launch.env.extend(a.place_env(wt));
+    }
+    launch
+}
+
+/// kimi's per-place files (`kimiplace`), brought in line with this launch: the
+/// worktrees MCP server while `kimi_mcp` is on, and the skill and the rule
+/// while agent guidance would be delivered (on, in a managed repo) — the same
+/// gate `guidance_for` applies to every other harness's flags. Only for kimi,
+/// and never for the fail-closed launch. A file that could not be delivered is
+/// said here, where the launch happens.
+fn kimi_place_files(p: &Project, ui: &mut dyn Ui, wt: &str, launch: &crate::profile::AiLaunch) {
+    use crate::kimiplace::{self, McpMode, Want};
+    let Some(adapter) = crate::harness::for_cmd(&launch.cmd).filter(|_| !launch.cmd.is_empty()) else { return };
+    if adapter.provider().id != crate::provider::KIMI.id {
+        return;
+    }
+    let mcp = match kimiplace::mcp_mode() {
+        McpMode::Off => None,
+        mode => match crate::profile::worktrees_bin() {
+            Some(bin) => Some(kimiplace::render_mcp(&bin.to_string_lossy(), mode == McpMode::Mutations)),
+            None => {
+                ui.warn("kimi MCP: no `worktrees` binary was found to point it at — kimi launches without the worktrees tools");
+                None
+            }
+        },
+    };
+    let s = crate::guidance::settings();
+    let (agents, skill) = if s.enabled && crate::guidance::is_managed(p) {
+        (Some(kimiplace::render_agents(&crate::guidance::rules_text())), Some(crate::guidance::effective_skill()))
+    } else {
+        (None, None)
+    };
+    for w in kimiplace::sync(wt, &p.git_common, &Want { mcp, agents, skill }) {
+        ui.warn(&w);
+    }
+}
+
+/// The shell words that start kimi's deferred opener (`kimi::cmd_opener`)
+/// beside a FRESH launch with a brief: kimi takes no prompt on argv, so a
+/// helper started by the pane's own shell — `$TMUX_PANE` is its exact pane, on
+/// whichever tmux server the pane runs under — waits for kimi's empty composer
+/// and types `BRIEF_OPENER` there. Detached and silent: what happened goes to
+/// the repo's opener log. Empty for every other launch, and when no CLI that
+/// has the helper is found (said, since the brief would then go unread).
+fn deferred_opener(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch) -> String {
+    use crate::profile::shell_quote;
+    let Some(adapter) = crate::harness::for_cmd(&ai.cmd).filter(|_| !ai.cmd.is_empty()) else { return String::new() };
+    if adapter.opener_in_argv() || ai.resume || ai.opener.as_deref().is_none_or(|o| o.trim().is_empty()) {
+        return String::new();
+    }
+    let Some(bin) = crate::kimi::opener_bin() else {
+        ui.warn(&format!(
+            "{}: no worktrees CLI with the opener helper was found, so the brief is not opened automatically — \
+             type \"{BRIEF_OPENER}\" into it (install or update the CLI)",
+            adapter.provider().label
+        ));
+        return String::new();
+    };
+    // Before the session exists, so a `wait` right after `new` already sees
+    // the lane as about to work; the helper clears it when it is done.
+    crate::kimi::mark_opener_pending(wt);
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!(
+        "( {} kimi-opener --pane \"$TMUX_PANE\" --dir {} --since {since} </dev/null >/dev/null 2>&1 & ); ",
+        shell_quote(&bin.to_string_lossy()),
+        shell_quote(wt)
+    )
+}
+
+/// Owned planning's Claude plugin for one launch (owned-planning §3.3). Its
+/// own branch, keyed on `planning::effective` ONLY — not inside
+/// `guidance_for`, whose gate (guidance on, repo managed) would make it vanish
+/// for a user who turned guidance off. Claude only in phase 1, never on the
+/// fail-closed launch (its `cmd` is not the harness).
+///
+/// Every launch at full also makes sure `/.planning/` is excluded, whatever
+/// the harness: a project set to full before the setting itself wrote the
+/// line (or whose exclude was hand-edited since) heals on its next launch,
+/// (main)'s included — and (main) is where `.planning/orchestrator/` is
+/// written before any place exists.
+fn planning_for(p: &Project, ui: &mut dyn Ui, wt: &str, launch: &crate::profile::AiLaunch) -> Vec<String> {
+    if crate::planning::effective(&p.main_root).level != crate::planning::Level::Full {
+        return Vec::new();
+    }
+    report_exclude(ui, &crate::planning::heal(&p.git_common, wt));
+    let Some(adapter) = crate::harness::for_cmd(&launch.cmd).filter(|_| !launch.cmd.is_empty()) else {
+        return Vec::new();
+    };
+    if adapter.provider().id != crate::provider::CLAUDE.id {
+        return Vec::new();
+    }
+    let Some((bin, _)) = crate::plancmd::probe_cli() else {
+        ui.warn("planning: no worktrees CLI with the plan hook was found — Claude launches without plan reminders (install or update the CLI)");
+        return Vec::new();
+    };
+    match crate::guidance::materialize_plan_in(&crate::guidance::data_root(), &bin) {
+        Ok(dir) => vec!["--plugin-dir".into(), crate::profile::shell_quote(&dir.to_string_lossy())],
+        Err(e) => {
+            ui.warn(&format!("planning: plan hooks not delivered: {e}"));
+            Vec::new()
+        }
+    }
+}
+
+/// The prompt plugin for one launch (`guidance::materialize_prompt_in`):
+/// every Claude launch, keyed on nothing but the harness — not on guidance's
+/// gate or planning's level, which a user may turn off for reasons that have
+/// nothing to do with answering a prompt from a phone — and never the
+/// fail-closed launch. Without a CLI that has the hook (`pending::hook_bin`)
+/// it is left out, quietly: a prompt taller than its pane is then
+/// `readable: false`, as it was before the hook.
+pub(crate) fn prompt_hook_for(launch: &crate::profile::AiLaunch) -> Vec<String> {
+    let Some(adapter) = crate::harness::for_cmd(&launch.cmd).filter(|_| !launch.cmd.is_empty()) else {
+        return Vec::new();
+    };
+    if adapter.provider().id != crate::provider::CLAUDE.id {
+        return Vec::new();
+    }
+    let Some(bin) = crate::pending::hook_bin() else { return Vec::new() };
+    match crate::guidance::materialize_prompt_in(&crate::guidance::data_root(), &bin) {
+        Ok(dir) => vec!["--plugin-dir".into(), crate::profile::shell_quote(&dir.to_string_lossy())],
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Agent guidance for one launch (agent-guidance §4.2): only in a
+/// worktrees-managed repo, only for a harness worktrees knows, and never on
+/// the fail-closed launch (its `cmd` is not the harness, so `launch_cmd` would
+/// not emit these anyway — this keeps the struct honest too).
+fn guidance_for(p: &Project, ui: &mut dyn Ui, wt: &str, launch: &crate::profile::AiLaunch) -> Vec<String> {
+    use crate::guidance::{self, Delivery};
+    let Some(adapter) = crate::harness::for_cmd(&launch.cmd).filter(|_| !launch.cmd.is_empty()) else {
+        return Vec::new();
+    };
+    let s = guidance::settings();
+    if !s.enabled || !guidance::is_managed(p) {
+        return Vec::new();
+    }
+    let m = match guidance::materialize() {
+        Ok(m) => m,
+        Err(e) => {
+            ui.warn(&format!("agent guidance not delivered: {e}"));
+            return Vec::new();
+        }
+    };
+    let id = adapter.provider().id;
+    // Only Codex needs the probe, and it costs a subprocess — so only then.
+    let codex_own = (id == crate::provider::CODEX.id).then(|| guidance::codex_own_for_launch(wt)).flatten();
+    match guidance::delivery(id, &m, &s, codex_own) {
+        Delivery::On { flags } => flags,
+        Delivery::Off | Delivery::Skipped { .. } | Delivery::Unchecked => Vec::new(),
+    }
+}
+
+fn ai_launch_inner(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> crate::profile::AiLaunch {
+    let mut plain = crate::profile::AiLaunch::plain(ai_cmd);
+    // A harness's place-derived flags (Codex's permission mode) ride on EVERY
+    // launch of it, profiled or not — profiles are claude-only, and these are
+    // not a profile setting.
+    if let Some(a) = crate::harness::by_word(&plain.match_word) {
+        plain.place_flags = a.place_flags(wt);
+        // `trust::pi_flag` already withheld `--approve`; this is the WHY, said
+        // where the launch happens rather than discovered in the lane.
+        if a.provider().id == crate::provider::PI.id {
+            let t = crate::trust::pi_launch_trust(wt);
+            if t.shadowed && t.would_approve {
+                ui.warn(&crate::trust::pi_shadow_warning(wt));
+            }
+        }
+    }
     // Reads the same flag the PROBE side reads, so the two cannot get out of
     // step — `claude_config_dir_for_repo` returns `~/.claude` while this is off.
     if !crate::profile::launch_honors_profiles() {
@@ -102,7 +274,7 @@ pub fn ai_launch_for(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> cr
     // `ai_cmd = none` (plain shell), or a different AI tool. The profile model
     // is tool-agnostic but the recipe is claude's; anything else launches
     // exactly as it does today rather than being handed flags it never had.
-    if plain.cmd.is_empty() || plain.match_word != "claude" {
+    if plain.cmd.is_empty() || plain.match_word != crate::provider::CLAUDE.match_word {
         return plain;
     }
     let Some(prof) = crate::profile::resolve_profile(&p.main_root) else {
@@ -145,16 +317,37 @@ pub fn ai_launch_for(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> cr
                 cmd: format!("printf '%s\\n' {} >&2", crate::profile::shell_quote(&msg)),
                 match_word: plain.match_word,
                 opener: None,
+                place_flags: Vec::new(),
+                guidance: Vec::new(),
+                planning: Vec::new(),
+                prompt_hook: Vec::new(),
+                model: None,
+                resume: false,
+                resume_id: None,
+                session_id: None,
+                force: false,
             }
         }
     }
+}
+
+/// Record `by` as `slug`'s `launched_by` — or clear it, for a launch with no
+/// serve caller. No write when the place already says exactly that, so an
+/// ordinary CLI launch in a place no device ever touched leaves
+/// `.worktrees.places.json` alone (the profile stamp's rule, below).
+pub fn stamp_launch(main_root: &str, slug: &str, by: Option<&crate::store::LaunchedBy>) -> Result<(), String> {
+    let cur = crate::store::read_lenient(main_root).places.get(slug).and_then(|d| d.launched_by.clone());
+    if cur.as_ref() == by {
+        return Ok(());
+    }
+    crate::store::edit(main_root, slug, |d| d.launched_by = by.cloned())
 }
 
 /// Serialize provider changes across CLI, MCP and app processes. Without this,
 /// two simultaneous opens can both see an empty place and create one session
 /// each. The lock lives in Git's private directory, never in tracked files.
 fn lock_agent_switch(main_root: &str) -> Result<File, String> {
-    let output = Command::new("git").args(["-C", main_root, "rev-parse", "--absolute-git-dir"])
+    let output = crate::childenv::command("git").args(["-C", main_root, "rev-parse", "--absolute-git-dir"])
         .output().map_err(|e| format!("could not locate Git directory for agent switch: {e}"))?;
     if !output.status.success() {
         return Err("could not locate Git directory for agent switch".into());
@@ -171,6 +364,27 @@ fn lock_agent_switch(main_root: &str) -> Result<File, String> {
     Ok(file)
 }
 
+/// The live session `launch` REUSES instead of creating one for `session_in`
+/// in `wt`: that session, else (for a name that is not a provider sidecar) one
+/// adopted by pane cwd. `None` means the launch creates a session — the only
+/// kind an opener reaches. `launch` asks this after closing the place's other
+/// providers' sessions, and `open --brief` asks it before; the answers agree,
+/// because the sessions closed are sidecars (never adopted) or the canonical
+/// one when `session_in` is a sidecar (when nothing is adopted).
+pub fn session_to_reuse(p: &Project, wt: &str, session_in: &str, ai_word: &str) -> Option<String> {
+    if tmux::session_exists(session_in) {
+        return Some(session_in.to_string());
+    }
+    if crate::provider::is_sidecar(session_in) {
+        return None;
+    }
+    // Adopting MAIN must skip panes under `.worktrees/` — worktree dirs nest
+    // inside the main root, so without the exclusion opening main could
+    // adopt (and attach to) a worktree's session instead of creating main's.
+    let exclude = if wt == p.main_root { Some(p.wt_root.as_str()) } else { None };
+    tmux::worktree_session_excluding(wt, ai_word, exclude).filter(|s| tmux::session_exists(s))
+}
+
 // ── (re)open a worktree's tmux session, then attach ──────────────────────────
 // Returns 0 on success (session live / adopted / attached), 1 when tmux refuses
 // to create the session (the reason is surfaced via ui.error — the app shows it
@@ -184,26 +398,106 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
     // against `pane_current_command`, so getting it wrong does not error — it
     // silently downgrades adoption to "first pane in the worktree" and switches
     // the app's auto-resume off.
+    let mut ai = ai.clone();
     let ai_word = ai.match_word.clone();
-    let ai_cmd = ai.cmd.as_str();
-    let _switch_lock = if ai_word == "claude" || ai_word == "codex" {
+    let ai_cmd = ai.cmd.clone();
+    let _switch_lock = if crate::provider::by_word(&ai_word).is_some() {
         match lock_agent_switch(&p.main_root) {
             Ok(file) => Some(file),
             Err(e) => { ui.error(&e); return 1; }
         }
     } else { None };
+    let place_slug = if wt == p.main_root { "(main)".to_string() } else { basename(wt) };
+    // A launch carrying the opener is retried WITH the brief: where the harness
+    // has run before, a plain `open --force` would start it blank.
+    let brief_retry = ai.opener.is_some().then(|| Path::new(wt).join(BRIEF_PATH));
+    // …and names its harness when that is not the default: a bare `open`
+    // starts the configured one, so a refused `new --ai codex` retried as
+    // printed started Claude.
+    let ai_retry = crate::provider::by_word(&ai_word)
+        .filter(|_| crate::profile::ai_word_of(&crate::config::resolve_ai_cmd(None)) != ai_word)
+        .map(|pr| format!(" --ai {}", pr.id))
+        .unwrap_or_default();
+    let soft_refusal = |ui: &mut dyn Ui, why: &str| -> i32 {
+        let again = if place_slug == "(main)" {
+            "re-run with --force (the app: Launch anyway)".to_string()
+        } else if let Some(brief) = &brief_retry {
+            format!("worktrees open {place_slug}{ai_retry} --force --brief {}", brief.display())
+        } else {
+            format!("worktrees open {place_slug}{ai_retry} --force")
+        };
+        ui.error(&format!("{why}. The place is ready; to launch anyway: {again}"));
+        crate::diag::EXIT_LAUNCH_REFUSED
+    };
+    // Held from the deciding live-agent count until `new-session` returns, so
+    // parallel launches from any process count each other's sessions (`guard`).
+    let mut machine_lock: Option<std::fs::File> = None;
+    // The harness's last word on a launch that will CREATE its session — before
+    // the other agent is closed below, so a refused launch (pi's model host is
+    // down, its node is too old) leaves whatever was running exactly as it was.
+    if !ai_cmd.is_empty() && !tmux::session_exists(session_in) {
+        // The machine's word: too many agents, too little memory. Every
+        // harness, including one added tomorrow — memory is spent per session.
+        // The sessions this place already has are the ones this launch reuses
+        // or replaces, so they do not count against it; and a launch that will
+        // only ADOPT a session already in the worktree starts nothing at all.
+        let exclude = if wt == p.main_root { Some(p.wt_root.as_str()) } else { None };
+        let adopts = !crate::provider::is_sidecar(session_in)
+            && tmux::worktree_session_excluding(wt, &ai_word, exclude).is_some();
+        let canonical = p.session_name(&place_slug);
+        let mut mine: Vec<String> = crate::provider::PROVIDERS.iter().map(|pr| pr.sidecar_name(&canonical)).collect();
+        mine.push(canonical);
+        mine.push(session_in.to_string());
+        let provider = crate::provider::by_word(&ai_word).map(|pr| pr.id);
+        // 1. A cheap, UNLOCKED first look: refuses before any keychain or
+        //    network probe the harness would make.
+        if !adopts {
+            match crate::guard::admit(provider, ai.force, &mine) {
+                Ok(problems) => {
+                    for pr in problems {
+                        ui.warn(&pr);
+                    }
+                }
+                Err(crate::harness::Refusal::Soft(why) | crate::harness::Refusal::Hard(why)) => return soft_refusal(ui, &why),
+            }
+        }
+        // 2. The harness's own probes, with no machine lock held: they can wait
+        //    15s on a network, and every launch on the machine would wait too.
+        if let Some(adapter) = crate::harness::by_word(&ai_word) {
+            match adapter.prepare(p, &place_slug, wt, &mut ai) {
+                Ok(()) => {}
+                Err(crate::harness::Refusal::Hard(why)) => {
+                    ui.error(&format!("{} not started: {why}", adapter.provider().label));
+                    return 1;
+                }
+                Err(crate::harness::Refusal::Soft(why)) => return soft_refusal(ui, &why),
+            }
+        }
+        // 3. The count that decides, under the machine lock, which is held only
+        //    from here across `new-session`.
+        if !adopts {
+            machine_lock = crate::guard::launch_lock(|| ui.info("waiting for another launch to finish…"));
+            if let Err(crate::harness::Refusal::Soft(why) | crate::harness::Refusal::Hard(why)) =
+                crate::guard::admit(provider, ai.force, &mine)
+            {
+                return soft_refusal(ui, &why);
+            }
+        }
+    }
+    let ai = &ai;
+    let ai_cmd = ai_cmd.as_str();
     // Provider changes are explicit opens. End the other Worktrees-managed AI
     // session before this one starts, so a place never has two active agents.
     // The canonical name predates provider sidecars; it may contain either AI.
-    if ai_word == "claude" || ai_word == "codex" {
+    if crate::provider::by_word(&ai_word).is_some() {
         let slug = if wt == p.main_root { "(main)" } else { wt.rsplit('/').next().unwrap_or("") };
         let canonical = p.session_name(slug);
-        let codex_sidecar = tmux::codex_session_name(&canonical);
-        let claude_sidecar = tmux::claude_session_name(&canonical);
+        let selected = crate::provider::by_word(&ai_word).unwrap();
+        let managed: Vec<String> = crate::provider::PROVIDERS.iter().map(|p| p.sidecar_name(&canonical)).collect();
         let exclude = if wt == p.main_root { Some(p.wt_root.as_str()) } else { None };
         if let Some(panes) = tmux::PaneList::fetch() {
             for (name, provider) in panes.agents_in(wt, exclude) {
-                if provider != ai_word && name != canonical && name != codex_sidecar && name != claude_sidecar {
+                if provider != selected.id && name != canonical && !managed.contains(&name) {
                     ui.error(&format!(
                         "{provider} is running in adopted tmux session '{name}'; close that session explicitly before switching to {ai_word}"
                     ));
@@ -211,17 +505,11 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                 }
             }
         }
-        let mut other = Vec::new();
-        if ai_word == "claude" {
-            other.push(codex_sidecar);
-            if session_in != canonical && tmux::session_is_codex(&canonical) {
-                other.push(canonical);
-            }
-        } else {
-            other.push(claude_sidecar);
-            if session_in != canonical && tmux::session_exists(&canonical) && !tmux::session_is_codex(&canonical) {
-                other.push(canonical);
-            }
+        let mut other: Vec<String> = crate::provider::PROVIDERS.iter()
+            .filter(|p| p.id != selected.id).map(|p| p.sidecar_name(&canonical)).collect();
+        if session_in != canonical && tmux::canonical_provider(&canonical).id != selected.id
+            && (selected.canonical_default || tmux::session_exists(&canonical)) {
+            other.push(canonical);
         }
         for name in other {
             if name == session_in || !tmux::session_exists(&name) { continue; }
@@ -233,17 +521,9 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
             ui.info(&format!("closed the other agent session '{name}' before starting {ai_word}"));
         }
     }
-    let mut session = session_in.to_string();
-    if !tmux::session_exists(&session) && !session.contains(tmux::CODEX_SIDECAR_MARKER) && !session.contains(tmux::CLAUDE_SIDECAR_MARKER) {
-        // Adopting MAIN must skip panes under `.worktrees/` — worktree dirs nest
-        // inside the main root, so without the exclusion opening main could
-        // adopt (and attach to) a worktree's session instead of creating main's.
-        let exclude = if wt == p.main_root { Some(p.wt_root.as_str()) } else { None };
-        if let Some(existing) = tmux::worktree_session_excluding(wt, &ai_word, exclude) {
-            session = existing;
-        }
-    }
-    if tmux::session_exists(&session) {
+    let reused = session_to_reuse(p, wt, session_in, &ai_word);
+    let session = reused.clone().unwrap_or_else(|| session_in.to_string());
+    if reused.is_some() {
         // INFO, not warn. Finding the session already up is the normal, healthy
         // outcome of reopening a place — it is what a durable place IS — so it is
         // not something the user has to act on. At Warn severity it rode out
@@ -256,6 +536,24 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         // "— attaching." was simply not true there.
         let tail = if do_attach { "attaching." } else { "reusing it." };
         ui.info(&format!("tmux session '{session}' already in this worktree — {tail}"));
+        // A reused session keeps the layout it was created with: `--spare`
+        // shapes a session only when it creates one, and silently doing
+        // nothing would read as the flag being broken. Said, never acted on —
+        // splitting a live agent's pane is not this flag's job.
+        if spare_shell {
+            ui.info("--spare applies only when the session is created; this one keeps its panes (close it and open again to get the split).");
+        }
+        // The opener reaches only a session this launch CREATES. `open --brief`
+        // refuses a live session before it writes anything; `new --brief` on a
+        // place that already exists gets here with the brief written and its
+        // agent never told — which used to be silent.
+        if ai.opener.is_some() {
+            ui.warn(&format!(
+                "the brief was written, but tmux session '{session}' is already running here, so its agent was not told to read it \
+                 — to start it on the brief: `worktrees close {place_slug}`, then `worktrees open {place_slug} --brief {}`; or message the agent",
+                Path::new(wt).join(BRIEF_PATH).display()
+            ));
+        }
     } else {
         ui.header(&format!("Opening tmux session '{session}'"));
         // Env assignments go INSIDE the -ic string, ahead of the command, rather
@@ -267,22 +565,33 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         // claude is a symlink to `versions/<x.y.z>`, and macOS takes the
         // process name from the resolved target, so `pane_current_command`
         // reads `2.1.277`. See `tmux::is_version_like`.
-        let pane0 = if !ai_cmd.is_empty() {
-            format!("exec \"${{SHELL:-/bin/sh}}\" -ic {}", tmux::sq(&ai.pane0_body_for(keep, &session)))
-        } else {
-            keep.to_string()
-        };
-        // The spare shell is a SECOND pane next to pane0 (AI). The CLI keeps it
-        // (it's where deps install; `new` and `open` both split by default,
-        // unless `--no-spare`). The app opens
-        // single-pane (`spare_shell=false`) so Claude gets full width — its
-        // scratch shell lives in the right dock's Terminal tab instead. An
-        // install_cmd is only ever passed WITH the spare shell.
+        let pane0 = if !ai_cmd.is_empty() { pane0_command(ui, wt, ai, &session) } else { keep.to_string() };
+        // The spare shell is an opt-in SECOND pane next to pane0 (AI): `new`
+        // and `open` split only with `--spare`, and that pane is where `new`
+        // runs the detected install. Everything else — the CLI's default, the
+        // app, MCP's create_worktree — opens single-pane so the agent gets full
+        // width; the app's scratch shell lives in the right dock's Terminal tab.
+        // An install_cmd is only ever passed WITH the spare shell.
         let pane1 = if !install_cmd.is_empty() {
             format!("{install_cmd} && echo '✓ deps ready'; {keep}")
         } else {
             keep.to_string()
         };
+        // Who this agent is launched for, BEFORE the session exists: its MCP
+        // server reads the stamp when it starts, to narrow its reach (§7.5),
+        // and serve's device-lane count reads it while this launch's lock is
+        // still held. A device launch that cannot be recorded does not start —
+        // unrecorded, it would carry the host's reach and escape the count.
+        if !ai_cmd.is_empty() {
+            let by = ui.launched_by();
+            if let Err(e) = stamp_launch(&p.main_root, &place_slug, by.as_ref()) {
+                if by.as_ref().is_some_and(|b| b.by.is_device()) {
+                    ui.error(&format!("could not record which device launched this agent ({e}) — not starting it"));
+                    return 1;
+                }
+                ui.warn(&format!("could not record who launched this agent: {e}"));
+            }
+        }
         match tmux::new_session(&session, wt, &pane0) {
             Ok(pid) => {
                 tmux::tune_session(&session);
@@ -325,6 +634,17 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                     // badge simply never appears, with nothing to explain why.
                     ui.warn(&format!("could not record which profile this session started with: {e}"));
                 }
+                // An explicitly chosen model is the place's until another is
+                // chosen (pi records its own in `prepare`, with its session
+                // generation). Nothing is written for a launch that chose none.
+                if let (Some(model), false) = (ai.model.as_deref(), ai.resume) {
+                    if let Some(h) = crate::provider::by_word(&ai_word).filter(|h| h.id != crate::provider::PI.id) {
+                        let decl = crate::store::AgentDecl { harness: h.id.into(), model: Some(model.to_string()) };
+                        if let Err(e) = crate::store::edit(&p.main_root, &slug, |d| d.agent = Some(decl)) {
+                            ui.warn(&format!("could not record this place's model: {e}"));
+                        }
+                    }
+                }
                 if spare_shell {
                     tmux::split_window(&pid, wt, &pane1);
                     tmux::select_pane(&pid);
@@ -340,14 +660,64 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         }
     }
     // The critical section ends once the target exists. A CLI attach may stay
-    // open for hours and must not hold the lock against a later switch.
+    // open for hours and must not hold the lock against a later switch — nor
+    // the machine's launch lock against every other launch.
+    drop(machine_lock);
     drop(_switch_lock);
     if !do_attach {
         ui.info(&format!("Session ready (detached). Attach with: tmux attach -t {session}"));
         return 0;
     }
-    tmux::attach_or_switch(&session);
+    if !tmux::attach_or_switch(&session) {
+        ui.info(&format!("Session ready (detached). Attach with: tmux attach -t {session}"));
+    }
     0
+}
+
+/// Pane 0's whole command for an agent launch in `session`: the inner shell
+/// running the agent, then the keep-alive shell. `launch` creates a session
+/// with it and the agent restart respawns a pane with it, so the two cannot
+/// drift (`docs/proposals/harness-restart.md`).
+fn pane0_command(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch, session: &str) -> String {
+    let keep = "exec \"${SHELL:-/bin/sh}\"";
+    let helper = deferred_opener(ui, wt, ai);
+    format!("exec \"${{SHELL:-/bin/sh}}\" -ic {}", tmux::sq(&format!("{helper}{}", ai.pane0_body_for(keep, session))))
+}
+
+/// The command that relaunches the `harness` agent of the place at `wt`
+/// (slug `slug`) in tmux session `session`, resuming EXACTLY the
+/// conversation `resume_id` names: `open`'s own composition
+/// (`ai_launch_for`, the adapter's `prepare`, `pane0_command`), with the
+/// resume carried as an id — Claude's `--resume '<id>'`, Codex's
+/// `resume '<id>'` — never a picker. The configured command when it is this
+/// harness's, else the harness's own word, as `open --ai <harness>` picks.
+///
+/// A restart is not a new session: the one it replaces already ran in this
+/// folder, under this window. So it is `force`d past the gates that keep
+/// `open` from starting one that cannot work (a spent usage window, Codex's
+/// folder trust); a harness that cannot run at all still refuses.
+pub fn restart_command(p: &Project, ui: &mut dyn Ui, wt: &str, slug: &str, harness: &str, resume_id: &str, session: &str) -> Result<String, String> {
+    let adapter = crate::harness::by_id(harness).ok_or_else(|| format!("unknown harness {harness}"))?;
+    if !crate::codex::is_uuid(resume_id) {
+        return Err("the session's id is not a UUID, so it cannot be resumed exactly".into());
+    }
+    let mut cmd = crate::config::resolve_ai_cmd(None);
+    if crate::harness::for_cmd(&cmd).filter(|_| !cmd.is_empty()).map(|a| a.provider().id) != Some(harness) {
+        cmd = crate::config::resolve_ai_cmd(Some(harness));
+    }
+    let mut ai = ai_launch_for(p, ui, wt, &cmd);
+    if crate::harness::for_cmd(&ai.cmd).filter(|_| !ai.cmd.is_empty()).map(|a| a.provider().id) != Some(harness) {
+        return Err(format!("the place's {} launch could not be prepared (its AI profile?) — see the log", adapter.provider().label));
+    }
+    (ai.resume, ai.resume_id, ai.force) = (true, Some(resume_id.to_string()), true);
+    match adapter.prepare(p, slug, wt, &mut ai) {
+        Ok(()) => {}
+        Err(crate::harness::Refusal::Hard(why) | crate::harness::Refusal::Soft(why)) => return Err(why),
+    }
+    if !ai.resume {
+        return Err("the harness would not resume this session".into());
+    }
+    Ok(pane0_command(ui, wt, &ai, session))
 }
 
 // ── do_switch — move a registered worktree to another branch (DWIM) ──────────
@@ -380,7 +750,7 @@ pub fn do_switch(p: &Project, ui: &mut dyn Ui, wt: &str, branch: &str, base: Opt
 
     if git::git_ok(main, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
         ui.info("Branch exists locally — switching.");
-        if let Err(e) = git::git_status_captured(wt, &["switch", branch]) {
+        if let Err(e) = git::git_status_captured(wt, &["switch", "--", branch]) {
             return switch_fail(ui, &e);
         }
     } else {
@@ -390,20 +760,23 @@ pub fn do_switch(p: &Project, ui: &mut dyn Ui, wt: &str, branch: &str, base: Opt
         }
         if git::git_ok(main, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{branch}")]) {
             ui.info(&format!("Tracking remote branch origin/{branch}."));
-            if let Err(e) = git::git_status_captured(wt, &["switch", branch]) {
+            if let Err(e) = git::git_status_captured(wt, &["switch", "--", branch]) {
                 return switch_fail(ui, &e);
             }
         } else {
             let base = base.map(|s| s.to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| p.default_base());
+            // Every `--` in this function is load-bearing: git reads options
+            // wherever they sit, and `fetch origin --upload-pack=<cmd>` RUNS
+            // <cmd>. A base or branch can reach here from a client (`argv`).
             if do_fetch {
-                let _ = git::git(main, &["fetch", "--quiet", "origin", &base]);
+                let _ = git::git(main, &["fetch", "--quiet", "origin", "--", &base]);
             }
             let mut start = base.clone();
             if git::git_ok(main, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{base}")]) {
                 start = format!("origin/{base}");
             }
             ui.info(&format!("Creating new branch '{branch}' off '{start}'."));
-            if let Err(e) = git::git_status_captured(wt, &["switch", "-c", branch, &start]) {
+            if let Err(e) = git::git_status_captured(wt, &["switch", "-c", branch, "--", &start]) {
                 return switch_fail(ui, &e);
             }
         }
@@ -433,16 +806,51 @@ pub const BRIEF_PATH: &str = ".planning/brief.md";
 pub const BRIEF_OPENER: &str = "Read .planning/brief.md and begin.";
 
 pub fn agent_session_name(canonical: &str, ai_word: &str) -> String {
-    if ai_word == "codex" {
-        if tmux::session_is_codex(canonical) { canonical.to_string() }
-        else { tmux::codex_session_name(canonical) }
-    } else if ai_word == "claude" && (tmux::session_is_codex(canonical) || tmux::session_exists(&tmux::claude_session_name(canonical))) {
-        tmux::claude_session_name(canonical)
-    } else { canonical.to_string() }
+    let Some(provider) = crate::provider::by_word(ai_word) else { return canonical.to_string() };
+    let owner = tmux::canonical_provider(canonical);
+    let sidecar_exists = provider.canonical_default && tmux::session_exists(&provider.sidecar_name(canonical));
+    provider.session_name(canonical, owner.id, sidecar_exists)
 }
 
-pub fn resume_command(ai_cmd: &str) -> String {
-    format!("{ai_cmd} {}", crate::config::resolve_ai_resume_arg_for(ai_cmd))
+/// `ai_cmd` with its resume words. A harness that resumes an exact session
+/// has none (`AiLaunch::resume` carries it), and gets `ai_cmd` back untouched —
+/// not with a trailing space `launch_cmd` would carry into argv.
+pub fn resume_command(ai_cmd: &str, cwd: &str) -> String {
+    let arg = crate::config::resolve_ai_resume_arg_for(ai_cmd, cwd);
+    if arg.is_empty() {
+        ai_cmd.to_string()
+    } else {
+        format!("{ai_cmd} {arg}")
+    }
+}
+
+/// Whether a resume asked for in `wt` may be launched: always for a
+/// non-harness command and for Claude, only with a conversation there for a
+/// harness whose resume would otherwise reach outside the place
+/// (`harness::Adapter::may_resume`).
+pub fn may_resume(p: &Project, ai_cmd: &str, wt: &str) -> bool {
+    crate::harness::for_cmd(ai_cmd).is_none_or(|a| a.may_resume(p, wt))
+}
+
+/// Whether a resume in `wt` may launch, AND the exact session it must attach
+/// to when the harness names one.
+///
+/// Both answers from ONE history walk. They used to come from two: `may_resume`
+/// scanned all of Codex's rollouts to decide, and `prepare` scanned them again
+/// to pick — about 0.2–0.3s of duplicated work per open, three walks on
+/// `new --brief`. Worse, the second walk could disagree with the first, and the
+/// branch that handled the disagreement was unreachable from either caller and
+/// so untested; it was standing guard over the cross-worktree resume this whole
+/// change exists to prevent.
+pub fn resume_plan(p: &Project, ai_cmd: &str, wt: &str) -> (bool, Option<String>) {
+    let Some(a) = crate::harness::for_cmd(ai_cmd) else { return (true, None) };
+    match a.resume_target(p, wt) {
+        // Claude and pi: the id is not how they resume, so the old question
+        // still decides.
+        crate::harness::ResumeTarget::NotNamed => (a.may_resume(p, wt), None),
+        crate::harness::ResumeTarget::Session(id) => (true, Some(id)),
+        crate::harness::ResumeTarget::Nothing => (false, None),
+    }
 }
 
 /// What the Plan tab's "Generate plan" button pastes into a place's Claude
@@ -465,35 +873,212 @@ pub fn resume_command(ai_cmd: &str) -> String {
 /// one on purpose, so the prompt waits at claude's input for the user's Enter.
 pub const PLAN_PROMPT: &str = "Use the planning-with-files skill to capture the work already in flight in this place as a plan: task_plan.md, findings.md and progress.md, wherever that skill keeps them here. Record what is actually underway — the goal, what is done, what is next, what has been learned and any errors hit — starting from .planning/brief.md if there is one. If nothing is in flight, say so rather than inventing phases.";
 
+/// The Plan tab's "Ask (main)": the prompt pasted into `(main)`'s agent asking
+/// the orchestrator to bring what it steers for one place up to date.
+///
+/// Fixed text with ONE hole, `{slug}`, filled only by `plan_update_prompt` from
+/// the place's own directory name — never from anything the frontend typed.
+/// It names what main may write (the lane's brief, which main wrote and which
+/// is untracked) and forbids the rest of the lane's tree: the plan files are
+/// the lane SESSION's, so main reads them and does not edit them. No trailing
+/// newline, for the same reason as `PLAN_PROMPT`: the user sends it.
+pub const PLAN_UPDATE_PROMPT: &str = "Update your plan for the place {slug}. Read where it actually is: its place_status, its task_plan.md, progress.md and findings.md, and its branch's commits. Bring your own plan for it up to date, and if its .planning/brief.md is stale, rewrite that brief to match the work; touch nothing else in its tree. Then message its agent saying what changed, or say here that nothing needed to.";
+
+/// `PLAN_UPDATE_PROMPT` for `slug`, or `None` when the slug is not a plain
+/// directory name. A slug is pasted into another agent's prompt, so anything
+/// outside `[A-Za-z0-9._-]` (spaces, quotes, newlines, `/`, `(main)`'s
+/// parentheses) is refused rather than escaped.
+pub fn plan_update_prompt(slug: &str) -> Option<String> {
+    let plain = !slug.is_empty()
+        && slug.len() <= 128
+        && !slug.starts_with('.')
+        && slug.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    plain.then(|| PLAN_UPDATE_PROMPT.replace("{slug}", slug))
+}
+
+/// The worktree is a checkout, so `.planning/brief.md` — or `.planning` — can
+/// arrive as a committed symlink. `fsx` replaces a link at the file rather than
+/// writing through it; a linked `.planning` is refused, as the plan pointer
+/// refuses it, because following it puts the brief wherever it points.
 fn write_brief(wt: &str, text: &str) -> std::io::Result<()> {
     let path = Path::new(wt).join(BRIEF_PATH);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    let dir = Path::new(wt).join(PLANNING_DIR);
+    match std::fs::symlink_metadata(&dir) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("{PLANNING_DIR} is not a real directory here"),
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&dir)?,
+        Err(e) => return Err(e),
     }
     let mut body = text.to_string();
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    std::fs::write(path, body)
+    crate::fsx::write_atomic(&path, body.as_bytes(), None)
+}
+
+/// Write a brief and say so — `new --brief` and `open --brief` alike. A
+/// failure is loud and the caller's launch must not go ahead: a session
+/// started on "read the brief" with no brief sits asking what to do.
+fn put_brief(ui: &mut dyn Ui, wt: &str, text: &str) -> bool {
+    if let Err(e) = write_brief(wt, text) {
+        ui.error(&format!("could not write {BRIEF_PATH}: {e}"));
+        return false;
+    }
+    ui.info(&format!("brief: {BRIEF_PATH}"));
+    // Belongs to the session, never to the branch. Real git answers this
+    // (the bats harness runs real git), so the warning is exact, not a guess.
+    if !git::git_ok(wt, &["check-ignore", "-q", BRIEF_PATH]) {
+        ui.warn(".planning/ is not ignored by git in this repo — add `.planning/` to .gitignore (or .git/info/exclude) so the brief never lands in a commit");
+    }
+    true
+}
+
+/// The text of `open`'s warning when a place has a brief its agent will not
+/// be told about. MCP's `open_place` finds it in a result by this phrase.
+pub const BRIEF_SKIPPED: &str = "so it won't be told to read it";
+
+/// Whether `open` hands the agent `BRIEF_OPENER`, and whether it has to say
+/// that it does not.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenerPlan {
+    Send,
+    Skip,
+    /// The place has a brief and this harness has run there before, so the
+    /// opener is not sent — say so (`BRIEF_SKIPPED`), naming `open --brief`.
+    Warn,
+}
+
+/// `open`'s opener decision. `rebrief` (`--brief`) always sends it; the caller
+/// has already refused a re-brief that could not reach a NEW session (a live
+/// one, a resume, no agent). Otherwise the opener goes only to a fresh launch
+/// of a harness that has never run in a place with a brief — a `new --brief`
+/// whose launch was refused — and a fresh launch of one that HAS is the silent
+/// case this warns about. A reused session starts nothing, so nothing is
+/// skipped. The two questions that cost something are closures, asked only
+/// when the answer matters: `reuses` asks tmux, and `never_launched` can walk
+/// a harness's whole history (Codex's), on an `open` the app makes constantly.
+pub fn opener_plan(
+    rebrief: bool,
+    resume: bool,
+    agent: bool,
+    has_brief: bool,
+    reuses: impl FnOnce() -> bool,
+    never_launched: impl FnOnce() -> bool,
+) -> OpenerPlan {
+    if rebrief {
+        return OpenerPlan::Send;
+    }
+    if resume || !agent || !has_brief || reuses() {
+        return OpenerPlan::Skip;
+    }
+    if never_launched() {
+        OpenerPlan::Send
+    } else {
+        OpenerPlan::Warn
+    }
+}
+
+/// Say what an exclude write came to — only when it wrote or failed; an
+/// already-ignored `.planning/` is the normal case after the first time. A
+/// tracked one is quiet here because it is said elsewhere: by the setting that
+/// made the project full, and by `new`'s own tracked-files warning.
+fn report_exclude(ui: &mut dyn Ui, x: &crate::planning::Exclude) {
+    use crate::planning::Exclude;
+    match x {
+        Exclude::Added => ui.info(&x.words()),
+        Exclude::Failed { .. } => ui.warn(&x.words()),
+        Exclude::Ignored | Exclude::Listed | Exclude::Tracked => {}
+    }
+}
+
+/// Full planning's write at `new`: `.planning/.active_plan` = the topic (the
+/// place's slug) and an empty `.planning/<topic>/`. Never through a link —
+/// every component is lstat'd first, and the pointer is created with
+/// `O_EXCL`, which refuses a symlink too — and never over an existing pointer,
+/// which the session may have chosen. Failures warn: the place is still
+/// usable, it just starts with "no plan yet".
+fn write_plan_pointer(p: &Project, ui: &mut dyn Ui, wt: &str, topic: &str) {
+    use std::io::Write;
+    let real_dir = |q: &Path| std::fs::symlink_metadata(q).map(|m| m.is_dir()).ok();
+    let planning = Path::new(wt).join(PLANNING_DIR);
+    match real_dir(&planning) {
+        Some(true) => {}
+        None => {
+            if let Err(e) = std::fs::create_dir(&planning) {
+                ui.warn(&format!("planning: could not create {PLANNING_DIR}/: {e}"));
+                return;
+            }
+        }
+        Some(false) => {
+            ui.warn(&format!("planning: {PLANNING_DIR} is not a real directory here — not writing a plan pointer"));
+            return;
+        }
+    }
+    // The exclude is about the CLONE, not this pointer: a reused place, or one
+    // whose session already wrote `.active_plan`, still needs it.
+    report_exclude(ui, &crate::planning::heal(&p.git_common, wt));
+    let active = planning.join(".active_plan");
+    if std::fs::symlink_metadata(&active).is_ok() {
+        return;
+    }
+    let dir = planning.join(topic);
+    match real_dir(&dir) {
+        Some(true) => {}
+        None => {
+            if let Err(e) = std::fs::create_dir(&dir) {
+                ui.warn(&format!("planning: could not create {PLANNING_DIR}/{topic}/: {e}"));
+                return;
+            }
+        }
+        Some(false) => {
+            ui.warn(&format!("planning: {PLANNING_DIR}/{topic} is not a real directory — not writing a plan pointer"));
+            return;
+        }
+    }
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&active)
+        .and_then(|mut f| writeln!(f, "{topic}"));
+    if let Err(e) = written {
+        ui.warn(&format!("planning: could not write {PLANNING_DIR}/.active_plan: {e}"));
+        return;
+    }
+    ui.info(&format!("plan: {PLANNING_DIR}/{topic}/ (owned planning)"));
 }
 
 pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut do_install, mut do_tmux, mut do_attach, mut do_fetch, mut resume) = (true, true, true, true, false);
     let (mut branch, mut base, mut name, mut ai_flag) = (String::new(), String::new(), None::<String>, None::<String>);
+    let (mut model, mut force) = (None::<String>, false);
     // `--brief <text>`: the agent's task, written to BRIEF_PATH in the new
     // worktree; claude then opens on BRIEF_OPENER. This is how an orchestrator
     // (the MCP `create_worktree` tool) hands a place its work.
     let mut brief: Option<String> = None;
-    // Default keeps the CLI's spare shell (pane 1) — that's where deps install.
-    // The app passes --no-spare so its embedded view is single-pane (Claude
-    // full-width); deps install by hand in the dock's Terminal tab.
-    let mut spare_shell = true;
+    // Single pane by default: the agent gets full width, and a detected install
+    // is printed as a `then:` hint instead of run. `--spare` opts back into the
+    // old split, where pane 1 runs that install. `--no-spare` was the opt-out
+    // when the split was the default; the app, scripts and older briefs still
+    // pass it, so it stays accepted, and of the two the last one given wins.
+    let mut spare_shell = false;
     let mut expect = "";
-    for arg in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    let mut pos: Vec<&str> = Vec::new();
+    for arg in opts {
         if !expect.is_empty() {
             // A brief is prose and is consumed WHOLE as the value — a markdown
             // list starts with `- `, and refusing it would refuse the most
             // natural brief there is. Nothing in it is ever read as a flag.
+            // Every other value is refused when it LOOKS like one: at a shell
+            // that is a value the user forgot (`--name --no-fetch`), and taking
+            // it would swallow the flag they meant. A value that really starts
+            // with `-` can ride glued on, `--name=-x`, which is how the command
+            // layer passes every client value so none of them can hit this.
             if arg.starts_with('-') && expect != "brief" {
                 ui.error(&format!("--{expect} needs a value (got '{arg}')"));
                 return 1;
@@ -501,6 +1086,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             match expect {
                 "name" => name = Some(arg.clone()),
                 "ai" => ai_flag = Some(arg.clone()),
+                "model" => model = Some(arg.clone()),
                 "brief" => brief = Some(arg.clone()),
                 _ => {}
             }
@@ -511,6 +1097,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             "--no-install" => do_install = false,
             "--no-tmux" => do_tmux = false,
             "--no-attach" => do_attach = false,
+            "--spare" => spare_shell = true,
             "--no-spare" => spare_shell = false,
             "--no-fetch" => do_fetch = false,
             "-r" | "--resume" => resume = true,
@@ -518,30 +1105,40 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s if s.starts_with("--name=") => name = Some(s["--name=".len()..].to_string()),
             "--ai" => expect = "ai",
             s if s.starts_with("--ai=") => ai_flag = Some(s["--ai=".len()..].to_string()),
+            "--model" => expect = "model",
+            s if s.starts_with("--model=") => model = Some(s["--model=".len()..].to_string()),
+            "--force" => force = true,
             "--brief" => expect = "brief",
             s if s.starts_with("--brief=") => brief = Some(s["--brief=".len()..].to_string()),
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
             }
-            s => {
-                if branch.is_empty() {
-                    branch = s.to_string();
-                } else if base.is_empty() {
-                    base = s.to_string();
-                } else {
-                    ui.error(&format!("Too many args: {s}"));
-                    return 1;
-                }
-            }
+            s => pos.push(s),
         }
     }
     if !expect.is_empty() {
         ui.error(&format!("--{expect} needs a value"));
         return 1;
     }
+    pos.extend(rest.iter().map(String::as_str));
+    for s in pos {
+        if branch.is_empty() {
+            branch = s.to_string();
+        } else if base.is_empty() {
+            base = s.to_string();
+        } else {
+            ui.error(&format!("Too many args: {s}"));
+            return 1;
+        }
+    }
     if branch.is_empty() {
         ui.error("Branch name required.  e.g. worktrees new feat/foo");
+        return 1;
+    }
+    // A bad --model is refused before anything is created.
+    if let Err(e) = check_model(model.as_deref(), &crate::config::resolve_ai_cmd(ai_flag.as_deref())) {
+        ui.error(&e);
         return 1;
     }
     let branch = strip_origin(&branch).to_string();
@@ -618,7 +1215,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     } else if git::git_ok(&p.main_root, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
         ui.info(&format!("Branch '{branch}' exists locally — checking it out."));
-        if let Err(e) = git::git_status_captured(&p.main_root, &["worktree", "add", &wt, &branch]) {
+        if let Err(e) = git::git_status_captured(&p.main_root, &["worktree", "add", "--", &wt, &branch]) {
             ui.error(&e);
             ui.error(&format!("Failed to add worktree for '{branch}' at {wt}."));
             return 1;
@@ -655,7 +1252,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
         if git::git_ok(&p.main_root, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{branch}")]) {
             ui.info(&format!("Checking out remote branch origin/{branch} (tracking)."));
-            if let Err(e) = git::git_status_captured(&p.main_root, &["worktree", "add", "--track", "-b", &branch, &wt, &format!("origin/{branch}")]) {
+            if let Err(e) = git::git_status_captured(&p.main_root, &["worktree", "add", "--track", "-b", &branch, "--", &wt, &format!("origin/{branch}")]) {
                 ui.error(&e);
                 ui.error(&format!("Failed to add tracking worktree for origin/{branch} at {wt}."));
                 return 1;
@@ -666,7 +1263,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
                 start = format!("origin/{base}");
             }
             ui.info(&format!("Creating new branch '{branch}' off '{start}'."));
-            if let Err(e) = git::git_status_captured(&p.main_root, &["worktree", "add", "-b", &branch, &wt, &start]) {
+            if let Err(e) = git::git_status_captured(&p.main_root, &["worktree", "add", "-b", &branch, "--", &wt, &start]) {
                 ui.error(&e);
                 ui.error(&format!("Failed to create branch '{branch}' off '{start}' at {wt}."));
                 return 1;
@@ -702,29 +1299,43 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     };
 
+    // Owned planning (owned-planning.md §5): at full, the pointer and an empty
+    // topic dir, plus `/.planning/` in info/exclude when git does not already
+    // ignore it — the exclude write is what the brief's not-ignored warning
+    // below becomes in owned mode, so it runs first. Show and off write
+    // nothing here.
+    if crate::planning::effective(&p.main_root).level == crate::planning::Level::Full {
+        write_plan_pointer(p, ui, &wt, &slug);
+    }
+    // At every level: a `.planning/` with COMMITTED content shares a folder
+    // with the brief (and, at full, with worktrees' pointer). Full is refused
+    // there at adoption; this catches a commit that came later. A warning, not
+    // a refusal, because the brief is written there at every level.
+    if crate::planning::tracked_planning(&wt) {
+        ui.warn("`.planning/` holds tracked files: planning (full) and the brief share a folder with committed content");
+    }
+
     // The brief, once the worktree exists and its declared files are in place.
     // Written on a reused worktree too: a second `--brief` is a re-brief, and
     // the file says what the agent was last told. A failure here is loud and
     // fatal — a session launched on "read the brief" with no brief would sit
     // asking what to do, which is exactly the silent shape this exists to end.
     if let Some(text) = brief.as_deref() {
-        if let Err(e) = write_brief(&wt, text) {
-            ui.error(&format!("could not write {BRIEF_PATH}: {e}"));
+        if !put_brief(ui, &wt, text) {
             return 1;
-        }
-        ui.info(&format!("brief: {BRIEF_PATH}"));
-        // Belongs to the session, never to the branch. Real git answers this
-        // (the bats harness runs real git), so the warning is exact, not a guess.
-        if !git::git_ok(&wt, &["check-ignore", "-q", BRIEF_PATH]) {
-            ui.warn(".planning/ is not ignored by git in this repo — add `.planning/` to .gitignore (or .git/info/exclude) so the brief never lands in a commit");
         }
     }
 
     let install_cmd = if do_install && !already { detect_install_cmd(&wt) } else { String::new() };
     let mut ai_cmd = crate::config::resolve_ai_cmd(ai_flag.as_deref());
-    if resume && !ai_cmd.is_empty() &&
-        (crate::profile::ai_word_of(&ai_cmd) != "codex" || crate::codex::session_present(&wt)) {
-        ai_cmd = resume_command(&ai_cmd);
+    let (allowed, resume_id) = if resume && !ai_cmd.is_empty() {
+        resume_plan(p, &ai_cmd, &wt)
+    } else {
+        (false, None)
+    };
+    let resume = resume && allowed;
+    if resume {
+        ai_cmd = resume_command(&ai_cmd, &wt);
     }
 
     if !do_tmux {
@@ -738,20 +1349,27 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // The worktree already exists at this point — a failed session is a partial
     // success the user MUST see (loud-guard). Propagate launch's rc so cmd_new
     // returns nonzero. (Fake shims always succeed → bats success path unchanged.)
-    // `new` keeps the spare shell (pane 1) unless --no-spare — that's where deps
-    // install, so suppressing it also suppresses the install command (launch's
-    // contract: an install_cmd only ever rides along WITH the spare shell). The
-    // detected command isn't lost silently — it's echoed as a hint, same as the
-    // --no-tmux branch above.
+    // Only `--spare` splits off pane 1, and that pane is where deps install
+    // (launch's contract: an install_cmd only ever rides along WITH the spare
+    // shell). Without it — the default — the detected command isn't lost
+    // silently: it's echoed as a hint, same as the --no-tmux branch above, and
+    // the hint names the flag for anyone who expected the old auto-install.
     if !spare_shell && !install_cmd.is_empty() {
-        ui.info(&format!("then: {install_cmd}"));
+        ui.info(&format!("then: {install_cmd}   (not run — `--spare` runs it in a second pane)"));
     }
     let pane1_install = if spare_shell { install_cmd.as_str() } else { "" };
     let mut ai = ai_launch_for(p, ui, &wt, &ai_cmd);
+    (ai.model, ai.resume, ai.force) = (model, resume, force);
+    ai.resume_id = resume_id;
+    let session = agent_session_name(&session, &ai.match_word);
     if brief.is_some() && !ai.cmd.is_empty() {
         ai.opener = Some(BRIEF_OPENER.to_string());
+    } else if already {
+        // A reused place without `--brief`: `open`'s rule, so the launch-anyway
+        // after a refused `new --brief` carries the opener that `new` would
+        // have passed (plan_opener's doc).
+        plan_opener(p, ui, &wt, &slug, &session, &mut ai, false, resume);
     }
-    let session = agent_session_name(&session, &ai.match_word);
     let rc = launch(p, ui, &wt, &session, pane1_install, &ai, do_attach, spare_shell);
     if rc != 0 {
         rc
@@ -779,7 +1397,8 @@ fn detect_install_cmd(dir: &str) -> String {
 pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut force, mut do_fetch, mut yes) = (false, true, false);
     let mut pos: Vec<String> = Vec::new();
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         match a.as_str() {
             "--force" => force = true,
             "--no-fetch" => do_fetch = false,
@@ -791,6 +1410,7 @@ pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => pos.push(s.to_string()),
         }
     }
+    pos.extend(rest.iter().cloned());
 
     let phys = std::env::current_dir().ok().and_then(|d| std::fs::canonicalize(d).ok()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     let wt_root_slash = format!("{}/", p.wt_root_dir());
@@ -855,47 +1475,147 @@ pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
 }
 
 // ── open ─────────────────────────────────────────────────────────────────────
+
+/// What `open` was asked to do. The CLI's argv (`cmd_open`) and MCP's
+/// `open_place` both arrive at `open_place`, so a re-brief follows one set of
+/// rules whichever door it came through.
+#[derive(Debug, Default, Clone)]
+pub struct OpenRequest {
+    /// A place's slug, or a branch some place holds.
+    pub name: String,
+    /// `--ai`: a provider word; `None` is the project's AI command.
+    pub ai: Option<String>,
+    pub model: Option<String>,
+    pub force: bool,
+    pub resume: bool,
+    pub attach: bool,
+    /// `--spare`: a shell pane beside the agent, on a session this creates.
+    pub spare: bool,
+    /// A re-brief: the brief's TEXT (the CLI has already read `--brief
+    /// <file>`). Written to `BRIEF_PATH`, and the launch opens on
+    /// `BRIEF_OPENER` whether or not the harness has run in the place before.
+    pub brief: Option<String>,
+}
+
 pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
-    let (mut name, mut ai_flag, mut resume, mut do_attach) = (String::new(), None::<String>, false, true);
-    // Default keeps the CLI's spare shell (pane 1). The app passes --no-spare so
-    // its embedded view is single-pane (Claude full-width); the scratch shell
-    // moves to the dock's Terminal tab.
-    let mut spare_shell = true;
-    let mut expect = false;
-    for a in args {
-        if expect {
-            if a.starts_with('-') {
-                ui.error(&format!("--ai needs a value (got '{a}')"));
+    // Single pane by default; `--spare` opts into a spare shell as pane 1.
+    // `--no-spare` (the old opt-out) stays accepted; the last one given wins.
+    let mut req = OpenRequest { attach: true, ..Default::default() };
+    // `--brief <file>`, or `-` for stdin: a FILE here, where `new --brief`
+    // takes the text — a re-brief is usually a document already written.
+    let mut brief_src: Option<String> = None;
+    let mut expect = "";
+    let (opts, rest) = crate::argv::split_options(args);
+    let mut pos: Vec<&str> = Vec::new();
+    for a in opts {
+        if !expect.is_empty() {
+            if a.starts_with('-') && !(expect == "brief" && a == "-") {
+                ui.error(&format!("--{expect} needs a value (got '{a}')"));
                 return 1;
             }
-            ai_flag = Some(a.clone());
-            expect = false;
+            match expect {
+                "ai" => req.ai = Some(a.clone()),
+                "brief" => brief_src = Some(a.clone()),
+                _ => req.model = Some(a.clone()),
+            }
+            expect = "";
             continue;
         }
         match a.as_str() {
-            "--no-attach" => do_attach = false,
-            "--no-spare" => spare_shell = false,
-            "-r" | "--resume" => resume = true,
-            "--ai" => expect = true,
-            s if s.starts_with("--ai=") => ai_flag = Some(s["--ai=".len()..].to_string()),
+            "--no-attach" => req.attach = false,
+            "--spare" => req.spare = true,
+            "--no-spare" => req.spare = false,
+            "-r" | "--resume" => req.resume = true,
+            "--force" => req.force = true,
+            "--ai" => expect = "ai",
+            s if s.starts_with("--ai=") => req.ai = Some(s["--ai=".len()..].to_string()),
+            "--model" => expect = "model",
+            s if s.starts_with("--model=") => req.model = Some(s["--model=".len()..].to_string()),
+            "--brief" => expect = "brief",
+            s if s.starts_with("--brief=") => brief_src = Some(s["--brief=".len()..].to_string()),
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
             }
-            s => {
-                if name.is_empty() {
-                    name = s.to_string();
-                } else {
-                    ui.error(&format!("Too many args: {s}"));
-                    return 1;
-                }
+            s => pos.push(s),
+        }
+    }
+    if !expect.is_empty() {
+        ui.error(&format!("--{expect} needs a value"));
+        return 1;
+    }
+    pos.extend(rest.iter().map(String::as_str));
+    for s in pos {
+        if req.name.is_empty() {
+            req.name = s.to_string();
+        } else {
+            ui.error(&format!("Too many args: {s}"));
+            return 1;
+        }
+    }
+    if let Some(src) = brief_src {
+        match read_brief_source(&src) {
+            Ok(text) => req.brief = Some(text),
+            Err(e) => {
+                ui.error(&e);
+                return 1;
             }
         }
     }
-    if expect {
-        ui.error("--ai needs a value");
-        return 1;
+    open_place(p, ui, &req)
+}
+
+/// `open --brief <src>`: the file's text, or stdin's for `-`.
+fn read_brief_source(src: &str) -> Result<String, String> {
+    use std::io::Read;
+    if src == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map_err(|e| format!("could not read the brief from stdin: {e}"))?;
+        return Ok(text);
     }
+    std::fs::read_to_string(src).map_err(|e| format!("could not read the brief {src}: {e}"))
+}
+
+/// Why a re-brief cannot reach a NEW session of the agent, or `None`. Asked
+/// before the brief is written, so a refusal leaves the file saying what the
+/// agent there was last told.
+///
+/// A live session is refused rather than typed into. Claude, the usual
+/// harness, is never typed into by design (`send` hands back its session name
+/// for Claude's own messaging), a running agent is mid-way through the OLD
+/// task, and replacing it would end that agent — which `close` asks for in
+/// its own words. So: close it, or message it; this does neither for you.
+fn rebrief_refusal(p: &Project, slug: &str, wt: &str, canonical: &str, ai_cmd: &str, resume: bool, text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return Some("the brief is empty — say what the agent is to do".into());
+    }
+    if resume {
+        return Some(
+            "--brief starts the agent fresh on the brief; it does not combine with --resume, which \
+             continues the conversation the old brief started"
+                .into(),
+        );
+    }
+    let Some(adapter) = crate::harness::for_cmd(ai_cmd).filter(|_| !ai_cmd.is_empty()) else {
+        return Some(format!(
+            "--brief needs an agent that can be told to read it ({}); the AI command here is `{ai_cmd}`",
+            crate::provider::choices()
+        ));
+    };
+    let word = adapter.provider().match_word;
+    let live = session_to_reuse(p, wt, &agent_session_name(canonical, word), word)?;
+    Some(format!(
+        "tmux session '{live}' is already running in '{slug}', and --brief starts a NEW session on the brief — \
+         it never types into a live one, so nothing was written. Close it first (`worktrees close {slug}`, \
+         which ends its agent) and run this again, or give the running agent the new work as a message"
+    ))
+}
+
+/// Enter a place: write the brief when re-briefing, launch or reuse its
+/// session, attach when asked. The body of `worktrees open` and of MCP's
+/// `open_place`.
+pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
+    let name = req.name.as_str();
     if name.is_empty() {
         ui.error("open needs a worktree (slug or branch). See: worktrees ls");
         return 1;
@@ -904,10 +1624,10 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         ui.error("tmux not found");
         return 1;
     }
-    let mut slug = slugify(&name);
+    let mut slug = slugify(name);
     let mut wt = format!("{}/{}", p.wt_root_dir(), slug);
     if !Path::new(&wt).is_dir() {
-        match p.wt_for_branch(strip_origin(&name)) {
+        match p.wt_for_branch(strip_origin(name)) {
             Some(holder) => {
                 slug = basename(&holder);
                 wt = holder;
@@ -920,14 +1640,91 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     let session = p.session_name(&slug);
-    let mut ai_cmd = crate::config::resolve_ai_cmd(ai_flag.as_deref());
-    if resume && !ai_cmd.is_empty() &&
-        (crate::profile::ai_word_of(&ai_cmd) != "codex" || crate::codex::session_present(&wt)) {
-        ai_cmd = resume_command(&ai_cmd);
+    let mut ai_cmd = crate::config::resolve_ai_cmd(req.ai.as_deref());
+    if let Err(e) = check_model(req.model.as_deref(), &ai_cmd) {
+        ui.error(&e);
+        return 1;
     }
-    let ai = ai_launch_for(p, ui, &wt, &ai_cmd);
+    if let Some(text) = req.brief.as_deref() {
+        if let Some(why) = rebrief_refusal(p, &slug, &wt, &session, &ai_cmd, req.resume, text) {
+            ui.error(&why);
+            return 1;
+        }
+        if !put_brief(ui, &wt, text) {
+            return 1;
+        }
+    }
+    let (allowed, resume_id) = if req.resume && !ai_cmd.is_empty() {
+        resume_plan(p, &ai_cmd, &wt)
+    } else {
+        (false, None)
+    };
+    let resume = req.resume && allowed;
+    if resume {
+        ai_cmd = resume_command(&ai_cmd, &wt);
+    }
+    let mut ai = ai_launch_for(p, ui, &wt, &ai_cmd);
+    (ai.model, ai.resume, ai.force) = (req.model.clone(), resume, req.force);
+    ai.resume_id = resume_id;
     let session = agent_session_name(&session, &ai.match_word);
-    launch(p, ui, &wt, &session, "", &ai, do_attach, spare_shell)
+    // Without `--brief`: `new --brief` whose launch was REFUSED (pi's model
+    // host down, a spent Claude/Codex window) wrote the brief and started
+    // nothing; the launch-anyway that follows is this `open`, and its first
+    // fresh launch of such a harness gets the opener `new` would have passed.
+    // Where the harness HAS run, the opener is not re-sent — and that is said,
+    // because a brief rewritten in place reads as the plan on every surface
+    // while the agent starts blank (four lanes, one idle hour).
+    plan_opener(p, ui, &wt, &slug, &session, &mut ai, req.brief.is_some(), resume);
+    launch(p, ui, &wt, &session, "", &ai, req.attach, req.spare)
+}
+
+/// [`opener_plan`] for a launch into an EXISTING place, applied to `ai`: the
+/// opener set, or the re-brief warning said. `open` calls it, and so does a
+/// `new` that reuses a place without `--brief` — which is how the MCP
+/// `create_worktree` retry after a refused launch arrives, the retry its own
+/// refusal prescribes. That `new` passed the opener only with `--brief`, so
+/// the forced retry started Claude blank on a brief it had just written
+/// (2026-11-05, `feat-chat-full-reply`).
+#[allow(clippy::too_many_arguments)]
+fn plan_opener(
+    p: &Project,
+    ui: &mut dyn Ui,
+    wt: &str,
+    slug: &str,
+    session: &str,
+    ai: &mut crate::profile::AiLaunch,
+    rebrief: bool,
+    resume: bool,
+) {
+    let adapter = crate::harness::by_word(&ai.match_word);
+    let plan = opener_plan(
+        rebrief,
+        resume,
+        adapter.is_some() && !ai.cmd.is_empty(),
+        Path::new(wt).join(BRIEF_PATH).is_file(),
+        || session_to_reuse(p, wt, session, &ai.match_word).is_some(),
+        || adapter.is_some_and(|a| a.never_launched(p, slug)),
+    );
+    match plan {
+        OpenerPlan::Send => ai.opener = Some(BRIEF_OPENER.to_string()),
+        OpenerPlan::Warn => ui.warn(&format!(
+            "this place has a brief ({BRIEF_PATH}), but {} has run here before, {BRIEF_SKIPPED} — to re-brief it: \
+             `worktrees close {slug}`, then `worktrees open {slug} --brief <file>`",
+            adapter.map_or("the agent", |a| a.provider().id)
+        )),
+        OpenerPlan::Skip => {}
+    }
+}
+
+/// `--model` is data for a harness's `model_arg`: it must pass
+/// `choice::validate_model`, and it needs a harness that takes one.
+fn check_model(model: Option<&str>, ai_cmd: &str) -> Result<(), String> {
+    let Some(m) = model else { return Ok(()) };
+    crate::choice::validate_model(m)?;
+    match crate::harness::for_cmd(ai_cmd).filter(|_| !ai_cmd.is_empty()) {
+        Some(a) if a.provider().model_arg.is_some() => Ok(()),
+        _ => Err(format!("--model needs an agent that takes one ({}); the AI command here is `{ai_cmd}`", crate::provider::choices())),
+    }
 }
 
 // ── close ────────────────────────────────────────────────────────────────────
@@ -940,9 +1737,10 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let mut want_provider = false;
     let mut expect: Option<String> = None;
     let mut want_val = false;
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         if want_provider {
-            if a != "claude" && a != "codex" { ui.error("--ai must be claude or codex"); return 1; }
+            if crate::provider::by_id(a).is_none() { ui.error(&format!("--ai must be {}", crate::provider::choices())); return 1; }
             provider = Some(a.clone());
             want_provider = false;
             continue;
@@ -975,12 +1773,13 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => names.push(s.to_string()),
         }
     }
+    names.extend(rest.iter().cloned());
     if want_provider {
         ui.error("--ai needs a value");
         return 1;
     }
-    if provider.as_deref().is_some_and(|v| v != "claude" && v != "codex") {
-        ui.error("--ai must be claude or codex");
+    if provider.as_deref().is_some_and(|v| crate::provider::by_id(v).is_none()) {
+        ui.error(&format!("--ai must be {}", crate::provider::choices()));
         return 1;
     }
     if want_val {
@@ -1004,38 +1803,23 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     let mut rc = 0;
     for n in &names {
-        if provider.as_deref() == Some("claude") {
+        if let Some(selected) = provider.as_deref().and_then(crate::provider::by_id) {
             let slug = if n == "main" || n == "(main)" { "(main)".to_string() } else { slugify(n) };
             let canonical = p.session_name(&slug);
-            let session = tmux::claude_session_name(&canonical);
-            if tmux::session_is_codex(&canonical) || tmux::session_exists(&session) {
+            let session = agent_session_name(&canonical, selected.match_word);
+            // Claude's canonical path retains adoption and confirmation handling.
+            if !selected.canonical_default || session != canonical {
                 if tmux::session_exists(&session) {
                     if expect.as_deref().is_some_and(|e| e != session) {
-                        ui.error("Claude session changed since confirmation; nothing was closed.");
+                        ui.error(&format!("{} session changed since confirmation; nothing was closed.", selected.label));
                         rc = worse_rc(rc, 1);
                     } else {
                         tmux::kill_session(&session);
-                        ui.info(&format!("closed Claude tmux {session}"));
+                        ui.info(&format!("closed {} tmux {session}", selected.label));
                     }
-                } else { ui.info(&format!("no live Claude session for '{slug}'")); }
+                } else { ui.info(&format!("no live {} session for '{slug}'", selected.label)); }
                 continue;
             }
-        }
-        if provider.as_deref() == Some("codex") {
-            let slug = if n == "main" || n == "(main)" { "(main)".to_string() } else { slugify(n) };
-            let session = agent_session_name(&p.session_name(&slug), "codex");
-            if tmux::session_exists(&session) {
-                if expect.as_deref().is_some_and(|e| e != session) {
-                    ui.error("Codex session changed since confirmation; nothing was closed.");
-                    rc = worse_rc(rc, 1);
-                } else {
-                    tmux::kill_session(&session);
-                    ui.info(&format!("closed Codex tmux {session}"));
-                }
-            } else {
-                ui.info(&format!("no live Codex session for '{slug}'"));
-            }
-            continue;
         }
         // A hard failure OUTRANKS a needs-confirmation stop: across several
         // names the caller must see "something broke" (1) rather than "ask the
@@ -1045,10 +1829,13 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             Err(code) => rc = worse_rc(rc, code),
             Ok(()) if provider.is_none() => {
                 let slug = if n == "main" || n == "(main)" { "(main)".to_string() } else { slugify(n) };
-                let codex = tmux::codex_session_name(&p.session_name(&slug));
-                if tmux::session_exists(&codex) { tmux::kill_session(&codex); ui.info(&format!("closed Codex tmux {codex}")); }
-                let claude = tmux::claude_session_name(&p.session_name(&slug));
-                if tmux::session_exists(&claude) { tmux::kill_session(&claude); ui.info(&format!("closed Claude tmux {claude}")); }
+                for provider in crate::provider::PROVIDERS.iter().rev() {
+                    let session = provider.sidecar_name(&p.session_name(&slug));
+                    if tmux::session_exists(&session) {
+                        tmux::kill_session(&session);
+                        ui.info(&format!("closed {} tmux {session}", provider.label));
+                    }
+                }
             }
             Ok(()) => {}
         }
@@ -1063,6 +1850,70 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
 /// sentence on the wire between core and the frontend.
 pub fn place_session(p: &Project, slug: &str) -> Option<String> {
     live_session(p, slug, &p.place_dir(slug), None)
+}
+
+/// One live tmux session of a place, as `live_places` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LiveSession {
+    pub slug: String,
+    pub session: String,
+    /// The harness running in it (`claude`, `codex`, …), by `PaneList::
+    /// agents_in`'s rule; `None` when nothing but a shell is.
+    pub agent: Option<&'static str>,
+}
+
+/// Every live session of `p`'s places: each place's own (`live_session`, so
+/// one adopted by pane cwd counts) and its provider sidecars, with the agent
+/// each one runs. Removing the project leaves these running with nothing
+/// registered to show them, so `remove_project` and `projects rm` name them
+/// before the entry goes. Empty without tmux.
+pub fn live_places(p: &Project) -> Vec<LiveSession> {
+    let Some(panes) = tmux::PaneList::fetch() else { return Vec::new() };
+    let places: Vec<(String, String)> = p.place_index().into_iter().map(|r| (r.slug, r.path)).collect();
+    live_places_in(p, &places, &panes, &crate::project::adopt_ai_word())
+}
+
+/// `live_places` over a snapshot `panes`, for `(slug, dir)` places. PURE.
+pub fn live_places_in(p: &Project, places: &[(String, String)], panes: &tmux::PaneList, ai_word: &str) -> Vec<LiveSession> {
+    let mut out = Vec::new();
+    for (slug, dir) in places {
+        let canonical = p.session_name(slug);
+        let exclude = (slug == "(main)").then_some(p.wt_root_dir());
+        let agents = panes.agents_in(dir, exclude);
+        let mut names: Vec<String> = p.live_session_in(slug, dir, panes, ai_word).into_iter().collect();
+        for sidecar in crate::provider::PROVIDERS.iter().map(|pr| pr.sidecar_name(&canonical)) {
+            if panes.has_session(&sidecar) && !names.contains(&sidecar) {
+                names.push(sidecar);
+            }
+        }
+        for session in names {
+            let agent = agents.iter().find(|(s, _)| *s == session).map(|(_, id)| *id);
+            out.push(LiveSession { slug: slug.clone(), session, agent });
+        }
+    }
+    out
+}
+
+/// Close what `live_places` listed, place by place, through `close`'s own
+/// path: `-y` bound to the session that was SHOWN (`--session`), so a place
+/// whose session changed since is asked about again rather than killed, and
+/// its sidecars go with it as they do on any `close`. Returns `close`'s
+/// worst exit code.
+pub fn close_live_places(p: &Project, ui: &mut dyn Ui, live: &[LiveSession]) -> i32 {
+    let mut rc = 0;
+    let mut slugs: Vec<&str> = live.iter().map(|s| s.slug.as_str()).collect();
+    slugs.dedup();
+    for slug in slugs {
+        let mut args = vec!["-y".to_string()];
+        // The place's own session, when one was listed: the first row for the
+        // slug, since `live_places_in` lists it before any sidecar.
+        if let Some(own) = live.iter().find(|s| s.slug == slug && !crate::provider::is_sidecar(&s.session)) {
+            args.extend(["--session".to_string(), own.session.clone()]);
+        }
+        args.extend(["--".to_string(), slug.to_string()]);
+        rc = worse_rc(rc, cmd_close(p, ui, &args));
+    }
+    rc
 }
 
 /// `expect` is the session the CALLER already showed the user — the arm label in
@@ -1186,7 +2037,8 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
 pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut del_branch, mut force, mut yes) = (false, false, false);
     let mut names: Vec<String> = Vec::new();
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         match a.as_str() {
             "--branch" => del_branch = true,
             "--force" => force = true,
@@ -1198,6 +2050,7 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => names.push(s.to_string()),
         }
     }
+    names.extend(rest.iter().cloned());
     if names.is_empty() {
         ui.error("rm needs a worktree name (slug or branch). See: worktrees ls");
         return 1;
@@ -1277,10 +2130,10 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
         tmux::kill_session(session);
         ui.info(&format!("killed tmux {session}"));
     }
-    let codex = tmux::codex_session_name(&p.session_name(&slug));
-    if tmux::session_exists(&codex) { tmux::kill_session(&codex); ui.info(&format!("killed tmux {codex}")); }
-    let claude = tmux::claude_session_name(&p.session_name(&slug));
-    if tmux::session_exists(&claude) { tmux::kill_session(&claude); ui.info(&format!("killed tmux {claude}")); }
+    for provider in crate::provider::PROVIDERS.iter().rev() {
+        let session = provider.sidecar_name(&p.session_name(&slug));
+        if tmux::session_exists(&session) { tmux::kill_session(&session); ui.info(&format!("killed tmux {session}")); }
+    }
     tmux::kill_shell_sidecars(&session); // dock shells die with the worktree (past the refusal guards)
     if reg {
         if git::git_status(&p.main_root, &["worktree", "remove", "--force", &path]) {
@@ -1303,6 +2156,39 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     }
     let _ = &mut branch;
     Ok(())
+}
+
+/// Remove the place at `wt` WITHOUT ending its sessions, and return the
+/// sessions that belong to it — for a caller that runs inside one of them
+/// (`review::retire`) and must finish its git steps before its own session
+/// dies. `remove_one` kills first; that ordering would cut such a caller off
+/// halfway. No prompt and no dirty check: the caller has both.
+pub(crate) fn remove_tree(p: &Project, ui: &mut dyn Ui, wt: &str) -> Result<Vec<String>, i32> {
+    let slug = basename(wt);
+    let canonical = p.session_name(&slug);
+    let mut sessions: Vec<String> = Vec::new();
+    if let Some(s) = live_session(p, &slug, wt, None) {
+        sessions.push(s);
+    }
+    for provider in crate::provider::PROVIDERS.iter().rev() {
+        let s = provider.sidecar_name(&canonical);
+        if tmux::session_exists(&s) && !sessions.contains(&s) {
+            sessions.push(s);
+        }
+    }
+    for s in tmux::session_names() {
+        if tmux::shell_sidecar_index(&canonical, &s).is_some() && !sessions.contains(&s) {
+            sessions.push(s);
+        }
+    }
+    compose_down(p, ui, &slug, wt);
+    if !git::git_status(&p.main_root, &["worktree", "remove", "--force", wt]) {
+        ui.error(&format!("git worktree remove refused {slug} — nothing was deleted"));
+        return Err(1);
+    }
+    ui.info(&format!("removed worktree {slug}"));
+    let _ = git::git(&p.main_root, &["worktree", "prune"]);
+    Ok(sessions)
 }
 
 // ── relink / doctor — the `[[file]]` surface (proposal §7) ───────────────────
@@ -1402,7 +2288,8 @@ fn resolve_place(p: &Project, ui: &mut dyn Ui, name: &str) -> Result<String, i32
 pub fn cmd_relink(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut all, mut force) = (false, false);
     let mut names: Vec<String> = Vec::new();
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         match a.as_str() {
             "--all" => all = true,
             "--force" => force = true,
@@ -1413,6 +2300,7 @@ pub fn cmd_relink(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => names.push(s.to_string()),
         }
     }
+    names.extend(rest.iter().cloned());
     if all && !names.is_empty() {
         ui.error("relink takes either <worktree> or --all, not both.");
         return 1;
@@ -1567,7 +2455,8 @@ fn warn_if_tracked(ui: &mut dyn Ui, wt: &str) {
 pub fn cmd_provision(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut all, mut reallocate) = (false, false);
     let mut names: Vec<String> = Vec::new();
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         match a.as_str() {
             "--all" => all = true,
             "--reallocate" => reallocate = true,
@@ -1578,6 +2467,7 @@ pub fn cmd_provision(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => names.push(s.to_string()),
         }
     }
+    names.extend(rest.iter().cloned());
     if all && !names.is_empty() {
         ui.error("provision takes either <worktree> or --all, not both.");
         return 1;
@@ -1700,10 +2590,300 @@ fn compose_down(p: &Project, ui: &mut dyn Ui, slug: &str, wt: &str) {
 /// non-transactional, "materialized" is not a state anything records, and a
 /// feature whose own failure mode is silent does not fix a silent-failure bug
 /// (§7). Exit: 0 clean · 1 usage/guard · 2 findings present.
+/// `guidance-skipped`: an installed harness that a launch here would not give
+/// the guidance to. Only Codex can be skipped today, and only on purpose.
+fn guidance_findings(p: &Project) -> Vec<Finding> {
+    use crate::guidance::{self, Delivery};
+    let s = guidance::settings();
+    if !s.enabled || !guidance::is_managed(p) || crate::harness::by_id(crate::provider::CODEX.id).is_none_or(|a| a.installed().is_err()) {
+        return Vec::new();
+    }
+    let Ok(m) = guidance::materialize() else { return Vec::new() };
+    // Never a probe: doctor is swept by the app every few minutes, and the probe
+    // starts Codex's MCP servers. The answer this project's last Codex launch
+    // acted on, if there was one.
+    let root = Path::new(&p.main_root);
+    let cache = guidance::codex_cache();
+    let Some(last) = cache.iter().filter(|e| Path::new(&e.key.place).starts_with(root)).max_by_key(|e| e.at) else {
+        return Vec::new();
+    };
+    match guidance::delivery(crate::provider::CODEX.id, &m, &s, last.own) {
+        Delivery::Skipped { reason } => vec![Finding::info(
+            Code::GuidanceSkipped,
+            format!("Codex launches get no agent guidance: {reason}. The worktrees MCP tools still describe places; `worktrees guide` prints the rest."),
+        )],
+        _ => Vec::new(),
+    }
+}
+
 pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
+    // Every scan stops at `--`: a place NAMED `--pi` is a name (`argv`).
+    let (opts, rest) = crate::argv::split_options(args);
+    let json = opts.iter().any(|a| a == "--json") || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+    if opts.iter().any(|a| a == "--pi") {
+        if let Some(extra) = opts.iter().chain(rest).find(|a| *a != "--pi" && *a != "--json") {
+            ui.error(&format!("doctor --pi takes only --json (got '{extra}')"));
+            return 1;
+        }
+        return pi_doctor(p, ui, json);
+    }
+    if opts.iter().any(|a| a == "--kimi") {
+        if let Some(extra) = opts.iter().chain(rest).find(|a| *a != "--kimi" && *a != "--json") {
+            ui.error(&format!("doctor --kimi takes only --json (got '{extra}')"));
+            return 1;
+        }
+        return kimi_doctor(p, ui, json, true);
+    }
+    let rc = doctor_config(p, ui, args);
+    // The pi block rides on a HUMAN run only, and only once pi is in use here:
+    // `--json`'s schema is the config report's, and a user who never chose pi
+    // must not start paying for a shell probe and a model host round trip.
+    if !json && rc != 1 && pi_in_use(p) {
+        ui.plain("");
+        pi_doctor(p, ui, false);
+    }
+    if !json && rc != 1 && harness_in_use(p, crate::provider::KIMI) {
+        ui.plain("");
+        kimi_doctor(p, ui, false, false);
+    }
+    if !json && rc != 1 {
+        let lines = unreadable_session_lines(&crate::agent::scan_probes().unreadable);
+        if !lines.is_empty() {
+            ui.plain("");
+            ui.header("claude");
+            for line in &lines {
+                ui.warn(line);
+            }
+        }
+    }
+    rc
+}
+
+/// Doctor's `claude` block: one warning per LIVE Claude whose session file
+/// does not parse (`agent::scan_probes`). On a human run only, as pi's and
+/// kimi's blocks are: it is a fact about the machine, and the app's per-project
+/// `--json` sweep would put it under every project at once. The remedy is a
+/// restart, which makes Claude write the file whole; the file is Claude Code's
+/// state, so it is never ours to repair.
+fn unreadable_session_lines(unreadable: &[crate::agent::UnreadableProbe]) -> Vec<String> {
+    unreadable
+        .iter()
+        .map(|u| {
+            format!(
+                "{} (pid {}) does not parse: {}. That Claude is running, but the agent rows, the dots and \
+                 place_status cannot see it. Restart it (/exit, then reopen it); never edit the file, it is Claude Code's.",
+                u.shown(),
+                u.pid,
+                u.error
+            )
+        })
+        .collect()
+}
+
+/// A harness is in use when it is the configured AI command, the user named a
+/// default model for it, or some place here was last launched on it.
+fn harness_in_use(p: &Project, h: &crate::provider::Provider) -> bool {
+    crate::profile::ai_word_of(&crate::config::resolve_ai_cmd(None)) == h.match_word
+        || crate::config::default_model(h.id).is_some()
+        || crate::store::read_lenient(&p.main_root).places.values().any(|d| d.agent.as_ref().is_some_and(|a| a.harness == h.id))
+}
+
+/// `doctor --kimi`: which kimi a pane gets, the trust posture for this repo,
+/// whether lanes get the worktrees MCP server, the models kimi's config
+/// declares, and how this place's last brief opener went. Exit `2` (findings)
+/// when kimi is not installed. Reads only the `[models.*]` half of kimi's
+/// config (`kimimodels`) — nothing else in kimi's home.
+fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i32 {
+    let bin = crate::kimi::kimi_bin();
+    let version = bin.as_ref().and_then(|b| {
+        let mut cmd = crate::childenv::command(b);
+        cmd.arg("--version").current_dir("/").stdin(std::process::Stdio::null());
+        crate::proc::run_deadline(cmd, 10).ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    });
+    let mcp = crate::kimiplace::status();
+    let catalog = crate::kimimodels::catalog();
+    // The place doctor runs in (its own .kimi-code/ and .mcp.json decide its
+    // trust), or (main) when that is not a place of this project.
+    let place = std::env::current_dir()
+        .ok()
+        .and_then(|d| {
+            let d = d.to_string_lossy().into_owned();
+            let slug = d.strip_prefix(&format!("{}/", p.wt_root))?.split('/').next()?.to_string();
+            Some(format!("{}/{slug}", p.wt_root))
+        })
+        .unwrap_or_else(|| p.main_root.clone());
+    let launch = crate::trust::kimi_launch_trust(&place);
+    let slug = if place == p.main_root { "(main)".to_string() } else { basename(&place) };
+    let opener = crate::kimi::last_opener_line(&p.git_common, &slug);
+    let missed = crate::kimi::sessions_missed(&crate::kimi::sessions_root(), &place);
+    // Only when asked for by name: it starts kimi's own `kimi web` for one
+    // request (`kimi_usage`), which the plain `doctor` should not pay for.
+    let usage = (with_usage && bin.is_some()).then(crate::kimi_usage::read);
+    let rc = if bin.is_none() { crate::diag::EXIT_FINDINGS } else { 0 };
+    if json {
+        let (models, default, catalog_error) = match &catalog {
+            Ok((m, d)) => (crate::kimimodels::options_from(m, d.as_deref()), d.clone(), None),
+            Err(e) => (Vec::new(), None, Some(*e)),
+        };
+        ui.plain(
+            &serde_json::json!({
+                "kimi": bin.as_ref().map(|b| b.to_string_lossy().into_owned()),
+                "version": version,
+                "trust": launch,
+                "mcp": mcp,
+                "models": models,
+                "default_model": default,
+                "catalog_error": catalog_error,
+                "opener": opener,
+                "sessions_missed": missed,
+                "usage": usage,
+            })
+            .to_string(),
+        );
+        return rc;
+    }
+    ui.header("kimi");
+    let or_none = |o: Option<String>| o.unwrap_or_else(|| "(none)".into());
+    ui.info(&format!("kimi  {}  {}", or_none(bin.as_ref().map(|b| b.to_string_lossy().into_owned())), or_none(version)));
+    let trust = match launch.source {
+        "allowance" => "this repo is ALLOWED — kimi lanes start trusted (KIMI_CODE_TRUST_WORKSPACE=1, that launch only)",
+        "shadowed" => "kimi asks: a `worktrees` MCP server that is not ours would answer a trusted lane here",
+        _ => "kimi asks once per place (worktrees trust kimi to allow this repo)",
+    };
+    ui.info(&format!("trust {trust}"));
+    let mcp_line = match mcp.state {
+        "mutations" => "mutating — each kimi lane gets <place>/.kimi-code/mcp.json".to_string(),
+        "read-only" => "READ-ONLY — kimi lanes cannot create or close places".to_string(),
+        "off" => "off — install with: worktrees mcp --install --ai kimi".to_string(),
+        "cli-missing" => "on, but no `worktrees` binary was found to point it at".to_string(),
+        other => other.to_string(),
+    };
+    ui.info(&format!("mcp   {mcp_line}"));
+    match &catalog {
+        Ok((models, default)) => {
+            if models.is_empty() {
+                ui.info("models: none declared in kimi's config.toml");
+            }
+            for m in models {
+                let mark = if default.as_deref() == Some(m.alias.as_str()) { "  (kimi's default)" } else { "" };
+                let label = m.label.as_deref().map(|l| format!(" — {l}")).unwrap_or_default();
+                ui.info(&format!("  ✔ {}{label}{mark}", m.alias));
+            }
+        }
+        Err(e) => ui.info(&format!("models: {e}")),
+    }
+    if let Some(line) = opener {
+        ui.info(&format!("opener {line}"));
+    }
+    if let Some(u) = &usage {
+        if u.limits().is_empty() {
+            ui.info(&format!("usage {} ({})", u.state(), u.reason().unwrap_or("")));
+        }
+        for l in u.limits() {
+            let resets = l.resets_at().map(|t| format!(", resets {}", crate::sysclock::SysClock::detect().fmt_date(t))).unwrap_or_default();
+            ui.info(&format!("usage {:<13} {:>5.1}%{resets}{}", l.label(), l.percent(), if u.state() == "stale" { " (stale)" } else { "" }));
+        }
+    }
+    if missed > 0 {
+        ui.warn(&format!(
+            "kimi keeps {missed} session(s) for {place} under a workspace name worktrees does not derive — \
+             resume and the activity dots cannot see them (a kimi upgrade that changed its naming?)"
+        ));
+    }
+    if bin.is_none() {
+        ui.error("kimi is not installed (or not on PATH / ~/.kimi-code/bin)");
+    }
+    rc
+}
+
+/// pi is in use when it is the configured AI command, the user named a default
+/// pi model, or some place here was last launched on it.
+fn pi_in_use(p: &Project) -> bool {
+    let pi = crate::provider::PI;
+    crate::profile::ai_word_of(&crate::config::resolve_ai_cmd(None)) == pi.match_word
+        || crate::config::default_model(pi.id).is_some()
+        || crate::store::read_lenient(&p.main_root).places.values().any(|d| d.agent.as_ref().is_some_and(|a| a.harness == pi.id))
+}
+
+/// `doctor --pi`: which pi and node a pane gets, the trust posture for this
+/// repo, and every model pi offers with why an unusable one is unusable — the
+/// same facts a launch is refused on. Exit `2` (findings) when pi cannot run.
+fn pi_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
+    let pf = crate::pimodels::preflight();
+    let models = crate::choice::options_for(crate::provider::PI.id);
+    let repo = crate::trust::repo_root(&p.main_root);
+    let allowed = repo.as_deref().is_some_and(|r| crate::trust::is_allowed("pi", r));
+    let mode = crate::trust::pi_trust();
+    let mcp = crate::pimcp::status();
+    let launch = crate::trust::pi_launch_trust(&p.main_root);
+    let shadowed = launch.shadowed;
+    let pi_trust_file = crate::trust::pi_trust_path();
+    let pi_trust_bad = std::fs::read_to_string(&pi_trust_file).ok().is_some_and(|t| crate::trust::parse_pi_trust(&t).is_err());
+    let rc = if pf.problem.is_some() || (launch.would_approve && shadowed) { crate::diag::EXIT_FINDINGS } else { 0 };
+    if json {
+        ui.plain(
+            &serde_json::json!({
+                "preflight": pf,
+                "trust": { "mode": mode, "repo": repo, "allowed": allowed, "mcp_shadowed": shadowed, "launch": launch },
+                "mcp": mcp,
+                "models": models,
+            })
+            .to_string(),
+        );
+        return rc;
+    }
+    ui.header("pi");
+    let or_none = |o: &Option<String>| o.clone().unwrap_or_else(|| "(none)".into());
+    ui.info(&format!("pi    {}  {}", or_none(&pf.pi_path), or_none(&pf.pi_version)));
+    let floor = pf.node_floor.as_deref().map(|f| format!(" (pi needs ≥ {f})")).unwrap_or_default();
+    ui.info(&format!("node  {}  {}{floor}", or_none(&pf.node_path), or_none(&pf.node_version)));
+    let entry = launch.pi_entry.as_ref().map(|e| e.path.clone()).unwrap_or_default();
+    let trust = match launch.source {
+        "allowance" => "this repo is ALLOWED — pi lanes load its .pi/, .agents/skills and .pi/mcp.json servers (--approve)".to_string(),
+        "pi-trusted" => format!("pi's own trust.json trusts {entry} — pi lanes here launch with --approve"),
+        "pi-untrusted" => format!("pi's own trust.json distrusts {entry} — --no-approve (worktrees trust pi to allow it anyway)"),
+        "shadowed" => "--no-approve: .pi/mcp.json replaces the worktrees server (below)".to_string(),
+        "ask" => "pi asks for this repo (worktrees trust pi to allow it)".to_string(),
+        _ => "--no-approve for this repo (worktrees trust pi to allow it)".to_string(),
+    };
+    ui.info(&format!("trust {trust}"));
+    if pi_trust_bad {
+        ui.warn(&format!("{} does not parse, so worktrees ignores it — and pi, whenever it reads it, refuses it", pi_trust_file.display()));
+    }
+    if shadowed {
+        // Checked in the main checkout: `.pi/mcp.json` is per branch, so each
+        // lane's own copy is checked again at its launch (`trust::pi_flag`).
+        let line = crate::trust::pi_shadow_warning(&p.main_root);
+        if launch.would_approve { ui.warn(&line) } else { ui.info(&format!("note  {line}")) }
+    }
+    let exposure = mcp.entry.as_ref().map(|e| format!(" · exposure {}", e.exposure.as_deref().unwrap_or("codemode (pi's default)"))).unwrap_or_default();
+    ui.info(&format!("mcp   {}{exposure}  ({})", mcp.state, mcp.config_path));
+    if mcp.state == "absent" {
+        if let Some(c) = &mcp.command {
+            ui.info(&format!("      install with: worktrees mcp --install --ai pi   (runs: {c})"));
+        }
+    }
+    if models.is_empty() {
+        ui.info("models: none listed (pi --list-models printed nothing this build can read)");
+    }
+    for m in &models {
+        match m.reason {
+            None => ui.info(&format!("  ✔ {}", m.model.arg())),
+            Some(r) => ui.info(&format!("  ✘ {} — {}", m.model.arg(), r.as_str())),
+        }
+    }
+    if let Some(why) = &pf.problem {
+        ui.error(why);
+    }
+    rc
+}
+
+fn doctor_config(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut json, mut strict, mut config_only) = (false, false, false);
     let mut names: Vec<String> = Vec::new();
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         match a.as_str() {
             "--json" => json = true,
             "--strict" => strict = true,
@@ -1715,6 +2895,7 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => names.push(s.to_string()),
         }
     }
+    names.extend(rest.iter().cloned());
     if names.len() > 1 {
         ui.error("doctor takes at most one worktree.");
         return 1;
@@ -1776,7 +2957,20 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let strays = if config_only || !names.is_empty() || hub_copy.is_some() {
         Vec::new()
     } else {
-        stray_findings(p)
+        let mut v = stray_findings(p);
+        let reg = crate::registry::read_lenient();
+        v.extend(nested_findings(&p.main_root, &reg));
+        v.extend(prefix_collision_findings(&p.main_root, &p.prefix, &reg, |root| {
+            Project::discover(Path::new(root)).ok().filter(|o| o.main_root == root).map(|o| o.prefix)
+        }));
+        v
+    };
+    // Agent guidance a harness is NOT getting, said where someone looks for
+    // "why does my agent not know X". Machine-level, so whole-project runs only.
+    let guidance = if config_only || !names.is_empty() || hub_copy.is_some() {
+        Vec::new()
+    } else {
+        guidance_findings(p)
     };
 
     let cfg = match load_project_config(p, ui) {
@@ -1784,8 +2978,18 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         Err(code) => return code,
     };
     let Some((cfg, mut findings)) = cfg else {
-        // No config is a healthy repo, not a broken one.
-        let report = Report::new(hub_copy.into_iter().chain(skipped).chain(strays).collect());
+        // No config is a healthy repo, not a broken one. Its sessions can
+        // still drift: a folder renamed outside worktrees changes the prefix
+        // with no config involved, and that is the commonest drift of all.
+        // Whole-project runs only, as with a config (below).
+        let sessions = if config_only || !names.is_empty() || hub_copy.is_some() {
+            Vec::new()
+        } else {
+            let mut scanned: Vec<(String, String)> = targets.iter().map(|d| (basename(d), d.clone())).collect();
+            scanned.insert(0, ("(main)".to_string(), p.main_root.clone()));
+            session_findings(p, &scanned)
+        };
+        let report = Report::new(hub_copy.into_iter().chain(skipped).chain(strays).chain(guidance).chain(sessions).collect());
         if json {
             emit_report(ui, &report);
         } else if report.is_empty() {
@@ -1850,6 +3054,7 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
 
     findings.extend(strays);
+    findings.extend(guidance);
 
     if strict {
         // `--strict` is what lets a copy the source has moved past — or a
@@ -1882,6 +3087,73 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     report.exit_code()
+}
+
+/// One warning per OTHER registered project whose session prefix equals this
+/// one's (`Code::PrefixCollision`). Only for a registered repo: an
+/// unregistered one is not in the namespace this check is about.
+/// `prefix_of` resolves a root's prefix (a `Project::discover`), injected so
+/// the rule is testable without git.
+fn prefix_collision_findings(
+    main_root: &str,
+    prefix: &str,
+    reg: &crate::registry::Registry,
+    prefix_of: impl Fn(&str) -> Option<String>,
+) -> Vec<Finding> {
+    if reg.by_root(main_root).is_none() {
+        return Vec::new();
+    }
+    reg.projects
+        .iter()
+        .filter(|e| e.root != main_root)
+        .filter(|e| prefix_of(&e.root).as_deref() == Some(prefix))
+        .map(|e| {
+            // Name only, and not even that for a private one (see
+            // `nested_findings`).
+            let who = if e.private { "another registered project".to_string() } else { format!("registered project '{}'", e.name) };
+            Finding::warn(
+                Code::PrefixCollision,
+                format!(
+                    "{who} also names its sessions `{prefix}-<slug>`, so the two share one tmux \
+                     namespace. Give one of them its own prefix (`.worktree-prefix`, or \
+                     `[project] prefix` in .worktrees.toml)."
+                ),
+            )
+        })
+        .collect()
+}
+
+/// One warning per registry entry nested inside, or containing, this
+/// project's own entry (`Code::NestedProject`). A repo the user never
+/// registered has no entry and gets nothing.
+fn nested_findings(main_root: &str, reg: &crate::registry::Registry) -> Vec<Finding> {
+    // Names, never roots, and a PRIVATE other side is not even named: `doctor`
+    // is also an MCP tool, readable by an agent whatever cross-project reach
+    // says. This project's own name and root are its own business.
+    let label = |e: &crate::registry::Entry| {
+        if e.root == main_root {
+            format!("this project ('{}')", e.name)
+        } else if e.private {
+            "another registered project".to_string()
+        } else {
+            format!("registered project '{}'", e.name)
+        }
+    };
+    reg.nested()
+        .into_iter()
+        .filter(|(inner, outer)| inner.root == main_root || outer.root == main_root)
+        .map(|(inner, outer)| {
+            Finding::warn(
+                Code::NestedProject,
+                format!(
+                    "{} lies inside {}. Each session still belongs to the repo it was started in; \
+                     this is only unusual.",
+                    label(inner),
+                    label(outer)
+                ),
+            )
+        })
+        .collect()
 }
 
 /// One warning per registered worktree outside `.worktrees/`, carrying the
@@ -2012,8 +3284,16 @@ fn prefix_findings(p: &Project, cfg: &ProjectConfig) -> Vec<Finding> {
 ///
 /// `places` is `(slug, dir)` rather than dirs, because `(main)` is in this scan
 /// and its slug is not `basename(dir)`.
+///
+/// The remedy is a RENAME, never a close: `close X && open X` killed whatever
+/// was running in the session, an agent mid-turn included. Only a session the
+/// adoption rule proves is this place's (`adopt::moved_renames`) is offered
+/// one, through the command that applies that rule; any other session was
+/// adopted by pane cwd alone, and a session someone named by hand is not this
+/// tool's to rename.
 fn session_findings(p: &Project, places: &[(String, String)]) -> Vec<Finding> {
     let panes = tmux::PaneList::fetch();
+    let renames = panes.as_ref().map(|pl| crate::adopt::planned(p, pl)).unwrap_or_default();
     let mut out = Vec::new();
     for (slug, dir) in places {
         let slug = slug.clone();
@@ -2022,17 +3302,23 @@ fn session_findings(p: &Project, places: &[(String, String)]) -> Vec<Finding> {
         else {
             continue;
         };
-        // `(main)` is the app's slug for the checkout; the CLI spells it `main`,
-        // and the parens would not survive a shell anyway.
-        let arg = if slug == "(main)" { "main" } else { slug.as_str() };
+        let remedy = if renames.iter().any(|(from, to)| *from == live && *to == canonical) {
+            format!(
+                "Rename it, closing nothing, with: worktrees projects add {}",
+                crate::profile::shell_quote(&p.main_root)
+            )
+        } else {
+            "It is not named like one of this place's sessions (or its new name is taken, or a pane \
+             of it is elsewhere), so it is adopted by pane cwd and left as it is."
+                .to_string()
+        };
         out.push(
             Finding::warn(
                 Code::SessionDrift,
                 format!(
                     "live tmux session is `{live}`, but this repo's prefix now renders \
                      `{canonical}` — the running session is still found (by pane cwd), and the \
-                     new name applies the next time it is opened. Rename it now with: \
-                     worktrees close {arg} && worktrees open {arg}"
+                     new name applies the next time it is opened. {remedy}"
                 ),
             )
             .at_place(slug),
@@ -2199,7 +3485,8 @@ fn emit_report(ui: &mut dyn Ui, report: &Report) {
 pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let mut json = false;
     let mut names: Vec<String> = Vec::new();
-    for a in args {
+    let (opts, rest) = crate::argv::split_options(args);
+    for a in opts {
         match a.as_str() {
             "--json" => json = true,
             s if s.starts_with('-') => {
@@ -2209,6 +3496,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s => names.push(s.to_string()),
         }
     }
+    names.extend(rest.iter().cloned());
     // Unlike `doctor`, a name is REQUIRED: a health report is about one place,
     // and "the whole project is at risk" is not a sentence this tool can mean.
     if names.len() != 1 {
@@ -2513,17 +3801,36 @@ pub fn cmd_init(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             print_config(ui, &text, sug.truncated);
             return 0;
         }
-        // Exit 0 and say so plainly: "this repo needs no config" is a healthy
-        // answer, not a failure.
-        ui.info("Nothing to configure — no gitignored credential file, no compose stack publishing ports.");
-        ui.info(&format!(
-            "A repo with no {} behaves exactly as it does today. Re-run this after adding one.",
-            projcfg::CONFIG_FILE
-        ));
-        if sug.truncated {
-            ui.warn(TRUNCATED);
+        // Asked for, not merely offered: `-y`/`--force` carries consent, so write
+        // the all-comments template and fall through to the normal write path.
+        //
+        // This case is the one the app's "Write .worktrees.toml" button exists
+        // for. That button was added for a repo with no credential files, no
+        // ports and no compose — the exact repo the To-do sends you here about —
+        // and it reached this branch, got exit 0 with nothing written, and
+        // reported success: the button greyed out, came back, and nothing had
+        // happened. The sheet's own hint promises "a documented template that
+        // changes no behaviour until you fill it in", which is precisely what
+        // `--print` emits three lines above. The UI half shipped without the
+        // core half.
+        //
+        // Without consent nothing changes: "this repo needs no config" is a
+        // healthy answer, not a failure, so a bare `init` still exits 0 having
+        // written nothing — it just now says how to get the template anyway,
+        // because being told "nothing to configure" and wanting one anyway was
+        // previously a dead end outside `--print`.
+        if !yes {
+            ui.info("Nothing to configure — no gitignored credential file, no compose stack publishing ports.");
+            ui.info(&format!(
+                "A repo with no {} behaves exactly as it does today. Re-run this after adding one, \
+                 or write the documented template anyway: worktrees init -y",
+                projcfg::CONFIG_FILE
+            ));
+            if sug.truncated {
+                ui.warn(TRUNCATED);
+            }
+            return 0;
         }
-        return 0;
     }
 
     // `--print` emits the FILE and nothing else — no header, no commentary — so
@@ -2724,7 +4031,158 @@ fn hint_init(p: &Project, ui: &mut dyn Ui) {
 
 #[cfg(test)]
 mod tests {
+    /// What removing a project would leave running: each place's own session
+    /// (an adopted one included), its provider sidecars, and the agent each
+    /// runs — and nothing of another place's or of no place's.
+    #[test]
+    fn live_places_names_every_session_of_every_place_with_its_agent() {
+        use super::{live_places_in, LiveSession, Project};
+        let p = Project::for_test("/u/proj");
+        let places: Vec<(String, String)> =
+            vec![("(main)".into(), "/u/proj".into()), ("lane".into(), "/u/proj/.worktrees/lane".into()), ("idle".into(), "/u/proj/.worktrees/idle".into())];
+        let panes = crate::tmux::PaneList::from_rows(
+            [
+                ("old-(main)", "/u/proj", "2.1.309"),
+                ("proj-lane", "/u/proj/.worktrees/lane", "zsh"),
+                ("proj-lane~agent~codex", "/u/proj/.worktrees/lane", "codex"),
+                ("proj-lane~term", "/u/proj/.worktrees/lane", "zsh"),
+                ("stranger", "/elsewhere", "2.1.309"),
+            ]
+            .iter()
+            .map(|(s, d, c)| (s.to_string(), d.to_string(), c.to_string()))
+            .collect(),
+        );
+        let row = |slug: &str, session: &str, agent: Option<&'static str>| LiveSession { slug: slug.into(), session: session.into(), agent };
+        assert_eq!(
+            live_places_in(&p, &places, &panes, "claude"),
+            vec![row("(main)", "old-(main)", Some("claude")), row("lane", "proj-lane", None), row("lane", "proj-lane~agent~codex", Some("codex"))]
+        );
+        assert!(live_places_in(&p, &places, &crate::tmux::PaneList::from_rows(Vec::new()), "claude").is_empty());
+    }
+
+    /// `launched_by` follows the LAST launch: a device's stamp, then a launch
+    /// with no serve caller clears it (a CLI relaunch must not keep counting as
+    /// the device's lane, or keep its narrowed reach). And a launch with
+    /// nothing to record in a place that records nothing writes no store at
+    /// all, the profile stamp's rule.
+    #[test]
+    fn a_launch_stamp_follows_the_last_launch_and_writes_nothing_needless() {
+        use crate::authz::{Device, DeviceId, PrincipalId};
+        use crate::store::{read_lenient, By, LaunchedBy};
+        let d = std::env::temp_dir().join(format!("wt-ops-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let root = d.to_string_lossy().into_owned();
+        let store = d.join(".worktrees.places.json");
+
+        super::stamp_launch(&root, "lane", None).unwrap();
+        assert!(!store.exists(), "nothing to record, nothing to clear: no store write");
+
+        let phone = LaunchedBy {
+            by: By { principal: PrincipalId::new("bob"), device: Device::Paired(DeviceId::new("bob-phone")) },
+            cross_project: Some("off".into()),
+        };
+        super::stamp_launch(&root, "lane", Some(&phone)).unwrap();
+        assert_eq!(read_lenient(&root).places["lane"].launched_by.as_ref(), Some(&phone));
+        // Every `store::edit` moves `updated_epoch` to now; pin it far in the
+        // past, and a rewrite shows.
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&store).unwrap()).unwrap();
+        v["updated_epoch"] = serde_json::json!(1);
+        std::fs::write(&store, v.to_string()).unwrap();
+        super::stamp_launch(&root, "lane", Some(&phone)).unwrap();
+        assert_eq!(read_lenient(&root).updated_epoch, Some(1), "an unchanged stamp is not rewritten");
+
+        super::stamp_launch(&root, "lane", None).unwrap();
+        assert_eq!(read_lenient(&root).places["lane"].launched_by, None, "a launch with no serve caller clears it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn nested_projects_are_flagged_from_both_sides_only() {
+        use crate::registry::{Entry, Registry};
+        let e = |root: &str, name: &str| Entry { root: root.into(), name: name.into(), ..Default::default() };
+        let reg = Registry {
+            projects: vec![e("/w/outer", "outer"), e("/w/outer/vendor/inner", "inner"), e("/w/other", "other")],
+            ..Default::default()
+        };
+        for root in ["/w/outer", "/w/outer/vendor/inner"] {
+            let f = super::nested_findings(root, &reg);
+            assert_eq!(f.len(), 1, "{root}");
+            assert_eq!(f[0].code, crate::diag::Code::NestedProject);
+            assert!(f[0].message.contains("'inner'") && f[0].message.contains("'outer'"), "{}", f[0].message);
+        }
+        let f = super::nested_findings("/w/outer", &reg);
+        assert!(!f[0].message.contains("/w/outer/vendor"), "no other project's root: {}", f[0].message);
+        // A private other side is not even named.
+        let mut reg = reg;
+        reg.projects[1].private = true;
+        let f = super::nested_findings("/w/outer", &reg);
+        assert!(!f[0].message.contains("inner") && f[0].message.contains("another registered project"), "{}", f[0].message);
+        assert!(super::nested_findings("/w/other", &reg).is_empty());
+        assert!(super::nested_findings("/w/unregistered", &reg).is_empty());
+    }
+
+    #[test]
+    fn a_shared_prefix_among_registered_projects_is_flagged() {
+        use crate::registry::{Entry, Registry};
+        let e = |root: &str, name: &str| Entry { root: root.into(), name: name.into(), ..Default::default() };
+        let reg = Registry {
+            projects: vec![e("/w/one/app", "app"), e("/w/two/app", "app-2"), e("/w/other", "other")],
+            ..Default::default()
+        };
+        let prefix_of = |r: &str| Some(if r.ends_with("/app") { "app" } else { "other" }.to_string());
+        let f = super::prefix_collision_findings("/w/one/app", "app", &reg, prefix_of);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].code, crate::diag::Code::PrefixCollision);
+        assert!(f[0].message.contains("'app-2'"), "{}", f[0].message);
+        assert!(!f[0].message.contains("/w/two"), "no root: {}", f[0].message);
+        let mut private = reg.clone();
+        private.projects[1].private = true;
+        let f = super::prefix_collision_findings("/w/one/app", "app", &private, prefix_of);
+        assert!(!f[0].message.contains("app-2") && f[0].message.contains("another registered project"), "{}", f[0].message);
+        assert!(super::prefix_collision_findings("/w/other", "other", &reg, prefix_of).is_empty());
+        // Unregistered: not in the namespace, nothing said.
+        assert!(super::prefix_collision_findings("/w/x/app", "app", &reg, prefix_of).is_empty());
+    }
+
     use super::*;
+    use std::process::Command;
+
+    /// Agent guidance is for worktrees-managed repos only (decision,
+    /// 2026-09-30). Every bats `new` makes its repo managed, so the unmanaged
+    /// side — `(main)` launched in a repo with no place and no
+    /// `.worktrees.toml` — is pinned here. It returns before any file is
+    /// materialised, so the developer's data dir is never touched.
+    #[test]
+    fn an_unmanaged_repo_gets_no_guidance_even_with_it_on() {
+        let base = std::env::temp_dir().join(format!("wt-ops-unmanaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git").args(["-c", "user.email=t@t", "-c", "user.name=t", "-C"]).arg(&base).args(args).status().unwrap().success());
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+        let p = Project::discover(&base).expect("a repo");
+        assert!(!crate::guidance::is_managed(&p));
+        let mut ui = crate::ui::CaptureUi::default();
+        let launch = crate::profile::AiLaunch::plain("claude");
+        assert!(guidance_for(&p, &mut ui, &p.main_root, &launch).is_empty());
+        // …and the same repo with a `.worktrees.toml` IS managed.
+        std::fs::write(base.join(".worktrees.toml"), "# setup\n").unwrap();
+        assert!(crate::guidance::is_managed(&p));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The prompt plugin is Claude's alone: no other harness, no plain
+    /// shell, and never the fail-closed launch, whose command is not the
+    /// harness — each returns before any probe.
+    #[test]
+    fn only_a_claude_launch_gets_the_prompt_plugin() {
+        for cmd in ["codex", "pi", "kimi", "", "printf 'profile x is broken' >&2"] {
+            assert!(prompt_hook_for(&crate::profile::AiLaunch::plain(cmd)).is_empty(), "{cmd:?}");
+        }
+    }
 
     /// The prompt names no directory: the planning-with-files skill decides
     /// where its files live, and the reader resolves every layout it uses. The
@@ -2743,6 +4201,54 @@ mod tests {
     fn plan_prompt_has_no_trailing_newline() {
         assert!(!PLAN_PROMPT.ends_with('\n') && !PLAN_PROMPT.ends_with('\r'));
         assert!(!PLAN_PROMPT.contains('\n'), "PLAN_PROMPT is one line of fixed text");
+    }
+
+    /// The ask-main prompt is one line with exactly one hole, and the hole is
+    /// the only thing that varies: the filled prompt is still one line.
+    #[test]
+    fn plan_update_prompt_is_one_line_with_one_slug_hole() {
+        assert!(!PLAN_UPDATE_PROMPT.contains('\n') && !PLAN_UPDATE_PROMPT.contains('\r'));
+        assert_eq!(PLAN_UPDATE_PROMPT.matches("{slug}").count(), 1);
+        let filled = plan_update_prompt("plan-ask-main").unwrap();
+        assert!(filled.contains("the place plan-ask-main."), "{filled}");
+        assert!(!filled.contains('{') && !filled.ends_with('\n') && !filled.contains('\n'));
+        // Main may write the brief and nothing else in the lane's tree.
+        assert!(filled.contains(".planning/brief.md") && filled.contains("touch nothing else"));
+    }
+
+    /// The slug lands in another agent's prompt, so only a plain directory
+    /// name is accepted — never escaped, refused.
+    #[test]
+    fn plan_update_prompt_refuses_a_slug_that_is_not_a_plain_name() {
+        for bad in ["", "(main)", "a b", "a\nb", "a/b", "..", ".hidden", "x\"; rm", "é"] {
+            assert!(plan_update_prompt(bad).is_none(), "accepted {bad:?}");
+        }
+        for ok in ["fix-1", "ui_tweaks", "v0.42.0"] {
+            assert!(plan_update_prompt(ok).is_some(), "refused {ok:?}");
+        }
+        assert!(plan_update_prompt(&"a".repeat(129)).is_none());
+    }
+
+    /// A live Claude whose session file does not parse is a doctor warning
+    /// that names the file and the parse error, and whose remedy is a restart:
+    /// the file is Claude Code's, never ours to edit.
+    #[test]
+    fn doctor_names_an_unreadable_session_file_and_says_restart_never_edit() {
+        let u = crate::agent::UnreadableProbe {
+            path: "/nowhere/.claude/sessions/5389.json".into(),
+            pid: 5389,
+            error: "EOF while parsing an object at line 1 column 200".into(),
+            mtime: None,
+        };
+        let lines = unreadable_session_lines(std::slice::from_ref(&u));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let l = &lines[0];
+        assert!(l.contains("/nowhere/.claude/sessions/5389.json"), "{l}");
+        assert!(l.contains("pid 5389"), "{l}");
+        assert!(l.contains("EOF while parsing an object at line 1 column 200"), "the parse error: {l}");
+        assert!(l.contains("/exit"), "the remedy is a restart: {l}");
+        assert!(l.contains("never edit"), "{l}");
+        assert!(unreadable_session_lines(&[]).is_empty(), "nothing to say, no claude block");
     }
 
     #[test]
@@ -2771,5 +4277,217 @@ mod tests {
         // …but it still outranks a clean neighbour: the question must survive.
         assert_eq!(worse_rc(worse_rc(0, 0), ask), ask);
         assert_eq!(worse_rc(worse_rc(0, ask), 0), ask);
+    }
+
+    /// A repo of the test's own under the temp dir, with one commit on `main`.
+    /// Signing is switched off: a developer's global `commit.gpgsign` would
+    /// otherwise make the fixture depend on a key agent.
+    fn scratch_repo(tag: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("wt-ops-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let base = std::fs::canonicalize(&base).unwrap();
+        git_in(&base, &["init", "-q", "-b", "main"]);
+        git_in(&base, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        base
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C"])
+            .arg(dir)
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    type Cmd = fn(&Project, &mut dyn Ui, &[String]) -> i32;
+
+    fn run_cmd(p: &Project, f: Cmd, args: &[&str]) -> (i32, String) {
+        let mut ui = crate::ui::CaptureUi::default();
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let rc = f(p, &mut ui, &args);
+        (rc, ui.lines.join("\n"))
+    }
+
+    /// R3: `--` ends a parser's options, so whatever follows it is DATA, even
+    /// spelled exactly like a flag the parser knows. Every case is refused BY
+    /// NAME — which only happens if the parser took it as the name. Without the
+    /// terminator each of these said "Unknown flag: --".
+    #[test]
+    fn a_double_dash_makes_every_later_argument_positional() {
+        let base = scratch_repo("dashdash");
+        let p = Project::discover(&base).expect("a repo");
+        // A plain directory, so `switch` resolves its first positional as a place.
+        std::fs::create_dir_all(base.join(".worktrees/lane")).unwrap();
+
+        // new: <branch> [base]. A third positional is refused naming itself.
+        let (_, out) = run_cmd(&p, cmd_new, &["--no-tmux", "a", "--", "b", "-c"]);
+        assert!(out.contains("Too many args: -c"), "{out}");
+        // switch: <place> <branch> [base]; `-y` after `--` is a fourth.
+        let (_, out) = run_cmd(&p, cmd_switch, &["--", "lane", "a", "b", "-y"]);
+        assert!(out.contains("Too many args."), "{out}");
+        // The one-name commands: each flag below is one that parser knows.
+        let cases: [(Cmd, &str); 6] = [
+            (cmd_rm, "--force"),
+            (cmd_relink, "--all"),
+            (cmd_provision, "--all"),
+            (cmd_status, "--json"),
+            (cmd_doctor, "--config-only"),
+            (cmd_doctor, "--json"),
+        ];
+        for (f, flag) in cases {
+            let (rc, out) = run_cmd(&p, f, &["--", flag]);
+            assert_eq!(rc, 1, "{flag}: {out}");
+            assert!(out.contains(&format!("No worktree '{flag}'")), "{flag}: {out}");
+        }
+        // open checks for tmux before it resolves the name, and CI may have
+        // none — so the proof is what it did NOT say: no unknown flag, and no
+        // "needs a worktree", which is what an eaten name produces.
+        let (_, out) = run_cmd(&p, cmd_open, &["--", "--force"]);
+        assert!(!out.contains("Unknown flag") && !out.contains("needs a worktree"), "{out}");
+        // close is driven by the bats suite instead: past its parser it asks the
+        // REAL tmux server about sessions, which a unit test must not do.
+
+        // doctor scans for `--pi`/`--kimi`/`--json` before its parser runs; no
+        // scan may look past `--`. Last, so the unfixed code fails above and
+        // never runs pi's or kimi's doctor (each shells out to its harness).
+        for flag in ["--pi", "--kimi"] {
+            let (_, out) = run_cmd(&p, cmd_doctor, &["--", flag]);
+            assert!(out.contains(&format!("No worktree '{flag}'")), "{flag}: {out}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The `--` above OPENS a hole unless the git calls behind it close theirs.
+    /// `switch` fetches a new branch's base with `git fetch origin <base>`, and
+    /// git reads options wherever they sit, so a base of `--upload-pack=<cmd>`
+    /// RUNS <cmd> — locally, for a local-path origin (measured, git 2.54). Until
+    /// now the only thing in the way was the parser refusing every `-`-led
+    /// positional as an unknown flag.
+    #[test]
+    fn a_base_spelled_like_a_git_option_is_never_one_to_git_fetch() {
+        let base = scratch_repo("uploadpack");
+        let up = base.with_file_name(format!("{}-origin.git", base.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&up);
+        git_in(&base, &["init", "-q", "--bare", &up.to_string_lossy()]);
+        git_in(&base, &["remote", "add", "origin", &up.to_string_lossy()]);
+        git_in(&base, &["push", "-q", "origin", "main"]);
+        let marker = base.join("ran");
+        let evil = format!("--upload-pack=touch {}", marker.display());
+
+        let p = Project::discover(&base).expect("a repo");
+        let mut ui = crate::ui::CaptureUi::default();
+        let _ = do_switch(&p, &mut ui, &p.main_root, "newb", Some(&evil), true, false);
+        let out = ui.lines.join("\n");
+        assert!(!marker.exists(), "git ran the base as --upload-pack:\n{out}");
+        assert_eq!(p.wt_branch(&p.main_root), "main", "nothing was switched: {out}");
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&up);
+    }
+
+    /// The same hole at `new`'s door. A base after `--` reaches `git worktree
+    /// add -b <branch> <dir> <start>`, where `--lock` would be an OPTION: the
+    /// worktree made off HEAD and locked, the base silently dropped. And a
+    /// branch after `--` that exists locally reaches `git worktree add <dir>
+    /// <branch>` — refs/heads/--lock is a legal REF even though git would never
+    /// create it as a branch, so it is only reachable by update-ref.
+    #[test]
+    fn a_value_spelled_like_a_git_option_never_reaches_worktree_add_as_one() {
+        let base = scratch_repo("wtadd");
+        let p = Project::discover(&base).expect("a repo");
+        let (rc, out) = run_cmd(&p, cmd_new, &["--no-tmux", "--no-install", "--no-fetch", "feat", "--", "--lock"]);
+        assert_ne!(rc, 0, "{out}");
+        assert!(!base.join(".worktrees/feat").exists(), "{out}");
+        assert!(out.contains("--lock"), "git was handed it as a ref: {out}");
+
+        git_in(&base, &["update-ref", "refs/heads/--lock", "HEAD"]);
+        let (rc, out) = run_cmd(&p, cmd_new, &["--no-tmux", "--no-install", "--no-fetch", "--", "--lock"]);
+        // git declines to treat a `-`-led name as a BRANCH even when the ref
+        // exists, so the tree is detached at it. What matters is that it was
+        // read as the thing to check out.
+        assert_eq!(rc, 0, "{out}");
+        assert!(base.join(".worktrees/--lock").is_dir(), "{out}");
+        let locked = Command::new("git").arg("-C").arg(&base).args(["worktree", "list", "--porcelain"]).output().unwrap();
+        assert!(!String::from_utf8_lossy(&locked.stdout).contains("locked"), "and not locked: {out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `open`'s opener: a re-brief always sends it; otherwise only a fresh
+    /// launch, of a known agent, in a place with a brief, that the harness has
+    /// never run in — and the same launch where it HAS run is the one that
+    /// must say it is not sending it (four lanes sat blank for an hour when it
+    /// did not). The costly questions are not asked when the answer is known.
+    #[test]
+    fn the_opener_goes_to_a_rebrief_or_a_first_launch_and_a_skip_is_said() {
+        use OpenerPlan::{Send, Skip, Warn};
+        let never = || -> bool { panic!("never_launched asked when the answer was already known") };
+        let no_reuse = || -> bool { panic!("tmux asked when the answer was already known") };
+        // --brief: sent, whatever else is true (its refusals ran before).
+        assert_eq!(opener_plan(true, false, true, true, no_reuse, never), Send);
+        // No reason to send one, nothing to say.
+        assert_eq!(opener_plan(false, true, true, true, no_reuse, never), Skip, "a resume continues the conversation");
+        assert_eq!(opener_plan(false, false, false, true, no_reuse, never), Skip, "no agent the opener reaches");
+        assert_eq!(opener_plan(false, false, true, false, no_reuse, never), Skip, "no brief");
+        assert_eq!(opener_plan(false, false, true, true, || true, never), Skip, "a reused session starts nothing");
+        // A fresh launch in a briefed place: the harness's history decides.
+        assert_eq!(opener_plan(false, false, true, true, || false, || true), Send, "never ran: a refused `new --brief`");
+        assert_eq!(opener_plan(false, false, true, true, || false, || false), Warn, "ran before: the silent skip");
+    }
+
+    /// `open --brief`'s refusals that need no tmux: each is said before
+    /// anything is written. (The live-session one is bats', with the fake tmux.)
+    #[test]
+    fn a_rebrief_is_refused_before_anything_is_written() {
+        let sc = scratch_repo("rebrief");
+        let p = Project::discover(&sc).unwrap();
+        let wt = sc.join(".worktrees/lane");
+        let wt = wt.to_string_lossy();
+        let refuse = |ai: &str, resume: bool, text: &str| rebrief_refusal(&p, "lane", &wt, "repo-lane", ai, resume, text);
+        assert!(refuse("claude", false, " \n ").unwrap().contains("the brief is empty"));
+        assert!(refuse("claude", true, "do x").unwrap().contains("does not combine with --resume"));
+        assert!(refuse("", false, "do x").unwrap().contains("--brief needs an agent"));
+        assert!(refuse("fake-ai", false, "do x").unwrap().contains("--brief needs an agent"));
+        assert!(!wt.is_empty() && !Path::new(&*wt).join(BRIEF_PATH).exists(), "nothing written");
+        // The parser: `-` is stdin, any other `-`-led value is a forgotten one,
+        // and a file that cannot be read stops the open before it starts.
+        let (rc, out) = run_cmd(&p, cmd_open, &["lane", "--brief", "--force"]);
+        assert_eq!(rc, 1);
+        assert!(out.contains("--brief needs a value (got '--force')"), "{out}");
+        let (rc, out) = run_cmd(&p, cmd_open, &["lane", "--brief=/nonexistent/brief.md"]);
+        assert_eq!(rc, 1);
+        assert!(out.contains("could not read the brief /nonexistent/brief.md"), "{out}");
+        let _ = std::fs::remove_dir_all(&sc);
+    }
+
+    /// `new --brief` (MCP `create_worktree` with a brief, an orchestrator's
+    /// everyday call) wrote `.planning/brief.md` with a plain `fs::write`, in a
+    /// worktree that is a checkout of the repo — so a committed link at that
+    /// path had the brief written through it (measured against 0.42.0). The
+    /// link must be replaced, not followed; and a `.planning` that is itself a
+    /// link is refused, since following it puts the brief wherever it points.
+    #[test]
+    fn the_brief_is_never_written_through_a_committed_link() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("wt-ops-brief-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (wt, victim) = (base.join("wt"), base.join("victim"));
+        std::fs::create_dir_all(wt.join(PLANNING_DIR)).unwrap();
+        std::fs::write(&victim, "precious\n").unwrap();
+        symlink(&victim, wt.join(BRIEF_PATH)).unwrap();
+        write_brief(&wt.to_string_lossy(), "do the thing").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "precious\n", "written through the link");
+        assert!(std::fs::symlink_metadata(wt.join(BRIEF_PATH)).unwrap().is_file());
+        assert_eq!(std::fs::read_to_string(wt.join(BRIEF_PATH)).unwrap(), "do the thing\n");
+
+        let (wt2, elsewhere) = (base.join("wt2"), base.join("elsewhere"));
+        std::fs::create_dir_all(&wt2).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        symlink(&elsewhere, wt2.join(PLANNING_DIR)).unwrap();
+        assert!(write_brief(&wt2.to_string_lossy(), "do the thing").is_err());
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "followed the .planning link");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

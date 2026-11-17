@@ -191,3 +191,75 @@ export function moveBefore<T>(list: T[], moved: T, before: T | null): T[] {
   out.splice(to < 0 ? out.length : to, 0, moved);
   return out;
 }
+
+// ── dropping a place onto a terminal (cross-project §6) ──────────────────────
+
+export type Reach = "off" | "read" | "full";
+
+/** What `resolveDrop` knows about one terminal drop. */
+export type MentionInput = {
+  fromRepo: string;
+  intoRepo: string;
+  /** The harness of the pane under the pointer. */
+  provider: string;
+  /** Is that harness's agent up in the selected place? */
+  agentUp: boolean;
+  /** The user's `cross_project` level; null while it has not been read. */
+  reach: Reach | null;
+  fromPrivate: boolean;
+  intoPrivate: boolean;
+  /** Registered at all (has a registry name)? */
+  fromRegistered: boolean;
+  intoRegistered: boolean;
+  /** Is the selected place's agent stopped on an approval or a question? */
+  waiting: boolean;
+};
+
+export type MentionPlan =
+  | { ok: true; foreign: boolean; token: boolean }
+  | { ok: false; hint: string };
+
+/** The frontend's half of `reach::plan_drop` (core), plus the waiting-pane
+ *  refusal `drop_reference` makes for Codex and pi. It decides the drag
+ *  chip's words and the refusal notice BEFORE the drop; the backend decides
+ *  again on drop and is the one that is authoritative. A mirror of a core
+ *  decision, so `drop-check.mjs` runs it against core's own cases.
+ *
+ *  `null` means "not a drop target here at all" (no agent in that pane). */
+export function mentionPlan(i: MentionInput): MentionPlan | null {
+  if (!i.agentUp) return null;
+  const claude = i.provider === "claude";
+  // Codex/pi: a bracketed paste is not verified to leave an open approval or
+  // question alone, so a waiting pane is refused (§6.3).
+  if (!claude && i.waiting) return { ok: false, hint: "that agent is waiting on an approval or a question — drop again once it has an answer" };
+  if (i.fromRepo === i.intoRepo) return { ok: true, foreign: false, token: claude };
+  if (i.reach === null) return null;
+  if (i.reach === "off") return { ok: false, hint: "cross-project reach is off — turn it on in Settings → Agent policy" };
+  if (!i.fromRegistered) return { ok: false, hint: "that place's project is not registered, so it has no name to address it by" };
+  if (i.fromPrivate) return { ok: false, hint: "that project is private; its places cannot be referenced from other projects" };
+  if (!i.intoRegistered) return { ok: false, hint: "this session's project is not registered, so it reaches no other project" };
+  if (i.intoPrivate) return { ok: false, hint: "this session's project is private, so it reaches no other project" };
+  return { ok: true, foreign: true, token: false };
+}
+
+/** What a message may not start with (`harness::typed_line_ok`): at an agent's
+ *  prompt each of these runs something. */
+const RUNS_SOMETHING = "/@!#";
+/** The words before a reference that would otherwise start the message. */
+export const REFERENCE_LEAD = "Look at ";
+
+/** The draft once `ref` (`place_reference`'s answer) replaces the selection
+ *  `start`..`end`, and where the caret goes: right after it. Spaces only where
+ *  a neighbour needs one, because Claude resolves a reference only when
+ *  whitespace or the start of the message comes before it, and the one after
+ *  closes it. A message can't start with `@`, so a reference that would start
+ *  the draft takes a lead-in the person can see and edit: a refused draft is a
+ *  dead end for a drop that promised to work. */
+export function referenceInDraft(draft: string, start: number, end: number, ref: string): { draft: string; caret: number } {
+  const before = draft.slice(0, start);
+  const after = draft.slice(end);
+  const open = !before.trim() && RUNS_SOMETHING.includes(ref[0]) ? REFERENCE_LEAD : before && !/\s$/u.test(before) ? " " : "";
+  const close = /^\s/u.test(after) ? "" : " ";
+  const head = before + open + ref;
+  return { draft: head + close + after, caret: head.length };
+}

@@ -24,12 +24,14 @@ zsh -lic 'which -a claude'   # >1 install on PATH is its own bug — the app
 
 ## Running this without disturbing a worktrees app you already have open
 
+**Pick a probe's model with `claude --model X` at launch, never `/model`.** Since Claude Code 2.1.288, `/model X` also writes `model` into `~/.claude/settings.json` as the default for new sessions; if it happens, restore the previous value through `/model` and say so.
+
 **It does collide, so do not just launch a second build.** Three ways:
 
 | | |
 |---|---|
 | tmux sessions | Names are `<prefix>-<slug>`, derived from the repo — so a second build computes the **same name** and attaches to the session your open app is using. Closing it in one kills it in the other. |
-| App config | Both builds share the bundle id `net.casadelvalle.worktrees`, so both read and write the same `ui-state.json` and `projects.json`. Settings are one debounced blob: last writer wins. |
+| App config | Both builds share the bundle id `net.casadelvalle.worktrees`, so both read and write the same `ui-state.json`. Settings are one debounced blob: last writer wins. The project list is `~/.config/worktrees/projects.json`, shared by every build and the CLI (a sandbox gets its own through `XDG_CONFIG_HOME`). |
 | No single-instance guard | Two app instances will happily both run, and nothing on screen tells them apart. |
 
 ### The sandbox
@@ -260,71 +262,45 @@ Open the sheet with right-click a worktree → **Status check…**, then the
 
 ---
 
-## 12. Automations (headless run)
+## 12. Automations — removed
 
-The SECOND headless path, and the one that runs over a whole project rather
-than one place. `test/automations.bats` covers the contract against a fake
-`claude`; what it cannot cover is a real profile, a real transcript, and the
-signals a real session leaves behind — which is the whole risk here
-(proposal §4.3, open question 4).
+Automations (the second headless `claude -p` path) were removed after v0.40.x;
+their checklist lives in git history and `docs/proposals/automations.md`. §11
+is now the only headless path to verify.
 
-Do this in a SCRATCH repo with two or three worktrees, never in a repo you
-care about, and with a real AI profile set on it.
+---
 
-```sh
-worktrees automations add --name "Sweep" \
-  --brief "Look at every worktree in this project and say which ones hold no
-           unique work. Propose a lifecycle for each one you are sure about."
-worktrees automations run sweep          # 0 clean · 2 findings · 1 failed
-worktrees automations show <run-id>
-```
+## 13. The prompt hook (a prompt taller than its pane)
 
-- [ ] **It picked up the profile.** Add a distinctive rule to the profile
-      (§1's MARKER-7734 trick: "end every report with MARKER-7734") and check
-      the marker is in `report.md`. That is `CLAUDE_CONFIG_DIR` +
-      `--append-system-prompt-file` reaching a run, which is the whole reason
-      the runner goes through `ops::ai_launch_for` rather than spawning
-      `claude` itself.
-- [ ] **No place's verdict flipped to `active`.** ⚠ THE check this section
-      exists for. Run `worktrees status <slug>` for every place BEFORE the run
-      and again after; nothing may move from `cold`/`parked`/`at-risk` to
-      `active`. `health::assess` folds the newest transcript under a place's
-      `~/.claude/projects/<mangled path>` into its activity max, so a run whose
-      cwd were a worktree would make every place read `active` the next morning
-      — and the sweep would blind the signal it exists to report on. The cwd
-      rule is what prevents it; this is how you find out it still holds.
-      Cross-check directly: `ls -lt ~/.claude/projects/` — the directory that
-      gained a transcript must be `<main root>/.worktrees`'s (mangled), and
-      NEITHER the main root's (that is `(main)`'s place) nor any worktree's.
-- [ ] **No nav dot lit.** With the app open on that project, no place's
-      afterglow dot may appear during or after the run, and no agent dot either.
-      Measured 2026-09-22 on claude 2.1.x: `claude -p` writes NO
-      `~/.claude/sessions/<pid>.json`, so no agent dot can come from a run.
-      Re-measure on a claude upgrade (`ls ~/.claude/sessions | wc -l` before
-      and after). If a dot does light, note which place and which file did it:
-      the answer is a `skipped`/attribution fix, not a change to the cwd rule.
-- [ ] **`last_worked_epoch` is untouched.** `.worktrees.places.json` before and
-      after the run must be byte-identical. A report *about* a worktree is not
-      work *in* it — the same rule `ai_status_report` follows.
-- [ ] **The brief is not on the command line.** While it runs:
-      `ps -Ao args | grep 'claude -p'` shows the fixed opener and four paths,
-      and NOT the text of your brief. Put a nonsense word in the brief and grep
-      for that.
-- [ ] **A second run while one is going says so.** `worktrees automations run
-      sweep` in another terminal prints *"sweep is already running"* and exits
-      0 — and the first run's entry is still the only one in the ledger
-      (`worktrees automations runs`).
-- [ ] **In-run recursion is closed.** Ask the brief to call `run_automation`
-      (add "then start the sweep automation again" to it). It must come back
-      saying the tool is not available inside a run, not by spawning one.
-      `worktrees automations runs` must show exactly one run.
-- [ ] **Applying a proposal does what it says.** `worktrees automations apply
-      <run-id> 0 0` on a `set_lifecycle` proposal → `worktrees ls` shows the new
-      lifecycle, and `show <run-id>` lists one `actions` entry with `ok: true`.
-- [ ] **Cost.** Note the wall-clock seconds and your usage before/after
-      (proposal §10.3 asks for a measurement, not a guess). `--max-turns` is 12
-      and the deadline is 300s; if a real project's brief regularly hits either,
-      that is the evidence for a per-automation knob.
+Every Claude worktrees launches gets a third `--plugin-dir`, `…/claude-prompt`,
+whose PermissionRequest hook keeps what a permission prompt asks
+(`worktrees_core::pending`) so `agent_prompt` can show a diff, command or plan
+taller than the pane whole, as `detail`. It rests on three undocumented
+behaviours: the hook FIRES while the prompt is up (before it is answered), its
+stdin carries the whole `tool_input`, and Claude still writes no pending tool
+call to the transcript (if it starts to, the transcript is the better source).
+Verified against 2.1.316. In a scratch repo, in a place worktrees launched:
+
+- [ ] `ps -o command= -p <claude pid>` shows `--plugin-dir …/claude-prompt`,
+      with guidance and planning both off as well as on.
+- [ ] Ask for an Edit on a 60-line file that replaces most of it (or shrink the
+      pane: `tmux resize-window -y 13` on a Bash prompt) → while the prompt is
+      up, `~/.local/state/worktrees/pending/<session id>.json` exists (0600, in a
+      0700 dir) and holds that tool and its whole input.
+- [ ] `agent_prompt` on that place → `readable: true` with `detail.from: "hook"`;
+      answer it from a client → the file loses that record.
+- [ ] Answer a tall prompt AT THE TERMINAL instead, wait for the next
+      `agent_prompt` → the record goes (no prompt up, agent not waiting).
+- [ ] One hook spawn per permission prompt and none while idle: put a counting
+      wrapper in the hook's place (edit a COPY of the materialised
+      `hooks/hooks.json` and launch Claude with that copy's `--plugin-dir`),
+      raise three prompts, idle a minute → three lines, then none.
+- [ ] Point a copy's command at a missing binary → every prompt still appears
+      and answers as normal (the command ends `>/dev/null 2>&1 || true`).
+- [ ] `/exit` → the session's file is gone (SessionEnd).
+- [ ] Plan mode, a plan longer than its box → `detail.from: "hook"`. With a
+      Claude started BEFORE the hook existed (no `claude-prompt` in its argv) →
+      `detail.from: "plan-file"`, the footer's `~/.claude/plans/<name>.md`.
 
 ---
 

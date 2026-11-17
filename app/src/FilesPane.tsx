@@ -24,27 +24,38 @@
 // Everything here is at MODULE scope per CLAUDE.md — components defined inside
 // App() get a new identity every render and would drop tree expansion state.
 import { Component, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./ipc";
+import { copyToClipboard } from "./clipboard";
 // `openPath` is aliased: this module already has an `openPath` — the prop
 // naming the file the viewer has open — and the two would silently shadow each
 // other inside FilesPane (tsc catches it as "String has no call signatures",
 // which reads like a typing problem rather than a collision).
-import { openPath as openInDefaultApp, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { hostOnly, openOnHost, revealOnHost } from "./onhost";
+import { PrivacyCard, type Denial } from "./PrivacyCard";
 import * as Icons from "./icons";
-import { CodeBlock } from "./CodeView";
+import { CodeBlock, type CodeMark } from "./CodeView";
 import { CtxMenu } from "./CtxMenu";
 import { DiffView, type FileDiffDto } from "./DiffView";
 import { FindBar, useFileFind } from "./Find";
 import { Markdown } from "./markdown";
-import { basename, fileInfo, humanSize, relPath, type FileKind } from "./filekind";
+import { ImageView } from "./ImageView";
+import { useDocPathLinks } from "./useDocPathLinks";
+import { basename, fileInfo, humanSize, relPath, revealsThrough, treePath, type FileKind } from "./filekind";
 import { MD_ZOOM_MAX, MD_ZOOM_MIN, clampMdZoom, stepMdZoom, type Settings } from "./settings";
 import { applyMd, spliceRange, type MdAction } from "./mdedit";
+import { useScrollKeep } from "./scrollkeep";
 
 // `link` is the symlink target as written (relative stays relative);
 // `link_block` is why the backend will not follow it — absent when it will.
+// `restricted` is the path's class when THIS caller may not read it (a paired
+// device without the capability, §7.1) — always null for the desktop, which
+// is the console and reads every class.
 type LinkBlock = "outside" | "git" | "missing";
+type PathClass = "plain" | "instruction" | "executes" | "secret" | "forbidden";
 type FsEntry = {
   name: string; path: string; is_dir: boolean; ignored?: boolean; link?: string | null; link_block?: LinkBlock | null;
+  restricted?: PathClass | null;
   /** Client-side only: this row has no directory entry behind it. A deleted path
    *  is not on disk, so the tree INVENTS its row (and any directory the deletion
    *  took with it) rather than marking a folder whose changed child can't be
@@ -158,15 +169,39 @@ const CHANGE_WHY: Record<ChangeKind, string> = {
   deleted: "deleted on this branch",
 };
 type FileRead = { content: string; truncated: boolean; binary: boolean; mtime: number; size: number };
-type FileBlob = { b64: string; size: number; truncated: boolean; mtime: number };
 
 // ── tree ─────────────────────────────────────────────────────────────────
+
+/** One request to bring the open file into view: open every directory on the
+ *  way to it, then scroll its row inside the tree's own box. A fresh OBJECT per
+ *  request (a changed open path, or `openDockFile` bumping the token for a
+ *  re-open), which is what the nodes' effects key on, and `done` once the row
+ *  has scrolled — or once the user toggles a directory ON THE PATH, which
+ *  means they took over. Without `done`, collapsing a folder on the path and
+ *  opening its parent again would remount the chain and spring it all open a
+ *  second time.
+ *
+ *  Expansion is node-local state (nothing persists it), so this has to be
+ *  DELIVERED to the nodes rather than written somewhere: each directory checks
+ *  it as it mounts, and since children mount only once their listing lands,
+ *  the lazy tree loads each level on the way down by itself. */
+type Reveal = { path: string; done: boolean };
+
+/** Scroll `row` into the middle of `box` if it is not already fully visible.
+ *  By hand rather than `scrollIntoView`, which scrolls EVERY overflow ancestor
+ *  as well — the dock, the space body — and a tree reveal has no business
+ *  moving anything but the tree. */
+function scrollRowIntoBox(box: HTMLElement, row: HTMLElement) {
+  const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (r.top >= b.top && r.bottom <= b.bottom) return;
+  box.scrollTop += (r.top + r.height / 2) - (b.top + b.height / 2);
+}
 
 // One lazy directory node. Files bubble a click up via onOpen; dirs toggle.
 // A right-click bubbles up too (onContext) — the menu itself belongs to the
 // pane, so only one can ever be open and the row keeps no state for it.
-function TreeNode({ entry, depth, openPath, showIgnored, reloadToken, changes, changedOnly, onOpen, onContext, onError }: {
-  entry: FsEntry; depth: number; openPath: string | null; showIgnored: boolean; reloadToken: number;
+function TreeNode({ entry, depth, openPath, reveal, showIgnored, reloadToken, changes, changedOnly, onOpen, onContext, onError }: {
+  entry: FsEntry; depth: number; openPath: string | null; reveal: Reveal | null; showIgnored: boolean; reloadToken: number;
   changes: Changes; changedOnly: boolean;
   onOpen: (path: string) => void; onContext: (e: React.MouseEvent, entry: FsEntry) => void;
   onError: (e: unknown) => void;
@@ -215,7 +250,7 @@ function TreeNode({ entry, depth, openPath, showIgnored, reloadToken, changes, c
   // saying so. A ghost DIRECTORY still toggles; its children come from the
   // change set, not from a listing.
   const ghost = !!entry.ghost;
-  const inert = !!entry.link_block || (ghost && !entry.is_dir);
+  const inert = !!entry.link_block || !!entry.restricted || (ghost && !entry.is_dir);
   useEffect(() => {
     // `inert` too, not just `open`: a link that becomes unfollowable while
     // expanded (retargeted, or its project unregistered) would otherwise keep
@@ -240,9 +275,31 @@ function TreeNode({ entry, depth, openPath, showIgnored, reloadToken, changes, c
     return () => { alive = false; };
   }, [entry.is_dir, entry.path, open, inert, ghost, showIgnored, reloadToken, onError]);
 
+  // The reveal, directory half: open if the file is somewhere beneath. Runs on
+  // MOUNT too, which is the whole cascade — this level opening mounts the next
+  // once its listing lands, and that one asks the same question.
+  useEffect(() => {
+    if (!reveal || reveal.done || !entry.is_dir || inert) return;
+    if (revealsThrough(entry.path, reveal.path)) setOpen(true);
+  }, [reveal, entry.is_dir, entry.path, inert]);
+  // …and the row half: the file's own row scrolls into the tree's box. A layout
+  // effect, so the measurement and the scroll land before the frame paints.
+  const rowRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!reveal || reveal.done || entry.is_dir || reveal.path !== entry.path) return;
+    reveal.done = true;
+    const row = rowRef.current;
+    const box = row?.closest<HTMLElement>(".dock-tree");
+    if (row && box) scrollRowIntoBox(box, row);
+  }, [reveal, entry.is_dir, entry.path]);
+
   const toggle = () => {
     if (inert) return;
     if (!entry.is_dir) { onOpen(entry.path); return; }
+    // Toggling a folder ON the path means the user is steering now. Any other
+    // folder is not a vote on this reveal: opening `src/` while a lazy cascade
+    // is still loading `crates/…` must not strand it halfway down.
+    if (reveal && revealsThrough(entry.path, reveal.path)) reveal.done = true;
     setOpen((o) => !o);
   };
 
@@ -255,6 +312,7 @@ function TreeNode({ entry, depth, openPath, showIgnored, reloadToken, changes, c
   const title = [
     entry.link ? `${entry.name} → ${entry.link}` : entry.name,
     entry.link_block ? BLOCK_WHY[entry.link_block] : null,
+    entry.restricted ? `${entry.restricted} — not readable from this device` : null,
     status ? CHANGE_WHY[status] : null,
     // A ghost DIRECTORY has no status of its own — git tracks files, so what is
     // deleted is everything that was under it. Without this the strikethrough is
@@ -272,6 +330,7 @@ function TreeNode({ entry, depth, openPath, showIgnored, reloadToken, changes, c
   return (
     <div className="tree-node">
       <button
+        ref={rowRef}
         className={"tree-row" + (isSel ? " sel" : "") + (entry.is_dir ? " dir" : "") + (entry.ignored ? " ign" : "")
           + (entry.link ? " link" : "") + (inert ? " inert" : "")
           + (status ? ` chg chg-${status}` : "") + (count ? " chg chg-dir" : "") + (ghost ? " ghost" : "")}
@@ -307,7 +366,7 @@ function TreeNode({ entry, depth, openPath, showIgnored, reloadToken, changes, c
             <div className="tree-note">{changedOnly && listed?.length ? "no changes here" : "empty"}</div>
           )}
           {shown?.map((k) => (
-            <TreeNode key={k.path} entry={k} depth={depth + 1} openPath={openPath}
+            <TreeNode key={k.path} entry={k} depth={depth + 1} openPath={openPath} reveal={reveal}
               showIgnored={showIgnored} reloadToken={reloadToken} changes={changes} changedOnly={changedOnly}
               onOpen={onOpen} onContext={onContext} onError={onError} />
           ))}
@@ -323,13 +382,17 @@ const KIND_GLYPH: Record<FileKind, string> = {
 };
 
 // Files tab tree. `root` = the place's worktree path; remount per place via key.
-function FileTree({ root, openPath, showIgnored, reloadToken, changedOnly, onOpen, onContext, onError }: {
-  root: string; openPath: string | null; showIgnored: boolean; reloadToken: number; changedOnly: boolean;
+function FileTree({ root, openPath: rawOpen, revealToken, showIgnored, reloadToken, changedOnly, onOpen, onContext, onError }: {
+  root: string; openPath: string | null; revealToken: number; showIgnored: boolean; reloadToken: number; changedOnly: boolean;
   onOpen: (path: string) => void; onContext: (e: React.MouseEvent, entry: FsEntry) => void;
   onError: (e: unknown) => void;
 }) {
   const [entries, setEntries] = useState<FsEntry[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // Why the listing failed, when macOS is the reason. Asked only after `err`
+  // lands, so the happy path costs nothing; `null` means "not a privacy
+  // denial" and the raw error stands.
+  const [denial, setDenial] = useState<Denial | null>(null);
   const [changes, setChanges] = useState<Changes>(NO_CHANGES);
   // No setEntries(null) here: this effect re-runs on every reload, and blanking
   // first would flash "loading…" over the whole tree each time. `root` cannot
@@ -338,8 +401,17 @@ function FileTree({ root, openPath, showIgnored, reloadToken, changedOnly, onOpe
   useEffect(() => {
     let alive = true;
     invoke<FsEntry[]>("list_dir", { path: root, showIgnored })
-      .then((e) => { if (alive) { setEntries(e); setErr(null); } })
-      .catch((e) => { if (alive) setErr(String(e)); });
+      .then((e) => { if (alive) { setEntries(e); setErr(null); setDenial(null); } })
+      .catch((e) => {
+        if (!alive) return;
+        setErr(String(e));
+        // A denial is the interesting half of "this failed". The probe
+        // re-reads, so if access was restored between the failure and here it
+        // answers null and the raw error stands — which is honest.
+        invoke<Denial | null>("privacy_denial", { path: root })
+          .then((d) => { if (alive) setDenial(d ?? null); })
+          .catch(() => { if (alive) setDenial(null); });
+      });
     return () => { alive = false; };
   }, [root, showIgnored, reloadToken]);
   // ONE call for the whole tree, here rather than per node: `TreeNode` would
@@ -369,6 +441,30 @@ function FileTree({ root, openPath, showIgnored, reloadToken, changedOnly, onOpe
   // instead of swapping it out: this effect re-runs on every bump now, so
   // returning the bare note would unmount every TreeNode — and with them every
   // expansion the user had opened — on one transient failure.
+  // The canonical root, as the listing itself reports it (every top-level row's
+  // parent), falling back to the change set's. The `root` prop is the place
+  // path as registered and may run through a symlink.
+  const canonRoot = entries?.length ? parentOf(entries[0].path) : changes.root;
+  const openPath = rawOpen && treePath(root, canonRoot, rawOpen);
+  // A new request whenever the open file changes, or the same one is opened
+  // again (the token), or the tree mounts — the dock opening onto Files, a
+  // place switch, the reader collapsing. A path outside the tree, or under a
+  // directory the tree does not list (gitignored while those are hidden, a
+  // followed symlink whose rows carry the TARGET's path), matches nothing and
+  // reveals nothing: quietly, since the viewer already names the file.
+  //
+  // A ref keyed by hand, not `useMemo`: the request is MUTABLE (`done`), and
+  // React is free to discard a memoised value and recompute it — which would
+  // hand out a fresh, un-done request and re-run a finished reveal.
+  const revealRef = useRef<{ openPath: string | null; revealToken: number; reveal: Reveal | null } | null>(null);
+  if (revealRef.current?.openPath !== openPath || revealRef.current?.revealToken !== revealToken) {
+    revealRef.current = { openPath, revealToken, reveal: openPath ? { path: openPath, done: false } : null };
+  }
+  const reveal = revealRef.current.reveal;
+  // Same guard as before — the card replaces the tree only when there is no
+  // tree yet, so a transient failure on reload never unmounts the user's open
+  // directories (see the note above).
+  if (denial && !entries) return <PrivacyCard denial={denial} onError={onError} />;
   if (err && !entries) return <div className="tree-note err-note">{err}</div>;
   if (!entries) return <div className="tree-note">loading…</div>;
   if (!entries.length) return <div className="tree-note">empty worktree</div>;
@@ -399,7 +495,7 @@ function FileTree({ root, openPath, showIgnored, reloadToken, changedOnly, onOpe
         <div className="tree-note">{changesLoaded ? "nothing changed on this branch" : "…"}</div>
       )}
       {rows.map((e) => (
-        <TreeNode key={e.path} entry={e} depth={0} openPath={openPath}
+        <TreeNode key={e.path} entry={e} depth={0} openPath={openPath} reveal={reveal}
           showIgnored={showIgnored} reloadToken={reloadToken} changes={changes} changedOnly={changedOnly}
           onOpen={onOpen} onContext={onContext} onError={onError} />
       ))}
@@ -407,60 +503,7 @@ function FileTree({ root, openPath, showIgnored, reloadToken, changedOnly, onOpe
   );
 }
 
-// ── image ────────────────────────────────────────────────────────────────
-
-// Loads bytes as base64 and shows them as a data: URI. Used both for an image
-// FILE and for a relative ![]() inside a rendered markdown doc, hence the
-// standalone component and the `inline` variant.
-function ImageView({ path, mime, inline = false, alt = "", onError }: {
-  path: string; mime: string; inline?: boolean; alt?: string; onError?: (e: unknown) => void;
-}) {
-  const [blob, setBlob] = useState<FileBlob | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [actual, setActual] = useState(false);
-  const [dim, setDim] = useState<{ w: number; h: number } | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    setBlob(null); setErr(null); setDim(null);
-    invoke<FileBlob>("read_file_base64", { path })
-      .then((b) => { if (alive) setBlob(b); })
-      .catch((e) => { if (!alive) return; setErr(String(e)); onError?.(e); });
-    return () => { alive = false; };
-  }, [path, onError]);
-
-  // Inline (inside markdown prose) these must be SPANs: a <div> inside the <p>
-  // React puts prose in is invalid nesting the browser reparents.
-  const note = (cls: string, body: ReactNode) =>
-    inline ? <span className={`tree-note inline-note ${cls}`}>{body}</span> : <div className={`tree-note ${cls}`}>{body}</div>;
-  if (err) return note("err-note", err);
-  if (!blob) return note("", "loading image…");
-  // A partial image decodes to garbage or nothing — say so instead of showing it.
-  if (blob.truncated) return note("", `image too large to preview (${humanSize(blob.size)}+)`);
-
-  const img = (
-    <img
-      className={"img-el" + (actual ? " actual" : "")}
-      src={`data:${mime};base64,${blob.b64}`}
-      alt={alt || basename(path)}
-      onLoad={(e) => setDim({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-    />
-  );
-  if (inline) return <span className="md-img">{img}</span>;
-
-  return (
-    <div className="imgview">
-      <div className="img-stage">{img}</div>
-      <div className="img-meta">
-        <span>{dim ? `${dim.w} × ${dim.h}` : "—"}</span>
-        <span className="dot-sep">·</span>
-        <span>{humanSize(blob.size)}</span>
-        <span className="dock-spacer" />
-        <button className="ctrl sm" onClick={() => setActual((a) => !a)}>{actual ? "Fit" : "1:1"}</button>
-      </div>
-    </div>
-  );
-}
+// The image viewer lives in ImageView.tsx, shared with the chat.
 
 // A renderer failure must cost the PANE, not the window. There is no error
 // boundary above App, so an uncaught throw here (a pathological document, a
@@ -509,6 +552,12 @@ function FindInFile({ bodyRef, token, onClose, contentKey, editable = false }: {
         : "Searches the file open in this viewer"}
     />
   );
+}
+
+/** Two reads of the same file that would draw the same thing. */
+function sameRead(a: FileRead | null, b: FileRead) {
+  return !!a && a.content === b.content && a.mtime === b.mtime && a.size === b.size &&
+    a.truncated === b.truncated && a.binary === b.binary;
 }
 
 // ── unsaved edits ────────────────────────────────────────────────────────
@@ -686,15 +735,28 @@ function SourceEditor({ text, wrap, onChange, onSave }: {
   );
 }
 
+/** A line the file was opened AT — owned by App, per place (`files_open_at`). */
+export type DockAt = CodeMark;
+
 export type FileViewProps = {
   path: string;
+  /** Opened at a line: the viewer shows the file's SOURCE with that line
+   *  marked and scrolled to, whatever view it was in — a line number is a
+   *  position in the source, and neither rendered markdown nor a diff has one.
+   *  Choosing a view (Preview / Source / Diff) dismisses it via `onAtClear`. */
+  at?: DockAt | null;
+  onAtClear?: () => void;
   /** bumps on places:changed and on the dock's Refresh → re-read from disk
    *  (nothing to lose: read-only). FilesPane re-lists the tree off the same
    *  token, so a new file appears without the user reselecting the place. */
   reloadToken: number;
   onOpenEditor: (path: string) => void;
-  onOpen: (path: string) => void;
+  /** open a file in the viewer — at a line when a path link carried one */
+  onOpen: (path: string, at?: { line?: number; col?: number }) => void;
   onError: (e: unknown) => void;
+  /** the place root: a rendered markdown file's paths resolve against its own
+   *  directory, then this (`useDocPathLinks`). Absent = no path links. */
+  root?: string;
   /** wrap long lines; owned by settings so it survives a place switch */
   wrap: boolean;
   onWrap: (v: boolean) => void;
@@ -721,7 +783,7 @@ export type FileViewProps = {
 
 export function FileView(props: FileViewProps) {
   const { path, reloadToken, onOpenEditor, onOpen, onError, wrap, onWrap, mdSource, onMdSource, mdZoom, onMdZoom, expanded, onExpand,
-    diff, onDiff, diffBase, onDiffBase, findOpen = false, findToken = 0, onFindClose } = props;
+    diff, onDiff, diffBase, onDiffBase, findOpen = false, findToken = 0, onFindClose, at = null, onAtClear, root = null } = props;
   const info = useMemo(() => fileInfo(path), [path]);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [read, setRead] = useState<FileRead | null>(null);
@@ -742,16 +804,31 @@ export function FileView(props: FileViewProps) {
   // falls back to the file — silently, because the alternative is an error
   // banner every time you click a .png in a branch you are reviewing.
   const diffable = !isImage && info.kind !== "binary" && !read?.binary;
-  const showDiff = diff && diffable;
+  // A line asked for is shown in the source (see `at`), so it outranks the
+  // diff and the preview until the user picks one of those again.
+  const marking = !!at && diffable;
+  const showDiff = diff && diffable && !marking;
 
+  // Which path `read` (or its failure) belongs to. `loading` is a property of
+  // a PATH, not of a read: the first read of a file shows "loading…", a
+  // REFRESH of the same file must not. The note takes the `.scroll` box's place
+  // for a frame on every `places:changed`, emptying the document under the
+  // reader; browsers happen to keep the reused div's offset through that, but
+  // it is a whole-body re-render per tick for nothing, and the viewport is
+  // then one engine quirk away from the top. The jump users actually saw is
+  // the stub-read clamp `scrollkeep.ts` describes. `scrollkeep-check.mjs`
+  // pins both.
+  const readFor = useRef<string | null>(null);
   useEffect(() => {
-    if (isImage) { setRead(null); setLoading(false); return; }
+    if (isImage) { setRead(null); setLoading(false); readFor.current = path; return; }
     let alive = true;
-    setLoading(true);
+    if (readFor.current !== path) setLoading(true);
     invoke<FileRead>("read_file", { path })
-      .then((r) => { if (alive) setRead(r); })
+      // The same bytes back keep the SAME object, so an unchanged file costs
+      // no render at all — not of FileView, and not of a 1 MB Markdown body.
+      .then((r) => { if (alive) setRead((prev) => (sameRead(prev, r) ? prev : r)); })
       .catch((e) => { if (alive) { setRead(null); onError(e); } })
-      .finally(() => { if (alive) setLoading(false); });
+      .finally(() => { if (alive) { readFor.current = path; setLoading(false); } });
     return () => { alive = false; };
     // reloadToken re-reads from disk unconditionally, unsaved buffer or not.
     // That is safe because `read` is only ever the BASELINE — what is on disk —
@@ -817,6 +894,10 @@ export function FileView(props: FileViewProps) {
     onOpen(resolve(href.split("#")[0]));
   }, [onOpen, onError, resolve]);
 
+  // Paths named in the rendered doc → links (mdpaths.ts). Only a markdown
+  // file asks; the hook is unconditional so the hook order is too.
+  const { pathLinks, menu: pathMenu } = useDocPathLinks(info.kind === "markdown" ? root : null, path, reloadToken, onOpen);
+
   const renderImage = useCallback((src: string, alt: string) => {
     if (/^https?:/i.test(src)) return <em className="md-img-note">[remote image: {alt || src}]</em>;
     const abs = resolve(src);
@@ -831,7 +912,7 @@ export function FileView(props: FileViewProps) {
   // buffer is the first 1 MiB of the file, and saving it would silently DELETE
   // everything past the cap.
   const editable =
-    info.kind === "markdown" && mdSource && !showDiff &&
+    info.kind === "markdown" && mdSource && !showDiff && !marking &&
     !!read && !read.binary && !read.truncated;
   // ⌘F paints through the CSS Custom Highlight API, which cannot reach inside a
   // textarea. Rather than let the bar report "0" over a file full of matches,
@@ -885,6 +966,14 @@ export function FileView(props: FileViewProps) {
     setSelfToken((t) => t + 1);
   }, [path]);
 
+  // The document's viewport: kept across a refresh that changed the file
+  // (anchored to the block being read, so an edit above it shifts nothing) and
+  // restored when this view of this file is shown again. Not on the marked
+  // view — CodeBlock scrolls to the line itself, and a restore would fight it.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const preview = info.kind === "markdown" && !mdSource;
+  useScrollKeep(scrollRef, `${path}\0${preview ? "preview" : "source"}`, text, preview ? ".md > *" : null);
+
   const size = isImage ? null : read?.size;
   const pct = clampMdZoom(mdZoom);
   const zoom = String(pct / 100);
@@ -904,18 +993,25 @@ export function FileView(props: FileViewProps) {
     // one "show me the markup" affordance, not two).
     if (isImage) {
       return mdSource
-        ? <div className="scroll"><CodeBlock src={read?.content ?? ""} lang="xml" wrap={wrap} /></div>
+        ? <div className="scroll" ref={scrollRef}><CodeBlock src={read?.content ?? ""} lang="xml" wrap={wrap} /></div>
         : <ImageView path={path} mime={info.mime} onError={onError} />;
     }
     if (!read) return <div className="tree-note">could not read this file</div>;
+    // The DRAFT if there is one, like every other text view here: the line
+    // you were sent to is a line of what you are looking at.
+    if (marking) return <div className="scroll"><CodeBlock src={text} lang={info.lang} wrap={wrap} mark={at} /></div>;
     if (read.binary || info.kind === "binary")
       return (
         <div className="binview">
           <div className="bin-glyph" aria-hidden="true">▦</div>
           <div className="bin-label">{info.label} file{read.size ? ` · ${humanSize(read.size)}` : ""}</div>
           <div className="bin-actions">
-            <button className="ctrl sm" onClick={() => onOpenEditor(path)}>Open in editor</button>
-            <button className="ctrl sm" onClick={() => revealItemInDir(path).catch(onError)}>Reveal</button>
+            {/* The system's default app first: a PDF or an image has a viewer, and
+                the editor command is the wrong act for it — and fails outright
+                on a Mac with no `code`. The editor stays as the second choice. */}
+            <button className="ctrl sm" {...hostOnly("Open")} onClick={() => openOnHost(path).catch(onError)}>Open</button>
+            <button className="ctrl sm" {...hostOnly("Open in editor")} onClick={() => onOpenEditor(path)}>Open in editor</button>
+            <button className="ctrl sm" {...hostOnly("Reveal in Finder")} onClick={() => revealOnHost(path).catch(onError)}>Reveal</button>
           </div>
         </div>
       );
@@ -928,15 +1024,16 @@ export function FileView(props: FileViewProps) {
       // it mid-edit shows what you have written rather than a ghost of the file
       // as it was before you started.
       return (
-        <div className="scroll" style={{ "--md-zoom": zoom } as CSSProperties}>
-          <Markdown src={text} onLink={onLink} renderImage={renderImage} />
+        <div className="scroll" ref={scrollRef} style={{ "--md-zoom": zoom } as CSSProperties}>
+          <Markdown src={text} onLink={onLink} renderImage={renderImage} pathLinks={pathLinks} />
+          {pathMenu}
         </div>
       );
     // The editable branch. It is NOT wrapped in `.scroll`: the textarea is its
     // own scroll box, and a scroller inside a scroller gives the file two
     // scrollbars and a caret that can be scrolled out of sight.
     if (editing) return <SourceEditor text={text} wrap={wrap} onChange={onEdit} onSave={() => save(false)} />;
-    return <div className="scroll"><CodeBlock src={text} lang={info.lang} wrap={wrap} /></div>;
+    return <div className="scroll" ref={scrollRef}><CodeBlock src={text} lang={info.lang} wrap={wrap} /></div>;
   }
 
   const hasPreview = info.kind === "markdown" || info.mime === "image/svg+xml";
@@ -948,11 +1045,13 @@ export function FileView(props: FileViewProps) {
   // keep: a wrapped row still lines up, because the row takes the height of its
   // tallest cell — where two independently scrolling panes would drift apart at
   // the first long line.
-  const showWrap = !isImage && info.kind !== "binary" && !(info.kind === "markdown" && !mdSource && !showDiff);
+  const showWrap = !isImage && info.kind !== "binary" && !(info.kind === "markdown" && !mdSource && !showDiff && !marking);
   // Zoom belongs to the RENDERED document only: the Source view is code, sized
   // by the terminal font like every other source file in this viewer, and the
   // diff is the same code twice.
-  const showZoom = info.kind === "markdown" && !mdSource && !showDiff;
+  const showZoom = info.kind === "markdown" && !mdSource && !showDiff && !marking;
+  /** Picking a view is what dismisses the marked line. */
+  const leaveMark = () => { if (marking) onAtClear?.(); };
 
   return (
     <div className="viewer">
@@ -968,6 +1067,13 @@ export function FileView(props: FileViewProps) {
         {dirty && <span className="viewer-tag" title="Edited here and not written to disk yet">unsaved</span>}
         {saveErr && (
           <span className="viewer-tag err" title={saveErr}>save refused</span>
+        )}
+        {marking && at && (
+          // Neutral, and metadata: the band and the gutter already SAY which
+          // line, so in a narrow dock this goes before the file name does.
+          <span className="viewer-tag kind at" title={`Opened at line ${at.line}${at.col ? `, column ${at.col}` : ""}. Choose a view to dismiss the mark.`}>
+            {`L${at.line}${at.col ? `:${at.col}` : ""}`}
+          </span>
         )}
         {size ? <span className="viewer-size">{humanSize(size)}</span> : null}
         <span className="dock-spacer" />
@@ -989,19 +1095,19 @@ export function FileView(props: FileViewProps) {
         {showViewSeg && (
           <div className="seg" role="group" aria-label="View">
             {hasPreview && (
-              <button className={"seg-b" + (!mdSource && !showDiff ? " on" : "")}
-                onClick={() => { onMdSource(false); onDiff(false); }}>Preview</button>
+              <button className={"seg-b" + (!mdSource && !showDiff && !marking ? " on" : "")}
+                onClick={() => { onMdSource(false); onDiff(false); leaveMark(); }}>Preview</button>
             )}
             {/* `onMdSource` only where there IS a preview to turn off. On a .rs
                 file it would flip the GLOBAL markdown preference as a side
                 effect of leaving a diff, and the next README you opened would
                 come up as source for no reason you could trace. */}
-            <button className={"seg-b" + ((mdSource || !hasPreview) && !showDiff ? " on" : "")}
-              onClick={() => { if (hasPreview) onMdSource(true); onDiff(false); }}>Source</button>
+            <button className={"seg-b" + (((mdSource || !hasPreview) && !showDiff) || marking ? " on" : "")}
+              onClick={() => { if (hasPreview) onMdSource(true); onDiff(false); leaveMark(); }}>Source</button>
             {diffable && (
               <button className={"seg-b" + (showDiff ? " on" : "")}
                 title="Show what this branch changed in this file"
-                onClick={() => onDiff(true)}>Diff</button>
+                onClick={() => { onDiff(true); leaveMark(); }}>Diff</button>
             )}
           </div>
         )}
@@ -1086,7 +1192,7 @@ export function FileView(props: FileViewProps) {
       {findOpen && (
         <FindInFile bodyRef={bodyRef} token={findToken} onClose={onFindClose}
           editable={editable}
-          contentKey={`${path}|${reloadToken}|${wrap}|${mdSource}|${loading}|${showDiff}|${diffBase}|${dloading}|${text.length}`} />
+          contentKey={`${path}|${reloadToken}|${wrap}|${mdSource}|${loading}|${showDiff}|${diffBase}|${dloading}|${text.length}|${marking}`} />
       )}
       <div className="viewer-body" ref={bodyRef}>
         <ViewErrorBoundary resetKey={path}>{body}</ViewErrorBoundary>
@@ -1106,6 +1212,8 @@ export const SPLIT_FLOOR = 420;
 export type FilesPaneProps = Omit<FileViewProps, "path" | "expanded" | "onExpand"> & {
   root: string;
   openPath: string | null;
+  /** bumped by every open, so opening the SAME file again re-reveals it */
+  revealToken: number;
   /** list gitignored entries too, dimmed (the reader overlay has no tree) */
   showIgnored: boolean;
   /** hide anything the branch did not touch — the tree becomes its diff list */
@@ -1131,7 +1239,7 @@ export function orientationFor(layout: Settings["files_layout"], dockW: number):
 
 export function FilesPane(props: FilesPaneProps) {
   const { root, openPath, dockW, layout, splitPct, stackPct, onSplitPct, onOpen, onError, expanded,
-    showIgnored, changedOnly, reloadToken } = props;
+    showIgnored, changedOnly, reloadToken, revealToken } = props;
   const orient = expanded ? "split" : orientationFor(layout, dockW);
   const hostRef = useRef<HTMLDivElement>(null);
   // The drag reads BOTH of these live: the window can resize mid-drag (flipping
@@ -1186,11 +1294,10 @@ export function FilesPane(props: FilesPaneProps) {
   // reach the banner, not the void.
   const copyText = (text: string) => {
     setCtx(null);
-    if (!navigator.clipboard) { onError("clipboard unavailable"); return; }
-    navigator.clipboard.writeText(text).catch(onError);
+    copyToClipboard(text).catch(onError);
   };
-  const reveal = (path: string) => { setCtx(null); revealItemInDir(path).catch(onError); };
-  const openIn = (path: string) => { setCtx(null); openInDefaultApp(path).catch(onError); };
+  const reveal = (path: string) => { setCtx(null); revealOnHost(path).catch(onError); };
+  const openIn = (path: string) => { setCtx(null); openOnHost(path).catch(onError); };
 
   const pct = orient === "split" ? splitPct : stackPct;
   const treeStyle = orient === "split"
@@ -1202,7 +1309,7 @@ export function FilesPane(props: FilesPaneProps) {
       {!expanded && (
         <>
           <div className="dock-tree" style={treeStyle}>
-            <FileTree key={root} root={root} openPath={openPath} showIgnored={showIgnored}
+            <FileTree key={root} root={root} openPath={openPath} revealToken={revealToken} showIgnored={showIgnored}
               changedOnly={changedOnly} reloadToken={reloadToken}
               onOpen={onOpen} onContext={onContext} onError={onError} />
           </div>
@@ -1247,19 +1354,19 @@ export function FilesPane(props: FilesPaneProps) {
           still true — its path — and nothing that could only raise a banner. */}
       {ctx && (() => {
         const { entry } = ctx;
-        const inert = !!entry.link_block || (!!entry.ghost && !entry.is_dir);
+        const inert = !!entry.link_block || !!entry.restricted || (!!entry.ghost && !entry.is_dir);
         return (
           <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
             <div className="pop-hint">{entry.name}</div>
             {!inert && (entry.is_dir ? (
               <>
-                <button className="pop-item" onClick={() => openIn(entry.path)}>Open in Finder</button>
-                <button className="pop-item" onClick={() => reveal(entry.path)}>Reveal in Finder</button>
+                <button className="pop-item" {...hostOnly("Open in Finder")} onClick={() => openIn(entry.path)}>Open in Finder</button>
+                <button className="pop-item" {...hostOnly("Reveal in Finder")} onClick={() => reveal(entry.path)}>Reveal in Finder</button>
               </>
             ) : (
               <>
-                <button className="pop-item" onClick={() => reveal(entry.path)}>Reveal in Finder</button>
-                <button className="pop-item" onClick={() => openIn(entry.path)}>Open</button>
+                <button className="pop-item" {...hostOnly("Reveal in Finder")} onClick={() => reveal(entry.path)}>Reveal in Finder</button>
+                <button className="pop-item" {...hostOnly("Open")} onClick={() => openIn(entry.path)}>Open</button>
               </>
             ))}
             {!inert && <div className="ctx-sep" />}

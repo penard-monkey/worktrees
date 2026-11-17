@@ -75,15 +75,31 @@ const zFrom = appLines.findIndex((l, i) => i > gTo && l.includes("if (dir !== un
 // The direction tables + `zoomDir` live at module scope; take them verbatim too,
 // so a layout face added there is a face this check actually exercises.
 const dirTables = fs.readFileSync(APP, "utf8").match(/const ZOOM_BY_KEY[\s\S]*?\nconst zoomDir = [^\n]*\n/);
+// The navigation-history chord (⌘[ ⌘] / ⌘← ⌘→) sits in the same slice, between
+// the zoom block and the meta-only gate, so its module-scope predicate comes in
+// verbatim too — a stub would be a second answer to "which keys are Back".
+const navChord = fs.readFileSync(APP, "utf8").match(/\nconst isTextField = [\s\S]*?\nconst navChordDir = [\s\S]*?\n};\n/);
 if (gFrom < 0 || gTo < 0 || zFrom < 0 || !(from >= 0 && from < gFrom)) {
   fail("App.tsx: the modal chord guard is gone — every app chord fires behind a dialog again");
   console.error("\nzoom-check: 1 failure(s)");
   process.exit(1);
 }
 // The predicate is DOM-based on purpose; a state mirror would drift silently.
-if (!/const modalOpen = \(\) => !!document\.querySelector\("\.modal-scrim, \.scrim"\);/.test(fs.readFileSync(APP, "utf8")))
-  fail("App.tsx: modalOpen no longer asks the DOM for `.modal-scrim, .scrim` — a dialog added later would go unguarded");
-if (from < 0 || to < 0 || !dirTables) {
+// The selector lives in one constant (shared with onlySettingsOpen), so check
+// the constant's VALUE rather than the call site: both scrim classes must
+// still be queried, and extra entries are allowed — `[data-dialog-open]` is
+// how a dialog in a shadow root, which can paint no light-DOM class, declares
+// itself. Anything the guard must see has to appear here.
+{
+  const src = fs.readFileSync(APP, "utf8");
+  const sel = src.match(/const DIALOG_OPEN = "([^"]+)";/)?.[1];
+  const asksDom = /const modalOpen = \(\) => !!document\.querySelector\(DIALOG_OPEN\);/.test(src);
+  const counts = /document\.querySelectorAll\(DIALOG_OPEN\)\.length === 1/.test(src);
+  if (!sel || !asksDom || !counts || !sel.includes(".modal-scrim") || !sel.includes(".scrim"))
+    fail("App.tsx: modalOpen/onlySettingsOpen no longer ask the DOM for `.modal-scrim` and `.scrim` "
+       + `via DIALOG_OPEN — a dialog added later would go unguarded (selector: ${sel ?? "not found"})`);
+}
+if (from < 0 || to < 0 || !dirTables || !navChord) {
   fail("App.tsx: the ⌘/⌘⌥ zoom block's markers are gone — the chord is unchecked");
   console.error("\nzoom-check: 1 failure(s)");
   process.exit(1);
@@ -91,26 +107,42 @@ if (from < 0 || to < 0 || !dirTables) {
 const BLOCK = appLines.slice(from, gTo + 1).join("\n") + "\n" + appLines.slice(zFrom, to).join("\n");
 
 // settings.ts imports the Tauri bridge; stub it so the module loads under node.
-// It also imports ./afterglow, and a data: URL has no base to resolve a
-// relative specifier against — so INLINE that module's real source ahead of it
-// rather than stubbing the two functions. A stub would be a second answer to
-// `snapHorizon`, which is the exact drift these scripts exist to prevent;
-// afterglow.ts imports nothing, so concatenating it is safe.
+// It also imports ./afterglow and ./harness, and a data: URL has no base to
+// resolve a relative specifier against — so INLINE those modules' real source
+// ahead of it rather than stubbing what it uses. A stub would be a second
+// answer to `snapHorizon` (or to which harnesses exist), which is the exact
+// drift these scripts exist to prevent; neither module imports anything, so
+// concatenating them is safe.
+const inline = (rel) => read(rel).replace(/^export /gm, "") + "\n";
+const stripImport = (src, mod) => {
+  const re = new RegExp(`^import \\{[^}]*\\} from "\\./${mod}";$`, "m");
+  if (!re.test(src)) fail(`settings.ts: no \`import { … } from "./${mod}"\` line — the inlining below is stale`);
+  return src.replace(re, "");
+};
 const settingsSrc =
-  read("../src/afterglow.ts").replace(/^export /gm, "") + "\n" +
-  ts
-    .replace(/^import \{ invoke \}.*$/m, "const invoke = () => Promise.resolve();")
-    .replace(/^import \{[^}]*\} from "\.\/afterglow";$/m, "");
+  inline("../src/afterglow.ts") + inline("../src/harness.ts") +
+  stripImport(stripImport(ts, "afterglow"), "harness")
+    .replace(/^import \{ invoke \}.*$/m, "const invoke = () => Promise.resolve();");
 const load = async (src, name) => {
   const js = (await transformWithEsbuild(src, name, { loader: "ts", format: "esm" })).code;
   return import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 };
 const S = await load(settingsSrc, "settings.ts");
+// isTextField asks `instanceof Element`; under node there is no DOM, and a
+// plain object target is exactly "not a text field".
+globalThis.Element ??= class {};
+class FakeEl extends globalThis.Element {
+  constructor(sel) { super(); this.sel = sel; this.classList = { contains: (c) => sel === "." + c }; }
+  // xterm's focus sink IS a <textarea>, so `closest` matches it like any other
+  // — only its class keeps it out, which is the thing being asserted.
+  closest() { return this.sel === "input" || this.sel.endsWith("textarea") ? this : null; }
+}
 const handlerSrc = `
 ${dirTables[0]}
+${navChord[0]}
 export function build(env: any) {
   const { keyRef, updatePanels, updateSettings, clampMdZoom, stepMdZoom, clampZoom, stepZoom, DEFAULTS,
-          modalOpen, onlySettingsOpen } = env;
+          modalOpen, onlySettingsOpen, navStepRef } = env;
   return (e: any) => {
 ${BLOCK}
     return "fellthrough";
@@ -119,7 +151,7 @@ ${BLOCK}
 const { build } = await load(handlerSrc, "zoom-chord.ts");
 
 const keyRef = { current: {} };
-let panels = [], sets = [];
+let panels = [], sets = [], navSteps = [];
 // The DOM the guard asks about, reduced to the two answers it can give.
 let dom = { modal: false, settingsAlone: false };
 const onKey = build({
@@ -127,18 +159,19 @@ const onKey = build({
   modalOpen: () => dom.modal, onlySettingsOpen: () => dom.settingsAlone,
   clampMdZoom: S.clampMdZoom, stepMdZoom: S.stepMdZoom, clampZoom: S.clampZoom, stepZoom: S.stepZoom,
   updatePanels: (p) => panels.push(p), updateSettings: (p) => sets.push(p),
+  navStepRef: { current: (d) => navSteps.push(d) },
 });
 
 /** Press `key` with the given modifiers against `state`; report what happened. */
 function press(key, { alt = false, meta = true, ctrl = false, code = "", shift = false,
-                     modal = false, settingsAlone = false } = {}, state = {}) {
-  panels = []; sets = [];
+                     modal = false, settingsAlone = false, target = null } = {}, state = {}) {
+  panels = []; sets = []; navSteps = [];
   dom = { modal, settingsAlone };
   keyRef.current = { mdPreview: false, mdZoom: 100, appZoom: 1, switchOpen: false, settingsOpen: false, ...state };
   let prevented = false;
-  const through = onKey({ key, code, metaKey: meta, ctrlKey: ctrl, altKey: alt, shiftKey: shift, repeat: false,
+  const through = onKey({ key, code, metaKey: meta, ctrlKey: ctrl, altKey: alt, shiftKey: shift, repeat: false, target,
                           preventDefault: () => { prevented = true; } });
-  return { prevented, sets, panels, through: through === "fellthrough", kr: keyRef.current };
+  return { prevented, sets, panels, navSteps, through: through === "fellthrough", kr: keyRef.current };
 }
 const eq = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); };
 
@@ -168,6 +201,12 @@ eq(press(",", { modal: true, settingsAlone: true }).through, true, "⌘, reaches
 eq(press(",", { modal: true, settingsAlone: false }).through, false, "⌘, is dead behind any other dialog — it must not pull Settings out from under it");
 eq(press("k", { code: "KeyK", modal: true }, { switchOpen: true }).through, true, "⌘K reaches its handler while the palette owns the keyboard");
 eq(press("k", { code: "KeyK", modal: true }, { switchOpen: false }).through, false, "⌘K cannot open the palette from behind a dialog");
+// ⌘F is the third, and it moves nothing behind the dialog either: with Settings
+// alone it focuses the sheet's own search box (SettingsSearchBox). Behind any
+// other dialog it stays unbound, like the rest.
+eq(press("f", { code: "KeyF", modal: true, settingsAlone: true }).through, true, "⌘F reaches its handler when Settings is the only dialog up (the sheet's search)");
+eq(press("f", { code: "KeyF", modal: true, settingsAlone: false }).through, false, "⌘F is dead behind any other dialog");
+eq(press("f", { code: "KeyF", shift: true, modal: true, settingsAlone: true }).through, false, "⌘⇧F is not the search chord");
 
 // ⌥ switches to the markdown reader's own size — and only where one is showing.
 const md = press("+", { alt: true }, { mdPreview: true });
@@ -201,6 +240,22 @@ const ctrl = press("+", { meta: false, ctrl: true, code: "Equal" });
 eq([ctrl.sets, ctrl.prevented, ctrl.through], [[], false, true], "ctrl+ falls through, unhandled");
 const other = press("k", { code: "KeyK" });
 eq([other.sets, other.prevented, other.through], [[], false, true], "⌘K falls through to its own handler");
+
+// ── navigation history chords, in the same handler ─────────────────────────
+const nav = (k, o = {}) => { const r = press(k, o); return [r.navSteps, r.prevented, r.sets]; };
+eq(nav("[", { code: "BracketLeft" }), [[-1], true, []], "⌘[ steps back");
+eq(nav("]", { code: "BracketRight" }), [[1], true, []], "⌘] steps forward");
+eq(nav("“", { code: "BracketLeft" }), [[-1], true, []], "⌘[ on a layout where the key is not `[` still steps back (physical key)");
+eq(nav("ArrowLeft"), [[-1], true, []], "⌘← steps back outside a text field");
+eq(nav("ArrowRight"), [[1], true, []], "⌘→ steps forward outside a text field");
+eq(nav("ArrowLeft", { target: new FakeEl("textarea") }), [[], false, []], "⌘← in a textarea is line start, not Back");
+eq(nav("ArrowLeft", { target: new FakeEl("input") }), [[], false, []], "⌘← in an input is line start, not Back");
+eq(nav("ArrowLeft", { target: new FakeEl(".xterm-helper-textarea") }), [[-1], true, []], "⌘← in the terminal (xterm sends nothing for it) steps back");
+eq(nav("[", { code: "BracketLeft", target: new FakeEl("textarea") }), [[-1], true, []], "⌘[ steps back even from a text field");
+eq(nav("[", { code: "BracketLeft", modal: true }), [[], false, []], "⌘[ behind a dialog is unbound, not swallowed");
+eq(nav("ArrowLeft", { shift: true }), [[], false, []], "⌘⇧← (select to line start) is not Back");
+eq(nav("ArrowLeft", { alt: true }), [[], false, []], "⌘⌥← is not Back");
+eq(nav("=", { code: "Equal" }), [[], true, [{ app_zoom: 1.1 }]], "⌘= is still zoom, never history");
 
 // ── the wiring the chord hangs off ─────────────────────────────────────────
 // Everything above can pass with the feature entirely disconnected: delete the

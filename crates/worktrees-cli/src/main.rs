@@ -9,14 +9,22 @@ use worktrees_core::render::error_line;
 use worktrees_core::{CliUi, Project};
 
 mod mcp;
+mod remote;
+mod serve;
+mod stale;
 
 const USAGE: &str = "\
 worktrees — one git worktree per branch, one active agent per worktree.
 
-  worktrees new <branch> [base]         create a worktree + tmux (AI | shell)
+  worktrees new <branch> [base]         create a worktree + tmux (one AI pane)
+                                        (--spare: + a shell pane, which runs the detected install)
   worktrees co  <branch>                checkout a REMOTE branch (fetch if needed)
   worktrees switch [<worktree>] <branch> [base]   move a worktree to another branch
-  worktrees open <name> [--ai claude|codex]  open or switch the active agent
+  worktrees open <name> [--ai claude|codex|pi|kimi]  open or switch the active agent
+                                        (--model <m>: pi takes backend/id, kimi an alias; --force: launch despite an advisory refusal)
+                                        (--spare: + a shell pane beside the agent)
+                                        (--brief <file>|-: re-brief — rewrite .planning/brief.md and start the
+                                        agent on it, even where it has run; refused while its session runs)
   worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
                                         (-y to kill an adopted session; --session <s> binds that answer)
   worktrees ls [--json]                 list worktrees + state (--json = machine-readable)
@@ -24,18 +32,50 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees relink [<name>|--all]       re-apply .worktrees.toml's files (--force to overwrite)
   worktrees provision [<name>|--all]    allocate a port slot + write .worktree.env (--reallocate)
   worktrees doctor [<name>]             report file drift, declared and un- (--json --strict --config-only)
+  worktrees doctor --pi                 which pi, on which node; each pi model and why it can't run (--json)
+  worktrees doctor --kimi               which kimi; trust, MCP, its models, the last brief opener (--json)
+  worktrees trust pi|kimi [<repo>] [--revoke]  let a repo's own pi resources load / start kimi lanes trusted
   worktrees status <name>               health verdict for one worktree (--json)
-  worktrees automations [ls|add|rm]     briefs Claude runs across this project
-  worktrees automations run <slug>      run one now (0 clean, 2 findings, 1 failed)
-  worktrees show <file>                 ask the worktrees app to open a document
+  worktrees show <file>[:line] [--line N]  ask the worktrees app to open a file (at a line)
+  worktrees guide [--status] [--json]   what agents are told about places (--rules: the one-line rule;
+                                        --default: the shipped skill, ignoring your edit;
+                                        --close-out: the close-out skill `rules apply` writes)
+  worktrees plan [resolve] [--json]     how this place's plan resolves (owned planning; --json stamps the version)
+  worktrees plan default [unset|full|off]  your default for owned planning, every project
+  worktrees plan level [inherit|off|full|show <path> [--scope place|main]]  this project's planning
+  worktrees plan hook session|prompt    Claude's plan hook (prints nothing unless planning is full)
+  worktrees agent-setup [status|fix|link-skills]  CLAUDE.md/AGENTS.md + skills for every agent (--json;
+                                        fix commits locally and opens a review place, --push
+                                        pushes and opens the PR)
+  worktrees rules [status|diff|apply]   the worktrees way of working, written into this repo: a managed
+                                        AGENTS.md block + the close-out skill (apply: --push, --force;
+                                        --review starts the review lane's agent)
+  worktrees rules review|land|abandon   the agent-instructions branch: open its review place, apply it
+                                        (merge, or push + PR), or delete it (abandon needs --yes)
   worktrees init                        suggest a .worktrees.toml for this repo (--print, -y)
   worktrees init --diff                 print the [[file]] entries the config is MISSING
   worktrees skills [list|show|add|rm]   manage AI-profile skills (user-global, no repo needed)
+  worktrees projects [ls|add|rm|rename|private]  the registered projects (user-global, no repo needed)
+  worktrees clone <url> [--into <dir>] [--name <folder>]  clone a repo and register it (no repo needed)
   worktrees sync push|pull [name]       courier-sync this project to/from an SSD hub (rsync)
   worktrees sync status                 hub + project sync state (--json; no repo needed)
+  worktrees sync hubs [--choose NAME]   list hub volumes (kind, chosen); choose the hub
+  worktrees run --slot <name> -- <cmd>  run a heavy job (gate, build, full tests) in one of N
+                                        machine-wide slots; waits while all are held (--slots N --timeout S)
+  worktrees slots [--json]              each slot's capacity and where it comes from, who holds
+                                        and who waits (no repo needed)
+  worktrees slots set <name> <N>        set [slots] <name> in your config.toml (name may be default)
+  worktrees slots unset <name>          remove it: the slot falls back to default, else the machine's
+  worktrees serve [--config-dir D] [--port N] [--allow-origin O]  the engine behind a loopback
+                                        WebSocket, one per machine; writes <config-dir>/serve.json
+                                        (--owner app: the desktop app started it and stops it on quit)
+  worktrees remote pair|hosts|call|forget  this machine as a paired device of another host's serve
+                                        (pair <link>; call <host> <cmd> [json-args]; no repo needed)
   worktrees mcp [--mutations]           MCP server over stdio (for an AI session; not interactive)
-  worktrees mcp --status [--json] [--ai codex]       check Claude or Codex MCP setup (no repo needed)
-  worktrees mcp --install [--read-only] [--ai codex] connect tools to Claude or Codex (--uninstall removes)
+                                        (--cross-project off|read|full: narrow the user's cross_project, never widen)
+  worktrees mcp --status [--json] [--ai codex|pi|kimi]  check Claude, Codex, pi or kimi MCP setup (no repo needed)
+  worktrees mcp --migrate --ai codex [--json] [--apply <name>…] copy Claude user servers
+  worktrees mcp --install [--read-only] [--ai codex|pi|kimi] connect tools to Claude, Codex, pi or kimi (--uninstall removes)
   worktrees -V | --version              print version   (also: help / -h)
   worktrees                             (no args) -> ls";
 
@@ -53,7 +93,7 @@ fn run() -> i32 {
             return 0;
         }
         Some("-V") | Some("--version") => {
-            println!("worktrees {}", env!("CARGO_PKG_VERSION"));
+            println!("worktrees {}", stale::version());
             return 0;
         }
         // The skill store is USER-GLOBAL, so managing it must not require
@@ -62,6 +102,35 @@ fn run() -> i32 {
             let mut ui = CliUi;
             return worktrees_core::skillstore::cmd_skills(&mut ui, args.get(1..).unwrap_or(&[]));
         }
+        // The project registry is user-global too (`~/.config/worktrees`).
+        Some("projects") => {
+            let mut ui = CliUi;
+            return worktrees_core::registry::cmd_projects(&mut ui, args.get(1..).unwrap_or(&[]));
+        }
+        // Ahead of the guards for the same reason: the repository does not
+        // exist on this machine until the clone has made it.
+        Some("clone") => {
+            let mut ui = CliUi;
+            return worktrees_core::clone::cmd_clone(&mut ui, args.get(1..).unwrap_or(&[]));
+        }
+        // Agent guidance: `guide` prints what agents are told and is about this
+        // machine, not the cwd; `guard` is Claude's PreToolUse hook, which must
+        // answer (allow) even where there is no repository at all.
+        Some("guide") => return worktrees_core::guidance::cmd_guide(args.get(1..).unwrap_or(&[])),
+        Some("guard") => return worktrees_core::guidance::cmd_guard(args.get(1..).unwrap_or(&[])),
+        // Claude's PermissionRequest and SessionEnd hooks from the prompt
+        // plugin (`pending`): from anywhere, silent, and always 0.
+        Some("agent-hook") => return worktrees_core::pending::cmd_agent_hook(args.get(1..).unwrap_or(&[])),
+        // Owned planning. Ahead of the guards for `guard`'s reason: `plan hook`
+        // is Claude's SessionStart/UserPromptSubmit hook and must answer (with
+        // nothing) from anywhere; the other verbs find their repo themselves.
+        // Machine-wide, not about the cwd's repo: a gate may run anywhere, and
+        // the slots span every project (`slots.rs`).
+        Some("run") => return worktrees_core::slots::cmd_run(args.get(1..).unwrap_or(&[])),
+        // Started by a kimi lane's own pane (`ops::deferred_opener`); needs no repo.
+        Some("kimi-opener") => return worktrees_core::kimi::cmd_opener(args.get(1..).unwrap_or(&[])),
+        Some("slots") => return worktrees_core::slots::cmd_slots(args.get(1..).unwrap_or(&[])),
+        Some("plan") => return worktrees_core::plancmd::cmd_plan(args.get(1..).unwrap_or(&[])),
         // Also ahead of the guards: a `pull` that ADOPTS a project, and a
         // hub-level `status`, both run on a machine that does not have the repo
         // yet — there is no git worktree to stand in.
@@ -87,6 +156,12 @@ fn run() -> i32 {
         // The repo, when there is one, is still resolved — `cmd_mcp` pins its
         // own project from CLAUDE_PROJECT_DIR/cwd, and the setup verbs take it
         // so the local/project scopes can be consulted.
+        // The engine process. Ahead of the guard because it is about the
+        // MACHINE, not the cwd: it serves every registered project, and the
+        // desktop app will start it from wherever it happens to be.
+        Some("serve") => return serve::cmd_serve(args.get(1..).unwrap_or(&[])),
+        // This machine as another host's paired device; needs no repository.
+        Some("remote") => return remote::cmd_remote(args.get(1..).unwrap_or(&[])),
         Some("mcp") => {
             let rest = args.get(1..).unwrap_or(&[]);
             return match mcp::setup_verb(rest) {
@@ -167,20 +242,22 @@ fn run() -> i32 {
         // Read-only, so deliberately absent from MUTATING above — a health
         // verdict is part of finding out what a tree is, like `ls` and `doctor`.
         "status" => ops::cmd_status(&project, &mut ui, rest),
-        // Read-only as a VERB — `ls`, `runs` and `show` are the common case —
-        // so it is deliberately absent from MUTATING above. The subcommands
-        // that DO write (add/edit/rm/run/apply) carry the hub-copy guard
-        // themselves, inside `cmd_automations`, because a whole-verb entry here
-        // would refuse `automations ls` on a hub copy, which is one of the ways
-        // you find out what a tree is.
-        "automations" | "auto" => {
-            worktrees_core::automation::cmd_automations(&project, &mut ui, rest)
-        }
         // Read-only in the same sense as `status`: it writes a request into
         // `~/.cache/worktrees/inbox` and touches nothing in the repo, so it is
         // deliberately absent from MUTATING.
         "show" => worktrees_core::inbox::cmd_show(&project, &mut ui, rest),
         "init" => ops::cmd_init(&project, &mut ui, rest),
+        // Not in MUTATING: `status` is read-only and must work on a hub copy.
+        // `fix` commits (and with --push pushes), and `agentfiles::prepare`
+        // refuses a hub copy itself — the app calls it in-process, past this
+        // dispatch.
+        "agent-setup" => worktrees_core::agentfiles::cmd_agent_setup(&project, &mut ui, rest),
+        // Same shape as `agent-setup`: `apply` goes through the same guard.
+        "rules" => worktrees_core::rules::cmd_rules(&project, &mut ui, rest),
+        // Not in MUTATING: it writes the USER's config.toml, never the repo —
+        // and it is the user's act by construction (the MCP server has no path
+        // to it).
+        "trust" => worktrees_core::trust::cmd_trust(&project, &mut ui, rest),
         other => {
             eprintln!("{}", error_line(&format!("Unknown command: {other}")));
             println!();

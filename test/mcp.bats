@@ -108,6 +108,23 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
   [[ "$output" == *0* ]]
 }
 
+# The CLI twin, through the real binary: `file:LINE` is the form every
+# compiler and agent prints, and it must queue the LINE, not a missing file.
+@test "worktrees show splits path:line and queues the position" {
+  printf 'a\nb\nc\n' > "$REPO/notes.txt"
+  run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt:2"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"at line 2"* ]]
+  run bash -c "cat '$HOME'/.cache/worktrees/inbox/*.json"
+  [[ "$output" == *'"line":2'* ]]
+  [[ "$output" == *notes.txt\"* ]]
+
+  rm -f "$HOME"/.cache/worktrees/inbox/*.json
+  run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt --line 0"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"1-based"* ]]
+}
+
 @test "with --mutations the destructive tool appears but still needs confirm" {
   mcp --mutations '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_worktree","arguments":{"slug":"x"}}}'
   [[ "$output" == *'"isError":true'* ]]
@@ -149,16 +166,21 @@ print("ok")
   [ ! -d "$REPO/.worktrees/pwned" ]
 }
 
-@test "create_worktree opens a single pane by default; spare:true keeps the split" {
+@test "create_worktree opens a single pane by default; spare:true splits" {
   # An agent's place has nobody at the keyboard for a spare shell.
   mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-a"}}}'
   [[ "$output" == *'"isError":false'* ]]
   tmux_session_exists repo-agent-a
   [ -z "$(tmux_pane1_cmd repo-agent-a)" ]
+  mcp --mutations '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-e","spare":false}}}'
+  [[ "$output" == *'"isError":false'* ]]
+  [ -z "$(tmux_pane1_cmd repo-agent-e)" ]
   ! grep -q 'split-window' "$TMUX_LOG"
+  # The CLI no longer splits by default, so spare:true has to ASK for it.
   mcp --mutations '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-b","spare":true}}}'
   [[ "$output" == *'"isError":false'* ]]
   [ -n "$(tmux_pane1_cmd repo-agent-b)" ]
+  grep -q 'split-window' "$TMUX_LOG"
   mcp --mutations '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-c","spare":"yes"}}}'
   [[ "$output" == *'"isError":true'* ]]
   [ ! -d "$REPO/.worktrees/agent-c" ]
@@ -203,6 +225,117 @@ print("ok")
   mcp --mutations '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-invalid","provider":"other"}}}'
   [[ "$output" == *'"isError":true'* ]]
   [ ! -d "$REPO/.worktrees/agent-invalid" ]
+}
+
+# ── open_place: (re)open an existing place, optionally re-briefing it ───────
+# String checks go through grep: a mid-test `[[ ]]` asserts nothing (AGENTS.md).
+
+OPENER="Read .planning/brief.md and begin."
+# The last frame's result: isError on the first line, then every text item.
+last_result() { jq_out 'import sys,json
+f=[json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+r=f[-1]["result"]; print(str(r["isError"]).lower())
+for c in r["content"]: print(c["text"])'; }
+claude_ran() {
+  local d m
+  for d in "$REPO/.worktrees/$1" "$(cd "$REPO/.worktrees/$1" && pwd -P)"; do
+    m="$(printf '%s' "$d" | sed 's/[^A-Za-z0-9]/-/g')"
+    mkdir -p "$HOME/.claude/projects/$m" && : > "$HOME/.claude/projects/$m/s.jsonl"
+  done
+}
+
+@test "open_place is a --mutations tool, and re-briefs a place where claude has run" {
+  export WORKTREES_AI_CMD=claude
+  run_wt new agent-ob --brief "old task" --no-tmux
+  [ "$status" -eq 0 ]
+  claude_ran agent-ob
+  mcp "" '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  ! grep -qF '"open_place"' <<<"$output" || false
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  grep -qF '"open_place"' <<<"$output"
+  mcp --mutations '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"open_place","arguments":{"slug":"agent-ob","brief":"# New\n- do z"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  [ "$(cat "$REPO/.worktrees/agent-ob/.planning/brief.md")" = $'# New\n- do z' ]
+  grep -qE "claude --name .*repo-agent-ob.* .*Read \.planning/brief\.md and begin\." <<<"$(tmux_pane0_cmd repo-agent-ob)"
+  ! grep -qF "do z" <<<"$(tmux_pane0_cmd repo-agent-ob)" || false
+}
+
+@test "open_place without a brief opens like open, and its result carries the re-brief warning" {
+  export WORKTREES_AI_CMD=claude
+  run_wt new agent-ow --brief "do x" --no-tmux
+  claude_ran agent-ow
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_place","arguments":{"slug":"agent-ow"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  tmux_session_exists repo-agent-ow
+  ! grep -qF "$OPENER" <<<"$(tmux_pane0_cmd repo-agent-ow)" || false
+  grep -qF "this place has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$(last_result)"
+  # The MCP result names the TOOL to re-brief with, not only the CLI.
+  grep -qF "open_place with brief" <<<"$(last_result)"
+}
+
+@test "open_place refuses a live session, a blank or non-string brief, and a bad model — writing nothing" {
+  export WORKTREES_AI_CMD=claude
+  run_wt new agent-ol --brief "old task" --no-attach
+  [ "$status" -eq 0 ]
+  tmux_session_exists repo-agent-ol
+  : > "$TMUX_LOG"
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_place","arguments":{"slug":"agent-ol","brief":"new task"}}}'
+  [ "$(last_result | head -n1)" = true ]
+  grep -qF "already running in 'agent-ol'" <<<"$(last_result)"
+  for args in '{"slug":"agent-ol","brief":"  "}' '{"slug":"agent-ol","brief":7}' \
+              '{"slug":"agent-ol","model":"x; touch '"$BATS_TEST_TMPDIR"'/PWNED"}' \
+              '{"slug":"agent-ol","model":4}' '{"slug":"agent-ol","force":true,"provider":"other"}' \
+              '{"slug":"agent-ol","provider":"other"}' '{"slug":"nope","brief":"x"}'; do
+    mcp --mutations '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"open_place","arguments":'"$args"'}}'
+    [ "$(last_result | head -n1)" = true ] || { echo "accepted: $args"; false; }
+  done
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED" ]
+  [ "$(cat "$REPO/.worktrees/agent-ol/.planning/brief.md")" = "old task" ]
+  ! grep -qE 'new-session|kill-session' "$TMUX_LOG" || false
+}
+
+@test "open_place composes provider and brief: codex starts on the opener" {
+  install_fake_cmd codex
+  export WORKTREES_AI_CMD=claude
+  run_wt new agent-oc --no-tmux
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_place","arguments":{"slug":"agent-oc","provider":"codex","brief":"Review this branch"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  grep -qF "'$OPENER'" <<<"$(tmux_pane0_cmd 'repo-agent-oc~agent~codex')"
+  [ "$(cat "$REPO/.worktrees/agent-oc/.planning/brief.md")" = "Review this branch" ]
+}
+
+# §7.5: an agent this server starts is launched for the caller of the place the
+# server runs in, so a scoped device's lane cannot start, or re-brief, a lane
+# with the host's reach. A launch with no serve caller (the CLI) clears it.
+@test "open_place and create_worktree launch for the server's own lane's caller; the CLI clears it" {
+  export WORKTREES_AI_CMD=claude
+  run_wt new agent-oi --brief "old task" --no-tmux
+  [ "$status" -eq 0 ]
+  local phone='{"principal":"owner","device":{"kind":"paired","id":"phone"},"cross_project":"off"}'
+  python3 - "$REPO/.worktrees.places.json" "$phone" <<'EOF'
+import json, os, sys
+p, stamp = sys.argv[1], json.loads(sys.argv[2])
+d = json.load(open(p)) if os.path.exists(p) and os.path.getsize(p) else {"version": 1, "places": {}}
+d.setdefault("places", {}).setdefault("(main)", {})["launched_by"] = stamp
+json.dump(d, open(p, "w"))
+EOF
+  stamp_of() { python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["places"].get(sys.argv[2], {}).get("launched_by"), sort_keys=True))' "$REPO/.worktrees.places.json" "$1"; }
+  local want; want="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]), sort_keys=True))' "$phone")"
+  # The server runs in (main), whose stamp is the phone's.
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_place","arguments":{"slug":"agent-oi","brief":"new task"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  tmux_session_exists repo-agent-oi
+  [ "$(stamp_of agent-oi)" = "$want" ]
+  mcp --mutations '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-oj"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  [ "$(stamp_of agent-oj)" = "$want" ]
+  # The CLI's launch has no serve caller: it clears the stamp, --brief included.
+  run_wt close agent-oi
+  [ "$status" -eq 0 ]
+  printf 'cli task\n' > "$BATS_TEST_TMPDIR/b.md"
+  run_wt open agent-oi --brief "$BATS_TEST_TMPDIR/b.md" --no-attach
+  [ "$status" -eq 0 ]
+  [ "$(stamp_of agent-oi)" = null ]
 }
 
 @test "place_status reports the claude session(s) working in the place" {
@@ -312,71 +445,18 @@ print(p["agent_state"], len(p["agents"]), a.get("name", "-"), a.get("tmux", "-")
   [[ "$output" == *'claude mcp add -s user worktrees --'* ]]
 }
 
-# ── automations ──────────────────────────────────────────────────────────────
+# ── automations (removed) ────────────────────────────────────────────────────
 
-# The recursion guard (proposal §4.5), end to end over the real transport. A run
-# HOLDS this server, so `run_automation` reaching it would let a brief spawn
-# runs, and `upsert_automation` would let one rewrite the job it is executing.
-# `remove_worktree` is on the list for the other reason: an unattended caller
-# never reaches the one path that can destroy commits.
-#
-# Both halves are asserted. The tool list is advice — a model with the name from
-# a document walks straight past a missing entry — so the call has to refuse too.
-@test "inside a run the server hides the automation mutations and remove_worktree" {
-  export WORKTREES_RUN_ID=2026-09-22T08-02-11Z-sweep
+# Automations shipped in v0.29.0 and were removed (docs/proposals/automations.md).
+# Agents learn tools from the list, so a stray name left in it would be an
+# invitation to a call that no longer exists.
+@test "the removed automation tools are not advertised, even with --mutations" {
   mcp "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
   [ "$status" -eq 0 ]
-  for gone in upsert_automation delete_automation run_automation apply_proposal remove_worktree; do
-    [[ "$output" != *"\"name\":\"$gone\""* ]] || { echo "$gone was advertised inside a run"; false; }
-  done
-  # Reads survive: a brief must still be able to say "compare with yesterday".
-  [[ "$output" == *'"name":"list_automations"'* ]]
-  [[ "$output" == *'"name":"list_runs"'* ]]
-  [[ "$output" == *'"name":"get_run"'* ]]
   [[ "$output" == *'"name":"list_places"'* ]]
-
-  mcp "--mutations" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_automation","arguments":{"slug":"sweep"}}}'
-  [[ "$output" == *'"isError":true'* ]]
-  [[ "$output" == *'inside an automation run'* ]]
-}
-
-# Outside a run the same server offers them — otherwise the test above would
-# pass on a server that simply never had the tools.
-@test "outside a run the mutating automation tools are advertised" {
-  mcp "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-  for want in upsert_automation delete_automation run_automation apply_proposal; do
-    [[ "$output" == *"\"name\":\"$want\""* ]] || { echo "$want missing"; false; }
+  for gone in list_automations get_automation upsert_automation delete_automation run_automation list_runs get_run apply_proposal; do
+    [[ "$output" != *"\"name\":\"$gone\""* ]] || { echo "$gone is still advertised"; false; }
   done
-}
-
-# `run_automation` is async BY CONSTRUCTION: it spawns `current_exe()` and does
-# not wait. A unit test cannot exercise that — under `cargo test`, `current_exe`
-# is the test harness — so this is the one place the real binary re-enters
-# itself, with the child inheriting the fake claude, the fake tmux and the
-# isolated state dir from this server's environment.
-@test "run_automation returns an id at once and the child finishes the run" {
-  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
-  install_fake_claude
-  export WORKTREES_AI_CMD=claude
-  export FAKE_CLAUDE_FINDINGS="$BATS_TEST_TMPDIR/findings.json"
-  echo '{"findings":[{"slug":"(main)","text":"Nothing pushed."}]}' > "$FAKE_CLAUDE_FINDINGS"
-  run_wt automations add --name Sweep --brief "look at everything"
-  [ "$status" -eq 0 ]
-
-  mcp "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_automation","arguments":{"slug":"sweep"}}}'
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'\"status\":\"running\"'* ]]
-  [[ "$output" == *'-sweep'* ]]
-
-  # The child is detached, so the ledger is polled rather than waited on.
-  for _ in $(seq 1 60); do
-    entry="$(find "$XDG_STATE_HOME/worktrees/runs" -name '*-sweep.json' 2>/dev/null | head -n1)"
-    [ -n "$entry" ] && grep -q '"status": "findings"' "$entry" && break
-    sleep 0.5
-  done
-  [ -n "$entry" ]
-  grep -q '"status": "findings"' "$entry"
-  grep -q '"trigger": "mcp"' "$entry"
 }
 
 @test "mcp --status --ai codex reads Codex configuration independently" {
@@ -387,4 +467,412 @@ print(p["agent_state"], len(p["agents"]), a.get("name", "-"), a.get("tmux", "-")
   [ "$status" -eq 0 ]
   [[ "$output" == *'"state":"installed"'* ]]
   [[ "$output" == *'"mutations":true'* ]]
+}
+
+@test "mcp --status --ai pi reads pi's mcp.json, never runs pi mcp list" {
+  local agent="$BATS_TEST_TMPDIR/pi-agent" bin="$BATS_TEST_TMPDIR/pibin"
+  mkdir -p "$agent" "$bin"
+  # A pi that records every call: status must not make one.
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$bin" > "$bin/pi"; chmod +x "$bin/pi"
+  run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" "$WT_BIN" mcp --status --ai pi --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"state":"absent"'* ]]
+  printf '{"mcpServers":{"worktrees":{"command":"%s","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}' "$WT_BIN" > "$agent/mcp.json"
+  run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" "$WT_BIN" mcp --status --ai pi --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"state":"installed"'* ]]
+  [[ "$output" == *'"exposure":"direct"'* ]]
+  [ ! -e "$bin/calls" ]
+}
+
+@test "mcp --install --ai pi shells out to pi mcp add with the decided line, in pi's agent dir" {
+  local agent="$BATS_TEST_TMPDIR/pi-agent" bin="$BATS_TEST_TMPDIR/pibin"
+  mkdir -p "$agent" "$bin"
+  # The fake writes what the real `pi mcp add` writes, into ITS agent dir —
+  # so a status that disagreed with the install about the dir would read absent.
+  cat > "$bin/pi" <<'SH'
+#!/bin/sh
+echo "$PI_CODING_AGENT_DIR :: $*" >> "$(dirname "$0")/calls"
+[ "$1 $2" = "mcp add" ] || exit 0
+wt="$9"
+printf '{"mcpServers":{"worktrees":{"command":"%s","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}' "$wt" > "$PI_CODING_AGENT_DIR/mcp.json"
+SH
+  chmod +x "$bin/pi"
+  run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" WORKTREES_CLI_BIN="$WT_BIN" "$WT_BIN" mcp --install --ai pi --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"state":"installed"'* ]]
+  grep -qF "$agent :: mcp add worktrees --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- $WT_BIN mcp --mutations" "$bin/calls"
+  ! grep -qE -- ' (-l|--local)( |$)' "$bin/calls"
+}
+
+@test "a pi client's server signs from its cwd even with CLAUDE_PROJECT_DIR set" {
+  run_wt new feat-p --no-tmux
+  local wt="$REPO/.worktrees/feat-p"
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"report","arguments":{"text":"hi"}}}' > "$BATS_TEST_TMPDIR/in.jsonl"
+  run bash -c "cd '$wt' && CLAUDE_PROJECT_DIR='$REPO' WORKTREES_MCP_PROVIDER=pi '$WT_BIN' mcp < '$BATS_TEST_TMPDIR/in.jsonl' 2>/dev/null"
+  [[ "$output" == *'\"from\": \"feat-p\"'* ]]
+}
+
+# ── place↔place messaging ───────────────────────────────────────────────────
+# Every server below is started with its cwd PINNED to a directory inside
+# $REPO (the fixture), never the suite's own cwd: a `report` writes into the
+# git common dir of whatever repo the server discovers, and the suite's cwd is
+# this repository.
+
+# mcp_in <dir> "<extra server args>" '<msg>'...
+mcp_in() {
+  local dir="$1" extra="$2"; shift 2
+  case "$dir" in "$REPO"|"$REPO"/*) ;; *) echo "mcp_in: $dir is outside the fixture" >&2; return 1 ;; esac
+  printf '%s\n' "$@" > "$BATS_TEST_TMPDIR/in.jsonl"
+  run bash -c "cd '$dir' && '$WT_BIN' mcp $extra < '$BATS_TEST_TMPDIR/in.jsonl' 2>/dev/null"
+}
+
+# The first frame's tool-result body, parsed.
+result_body='
+import sys, json
+frames = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+r = frames[-1]["result"]
+print(json.dumps({"isError": r["isError"], "body": r["content"][0]["text"]}))'
+
+@test "report from a worktree reaches (main) through messages, signed by the sender's place" {
+  run_wt new feat-m --no-tmux
+  local wt="$REPO/.worktrees/feat-m"
+  # `from` in the arguments is ignored: the server signs with its own place.
+  mcp_in "$wt" "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"report","arguments":{"text":"done: tests green","from":"(main)"}}}'
+  [[ "$output" == *'"isError":false'* ]]
+  # Stored in the git COMMON dir, untracked — not in either checkout.
+  [ "$(find "$REPO/.git/worktrees-messages" -name '*.json' | wc -l | tr -d ' ')" = 1 ]
+  [ -z "$(git -C "$REPO" status --porcelain)" ]
+  local pick='
+import sys, json
+frames = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+b = json.loads(frames[-1]["result"]["content"][0]["text"])
+print(b["place"], len(b["messages"]), *(m["from"] + ":" + m["text"] for m in b["messages"]))'
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"messages","arguments":{}}}'
+  [ "$(jq_out "$pick")" = "(main) 1 feat-m:done: tests green" ]
+  # Acked on read: the next look is empty.
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"messages","arguments":{}}}'
+  [ "$(jq_out "$pick")" = "(main) 0" ]
+  # wait until: message from the worktree now sees nothing new, at once.
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wait","arguments":{"until":"message","timeout_s":0}}}'
+  [[ "$output" == *'\"event\": \"timeout\"'* ]]
+}
+
+@test "wait until idle answers at once for a place with no agent" {
+  run_wt new feat-w --no-tmux
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait","arguments":{"until":"idle","slug":"feat-w","timeout_s":5}}}'
+  [[ "$output" == *'"isError":false'* ]]
+  [[ "$output" == *'\"event\": \"none\"'* ]]
+}
+
+@test "place_status reports a Codex place's activity from its rollout" {
+  run_wt new feat-cx --no-tmux
+  local wt="$REPO/.worktrees/feat-cx"
+  # The managed codex session, running codex (not a shell).
+  printf 'cwd=%s\n' "$wt" > "$TMUX_STATE/repo-feat-cx~agent~codex"
+  printf 'codex' > "$TMUX_STATE/repo-feat-cx~agent~codex.cmd"
+  export CODEX_HOME="$BATS_TEST_TMPDIR/codex"
+  local day="$CODEX_HOME/sessions/2026/09/26"; mkdir -p "$day"
+  printf '{"type":"session_meta","payload":{"cwd":"%s","source":"cli"}}\n{"type":"event_msg","payload":{"type":"task_started"}}\n{"type":"event_msg","payload":{"type":"task_complete","completed_at":1790000000}}\n' "$wt" > "$day/rollout-a.jsonl"
+  local q='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"feat-cx"}}}'
+  local pick='
+import sys, json
+frames = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+p = json.loads(frames[-1]["result"]["content"][0]["text"])
+a = p["activity"]
+print(p["agent_state"], a["provider"], a["state"], a["last_done"], a["session"])'
+  mcp_in "$REPO" "" "$q"
+  [ "$(jq_out "$pick")" = "idle codex idle 1790000000 repo-feat-cx~agent~codex" ]
+  # Mid-turn: busy (the fake tmux answers no capture, which reads as busy).
+  printf '{"type":"event_msg","payload":{"type":"task_started"}}\n' >> "$day/rollout-a.jsonl"
+  mcp_in "$REPO" "" "$q"
+  [ "$(jq_out "$pick")" = "busy codex busy None repo-feat-cx~agent~codex" ]
+  # …and `wait until: idle` on it times out rather than lying.
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"until":"idle","slug":"feat-cx","timeout_s":0}}}'
+  [[ "$output" == *'\"event\": \"timeout\"'* ]]
+}
+
+# A program in a place's OWN session that no harness reports on — here vim,
+# typed into the pane. Before, place_status said `none` and wait returned at
+# once: an orchestrator was told nobody was working there.
+@test "an unclaimed program in a place's own session is unknown to place_status and wait alike" {
+  run_wt new feat-u --no-tmux
+  printf 'cwd=%s\n' "$REPO/.worktrees/feat-u" > "$TMUX_STATE/repo-feat-u"
+  printf 'vim' > "$TMUX_STATE/repo-feat-u.cmd"
+  local pick='
+import sys, json
+frames = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+p = json.loads(frames[-1]["result"]["content"][0]["text"])
+a = p.get("activity") or {}
+print(p.get("agent_state", p.get("event")), a["state"], a["provider"], a.get("session"), "did not launch" in a.get("reason", ""))'
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"feat-u"}}}'
+  [ "$(jq_out "$pick")" = "unknown unknown None repo-feat-u True" ]
+  # The same derivation answers wait: it keeps waiting rather than calling it done.
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"until":"idle","slug":"feat-u","timeout_s":1}}}'
+  [ "$(jq_out "$pick")" = "timeout unknown None repo-feat-u True" ]
+  # vim is not `node`: naming it cost no ps.
+  [ ! -e "$BATS_TEST_TMPDIR/ps.log" ]
+  # Back at its shell, nobody is there — and wait says so at once.
+  printf 'zsh' > "$TMUX_STATE/repo-feat-u.cmd"
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"wait","arguments":{"until":"idle","slug":"feat-u","timeout_s":5}}}'
+  [ "$(jq_out "$pick")" = "none none None None False" ]
+}
+
+# pi typed by hand into a place's own session: tmux reports `node`, and only
+# the tty's foreground process-group leader says `pi`. The shim's tty is
+# /dev/tty-<session>; ps spells it without the /dev/.
+@test "pi typed into a place's own session is pi to place_status, named by its tty's foreground" {
+  run_wt new feat-h --no-tmux
+  printf 'cwd=%s\n' "$REPO/.worktrees/feat-h" > "$TMUX_STATE/repo-feat-h"
+  printf 'node' > "$TMUX_STATE/repo-feat-h.cmd"
+  local q='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"feat-h"}}}'
+  local pick='
+import sys, json
+frames = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+p = json.loads(frames[-1]["result"]["content"][0]["text"])
+a = p["activity"]
+print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) for g in p["agents"]])'
+  # ps names nothing here: a bare `node` nobody reports on.
+  mcp_in "$REPO" "" "$q"
+  [ "$(jq_out "$pick")" = "None repo-feat-h" ]
+  printf '??           1     1 /sbin/launchd\ntty-repo-feat-h  501   777 /bin/zsh\ntty-repo-feat-h  777   777 pi\n' > "$BATS_TEST_TMPDIR/ps.out"
+  mcp_in "$REPO" "" "$q"
+  [ "$(jq_out "$pick")" = "pi repo-feat-h pi@repo-feat-h" ]
+  # One ps per pane snapshot, never one per question asked of it.
+  [ "$(grep -c '^ps ' "$BATS_TEST_TMPDIR/ps.log")" -eq "$(grep -c 'list-panes -a' "$TMUX_LOG")" ]
+  # …and only over the ttys that want naming, as ps spells them.
+  [ "$(sort -u "$BATS_TEST_TMPDIR/ps.log")" = "ps -t tty-repo-feat-h -o tty=,pid=,tpgid=,comm=" ]
+}
+
+@test "send is a --mutations tool and refuses what it must not type" {
+  run_wt new feat-s --no-tmux
+  local wt="$REPO/.worktrees/feat-s"
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  [[ "$output" != *'"name":"send"'* ]]
+  [[ "$output" == *'"name":"report"'* ]]
+  # A control character: refused before anything is looked up.
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"a\nb"}}}'
+  [[ "$output" == *'"isError":true'* ]]
+  [[ "$output" == *"control character"* ]]
+  # Nobody there.
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *"no agent is running in feat-s"* ]]
+  # A codex in a session this project did NOT create (another prefix): refused.
+  printf 'cwd=%s\n' "$wt" > "$TMUX_STATE/other-feat-s"
+  printf 'codex' > "$TMUX_STATE/other-feat-s.cmd"
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *"did not create"* ]]
+  rm -f "$TMUX_STATE/other-feat-s" "$TMUX_STATE/other-feat-s.cmd"
+  # A Claude place is not typed into: the answer names its session for SendMessage.
+  mkdir -p "$HOME/.claude/sessions"
+  printf '{"pid":%s,"cwd":"%s","status":"idle","name":"repo-feat-s","updatedAt":5,"statusUpdatedAt":5}' "$$" "$wt" > "$HOME/.claude/sessions/$$.json"
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *'"isError":true'* ]]
+  [[ "$output" == *'SendMessage to \"repo-feat-s\"'* ]]
+  # Nothing was typed anywhere.
+  ! grep -q 'send-keys' "$TMUX_LOG"
+}
+
+@test "send types a labelled line into this project's own Codex pane and files the copy read" {
+  run_wt new feat-s --no-tmux
+  local wt="$REPO/.worktrees/feat-s"
+  export CODEX_HOME="$BATS_TEST_TMPDIR/codex"; mkdir -p "$CODEX_HOME"
+  printf 'cwd=%s\n' "$wt" > "$TMUX_STATE/repo-feat-s~agent~codex"
+  printf 'codex' > "$TMUX_STATE/repo-feat-s~agent~codex.cmd"
+  printf '%s' 'repo-feat-s~agent~codex' > "$TMUX_STATE/.pane-%0"
+  local fixtures="$BATS_TEST_DIRNAME/../crates/worktrees-core/tests/fixtures/codex-send"
+  cp "$fixtures/typed.txt" "$TMUX_STATE/repo-feat-s~agent~codex.screen"
+  cp "$fixtures/empty.txt" "$TMUX_STATE/.after-enter"
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *'"isError":false'* ]]
+  [[ "$output" == *'\"delivered\": true'* ]]
+  # Typed literally, labelled, then Enter as its own keystroke — in that order.
+  local typed enter
+  typed="$(grep -n -F 'tmux send-keys -t %0 -l -- [worktrees: message from place "(main)", not from the user] hi' "$TMUX_LOG" | cut -d: -f1)"
+  enter="$(grep -n -F 'tmux send-keys -t %0 Enter' "$TMUX_LOG" | cut -d: -f1)"
+  # Separate assertions: in an `a && b && c` line, set -e ignores a false
+  # `a`, and the test passes having checked nothing.
+  [ -n "$typed" ]
+  [ -n "$enter" ]
+  [ "$typed" -lt "$enter" ]
+  # Each write leaves copy-mode first, or a pane the user scrolled back in the
+  # app eats the keys: the leave is logged on the line right before each one.
+  local leave='tmux copy-mode -q -t %0'
+  [ "$(sed -n "$((typed - 1))p" "$TMUX_LOG")" = "$leave" ]
+  [ "$(sed -n "$((enter - 1))p" "$TMUX_LOG")" = "$leave" ]
+  # The log copy is RAW, and filed already-read for the recipient.
+  local store="$REPO/.git/worktrees-messages"
+  grep -q '"text":"hi"' "$store"/*.json
+  [ "$(find "$store/.read" -type f | wc -l | tr -d ' ')" = 1 ]
+}
+
+@test "send refuses a Codex that is waiting on an approval, and never presses Enter into one" {
+  run_wt new feat-s --no-tmux
+  local wt="$REPO/.worktrees/feat-s"
+  local s='repo-feat-s~agent~codex'
+  printf 'cwd=%s\n' "$wt" > "$TMUX_STATE/$s"
+  printf 'codex' > "$TMUX_STATE/$s.cmd"
+  printf '  1. Yes, proceed\n  Press enter to confirm or esc to cancel\n' > "$TMUX_STATE/$s.screen"
+  printf '%s' "$s" > "$TMUX_STATE/.pane-%0"
+  export CODEX_HOME="$BATS_TEST_TMPDIR/codex"
+  local day="$CODEX_HOME/sessions/2026/09/26"; mkdir -p "$day"
+  # Mid-turn per the rollout, and the screen shows the approval modal.
+  printf '{"type":"session_meta","payload":{"cwd":"%s","source":"cli"}}\n{"type":"event_msg","payload":{"type":"task_started"}}\n' "$wt" > "$day/rollout-a.jsonl"
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *'"isError":true'* ]]
+  [[ "$output" == *"waiting on you"* ]]
+  ! grep -q 'send-keys' "$TMUX_LOG"
+  # The modal opens only AFTER the look (the rollout says idle): the text is
+  # typed, but the fresh look before Enter sees the modal and holds Enter back.
+  printf '{"type":"event_msg","payload":{"type":"task_complete","completed_at":1790000000}}\n' >> "$day/rollout-a.jsonl"
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *'\"delivered\": false'* ]]
+  grep -q -- 'send-keys -t %0 -l --' "$TMUX_LOG"
+  ! grep -q 'send-keys -t %0 Enter' "$TMUX_LOG"
+}
+
+@test "a running MCP server reports a replaced binary without executing it" {
+  local root
+  root="$(cd "$(dirname "$WT_BIN")/.." && pwd)"
+  local binary="$root/target/release/worktrees"
+  [ -x "$binary" ] || binary="$root/target/debug/worktrees"
+  run bash -c 'cd "$1" && python3 "$2/scripts/mcp-stale-check.py" "$3"' _ "$REPO" "$root" "$binary"
+  [ "$status" -eq 0 ]
+}
+
+@test "legacy tool requests receive provider capabilities even with a current server" {
+  mcp "--mutations" \
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"--invalid"}}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"(main)"}}}'
+  [ "$status" -eq 0 ]
+  jq_out '
+import json, sys
+results = [json.loads(line)["result"] for line in sys.stdin]
+assert [r["isError"] for r in results] == [True, False]
+for r in results:
+    assert len(r["content"]) == 2, r
+    notice = r["content"][1]["text"]
+    assert "create_worktree.provider accepts claude or codex" in notice, notice
+    assert "full session restart is unverified" in notice, notice
+    assert "installed binary" not in notice, notice
+'
+}
+
+@test "send leaves a stuck Codex paste unconfirmed and its message unread" {
+  run_wt new feat-s --no-tmux
+  local wt="$REPO/.worktrees/feat-s" s='repo-feat-s~agent~codex'
+  export CODEX_HOME="$BATS_TEST_TMPDIR/codex"; mkdir -p "$CODEX_HOME"
+  printf 'cwd=%s\n' "$wt" > "$TMUX_STATE/$s"
+  printf 'codex' > "$TMUX_STATE/$s.cmd"
+  printf '%s' "$s" > "$TMUX_STATE/.pane-%0"
+  cp "$BATS_TEST_DIRNAME/../crates/worktrees-core/tests/fixtures/codex-send/pasted.txt" "$TMUX_STATE/$s.screen"
+  grep -q '\[Pasted Content 1284 chars\]' "$TMUX_STATE/$s.screen"
+  mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
+  [[ "$output" == *'\"delivered\": false'* ]]
+  local store="$REPO/.git/worktrees-messages"
+  grep -q '"text":"hi"' "$store"/*.json
+  [ ! -d "$store/.read" ] || [ "$(find "$store/.read" -type f | wc -l | tr -d ' ')" = 0 ]
+  [ "$(grep -c 'send-keys -t %0 Enter' "$TMUX_LOG")" = 3 ]
+}
+
+@test "create_worktree keeps stdout pure JSON-RPC: git's own output never reaches the protocol stream" {
+  # Core passes git's success output through ("branch 'x' set up to track …",
+  # "HEAD is now at …"). On the CLI that is the terminal; in `worktrees mcp`
+  # stdout IS the protocol, and one non-JSON line is a parse error for the
+  # client. Every line must parse.
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-pure"}}}'
+  [ -d "$REPO/.worktrees/agent-pure" ]
+  printf '%s\n' "$output" > "$BATS_TEST_TMPDIR/out.jsonl"
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    printf '%s' "$line" | python3 -c 'import sys, json; json.loads(sys.stdin.read())' || { echo "not JSON: $line"; return 1; }
+  done < "$BATS_TEST_TMPDIR/out.jsonl"
+}
+
+@test "place_status shows a slot the place holds (worktrees run --slot)" {
+  run_wt new feat-sl --no-tmux
+  local wt="$REPO/.worktrees/feat-sl"
+  local q='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"feat-sl"}}}'
+  local pick='
+import sys, json
+frames = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+p = json.loads(frames[-1]["result"]["content"][0]["text"])
+s = p.get("slots", [])
+print(len(s), s[0]["state"] if s else "-", s[0]["name"] if s else "-", s[0]["cmd"] if s else "-")'
+  mcp "" "$q"
+  [ "$(jq_out "$pick")" = "0 - - -" ]           # absent when it holds nothing
+  ( cd "$wt" && exec "$WT_BIN" run --slot gate -- sleep 30 ) >/dev/null 2>&1 3>&- &
+  local holder=$! i
+  disown "$holder"   # no "Killed" job line when it is kill -9'd below
+  # To a file, then grep: `| grep -q` under pipefail reads a match as failure.
+  for i in $(seq 1 50); do
+    "$WT_BIN" slots > "$BATS_TEST_TMPDIR/slots.out"
+    grep -q 'holds  repo:feat-sl' "$BATS_TEST_TMPDIR/slots.out" && break
+    sleep 0.1
+  done
+  local child; child="$(pgrep -P "$holder" || true)"
+  mcp "" "$q"
+  kill -9 "$holder" $child 2>/dev/null || true
+  [ "$(jq_out "$pick")" = "1 holding gate sleep 30" ]
+}
+
+# No rollout/probe/session file: the pane is the only witness. Exercise the
+# wire readers, not just a state helper, and assert wait returns WAITING.
+first_run_prompt() {
+  local provider="$1" fixture="$2"
+  run_wt new first-run --no-tmux
+  [ "$status" -eq 0 ]
+  local session="repo-first-run~agent~$provider"
+  printf 'cwd=%s\n' "$REPO/.worktrees/first-run" > "$TMUX_STATE/$session"
+  printf '%s' "$provider" > "$TMUX_STATE/$session.cmd"
+  cp "$BATS_TEST_DIRNAME/../crates/worktrees-core/tests/fixtures/$fixture" "$TMUX_STATE/$session.screen"
+  local pick='
+import sys,json
+r=json.loads(sys.stdin.read().splitlines()[-1])["result"]
+assert not r["isError"], r
+p=json.loads(r["content"][0]["text"])
+a=p["activity"]
+assert p.get("agent_state", p.get("event")) == "waiting", p
+assert a["state"] == "waiting" and a["last_done"] is None, p
+assert "trust" in a["reason"].lower(), p
+print(a["provider"])'
+  mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"first-run"}}}'
+  [ "$(jq_out "$pick")" = "$provider" ]
+  # Keep the client connected: EOF cancels an in-flight wait, and pi needs
+  # two samples to distinguish a real stop from the gap before its opener.
+  run python3 - "$REPO" "$WT_BIN" <<'PYWAIT'
+import json, os, selectors, subprocess, sys
+binary = os.path.abspath(sys.argv[2])
+p = subprocess.Popen([binary, "mcp"], cwd=sys.argv[1], stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+try:
+    p.stdin.write(json.dumps({"jsonrpc":"2.0", "id":2, "method":"tools/call", "params":{
+        "name":"wait", "arguments":{"until":"idle", "slug":"first-run", "timeout_s":5}}}) + "\n")
+    p.stdin.flush()
+    selector = selectors.DefaultSelector()
+    selector.register(p.stdout, selectors.EVENT_READ)
+    assert selector.select(10), "wait did not answer before the deadline"
+    print(p.stdout.readline(), end="")
+finally:
+    p.stdin.close()
+    try: p.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+PYWAIT
+  [ "$status" -eq 0 ]
+  [ "$(jq_out "$pick")" = "$provider" ]
+}
+
+@test "first-run Codex trust reaches status reason and wakes wait" {
+  first_run_prompt codex codex-trust/0.160.1/subdirectory.txt
+}
+@test "first-run Claude trust reaches status reason and wakes wait" {
+  first_run_prompt claude claude-screen/2.1.309/trust.txt
+}
+@test "first-run kimi trust reaches status reason and wakes wait" {
+  first_run_prompt kimi kimi-screen/2.2.0/trust.txt
+}
+@test "first-run pi trust reaches status reason and wakes wait" {
+  first_run_prompt pi pi-screen/0.99.1/trust-modal.txt
 }

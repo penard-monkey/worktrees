@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::config::resolve_prefix_from;
+use crate::config::{legacy_prefix_from, resolve_prefix_from};
 use crate::error::{Result, WtError};
 use crate::model::{LsJson, Place, PlaceRef, Stray, TmuxSession, SCHEMA_VERSION};
 use crate::projcfg;
@@ -67,12 +67,101 @@ impl Project {
         let main_root = canon(PathBuf::from(&git_common).join(".."))
             .ok_or_else(|| WtError::new("cannot resolve main checkout"))?;
         let wt_root = format!("{main_root}/.worktrees");
-        let prefix = resolve_prefix(&main_root);
-        Ok(Project { main_root, git_common, wt_root, prefix, clock: SysClock::detect() })
+        let (prefix, legacy) = resolve_prefix(&main_root);
+        let p = Project { main_root, git_common, wt_root, prefix, clock: SysClock::detect() };
+        if let Some(old) = legacy {
+            p.rename_legacy_sessions(&old);
+        }
+        Ok(p)
+    }
+
+    /// A `Project` for tests that need one only to pass it along — the paths
+    /// are derived, nothing on disk is touched. `clock` is private, so a
+    /// struct literal is not available outside this module and `discover`
+    /// wants a real repository.
+    #[cfg(test)]
+    pub(crate) fn for_test(main_root: &str) -> Project {
+        Project {
+            main_root: main_root.to_string(),
+            git_common: format!("{main_root}/.git"),
+            wt_root: format!("{main_root}/.worktrees"),
+            prefix: crate::config::sanitize_prefix(
+                Path::new(main_root).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str(),
+            ),
+            clock: SysClock::detect(),
+        }
     }
 
     pub fn session_name(&self, slug: &str) -> String {
-        format!("{}-{}", self.prefix, slug).replace('.', "-")
+        session_name_under(&self.prefix, slug)
+    }
+
+    /// The tmux session actually LIVING in place `slug` (directory `dir`),
+    /// whatever it is named, per the snapshot `panes`: the canonical name when
+    /// it exists, else any session with a pane cwd'd there (`PaneList::
+    /// session_in`, preferring the AI pane `ai_word` names).
+    ///
+    /// THE rule, and the only copy: `ops::live_session` (`close`, `rm`,
+    /// `doctor`), the snapshot (`place_json`) and serve's agent rows all call
+    /// it, so a session the nav shows as a place's is the session `close`
+    /// kills and the one `agent_turns` reads. The rows once looked up the
+    /// canonical name alone, and a project whose folder was renamed (its
+    /// prefix with it) showed a live Claude in the nav while every row
+    /// answered "no agent is running in this place".
+    ///
+    /// `(main)` excludes `.worktrees/`: worktree dirs nest under the main
+    /// root, so without it main would adopt (and `close`/`rm` would kill) a
+    /// worktree's session.
+    pub fn live_session_in(&self, slug: &str, dir: &str, panes: &tmux::PaneList, ai_word: &str) -> Option<String> {
+        let canonical = self.session_name(slug);
+        if panes.has_session(&canonical) {
+            return Some(canonical);
+        }
+        let exclude = (slug == "(main)").then_some(self.wt_root.as_str());
+        panes.session_in(dir, ai_word, exclude)
+    }
+
+    /// Gap 8's other half: a session an older binary named under `legacy`, the
+    /// prefix the rule before gap 8 made (`config::legacy_prefix_from`), is
+    /// renamed to the name the current prefix renders, once per process per
+    /// repo, the first time the repo is discovered. Only a prefix the change
+    /// touched gets here (it began with `-`, or with a character the
+    /// allow-list maps to one, as `.dotfiles` does), so every other repo pays
+    /// nothing, not even the `list-sessions`.
+    ///
+    /// Only this repo's EXACT names move (`legacy_renames`): the slugs are the
+    /// directories under `.worktrees/` plus `(main)`, the same set
+    /// `place_index` lists, read without a git call.
+    ///
+    /// Renamed rather than left to adoption by pane cwd (`ops::live_session`),
+    /// which would find the place's own session but not its provider sidecars:
+    /// codex, pi and kimi activity look those up by the CANONICAL name. A pane
+    /// attached to the session stays attached (tmux attaches the session, not
+    /// the name), and a claude in it keeps the `--name` it was launched with,
+    /// which is what claude's messaging addresses and what `place_status`
+    /// reports.
+    ///
+    /// Once per process because the app's poll discovers every project every
+    /// few seconds. A session an older binary still running makes AFTER the
+    /// sweep is adopted by pane cwd, and swept by the next process that
+    /// discovers the repo.
+    fn rename_legacy_sessions(&self, legacy: &str) {
+        static SWEPT: std::sync::Mutex<std::collections::BTreeSet<String>> =
+            std::sync::Mutex::new(std::collections::BTreeSet::new());
+        if !SWEPT.lock().map(|mut s| s.insert(self.main_root.clone())).unwrap_or(false) {
+            return;
+        }
+        let live = tmux::session_names();
+        let head = format!("{legacy}-");
+        if !live.iter().any(|s| s.starts_with(&head)) {
+            return;
+        }
+        let slugs: Vec<String> = std::iter::once("(main)".to_string())
+            .chain(self.worktree_dirs().iter().map(|d| basename(d)))
+            .collect();
+        for (old, new) in legacy_renames(legacy, &self.prefix, &slugs, &live) {
+            tmux::rename_session(&old, &new);
+        }
     }
 
     /// The claude config dir in effect for THIS repo — the bound profile's, or
@@ -105,6 +194,15 @@ impl Project {
     /// Registered worktrees this tool cannot see — see `model::Stray`.
     pub fn stray_worktrees(&self) -> Vec<Stray> {
         strays_from(&self.worktree_list(), &self.main_root, &self.wt_root)
+    }
+
+    /// Every place as `(slug, path)`: `(main)` first, then each directory of
+    /// `.worktrees/` — `place_index`'s places without its `git worktree list`,
+    /// for a caller that only needs to know where agents can run.
+    pub fn place_dirs(&self) -> Vec<(String, String)> {
+        std::iter::once(("(main)".to_string(), self.main_root.clone()))
+            .chain(self.worktree_dirs().into_iter().map(|d| (basename(&d), d)))
+            .collect()
     }
 
     /// Sorted (glob-order) worktree subdirs of `.worktrees/`.
@@ -310,29 +408,22 @@ impl Project {
     fn place_json(&self, dir: &str, is_main: bool, reg: &HashSet<String>, panes: Option<&tmux::PaneList>, ai_word: &str, base_ref: &str, claude_root: &Path) -> Place {
         let slug = if is_main { "(main)".to_string() } else { basename(dir) };
         let canonical = self.session_name(&slug);
-        let codex_session = crate::tmux::codex_session_name(&canonical);
-        let claude_session = crate::tmux::claude_session_name(&canonical);
-        // Canonical name first (exact match). If it's down, adopt any session
-        // with a pane cwd'd in this dir — the SAME session `open` reuses. Without
-        // this an adopted (foreign-named) session read as "down", the app never
-        // mounted its terminal, and Enter looked dead. For MAIN, exclude
-        // `.worktrees/`: worktree dirs nest under the main root, so without the
-        // exclusion any live worktree session would falsely read as main's.
+        let sidecar = crate::provider::PROVIDERS.iter().map(|p| p.sidecar_name(&canonical))
+            .find(|name| panes.is_some_and(|pl| pl.has_session(name)));
+        // Canonical name first, else any session with a pane cwd'd in this dir
+        // — the SAME session `open` reuses (`live_session_in`, the one rule).
+        // Without the adoption an adopted (foreign-named) session read as
+        // "down", the app never mounted its terminal, and Enter looked dead.
         //
-        // BOTH lookups answer from the prefetched pane list — zero per-place
-        // tmux shell-outs. The canonical check used `session_exists`, which is
-        // its own `list-sessions`, so an N-place snapshot paid N of them every
+        // Answered from the prefetched pane list — zero per-place tmux
+        // shell-outs. The canonical check used `session_exists`, which is its
+        // own `list-sessions`, so an N-place snapshot paid N of them every
         // poll. `has_session` is exact-match over the same snapshot and every
         // live session has at least one pane, so `list-panes -a` names them all.
-        let exclude = if is_main { Some(self.wt_root.as_str()) } else { None };
-        let (session, tmux_up) = if panes.is_some_and(|pl| pl.has_session(&canonical)) {
-            (canonical, true)
-        } else if let Some(adopted) = panes.and_then(|pl| pl.session_in(dir, ai_word, exclude)) {
-            (adopted, true)
-        } else if panes.is_some_and(|pl| pl.has_session(&claude_session)) {
-            (claude_session, true)
-        } else if panes.is_some_and(|pl| pl.has_session(&codex_session)) {
-            (codex_session, true)
+        let (session, tmux_up) = if let Some(live) = panes.and_then(|pl| self.live_session_in(&slug, dir, pl, ai_word)) {
+            (live, true)
+        } else if let Some(sidecar) = sidecar {
+            (sidecar, true)
         } else {
             (canonical, false)
         };
@@ -632,6 +723,10 @@ impl Project {
                 let _ = writeln!(f, "{p}");
             }
         }
+        // The chat's images (`feat/chat-images`): an agent saves a picture under
+        // `.worktrees-attachments/` on the skill's word, before any upload has
+        // made the folder or its exclusion, and `git add -A` must not take it.
+        let _ = crate::attach::ensure_excluded(Path::new(&self.git_common));
     }
 
     pub fn wt_root_dir(&self) -> &str {
@@ -640,8 +735,10 @@ impl Project {
 }
 
 /// Live prefix resolution — the impure half of `config::resolve_prefix_from`,
-/// which owns the order and the sanitization.
-fn resolve_prefix(main_root: &str) -> String {
+/// which owns the order and the sanitization. Second: the prefix an older
+/// binary made of the same inputs, when gap 8 changed it
+/// (`config::legacy_prefix_from`).
+pub(crate) fn resolve_prefix(main_root: &str) -> (String, Option<String>) {
     let env = std::env::var("WORKTREES_PREFIX").ok();
     let file = prefix_file(main_root);
     let project = projcfg::project_prefix(Path::new(main_root));
@@ -649,13 +746,41 @@ fn resolve_prefix(main_root: &str) -> String {
     // tier of the user rung too, and reading only the legacy kv file here was
     // why `prefix` in `config.toml` silently did nothing.
     let cfg = crate::config::user_cfg("prefix");
-    resolve_prefix_from(
-        env.as_deref(),
-        file.as_deref(),
-        project.as_deref(),
-        cfg.as_deref(),
-        &basename(main_root),
-    )
+    let fallback = basename(main_root);
+    let (e, f, p, c) = (env.as_deref(), file.as_deref(), project.as_deref(), cfg.as_deref());
+    (resolve_prefix_from(e, f, p, c, &fallback), legacy_prefix_from(e, f, p, c, &fallback))
+}
+
+/// A place's session name under `prefix`: `<prefix>-<slug>`, `.` → `-`.
+pub(crate) fn session_name_under(prefix: &str, slug: &str) -> String {
+    format!("{prefix}-{slug}").replace('.', "-")
+}
+
+/// Which of the `live` sessions to rename, as `(old, new)`. PURE.
+///
+/// A session moves only if its name is EXACTLY one this repo would have made
+/// under `legacy`: a place's session `<legacy>-<slug>` for one of `slugs`, or
+/// that name with a provider sidecar suffix (`~agent~<id>`, for a provider this
+/// build knows) or a dock-shell one (`~term`, `~term~<n>`). Anything else that
+/// merely starts with `<legacy>-` is not ours: another tool's session, or a
+/// place that no longer exists. A taken new name is left alone, since two
+/// sessions cannot share one and the old one is still found by pane cwd.
+fn legacy_renames(legacy: &str, prefix: &str, slugs: &[String], live: &[String]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for slug in slugs {
+        let (old, new) = (session_name_under(legacy, slug), session_name_under(prefix, slug));
+        for name in live {
+            let Some(rest) = name.strip_prefix(&old) else { continue };
+            let ours = rest.is_empty()
+                || crate::provider::PROVIDERS.iter().any(|p| rest == p.sidecar_suffix)
+                || tmux::shell_sidecar_index(&old, name).is_some();
+            let target = format!("{new}{rest}");
+            if ours && !live.contains(&target) {
+                out.push((name.clone(), target));
+            }
+        }
+    }
+    out
 }
 
 /// First line of `<main_root>/.worktree-prefix`, whitespace stripped; a file
@@ -680,7 +805,7 @@ pub(crate) fn prefix_file(main_root: &str) -> Option<String> {
 /// function is what keeps a profiled launch (which prefixes env onto the shell
 /// line) from quietly turning the match word into `CLAUDE_CONFIG_DIR=…` and
 /// degrading adoption to "first pane in the worktree".
-pub(crate) fn adopt_ai_word() -> String {
+pub fn adopt_ai_word() -> String {
     crate::profile::ai_word_of(&crate::config::resolve_ai_cmd(None))
 }
 
@@ -814,5 +939,54 @@ worktree /w/repo-design-skills\nHEAD ddd\ndetached\n";
         assert_eq!(strays_from(&l, "/w/repo", "/w/repo/.worktrees/").len(), 2);
         // nothing registered beyond main + places → empty, never a phantom
         assert!(strays_from(&l[..2], "/w/repo", "/w/repo/.worktrees").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    /// Gap 8: a session an older binary named under the `-`-led prefix is given
+    /// the name the current one renders: a place's own session, `(main)`'s,
+    /// and their provider and dock-shell sidecars. Only EXACT names of this
+    /// repo's places move. A session that merely starts with `<old>-` (someone
+    /// else's `-dot-unrelated`, a place that no longer exists) is not ours, and
+    /// one whose new name is already taken is left for adoption by pane cwd.
+    #[test]
+    fn only_this_repos_exact_session_names_are_planned_onto_the_new_prefix() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        let slugs = s(&["(main)", "feat", "feat.v2", "x"]);
+        let live = s(&[
+            "-dot-(main)",
+            "-dot-feat",
+            "-dot-feat~agent~codex",
+            "-dot-feat~term",
+            "-dot-feat~term~3",
+            "-dot-feat-v2",
+            "-dot-x",
+            "_dot-x",
+            "-dot-unrelated",
+            "-dot-feat-extra",
+            "-dot-feat~agent~nope",
+            "-dotty-feat",
+            "work",
+        ]);
+        let got = legacy_renames("-dot", "_dot", &slugs, &live);
+        let want = s(&[
+            "-dot-(main)",
+            "-dot-feat",
+            "-dot-feat~agent~codex",
+            "-dot-feat~term",
+            "-dot-feat~term~3",
+            "-dot-feat-v2",
+        ]);
+        let want: Vec<(String, String)> = want.into_iter().map(|o| (o.clone(), format!("_{}", &o[1..]))).collect();
+        let mut got_sorted = got.clone();
+        got_sorted.sort();
+        let mut want_sorted = want.clone();
+        want_sorted.sort();
+        assert_eq!(got_sorted, want_sorted);
+        assert!(legacy_renames("-dot", "_dot", &slugs, &[]).is_empty());
+        assert!(legacy_renames("-dot", "_dot", &[], &live).is_empty(), "no places, nothing is ours");
     }
 }

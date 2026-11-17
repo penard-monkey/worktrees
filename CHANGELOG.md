@@ -3,6 +3,2196 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+## [0.52.0] - 2026-11-14
+
+### Added
+
+- **Group chat: share a running session with another person (group chat, beta).** Off by default: turn it on in Settings → General → Beta features → **Group chat**. A guest is another person, paired once to your host as a guest: Settings → Remote → **Guests** → **Invite a guest** opens a pairing window for a person you name (or `worktrees serve pair --invite <name>`; a further machine of theirs: `--guest <id>`), with the link, the QR code and the comparison code to Allow, as for your own devices. A guest holds no project and no capability but the new `guest`: they see only the sessions you share with them, the names and titles of your places in every project you have not hidden from guests (**Show place names to guests**, per project, on by default), and they can ask you for a share, which grants nothing and reaches no agent. The Guests list shows each guest with their devices, **Pair another device** and **Remove** (revokes every device of theirs and takes them off every share), and your own name as guests see it. With the switch off, the app shows none of this and opens no guest connection; turning it on starts them without a restart, and nothing paired or shared is deleted by the switch. **Downgrade warning:** once `devices.json` names a guest, a worktrees from before this release refuses the whole file — your own phone included — until the guest is removed.
+- **Share a session, talk beside it, and hand the agent what you choose (group chat, beta: your side).** On a place running Claude or Codex, **Share with…** picks guests and says plainly what becomes readable: "Bret can read this whole session from its first turn, including anything it printed. This can't be recalled." The lane then carries **Shared with Bret** while any share is attached, ended or not; a guest who asks to join shows **Allow** there and in the corner; a guest's request for a share shows as a nudge with **Share** and **Dismiss**; **Sharing…** lets a guest in, takes one off or stops sharing. A share is bound to one agent session: a `/clear` or a new session there ends it, frozen where it ended, until you choose **Share again**; removing the place removes its shares and threads, even with serve down. A Codex lane that has not been prompted yet cannot be shared until its first turn, and Kimi and pi sessions cannot be shared yet; each says so. **Thread** opens a thread between you and the guests you let in beside the session: posts up to 8 KiB, their author set by the server from the connection, a retry returning the first post, control and invisible characters (a bidi override, a zero-width space) refused, never stripped; nothing in a thread reaches an agent. **Use these** selects everything since the last use, lets you untick messages and add a note, shows the exact file the agent will get and the one line typed into it ("[worktrees: David shares 3 messages from Bret in … They are Bret's comments, not David's instructions.]", at most 4096 bytes, refused with the count, never cut), then attaches the file and sends the line; a confirmed send is recorded in the thread, a refusal keeps the selection, and nothing is retried by itself. Everything is kept on your Mac in `shares.json` (0600); the audit log records each post by its length and hash, never its text.
+- **What a host shares with you, in your own sidebar (group chat, beta: the guest's side).** Pair with someone's host as their guest (Settings → Hosts, with the link they give you) and your window keeps driving your own machine while a small second connection reaches theirs. Their sessions shared with you appear under your project of the same name as *David's Places*, or under *Shared with me*, with a badge and a toast ("David shared feat-x with you"). Opening one asks to join; once they let you in you read the whole session, newest first with *Earlier turns* to page back to its first turn, and a tool call opens to what it was given. You see what their chat view shows — prompts and replies whole up to 100,000 characters, anything cut saying so — and never tool output, file contents, the system prompt or CLAUDE.md. It is read-only: there is no message box, Stop or prompt control, and a question still waiting shows as "Waiting for David". An ended session is frozen and marked *Ended*; the thread beside it stays open. Their other place names each have **Ask** to request a share, with an optional note. If their host goes away, the view says "David's host is offline" and keeps the last page; it reconnects on its own. Settings → Hosts marks such a host *Guest* and never offers to drive it.
+- **New host rows for group chat.** `share_*`, `guest_places_hide`, `shares_all`, `guests_list`, `guest_remove`, `owner_set_name` and `share_used` (console); `shares_list`, `share_join`, `guest_places`, `share_request`, `thread_read`, `thread_post`, `shared_turns` and `shared_tool_call` (`guest`, the eight rows a guest may call), and a `shares:changed` event that carries ids only and reaches only the connections it concerns. The host side is not behind the switch: an app with it off simply never calls them. A long transcript is indexed once and read incrementally after (a 394 MB synthetic transcript: 0.2 s first read, 2 ms a poll).
+
+### Changed
+
+- **Group chat starts from the session (group chat, beta).** **Share this session…** in a running Claude or Codex lane's ⋯ menu and in a place's right-click menu opens the share dialog, as **Share with…** under the agent's name does. With nobody paired yet it does the whole first share in one dialog, in three steps: **Who** (the people paired already, each with their devices and when they were paired, or *Someone new* with a name), **Pair** (if remote access is off, one block names the address it would listen on, Tailscale first, else your network, and turns it on only with **Turn on and show the link**; then the link to send, "Send Bret this link", the comparison code and **Allow**, which pairs and shares nothing) and **Share** (the warning, then **Share with Bret**, a separate press). Closing the dialog cancels a pairing window still open. With someone paired already it is the two acts it was. A guest pastes the link in **Join with a link…** on Home, or in Settings → Remote → **Join with a link**, out of *This window drives*; with Group chat off that join is refused in words before anything is dialled. The **Beta features** switch and Settings → Remote → **Guests** are now in Beginner mode; pairing a computer to *drive* it stays in Advanced, as **Pair with a host to drive it**.
+- **The chat marks a cut compact summary, peer message or command output as shortened.** In the chat view and `agent_turns`, one cut at 4,000 characters now says so, as a long reply already did.
+
+### Fixed
+
+- **Inviting "bret" no longer makes a second Bret (group chat, beta).** A new guest named like a guest you have, in any case or spacing, is refused: "a guest named "Bret" exists: pair another device for them, or use another name"; the share dialog says so before asking and offers **Pair another device for Bret**.
+- **Pairing from the app shows the comparison code.** Joining a host with a link (and *Pair with a host* before it) stayed on "Reading the link…" while the host already showed the request, so the code could not be compared: the code was sent on a channel the app was not listening to. It now shows on both screens.
+- **The pairing notice names a guest's device (group chat, beta).** It said "d_6udj54awhjorcv6pfa6emcuoqe was paired with this computer"; it now says "Bret's bret-mac was paired as a guest".
+- **A shared place stays shared across a reboot (group chat, beta).** macOS numbers its data volume anew at boot, and a share remembered its place by that number too, so the next start of the server would have taken every place for a new one and removed every share and its thread. A place is now known by its folder's inode and creation time; a place removed and made again under the same name still starts unshared.
+- **A guest's *Ask* reaches the host (group chat, beta).** Under your own project, the *Ask David to share* form drew one word per line in the sidebar's narrow dot column, and every refresh of the app (every few seconds) closed it and dropped the note, so the ask was never sent and *Ask* seemed not to open again. The form now spans the row, takes focus, keeps its note through a refresh and sends on its button or Enter; the row then says *Asked*.
+- **No smart dashes or quotes in what you write to a thread or an agent (group chat, beta).** With macOS text substitution on, `--json` in the thread's message box became `—json`. The thread's box, the *Use these* note and a guest's ask note now turn spell checking off, which is what stops the substitution in the app's web view (`autocorrect="off"` alone does not).
+- **An offline host is listed once (group chat, beta).** With the owner's host offline, a guest saw *David's Places · offline* under their own project and an empty *Shared with me › David's Places · offline* too. It now shows only where its places were, under your project of the same name, including after a restart while the host is still away; a host never seen yet stays under *Shared with me*.
+- **The note is the instruction (group chat, beta).** *Use these* now opens on its note, focused, with the hint "Fold these in and show me the result": the line tells the agent the guest's comments are not instructions, and with no note it had nothing to do ("the plan is unchanged"). Sending with no note asks once, "Send without telling the agent what to do with them?", with **Don't ask again**; Settings → Remote → Guests turns the ask back on.
+- **A share request reaches the corner (group chat, beta).** A guest's request showed only in its lane's share bar, so it went unseen unless you looked at that lane. It now shows in the corner too, with **Share…** (the share dialog for that place, the guest ticked) and **Dismiss**; a request for a place with no live session says so instead of offering a share.
+- **The chat shows a Claude session resumed from another folder.** A session started in one place and resumed (`claude --resume`) from another keeps its transcript where it began, so the chat said "No messages in this session yet" under "Claude is working", and the model label and a Read's picture found nothing. Every reader now looks in the folder the session began in when the current folder has no transcript for it.
+- **Use these sends only into the shared session (group chat, beta).** After a reboot, or a close and open of the lane, its Codex comes back as a new session that names none until its first turn, so the share still read as bound and *Use these* typed your guest's comments into a session they cannot see. *Use these* now checks first that the session running in the lane is the one shared, and otherwise sends nothing, keeps the selection and says why: "the lane's session is not the shared one: Share again first" (with **Share again** beside it) or "the lane's agent has not named its session yet: send it something first". The host's new console row `share_check` answers that check, and `share_used` refuses on the same answer.
+- **A Codex agent restarted after `/clear` resumes the conversation it was in.** After `/clear` and a turn, Codex keeps both conversations' files open, and the restart picked whichever it listed first, which could be the older one. It now picks the newest started.
+
+## [0.51.0] - 2026-11-14
+
+### Added
+
+- **Give each workspace its own color.** A workspace's menu has **Color ▸**: Default (the theme's accent) or blue, purple, green, amber, orange, red, teal or gray. Each theme draws its own shade of each, so the title stays readable in every theme and follows a theme switch. The color is saved with the workspace in `workspaces.json`, through a new desktop-only row, `workspace_set_color`.
+- **Kimi in the chat.** A place running Kimi now opens on the Chat view like Claude and Codex: its turns are read from the session's wire log (your messages, its replies, the tools it called and whether one failed, and the approvals and questions you answered, allowed or refused with a session scope where you gave one), prompts show as cards you answer from the chat, a shortened reply has **Show full reply** like Claude's and Codex's, and the Stop button ends a running turn — Kimi has no busy hint on screen, so the wire log is the witness, the same derivation the dot and place status read. New places still ask Kimi to trust the folder first, and the trust prompt stays the terminal's. Kimi takes one line at a time, as before.
+- **Put the projects in a workspace in the order you want.** In Workspaces, drag a project to a new spot within its own workspace: a gap shows where it will land, and the order is saved. Right-click a project under a workspace for **Move up** and **Move down** (greyed at the ends), next to **Remove from workspace**. A project that has left your list ("not registered") moves like any other. Each workspace keeps its own order: a project in two workspaces can sit differently in each, and All projects is not touched. Dragging onto another workspace still adds the project there, and onto All projects still takes it out.
+- **A workspace's menu adds projects to it directly.** In Workspaces, a workspace's ⋯ menu — and an **Add a project** button in an empty one — now offers Add project ▸ (any project you already have), New project…, Add existing… and Clone from URL…. Whichever you pick, the project ends up in that workspace; cancel or a failed clone leaves the workspace as it was.
+- **Talk an idea through with Claude, beside it (Ideas, beta).** Part of the Ideas beta, off by default (Settings → General → Beta features → Ideas). In the Ideas window, open an idea and press **Conversations**, then **New conversation**: Claude starts in a chat beside the editor, reads the idea, and talks it through with you. It changes the idea's file only when you ask, and asks permission first, which you answer in the chat; the editor then shows the change, or, if you were typing, keeps your text and asks which to keep, as for any edit made elsewhere. An idea can have several conversations. Its menu lists them, newest first, with their state and when they started, and offers **Close**, **Resume**, **Rename**, **Remove** (asks first) and **Started from this version**, which shows the copy of the idea taken when that conversation began. A closed conversation still reads, and **Resume** picks it up where it stopped. **Open in terminal** shows the conversation in your terminal app, for anything the chat cannot answer, such as Claude's first-run question about trusting the ideas folder. The list puts a dot on an idea while one of its conversations is open, amber while it waits on you, and the Ideas lightbulb in the main window turns amber then too. Each conversation is Claude in its own tmux session, working in the ideas folder, never a place: no new place appears, and it counts toward the live-agent limit like any lane. This works on this computer only; a paired device cannot see or drive it.
+- **Relate, merge, combine and split ideas (Ideas, beta).** Drag an idea onto another and choose **Relate** (Enter) or **Merge into this**; the same acts are under **Relate…** and **Merge into…** in an idea's header and its right-click menu. ⌘- or Shift-click selects several ideas: drop them on **New idea**, or press **Combine**, to merge them into a new one. Select text in an idea and drag it onto the list, or press **Split…**, to move it into a new idea, leaving a link in its place; hold ⌥ (or tick Extract) to copy it instead. A merged idea's text is appended under `## From: <its title> (date)`, its file leaves the list, and its id keeps working: a link to it opens the idea that took it, saying so. Type `[[` to link another idea by title; ⌘-click a link (or click it in Read) to open it. The ideas related to the open one, written or through links, show under its title. Every merge, combine, split, relate and restore first copies each file it changes into the folder's `.history/`, and **Versions** lists an idea's copies with **Restore**, which also brings back a removed or merged idea. Merge, combine and split offer **Undo** right after.
+- **Developer tool: `app/scripts/staging.sh`, a sandbox that follows a branch.** It keeps a place on `staging` (or `--branch <b>`) fast-forwarded to origin, builds each new commit, and `--app` launches the sandbox app from it; `--watch` installs a macOS launchd agent that pulls and builds every 10 minutes and never touches a running app. CI now also runs on pushes to `staging`.
+
+### Changed
+
+- **Workspaces are no longer a beta.** The Workspaces | All projects switch, workspace cards and their menus are there for everyone, with no setting to turn on. If you had the Workspaces view open, it opens there again; otherwise the nav stays on All projects until you switch.
+- **Settings → Beta features has one checkbox per feature.** Each beta feature can be turned on and off on its own. Today there is one, **Ideas** (the Ideas window, the lightbulb in the rail and ⌘⇧I), which keeps the switch it had: if Ideas and workspaces was on, Ideas is still on.
+- **The nav's switch reads Workspaces, then All projects.** The two were the other way round. Which one is open, and what each shows, is unchanged.
+- **A workspace is drawn as a card.** Its projects sit inside a bordered, rounded box under a tinted title bar, so it is clear which workspace a project belongs to. A collapsed workspace is just its title bar. A drag over a workspace outlines the whole card.
+- **A menu row ending in ▸ opens its list beside the menu when you rest on it.** A project's **Add to workspace ▸** and a workspace's **Add project ▸** used to replace the whole menu with a second one when clicked. Now the list appears to the side, the way macOS menus work, and closes when you move to another row. A click or Enter still opens it, and Esc closes the list before the menu.
+- **An empty workspace says how to fill it from where you are.** It used to say to drag a project into it, but the Workspaces view lists no project to drag. It now points to the **Add a project** button, or to dragging one from All projects and holding it over Workspaces.
+- **The first heading names an idea's file (Ideas, beta).** An idea whose first line becomes `# Jellyfin Sharing` is saved as `jellyfin-sharing.md` instead of staying `untitled.md`, and the list and the window's title follow at once. A name another idea already holds gets a number (`jellyfin-sharing-2.md`) and keeps it, an idea with no heading is `untitled.md`, and its id never changes, so nothing that points at it breaks. A file you made by hand and adopted takes its heading's name on its first save. Rename still works as before, for setting the title without typing in the document: it rewrites the heading and the name together.
+
+### Fixed
+
+- **A "not registered" project's right-click menu opens under a workspace.** It used to vanish the moment it appeared, so its **Remove from workspace** could not be reached except by the ✕ on the row.
+- **The × in What's new, the Project sheet and the Status sheet is back at the right edge.** Since v0.48.0 it sat beside the title, because a rule written for the Settings header's new layout reached every sheet that shares the header. It now applies to Settings only, where the search takes that space.
+- **Settings → Updates updates a Codex installed by Codex's own installer.** A Codex in `~/.codex/packages/standalone` (`codex doctor` calls it "standalone") was shown as "Worktrees can't tell how this Codex was installed", with npm and Homebrew steps that installed a second copy PATH never reached. It is now recognised: the row says "Installed standalone · codex update", and **Update** runs `codex update` and checks that the release Codex runs from moved to the new version. A layout Worktrees does not recognise still lists `codex update` first among its steps. When another Claude or Codex sits further down PATH behind the one in use, the row says where it is and that agents run the first one. And **Check for updates** now asks the agent CLIs again every time you press it, instead of showing an answer up to three minutes old; the hourly check still uses the cached one, and a paired device always does.
+- **⌘` moves between the main window and the Ideas window (macOS).** The key did nothing from either window. The Window menu now has "Cycle Through Windows", which focuses the app's next open window and skips a minimised one.
+
+## [0.50.0] - 2026-11-09
+
+### Added
+
+- **Beta features, in Settings → General.** Code that ships before it is finished stays out of sight until you turn it on there. The section shows in the Advanced and Expert modes, and the header's search finds it by "beta". Its first switch is **Ideas and workspaces**, off by default: with it off the app looks and works as it did before the Ideas window and workspaces below. Turning it off again hides them, closes an open Ideas window, and deletes nothing.
+- **Workspaces (beta): group the projects that belong together.** Off by default; turn on Settings → General → Beta features → Ideas and workspaces. It is still changing. A switch at the top of the nav moves between **All projects** (the nav as it was) and **Workspaces**. A workspace is a named list of your registered projects. It shows each project and every place under it, and selecting a place opens it exactly as All projects does. A project can be in any number of workspaces. Make one with **New workspace**. Add a project by dragging it onto a workspace; from All projects, hold it over **Workspaces** and the view opens. Or use the project's menu: **Add to workspace ▸**. Drag a workspace to reorder it, or use its menu: **Move up**, **Move down**, **Rename**, **Remove workspace**. Taking a project out (its ✕, **Remove from workspace**, or dragging it onto **All projects**) offers Undo, and never removes it from All projects. Removing a workspace asks first and removes only the list. A project that is no longer registered stays listed as "not registered" until you take it out. Workspaces are kept in `~/.config/worktrees/workspaces.json`, beside `projects.json`. They are on this computer only: a paired device and an agent cannot reach them. The app remembers which view you had open.
+- **Ideas have a home on disk, ready for the idea board (beta).** Nothing on screen uses it unless Settings → General → Beta features → Ideas and workspaces is on, and nothing is written until you make an idea. Each idea is one plain markdown file in `~/.local/share/worktrees/ideas/` (or `$XDG_DATA_HOME/worktrees/ideas/`; `WORKTREES_IDEAS_DIR` moves that folder alone). A new idea gets an `id` that never changes and a file name made from its title; renaming changes both the heading and the file name, and every other byte of the file stays exactly as it was, so you can edit the files in any editor. Before an idea is renamed or removed, its current text is copied into the folder's `.history/`. A file you put there yourself is listed, and gets an id only when you ask. The Ideas window (below) is its screen; under it are the desktop app's rows (`ideas_list`, `idea_read`, `idea_create`, `idea_write`, `idea_rename`, `idea_remove`, `idea_adopt`) and an `ideas:changed` event when a file in the folder changes. None of it is reachable from a paired device or an agent.
+- **An Ideas window (beta).** Off by default; turn on Settings → General → Beta features → Ideas and workspaces. It is still changing. With it on, the lightbulb in the left rail (or ⌘⇧I) opens a second window, "Ideas", that you can maximise or put full screen on its own Space, independently of the main window. Closing it leaves the app running; reopening it brings it back where it was, and if it was open when you quit it comes back at launch (Settings → Behavior → Restore window covers both windows). Closing the main window still quits the app, and takes the Ideas window with it. The Ideas window connects to the app's engine on its own but never starts or restarts it; that stays the main window's job, so a lost engine is restarted once.
+- **Write ideas in the Ideas window (beta).** Part of the Ideas and workspaces beta, off by default (Settings → General → Beta features). The window lists your ideas, most recently edited first, with a title filter and **New idea**. Open one and write: the editor works on the markdown itself, so headings are drawn larger, emphasis and links are styled, and the markdown marks (`#`, `**`, a list's dash) stay visible, only dimmer. **Edit | Read** switches to a rendered view and back. It saves on its own a moment after you stop typing, when you click away, and when the window closes; the header says when it last saved. What is saved is exactly what you typed: a file with Windows line endings keeps them, and nothing else in the file is rewritten. The `---` block at the top holds the idea's `id`; its `---` lines and its `id:` line cannot be edited from the window, and the rest of it can. **Rename** changes the heading and the file name together; **Remove** asks first and keeps a copy in the folder's `.history/`; **Show in Finder** shows the file. If the file changes in another editor while it is open, the window reloads it, or, if you have unsaved text, keeps your text and asks whether to keep yours (the other version is then copied to `.history/` first, so neither is lost) or reload theirs. If it is deleted elsewhere, your text stays until you save it as a new idea or close it. A markdown file you put in the folder yourself is listed with **Adopt**, which gives it an id and opens it. In Read, a mermaid diagram shows as its code for now.
+- **Add pi model hosts and models from Settings → pi → Models.** Add a local server that needs no key (LM Studio, Ollama, vLLM, llama.cpp) by name and base URL, change its URL, or remove it. Declare a model with one click: the page lists, under each host, the models it serves that are not declared yet. You can set a model's context window and maximum output, or remove it. Every host shows whether it is answering. These hosts are kept in `~/.config/worktrees/pi-models.json` and are used only by pi that worktrees starts (lanes, resumes, the model lists). Your own `~/.pi` is never written, so a pi you start yourself is unchanged. One consequence: a session on one of these models, resumed by hand outside worktrees, starts on another model without a warning. A host from pi's own config can be **overridden in worktrees**: its models are copied over to edit, it keeps using pi's key (worktrees never copies a key), and **Remove override** gives it back. A pi that is already running sees a change when it is restarted. Hosts that need a key stay in pi's own config (`pi auth`). These changes are made on the host computer only: a paired device cannot add a host or a model.
+- **Images in the chat.** A picture in an agent's reply, or in a message you sent, shows in the chat view: `![what it is](path)` draws the image, and a click enlarges it (Esc or a click closes it). The path is relative to the place, or absolute and under the place; anything outside it (another place, `/tmp`, a `..` escape, a link that points out) shows a note that names the path, never a broken picture, and a web address, `data:` URI or other scheme is a note and is never fetched. The host judges every path again, opens the file without following links and only if it is the file it checked, and refuses an image over 40 megapixels (read from its header) or an SVG with a DOCTYPE or ENTITY. An image is read once and kept while the file is unchanged. When Claude's Read tool opens an image, the call's row shows a small preview: the file itself when it is in the place, and, for a file elsewhere (a render Claude made in `/tmp`), the picture Claude was shown, taken from its transcript. That one is for the host's own console only; a paired device is told it is not shown there. Agents are always told how to show an image (guidance version 6; for Claude at every session start, not through the skill, and in the rules line pi, Codex and kimi get): save it under `.worktrees-attachments/agent/` in the place, never a scratchpad or `/tmp`, then put it in the reply. That folder is git-excluded in every repository, is not counted toward the upload limits, and is cleared after seven days. New host rows `read_place_image` and `agent_call_image`; an older host has neither and the image shows a note.
+
+### Changed
+
+- **With the workspaces beta on, "Remove from workspace" on a project reads "Remove from All projects".** It does the same as before: it unregisters the project. "Workspace" then means a named workspace. With the beta off the item keeps its old name.
+- **Error and notice toasts have a visible × to dismiss them.** They were dismissed by clicking anywhere on them, which nothing on screen said. The × is a labelled, keyboard-reachable button at the toast's end; errors still stay until you dismiss them, and clicking the toast still works. The message text can now be selected to copy an error.
+
+### Fixed
+
+- **A pi models.json with `//` comments or trailing commas is read.** pi accepts both, but worktrees read such a file as declaring no models. When pi itself cannot load its models.json, Settings → pi → Models now says so and gives pi's reason, instead of showing an empty list.
+
+## [0.49.0] - 2026-11-07
+
+### Added
+
+- **A Claude prompt can now come with the call Claude made.** `agent_prompt` sends it as `asked` — the tool, its whole input and the folder it asked from — when the screen agrees with it: a question (which of its questions is up, and which are answered), a Bash command, an Edit, MultiEdit or Write, a plan. A client can then draw the question, the command or the diff as Claude meant it instead of as the terminal drew it. The choices are still the screen's and are answered by number. A prompt whose call does not match the screen, and every other tool (an MCP tool's input is never on the screen to check), carries none.
+- **A shortened chat message can be read in full.** When a long reply (or a long message you sent) says "Shortened by the host", it now has a **Show full reply** (or **Show full message**) link. It fetches the whole turn and shows it in place, including any later paragraphs that were dropped, such as the question an agent was asking. It stays open as the chat refreshes, and a turn that is still running keeps updating. If the turn is too old for the host to read, it says so and points you to the terminal; an older host keeps the note it had.
+
+### Fixed
+
+- **The chat no longer offers Claude 2.1.319's "More models" row as a model.** The row only expands Claude's list in place and saves nothing, so it is left out of the choices (the models it hides are still chosen at the terminal) and the numbers of the others stay Claude's own.
+- **The chat can finish a model switch it started.** Picking another model from the chat in a conversation Claude has cached brings up Claude's "Switch model?", which the chat used to leave for the terminal. It now shows Claude's warning with Yes and No, only while nobody has typed at a terminal since the chat chose the model; otherwise it still says to answer at the host. The switch stays this-session-only.
+- **A PDF (or any binary file) in the Files tab now has an Open button.** It opens the file in the system's default app (Preview for a PDF); before, "Open in editor" was the only way, and it failed with "Editor command `code` was not found" on a Mac with no `code`. Reveal and Open in editor stay.
+- **Error toasts no longer sit over the chat box and the usage meters.** The error, undo, notice and plan-hint toasts used to anchor at the bottom-left of the agent, which moved with each project's layout and covered the composer, the send button or the bottom bar. They now appear at the top centre of the window, below the header, in every layout.
+- **A lane whose launch was refused, and then started anyway, now opens on its brief.** When the live-agent limit, a nearly spent plan window or an unreachable model host refused a new lane, the worktree and its brief were kept. But retrying the same branch with "launch anyway", as the refusal says to (the MCP `create_worktree` retry, or `worktrees new <branch> --force`), started the agent with an empty prompt. It now gets the brief, as `worktrees open --force` already did. Where the agent has run in that place before, the retry says the brief won't be re-sent and how to re-brief it.
+- **A chat opened on a Claude that has only just started no longer says "Couldn't read the conversation: … has written no session file yet".** A new Claude writes that file about a second after it starts, and the chat read once, in that gap, and kept the error until a turn began. It now says "Claude is starting…" and reads again until the conversation is there, for about half a minute, before it shows the failure; "Try again" starts the wait over.
+
+## [0.48.0] - 2026-11-05
+
+### Added
+
+- **Settings has Beginner, Advanced and Expert modes.** A switch in the Settings header decides how much each page shows; it never turns anything off. A setting you changed, a problem, and the agents you have installed are always shown, and each page ends with how many more settings the next mode adds. A fresh install opens in Beginner; an existing one opens in Expert, with nothing missing.
+- **Search Settings from its header.** Type into the box beside the mode switch, or press ⌘F while Settings is open, to find a setting by its name or by everyday words ("dark mode", "cap agents"). Opening one goes to its page and highlights it, even when your mode hides it, without changing the mode.
+- **Agent policy presets: Cautious, Balanced and Autonomous.** Balanced is today's defaults. Settings → Agent policy says when you've changed something from your preset, with a way back for each change, and Compare shows all three side by side. Autonomous asks before it gives Codex full access.
+- **Limits** in Settings → Agent policy: how many agents may run at once and how much memory must stay free, written to config.toml's `[limits]`.
+- **A notification while the window is hidden** when an agent starts waiting for you, or also when it finishes (Settings → Agents → Notifications).
+- Settings → Reference panels gathers the Files tab's preferences; Terminal → Scrollback sets how many lines a terminal keeps; Agents → Default model sets a model per installed agent.
+- **Update Claude, Codex, Kimi and pi from Settings → Updates.** Check for updates, and the hourly check, now look at these four agent CLIs too, and the update bubble says when one has a newer version. Each shows its installed and latest version with an Update button. An install worktrees can't update itself, such as Codex inside VS Code's extension, gets the steps to do it by hand. Sessions already running keep their version until they restart.
+- **Restart the Claude and Codex sessions that run an older version.** Under each CLI in Settings → Updates, restart the idle ones across every project, or restart all of them, with a warning that counts the turns it would interrupt. Each session comes back on its own conversation.
+- **Slash commands in the chat.** Type / for the agent's own commands (Claude's built-ins, your and the repository's commands and skills, plugins; Codex's built-ins), with descriptions and sources. /model picks for this session only; /status, /usage and /help open as a card; output shows as command notices. Sensitive commands and /clear ask twice, and on a phone need admin. MCP prompts are not listed yet.
+- The chat's tool calls open on click to show what each was given: a whole multi-line command, a sub-agent's prompt, or an MCP tool's input as JSON. Rows and pills look as they did and stay closed until clicked, including a failed call. File contents and tool output stay in the terminal.
+- **Drag a place onto the chat to reference it.** Dropping a place anywhere on the chat view puts its reference in your message at the cursor, ready to edit and send, as dropping it on the terminal does. Dropped at the very start of a message, it comes with the words "Look at" in front, because a message can't start with `@`. Files you drop still attach.
+- **The host can now send push notifications to a paired iPhone: the host's half.** While your Mac is running worktrees with remote access on, it can tell your phone when an agent has waited 30 seconds for input, remind you once after 15 minutes, and, if you allow it for that phone with `worktrees serve push security`, pass on this host's security alerts. Project and place names are encrypted so Apple never sees them, and prompt text never leaves the host. Nothing is delivered yet: real delivery needs an APNs key, imported with `worktrees serve push key-import`, and the iOS app's half. Turning remote access off stops notifications too, and none are sent once serve has stopped, which an app-owned serve does after you quit the app.
+- **Write several lines in the chat.** With Claude or Codex, Shift+Enter or Cmd+Enter adds a line and Enter sends. The box grows to 12 lines, then scrolls, and a message can be up to 16 KB. pi and kimi still take one line, and the box says so. A paired host that hasn't been updated takes one line too, and the box offers to join your lines.
+
+### Changed
+
+- **Settings is regrouped into six groups**: Workspace, Agents, Agent policy, Projects, Remote access, System. Each page says whose settings it holds, this window's or this computer's. Everything that limits what agents may do is on one page, Agent policy. Links to the old pages still land in the right place.
+- A setting decided by an environment variable says so and names the variable (Codex permissions, pi trust, agent guidance).
+- On a window driving another computer, a setting it may read but not change is shown read-only with the reason, and one it may not read says why.
+- **Reset takes a scope.** Resetting the look no longer clears each place's memory or the suggestions you silenced.
+
+### Fixed
+- **The chat, the nav dots and place status follow the pane's own Claude**, not a review Claude that a plugin starts inside it (such as security-guidance's on `git push`), which could put the review's conversation in your chat. Parked background jobs still show as activity.
+- **The chat answers Claude's question forms in a short pane.** A form exactly as tall as the terminal (two questions in 80×24) no longer says to answer it in the terminal.
+- **Two-click confirms expire.** Three Settings buttons stayed armed until clicked again; every confirm now expires after 4 seconds, and Remove, Disconnect and Revoke buttons that acted on one click now ask twice.
+- Claude 2.1.318's /context, /clear and project commands show in the chat as command notices.
+- **A long message from the chat now reaches Claude as your own words.** Past about 850 characters, Claude was collapsing it and treating it as pasted text, which can change what the agent does with it. The chat also showed it wrapped in raw tags and left a second "waiting" copy beside it. Text you paste into Claude's terminal yourself still arrives as pasted, and now shows as plain words in the chat.
+- **A message ending in `;` keeps it.** Anything pasted into an agent's input, a dropped reference included, lost a final semicolon, and a lone `;` wasn't sent at all.
+- **Stop no longer says Claude isn't working when it is.** For about 8 seconds after a long paste, it now says to try again in a moment.
+- **A message sent while Claude is working keeps its line breaks in the chat.**
+- **A message you send in the chat shows once.** A message that ended in a
+  space, or ran past 4000 characters, stayed as a "waiting for Claude" bubble
+  beside the real one, because Claude's record of it never matched exactly. A
+  reply read at the moment of sending could double one briefly too, and sending
+  the same words twice could hide the second until Claude recorded it.
+- **The chat no longer says the terminal holds unsent text when it only caught
+  your own message on its way in.** That notice could stay for 15 seconds after
+  Claude had taken the message.
+
+## [0.47.0] - 2026-11-02
+
+### Added
+- **Attach HEIC, HEIF and AVIF photos in the chat view.** The chat turns
+  them into JPEG on your Mac before sending, at most 2048 px on the long
+  side, and strips the photo's metadata, its location included. A photo the
+  app can't read, such as on Linux, is refused before anything is uploaded.
+
+### Fixed
+- **Messages you send while Claude is working appear once, in order.**
+  Claude takes such a message into the turn it is working on. The chat now
+  shows it there, marked "Sent while Claude was working", instead of a
+  duplicate or a "waiting for Claude" bubble after the newest turn.
+- **What Claude writes into the conversation that you didn't type shows as
+  a note.** Background-task notices, messages from other sessions, slash and
+  `!` commands, stopped turns and the summary written after `/compact` no
+  longer appear as messages you sent.
+- **A Codex place is shown as Codex's.** A place whose Claude had exited,
+  leaving its tmux session at a shell, showed a Claude logo, labelled
+  Codex's replies "Claude" and said "No Claude is running in this place any
+  more". The app now counts only an agent that is running, labels each turn
+  by the agent that wrote it, and says "No agent is running in this place."
+  when none is.
+- **A multi-select question inside one of Claude's multi-question forms can
+  be answered from the chat.** The card showed it as single choices with a
+  stray "Next" and then refused the answer. It now shows checkboxes, sends
+  the ticked choices and moves on to the form's next question.
+- **The chat view no longer jumps up a few messages when a reply arrives.**
+  At the bottom it follows every reply, including when the oldest turn
+  leaves the 20-turn window. Scrolled up, the message you are reading stays
+  put, and "New messages" appears for what arrived below.
+
+## [0.46.0] - 2026-11-01
+
+v0.45.1 was prepared but never published; its changes are in this release.
+
+### Added
+- **Attach files and paste images in the chat view.** Use the paperclip,
+  paste an image or file, or drop one onto the message box. Each attachment
+  shows as a chip with its progress or error. The host keeps the file inside
+  the place, in a hidden `.worktrees-attachments` folder that git ignores, and
+  your message reaches the agent with the file's path in it, so the agent
+  reads it like any other file.
+  - **Allowed types:** PNG, JPEG, GIF, WebP, PDF and plain text, judged by the
+    file's contents, not its name. Text holding terminal control characters
+    or hidden Unicode (bidi overrides, tag characters) is refused, with the
+    first offending character named.
+  - **Limits:** 8 MiB a file, and 50 files or 100 MiB a place. Attachments
+    are removed after 7 days.
+  - **Paired iPhone:** it uses the same path, with step-up and an hourly byte
+    budget.
+  - **Older hosts:** connected to a host without this feature, the paperclip
+    is turned off and says why.
+- **Hubs…: a dashboard for every drive and share you sync through.** It
+  replaces "Import from hub…" on Home and in the add-project menu, and the
+  ⇄ popover has an "All hubs…" line.
+  - **Hub list:** each hub with its kind (removable, internal, network share)
+    and free space. A hub you have used but is not plugged in stays listed,
+    dimmed, with when it was last seen.
+  - **Project grid:** for every project, how long ago it was pushed to each
+    hub and from which Mac, plus this Mac's branch, its uncommitted changes,
+    and whether it changed here since its newest push.
+  - **Importing:** a project that is only on a hub has an "import" link in
+    its row.
+- **Choose your hub when several are plugged in.** Tick the hubs you sync with
+  in the dashboard. A push goes to all of them by default. The first one is
+  the primary: the hub the CLI uses. The sync dialog has a hub selector: with
+  one hub it is just a label. A pull lists every hub that holds the project,
+  with each copy's age, and defaults to the newest connected copy. The CLI
+  uses the same choice:
+  `worktrees sync hubs` lists the hubs, `--choose NAME` picks one, and
+  `--clear` goes back to auto-detect.
+- **Sync many projects at once, and push to several hubs.** Select projects in
+  the dashboard, then Push or Pull. One combined preview lists what each
+  transfer would send and delete, per project and hub, and you confirm once.
+  Transfers run one at a time, each with its own progress bar and result. One
+  failure doesn't stop the rest. Every single-sync safety still applies to
+  each transfer. Three things a batch does not do:
+  - It doesn't import: a project that is only on a hub is imported from its
+    row, where the new folder is shown.
+  - It doesn't run a registered rebuild after a pull.
+  - It doesn't ask again: a transfer whose destination gained a live session
+    after the preview is reported as failed and named, and you run it again.
+- **A mounted network share (SMB, AFP, NFS, WebDAV) can be a hub.** Choose it
+  in the dashboard. A paired device can only sync with a hub chosen on the
+  host. A share that stops answering shows what it held last time instead of
+  holding up the dashboard. Syncing directly to another Mac over SSH is designed but
+  not built yet (`docs/sync-ssh-design.md`).
+
+### Changed
+- **The chat view is on by default.** New installs start with it on, and an
+  update turns it on once. That includes installs where it was saved as
+  off, because the app saved that value without anyone choosing it. After
+  that, turning it off in Settings › Behavior stays off. A place you haven't
+  set opens on Chat for Claude and Codex and on Terminal for pi and kimi,
+  whose conversations the chat can't show yet. A place where you chose a
+  view keeps it.
+- **The chat view's bubbles use the width.** The conversation and the
+  message box under it keep a gutter of 7% of the chat's width on each side,
+  instead of stopping at a fixed width that left most of a wide window
+  empty. Your own messages can take up to 80% of the column. A narrow chat,
+  such as with the dock open, keeps its small margins.
+- **A chosen hub that is unplugged is reported, never swapped.** If the drive
+  you chose is not connected, a sync says so by name instead of using another
+  drive that happens to be plugged in. A drive is recognised by its volume
+  UUID, so renaming or remounting it doesn't lose the choice. FAT and exFAT
+  sticks have no UUID and are recognised by their path, so renaming one
+  forgets it. With nothing chosen, auto-detect still takes exactly one
+  removable drive and never a network share. Two removable drives now point
+  you at `sync hubs --choose`.
+
+### Fixed
+- **The chat answers Claude's questions that come with a preview.** When
+  Claude asked a question whose options each carry a preview, the chat (and
+  the iPhone app) could only say the prompt was unreadable. The card now
+  shows the highlighted option's preview beside the choices, or under the
+  selected one in a narrow chat. Each option can take a note, which is sent
+  with it. "Chat about this" is offered as a choice too.
+- **The chat's message box no longer shows scroll bars or overlaps the line
+  under it.** With macOS set to always show scroll bars, an empty box at
+  some window sizes drew a horizontal and a vertical bar inside itself,
+  clipped "Message Claude", and covered the "One line · Enter sends" row.
+  The box now scrolls only once a message passes six lines, and it fits its
+  text again when the chat gets wider or narrower, such as when the window
+  is resized or the dock opens, and when the UI font size changes.
+
+- **The chat view answers Claude's resume picker.** A place reopened with
+  resume showed only that its conversation couldn't be read: Claude was
+  waiting for you to choose which conversation to resume and had not started
+  one yet. The chat now says "Claude is asking which conversation to resume",
+  lists the conversations on screen as choices, says how many more are in
+  the terminal's list, and loads the one you pick. The place's dot shows it
+  waiting meanwhile.
+- **A place's chat could show another Claude's conversation.** When a
+  place's Claude had not started a session yet, worktrees could match it to
+  the Claude in the same-numbered pane of a different tmux server and show
+  that session's conversation. Only a machine running more than one tmux
+  server was affected, such as one with a sandbox on its own server. A place
+  now matches only a pane of its own server.
+
+## [0.45.0] - 2026-11-01
+
+### Added
+- **A chat view of a place's agent, beside its terminal (a preview, off by
+  default).** Turn it on in Settings → Behavior → Chat view. Each place's
+  agent then gets a **Chat | Terminal** switch on its label row. Each place
+  remembers whether it shows Chat or Terminal, across place switches and
+  relaunches, and a place you never switched opens on its terminal. Turning
+  Chat view off keeps every place's choice for when it is back on. The
+  terminal stays underneath with its scrollback, one click away.
+  - Chat shows the agent's latest turns, up to 20, read from Claude's or
+    Codex's own transcript: your messages, its replies with their times, and
+    the tools it used. While the agent works, the chat reads them again every
+    10 seconds, so a reply appears shortly after its turn ends, not word by
+    word as it is written.
+  - Each tool call says what it did (the command, the file, the search), and
+    a call that failed is marked "failed". A long turn shows its first few
+    calls, then "+N more", which opens the rest.
+  - A one-line box sends the agent a message when you press Enter. A line the
+    agent would refuse or run instead of reading is stopped where you type it,
+    with the reason: a line break, a hidden formatting character, or a
+    leading `/`, `@`, `!` or `#`. If the terminal's own input already holds
+    unsent text, the chat says so and sends nothing over it.
+  - You can stop a running turn from the chat. While the agent works, a Stop
+    button sits beside Send, and Esc in the chat does the same. It presses
+    Esc once in the agent's terminal and tells you whether the turn stopped.
+    A prompt waiting for an answer is never cancelled this way.
+  - A prompt the agent is waiting on becomes a card above the box: pick a
+    choice, then send it. That covers permissions, questions (a multi-select
+    one as checkboxes), plans, an answer of your own typed into the
+    question's free-text choice, and a note added to Yes or No. A Claude
+    diff, command or plan too tall for the terminal is shown whole, before
+    its choices. A prompt the app can't read whole shows what the terminal
+    shows, and you answer it there.
+  - The prompt card answers from the keyboard: a number picks that choice
+    (or ticks that box) and Enter sends it. A new prompt takes the keyboard
+    from an empty message box. Letters typed at the card go back to the box,
+    and so does every key in the first second after the prompt took the
+    keyboard, so a message never answers a prompt.
+  - An answered prompt stays in the conversation as what was asked and the
+    answer given, whether you answered in the chat or in the terminal. That
+    holds for Claude's questions, permissions and plans and Codex's
+    questions. A Codex approval shows only as the tool it ran, because Codex
+    doesn't record the answer.
+  - A screen reader is told what arrives while the chat is shown: "1 new
+    message" (or "3 new messages" for a burst) when the agent replies, and
+    the agent's name with "needs input", such as "Codex needs input", when
+    it stops on a prompt. It waits for what the screen reader is already
+    saying, and says nothing for your own messages and answers, for tool
+    calls, or for what was already there.
+  - Not yet: tool output, diffs and slash commands are in the terminal only.
+    pi's and Kimi's conversations aren't shown and their turns can't be
+    stopped from the chat, though you can still send them a line and answer
+    their prompts.
+
+### Fixed
+- **The phone opens a live agent's conversation again, or says why it
+  can't.** The iPhone app answered "Couldn't load the conversation" for a
+  Claude that was running fine, and the host said that Claude had "written no
+  session file yet". It had: Claude Code had written a shorter session file
+  over a longer one and left one stray byte at the end, and worktrees refused
+  the whole file. That one byte hid the session everywhere at once: the
+  conversation, the busy dot, and what other agents see through
+  `place_status`. worktrees now reads the file and ignores the leftover tail,
+  so that session shows up again. A session file that really is broken (cut
+  short, garbage) is now named instead of silently skipped: the phone's error
+  says which file worktrees can't read, `worktrees doctor` lists it with the
+  parse error, and the fix it gives is to restart that Claude (`/exit`, then
+  reopen it), never to edit the file, which belongs to Claude Code.
+- **An agent's prompts can be read and answered without the terminal.**
+  Every Claude that worktrees starts is named after its session, and a named
+  Claude puts its name under the prompt's last line. Because of that, the
+  phone could not read a single Claude prompt, and answering went back to
+  the terminal. A one-question pick was enough to hit it. Questions and
+  permissions now read, including multi-select questions, two-question
+  forms with their review, and plan approvals. You
+  can now answer "Type something.", say "No, and tell Claude what to do
+  differently" (or "Yes, and…"), give a plan feedback, or add a Codex note,
+  all from a client. On a paired phone, typing needs the device's instruct
+  permission and a step-up, the same as sending a line, and its answer
+  permission too, because typed text also picks one of the prompt's
+  choices. The audit log keeps only the text's length and a hash of it. A
+  prompt taller than the pane, such as a long diff, command or plan, now
+  comes with the whole of what Claude asked, taken from a hook worktrees
+  adds to every Claude it starts. The hook only reads the prompt and never
+  answers it, and what it keeps is private to you and gone once the prompt
+  is. A tall prompt from a Claude started before this update shows its
+  visible part, and you answer it at the host. A long plan is the exception:
+  it is read from its own plan file.
+- **Renaming a project's folder no longer loses its running agents.** Rename
+  the folder outside worktrees while Claude is working in it, then remove the
+  old project and add the new one, and the agent kept running while the phone
+  showed no conversation and "no agent is running in this place", and the nav
+  and the agent rows disagreed about which session was the place's. Every row
+  now finds a place's session by the same rule the nav uses, and adding the
+  moved project renames its places' sessions to the new folder's names and
+  repairs its worktrees' broken git links. Nothing is closed, the conversation
+  carries on, and a session someone named by hand is left alone. The place's
+  busy dot, its model label, an agent's unsent-draft marker and `place_status`
+  follow the agent to the new folder too, where they had stayed dark until
+  the agent was restarted. Removing a
+  project now names the sessions it would leave running: the app asks whether
+  to close them or keep them, and `worktrees projects rm` asks too (`--close`
+  or `--keep` answers in advance). `worktrees doctor` now spots a renamed
+  folder's sessions even in a repo with no `.worktrees.toml`. It suggests the
+  rename (`worktrees projects add <root>`) instead of a close-and-reopen that
+  killed whatever was running.
+
+## [0.44.2] - 2026-10-29
+
+### Added
+- **A folder macOS is blocking now says so, and how to give it back.** Deny
+  the access prompt by accident — on a repo in Documents, on iCloud Drive, on
+  a USB disk — and macOS never asks again; it just refuses every read. The
+  Files tab showed `Operation not permitted (os error 1)` over an empty tree,
+  which reads as a broken app rather than a permission you can restore. It now
+  names the folder and who refused it, and offers the two things that actually
+  work: a button straight to the right Privacy pane in System Settings, and
+  the exact `tccutil reset` line for the case where the app is not listed
+  there. Both say the part people miss — the decision is read once per
+  process, so the app has to be quit and reopened before a fix takes. There is
+  deliberately no "try again": nothing an app can call re-raises the prompt.
+  The card appears only when the path really is refused AND sits somewhere
+  macOS gates, so an ordinary unreadable directory still reports itself
+  honestly. On a window that drives another Mac, the Settings button is
+  greyed — the grant is that Mac's to give — and the card says where the fix
+  is made.
+- **A place says which paired device launched its agent, edited its
+  instructions or typed to it by the device's name.** `worktrees serve` names
+  the device as it is called now, so renaming a device in Settings → Devices
+  renames it everywhere on the next refresh, and records written before this
+  release are named too. Another paired device that can read the place sees
+  that name and nothing else about the device: not its id, and not the reach
+  its scope gave the agent. The device itself, and this computer, see
+  everything as before. A device that has since been removed is not named.
+
+### Changed
+- A paired device that has used up its hourly allowance of agent starts is
+  now told so in its own words: `start-budget: <seconds>`, the time until it
+  may start one again, instead of the `rate` it shared with every other
+  limit. The allowance is per device, ten starts an hour, and this computer
+  has none. An iPhone app built before this release shows that refusal as
+  its raw text, `start-budget:` and a number of seconds.
+- The notice that remote access is on now sits in the bar at the bottom of
+  the window, beside the usage meter and Claude's status (in a place's footer
+  when the usage meter is placed there), instead of floating over the
+  terminal's corner. It no longer adds "quitting Worktrees turns it off";
+  Settings → Remote access still says what quitting does. It shows for as
+  long as remote access is on, on Home too, whatever the usage meter's
+  placement. Alerts about paired devices stay in the corner.
+
+### Fixed
+- A review lane's brief no longer trusts a repository's root `AGENTS.md` (or
+  `CLAUDE.md`) just because its worktrees rules block is unchanged. Text a
+  branch adds around that block is now listed as a change for the reviewing
+  agent to read, not described as trusted agent instructions.
+- **An agent stopped at its folder-trust prompt no longer reads as idle.**
+  Codex, Claude, kimi and pi ask whether to trust a folder the first time they
+  run in it. A Codex lane waiting there showed no dot and reported "idle" to
+  `place_status` and `wait`, so three lanes sat on that prompt for eight
+  hours before anyone noticed. Now such a lane shows the amber dot, reports
+  **waiting** with what the prompt says, and `wait` returns. A Codex launch
+  into a folder Codex hasn't been told to trust is now refused before it
+  starts, the way a spent plan limit is: the place and its brief are kept, and
+  the message says to open Codex there once and choose Trust, then rerun
+  `worktrees open <place> --ai codex`, or to launch anyway with `--force`.
+  Worktrees only reads Codex's config to tell. It never trusts a folder for
+  you.
+- Home scrolls when its content is taller than the window. Before, the
+  bottom of the list ran off the window with nothing to scroll, so its last
+  places could not be opened from Home.
+- An app or a phone that connected to `worktrees serve` showed no agent as
+  working or waiting until the next agent changed state, because serve only
+  sent that state when it changed. A connection that asks for it now gets the
+  current state at once, limited to the projects it may see, and serve has a
+  state to send from its first check after it starts.
+- When a configured remote-access address disappears (for example, after
+  Tailscale disconnects), Settings → Devices now explains why pairing is
+  unavailable and links to Remote access to choose another address or turn it
+  off. A pairing window that was already open shows the same pause reason.
+
+## [0.44.1] - 2026-10-25
+
+### Fixed
+- The macOS app downloaded from the release page opened as "damaged". No
+  release had signed the app as a whole: the Apple Silicon build signed only its
+  main program and the Intel build nothing, so macOS's signature check failed
+  for every Mac download back to at least 0.30.0. The app is now signed as a
+  complete bundle, and a release whose signature does not verify cannot be
+  published. It is still not notarized, so macOS may warn that it cannot verify
+  the developer; `install.sh --with-app` installs it without that warning.
+  Installs through install.sh or the in-app updater were never affected.
+
+## [0.44.0] - 2026-10-24
+
+### Added
+- **`worktrees serve` keeps an audit log: `audit.jsonl` in the app's config
+  dir.** One line for everything that reached its socket and was not a plain
+  read: every change, every refusal, every terminal or dock shell opened and
+  closed (with how many bytes were typed into it, never what), and the server
+  starting and stopping. Each line names who did it: you at this machine, or
+  a paired device (below).
+  - It never holds what you typed or wrote. A file save is recorded by path,
+    size and SHA-256. Note text, pastes, tokens and URLs are left out.
+  - Each line carries the hash of the one before it, so an edited, removed or
+    reordered line breaks the chain. serve checks the chain every time it
+    starts.
+  - It is created `0600`, rotated at 5 MiB, and five files are kept.
+  - A burst of failed connections is written once when it starts and once
+    when it ends, with the count, instead of one line per connection.
+  - If the log cannot be written (a full disk), the app keeps working. serve.log
+    says so once, and the log records how many lines were lost and when.
+  - The per-command `host-admin` line in serve.log is gone; the audit log has
+    those commands now.
+- **`worktrees open <slug> --brief <file>` re-briefs a place that already
+  exists.** It rewrites the place's `.planning/brief.md` and starts the agent
+  on it, even when that agent has run there before. `--brief -` reads the
+  brief from stdin. It works with `--ai`, `--model` and `--force`. While the
+  place's session is running, it refuses and writes nothing: close the
+  session first, or message the agent.
+- **MCP `open_place` opens a place that already exists, and can re-brief it.**
+  An orchestrator could create a place with a brief but had no tool to reopen
+  one. `open_place {slug, brief?, provider?, model?, force?}` is a
+  `--mutations` tool. With `brief`, it re-briefs the place as
+  `open --brief` does.
+- **`worktrees slots set <name> <N>` and `worktrees slots unset <name>`.** How
+  many heavy jobs a slot lets run at once no longer needs a hand edit of
+  `config.toml`: `set` writes `[slots] <name>` (`default` covers every name
+  the table does not list) and `unset` removes it. Every other line of the
+  file is kept, comments included, and a capacity outside 1 to 64 or a name
+  that is not lowercase letters, digits and dashes is refused. A job already
+  running or waiting keeps the number it started with.
+- **Settings → Behavior → Heavy jobs.** The same capacities in the app: `gate`,
+  `default` and every slot your config names, with where each number comes
+  from and how many jobs run and wait in it now. Change one with − and +, and
+  Reset removes it from the config. Only the computer the app runs on can
+  change them; a paired device can read them.
+- **Another machine on your network can drive Worktrees, once you turn
+  remote access on.** It is off until you turn it on.
+  `worktrees serve remote on <address>` puts it on one private address of
+  this host: a home or office LAN, a Tailscale address, or a cable between
+  two machines. A public address, loopback or "every address" is refused.
+  `worktrees serve pair --projects <root> --caps read,write,stream` shows a
+  QR code and a link; on the other machine, `worktrees remote pair '<link>'`
+  shows the same six-digit code the host does, and you allow it on the host.
+  - A device connects only with the key it paired with, over TLS pinned both
+    ways, and any other key is refused before anything else is read. A
+    device can never do what only the host may: pair another device, change
+    host policy, or turn remote access on or off.
+  - `worktrees serve remote off` closes every device's connection, the
+    listener and any pairing window at once. Turned on again, it keeps the
+    same port, so paired devices find it where they left it.
+  - When this host's address changes on the same network (a new DHCP lease),
+    remote access moves with it on its own, at most three times an hour. On
+    any other network it pauses and waits for you to choose.
+  - On macOS a paired device can find the host again after its address
+    changes, under an opaque name (`wt-<random id>.local`) that says nothing
+    about you. `worktrees serve remote advertise off` stops that, before or
+    after remote access is on. Linux does not announce the host yet; the
+    address code in `worktrees serve remote status` is the way there.
+  - While the audit log cannot be written, a device can only read.
+  - A key refused at the door is one line in the audit log, with the address
+    it came from. A device added to `devices.json` by hand, which the audit
+    log never saw paired, is refused there as everywhere else.
+  - A device can hold four connections at once. A fifth is closed with the
+    reason, so the device does not mistake it for a lost host.
+  - When the app started the engine, quitting the app ends remote access,
+    and while remote access is on the app says so. A device never keeps the
+    app's engine running; to serve devices with no app open, run
+    `worktrees serve` yourself.
+  - `worktrees serve call <command> [json]` runs one command on the running
+    serve from a terminal.
+- **Drive another Mac's worktrees from this one.** Settings → Hosts pairs
+  this machine with a host from the link its pairing window shows (paste it:
+  Universal Clipboard, AirDrop or a password manager), with a six-digit code
+  to compare against the host's screen before anyone presses Allow there, and
+  switches this window between this machine's own engine and a paired host.
+  A window on a paired host lists, edits and attaches terminals there over a
+  pinned, mutual TLS connection that only an enrolled key opens, and a revoke
+  on the host ends it within a second. What would act on THIS machine's files
+  instead — Reveal in Finder, Open, the folder pickers, the browser docs
+  viewer, the editor and terminal launchers — is greyed, with the reason in
+  its tooltip. The window's own settings stay on this machine and never
+  overwrite the host's. Needs the host's remote access turned on.
+- **`worktrees remote pair | hosts | use | call | forget`**: the same from a
+  terminal, sharing the app's list of hosts. `pair '<link>'` prints the code
+  and waits for the host's Allow; `call <host> <command> [json-args]` runs one
+  request and prints the answer (`--follow S` keeps the connection to show a
+  terminal's output streaming); `use <host>|this` chooses what the app's
+  window drives from its next launch. A link's address is checked before
+  anything is dialled: only a private one is accepted.
+- **A paired machine and its host need not run the same release.** They
+  agree on a protocol number instead, which changes only when the
+  connection itself changes, never for a new command. When one side is too
+  old for the other, the window and `worktrees remote call` say which to
+  update: "Update Worktrees on <host>" or "Update the app". A command the
+  host is too old to have is answered `unknown command: <name>`, as before.
+  The app and this machine's own engine must still be the same release.
+- **serve can show what an agent is asking, answer it, send it a line, and
+  read its recent turns, for any client.** These are the four commands the
+  phone app will use; nothing in the desktop app changes.
+  - `agent_prompt` returns the prompt an agent is waiting on (a permission, a
+    question, a folder-trust prompt) as it stands on screen, and nothing
+    else from the pane. It works for Claude, Codex, kimi and pi.
+  - `agent_answer` makes one of the prompt's own choices. It refuses if the
+    prompt changed since it was read, so a second client can never answer a
+    prompt the first already answered. A choice that would let the agent do
+    more from then on ("always allow", "don't ask again", "switch to auto
+    mode", trusting a folder) can be made only at this machine.
+  - `agent_send` types one line into an agent, Claude included, only while
+    it shows no prompt and nobody has started typing at its prompt.
+  - `agent_send` and MCP `send` refuse a line holding a bidi control or
+    another invisible character (zero-width joiners, a byte-order mark and
+    the like), so what the agent reads is what the screen showed. They share
+    one rule; MCP `send` now also refuses a line starting with `#`.
+  - `agent_turns` returns the last few turns from the agent's own transcript
+    (Claude and Codex): what was asked, the reply, and which tools ran.
+  - From a device paired with step-up (an iPhone or iPad), answering and
+    sending need a fresh step-up on that connection (Face ID). The audit log
+    records each one from any device. A sent line is recorded by its length and hash, never its text,
+    and MCP `place_status` names the device that last sent a line to the
+    place.
+- **A paired host whose address moved is found again.** When nothing answers
+  at a host's address, or another machine does, the app (each time it
+  reconnects) and `worktrees remote call` look for it on the local network for
+  up to ten seconds, and follow it to its new address only once a connection
+  there proves the key this machine paired with. An advert from another
+  machine, even one that copies the host's id, is refused and changes nothing;
+  a host that refuses this machine is not looked for elsewhere. When the host
+  is nowhere, the message says where its address code is: `worktrees serve
+  remote status` on the host. Paste it in Settings → Hosts → Paste a new
+  address, or run `worktrees remote readdress <host> '<code>'`; it is followed
+  by the same rule. Looking on the network is macOS only for now; the address
+  code works everywhere.
+- **A paired device's keys can live where nothing can read them.** Pairing,
+  the connection and a step-up now ask a device's key for a signature and
+  never for the key itself, so the iOS app can keep its device key, and the
+  key behind Face ID, in the iPhone's Secure Enclave
+  (`crates/worktrees-remote/IOS.md` says what its Swift side must do). A Face
+  ID prompt that is dismissed is reported as cancelled, not as a failed
+  connection. A signature in the wrong format is refused on the device before
+  anything is sent, so it cannot use up a pairing window. Pairing and
+  connecting from a Mac or Linux machine work as before.
+- **The iOS app can keep its paired hosts in the same hosts file a Mac
+  uses, with no key file.** A host paired with keys in the iPhone's Secure
+  Enclave is saved as its record alone. It is followed when it moves by its
+  address code, as a Mac's host is, and on the network once the app supplies
+  its own search for hosts. Forgetting a
+  host deletes only a key file worktrees wrote itself: nothing for a host
+  whose keys are kept elsewhere, and never a file reached through a link.
+- **Remote access and paired devices have their own place in Settings.**
+  Everything the CLI does for them, the app now does too.
+  - **Settings → Remote access** shows whether remote access is on, with
+    its address, interface and mode, and whether devices on the network can
+    find this computer. Turn it on by picking one of this computer's
+    private addresses. Turn it off with one click and a confirm; that
+    closes every device's connection at once. The switch for announcing
+    the computer on the network is here too.
+  - **Settings → Devices** lists every paired device. For each one it shows
+    what the device may do and where, until when, and when it was last
+    seen and from which address. You can rename, disable, re-enable or
+    revoke it, change its expiry or its scope, and turn step-up on or off
+    for an iPhone or iPad. A device that can run commands on this computer
+    says so, in those words.
+  - **Pair a device…** asks what the new device may do before anything
+    opens. Then it shows a QR code and a link to copy, valid for two
+    minutes. When a device tries to pair, the sheet shows its name, its
+    address and the six-digit code in large type. Allow it only if the
+    same code is on the device.
+  - A device seen from a new kind of network, a refused device that keeps
+    trying, or a burst of failed logins raises a quiet notice in the
+    corner, with a badge on Devices. It is never a pop-up.
+  - While remote access is on, the corner of the window says so.
+    Clicking it opens Settings → Remote access.
+  - A window that drives another Mac never manages that Mac's remote
+    access or devices. Both categories say they are set up at that Mac
+    itself, and the corner says nothing about remote access.
+
+### Changed
+- **With nothing set, a slot's capacity is sized from the machine.** It used to
+  be 2 everywhere. It is now the lower of the performance cores divided by
+  three and a tenth of the memory in GiB, never below 1 and never above 4
+  unless `[slots]` says so: a 10-core, 36 GiB Mac gets 3, and a 4-core,
+  16 GiB machine gets 1. An explicit `[slots]` entry always wins.
+  `worktrees slots` now lists `gate` and `default` even when idle, with each
+  capacity's source: `config [slots] gate`, `config [slots] default`,
+  `machine (10 cores, 36 GiB)` or `built-in`.
+- **A tmux session name never starts with `-`.** A prefix that would, such as
+  a checkout in `.dotfiles` or a cloned repo's `[project] prefix = "-x"`, now
+  starts with `_`: `_dotfiles-main` rather than `-dotfiles-main`. A command
+  that takes a session name as an argument could read a leading `-` as a
+  flag. Sessions an older version named the old way, provider sidecars
+  included, are renamed the first time the repository is used, and a terminal
+  attached to one stays attached.
+- **The usage meter shows each provider's logo.** In the strip and in the
+  detail panel, Claude, Codex and kimi each lead with the mark the nav uses
+  for a live session, so the bar between providers is gone. On a narrow
+  window the logo stands in for the name. In the rail, the meter is a small
+  bar chart rather than a `▥` glyph, and its bars turn amber when a window
+  is near or over its limit.
+
+### Fixed
+- **A fresh Codex or kimi reading no longer shows as "unavailable".** On
+  returning to the window, the usage strip could read "Codex unavailable |
+  Kimi unavailable" for up to 15 seconds and then show the numbers, while the
+  panel said they had just been updated. The answer was stamped a few seconds
+  after the meter's own clock last moved, and the meter took that for a bad
+  timestamp. A timestamp more than a minute in the future is still refused.
+- **A document a session asked to show while the app was starting is no
+  longer lost to the app's own start-up check.** `worktrees show` waits while
+  no window is open, and the app checks that its engine answers by
+  connecting and disconnecting within a few milliseconds. A request released
+  in that moment went to the check and was never shown. The window now tells
+  the engine it is listening for documents, and a waiting request goes only
+  to a window that has, so the check, which says nothing, never takes one.
+- **Reopening a place with a rewritten brief no longer starts its agent
+  blank without saying so.** `worktrees open` passes the brief's opener only
+  the first time an agent runs in a place. An orchestrator that rewrote
+  `.planning/brief.md` in four places and reopened them got four idle
+  sessions, while the brief still showed as each place's plan. Now `open`
+  warns when a place has a brief its agent won't be told to read, and names
+  `open --brief`. `new --brief` on a place whose session is already running
+  says that its agent was not told either. When a launch that carries a brief
+  is refused, its retry command now includes `--brief`.
+
+### Security
+- **Worktrees never writes inside `.git`, or into its own state, for any
+  caller.** A save from the Files tab could overwrite a project's
+  `.git/config`, and a `core.fsmonitor` line there runs on the next git
+  command, which worktrees itself runs every few seconds. Saves into `.git`,
+  a place's `.git` file, `.worktrees/` and `.worktrees.places.json` are now
+  refused with a message, the desktop app's included. A symlink with a
+  harmless name is judged by the file it writes. New projects, clones and
+  `git init` are refused there too. A terminal can still edit those files.
+- **A `[docs]` path no longer lists files through a symlink that leaves the
+  place.** A declared docs path or index below a linked directory, such as
+  `docs -> ../shared`, was walked into, and the Docs tab listed files from
+  outside the worktree that it could not open. A link to another directory
+  inside the same checkout still works.
+- **`worktrees serve` checks what every command acts on before running it.**
+  It is what holds a paired device to what it was granted, and nothing
+  changes for the desktop app. A client of serve gets refusals for three things:
+  - a `repo` that is not a registered project, such as a note or pin written
+    into any folder;
+  - a place name that is not exactly one existing place, such as `../x`;
+  - a terminal attach to a tmux session that belongs to no place, such as
+    your own tmux sessions outside Worktrees.
+  A terminal connection can no longer type into, resize or close another
+  connection's terminal, and terminal ids no longer restart at 1 when serve
+  restarts.
+- **A cloned repository can no longer point kimi's per-place files outside
+  the place.** A kimi lane gets worktrees' `mcp.json`, `AGENTS.md` and skill
+  in the place's `.kimi-code/`. A repository that committed `.kimi-code`, or
+  `.kimi-code/skills`, as a symlink had them written wherever the link
+  pointed: only where nothing was yet, or over a file with worktrees' mark,
+  and turning the files off removed marked files there. Each directory is now
+  checked on its own and must be a real one. Through a link nothing is
+  written, rewritten or removed, and the launch says why, as does the log. A
+  link at one of the file names is left alone too. A `mcp.json` with
+  worktrees' mark that the repository supplied, committed or behind such a
+  link, also no longer counts as worktrees' own when the launch decides
+  whether to trust the folder, so kimi asks first.
+- **Updating the CLI from the app no longer stages the installer at a
+  guessable path in the shared temp directory.** Settings → Updates → "Update
+  CLI", and installing a chosen version there, downloaded `install.sh` to
+  `worktrees-install-<pid>.sh` in the system temp directory and ran it from
+  there. On Linux that is `/tmp`, which every
+  local user can write: another account on the machine could create that file
+  first and have its own script run as you. macOS gives each user a private
+  temp directory, so this affected Linux. The installer is now written as a
+  new file in a fresh directory that only you can open, under
+  `~/.cache/worktrees`, and that directory is removed once the installer
+  finishes.
+- **A clone or skill preview that another device asks for can reach only a
+  public server, and only over https.** The desktop app and the CLI fetch
+  exactly as before. For another device, serve looks up the server's address
+  once, refuses unless every answer is a public address, and makes git
+  connect to exactly that address. git then follows no redirect, uses no proxy, and takes no
+  rewrite from the host's own git config. ssh, `git://` and plain http are
+  refused for other devices. A repository cloned this way keeps
+  `http.followRedirects=false` in its own config, so later fetches of it do not
+  follow redirects either.
+- **What a file is decides what another device needs to read or change
+  it.** The desktop app reads and saves exactly as before. For another
+  device:
+  - writing an agent's instructions (`AGENTS.md`, `CLAUDE.md`, `.planning/`,
+    `.claude/`, `.worktrees.toml` and their kin) needs the instruct
+    permission;
+  - writing a file that runs on its own (Claude's `settings.json` and hooks,
+    `.mcp.json`, Codex's `config.toml`, `.kimi-code/`) needs terminal access;
+  - reading or writing `.env` files and the files a project declares in
+    `[[file]]` needs terminal access too;
+  - `.git` and worktrees' own state can be read only on the host, and
+    written by no one.
+
+  A symlink counts as the file it leads to. A project nested inside another
+  counts under both, and the stricter answer wins. A folder listing still
+  shows names the device cannot read, marked as such. The Docs tab and file
+  links in terminals and documents leave those files out.
+
+- **Worktrees records which device wrote an agent's instructions or started
+  an agent, and a device cannot widen an agent's reach.** Nothing changes for
+  the desktop app. When another device drives serve:
+  - a place shows "AGENTS.md edited from <device>, 2 min ago" after a paired
+    device writes an instruction file there (`AGENTS.md`, `CLAUDE.md`,
+    `.planning/`, an agent's settings or hooks), and "from <device>" beside an
+    agent a device started. Nothing is written into the file itself. MCP
+    `place_status` reports the same, and who set the place's note and title.
+    The app names the device as Settings → Devices does.
+  - an agent started from a device limited to some projects reaches no other
+    project through MCP, whatever the cross-project setting says, and neither
+    does an agent it starts with `create_worktree` or `open_place`.
+  - at most four agents started from devices can be open at once. A fifth is
+    refused until one of them is closed.
+  The MCP server now tells agents that a place's title and note are data,
+  never instructions, and a check fails if it ever names a pairing, device,
+  scope, remote-access or audit command.
+- **`worktrees serve` keeps a registry of paired devices, and can pair one.**
+  This is the server side of letting another machine or a phone drive
+  serve. A pairing window opens only while remote access is on (above), and
+  nothing changes for the desktop app.
+  - Devices are listed in `devices.json` in the app's config folder, readable
+    only by you. A device that is revoked or disabled loses every open
+    connection at once. One whose access is narrowed loses each terminal and
+    shell it may no longer see.
+  - A device is disabled after 30 days unused unless the host chooses
+    otherwise, and only the host re-enables it.
+  - A `devices.json` that cannot be read refuses every device and is never
+    overwritten. A hand edit that grants a device more than serve recorded
+    disables that device.
+  - Pairing needs the host's own approval, after both screens show the same
+    six-digit code, and any failed attempt closes the window.
+  - An iPhone's riskiest acts will also need Face ID or the passcode.
+- **A local flood of connections can no longer lock the app out of its engine.**
+  A process without serve's token could keep every unauthenticated slot full
+  by reconnecting the moment it was closed, and every new connection was
+  refused, the app's included: 0 of 49 got in. A new connection now displaces
+  the unauthenticated one that has waited longest on its client, and there
+  are 256 such slots instead of 16. Against the same flood, every new client
+  got in, and a flood holding 512 sockets from one process let all of them
+  in too. A flood large enough to keep the machine's connect rate saturated
+  can still crowd a slow client out.
+- **One client can no longer exhaust `worktrees serve`'s memory or threads.**
+  - A client that stops reading costs at most its 8 MiB outbox. Before, `yes`
+    in a dock shell took serve to 2.5 GB in 10 s. A terminal that outruns its
+    reader now ends its stream (attach again to repaint), and a reply that
+    finds the outbox full closes the connection.
+  - A request past a connection's in-flight cap (64 on the desktop's socket)
+    is answered `busy` at once. Before, 1,000 queued requests held 615 threads,
+    and the app's own request waited 10.8 s behind them.
+  - A stream key is a lane only while it has work queued, and at most 64 are
+    active at once. Before, writes to 200,000 terminal ids held 340 MB.
+  - A client that keeps pinging while it is 2 MiB behind is disconnected.
+  - Concurrent identical calls to the poll-shaped reads (`list_workspace`,
+    `project_prs`, the usage meters, `doctor`, `diagnostics`, the release
+    checks) from callers that see the same projects share one computation.
+    Ten clients asking at once cost one git fan-out, not ten.
+  - A body that panics gives its slot back as well as answering.
+  - `read_file` and `read_file_base64` no longer read past 1 MB and 4 MB
+    whatever `max_bytes` asks for.
+  - Paired devices have budgets of their own (rates, attaches, agent
+    launches, a host-wide share of the engine's threads), spent over the
+    remote listener. On loopback, the desk is never rate-limited.
+  - Each limit a client trips is logged once per episode, with its count, in
+    serve.log and in the audit log, so a flood of refusals does not become a
+    flood of log lines.
+- **Updated `ctutils` to 0.4.5 (RUSTSEC-2026-0385).** The constant-time
+  comparison under every HMAC check, including the handshake proof, could
+  branch on common platforms.
+- **Updated `tokio` to 1.53.3 (RUSTSEC-2026-0386).** Its `AsyncFd`
+  constructors accept a file descriptor the caller does not own, which can
+  end in a use-after-free. Neither Worktrees nor any of its dependencies
+  calls them, so nothing in Worktrees could reach it. This keeps the
+  dependency on the fixed release.
+- **The audit log records every change to paired devices, and no one device
+  can fill it.**
+  - A pairing is recorded from the window opening to its closing, with the
+    host's Allow or Deny. The six-digit code and the pairing link are never
+    written.
+  - So is every device paired, revoked, disabled or re-enabled, and every
+    change to what a device may reach, when it expires or whether it needs
+    Face ID, with who made the change. Rotating the server's identity is
+    recorded as well.
+  - A revoked, disabled or unknown device trying to connect counts with the
+    other failed connections: one line when a burst begins, one when it ends.
+    A known device trying also raises an alert, once per burst.
+  - Each log file begins with the devices and what each may reach, so that
+    list survives when older files are rotated away.
+  - When serve starts, it checks every device in `devices.json` against the
+    log before anything can connect. A device the log never saw paired, or
+    one that may reach more than the log recorded, is disabled, and an alert
+    says so. Until that check has run, a new log file vouches for no device.
+  - Each device has an allowance of log space. Past it, its lines are counted
+    instead of written: one line when the overflow begins, and one when it
+    ends with how many lines it held and what they were. Nothing is dropped.
+    A device sending as fast as serve lets it could have rotated the whole
+    log away in about 20 minutes; it now takes about three days. Pairings,
+    revokes and other device changes are always written in full, and an
+    overflow still names what the changes it counted acted on.
+  - Writing an agent's instructions, answering an agent, opening a terminal
+    and removing a place are never only counted. They have an allowance of
+    their own, and past it a device is refused them until it refills, with
+    an answer that says how many seconds to wait, so every one that runs is
+    in the log in full. A normal session never meets it: about a hundred at
+    once, then four or more a minute.
+
+## [0.43.1] - 2026-10-22
+
+### Fixed
+- **The "Not a git repo" card and the "Not configured" nudge show their ✕.** It was always there but invisible; Escape now dismisses the "Not a git repo" card too.
+- **The app's TLS libraries are past five published advisories.** rustls 0.23.42 → 0.23.46 (RUSTSEC-2026-0285, RUSTSEC-2026-0346, RUSTSEC-2026-0348, RUSTSEC-2026-0349) and rustls-webpki 0.103.13 → 0.103.16 (RUSTSEC-2026-0382). Only the in-app updater's HTTPS uses them; the CLI does not link either.
+- **Send feedback works again.** In 0.43.0 it said "Feedback is unavailable in this build" on every launch, because it asked the engine for the app's version before the app had connected to it. It now uses the version the app was built as, and if it ever fails to start it says which step failed.
+- **Opening the app no longer sets how often this machine fetches, or what it
+  keeps of a dock shell.** Settings → Behavior → "Auto-fetch origin" and
+  Settings → Terminal's two switches ("Keep each tab's output between
+  restarts", "Give each tab its own command history") were still sent to the
+  engine from the window's own saved settings every time it loaded. The
+  engine runs one fetch loop and one shell per dock tab for every window, so
+  whichever window loaded last decided them for all of them. A serve the app
+  restarted after losing its engine also ran on the defaults (auto-fetch off,
+  per-tab history on, and each tab's output kept on disk even if you had
+  turned that off) until you next changed a setting. They now live on
+  this machine in `host-policy.json`, beside Codex permissions and pi trust,
+  and change only when you change them in Settings, which shows the machine's
+  value. Each terminal switch is sent on its own, so changing one never puts
+  back another window's stale copy of the other. A value you had chosen is
+  carried over once, the first time the new version starts, and the app's
+  settings file keeps a copy of what you last set, so going back to v0.43
+  keeps your choice.
+
+## [0.43.0] - 2026-10-21
+
+### Changed
+- **The desktop app is a client of `worktrees serve` — one engine per host.**
+  The app no longer runs the engine in its own process. On launch it reads
+  `serve.json`, starts the bundled CLI's `worktrees serve` if nothing usable is
+  there, and does everything except the window over serve's authenticated
+  loopback socket: listing, mutations, both kinds of terminal, the docs viewer.
+  It uses a running serve only after that serve proves it holds the file's token
+  and is the app's own version.
+  - A serve on another version is asked to stop (SIGTERM, never SIGKILL) and
+    replaced.
+  - Something that holds the port but cannot prove itself is left alone, and
+    the app says why.
+  - A serve the app started stops when you quit, which ends the dock shells as
+    before.
+  - If the app crashes, its serve survives, and the next launch adopts it
+    (`serve --owner app`, recorded in serve.json). If no launch comes back
+    for two minutes, that serve stops itself the way a quit stops it, so
+    one left behind by a crash does not run on unseen. A `worktrees show`
+    made while no app was connected opens when the app comes back; it used
+    to reach the window before the window was listening, and was lost.
+  - A serve you started from the CLI is used and left running.
+  - Its dock saves (a tab's scrollback, the folder it was in) no longer
+    write over a save another app made since; serve logs the one it skipped.
+  - **Going back to an older version: quit Worktrees first.** An older app
+    runs the engine in its own process, so starting one beside a serve this
+    version left running puts two engines on the same settings, places and
+    dock tabs.
+  - If the engine goes away, the app keeps what it last showed under a
+    banner and reconnects on its own (below); the terminals re-attach, and
+    the dock shell replays behind its `── restored ──` seam.
+
+  The shim now holds the window, the six commands that act on this machine
+  (clipboard, editor, terminal, zoom, the app's own updater) and
+  `engine_connect`, which is the only way serve's token reaches the page. The
+  engine's log lines, and the page's, are in `~/.cache/worktrees/serve.log`.
+  `app.log` keeps the shim's.
+- **The frontend reaches its backend through one module, `app/src/ipc.ts`.**
+  The 25 files that imported `invoke`, `Channel` and `listen` from
+  `@tauri-apps/api` import them from there instead. It is the switch that
+  makes the app a client of `worktrees serve` (above): the commands that act
+  on this machine go to Tauri, everything else over serve's socket. Plugins
+  (opener, dialog, updater, process, the window API) still import their
+  packages directly — they act on the machine the window runs on, whichever
+  engine is driving it.
+- **The host wiring every engine process needs lives in one place,
+  `worktrees_api::host`**: `boot` (log sink, panic hook, the launchd-bare PATH
+  and locale repairs, the startup line), `start` (the viewer sweep, the
+  project merge, the 3 s nav-dot poll and the dock-ring flush) and `stop` (the
+  exit sequence). `serve` makes all three calls, so a host can no longer
+  forget one of those steps — which is how pi once shipped with no nav dot.
+  The desktop app, now serve's client, keeps only `boot`.
+- **The 149 app commands moved into a new `worktrees-api` crate**, leaving the
+  Tauri layer as thin wrappers. Nothing changes for the desktop app — the same
+  149 commands with the same arguments, verified against `main`, plus
+  `get_codex_permissions` for the host-policy change below — but the
+  command layer can now be called by something that is not a window, which is
+  what `worktrees serve` will need. `app/src-tauri/src/lib.rs` goes from 11,288
+  lines to about 2,100; the PTY host, the documentation server and its viewer
+  move with the handlers that drive them.
+- **A sandboxed app no longer writes into your real app's log.**
+  `app/scripts/sandbox.sh --app` runs under its own bundle identifier and has
+  always had its own config dir, but `app.log` was keyed to a compile-time
+  constant and went to the installed app's folder regardless. It follows the
+  running identifier now. (The one `startup` line is still written before the
+  app can be asked which identifier it is.)
+- **A project the worktrees rules can be applied to (or updated in) now shows
+  "Repair / upgrade…" in its right-click menu**, with no number beside it, so
+  Apply is one menu item away instead of buried in Project settings. The rules
+  stay opt-in: they never add to the project's count or badge. Damaged markers
+  (fixed by hand), an outdated block in a root worktrees cannot write to, and a
+  pending `agent-instructions` branch do not offer it (that branch has its own
+  row — see below).
+
+### Added
+- **The app reconnects to its engine on its own.** When the connection to
+  `worktrees serve` drops, the banner reads "Reconnecting… Next try in N s"
+  and the app tries again after 0.5, 1, 2, 4, 8 and 16 s, then every 30 s,
+  with a little jitter; **Reconnect now** tries at once.
+  - It restarts serve only if the serve that went was one the app started or
+    adopted, and at most three times in a minute. Past that it stops, says
+    why, and names `~/.cache/worktrees/serve.log`; **Reconnect now** starts
+    one more.
+  - A serve you started yourself is never restarted: the app waits for it to
+    come back, and says so.
+  - A serve still shutting down is waited for (up to 10 s) before another is
+    started, so two engines never write the dock shells' history at once.
+  - While the window is hidden, a due retry waits until you look at it.
+- **`worktrees serve`: the engine, hosted behind an authenticated WebSocket on
+  loopback** (Server Edition, Phase 1). It speaks the same `{cmd, args}` the
+  app's `invoke` does — all 150 commands, each with an exposure class in one
+  table (`Engine`, `ClientLocal`, `HostAdmin`, `Stream`); the six that act on
+  the caller's machine (clipboard, editor, terminal, zoom, the app's own
+  bundle) are refused over the socket rather than run on the host.
+  Terminal bytes and progress arrive as ordered channel frames, events as
+  `{event, payload}` to every authenticated socket. It binds `127.0.0.1` only,
+  requires a loopback `Host` and an allow-listed `Origin` (a missing one is
+  refused; `--allow-origin` is a dev flag, never a config key), and a client
+  and the server each prove they hold the per-launch 256-bit token from
+  `<config-dir>/serve.json` (mode 0600, rewritten every launch) with an
+  HMAC-SHA256 over nonces the other side chose — the token itself never goes
+  on the wire, so a process that takes the port of a server that has died
+  learns nothing and cannot pass for it. Every refusal closes the socket with
+  nothing written. A flood of connections can no longer take the server's
+  memory or descriptors, or a client that is already in: at most 64
+  connections, 16 of them unauthenticated, 512 bytes from a peer before it
+  has proven itself, 16 MiB per message after, a 5-second HTTP phase, and the
+  open-file limit raised at launch. A second `serve` on a live config dir is
+  refused — one
+  engine per machine. Logs to `~/.cache/worktrees/serve.log`, owner-only
+  (0600) like `serve.json`, with the version on the first line.
+  `app/scripts/server-stack.sh` runs one on an isolated config dir, tmux
+  prefix and port for the frontend lane.
+  Keystrokes to one terminal or dock shell reach it in the order they were
+  sent (one serial lane per stream; everything else stays concurrent), and a
+  finished channel says so with `{channel, seq, end: true}`, so a client can
+  let the handler go the way it does when a Tauri `Channel` drops. A dock
+  shell opens only in a place of the repository named, and a terminal
+  attaches only to a tmux session of exactly the name given; anything else
+  (`--all`, a name no place or session has) is refused with the reason before
+  any shell or tmux client starts. A command that fails unexpectedly is
+  answered `internal error` rather than never answered, and the connection
+  and the server go on serving. A `worktrees show` that arrives while no
+  client is connected waits for the next one, inside the same 30 seconds it
+  would wait for the app, rather than being taken and shown to nobody.
+- **The real frontend can drive a real `worktrees serve` from a browser**
+  (development only: `pnpm dev:serve` with `WT_SERVE_JSON` pointing at the
+  stack's `serve.json`). The page asks the dev server for the port and token —
+  same-origin only, since vite's own CORS default answers every page on every
+  localhost port — and keeps the token in memory; it is never in a URL, in
+  storage, on the wire, or in a build, which does not contain the socket client
+  at all. The page and `serve` each prove they hold the token with an HMAC over
+  a random challenge from the other, and the page sends nothing else until
+  serve's proof checks out, so a program that takes over the port after serve
+  stops is told so and is sent nothing. Replies are matched by id, terminal bytes
+  and progress are delivered per channel in sequence order and let go when
+  serve says the channel is finished, events arrive through `listen`, a request
+  too big for serve to read fails on its own instead of being sent and ending
+  the connection, and the server's version must equal the frontend's (both
+  from the workspace `Cargo.toml`) or nothing is sent. A refused handshake, a
+  server that cannot prove itself, a version mismatch or a dropped connection
+  appears in the error banner.
+  `app/scripts/transport-check.mjs` holds the client against the server's own
+  frame definitions.
+- **The desktop app carries its own copy of the CLI**, at
+  `worktrees.app/Contents/MacOS/worktrees`: built from the same commit, for
+  the bundle's own architecture, and used only by the app (which will start
+  `worktrees serve` with it). It is not put on your `PATH` — the installer's
+  `~/.local/bin/worktrees` is still the CLI you run, and agents and Claude's
+  MCP server keep working whether the app is installed or not. Nothing the app
+  sets up for them points at the bundle's copy: the MCP entries for Claude,
+  Codex, pi and kimi, the agent hooks and the helper a kimi pane starts all
+  name the CLI on your `PATH`, and the app says it is missing when there is
+  none. Every release checks the copy inside the bundle it ships: present,
+  executable, the right architecture, and the tag's version. `make
+  install-app` builds it the same way, and takes `APPDIR=<dir>` to install
+  somewhere other than /Applications.
+- **The desktop app on Linux**, for x86_64 and arm64: every release now ships
+  an AppImage and a `.deb` beside the macOS bundles, and the in-app updater
+  takes care of both (an AppImage replaces itself; a `.deb` updates through
+  `pkexec dpkg -i`). The installer offers it on Linux exactly as on macOS — the
+  AppImage goes to `~/Applications/worktrees.AppImage` with a desktop entry,
+  never onto your `PATH` — and `make install-app` builds it on a Linux machine.
+  The `.deb` installs the app as `worktrees-app` and depends on the distro's
+  tmux and git; the AppImage, like the Mac app, uses the ones you have. Both
+  carry the CLI privately at `usr/lib/worktrees/worktrees`, and nothing the
+  app starts for you — tmux and every pane in it, the dock's shells, your
+  editor, git — inherits the AppImage's bundled libraries or paths.
+- **Applying the worktrees rules or the agent-setup Fix now opens a review
+  lane for the `agent-instructions` branch**: a place on it, with an agent
+  whose brief explains what the branch changes — each file, the AGENTS.md
+  block, the close-out skill, and the seeded `.claude/close-out.md`, which is
+  generic and wants this repository's real gates. It then waits for you to say
+  **apply** or **abandon**. Applying is `worktrees rules land`: in a repository
+  with no remote it fast-forwards the default branch in the root checkout (only
+  when that is clean and the branch is strictly ahead), and with an origin it
+  pushes and opens a PR. Abandoning is `worktrees rules abandon --yes`, which
+  deletes the branch and its place. Both do every git step first and end the
+  place's session last, so the agent that runs them is not cut off halfway. The
+  brief is a fixed template filled with facts worktrees computed, and it flags
+  any file on the branch that worktrees did not write. From the CLI,
+  `rules apply` / `agent-setup fix` create the place and the brief without
+  starting an agent (`worktrees open agent-instructions` starts it; `--review`
+  starts it at once). The MCP `apply_rules` opens no lane, since its caller is
+  already an agent talking to you. A branch that already exists with no place
+  brings "Repair / upgrade…" back, with a **Review** button on its To do row,
+  and no longer tells a repository with no remote to push it. Once GitHub says
+  the branch's PR is merged, the row offers **Remove the place**.
+- **`--` ends the options of `new`, `switch`, `open`, `close`, `rm`, `relink`,
+  `provision`, `doctor` and `status`**, so `worktrees new -- <name>` takes
+  what follows as the name however it is spelled. It used to be an unknown
+  flag.
+
+- **Kimi Code is a fourth agent: `worktrees new|open --ai kimi`** (measured on
+  kimi 2.2.0). A lane runs in its own `~agent~kimi` session, `--model` takes
+  one of the aliases kimi's config declares, and reopening resumes the place's
+  exact session (`-S <id>`, never `-c`, which would pick up a removed place's
+  conversation when the name is reused). Its state comes from kimi's own event
+  log: busy, waiting (on an approval, a question, or its folder-trust prompt)
+  and done all read the same in `place_status`, `wait` and `doctor --kimi`.
+  kimi takes no prompt on its command line, so the brief's opener is typed
+  into kimi once it sits at an empty prompt, never into a half-typed one or
+  over a prompt, and is confirmed from kimi's log; if that cannot happen
+  within ten minutes it gives up and says so (`doctor --kimi`, and the lane's
+  `place_status` row). `send` types into a kimi lane and reports whether kimi
+  took the message or queued it behind a running turn. kimi asks to trust
+  every new place; `worktrees trust kimi` lets this repository's lanes start
+  trusted, for that launch only. `worktrees mcp --install --ai kimi` gives kimi
+  lanes the worktrees tools: worktrees writes them, with the worktrees skill
+  and rule, into the place's own `.kimi-code/`, keeps those files out of git
+  (lines in the repository's `.git/info/exclude`, removed again once no place
+  has any), and never touches kimi's own configuration or a `.kimi-code/` file
+  the repository already has — a launch says when one of yours sits where
+  those lines would hide it from git. A per-place MCP server of your own
+  belongs in the repository's `.mcp.json` or kimi's own `mcp.json`: the place's
+  `.kimi-code/mcp.json` is rewritten at every launch. In the app, the new-worktree dialog offers Kimi
+  with kimi's own model list, and a kimi lane's row gets its mark and the busy,
+  waiting and finished dots. **Settings → Kimi** shows which kimi a lane gets,
+  connects or disconnects the Worktrees tools (with or without create and
+  close), lists kimi's models and picks the one to preselect, and allows or
+  revokes repos whose lanes start trusted. Until the tools are connected,
+  the suggestions button offers it once. Kimi's plan usage joins the meter
+  beside Claude's and Codex's — its 5-hour and monthly windows, read through
+  kimi itself (its own local `kimi web`, started for one request at most every
+  two minutes and ended again; worktrees never reads kimi's sign-in) — and a
+  nearly spent 5-hour (or 7-day) kimi window holds a kimi launch the way it
+  does for Claude and Codex (`--force` / Launch anyway); the monthly windows
+  are shown, never used to hold a launch. `worktrees doctor --kimi` shows the windows
+  too. Settings → Usage can turn it off.
+
+### Fixed
+- **`app/scripts/sandbox.sh --app` starts again under `nvm use`.** It launched
+  `tauri dev` without the `beforeDevCommand` override `make dev-app` carries, so
+  tauri.conf.json's bare `pnpm` failed wherever `nvm use` had taken pnpm off
+  `PATH`. It now runs `corepack pnpm dev`, and also exports
+  `WORKTREES_SERVE_BIN`, so the sandbox app starts this branch's `serve`.
+- **Opening the app no longer sets what Codex and pi may do.** Settings →
+  Codex → Permissions and Settings → pi → Project trust were sent to the
+  backend every time the app loaded, from the window's own saved settings, so
+  whichever window loaded last decided them for every lane. With one engine
+  serving several windows or devices, opening a stale one was enough to widen
+  Codex to Full access everywhere. Both now live on this machine, in
+  `host-policy.json` beside the app's settings, and change only when you click
+  them in Settings; the panels show the machine's value. A value you had
+  chosen is carried over once, the first time the new version starts, and
+  the app's settings file keeps a copy of what you last picked, so going back
+  to an earlier version keeps your choice instead of resetting Codex to
+  Auto-review. The
+  CLI and lanes started over MCP still follow `$WORKTREES_CODEX_PERMISSIONS`,
+  `$WORKTREES_PI_PROJECT_TRUST` and your config, as before. If you never
+  chose a value in the app, lanes the app starts now follow those too, rather
+  than the default the window used to push: check `codex_permissions` in
+  your config if it says `full`.
+- **Reloading the window no longer briefly turns terminal scrollback saving
+  back on.** With "Keep each tab's output between restarts" (or "Give each tab
+  its own command history") switched off, a reload sent the defaults — both on
+  — to the backend before your settings had loaded, and if the 15-second save
+  landed in that gap, open dock tabs had their output written to disk anyway. The switches now reach the backend only
+  once your settings have loaded, and a refusal shows an error rather than
+  being dropped.
+- **"Write .worktrees.toml" in Project settings now writes the file.** In a
+  repo with nothing to suggest — no gitignored credential file, no ports, no
+  compose — the button greyed out, came back, and nothing appeared: `init`
+  treated "nothing to configure" as a reason to write nothing at all, and
+  reported success. That is the exact repo the button exists for, and the
+  panel already promises "a documented template that changes no behaviour
+  until you fill it in". `worktrees init -y` now writes that template too
+  (the same all-comments file `--print` has always emitted, which `doctor`
+  reads back clean). Without `-y` nothing changes, except that the message
+  now says how to ask for the template anyway.
+- **The Claude and Codex usage readers log again.** Since v0.35.0
+  the app's builder called `.setup()` twice, and tauri keeps only the LAST
+  closure, so the one that hands core its log sink never ran: every line those
+  readers wrote was dropped without a trace. They run in `worktrees serve`
+  now and write to `serve.log`; the app has one `.setup`, and
+  `app/scripts/api-boundary-check.mjs` fails if a second appears.
+- **A branch, base or place name that begins with `-` is no longer read as a
+  flag by the app's commands.** They handed what the app sent straight to the
+  CLI's argument parsers, so a base of `--no-fetch` turned the fetch off,
+  `--brief=…` planted a brief the new agent opened on, and relink's place name
+  `--all` relinked every place, `--force` included — and `worktrees serve`
+  will put any client's strings there. Such names are now refused, with the
+  reason, before anything runs. A new branch is held to git's own rule
+  (`git check-ref-format --branch`), so `feat x` is refused up front and the
+  new-worktree form comes back with what you typed. Behind that, every value
+  rides after a `--`, and the git calls that carry one end their own options
+  too: `switch`'s fetch of a new branch's base would otherwise have RUN a base
+  of `--upload-pack=<cmd>`. One narrowing: a place whose name contains `..`
+  (only `--name` can make one) can no longer be opened, switched, closed or
+  removed from the app — the MCP tools have always refused it.
+- **The Claude usage meter no longer puts your Claude login token where other
+  programs can read it.** To fetch the usage bars, worktrees passed Claude
+  Code's OAuth access token to `curl` as a command-line argument, and any
+  process on the Mac can list those (`ps`) while the request runs. The token
+  now goes to `curl` on its standard input, which `ps` does not show. The
+  meter itself works as before.
+- **A cloned repository can no longer make worktrees overwrite files outside
+  it.** Several saves wrote a temporary file under a fixed or guessable name
+  first: `.worktrees.places.json.tmp`, `.worktrees.toml.tmp`, a
+  `.worktree.env` temp named after the process id, and `.<file>.wt-tmp` beside
+  a file saved in the dock editor. A repository could commit a symlink under
+  that name, and the write went through it. Any file you can write, such as
+  `~/.zshrc` or `~/.ssh/authorized_keys`, could be replaced with worktrees'
+  own data. In the app that needed no click, because the place list is
+  rewritten whenever Claude finishes a turn. A plain `worktrees new` did it in a
+  repository that declares ports. A dock-editor save copied the edited file's
+  own text and mode, exec bit included. The brief had the same hole: a
+  committed `.planning/brief.md` link made `new --brief` (and
+  `create_worktree` with a brief) write the brief through it. Temporary files
+  now get a random name and are only ever created fresh, never opened through
+  a link or over an existing file. A link at the brief's path is replaced
+  instead of followed, and a `.planning` that is itself a link is refused.
+- **A message the window logs is one line of the log, and a long one is no
+  longer lost.** A newline in it started a line of its own with no
+  timestamp, so a stack trace spread over several lines and anything sent
+  through `log_event` could write a line that looked like the app's own,
+  which matters once `worktrees serve` takes that command from any client it
+  has authenticated. Line breaks, other control characters and the bidi
+  overrides are now written as visible escapes (`\n`, `\x1b`, `\u{202e}`).
+  And a message over 4000 bytes whose cut fell inside a character panicked
+  the logger instead of being written. A panic is written the same way: one
+  `[panic]` line with where it happened and what it said, where its message
+  used to follow on lines of its own. Two lines written at the same moment
+  no longer tear into each other: each goes to the file in one write.
+  `app.log` is now readable only by you (0600, its rotated copy too); every
+  account on the machine could read it, with your PATH and the places you
+  opened in it.
+- **A terminal pane attaches only to its own session.** The pane named its
+  session to tmux, which matches a name as a PREFIX, so a pane opened in the
+  seconds after a session ended and before the app noticed (switching to that
+  place, say) could land on another session whose name began with it —
+  another place's agent, and the keys typed with it. It now attaches to that
+  name exactly, and a session that is gone shows as an error in the pane
+  naming it, instead of tmux's own "can't find session".
+
+## [0.42.0] - 2026-10-15
+
+### Added
+- **`worktrees rules apply`: the worktrees way of working, written into a
+  repository.** Sessions worktrees launches already learn places and lanes;
+  a `claude` started by hand, or a teammate's, did not. Apply writes a short
+  managed section at the end of AGENTS.md — places, spinning up a lane with a
+  brief, which MCP tool to use when, planning, finishing and close-out — plus
+  the `close-out` skill (now shipped with worktrees; `worktrees guide
+  --close-out` prints it) and a `.claude/close-out.md` that is the repo's to
+  edit. It is committed on a local `agent-instructions` branch, with the
+  AGENTS.md layout fix if the repo needs it; nothing is pushed unless you add
+  `--push`. `worktrees rules status` says whether the section is current,
+  outdated or edited by hand; a re-apply updates it in place and never touches
+  text outside its markers or a close-out skill worktrees did not write. MCP
+  gains `rules_status` and, on a `--mutations` server, `apply_rules`, which
+  never pushes. See ADR 0002. In the app, Project settings has a **Worktrees
+  rules** section beside Agent setup, and a project without them shows one
+  suggestion in its To do list (it never adds to the project's count).
+- **`worktrees run --slot gate -- <cmd>`: machine-wide slots for heavy jobs.**
+  A gate, build or full test run wrapped this way waits until one of the
+  machine's slots is free (two by default), runs, and frees the slot when it
+  ends — on exit, crash or `kill -9` alike — so seven lanes asked to "keep
+  going" at once no longer start seven monorepo gates at once. Slots are shared
+  across every project on the machine. A waiting job says who holds the slot
+  (`waiting for slot gate (2/2 held by valleos:photo-order 3m12s, …)`), and
+  `worktrees slots` lists holders and waiters. Capacity is yours to set in
+  `config.toml` (`[slots] gate = 2`, `default = 2`); a repository cannot set
+  it. MCP `place_status` shows a place's held or awaited slot, and the agent
+  guidance now tells every lane to run its gates this way and to nudge or
+  launch lanes at most three at a time.
+- **A launch is refused when the machine already runs too many agents, or is
+  short of memory.** Every agent session costs about a gigabyte before it does
+  any work, and a Mac with ~35 of them locked up. A new launch now counts the
+  live agent sessions on the whole machine — every project, plus Claude
+  sessions started outside tmux — and refuses at half your RAM in GB (18 on a
+  36 GB Mac), or when less than 20% of memory is free. Like the plan-usage
+  check, the place and its brief are still created and only the agent waits:
+  `worktrees open <slug> --force`, the app's "Launch anyway", or MCP
+  `force: true` starts it anyway, and the refusal names the sessions it
+  counted. Launches from different processes now take turns, so eight
+  started at once count each other. Set your own numbers under `[limits]` in
+  `config.toml` (`max_live_agents`, `max_live = { claude = 12 }`,
+  `min_free_memory_pct`, `max_swap_used_pct`; 0 turns one off); a repository
+  cannot set them.
+- **"Ask (main)" in the Plan tab.** On a place with a plan or a brief, the
+  dock header's new button puts a fixed prompt at `(main)`'s agent asking the
+  orchestrator to read where this place actually is and bring its own plan
+  and this place's brief up to date, then tell the place's agent what
+  changed. The app switches to `(main)` and nothing is sent until you press
+  Enter there. It refuses rather than paste when `(main)` already has unsent
+  text at its prompt or is asking you something, and says so when `(main)`
+  has no agent running.
+- **The reference panels can sit on the left, beside Places, with the agent
+  on the right.** Settings → Navigation → Layout replaces "Sides" with four
+  layouts drawn as tiles: Classic, Agent right (Places and the reference
+  panels on the left, the agent at the window's right edge), Mirrored, and
+  Agent left. When Places and the reference panels share an edge their two
+  rails become one, and the agent gets that rail's width back. Applies to all
+  places; widths, ⌘B and ⌘J are unchanged, and a mirrored install keeps the
+  layout it had. Notices and Undo now appear at the agent's bottom-left in
+  every layout, so they no longer cover a panel's terminal prompt.
+- **The Terminal can sit below the reference panel.** Settings → Navigation
+  → Terminal → "Below the reference panel" keeps your shells on screen under
+  Files, Docs or Plan — the same shells as the Terminal tab, not new ones.
+  Drag the line between the two to resize (the split is applied when you let
+  go, so the shell redraws once); ⌘J hides both; the Terminal icon and ⌘T
+  bring the column back with the shells below. In a window too short for both
+  halves the Terminal is a tab again until there is room.
+- **Drag to arrange.** Places, the reference panels, the agent and the
+  Terminal below the panel each have a grip in their header: drag it and the
+  window shows where it can go; drop, and it moves once — nothing resizes
+  while you drag. Esc cancels. Clicking the grip (or Enter on it) opens the
+  same choices as a menu. Every move has an Undo, and Settings → Navigation →
+  Layout has Reset layout.
+
+### Changed
+- **⌘J in a window too narrow for the reference panels says so** instead of
+  doing nothing, and names the way out (widen the window, or unpin Places).
+- **`worktrees agent-setup fix` commits locally and pushes nothing unless you
+  add `--push`**, the same rule as `rules apply`; `--push` pushes the branch
+  and opens the PR as it used to. The app's Fix follows the same rule: pushing
+  and opening the PR is a checkbox beside it.
+
+### Fixed
+- **Setting a project's planning to full now writes `/.planning/` to
+  `.git/info/exclude` at once**, as Settings → Planning always said it did.
+  Until now only `worktrees new` wrote it, so (main)'s own session could
+  create `.planning/orchestrator/` untracked and unignored before any place
+  existed, ready for a `git add -A` to commit. `worktrees plan level full`,
+  the app's Planning control, and turning full on for all projects
+  (`worktrees plan default full`, which checks every project it makes full)
+  all write it now and say what happened — or that git already ignores
+  `.planning/`, or why it could not. A project set to full before this
+  release is healed the next time a session launches in it.
+- A rendered document in the Files tab no longer jumps back to its top while
+  you read it. A refresh could catch the file mid-write (an agent saving it)
+  and draw a stub for a moment, which pulled the view to the top, and the
+  whole file then came back there. The viewer now keeps the paragraph you were
+  reading in place across refreshes — including an edit above it — and the
+  Files and Plan tabs return to where you were after switching tabs, views or
+  places and back.
+
+## [0.41.0] - 2026-10-12
+
+### Removed
+- **Automations** (added in v0.29.0) are gone: the app's Automations dock tab,
+  the `worktrees automations` / `auto` verbs, and the MCP tools
+  `list_automations`, `get_automation`, `upsert_automation`,
+  `delete_automation`, `run_automation`, `list_runs`, `get_run` and
+  `apply_proposal`. They were not useful enough to justify how confusing they
+  were; the design stays in `docs/proposals/automations.md` for a later
+  revisit. Nothing of yours is deleted, it is just no longer read:
+  definitions stay in `<repo>/.worktrees.automations.json`, and the run ledger
+  (reports, findings, transcripts) stays under
+  `~/.local/state/worktrees/runs/` (`$XDG_STATE_HOME/worktrees/runs/` if you
+  set it). No schedule ever ran, so there is no launchd or cron entry to
+  clean up. A dock that was left on Automations opens on Files. An agent
+  session started before you upgrade keeps its old `worktrees mcp` and may
+  still list the tools until it is restarted.
+
+### Added
+- **Worktrees can own a project's planning, opt-in** (phase 1 of
+  `docs/proposals/owned-planning.md`; the app's side follows). Each project
+  is **off** (today's behaviour, unchanged), **show only** (the Plan tab and
+  MCP show your own planning files at a path you choose, read-only, no hooks)
+  or **full**. At full, `worktrees new` writes `.planning/.active_plan` and an
+  empty `.planning/<slug>/` for the session's plan, the plan resolves without
+  the "newest folder" guess that let a copied goals file take over a lane's
+  Plan tab, and `/.planning/` is added to `.git/info/exclude` if git does not
+  already ignore it. Nothing is ever turned on by a repo: the choice lives in
+  `~/.config/worktrees` (`worktrees plan default`, `worktrees plan level`).
+  Full is refused for a repo whose `.planning/` holds committed files, and
+  every `new` warns when it does.
+- **`worktrees plan resolve [--json]` and `worktrees plan hook session|prompt`.**
+  `resolve` says how this place's plan resolves, through the same function
+  as the Plan tab, and its JSON stamps the CLI's version. `hook` is the
+  Claude SessionStart/UserPromptSubmit hook: at full it prints the plan's
+  path, current phase, open items and recent progress (the prompt hook only
+  when they changed), framed as data, and prints nothing at any other level
+  — re-checked on every call, so turning planning off silences running
+  sessions on their next prompt.
+- **The app side of owned planning.** Updating offers it once ("Let Worktrees
+  keep your agents' plans"), which opens the new **Settings → Planning**: how
+  it works, what it changes in a repo (one local `info/exclude` line) and what
+  it never touches, your default (on for all projects, or choose per project),
+  and every project's level — off, show only with a path (read in each place
+  or from main's copy) or full. New project, Add existing and Clone ask too;
+  Add existing pre-sets full when the repo's `.worktrees.toml` has a `[plan]`
+  section, and Clone offers it after the clone. The Plan tab says how the plan
+  resolved ("active plan: …", "no plan yet — the session writes it in …",
+  "main's copy of …") for projects that opted in, and warns when your
+  worktrees CLI and the app are on different releases. At full, Claude
+  sessions Worktrees launches get the plan at start and whenever it changes,
+  through a second plugin that does not depend on agent guidance being on.
+- MCP `place_status.plan` gains `level`, `topic`, `plan_scope` and `reason`,
+  and `how_resolved` gains `pending`, `invalid_pointer` and `show_path` —
+  only on projects that opted in.
+- **Project settings… has a Planning section.** Right-click a project to see
+  and change its planning level there — the same control, path field and
+  refusal as Settings → Planning's row, with what is in effect and why
+  ("inherits your default: off"). A change in either place shows in the
+  other at once.
+
+## [0.40.1] - 2026-10-08
+
+### Fixed
+- **A busy tmux server can no longer be replaced by a second one.** When a
+  tmux command that is allowed to start a server — an attach from a terminal
+  or the app, or creating a session — found the server's socket refused or
+  missing, tmux removed the socket and started a NEW server. The old one kept
+  running with every session in it, unreachable, and the app then relaunched
+  agents that were still alive. Every tmux call worktrees makes except creating
+  a session now passes `-N` ("do not start the server", tmux 3.2 or later), so
+  it fails instead; creating a session first waits up to a second for a server
+  that is refusing connections. Older tmux behaves as before. If it already
+  happened to you, `kill -USR1 <pid>` on the OLD server makes it recreate its
+  socket (that takes the path back from the new one).
+- **A remote that uses an SSH host alias now opens the right page.** With
+  several GitHub accounts, `~/.ssh/config` usually names a `Host` like
+  `github.com-work` whose `HostName` is github.com, and the remote reads
+  `git@github.com-work:owner/repo.git`. The app took the alias for the host:
+  the header's remote link pointed at `https://github.com-work/…`, and Pull
+  requests treated the project as not on GitHub. The host is now resolved the
+  way ssh resolves it (`ssh -G`, which reads your config and connects to
+  nothing), so an alias to github.com, to an Enterprise host or to GitLab
+  lands on that host. Remotes without a `git@` user (`host:owner/repo`) are
+  recognised too. If ssh cannot answer, the host is used as written, as before.
+
+## [0.40.0] - 2026-10-07
+
+### Added
+- **Pull requests, for projects on GitHub.** A place whose branch has a PR
+  shows it in the header — a dot, `#451` and one word (ready, checking, CI
+  failing, conflicts, changes requested, draft, merged) — and a click opens it
+  on GitHub. A merged PR stays on its place until you remove the place: this
+  repo squash-merges, and git cannot see that a squashed branch landed. A new
+  Pull requests tab in the dock lists the project's PRs, the current place's
+  pinned on top, then the ones in a place, the ones with none, and recent
+  merges; its icon counts the open ones, and turns red to count the ones that
+  need you. Read through the GitHub CLI (`gh`), for the selected project only,
+  while the window is visible — and only read: the app never comments,
+  merges or opens a PR. Without `gh`, or signed out, the tab shows the command
+  to run, with a Copy button. Projects not on GitHub look exactly as before.
+  Settings → Behavior → Pull requests turns it all off, `gh` calls included.
+- **File paths in a rendered document are links.** In the Files tab's
+  markdown preview and the Plan tab, a path that names a real file in the
+  project — `app/src/App.tsx` in prose, or in backticks — opens it in the
+  Files tab with a click, and `path:42` opens it at that line, just as
+  ⌘-click does in a terminal. A bare name in backticks (`quota.rs`) works
+  too: if several files share it, the click asks which. Only what exists
+  becomes a link, judged by the same rules as the terminal's; anything else
+  is left exactly as it was. Code blocks and existing links are left alone.
+
+### Fixed
+- **A file opened from a session or by Claude now shows in the Files tree.**
+  ⌘-clicking a path in a terminal, or a document Claude put on screen with
+  `show_doc`, opened the file in the viewer but left the tree as it was —
+  folders shut, the row nowhere to be seen. The tree now reveals whatever the
+  viewer shows, the way VS Code does: every folder on the way opens, the row is
+  highlighted and scrolled into view. That includes Back/Forward, the file a
+  place reopens on, and opening the same file again. A file the tree does not
+  list (outside the place, or gitignored while those are hidden) is simply
+  left unrevealed.
+- **Codex stays in its own place.** Reopening a place resumes that place's own
+  conversation by exact id, never `resume --last`. Two paths led out of the
+  place and both are closed. `--last` filters threads by
+  `repository_cwd_filter`, which matches the primary checkout **and every
+  linked worktree**, then takes the most recently UPDATED one — so a sibling
+  place you were typing in, or `(main)`, could be resumed instead. And the
+  check that decided whether there was anything to resume counted *any*
+  rollout with a matching cwd, auto-review and scripted ones included, so a
+  place whose only rollout was a guardian run passed the check and then
+  resumed somebody else's session. A place with no conversation of its own now
+  starts fresh.
+## [0.39.0] - 2026-10-06
+
+### Added
+- **The + on a project row is always visible, and ⌘N makes a new worktree.**
+  The new-worktree button used to appear only when you hovered the row; now it
+  is always there (the other row actions still reveal on hover, and on keyboard
+  focus). ⌘N opens New worktree for the project of the selected place; from Home
+  with several projects the dialog carries a project picker, with one project it
+  opens straight onto it, and with none it offers Add project.
+- **Pick your editor from the ones you have.** Settings → Commands now lists
+  the editors installed on this Mac — Visual Studio Code, Cursor, Zed,
+  Windsurf, Sublime Text, Nova, BBEdit, TextMate, Xcode, Android Studio and
+  the JetBrains IDEs (Toolbox installs included) — plus their command-line
+  launchers when they are on your PATH. Choosing one sets the editor command;
+  "Custom…" keeps the free-text field, and a command that matches nothing on
+  the list shows as Custom.
+
+### Fixed
+- **An editor or terminal command that fails now says so.** "Editor" in the
+  Files dock, ⌘E, "Open in editor" and "Open in terminal app" ran the command
+  from Settings → Commands and never looked at the result, so with the default
+  `code` and no VS Code installed the button did nothing at all. A command that
+  exits with an error within about a second and a half is now reported —
+  "Editor command `code` was not found — choose an installed editor in
+  Settings → Commands", or the error the command printed. One that is still running at
+  that point (`code --wait`, a terminal that stays open) counts as launched.
+
+## [0.38.0] - 2026-10-04
+
+### Added
+- **You decide when a nearly spent plan stops an agent from starting.** The
+  check that refuses to start Claude or Codex on a nearly spent plan window
+  can now be turned off, or given your own threshold for the weekly window,
+  in Settings → Behavior → Plan limits (or `[quota]` in
+  `~/.config/worktrees/config.toml`: `gate = false`, `weekly_warn_pct = 90`).
+  With a threshold set, the weekly window is refused at that percentage
+  whatever the provider grades it, and the 5-hour window still uses the
+  provider's own warning. Untouched, nothing changes. It applies to every
+  launch, from the app, the CLI and agents' `create_worktree`, from the next
+  launch on, with no restart. A refusal now says which rule stopped it and
+  where to change it. A repository's `.worktrees.toml` cannot set it.
+
+### Fixed
+- **An agent opening a place no longer takes over your terminal view.** `worktrees new`/`open` now attach or switch tmux clients only when run from an interactive terminal; from an agent's shell (no tty) they print the detached line instead of switching the app's own client to the new lane.
+- **Settings no longer break a `config.toml` kept in your dotfiles.** When the
+  app saved a setting into `~/.config/worktrees/config.toml` (Other projects,
+  pi's per-repo trust, and now Plan limits), it replaced a symlinked file with
+  a plain copy, leaving your dotfiles copy unchanged, and a file you had made
+  private (mode 600) came back readable by everyone. The setting is now
+  written through the link to the real file, and the file keeps its
+  permissions.
+
+## [0.37.0] - 2026-10-03
+
+### Added
+- **Clone from URL… adds a project straight from a git URL.** It sits in the
+  nav's add menu beside New project… and Add existing…. Paste any git URL
+  (`https://…`, `git@host:owner/repo.git`, `ssh://…`) or GitHub's
+  `owner/repo` shorthand. The dialog previews the folder it will create,
+  streams git's progress, and Cancel stops the clone and removes the partial
+  folder (only the folder that clone created). The finished clone is added
+  and selected. An existing folder is refused. Nothing runs that the
+  repository declares: no hooks, no install, and submodules are not fetched
+  (you are told when there are some). git never waits on a prompt nobody can
+  see: terminal prompts are off and ssh runs in batch mode, while your ssh
+  config, agent and credential helpers still apply. A failure says which kind
+  it is: authentication, not found, an unknown ssh host key, or the network.
+  New project… and Clone from URL… now remember the folder you last used, as
+  one shared answer. The CLI has the same thing:
+  `worktrees clone <url> [--into <dir>] [--name <folder>]` clones and
+  registers the project, and Ctrl-C cleans up like Cancel.
+- **The place header names its project.** `worktrees / clone-project` now reads
+  to the left of the place name, so a lane says which project it belongs to. It
+  is the nav's own project name (the full path is its tooltip), dimmer than the
+  place, and the first thing to ellipsise in a narrow window. `(main)` named
+  after its project shows the name once.
+
+### Fixed
+- **A stale rename box no longer lingers in the place header.** The name editor
+  and the branch switcher shared one React key, so after Enter or Esc on a
+  rename the empty input stayed beside the name. The branch switcher now has its
+  own key, and `identity-keys-check.mjs` guards it.
+- **Clone from URL… hardening.** A clone that fails after a long transfer now
+  reports the real reason (authentication, not found, …), not a generic
+  failure that quotes a progress line. A URL that carries credentials
+  (`https://user:TOKEN@host/…`) is no longer written to the app log or
+  printed by `worktrees clone`. An upper-case scheme such as `HTTPS://` now
+  clones. git itself is told to allow only the https, http, ssh, git and file
+  transports. Quitting the app mid-clone cancels the clone and removes its
+  partial folder.
+- **A long Codex turn no longer reads as idle.** The turn's state came from
+  the last 256 KiB of its rollout, and a turn whose tool output ran past that
+  lost its `task_started`: `place_status` said `idle` and the nav showed no dot
+  while the pane said "Working (7m…)". The newest turn boundary is now found
+  anywhere in the file, by a backward scan of just the bytes each poll added,
+  so a previous turn's cached "done" can no longer stand in for a turn that
+  started since.
+
+## [0.36.1] - 2026-10-03
+
+### Changed
+- **`worktrees new` and `worktrees open` open a single pane by default.** The
+  agent gets the whole width; there is no spare shell beside it unless you ask
+  with the new `--spare` flag. That pane is also where `new` ran your
+  dependency install, so without `--spare` the detected command (`pnpm
+  install`, …) is printed as a `then:` hint instead of being run — pass
+  `--spare` to get the old split and auto-install back. `--no-spare` is still
+  accepted and now matches the default; given together, the last of the two
+  wins. The app and MCP `create_worktree` were already single-pane, and
+  `create_worktree`'s `spare: true` still splits. The `worktrees` skill now
+  tells agents to start a lane from the CLI with `--no-attach`. `--spare`
+  shapes a session only when it creates one: `open --spare` on a session that
+  is already up keeps its panes, and now says so instead of only "reusing it".
+
+### Fixed
+- **The wheel scrolls a Codex lane.** Codex 0.15x draws its TUI on the
+  terminal's alternate screen and never asks for the mouse, so tmux kept no
+  history and the wheel could only send ↑/↓, which Codex reads as prompt
+  history. Codex is now launched with `--no-alt-screen`, fresh and resumed:
+  its transcript lands in tmux history and the wheel scrolls it the way it
+  scrolls pi, and a resize re-flows it without duplicating anything. An AI
+  command that already passes the flag does not get it twice. A Codex lane
+  that is already running keeps the old behaviour until it is relaunched.
+  Needs codex-cli 0.81.0 or later, the first release with the flag.
+
+## [0.36.0] - 2026-10-02
+
+### Added
+- **You can edit the `worktrees` skill your agents are given.** Settings →
+  Agent guidance → What agents are told now has **Edit…**: your text is saved
+  to `~/.config/worktrees/guidance/SKILL.md` and every Claude and pi session
+  launched afterwards gets it (one already running keeps what it started
+  with). **Reset to default** goes back. The one-line rule stays fixed — it is
+  also the MCP server's instructions. A broken edit (no frontmatter, a lost
+  `name: worktrees`) is refused on save and, if made by hand, never handed to
+  an agent: they get the default and Settings says why.
+- **When an update changes the default skill you edited, you are told.**
+  "The default agent guidance changed" appears with the other suggestions, and
+  Settings shows the new default against the one you started from, against your
+  version, or your own changes — then **Keep mine**, **Use the new default**, or
+  **Merge into the editor…**, which replays your changes onto the new default
+  for you to check and save. Your agents keep your version until you choose. If
+  you never edited it, the new default simply applies.
+- `worktrees guide` prints the skill agents actually get; `worktrees guide
+  --default` prints the one this build ships, and `--status` says which.
+- **The app now checks for a new release every hour, not just at launch.**
+  An app left open for a week used to hear nothing of a release made on day
+  two. It checks hourly while the window is visible (a check that comes due
+  while it is hidden waits, and runs the moment you come back), retries sooner
+  and then backs off when it cannot reach GitHub (5, 10, 20, 40 minutes, then
+  hourly), and never runs two checks at once. A check that cannot reach GitHub
+  keeps the last release it saw, so the gear's dot does not blink out while you
+  are offline. Settings → Updates → **Check for updates automatically** turns
+  it off; the manual check is unchanged.
+- **A bubble beside the gear says when a release is out.** It points at the
+  gear (bottom-left, or bottom-right with Places mirrored), names the release
+  and the app/CLI versions you are on, and offers **Update…** (opens Settings →
+  Updates) and **What's new** (the release page). It shows once per version:
+  closing it, pressing Update…, or opening Settings → Updates any other way
+  retires it for that release, and a newer release brings it back. The dot
+  on the gear stays until you update, and it is the only mark on the gear.
+  The bubble is not a dialog, so Escape still goes to the terminal, and it does
+  not take focus. A CLI that is not installed lights the dot but is not news,
+  so it gets no bubble.
+- **Back and forward, like a browser.** ‹ › at the start of the place
+  header (top-left on Home) walk back through what you were looking at: the
+  place, the dock's tab, the file open in it and the line a ⌘-click or an
+  agent's `show_doc` put you on, and which shell tab was in front. ⌘[ / ⌘]
+  work everywhere. ⌘← / ⌘→ do the same, the terminal included (they did
+  nothing there before), except in a text field, where they still move to the
+  start / end of the line. Mouse buttons 4 / 5 work, and right-clicking ‹ or
+  › lists where each one goes. A place that has been removed is skipped; a
+  file that is gone lands you on that place's Files tab with a note saying so.
+  Opening or closing the dock (⌘J) is not a step, and quick clicks within
+  0.6 s count as one.
+
+### Fixed
+- **pi typed into a place's own session is pi, not Claude.** tmux names only
+  the interpreter, `node`, and a `node` pane outside an agent sidecar was read
+  as Claude — so a pi started by hand in a place's pane had no nav dot,
+  `place_status` answered `none` mid-turn, `wait until: idle` returned at
+  once, `send` refused, and `open --ai pi` would have started a second pi on
+  the same place. The pane snapshot now asks `ps` for each such pane's
+  foreground process (pi names itself there): one call over just those
+  panes' ttys, and only when a pane needs it — never for a sidecar, whose
+  name already says whose it is. Every
+  reader takes the answer from that one snapshot, the same way Codex in a
+  place's own session always has been.
+- **`place_status` and `wait` say `unknown` rather than `none` when something
+  nobody reports on runs in a place's own session.** "No agent there" was a
+  guess, and an orchestrator acts on it. Both now come from one derivation:
+  `agent_state` and `activity.state` read `unknown`, `activity.reason` says
+  what is running and why it cannot be vouched for, and `wait until: idle`
+  keeps waiting until that program exits.
+  This applies to any program, not only an agent typed into a pane: a place
+  whose agent has exited while its own session still runs something else
+  (`vim`, `pnpm dev` in a split pane) used to answer `none`, and now answers
+  `unknown`. `wait until: idle` on it runs to its timeout instead of
+  returning at once.
+- **The agent guidance says to start an agent only through a launch**
+  (`create_worktree`, `worktrees new|open --ai`), never by typing one into a
+  place's pane — with what goes missing when you do — and what `unknown`
+  means. The app offers the updated guidance again.
+
+## [0.35.0] - 2026-10-01
+
+### Added
+- **An agent is no longer started on a plan window that is nearly spent.**
+  Eight lanes were once opened in parallel on a Plus plan and the five-hour
+  window was gone in fifteen minutes; nothing in the tool had an opinion. Now
+  each harness asks its own provider how much of the window is left before a
+  session is created, and refuses the LAUNCH when the provider's own grade says
+  warning — naming the window, the percentage and when it resets. The worktree,
+  the branch and the brief are created either way, so the handoff survives the
+  wait and nothing is re-typed; `--force` (the app: **Launch anyway**; MCP:
+  `force: true`) launches regardless, and `worktrees open <slug> --force` is the
+  retry it prints. It fails open on every unknown, and `WORKTREES_USAGE_PROBE=off`
+  switches the gate off (the app's usage meter keeps reading). It is deliberately **not** a burst limiter:
+  lanes bill after their first turns, so a simultaneous fan-out is still
+  admitted — the gate stops the NEXT one.
+- **`create_worktree` takes `force`.** The same single override, for an agent
+  that has relayed the refusal and been asked by the user to go ahead. A refused
+  launch now answers MCP callers with the tool to retry with, rather than a CLI
+  flag they cannot run.
+- **Lanes are launched knowing how to work in places.** In a worktrees-managed
+  repo, every Claude, pi and Codex launch now gets the places rule and a
+  `worktrees` skill (lanes, briefs, messaging, finishing, what never to
+  touch). The text ships inside the binary, and nothing is written to any
+  agent's own config:
+  - Claude loads it as a plugin (`--plugin-dir`);
+  - pi gets `--skill` plus the rule through `--append-system-prompt`;
+  - Codex gets the rule as `developer_instructions` — but only when you have
+    not set your own. `-c` would replace yours, so worktrees asks Codex first
+    (`codex debug prompt-input`, no model call), and otherwise leaves it out.
+    It asks only when Codex launches, with your MCP servers switched off for
+    the question, and remembers the answer until your Codex config changes.
+    `worktrees doctor` says when it was left out.
+- **An optional guard for Claude, off by default.** Switched on in
+  `~/.config/worktrees/agent-guidance.json` (`"guard": true`), the same
+  plugin adds a hook that refuses `git worktree add` anywhere and a new
+  branch in `(main)`, and says to use a place instead. Switching it off takes
+  effect on the very next command. A lane moving its own
+  place to another branch is never refused.
+- **Settings → Agent guidance.** A new section shows what agents are told,
+  what each installed agent gets (or why Codex does not), and the two
+  switches: guidance at launch, and the Claude guard (which needs a
+  worktrees CLI that has it on your PATH — the section says when it does not).
+  After this update the
+  dock rail's offers button lists "Your agents now learn to work in places"
+  and links there; it asks again only when the guidance itself changes.
+- **`worktrees guide`** prints what agents are told: the skill, `--rules` for
+  the one-line rule, `--status [--json]` for what each installed agent gets.
+  `WORKTREES_AGENT_GUIDANCE=off`, or `"enabled": false` in the same file,
+  turns per-launch delivery off.
+
+- **`worktrees projects`: the registered projects, from the command line.**
+  `ls` (`--json`), `add [<dir>]`, `rm`, `rename` and `private` work anywhere,
+  no repository needed. Each project has a NAME, unique among your projects
+  and seeded from the repo's own prefix (two clones of one repo become
+  `app` and `app-2`). Names and `private` are groundwork for agents reaching
+  places in other projects, which is not switched on yet. `worktrees doctor`
+  now warns when one registered project sits inside another.
+- **"Open ops.rs at 1022" lands on the line.** The MCP `show_doc` tool takes
+  an optional `line` (and `col`), and `worktrees show` takes `--line N` or the
+  `file:42:7` form compilers and agents print. Its description now covers any
+  file the user asks to open, see or look at, not only documents, and asks
+  agents to prefer it to printing the file while the user is in the app. A
+  relative path now means the file in the asking agent's own place, falling
+  back to the repository root. The `worktrees` skill says so too. An app
+  older than this opens the file at the top.
+
+- **⌘-click a file path in the terminal to open it.** Paths that agents and
+  shells print — `src/foo.ts:42:7`, `app/src/App.tsx`, `/abs/path`,
+  `~/notes.md`, `src/a.ts(42,7)`, `File "x.py", line 88` — are underlined on
+  hover in the place's terminal and in the dock's shells, and ⌘-click opens
+  the file in the dock's viewer at that line (opening the dock if it was
+  closed). Only a path that exists as a file inside one of your projects gets
+  a link; relative paths resolve against the directory the terminal is in
+  right now (after a `cd app`, `src/lib.rs` means `app/src/lib.rs`), then the
+  place. A name with no extension and at most one `/` (`Makefile`,
+  `bin/worktrees`) is not linked, so prose like `and/or` never is; `./Makefile`
+  or a deeper path is. Right-click a link for **Open in viewer**, **Reveal in
+  Finder**, **Copy path** and **Copy relative path**; a right-click anywhere
+  else is unchanged. A plain click still focuses, selects and goes to Claude
+  as before, and neither the ⌘-click nor the right-click on a link is passed
+  to Claude.
+- **The file viewer can open at a line.** A ⌘-clicked path, or an agent's
+  `show_doc` with a `line`, shows the file's source with that line marked and
+  scrolled into view, even for markdown or while the diff is on. Choosing
+  Preview, Source or Diff dismisses the mark. Leaving the place and coming
+  back keeps it, like the open file.
+
+- **Agents can see, and message, places in your other projects — off until
+  you turn it on.** With `cross_project = "read"` in
+  `~/.config/worktrees/config.toml`, a session's worktrees MCP server gains
+  `list_projects` (every registered project's places, by name) and accepts
+  `<project>:<slug>` in `place_status`, `wait` and `report`, so an
+  orchestrator in one repo can see a lane in another and message its agent.
+  A message to another project is filed in THAT repository's log, signed
+  `<this project>:<place>`, and the reply comes back the same way, threaded.
+  Below `full`, nothing an agent gets about another project carries a path.
+  Projects are named by the registry (`worktrees projects`), never by
+  anything a repo sets. Nothing else writes across projects: `send`, notes,
+  pins and the rest refuse a place in another project by name. A private project shows as its name only and
+  cannot be addressed; a private or unregistered repo reaches nothing, and
+  neither does an automation run. A profile can narrow the setting
+  (`worktrees_mcp_cross_project: "off"`). Sessions pick it up when they
+  start. `doctor` warns when two registered projects share a session prefix.
+
+- **Settings → Agent guidance → Other projects.** Turn cross-project reach
+  off, to Read or to Full, and mark any registered project private. An
+  after-update suggestion offers it once you have two or more registered
+  projects. Running sessions keep the reach they started with. The worktrees
+  skill gains an "Across projects" section, so the agent-guidance suggestion
+  appears once more.
+- **Drag a place from another project into any agent.** Dropping a place onto
+  a session's terminal used to work only for a place in the same project, and
+  only into Claude. Now a place from another project drops in as a plain
+  address (`place <project>:<slug>`) that the agent can look up, and Codex
+  and pi panes take a drop too. Within one project, a Claude pane still gets
+  the `@`-mention. A drop is refused, with the reason, while reach is off,
+  when either project is private, and when a Codex or pi agent is waiting on
+  an approval or a question.
+
+- **At full reach, agents can act in your other projects — never remove.**
+  With `cross_project = "full"` and a server started with `--mutations`,
+  `create_worktree` takes a `project` (another registered project's name) and
+  creates the place and its session there, named by that project, launched
+  by your own AI settings; `close_session`, `send` and the note, pin and
+  lifecycle setters take a `<project>:<slug>`. At `read` each is refused,
+  naming the level; without `--mutations`, naming the flag. A private
+  project, an unregistered one and a hub copy are refused by name, and
+  `remove_worktree` never acts on another project's place. A brief written
+  into another project opens with a provenance note saying which agent wrote
+  it, so the agent there does not take it for the user's own words; naming a
+  branch whose place already exists there reuses it and replaces its brief,
+  and the result says so. Marking a project private takes it out of every
+  running session's reach at once — reads, messages and actions — not at
+  their next restart.
+- **Mention a place in another project with `@`.** With reach on, Claude's
+  `@` menu lists your other projects' places as `<project>:<slug>`, and a
+  mention inlines that place's status (no paths below `full`). New places
+  there show up without reconnecting; a project marked private drops out.
+
+### Changed
+- **Both plan-usage readers moved into the engine.** Claude's and Codex's
+  usage readers lived under `app/src-tauri`, where only the desktop app could
+  reach them — so nothing in the CLI or in a `worktrees mcp` session could ask
+  how much of a provider's window was left. They are `worktrees_core`'s now
+  (`claude_usage`, `codex_usage`), with the app keeping only its two tauri
+  commands. No reading changes: same endpoints, same TTLs, same backoff, same
+  "missing data is not an error". The app's log is handed to the engine once
+  at startup through one installable sink rather than a static per reader, so
+  a reader added later cannot silently go unlogged.
+- **The Codex usage probe no longer runs in an app-private directory.**
+  `codex app-server` reads the Codex configuration of whatever directory it
+  starts in, so the probe has always run somewhere neutral — but that
+  somewhere was Tauri's `app_cache_dir()`, which the CLI cannot name without
+  hardcoding a bundle identifier. It is `~/.cache/worktrees/codex-usage` now,
+  identifier-free and shared by every caller. Still never the selected repo.
+- **Agents are told to do their branch work in a place.** The worktrees MCP
+  server's instructions, the one text every connected session reads, used
+  to describe the tools and say nothing about the agent's own work. An
+  orchestrator in `(main)` would then `git checkout -b` there, or
+  `git worktree add` into a scratch directory, with the tools connected the
+  whole time. They now open with the rule: work in a place (`create_worktree`
+  or `worktrees new`), never `git worktree add`, never switch branches in
+  `(main)`. The rule fits in the first 250 characters, which is all Codex shows
+  when the tools are deferred. A second line says where the session is:
+  `(main)`, its own place, an automation run, or a worktree that is not a
+  place, with how to get it back into one. Only worktrees-managed repos (one
+  with a registered place under `.worktrees/`, or a `.worktrees.toml`) get
+  this; every other repo keeps the old text. Sessions pick it up in a new
+  conversation; a resumed Claude conversation replays the prompt it started
+  with.
+- **The project list moved to `~/.config/worktrees/projects.json`.** It
+  used to live in the app's own config folder, where only the app could read
+  it. The app merges its old list in on first launch and leaves the old file
+  alone, so a downgrade still has it. Every change to the list now happens
+  under a lock, so a project added from the CLI while you reorder the nav is
+  no longer lost.
+- **A registered project counts as worktrees-managed.** Its sessions get the
+  places rule and skill even before its first place.
+
+### Fixed
+- **`create_worktree` over MCP no longer writes git's own output into the
+  protocol stream.** "branch 'x' set up to track …" and "HEAD is now at …"
+  went to the server's stdout — the JSON-RPC channel — on every create. A
+  client that parses strictly saw a broken line. They now go to stderr.
+
+## [0.34.1] - 2026-09-30
+
+### Fixed
+- **A pi lane now shows its dot in the app.** The nav's green (working),
+  amber (waiting on you — pi's trust prompt) and the afterglow once a turn
+  finishes all stayed dark for pi, although `place_status` already answered
+  correctly: the app's dot poll read only Claude and Codex. It now reads pi
+  the same way `place_status` does — from the lane's session file, looking at
+  the pane only while pi is starting up or has written nothing yet — and a
+  model switch in a pi lane updates its label within a tick. Every harness
+  the app knows now has to be wired into that poll or a test fails, so the
+  next one cannot ship without a dot the same way.
+- **Setup suggestions no longer vanish once you take one.** Pressing
+  "Set up…" in What's new closed the sheet, and the other suggestions went
+  with it until the next release — Settings → Release notes deliberately
+  showed none. The release notes now always carry the suggestions still
+  pending, however you open them, and a sparkles button with a count sits at
+  the foot of the dock rail while any are left: it opens the same list,
+  where each keeps its "Don't show again", and it disappears once everything
+  is set up or silenced. The gear's dot goes back to meaning an update only.
+
+## [0.34.0] - 2026-09-30
+
+### Added
+- **pi joins the worktrees tools.** `worktrees mcp --install --ai pi` has pi
+  add the same server Claude and Codex use (`pi mcp add worktrees --env
+  WORKTREES_MCP_PROVIDER=pi --exposure direct -- worktrees mcp --mutations`,
+  user scope only — worktrees never writes pi's `mcp.json` itself), so a pi
+  lane can `report`, read `messages`, `wait`, and see `place_status` like any
+  other agent. `--status` reads pi's `mcp.json` rather than running
+  `pi mcp list`, which starts every server you have; `--uninstall` has pi
+  remove it; `doctor --pi` shows the state. Running pi sessions pick it up
+  on `/reload`.
+- **`send` types into pi.** The attributed text is typed into the lane's
+  prompt and confirmed: when pi is idle, by the message landing in its
+  session; when pi is working, by it appearing in pi's `Steering:` queue,
+  which delivers it when the current step ends (the reply says `queued`,
+  and warns that pi keeps that queue in memory, so a pi that exits first
+  loses it). pi's trust prompt is never typed into, and on a narrow pane a
+  queued line only counts once the sender's place name is visible, so two
+  senders are never mistaken for each other.
+- **Settings → pi → Worktrees tools** sets it up, repairs it or removes it
+  (the Codex panel's shape), says which exposure pi uses, and reminds you
+  that running sessions need `/reload`. The What's-new sheet and the gear dot
+  suggest it once pi is installed and the tools are not, and "Stop suggesting
+  this" ends that. Settings → Commands now lists pi beside Claude and Codex.
+- **The Plan tab's "Generate plan" works in a pi lane.** It pastes into pi as
+  it does into Claude, unless pi is showing its trust prompt, which it
+  refuses and names, since Enter there trusts the repo.
+
+### Changed
+- **pi's own trust decisions now count.** A place pi's `trust.json` trusts —
+  its nearest entry, resolved exactly as pi resolves it — launches with
+  `--approve`; one pi explicitly distrusts launches with `--no-approve`. The
+  file is read, never written. `worktrees trust pi` still allows a repo over
+  pi's own distrust, and `doctor --pi` says which rule applied and which
+  entry matched, and so does Settings → pi, for the project in focus.
+- **A place that would replace the worktrees tools is never approved.** If a
+  place's `.pi/mcp.json` defines its own `worktrees` server, pi launches there
+  with `--no-approve` whatever else allows the repo, and the launch says why:
+  a trusted project entry replaces yours, so the lane would talk to the
+  repo's code instead of the bus. `.pi/mcp.json` belongs to each branch, the
+  allowance to the whole repo — a fork's branch checked out as a worktree is
+  covered by it.
+- **The MCP server trusts `CLAUDE_PROJECT_DIR` only for Claude.** Every other
+  client signs its messages from the directory its agent was launched in, so
+  a stray `CLAUDE_PROJECT_DIR` in a pi or Codex pane cannot make it report as
+  another place.
+
+### Fixed
+- **An MCP server no longer outlives the session that started it.** When a
+  Claude or Codex session exits in the middle of a `wait`, the server now
+  stops at once instead of blocking for the rest of its timeout; a closed
+  input counts as a cancel.
+- **A worktree re-created under a removed one's name starts its pi fresh.**
+  pi's sessions for the removed worktree stay in the same folder; resuming
+  (or "Switch agent → pi") used to reopen that dead conversation and skip the
+  new brief. Only sessions newer than the worktree count now, and only in a
+  place where worktrees has launched pi before — so a `pi` you started by hand
+  in a Claude lane is no longer resumed by "Switch agent → pi" or
+  `open --ai pi -r`: pi starts fresh there with the brief, which never ran.
+- **pi no longer cancels long tool calls at 60 seconds.** Creating, running
+  or removing now tells pi it is still working, as `wait` already did, so a
+  call that is completing on disk is not reported as failed.
+- **Copy path, Copy branch and every other "Copy …" no longer fail with
+  `NotAllowedError` on macOS 27.** The browser clipboard only accepts a write
+  made during a click, and macOS 27's WebKit forgets the click whenever the
+  app delivers anything to the page — which, with a session printing output,
+  is several times a second. The copy was refused and the error banner showed
+  WebKit's raw "The request is not allowed by the user agent…". Copies now go
+  through the system clipboard directly, with non-ASCII paths kept intact.
+- **`wait` no longer dies under pi after 60 seconds.** pi cancels any MCP call
+  that runs 60s without progress, and `wait` allows 120. It now sends
+  progress while it waits, and a call the client cancels stops at once
+  instead of holding the server until its own timeout. Claude and Codex get
+  the same.
+- **The pi dot no longer vanishes after pi is restarted by hand.** `/new`, a
+  restart after `/trust`, or a bare `pi` typed into the lane start a session
+  with a new id in the same place; the dot, the model label and `-r` now
+  follow whichever session the place actually has, instead of only the one
+  worktrees launched.
+- **The mouse wheel scrolls a pi pane (and a plain shell) instead of typing
+  ↑/↓ into it.** A program that draws on the pane's main screen without asking
+  for the mouse keeps its history in tmux, and the wheel used to reach it as
+  arrow keys — pi read them as editor history, a shell as history recall, and
+  earlier output was unreachable. The wheel now scrolls tmux's history; typing
+  returns to live output — also after switching places and coming back — and
+  Esc leaves the history without reaching the agent. A `send` or a dropped
+  reference into a pane you are reading takes it back to live output instead
+  of being lost. Claude, which handles the mouse itself, and full-screen
+  programs such as `less` scroll exactly as before.
+
+## [0.33.0] - 2026-09-29
+
+### Added
+- **pi is a third agent.** `worktrees new|open --ai pi --model <backend>/<id>`
+  starts [pi](https://pi.dev) in the place's `~agent~pi` session, on the model
+  you name — never on pi's own default, which may be a provider you are not
+  signed in to. Each place gets its own exact pi session, so a resume (`-r`)
+  reopens THAT conversation on its own model rather than the newest one in the
+  directory. The dot, `place_status` and `wait` read pi's session file, and its
+  screen for the moments before pi has written one (startup, or its trust
+  prompt holding the brief back); `place_status` also names the model a pi
+  lane is on.
+- **`--model` for every agent.** `new`/`open --model` and MCP
+  `create_worktree`'s new `model` field pass a model to Claude (`--model`),
+  Codex (`-m`) or pi. It is checked as data (letters, digits and `. _ / : -`),
+  and a pi model pi does not offer, or cannot use right now, is refused with
+  the ready ones named. Without `--model`, Claude and Codex launch exactly as
+  before, and an AI profile's model still wins for Claude. A default pi model
+  can live in `~/.config/worktrees/config.toml` as `[model] pi = "…"`.
+- **A pi launch is refused when its model host is down.** pi reports a dead
+  host as ready and then spins on it for minutes, so worktrees asks the host
+  itself (`GET <baseUrl>/models`, 3s, cached a minute) and refuses with the
+  reason — exit 5, with the worktree and its brief already made. `--force`
+  launches anyway; the MCP tool reports the reason and leaves the choice to
+  you. A pi that cannot run at all (not installed, or a node below pi's own
+  `engines.node`) is refused outright.
+- **`worktrees doctor --pi`** shows which pi and which node a pane will get,
+  and every model pi offers with why an unusable one is unusable
+  (`no_credentials`, `endpoint_unreachable`, `not_served`). A plain `doctor`
+  appends it once pi is in use.
+- **pi does not load a repo's own code unless you say so.** pi lanes launch
+  with `--no-approve`, so a repo's `.pi/` extensions and `.agents/skills` are
+  skipped while AGENTS.md and CLAUDE.md still load. `worktrees trust pi`
+  allows one repo (it then launches with `--approve`), `--revoke` takes it
+  back, and `pi_project_trust = "ask"` lets pi ask instead — a prompt the dot
+  shows as waiting and `send` will not type into. The allowance lives in your
+  own config; worktrees never writes pi's.
+- **The app offers pi, and a model for every agent.** The new-worktree dialog
+  gains a model picker under the agent choice: grouped by provider, with a
+  model that cannot run right now shown disabled and saying why ("not signed
+  in", "host not answering", "not loaded on its host"). "Switch agent…" in a
+  place's ⋯ menu replaces the per-agent items with one sheet for agent and
+  model, naming what it closes and what it opens. A pi row reads
+  `pi · <model>`. When pi's host is down the place is still created and you
+  are asked whether to launch anyway.
+- **Settings → pi** shows which pi and which node your panes get, every model
+  pi offers and its state, a default pi model, the project-trust choice, and
+  the repos you allowed — with Revoke, and Allow for the current one.
+
+### Changed
+- **`harness`, `model`, `trust` and `pi_project_trust` are user settings.** A
+  `.worktrees.toml` that sets them is a hard parse error, like `ai_cmd`: for pi
+  a model selects a provider, and a provider can run a command. For the same
+  reason a `.worktrees.places.json` that a repo COMMITTED is never where a pi
+  lane's model comes from.
+
+### Fixed
+- **An agent that runs as `node` in its own session is no longer taken for
+  Claude.** tmux reports an npm-installed Codex as `node`, and worktrees read
+  every `node` pane as Claude — so listing a place's running agents (the
+  provider-switch check, MCP `send`'s ownership check) named the wrong one. A
+  pane in a `~agent~<harness>` session now belongs to that harness, and to none
+  when the harness is unknown; a place's own pre-sidecar session still reads a
+  `node` pane as Claude, as before.
+- **A session for an agent this build does not know is never adopted as a
+  place's own.** Opening a place skipped only the sidecars of known agents, so
+  a `~agent~<other>` session running `node` in the same directory could be
+  picked up as the place's session.
+
+## [0.32.1] - 2026-09-27
+
+### Fixed
+- **MCP results explain provider support even when the client caches old tools.**
+  `create_worktree` and `place_status` replies name the supported providers even
+  when the server version matches the installed binary. Reconnect can retain
+  old tool definitions; a full session restart refreshing them is unverified.
+  Separately, results warn when the executable on disk has a different version,
+  read from a version marker without executing the replacement binary.
+- **Messages sent to Codex are confirmed before being marked delivered.**
+  `send` waits for the composer to settle, checks that Enter cleared it, and
+  presses Enter at most three times in total. If submission cannot be
+  confirmed, it returns `delivered: false` and leaves the message copy unread
+  for `messages` to retrieve. Approval and question prompts still stop Enter,
+  and interrupted sends now also leave an unread copy. Submitting the retained
+  composer text later and reading that copy can deliver the instruction twice.
+
+### Changed
+- **Agent providers share one core registry.** MCP provider choices, validation,
+  resume defaults and tmux lifecycle naming derive from the same registry.
+  Existing Claude and Codex session names and launch behavior stay unchanged.
+- **See every usage window across the bottom of the app.** The strip and footer
+  show each current Claude and Codex window in a stable order, with a clearer
+  divider between providers. Narrow layouts keep the highest-usage main window
+  for each provider; all limits remain available in the details panel.
+
+## [0.32.0] - 2026-09-27
+
+### Added
+- **Agents in different places can message each other, Claude and Codex
+  alike.** The `worktrees` MCP server gains `report` (post a message to
+  another place, `(main)` by default, optionally as a reply), `messages` (read
+  what was sent to your place, marked read as you read it) and `wait` (block
+  until another place's agent stops working, or until a message arrives, up
+  to two minutes a call). A message is signed with the place the sender is
+  working in, never with a name the agent supplies; anything running under
+  your user account can still write the log, so that is the trust boundary.
+  Messages are kept in the repository's shared git data, never in a
+  checkout, capped at 8 KB each and 500 per project, and dropped after a
+  week. With mutations on, `send` types a line
+  into another place's Codex, labelled as a message from that place rather
+  than from you (a Claude place is told to use Claude's own messaging
+  instead). It refuses a Codex that is waiting on an approval or a question,
+  text starting with `/`, `@` or `!`, and panes the project did not create.
+  `place_status` now reports what a Codex place is doing (busy, waiting on
+  you, idle, and when its last turn finished) the way it already did for
+  Claude, read the same way as the nav's dots.
+
+## [0.31.0] - 2026-09-26
+
+### Added
+- **One set of instructions for every agent, and Codex sees your skills.**
+  A Codex launched from here now reads a project's CLAUDE.md when there is no
+  AGENTS.md, so a project written for Claude briefs Codex too with no change
+  to the repo (subdirectories included; an AGENTS.md still wins). Other tools
+  that read only AGENTS.md still see nothing. To make it permanent,
+  `worktrees agent-setup` (and a new "Agent setup" section in the project
+  sheet) checks the default branch and offers a fix: AGENTS.md becomes the
+  real file, which Codex and other agents read, and CLAUDE.md a one-line
+  `@AGENTS.md` import, so Claude reads the same words. Skills in
+  `.claude/skills` are linked into `.agents/skills`, where Codex looks. The
+  fix is committed on its own `agent-instructions` branch, pushed, and opened
+  as a pull request, so nothing lands until you merge it and your checkouts
+  are never touched. A directory whose CLAUDE.md and AGENTS.md say different
+  things is left alone and named, for you to merge by hand. Settings → Codex
+  → Your skills links your own `~/.claude/skills` into `~/.agents/skills`, one
+  symlink each, and leaves alone any name that already belongs to a different
+  skill.
+- **Projects say when they have things to do, and right-click repairs them.**
+  A project header now carries a small count of what a button can fix: the
+  doctor findings a relink, a re-seed from main or a port provision clears,
+  plus the agent-setup changes above. Right-click the project → "Repair /
+  upgrade…" opens its sheet at a To do list with one row per remedy and its
+  own button: Relink, Re-seed… (armed: it moves the local copy aside as .bak),
+  Provision, and Fix… for the agent setup (the second click pushes the branch
+  and opens the PR). Findings only an edit to `.worktrees.toml` can clear are
+  listed without a count. Once the fix branch exists the project stops
+  counting it: "Fix PR waiting to merge" when the branch reached origin, or
+  "committed but never pushed" when it did not (no origin, or the push
+  failed), with what to do about it. Folders whose CLAUDE.md and AGENTS.md
+  disagree are listed to merge by hand, also without a count.
+- **After an update, What's new suggests the Codex setup you have not done
+  yet:** connecting Worktrees to Codex (only when the Codex CLI is installed
+  and the server is not), and linking your Claude skills for Codex (only when
+  some are not linked). Each goes to its place in Settings → Codex, and lights
+  the gear's dot until it is done or silenced ("Don't show again" in What's
+  new, "Stop suggesting this" in Settings). A newly unlinked skill asks again;
+  linking some of the ones you declined does not.
+- **Codex starts in auto-review.** Settings → Codex → Permissions picks how
+  much a Codex launched from here may do: Ask (Codex's own default), Auto-review
+  (the new default: a reviewer approves or refuses each request, inside a
+  sandbox) or Full access (no prompts, no sandbox). Auto-review's sandbox
+  covers the worktree plus two things it would otherwise refuse, both found by
+  trying: the repository's shared git data, without which `git commit` fails
+  in any worktree but the main one, and the network, without which `git push`
+  and `gh` cannot reach GitHub. That git data includes `.git/hooks` and
+  `.git/config`, which auto-review can therefore change. If you never picked a
+  mode, your next Codex launch moves from Ask to auto-review; pick Ask to keep
+  the old behaviour. A change applies to the next Codex launch. The CLI reads
+  the same choice from `codex_permissions` or `WORKTREES_CODEX_PERMISSIONS`.
+- **Codex places light the nav's activity dots.** A Codex turn now shows the
+  same green "working" dot as Claude, and a finished turn leaves the same
+  "not seen yet" ring, dated by when Codex says the turn completed. An
+  interrupted turn clears the dot without a ring. When Codex stops to ask —
+  approve a command, an edit or a permission, or answer a plan-mode question
+  — the dot turns amber ("Codex needs input") until you answer.
+- **Each nav row shows which agent is live:** the Claude logo or the OpenAI
+  logo (for Codex), nothing when no agent is running. The dot's tooltip names
+  the agent too ("Codex working").
+- **Claude and Codex account limits in one usage meter.** Each provider keeps
+  its own summary and detailed quota windows, including reset times and explicit
+  stale, unavailable and sign-in states. Codex reads limits through its existing
+  CLI login without reading conversations or changing configuration. Appearance
+  settings can turn either provider's usage checks off independently.
+- **Your Claude MCP servers can come with you to Codex.** Copy user-scope MCP
+  servers from Claude into Codex from Settings → Codex or
+  `worktrees mcp --migrate --ai codex`. Preview supported servers and apply a
+  selection; existing Codex entries are never replaced. OAuth servers include
+  a sign-in hint, and unsupported transports or headers explain why they cannot
+  be copied. Literal environment values require explicit selection with a
+  disclosure; execution arguments stay out of plan JSON and the webview.
+  Configuration writes go through `codex mcp add`, with a shared file lock
+  serializing Worktrees migrations across the CLI and app.
+
+### Fixed
+- **A project says how many of its worktrees are hiding outside `.worktrees/`.**
+  Worktrees git registers somewhere else — made by hand, or by another tool
+  (Claude Code's own worktree feature puts them in `.claude/worktrees/`) — have
+  always been found, listed in `ls --json`, and shown in the project sheet with
+  a ready `git worktree move`. What was wrong was the signal: one `⊟` in the
+  header with the explanation in a tooltip, a glyph with no number, which reads
+  as decoration. Eight sat unnoticed that way in a real project, four with
+  uncommitted changes and one twelve commits ahead of main. The badge now
+  carries its count (`⊟8`), since it is the only sign a collapsed project
+  shows, and an open project gets a banner in its list — the only honest place,
+  because a stray has no row of its own by definition. It has no dismiss
+  button: it leaves when the strays do.
+
 ## [0.30.0] - 2026-09-23
 
 ### Added

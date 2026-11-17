@@ -3,6 +3,9 @@
 // it with no code changes. Covers every lifecycle group + pinned + main + a
 // dead/broken project, so the design review sees all states at once.
 
+import { HARNESSES, type Harness } from "../harness";
+import type { By, LaunchedBy, RemoteInstruction } from "../provenance";
+
 export type Declared = {
   lifecycle?: string;
   pinned?: boolean;
@@ -16,6 +19,11 @@ export type Declared = {
   /** The cached "Ask Claude" read (`ai_status_report`). Round-trips through the
    *  Rust store's `extra`, so on the wire it is a plain declared key. */
   status_report?: { text: string; epoch: number; verdict?: string } | null;
+  /** Phase 2 provenance (store.rs, ../provenance). */
+  launched_by?: LaunchedBy;
+  last_remote_instruction?: RemoteInstruction;
+  note_by?: By;
+  title_by?: By;
 } | null;
 
 export type Place = {
@@ -34,7 +42,7 @@ export type Place = {
   last_commit_subject?: string | null;
   last_commit_epoch?: number | null;
   tmux_session: { name: string; up: boolean };
-  agent_sessions?: { claude: { name: string; up: boolean; model?: string | null }; codex: { name: string; up: boolean; model?: string | null } };
+  agent_sessions?: Record<Harness, { name: string; up: boolean; model?: string | null }>;
   claude_session_present: boolean;
   profile_name?: string | null;
   profile_stale?: boolean;
@@ -62,6 +70,18 @@ const MIN = 60;
  *  builds the name by hand drifts the moment a fixture slug has a dot in it. */
 export const sessionName = (prefix: string, slug: string) => `${prefix}-${slug}`.replace(/\./g, "-");
 
+/** Every harness's session for a place, keyed like lib.rs's `agent_sessions`:
+ *  Claude on the canonical name, every other harness on its `~agent~<id>`
+ *  sidecar. `live` is the one that is up (one agent per place), `model` what it
+ *  last replied with. */
+export function agentSessions(canonical: string, live: Harness | null, model: string | null = null) {
+  return Object.fromEntries(HARNESSES.map((h) => [h, {
+    name: h === "claude" ? canonical : `${canonical}~agent~${h}`,
+    up: h === live,
+    model: h === live ? model : null,
+  }])) as Record<Harness, { name: string; up: boolean; model: string | null }>;
+}
+
 type Opt = Partial<Place> & { slug: string; branch: string | null };
 function place(prefix: string, root: string, o: Opt): Place {
   const isMain = o.is_main ?? false;
@@ -86,6 +106,10 @@ function place(prefix: string, root: string, o: Opt): Place {
     // and the stale verdicts would be unreachable in the harness.
     created_epoch: o.created_epoch ?? o.last_commit_epoch ?? NOW - DAY,
     tmux_session: o.tmux_session ?? { name: sessionName(prefix, o.slug), up: false },
+    // lib.rs sets this on EVERY place. Without it the nav's provider mark has
+    // nothing to read in the harness; a live `tmux_session` is Claude unless a
+    // fixture says codex.
+    agent_sessions: o.agent_sessions ?? agentSessions(sessionName(prefix, o.slug), o.tmux_session?.up ? "claude" : null),
     claude_session_present: o.claude_session_present ?? false,
     declared: o.declared ?? null,
     lifecycle_effective: o.lifecycle_effective ?? "closed",
@@ -139,9 +163,39 @@ function cdv(): ProjectView {
     }),
     place(P, root, {
       slug: "billing-refactor", branch: "feat/billing-v2",
-      ahead: 5, behind: 1, tmux_session: { name: `${P}-billing-refactor`, up: true },
-      claude_session_present: true, last_commit_subject: "extract invoice service",
-      declared: { last_opened_epoch: NOW - 3600 }, lifecycle_effective: "active",
+      ahead: 5, behind: 1, tmux_session: { name: `${P}-billing-refactor~agent~codex`, up: true },
+      // The Codex place: its nav row carries the OpenAI mark and its busy turns (the
+      // activity cycle in install.ts) light the same dots Claude's do.
+      agent_sessions: agentSessions(`${P}-billing-refactor`, "codex", "gpt-6-astra"),
+      claude_session_present: false, last_commit_subject: "extract invoice service",
+      // Phase 2 provenance: launched from a paired device whose scope is a list
+      // (so its reach is off), which then edited AGENTS.md — the header's
+      // "edited from" line and the "from <device>" badge.
+      declared: {
+        last_opened_epoch: NOW - 3600,
+        launched_by: { principal: "owner", device: { kind: "paired", id: "d-7f3a" }, device_name: "Bret's iPhone", cross_project: "off" },
+        last_remote_instruction: { principal: "owner", device: { kind: "paired", id: "d-7f3a" }, device_name: "Bret's iPhone", path: "AGENTS.md", at: NOW - 2 * MIN },
+      },
+      lifecycle_effective: "active",
+    }),
+    place(P, root, {
+      slug: "catalog-import", branch: "feat/catalog-import",
+      ahead: 1, tmux_session: { name: `${P}-catalog-import~agent~pi`, up: true },
+      // The pi place: its dots come from pi's session file (and, while it
+      // starts, its trust modal — the amber in install.ts's activity cycle).
+      // v0.34.0 shipped pi with no dot at all because nothing here had one.
+      agent_sessions: agentSessions(`${P}-catalog-import`, "pi", "lm-studio/qwen3.6-27b"),
+      claude_session_present: false, last_commit_subject: "csv importer skeleton",
+      declared: { last_opened_epoch: NOW - 1800 }, lifecycle_effective: "active",
+    }),
+    place(P, root, {
+      slug: "ledger-sync", branch: "feat/ledger-sync",
+      tmux_session: { name: `${P}-ledger-sync~agent~kimi`, up: true },
+      // The kimi place: its dots come from kimi's wire log (an approval it is
+      // waiting on is written there), and from its trust modal before then.
+      agent_sessions: agentSessions(`${P}-ledger-sync`, "kimi", "kimi-code/k3"),
+      claude_session_present: false, last_commit_subject: "ledger sync stub",
+      declared: { last_opened_epoch: NOW - 2400 }, lifecycle_effective: "active",
     }),
     place(P, root, {
       slug: "kitchen-sink", branch: null, detached: true,

@@ -9,6 +9,14 @@
     "core:default",
     "opener:default",
     {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "x-apple.systempreferences:*"
+        }
+      ]
+    },
+    {
       "identifier": "opener:allow-open-path",
       "allow": [
         {
@@ -18,6 +26,7 @@
     },
     "dialog:default",
     "updater:default",
-    "process:default"
+    "process:default",
+    "notification:default"
   ]
 }

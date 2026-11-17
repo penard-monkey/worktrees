@@ -2,8 +2,9 @@
 // (the mock tolerates both; real backend writes ui-state.json in app-config-dir).
 // Every visual setting is a CSS custom property, so applying settings is just
 // variable assignment — no component re-render logic.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./ipc";
 import { clampSteps, snapHorizon } from "./afterglow";
+import { HARNESSES, isHarness, type Harness } from "./harness";
 
 // Shippable themes: each id is a [data-theme] color map in tokens.css.
 // "system" follows macOS appearance and resolves to the Tokyo Night pair.
@@ -55,6 +56,9 @@ export function resolveTheme(s: Pick<Settings, "theme" | "theme_light" | "theme_
  *  Every key here must also exist as a global in `Settings` (`panelsFor`
  *  returns `{...s, ...p}`), which doubles as the seed for a place that has none
  *  — see `term_tab_active` for the case where that seeding is exactly wrong.
+ *  The ONE exception is `agent_view`, which has no global and must never get
+ *  one: `panelsFor` leaves it behind, and it is read only through
+ *  `agentViewFor` (see the field).
  *
  *  The open FILE is not here either, but it IS remembered now — as
  *  `files_open` below, for the same reason `term_tab_active` lives out here:
@@ -72,14 +76,20 @@ export type PlacePanels = {
    *  build holds `"files"` or `"terminal"`, both still legal — nothing to
    *  migrate. The reverse is the one to know about: a place left on `"docs"`
    *  (or `"plan"`) and then opened by an older build falls through that
-   *  build's ternary and shows the Terminal. Survivable, and the price of not
-   *  adding a sanitiser that would have to know every future tab.
+   *  build's ternary and shows the Terminal. Survivable on its own; a tab
+   *  that is REMOVED is not, which is why `loadSettings` now sanitises this
+   *  key against `DOCK_TABS` (see there).
    *
    *  This union is MIRRORED by `DOCK_RAIL` in App.tsx, and `dockrail-check.mjs`
    *  asserts the two sets are equal — in BOTH places below, since a tab added
-   *  to one and not the other type-checks perfectly and then cannot persist. */
-  dock_tab: "files" | "terminal" | "docs" | "plan" | "automations";
-  dock_width: number;
+   *  to one and not the other type-checks perfectly and then cannot persist.
+   *
+   *  OPTIONAL, with `dock_width`, since `agent_view`: a place whose only act
+   *  was the Chat | Terminal switch has a record with no dock tab or width in
+   *  it, and absent means what no record means, the global seed (`panelsFor`
+   *  spreads only the keys that are there). */
+  dock_tab?: "files" | "terminal" | "docs" | "plan" | "prs";
+  dock_width?: number;
   /** Markdown reading size for THIS place. Seeds from the flat last-used value
    *  (unlike `dock_open`, which deliberately does not seed — see `panelsFor`):
    *  a size you just chose is the best guess for the next place's docs, and
@@ -102,7 +112,34 @@ export type PlacePanels = {
    *  to the global) would freeze the seed into a place on the next dock toggle,
    *  and then spread that stale value back over the global. */
   files_diff?: boolean;
+  /** The agent cell's Chat | Terminal choice for THIS place (the chat view,
+   *  `chat_view`). Absent uses the agent's default: Chat for Claude/Codex/Kimi,
+   *  Terminal for pi.
+   *
+   *  OPTIONAL, and unlike the two above it has NO global twin, and must never
+   *  get one: a place you never switched uses its provider's default, never
+   *  whatever the last place used. So `panelsFor` leaves it out of what it
+   *  returns, `updatePanels` carries the stored value into the place's record
+   *  and never over the globals, and only `withAgentView` writes it.
+   *  `loadSettings` drops anything but the two words; an older build ignores
+   *  the key, and keeps it until it rewrites this place's record. Kept while
+   *  `chat_view` is off, so turning it back on restores each place's view.
+   *  `placeview-check.mjs` pins all of that. */
+  agent_view?: AgentView;
 };
+
+/** The agent cell's two views (`PlacePanels.agent_view`). */
+export const AGENT_VIEWS = ["chat", "terminal"] as const;
+export type AgentView = (typeof AGENT_VIEWS)[number];
+const isAgentView = (v: unknown): v is AgentView =>
+  typeof v === "string" && (AGENT_VIEWS as readonly string[]).includes(v);
+
+/** Every tab the dock can show, as a VALUE — the unions above are types and
+ *  vanish at runtime. `dockrail-check.mjs` pins it to `DOCK_RAIL` and to both
+ *  unions. */
+export const DOCK_TABS = ["files", "terminal", "docs", "plan", "prs"] as const;
+const isDockTab = (t: unknown): t is Settings["dock_tab"] =>
+  typeof t === "string" && (DOCK_TABS as readonly string[]).includes(t);
 
 /** Key for the per-place records in `Settings` (`place_panels`,
  *  `term_tab_names`). A place is identified by the PAIR — slugs are only unique
@@ -116,7 +153,13 @@ export function panelsFor(s: Settings, key: string | null): Settings {
   // An entry written before `files_md_zoom` joined the record has no size in it,
   // and `{...s, ...p}` would spread `undefined` OVER the global — every place
   // set up by an older build would read as "no size" rather than inheriting one.
-  if (p) return { ...s, ...p, files_md_zoom: p.files_md_zoom ?? s.files_md_zoom, files_diff: p.files_diff ?? s.files_diff };
+  // `agent_view` stays behind: it has no global (see PlacePanels), and a
+  // Settings object carrying it would make one the first time it was spread
+  // back into `settings`.
+  if (p) {
+    const { agent_view: _view, ...dock } = p;
+    return { ...s, ...dock, files_md_zoom: p.files_md_zoom ?? s.files_md_zoom, files_diff: p.files_diff ?? s.files_diff };
+  }
   // A place you have never opened the dock in starts CLOSED — the global
   // `dock_open` is NOT a seed.
   //
@@ -133,6 +176,46 @@ export function panelsFor(s: Settings, key: string | null): Settings {
   // the right guess.
   return s.dock_open ? { ...s, dock_open: false } : s;
 }
+
+/** Which view THIS place's agent cell shows: its own `agent_view`, or the
+ *  provider's default for a place that never chose. Read from the record alone,
+ *  never from a global (there is none) or through `panelsFor` (which leaves
+ *  the field behind). Whether the chat shows at all is `chat_view`'s call;
+ *  this answer is kept while that is off. */
+export const agentViewFor = (s: Settings, key: string | null, provider: Harness): AgentView => {
+  if (!key) return "terminal";
+  return s.place_panels?.[key]?.agent_view ?? (provider === "claude" || provider === "codex" || provider === "kimi" ? "chat" : "terminal");
+};
+
+/** `s` with THIS place's view set, and nothing else: no other place's record,
+ *  no global. `s` itself when the place already shows `view`, so a click on
+ *  the view already shown writes nothing and the provider's default in a
+ *  place that never chose creates no record.
+ *
+ *  A place's FIRST record, made by this switch, holds a closed dock and no
+ *  other dock field: `dock_tab`/`dock_width` stay absent and keep inheriting
+ *  the global seed, as they do with no record. `dock_open: false` is what no
+ *  record means, written out because an older build spreads the record over
+ *  the globals in `panelsFor`, and an absent `dock_open` would open the dock
+ *  here on the global's word. Not the partial record `updatePanels` warns
+ *  about: that one held an OPEN dock whose tab then moved with the global.
+ *  This dock is closed, and opening it writes the full record. */
+export function withAgentView(s: Settings, key: string, view: AgentView, provider: Harness): Settings {
+  const cur = s.place_panels?.[key];
+  if (agentViewFor(s, key, provider) === view) return s;
+  return { ...s, place_panels: { ...(s.place_panels ?? {}), [key]: { ...(cur ?? { dock_open: false }), agent_view: view } } };
+}
+
+// Settings → Codex: how much a Worktrees-launched Codex may do without asking.
+// The same three strings `worktrees_core::codex::Permissions::parse` accepts.
+// HOST policy, like pi's project trust below: neither is a setting of this
+// client. The host keeps both (`host-policy.json`, worktrees-api `hostpolicy`),
+// the panels read them back from it, and only a Settings click writes them.
+// `Settings` carries a copy of each for OLDER builds only (end of the type).
+export const CODEX_PERMISSIONS = ["ask", "auto-review", "full"] as const;
+export type CodexPermissions = (typeof CODEX_PERMISSIONS)[number];
+export const PI_PROJECT_TRUST = ["never", "ask"] as const;
+export type PiProjectTrust = (typeof PI_PROJECT_TRUST)[number];
 
 export type Settings = {
   ui_rem: number; // 13–22 — the BASE chrome size (see `app_zoom` for the overall knob)
@@ -171,11 +254,10 @@ export type Settings = {
   nav_hover_reveal: boolean;
   // ── which edge each half of the shell owns ──────────────────────────────
   // "left" is the shape the app shipped with: the Places rail + sidebar on the
-  // left, the dock's rail + panel on the right. "right" MIRRORS the whole
-  // shell — both rails, both panels, both resizers and the overlay's anchor
-  // swap edges together.
+  // left. "right" moves the Places rail, the sidebar, its resizer and the
+  // overlay's anchor to the right edge. The dock's edge is `dock_side`.
   //
-  // ONE flag rather than a side per panel, because the two halves are not
+  // A side per HALF rather than per panel, because the two halves are not
   // interchangeable hosts. The nav is a grid column that can lift out into an
   // overlay; the dock is a flex sibling of `main` INSIDE `.space`, so the space
   // header crowns terminal and dock together. Mirroring keeps each panel in the
@@ -185,18 +267,61 @@ export type Settings = {
   // Global, like the rest of the nav's state and unlike the dock's: it is how
   // you LEAVE a space, so it must not move under you when you arrive somewhere.
   places_side: "left" | "right";
-  // ── where the Claude plan bars live ─────────────────────────────────────
+  // Which edge the dock (user-facing: "Reference panels") sits on, beside the
+  // agent. Independent of `places_side` since rev 4, so `nav | dock | agent`
+  // — reference left, agent at the window's right edge — is reachable; until
+  // then mirroring the nav dragged the dock with it. When both name the SAME
+  // edge the two rails merge into one strip (`railsMerged`): Places first, then
+  // the dock group. The nav stays at an outer edge in every layout; the dock
+  // never leaves `.space`, so the space header still crowns dock + agent.
+  //
+  // Global for the same reason as `places_side`: a per-place side would move
+  // the agent on every nav click.
+  dock_side: "left" | "right";
+  // ── where account plan usage lives ─────────────────────────────────────
   // They used to be sidebar-only, which the auto-hiding sidebar turned into
   // "usually not on screen". Three hosts now, all of them always visible:
   // "strip" is a row across the bottom of the WINDOW (so it survives ⌘B and is
   // the one placement that also shows on Home), "footer" is the row under the
   // terminal (a selected place only), "rail" is a tile in the left rail.
-  // "off" is a real off switch: App stops calling `claude_usage` entirely,
+  // "off" is a real off switch: App stops both provider usage commands,
   // rather than hiding a component that keeps polling.
   usage_place: "strip" | "footer" | "rail" | "off";
+  usage_claude: boolean;
+  usage_codex: boolean;
+  usage_kimi: boolean;
+  // Pull requests (docs/proposals/pull-requests.md): the header chip, the dock
+  // tab and the rail badge. Off is a REAL off switch, like `usage_place: "off"`:
+  // App makes no `project_prs` call at all, so `gh` is never run — not a hidden
+  // tab that keeps polling. Projects that do not resolve to GitHub show nothing
+  // either way, so there is no per-project switch.
+  pull_requests: boolean;
+  // The chat view of a place's agent (docs/proposals/chat-session-view.md), a
+  // PREVIEW: on by default, each agent cell has a Chat | Terminal switch;
+  // Claude/Codex start on Chat, pi/kimi on Terminal. Off, the terminal shows.
+  chat_view: boolean;
+  // One-time rollout to existing installs. Once present, a user's `chat_view`
+  // choice is kept across reloads and relaunches.
+  chat_default_v1: boolean;
   dock_open: boolean; // right dock (Files / Terminal) visible for the selected place
   dock_width: number; // ≥240, ceiling is viewport-derived (see dockCeiling)
-  dock_tab: "files" | "terminal" | "docs" | "plan" | "automations"; // last-used dock tab
+  dock_tab: "files" | "terminal" | "docs" | "plan" | "prs"; // last-used dock tab
+  // The reference column's LOWER slot: a section that stays on screen under
+  // whichever tab is showing, instead of being one of the tabs. Only the
+  // Terminal can take it — `"terminal" | null` rather than every tab, because
+  // each other section owns state and polls of its own, so widening this is a
+  // lifecycle job, not a type change. While it is set the Terminal leaves the
+  // tab set (no section is ever on screen twice: a pty has ONE size, and two
+  // xterms on one shell would SIGWINCH each other) and the upper half shows
+  // `dock_tab`, or Files when `dock_tab` is the terminal.
+  //
+  // Global, like the sides: it is how the person works, not how a repo is
+  // laid out, and a per-place slot would re-mount shells on every nav click.
+  dock_lower: "terminal" | null;
+  // The lower slot's share of the column's height. A FRACTION, not px: the
+  // column follows the window, and a px split would need re-clamping on every
+  // resize. Clamped to DOCK_LOWER_FRAC_MIN..MAX; written on splitter release.
+  dock_lower_frac: number;
   // Files tab: how the tree and the viewer sit relative to each other.
   // "auto" flips to side-by-side once the dock is at least SPLIT_AT wide — a
   // narrow dock has no room for two columns, a wide one wastes half its width
@@ -292,6 +417,15 @@ export type Settings = {
   // NOT a `| null` and never written empty: absence IS "no file open", and a
   // key whose value is "" would be a path the viewer would try to read.
   files_open: Record<string, string>;
+  // Where in that file, when it was opened AT a line — a ⌘-clicked
+  // `src/ops.rs:1022` in the terminal, or an agent's `show_doc {line}`. Its own
+  // record beside `files_open`, keyed the same way and for the same reason (a
+  // line in one place's file means nothing in another's, so no global seed).
+  // ABSENT means "no line": opening a file any other way deletes the entry,
+  // and so does choosing a view in the viewer, which is what dismisses the
+  // marked line. A line past the end of the file is harmless — the viewer marks
+  // nothing and stays at the top.
+  files_open_at: Record<string, { line: number; col?: number }>;
   // Per-place panel state, keyed `repo|slug` (the same scheme as
   // `term_tab_names`). An entry here means "this place has been SET UP"; its
   // absence means the dock has never been opened there, and such a place starts
@@ -302,29 +436,16 @@ export type Settings = {
   place_panels: Record<string, PlacePanels>;
   editor_cmd: string; // "Open in editor" command, e.g. code / cursor / subl
   terminal_cmd: string; // "Open in terminal app" command; {session} → shell-quoted tmux session. "" hides the menu item.
-  default_provider: "claude" | "codex"; // app's initial agent; both may run in one place
+  default_provider: Harness; // app's initial agent
+  // The model each harness is preselected on in the new-worktree dialog and the
+  // Switch agent sheet. Absent: Claude and Codex use their CLI's default; pi has
+  // none worktrees will use, so the first ready model is offered instead.
+  default_models: Partial<Record<Harness, string>>;
   ai_auto_resume: boolean; // single-click Enter resumes the selected provider when possible
-  update_auto_check: boolean; // check for updates ~3s after launch (manual check always works)
-  fetch_interval_min: number; // background `git fetch origin` cadence (0 = off, else 5 | 15 | 60)
-  // ── what a dock shell tab keeps between runs ────────────────────────────
-  // Both are FLAT globals, deliberately not `place_panels` keys: they are how
-  // YOU want your shells to behave, like `files_diff_base`, not something one
-  // worktree can mean differently from the next — so the seed-freeze trap that
-  // forces `files_md_zoom` to be optional does not apply.
-  //
-  // The backend cannot read them (the settings blob is frontend-owned and
-  // written whole), so App pushes both through `set_term_history_opts`, exactly
-  // as it pushes `fetch_interval_min`.
-
-  // Save each tab's scrollback and replay it when the tab reopens. This is the
-  // only thing that writes a terminal's OUTPUT to disk — anything a script
-  // echoed, secrets included — which is why Settings says where it lands.
-  term_persist_scrollback: boolean;
-  // Give each tab its own command history instead of the one
-  // `~/.zsh_history` every terminal on the machine shares. Costs a generated
-  // ZDOTDIR per tab (zsh's rc files move with it, so the directory carries
-  // shims that source the user's own); zsh and bash only.
-  term_per_tab_history: boolean;
+  update_auto_check: boolean; // poll for releases hourly while visible (manual check always works)
+  // The release tag whose update bubble was closed ("" = none). Per VERSION, so
+  // a newer release asks again; the gear's dot is not affected (updatepoll.ts).
+  update_dismissed: string;
   restore_last: boolean; // on launch, SELECT the most recently opened place (selection-only, never enters)
   // Reopen the window as it was left: size, position, maximized, fullscreen.
   // Read by the BACKEND at launch (winstate.rs), before this file ever runs, so
@@ -338,7 +459,34 @@ export type Settings = {
   // because the answer is the same every time for a given person, and re-ticking
   // it on every push is how a checkbox teaches you to ignore it.
   sync_with_sessions: boolean;
+  // The folder new projects go in — ONE remembered answer for both "New
+  // project…" (its Location) and "Clone from URL…" (its Clone into), written by
+  // whichever of them last SUCCEEDED. "" = never chosen: both fall back to the
+  // folder the workspace's projects already share, else ~/workspace.
+  projects_parent: string;
   collapsed: Record<string, boolean>; // per-project-root collapse
+  // The nav's view: All projects (today's nav) or Workspaces (named lists of
+  // project references, `workspaces.ts`). Per viewer, like every key here.
+  nav_view: "projects" | "workspaces"; // workspaces.ts NavView: settings.ts takes no relative import (settingsmap-check)
+  // Workspace view collapse: a workspace by its id, a project under one by
+  // `wsProjectKey(id, root)` — apart from `collapsed`, so folding a project in
+  // a workspace leaves All projects alone.
+  ws_collapsed: Record<string, boolean>;
+  // Settings → General → Beta features → Ideas (the Ideas window, its rail
+  // button and ⌘⇧I). Off by default; read ONLY through `beta.ts`
+  // (`ideasBeta`), and by the shim at launch (companion.rs `BETA`), which never
+  // writes this file. Named workspaces shared this key until they left the
+  // beta (2026-11-14); a build from before that still reads it for both, so
+  // never retire it. Each beta feature has its OWN `beta_<name>` key.
+  beta_ideas: boolean;
+  // Settings → General → Beta features → Group chat (sharing a session with a
+  // guest, the thread, and the guest's side). Off by default; read ONLY
+  // through `beta.ts` (`groupChatBeta`). The engine's rows are never gated.
+  beta_group_chat: boolean;
+  // Group chat's *Use these*: ask once before sending comments with no note
+  // (the note is the instruction; without one Codex answered "the plan is
+  // unchanged" in the 2026-11-14 rehearsal). False after "Don't ask again".
+  use_these_ask_note: boolean;
   hidden_tiers: string[]; // lifecycle tiers hidden in the Places tree (active/idle/dormant)
   sort_mode: "recent" | "alpha" | "manual";
   sort_dir: "asc" | "desc";
@@ -370,10 +518,66 @@ export type Settings = {
   // already persisted the old value. Without it a default flip is invisible to
   // exactly the people who have been running the app — see `migrate`.
   settings_rev: number;
+  // The Settings sheet's mode (settings-reorg §4): which sections it DRAWS.
+  // Nothing else reads it — a mode hides, it never turns anything off
+  // (`settingsMap.ts`, `settingsmap-check.mjs`). Per window, so a phone and a
+  // Mac may differ. A fresh install starts in Beginner; a blob from before the
+  // key gets Expert (`migrate` rev 5), so nobody who has used the sheet finds a
+  // row gone the morning of the release. An older build ignores the key.
+  settings_mode: "beginner" | "advanced" | "expert";
+  // Lines of scrollback each terminal keeps (xterm's `scrollback`). Floored at
+  // what a dock shell's replay needs (`TERM_SCROLLBACK_STEPS[0]`), so a replay
+  // is never cut short whatever is chosen; `termresize-check.mjs` pins the
+  // floor to the backend's ring.
+  term_scrollback: number;
+  // Notify while the window is hidden (settings-reorg §6 item 9): "waiting"
+  // announces an agent that starts waiting on you; "both" also one that
+  // finishes after the window has been away a while (notify.ts). Per window.
+  notify_hidden: "off" | "waiting" | "both";
+  // NOT settings of this build: a copy of the host's policy (`hostpolicy` in
+  // worktrees-api, kept in host-policy.json) for an OLDER one. v0.42.0 and
+  // earlier read only this file for Codex permissions and pi project trust,
+  // and v0.43 for the auto-fetch cadence and the two dock-shell switches too,
+  // so without it a downgrade falls back to the defaults — Auto-review, wider
+  // than Ask; Skip; auto-fetch off; scrollback saved — and writes those back.
+  // Never read here except by the mirror itself (`hostpolicy-check.mjs` rule
+  // 7): every control renders what the HOST answers.
+  // Written only after a Settings click the host ACCEPTED, with the value the
+  // host then reports, and never at load: the getters answer the EFFECTIVE
+  // value, which can come from env or user config while the host holds
+  // nothing, and `hostpolicy::migrate_from_ui_state` copies a chosen value
+  // from here into a host that lacks the key — so a copy taken at load would
+  // turn env or config into host policy. After a click the host has the key,
+  // and the migration never copies over one it has. Two edges, accepted: a
+  // change made in an older build after a downgrade is ignored on the way
+  // back up (the host already has the key), and a host-policy.json deleted by
+  // hand gets this copy back at the next boot rather than env and config.
+  codex_permissions?: CodexPermissions;
+  pi_project_trust?: PiProjectTrust;
+  // Background `git fetch origin` cadence in minutes (0 = off, else 5 | 15 | 60).
+  fetch_interval_min?: number;
+  // Whether a dock shell tab's scrollback is saved and replayed, and whether
+  // each tab gets its own command history (`term::PERSIST_SCROLLBACK`,
+  // `term::PER_TAB_HISTORY`).
+  term_persist_scrollback?: boolean;
+  term_per_tab_history?: boolean;
 };
 
 /** Current settings revision. Bump ONLY together with a step in `migrate`. */
-export const SETTINGS_REV = 3;
+export const SETTINGS_REV = 5;
+
+/** The scrollback sizes Settings → Terminal offers. The FIRST is the floor:
+ *  a dock shell replays up to 256K (`SHELL_RING`), ~3300 lines at 80 columns,
+ *  and fewer lines would drop the oldest part of every replay. */
+export const TERM_SCROLLBACK_STEPS = [3500, 5000, 10000, 20000, 30000] as const;
+/** The nearest offered size; a hand-edited or junk value lands on the default. */
+export const clampScrollback = (v: unknown): number => {
+  if (typeof v !== "number" || !Number.isFinite(v)) return 5000;
+  const min = TERM_SCROLLBACK_STEPS[0];
+  const max = TERM_SCROLLBACK_STEPS[TERM_SCROLLBACK_STEPS.length - 1];
+  const bound = Math.max(min, Math.min(max, v));
+  return TERM_SCROLLBACK_STEPS.reduce((best, s) => (Math.abs(s - bound) < Math.abs(best - bound) ? s : best), min as number);
+};
 
 export const DEFAULTS: Settings = {
   ui_rem: 15,
@@ -394,10 +598,19 @@ export const DEFAULTS: Settings = {
   nav_pinned: false,
   nav_hover_reveal: true,
   places_side: "left",
+  dock_side: "right",
   usage_place: "strip",
+  usage_claude: true,
+  usage_codex: true,
+  usage_kimi: true,
+  pull_requests: true,
+  chat_view: true,
+  chat_default_v1: true,
   dock_open: false,
   dock_width: 360,
   dock_tab: "files",
+  dock_lower: null,
+  dock_lower_frac: 0.4,
   files_layout: "auto",
   files_split_pct: 32,
   files_stack_pct: 40,
@@ -413,19 +626,25 @@ export const DEFAULTS: Settings = {
   term_tab_active: {},
   docs_collapsed: {},
   files_open: {},
+  files_open_at: {},
   place_panels: {},
   editor_cmd: "code",
   terminal_cmd: "",
   default_provider: "claude",
+  default_models: {},
   ai_auto_resume: true,
   update_auto_check: true,
-  fetch_interval_min: 0,
-  term_persist_scrollback: true,
-  term_per_tab_history: true,
+  update_dismissed: "",
   restore_last: false,
   restore_window: true,
   sync_with_sessions: false,
+  projects_parent: "",
   collapsed: {},
+  nav_view: "projects",
+  ws_collapsed: {},
+  beta_ideas: false,
+  beta_group_chat: false,
+  use_these_ask_note: true,
   hidden_tiers: [],
   sort_mode: "recent",
   sort_dir: "desc",
@@ -434,14 +653,36 @@ export const DEFAULTS: Settings = {
   init_dismissed: {},
   offers_dismissed: {},
   settings_rev: SETTINGS_REV,
+  settings_mode: "beginner",
+  term_scrollback: 5000,
+  notify_hidden: "waiting",
 };
 
 /** check_update result — versions the Settings "Version" section renders. */
+export type HarnessUpdate = {
+  tool: "claude" | "codex" | "kimi" | "pi";
+  installed_version: string | null;
+  latest_version: string | null;
+  install_method: string;
+  update_available: boolean;
+  update_command: string | null;
+  /** The host's by-hand steps for an install it won't update itself. Absent
+   *  when the row has an Update button, or the tool is not installed. */
+  manual?: HarnessManual;
+  /** The folder of another copy of this tool further down PATH. Sent to the
+   *  host's own console only: it is a path from that machine. */
+  behind_on_path?: string;
+};
+
+/** Every string here is fixed on the host, never a path from the machine. */
+export type HarnessManual = { why: string; steps: { text: string; command?: string }[] };
+
 export type UpdateInfo = {
   app_version: string;
   cli_version: string | null;
   cli_path: string | null;
   latest: string | null; // release tag, e.g. "v0.2.0"; null offline / no releases
+  harnesses: HarnessUpdate[];
 };
 
 export const clampRem = (v: number) => Math.max(13, Math.min(22, v));
@@ -514,13 +755,68 @@ export function stepMdZoom(v: number, dir: 1 | -1): number {
 // when fullscreen) or overflows a small one, which is what made the topbar's
 // flex children pile on top of each other.
 export const RAIL_W = 44; // keep in sync with --rail-w (tokens.css)
-// Both rails are permanent columns — the left one holds Places, the right one
-// picks the dock tab — so the elastic center is short two of them, always.
+// Both rails are permanent columns — one holds Places, the other picks the
+// dock tab — so the elastic center is short two of them. Unless both halves
+// share an edge: then they are ONE strip (`railsMerged`) and the center gets
+// the second 44px back. Every geometry helper below takes the rail total.
 export const RAILS_W = RAIL_W * 2;
+
+/** Places and the dock on the same edge render as one rail. */
+export const railsMerged = (s: Pick<Settings, "places_side" | "dock_side">) => s.places_side === s.dock_side;
+/** The four layouts Settings → Layout offers: the 2×2 of the two sides, in
+ *  the order the tiles show them. GENERATED, not listed, so there is no second
+ *  copy of the sides to drift from what App builds; `order` names the regions
+ *  left to right for the tile's caption and schematic. */
+export type LayoutTile = { places: "left" | "right"; dock: "left" | "right"; name: string; order: ("nav" | "agent" | "reference")[] };
+export const LAYOUT_TILES: LayoutTile[] = (["left", "right"] as const).flatMap((places) =>
+  ([places === "left" ? "right" : "left", places] as const).map((dock): LayoutTile => {
+    const core: LayoutTile["order"] = dock === "left" ? ["reference", "agent"] : ["agent", "reference"];
+    return {
+      places, dock,
+      name: places === "left" ? (dock === "right" ? "Classic" : "Agent right") : (dock === "left" ? "Mirrored" : "Agent left"),
+      order: places === "left" ? ["nav", ...core] : [...core, "nav"],
+    };
+  }));
+/** Total rail width for a layout: one strip when merged, two otherwise. */
+export const railsWidth = (s: Pick<Settings, "places_side" | "dock_side">) => (railsMerged(s) ? RAIL_W : RAILS_W);
 export const MAIN_MIN = 420; // center-pane floor: below it the topbar can't lay out
 export const NAV_MIN = 220;
 export const NAV_MAX = 460;
 export const DOCK_MIN = 240;
+// The lower slot's split, and the heights below which the column cannot hold
+// both halves (the upper tab needs its header + a usable body, the lower shell
+// its strip + five rows at 13px). Under them the Terminal renders as a tab
+// again WITHOUT touching the setting — see `lowerFits`.
+export const DOCK_LOWER_FRAC_MIN = 0.25;
+export const DOCK_LOWER_FRAC_MAX = 0.6;
+export const DOCK_UPPER_MIN_H = 160;
+export const DOCK_LOWER_MIN_H = 140;
+export const clampLowerFrac = (v: number) =>
+  Number.isFinite(v) ? Math.min(DOCK_LOWER_FRAC_MAX, Math.max(DOCK_LOWER_FRAC_MIN, v)) : DEFAULTS.dock_lower_frac;
+/** The splits at which a column `h` px tall holds both halves, or null when
+ *  none does. The splitter is clamped to THIS range, never the global one —
+ *  at the 560px window minimum the column is ~490px and 0.25 of it is under
+ *  the lower floor, so a drag clamped only to 0.25..0.6 could release onto a
+ *  split that turns the slot into a tab, with no control left to undo it. */
+export const lowerRange = (h: number): [number, number] | null => {
+  if (!(h > 0)) return null;
+  const lo = Math.max(DOCK_LOWER_FRAC_MIN, DOCK_LOWER_MIN_H / h);
+  const hi = Math.min(DOCK_LOWER_FRAC_MAX, 1 - DOCK_UPPER_MIN_H / h);
+  return lo <= hi ? [lo, hi] : null;
+};
+/** Can a column `h` px tall hold both halves at all? Only the WINDOW can
+ *  make this false — a stored split that does not fit is drawn moved into
+ *  range (`lowerFracFor`), not turned into a tab. */
+export const lowerFits = (h: number) => lowerRange(h) !== null;
+/** The split drawn in a column `h` px tall: the stored one, moved into range. */
+export const lowerFracFor = (h: number, frac: number) => {
+  const f = clampLowerFrac(frac);
+  const r = lowerRange(h);
+  return r ? Math.min(r[1], Math.max(r[0], f)) : f;
+};
+/** The tab the UPPER half shows: never the section that has the lower slot. */
+export const upperTab = (tab: Settings["dock_tab"], lower: Settings["dock_lower"]): Settings["dock_tab"] =>
+  lower !== null && tab === lower ? "files" : tab;
 
 /** Usable width for the columns. clientWidth, not innerWidth: innerWidth counts
  * the scrollbar gutter, which silently eats MAIN_MIN's reserve (~15px) in a
@@ -530,16 +826,16 @@ export const viewportWidth = () =>
 const viewport = viewportWidth;
 
 /** Widest the nav may be while `dockW` of dock is on screen. */
-export const navCeiling = (dockW = 0, w = viewport()) =>
-  Math.max(NAV_MIN, Math.min(NAV_MAX, w - RAILS_W - MAIN_MIN - dockW));
+export const navCeiling = (dockW = 0, w = viewport(), railsW = RAILS_W) =>
+  Math.max(NAV_MIN, Math.min(NAV_MAX, w - railsW - MAIN_MIN - dockW));
 /** Widest the dock may be while `navW` of nav is on screen. */
-export const dockCeiling = (navW = 0, w = viewport()) =>
-  Math.max(DOCK_MIN, w - RAILS_W - navW - MAIN_MIN);
+export const dockCeiling = (navW = 0, w = viewport(), railsW = RAILS_W) =>
+  Math.max(DOCK_MIN, w - railsW - navW - MAIN_MIN);
 
-export const clampNav = (v: number, dockW = 0, w = viewport()) =>
-  Math.max(NAV_MIN, Math.min(navCeiling(dockW, w), v));
-export const clampDock = (v: number, navW = 0, w = viewport()) =>
-  Math.max(DOCK_MIN, Math.min(dockCeiling(navW, w), v));
+export const clampNav = (v: number, dockW = 0, w = viewport(), railsW = RAILS_W) =>
+  Math.max(NAV_MIN, Math.min(navCeiling(dockW, w, railsW), v));
+export const clampDock = (v: number, navW = 0, w = viewport(), railsW = RAILS_W) =>
+  Math.max(DOCK_MIN, Math.min(dockCeiling(navW, w, railsW), v));
 
 /** What the columns actually render as right now. Preferences in `Settings` are
  * INTENT and are never rewritten by fitting — a window that gets too narrow
@@ -556,21 +852,22 @@ export type Fit = { navShown: boolean; navW: number; dockShown: boolean; dockW: 
 export const MAIN_TIGHT = 560;
 
 export function fitLayout(s: Settings, dockEligible: boolean, w = viewport()): Fit {
+  const railsW = railsWidth(s);
   // Only a PINNED sidebar is a column. Unpinned it is an overlay App draws
   // over the terminal, so it owns no track and takes no width from anything.
   const navShown = s.nav_pinned;
   let dockShown = s.dock_open && dockEligible;
   // reserve the dock's floor while sizing the nav, so the two can't both win
-  let navW = navShown ? clampNav(s.nav_width, dockShown ? DOCK_MIN : 0, w) : 0;
-  let dockW = dockShown ? clampDock(s.dock_width, navW, w) : 0;
-  if (dockShown && w - RAILS_W - navW - dockW < MAIN_MIN) {
+  let navW = navShown ? clampNav(s.nav_width, dockShown ? DOCK_MIN : 0, w, railsW) : 0;
+  let dockW = dockShown ? clampDock(s.dock_width, navW, w, railsW) : 0;
+  if (dockShown && w - railsW - navW - dockW < MAIN_MIN) {
     // both floors together don't fit (possible at the 900px minWidth) — the
     // dock yields, and the nav reclaims the width it lent to the reservation
     dockShown = false;
     dockW = 0;
-    navW = navShown ? clampNav(s.nav_width, 0, w) : 0;
+    navW = navShown ? clampNav(s.nav_width, 0, w, railsW) : 0;
   }
-  const mainW = w - RAILS_W - navW - dockW;
+  const mainW = w - railsW - navW - dockW;
   return { navShown, navW, dockShown, dockW, mainW, tight: mainW + dockW < MAIN_TIGHT };
 }
 
@@ -590,6 +887,9 @@ export function applySettings(s: Settings) {
   // set to a value no rule matches, which reads as the unmirrored layout but
   // with `settings.places_side` still saying something App.tsx has to guess at.
   root.dataset.placesSide = s.places_side === "right" ? "right" : "left";
+  // The dock's border and resizer edge key on this, not on `placesSide`:
+  // since rev 4 the two are independent.
+  root.dataset.dockSide = s.dock_side === "left" ? "left" : "right";
 }
 
 // Pre-theme installs persisted theme:"dark"; unknown ids (downgrades) reset too.
@@ -617,8 +917,23 @@ function normalizePair(t: unknown, appearance: "light" | "dark", fallback: Theme
  *  auto-hide is the shape the app is now designed around, not a preference an
  *  old install gets to keep. The two dead keys are DELETED rather than left to
  *  rot — `loadSettings` merges the stored blob over DEFAULTS, so anything not
- *  removed here is copied forward into ui-state.json on the next save forever. */
-function migrate(s: Settings, from: number): boolean {
+ *  removed here is copied forward into ui-state.json on the next save forever.
+ *
+ *  rev 4 — `dock_side` split off `places_side`, which used to move BOTH halves.
+ *  An install from before it gets the dock opposite its nav, i.e. exactly the
+ *  layout it had. Keyed on the REVISION, never on the key being absent: the
+ *  stored blob is merged over DEFAULTS before this runs, so `dock_side` is
+ *  always present here — a presence test would hand every mirrored install
+ *  the default "right", put its dock beside its nav and merge its rails.
+ *  `layout-check.mjs` pins that.
+ *
+ *  rev 5 — Settings gained modes (Beginner / Advanced / Expert). A blob that
+ *  existed before the key gets EXPERT, so nobody who has been using the sheet
+ *  finds a row gone; a fresh install (no blob at all) keeps the default,
+ *  Beginner. The opposite of rev 2, on purpose: hiding is a convenience, not a
+ *  shape the app is built around. Keyed on the revision and on `fresh`, never
+ *  on the key being absent (it is always present after the DEFAULTS merge). */
+function migrate(s: Settings, from: number, fresh: boolean): boolean {
   if (from >= SETTINGS_REV) return false;
   if (from < 1) s.files_show_ignored = DEFAULTS.files_show_ignored;
   if (from < 2) {
@@ -637,6 +952,8 @@ function migrate(s: Settings, from: number): boolean {
     if (legacy === true) s.offers_dismissed["mcp-server"] = "absent";
     delete (s as Partial<Settings> & { mcp_nudge_dismissed?: unknown }).mcp_nudge_dismissed;
   }
+  if (from < 4) s.dock_side = s.places_side === "right" ? "left" : "right";
+  if (from < 5) s.settings_mode = fresh ? DEFAULTS.settings_mode : "expert";
   s.settings_rev = SETTINGS_REV;
   return true;
 }
@@ -644,7 +961,32 @@ function migrate(s: Settings, from: number): boolean {
 export async function loadSettings(): Promise<Settings> {
   try {
     const raw = await invoke<Partial<Settings> | null>("get_settings");
+    // No blob at all: a fresh install (or a remote window's first visit to
+    // this client). Only `migrate`'s rev 5 asks.
+    const fresh = raw === null || raw === undefined || typeof raw !== "object" || Object.keys(raw).length === 0;
     const s = { ...DEFAULTS, ...(raw ?? {}) };
+    // Retired key: the per-project "Agent setup" nav banner's dismissals. The
+    // banner became the project's to-do badge (`projectTodos.ts`), which is
+    // not dismissible — it leaves when the work is done. An old ui-state.json
+    // still carries the key; drop it here so the next whole-blob save stops
+    // copying it forward (the merge above would keep it forever otherwise).
+    delete (s as Partial<Settings> & { agent_setup_dismissed?: unknown }).agent_setup_dismissed;
+    // NOT retired, though this build never reads them: the five host-policy
+    // keys (`codex_permissions`, `pi_project_trust`, `fetch_interval_min`,
+    // `term_persist_scrollback`, `term_per_tab_history`) stay in the blob,
+    // untouched, as an older build's copy of host policy (see the type).
+    // Deleting them here made every downgrade reset Codex to Auto-review.
+    // `hostpolicy-check.mjs` rule 6 pins it.
+    s.usage_claude = typeof s.usage_claude === "boolean" ? s.usage_claude : true;
+    s.usage_codex = typeof s.usage_codex === "boolean" ? s.usage_codex : true;
+    s.usage_kimi = typeof s.usage_kimi === "boolean" ? s.usage_kimi : true;
+    s.pull_requests = typeof s.pull_requests === "boolean" ? s.pull_requests : true;
+    // Whole-blob settings give every existing install an explicit false. The
+    // marker applies the new default once, then leaves later user choices alone.
+    const needsChatDefaultMigration = raw?.chat_default_v1 !== true;
+    if (needsChatDefaultMigration) s.chat_view = true;
+    else if (typeof s.chat_view !== "boolean") s.chat_view = DEFAULTS.chat_view;
+    s.chat_default_v1 = true;
     s.theme = normalizeTheme(s.theme);
     s.theme_light = normalizePair(s.theme_light, "light", DEFAULTS.theme_light);
     s.theme_dark = normalizePair(s.theme_dark, "dark", DEFAULTS.theme_dark);
@@ -653,8 +995,50 @@ export async function loadSettings(): Promise<Settings> {
     // ui-state.json must be corrected HERE rather than everywhere they are used.
     s.done_horizon_secs = snapHorizon(s.done_horizon_secs);
     s.done_steps = clampSteps(s.done_steps);
-    if (s.default_provider !== "claude" && s.default_provider !== "codex") s.default_provider = "claude";
-    if (migrate(s, typeof raw?.settings_rev === "number" ? raw.settings_rev : 0)) saveSettings(s);
+    if (typeof s.projects_parent !== "string") s.projects_parent = "";
+    if (s.nav_view !== "workspaces") s.nav_view = "projects";
+    if (!s.ws_collapsed || typeof s.ws_collapsed !== "object") s.ws_collapsed = {};
+    if (s.beta_ideas !== true) s.beta_ideas = false;
+    if (s.beta_group_chat !== true) s.beta_group_chat = false;
+    if (s.use_these_ask_note !== false) s.use_these_ask_note = true;
+    if (!isHarness(s.default_provider)) s.default_provider = HARNESSES[0];
+    // A tab that no longer exists must land on Files, globally AND per place.
+    // Without this, `"automations"` (the tab removed after 0.40.1) persisted in
+    // ui-state.json fell through the dock body's ternary to the Terminal with
+    // no rail button lit, and `panelsFor` would keep handing it back forever.
+    if (!isDockTab(s.dock_tab)) s.dock_tab = "files";
+    // Both sides normalised BEFORE `migrate`, whose rev-4 step reads
+    // `places_side` to derive `dock_side`: a junk value must not turn into a
+    // layout nobody chose.
+    if (s.places_side !== "right") s.places_side = "left";
+    if (s.dock_side !== "left") s.dock_side = "right";
+    // Terminal-only until widened (see `dock_lower`): anything else, including
+    // a tab an older or newer build might have written, means "no lower slot".
+    if (s.dock_lower !== "terminal") s.dock_lower = null;
+    s.dock_lower_frac = clampLowerFrac(s.dock_lower_frac);
+    if (s.place_panels && typeof s.place_panels === "object") {
+      for (const p of Object.values(s.place_panels)) {
+        // Only a value that IS there and is wrong: an absent one is left absent
+        // rather than filled in (the seed trap on `place_panels`, CLAUDE.md).
+        if (p && typeof p === "object" && p.dock_tab !== undefined && !isDockTab(p.dock_tab)) p.dock_tab = "files";
+        // The chat view's choice is one of its two words or nothing. Dropped
+        // rather than mapped, since absent uses the provider's default.
+        if (p && typeof p === "object" && p.agent_view !== undefined && !isAgentView(p.agent_view)) delete p.agent_view;
+      }
+    }
+    // A hand-edited model string must still be data before it can reach argv.
+    // Read into a scroll position and a row index, so it must be numbers.
+    s.files_open_at = Object.fromEntries(Object.entries(s.files_open_at && typeof s.files_open_at === "object" ? s.files_open_at : {})
+      .filter(([, v]) => !!v && Number.isInteger(v.line) && v.line >= 1 && (v.col == null || (Number.isInteger(v.col) && v.col >= 1))));
+    s.default_models = Object.fromEntries(Object.entries(s.default_models && typeof s.default_models === "object" ? s.default_models : {})
+      .filter(([h, m]) => isHarness(h) && typeof m === "string" && /^[A-Za-z0-9._/:-]{1,200}$/.test(m) && !m.startsWith("-")));
+    const migratedRevision = migrate(s, typeof raw?.settings_rev === "number" ? raw.settings_rev : 0, fresh);
+    // After `migrate`, which sets it: a hand-edited or newer-build value that is
+    // not one of the three draws as Expert, the mode that hides nothing.
+    if (s.settings_mode !== "beginner" && s.settings_mode !== "advanced" && s.settings_mode !== "expert") s.settings_mode = "expert";
+    s.term_scrollback = clampScrollback(s.term_scrollback);
+    if (s.notify_hidden !== "off" && s.notify_hidden !== "waiting" && s.notify_hidden !== "both") s.notify_hidden = DEFAULTS.notify_hidden;
+    if (needsChatDefaultMigration || migratedRevision) saveSettings(s);
     return s;
   } catch {
     return { ...DEFAULTS };

@@ -41,8 +41,42 @@ const DEFAULT_MAX_SLOTS: u32 = 50;
 /// Keys a project may NEVER set (§5). Anything that becomes argv, or names a
 /// program to run, is user-scoped permanently — a cloned repo writing the
 /// tool's command line is the one thing this design refuses to allow.
-const USER_ONLY_KEYS: &[&str] =
-    &["ai_cmd", "ai_resume_arg", "post_create", "hooks", "infra", "install_cmd", "no_install"];
+///
+/// `harness`/`model` look inert but are not: for pi a model selects a
+/// PROVIDER, and a provider can carry an `apiKey: "!command"` pi runs — the
+/// user wrote the command, but a repo would be choosing when it runs. `trust`
+/// is the per-repo allowance that makes pi load a repo's own extensions; a repo
+/// granting itself that is the whole thing it exists to prevent
+/// (pi-harness §8).
+const USER_ONLY_KEYS: &[&str] = &[
+    "ai_cmd",
+    "ai_resume_arg",
+    "post_create",
+    "hooks",
+    "infra",
+    "install_cmd",
+    "no_install",
+    "harness",
+    "model",
+    "trust",
+    "pi_project_trust",
+    // Whether kimi lanes get the worktrees MCP server, mutating or not
+    // (`kimiplace`): which tools an agent holds is the user's call.
+    "kimi_mcp",
+    // Whether agents may reach places in OTHER registered projects
+    // (cross-project §5). A repo opting itself into reach, or out of being
+    // private, is the consent the registry exists to keep with the user.
+    "cross_project",
+    // The launch gate's policy (`quota.rs`): whether an agent may start on a
+    // nearly spent plan. Spending the user's allowance is the user's call.
+    "quota",
+    // How many heavy jobs may run at once on THIS machine (`slots.rs`). A
+    // repo raising its own share would defeat the point.
+    "slots",
+    // How many agents may run on THIS machine, and on how little memory
+    // (`guard.rs`). A repo raising its own allowance would defeat the point.
+    "limits",
+];
 
 // ── errors ───────────────────────────────────────────────────────────────────
 
@@ -128,7 +162,7 @@ impl RelPath {
             return Err(CfgError::msg(format!("`$` is not expanded and is not allowed in a path: {s}")));
         }
         // Split on `/` ONLY. macOS and Linux are the only shipped targets
-        // (release.yml:18-21), so `\` is an ordinary filename byte here —
+        // (release.yml's `plan` job), so `\` is an ordinary filename byte here —
         // treating it as a separator would make a legitimately-named file
         // unlinkable.
         for c in s.split('/') {
@@ -848,7 +882,7 @@ mod tests {
 
     #[test]
     fn backslash_is_an_ordinary_filename_byte_not_a_separator() {
-        // macOS and Linux are the only shipped targets (release.yml:18-21), so a
+        // macOS and Linux are the only shipped targets (release.yml's `plan` job), so a
         // file literally named `a\b.env` is legal and must stay linkable. If `\`
         // were treated as a separator this string would split into components
         // and the path would be unusable.
@@ -899,7 +933,7 @@ mod tests {
     #[test]
     fn layer_a_rejects_nul_and_over_length() {
         assert!(err("a\0b").contains("NUL byte"));
-        // and via the parser, where TOML's ` ` escape is the delivery vector
+        // and via the parser, where TOML's `\u0000` escape is the delivery vector
         assert!(parse("[[file]]\npath = \"a\\u0000b\"\n").is_err());
         let long = format!("{}.env", "a".repeat(MAX_PATH_BYTES));
         assert!(err(&long).contains("over the 1024-byte limit"));
@@ -1196,7 +1230,7 @@ mod tests {
             assert!(e.message.contains("may not be set by a project"), "{k}: {e}");
             assert_eq!(e.line, Some(1), "{k}");
         }
-        for t in ["[hooks]\npost_create = \"x\"\n", "[infra]\nup = \"docker compose up\"\n"] {
+        for t in ["[hooks]\npost_create = \"x\"\n", "[infra]\nup = \"docker compose up\"\n", "[slots]\ngate = 9\n", "[limits]\nmax_live_agents = 500\n"] {
             let e = parse(t).unwrap_err();
             assert!(e.message.contains("may not be set by a project"), "{t}: {e}");
             assert_eq!(e.line, Some(1));
@@ -1208,6 +1242,29 @@ mod tests {
         assert!(e.message.starts_with("ai_cmd may not be set by a project"), "{e}");
         let e = parse("[project]\npost_create = \"x\"\n").unwrap_err();
         assert_eq!(e.line, Some(2), "{e}");
+        // The agent choice and pi's trust allowance are the user's, like argv.
+        for t in [
+            "harness = \"pi\"\n",
+            "model = \"lm-studio/qwen3.6-27b\"\n",
+            "pi_project_trust = \"ask\"\n",
+            "kimi_mcp = \"mutations\"\n",
+            "[trust]\nkimi = [\"/repo\"]\n",
+            "[trust]\npi = [\"/repo\"]\n",
+            "[model]\npi = \"x/y\"\n",
+            // Cross-project reach is the user's to grant (cross-project §5).
+            "cross_project = \"full\"\n",
+            // The quota gate is the user's spending policy, not a repo's.
+            "[quota]\ngate = false\n",
+            "quota = { weekly_warn_pct = 100 }\n",
+        ] {
+            let e = parse(t).unwrap_err();
+            assert!(e.message.contains("may not be set by a project"), "{t}: {e}");
+            assert_eq!(e.line, Some(1), "{t}");
+        }
+        let e = parse("[project]\nmodel = \"x\"\n").unwrap_err();
+        assert_eq!(e.line, Some(2), "{e}");
+        let e = parse("[project]\ncross_project = \"read\"\n").unwrap_err();
+        assert!(e.message.starts_with("cross_project may not be set by a project"), "{e}");
     }
 
     #[test]

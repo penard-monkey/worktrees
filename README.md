@@ -1,10 +1,11 @@
 # worktrees
 
-**A durable place for every work stream.** Not a throwaway worktree per branch —
-a place you keep: `ui-changes`, `prod-reviews`, `mcp-server`. Each place is a
-git worktree + a tmux session — pane 0 runs your AI CLI (claude, codex,
-opencode, …), pane 1 installs deps and gives you a shell — and it lives as long
-as the work does: an afternoon, or weeks of async iteration until it's right.
+**A durable place for every work stream.** Worktrees is a desktop app and CLI
+for managing parallel development with AI coding agents. Keep a place for
+`ui-changes`, `prod-reviews`, or `mcp-server`: a git worktree with a tmux
+session, its own files, and its agent's conversation. Work with Claude Code,
+Codex, pi, or Kimi Code, or use a plain shell. A place can last an afternoon
+or weeks of iteration.
 
 **Branches flow through places.** The place keeps the expensive parts
 (directory, AI CLI history, node_modules, the running session); a branch is the
@@ -14,7 +15,7 @@ otherwise; `switch` moves it to the next branch without touching anything
 expensive.
 
 ```
-worktrees new feat/checkout          # worktree + branch + tmux (AI | deps+shell)
+worktrees new feat/checkout          # worktree + branch + tmux (one agent pane)
 worktrees ls                         # what places exist, what's on them
 worktrees switch feat/checkout-v2    # same place, next branch (run inside it)
 worktrees open feat-checkout         # reattach later
@@ -23,14 +24,76 @@ worktrees rm feat-checkout           # tear the place down when it's done
 
 Works in **any** git repo. No config required.
 
+## Features
+
+- **Keep parallel work in separate places.** Create or check out a branch,
+  reopen its session, and switch that place to the next branch when the work
+  ships. Keep the directory, installed dependencies, and saved agent history
+  through branch changes. Tmux agent sessions keep running when you quit the app.
+- **See all your projects and agents.** Add an existing repository, create a
+  project, or clone from a git URL. The desktop workspace groups places by
+  activity and lifecycle, with working, waiting, and finished indicators,
+  branch divergence, dirty files, names, pins, and notes. A Home view, quick
+  switcher, and back/forward history help you resume work.
+- **Choose the agent for each place.** Claude Code, Codex, pi, and Kimi Code
+  have dedicated integrations for launch, resume, models, activity, and
+  Worktrees MCP setup. Run one provider at a time in a place, with a separate
+  saved conversation for each. Custom AI commands are also supported.
+- **Work beside the agent.** The embedded agent terminal attaches to tmux.
+  Add named shell tabs, search terminal output, and open file paths at a line.
+  Arrange the agent, navigation, reference panels, and lower terminal by
+  dragging; keep panel choices per place and choose light or dark themes.
+- **Read the work behind a branch.** Browse files with change markers, view
+  diffs, render Markdown, inspect source and images, or expand a document into
+  reading mode. Edit Markdown in the app with a check
+  for concurrent file changes; open other code in your preferred editor.
+  The Docs tab indexes a place's documentation and shows how far its branch
+  is behind the project's base. Open docs in the browser viewer for rendered
+  Mermaid diagrams.
+- **Give agents a brief and follow their plans.** Launch a lane on a written
+  brief; the Plan tab shows its goal, current phase, checklist progress, and
+  source document. Opt into Worktrees-managed planning or point it at an
+  existing plan. Apply shared agent instructions and close-out guidance to a
+  project, with a review place for the proposed instruction changes.
+- **Coordinate agents through MCP.** Agents can inspect places and plans,
+  report to another place, wait for work or replies, and show you files.
+  Enable mutation tools to create and reopen lanes, re-brief stopped places,
+  and manage their sessions. Cross-project visibility and actions are opt-in.
+- **Configure Claude for each project.** AI profiles select Claude's rules,
+  skills, MCP servers, model, and settings separately from your normal terminal
+  setup. Install skills from a local folder or a Git repository, pin Git
+  installs to a commit, and assign a profile per project.
+- **Track pull requests.** For GitHub projects, see a branch's PR, checks,
+  review state, conflicts, and recent merges in the header and Pull requests
+  tab. Requires an authenticated `gh`; PR tracking reads status and opens
+  GitHub for actions.
+- **See usage and share the machine.** Read Claude, Codex, and Kimi plan usage
+  and reset times. Configurable launch guards can hold new agents when a
+  plan window is nearly spent, too many agents are running, or memory is low.
+  Machine-wide job slots queue heavy builds and tests across projects.
+- **Set up each worktree consistently.** Optional `.worktrees.toml` declares
+  files to link, copy, or template, port allocations, Compose naming, and
+  documentation paths. Project settings and `doctor` expose drift and repair
+  options. Courier sync can move projects through a mounted drive using
+  rsync, with a preview and optional Claude conversations.
+- **Drive a paired host.** Turn on remote access for a private network or
+  Tailscale address, pair another machine, and use its projects, files, and
+  terminals from the desktop app or CLI. Settings manages hosts, pairing,
+  device permissions, expiry, and revocation. Connections use pinned mutual
+  TLS; a hash-chained audit log records changes and refusals. Remote access
+  starts off, and quitting an app-owned engine ends remote access.
+
 ## Desktop app
 
-Same engine, a native window. The macOS app (Tauri) links the identical Rust
-core in-process — no daemon, no subprocess — so everything the CLI knows, the
-app shows live: every place grouped by how active it is, ahead/behind and dirty
-state per branch, and a tmux-attached terminal for each session right in the
-window. Create a place, drop into its session, switch branches, tear it down —
-without leaving the app.
+The native Tauri app runs on **macOS and Linux**. It connects to
+`worktrees serve`, the engine on that host, and finds or starts it for you.
+The CLI uses the same Rust core, so both work with the same git worktrees,
+tmux sessions, and declared state. The window can also connect to a paired
+remote host.
+
+Create a place, work in its terminal, read its plan and changes, switch branches,
+and remove the place when you are finished. Agent terminals attach to tmux,
+so their sessions survive quitting the app.
 
 <p align="center">
   <img src="docs/media/desktop-flow.gif" width="820" alt="Creating a place and opening its session in the worktrees desktop app">
@@ -50,8 +113,30 @@ Open a place to see its branch state, notes, and embedded terminal:
   <img src="docs/media/desktop-session.png" width="820" alt="worktrees desktop app — a place with its embedded terminal">
 </p>
 
-Install it alongside the CLI on macOS (`WORKTREES_INSTALL_APP=1`, or answer the
-installer prompt; from a clone, `make install-app`) — see [Install](#install).
+Install it alongside the CLI on macOS or Linux (`WORKTREES_INSTALL_APP=1`, or
+answer the installer prompt; from a clone, `make install-app`) — see
+[Install](#install).
+
+### Remote hosts and devices
+
+Remote access is off until you enable it in Settings → Remote and choose
+one of the host's private addresses. Settings → Remote → Pair a device asks
+which projects and capabilities to grant, then shows a QR code and pairing
+link. On the other computer, paste the link into Settings → Remote (This window
+drives), compare
+the six-digit code on both screens, and allow the pairing at the host.
+
+A paired window can browse the granted projects and files and attach to their
+terminals. Device settings at the host let you rename, disable, revoke, or
+change a device's scope and expiry. Turning remote access off closes all device
+connections and the pairing window. To keep serving after the desktop app
+quits, run `worktrees serve` yourself.
+
+Connections use pinned mutual TLS. A hash-chained audit log records mutations,
+refusals, and terminal attachments without storing the text you type. Network
+discovery is currently macOS-only; on Linux, use the host's address code when
+its address changes. Actions that require opening a path on the window's own
+computer, such as launching an external editor, are unavailable for a remote host.
 
 ## Install
 
@@ -76,17 +161,33 @@ The installer fetches the prebuilt binary for your platform (macOS/Linux,
 x86_64/arm64); with no match, or `WORKTREES_INSTALL_FROM_SOURCE=1`, it builds
 from source with `cargo`.
 
-On macOS it also **offers the desktop app** (`worktrees.app` → /Applications,
-checksum-verified; the unsigned bundle's quarantine attr is stripped on your
-explicit opt-in). Non-interactive runs skip the prompt — opt in/out explicitly:
+It also **offers the desktop app**, checksum-verified. On macOS that is
+`worktrees.app` → /Applications (the bundle's quarantine attribute is
+removed when you opt in); on Linux, the AppImage →
+`~/Applications/worktrees.AppImage`, with a desktop entry so it shows up in
+your launcher. Releases since v0.43.0 also have a `.deb` (x86_64/arm64) for
+`sudo apt install ./worktrees-app-*.deb`, which installs the app as
+`worktrees-app` and pulls in the distro's tmux and git. Non-interactive runs
+skip the prompt — opt in/out explicitly:
 
 ```sh
-WORKTREES_INSTALL_APP=1 \
-  curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | WORKTREES_INSTALL_APP=1 bash
 ```
 
+Since v0.44.1, macOS releases are ad-hoc signed as a complete app bundle, with
+signature verification required before publication. They are not notarized:
+a browser download may still prompt that Apple cannot verify the developer.
+The installer handles quarantine when you opt into the app installation.
+
 From a clone, `make install-app` builds the app locally and installs it to
-/Applications (no signing or quarantine involved).
+/Applications (ad-hoc signed, without download quarantine) — or, on Linux,
+the AppImage to `~/Applications`.
+
+The app carries its own copy of the CLI, built from the same commit
+(`worktrees.app/Contents/MacOS/worktrees`; `usr/lib/worktrees/worktrees` in
+the AppImage and the .deb), for the app's private use. It is not put on your
+`PATH`: the `worktrees` you run in a terminal is still the one the installer
+puts in `~/.local/bin`. tmux and git are always your system's own.
 
 Or clone and build (`make install` compiles the release binary and symlinks it —
 `git pull && make install` upgrades):
@@ -112,8 +213,7 @@ worktrees --version   # confirm
 Roll back (or hold) a version by pinning the release tag:
 
 ```sh
-WORKTREES_INSTALL_VERSION=v0.1.0 \
-  curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v0.44.1/install.sh | WORKTREES_INSTALL_VERSION=v0.44.1 bash
 ```
 
 The same re-run updates the desktop app when you opt in (`WORKTREES_INSTALL_APP=1`
@@ -126,17 +226,18 @@ App from a clone: `git pull && make install-app`.
 
 Updates never touch your repos' state: worktrees under `.worktrees/`, the
 declared store (`.worktrees.places.json`, schema-versioned), tmux sessions, and
-`~/.config/worktrees/config` all survive binary swaps. Running sessions keep
+your user configuration all survive binary swaps. Running tmux sessions keep
 running — the CLI attaches to tmux, it doesn't own it.
 
-**Requires:** git ≥ 2.23. tmux ≥ 1.9 recommended (`new` degrades to `--no-tmux`
-without it; `open` needs it). Prebuilt binaries for macOS + Linux (x86_64/arm64);
-building from source needs a Rust toolchain.
+**Requires:** git ≥ 2.23 and tmux (≥ 1.9 recommended). The installer requires
+tmux; worktree-only CLI use is available with `new --no-tmux`. Prebuilt binaries
+for macOS + Linux (x86_64/arm64); building from source needs a Rust toolchain.
+Install and sign in to your chosen agent CLI separately.
 
 ## Commands
 
 ```
-worktrees new <branch> [base]         create a worktree + tmux (AI | shell)
+worktrees new <branch> [base]         create a worktree + tmux (one AI pane; --spare adds a shell)
 worktrees new <branch> --name <topic> ...place named independently of the branch
 worktrees co  <branch>                checkout a REMOTE branch (fetch if needed)
 worktrees switch [<worktree>] <branch> [base]   move a worktree to another branch
@@ -144,8 +245,25 @@ worktrees open <name>                 reopen a worktree's tmux session
 worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
 worktrees ls [--json]                 list worktrees + their state (--json: machine-readable)
 worktrees rm <name> [name...]         tear one (or more) down
+worktrees run --slot gate -- <cmd>    run a heavy job once one of the machine's gate slots is free
+worktrees slots                       each slot's capacity, where it comes from, who holds and waits
 worktrees                             (no args) → ls
 ```
+
+Additional workflows (see `worktrees help` for options):
+
+| Commands | Purpose |
+|---|---|
+| `projects`, `clone` | Register, organize, or clone projects. |
+| `status <name>`, `doctor [<name>]` | Inspect a place's health or project configuration drift. |
+| `init`, `relink`, `provision` | Suggest project config, apply declared files, and allocate worktree ports. |
+| `show <file>[:line]` | Open a file in the desktop viewer. |
+| `plan`, `guide`, `rules`, `agent-setup` | Resolve plans and set up shared agent instructions. |
+| `skills` | Manage the skills used by Claude AI profiles. |
+| `mcp --install [--ai codex\|pi\|kimi]` | Connect Worktrees tools to an agent (Claude by default). |
+| `sync push`, `sync pull`, `sync status`, `sync hubs` | Transfer projects through a mounted hub; list and choose hubs. |
+| `serve`, `serve remote`, `serve pair` | Run the host engine and manage remote access or pairing. |
+| `remote pair`, `remote hosts`, `remote use`, `remote call`, `remote readdress`, `remote forget` | Pair with, select, use, readdress, or forget another host. |
 
 `new`/`co`/`switch` are do-what-I-mean: reuse an existing worktree, check out an
 existing local **or** remote branch (fetching it first), or create a new branch
@@ -157,10 +275,55 @@ Flags:
 
 | Command | Flags |
 |---|---|
-| `new`/`co`/`open` | `-r/--resume` (append the AI resume flag) · `--ai <cmd>` (AI pane command for this run) · `--no-spare` (single pane — no spare shell, and for `new` no auto-install) |
+| `new`/`co`/`open` | `-r/--resume` (append the AI resume flag) · `--ai <cmd>` (AI pane command for this run) · `--model <m>` (the agent's model for this launch) · `--force` (launch despite an advisory refusal — see below) · `--spare` (add a spare shell as pane 1; for `new` it runs the detected install there — without it the install is printed as a `then:` hint) · `--no-spare` (accepted, and the default: single pane) |
 | `new`/`co` | `--no-install` · `--no-tmux` · `--no-attach` · `--no-fetch` · `--name <topic>` · `--brief <text>` (write the agent's task to `.planning/brief.md` and launch the selected agent on it) |
+| `open` | `--brief <file>` (re-brief: rewrite `.planning/brief.md` from the file, `-` for stdin, and start the agent on it even where it has run before — a plain `open` sends the brief's opener only on an agent's first launch there, and says so when it does not; refused while the place's session is running) |
 | `switch` | `--force` (despite uncommitted changes) · `--no-fetch` · `-y` |
 | `rm` | `--branch` (delete the branch too) · `--force` · `-y/--yes` |
+| `run` | `--slot <name>` (required; `gate` for gates, builds and full test runs) · `--slots N` (this call's capacity only) · `--timeout SECS` (give up with exit 75, running nothing) |
+| `slots` | `--json` · `set <name> <N>` (write `[slots] <name>` to your `config.toml`; `default` sets every name the table does not list) · `unset <name>` (remove it: the slot falls back to `default`, else the machine's) |
+
+**Heavy jobs share the machine.** `worktrees run --slot gate -- <cmd>` waits
+until one of the machine's gate slots is free, across every project, so lanes
+that start their gates together do not run them all at once. How many slots
+there are is yours to set in `~/.config/worktrees/config.toml` (`worktrees
+slots set gate 3`, or Settings → Agent policy → Heavy jobs). With nothing set it is
+sized from the machine: the lower of its performance cores divided by three and
+its memory in GiB divided by ten, from 1 to 4. `worktrees slots` says which.
+
+**An agent is not started on a plan window that is nearly spent.** Before a
+session is created, the harness asks its own provider how much of the current
+window is left and refuses the LAUNCH when the provider's own grade says
+warning (Codex: 80%) — naming the window, the percentage and when it resets.
+The worktree, the branch and the brief are created either way: only the agent
+waits, so nothing has to be re-typed once the window rolls over. `--force`
+launches anyway (the app: **Launch anyway**; MCP: `force: true`), and
+`worktrees open <slug> --force` is the retry it prints.
+
+It is yours to tune, in Settings → Agent policy → Plan limits or in
+`~/.config/worktrees/config.toml` (a repo's `.worktrees.toml` cannot set it):
+
+```toml
+[quota]
+gate = false            # never refuse a launch on usage
+weekly_warn_pct = 90    # weekly windows refuse at >= 90%, whatever the provider grades
+```
+
+The percentage applies to weekly windows only; the 5-hour window keeps the
+provider's grade unless the gate is off. Both are read at launch time, so a
+change reaches the next launch everywhere, running agents' MCP servers
+included.
+
+It fails open in every direction — no reading, an unreadable one, a provider
+with no allowance to report, or `--no-tmux` (no agent starts at all) and the
+launch simply proceeds. It is deliberately not a burst limiter: lanes bill
+after their first turns, so eight started at once are all admitted and the gate
+first speaks once the window is already spent. `WORKTREES_USAGE_PROBE=off`
+switches the gate off entirely (the app's usage meter keeps reading). The check
+costs a launch one reading of the provider's usage — usually cached, but on a
+network that hangs rather than fails it can hold a `new` for up to ~15s
+(Claude's GET) or ~13s (Codex's probe) before failing open; `--force` skips
+the reading altogether, and so does `gate = false`.
 
 Guards you'll be glad exist: dirty worktrees refuse to `switch`/`rm` (override
 with `--force`); a stale *unregistered* dir under `.worktrees/` is never treated
@@ -171,9 +334,10 @@ silently mint a junk branch.
 ## The tmux layout
 
 Each worktree gets a session named `<prefix>-<slug>`: pane 0 launches your AI
-CLI through an interactive shell (so shell aliases resolve), pane 1 runs the
-detected package-manager install (pnpm/bun/yarn/npm, by lockfile) and drops to a
-shell. Sessions are reused, never duplicated — `open` finds a session already
+CLI through an interactive shell (so shell aliases resolve), and that is the
+whole session by default. `--spare` adds pane 1, which runs the detected
+package-manager install (pnpm/bun/yarn/npm, by lockfile) and drops to a shell;
+without it `new` prints the install command as a `then:` hint. Sessions are reused, never duplicated — `open` finds a session already
 living in the worktree even under a different name.
 
 ## JSON output
@@ -186,8 +350,9 @@ output is byte-for-byte unchanged. Shape (`schema_version` 1):
 - the **main checkout first** (`slug:"(main)", is_main:true`), then each worktree in
   the same recency order as the table;
 - per place: `slug, path, branch` (null when detached, with `detached:true`),
-  `dirty, dirty_files, ahead, behind, upstream` (the last three null when there's no
-  upstream), `created, created_epoch, last_commit_epoch, last_commit_subject,
+  `dirty, dirty_files, ahead, behind, upstream` (`ahead`/`behind` compare with
+  the project's base ref; `upstream` names the branch's tracking ref),
+  `created, created_epoch, last_commit_epoch, last_commit_subject,
   tmux_session:{name,up}, claude_session_present, install_cmd`, and `lifecycle_effective`.
 
 All state is derived live on every call — nothing is cached. `stack` and `declared`
@@ -196,43 +361,66 @@ are reserved (null for now). No `jq` required to produce it.
 ## Configuration
 
 Precedence: **flag > environment > user config > default.** User config lives at
-`~/.config/worktrees/config` (respects `$XDG_CONFIG_HOME`) — `key = value`
-lines, `#` comments. It is parsed as data, never executed.
+`~/.config/worktrees/config.toml` (respects `$XDG_CONFIG_HOME`). The original
+`~/.config/worktrees/config` file remains a fallback, key by key. Configuration
+is parsed as data.
 
 | What | Flag | Env | Config key | Default |
 |---|---|---|---|---|
 | AI pane command | `--ai <cmd>` | `WORKTREES_AI_CMD` | `ai_cmd` | `claude` |
-| AI resume argument (`-r` appends it) | — | `WORKTREES_AI_RESUME_ARG` | `ai_resume_arg` | Claude: `-r`; Codex: `resume --last` |
+| AI resume argument (`-r` appends it) | — | `WORKTREES_AI_RESUME_ARG` | `ai_resume_arg` | Claude: `-r`; Codex: exact session (override ignored) |
 | Session/name prefix | — | `WORKTREES_PREFIX` | `prefix` | repo dir name |
+| Codex permissions (`ask`, `auto-review`, `full`) | — | `WORKTREES_CODEX_PERMISSIONS` | `codex_permissions` | `auto-review` |
 
-```ini
-# ~/.config/worktrees/config
-ai_cmd = codex
-ai_resume_arg = resume
+```toml
+# ~/.config/worktrees/config.toml
+ai_cmd = "codex"
 ```
 
-- `ai_cmd = none` (or `--ai none`) → pane 0 is a plain shell, no AI.
+- `ai_cmd = "none"` (or `--ai none`) → pane 0 is a plain shell, no AI.
 - `WORKTREES_CLAUDE_CMD` is honored as a **deprecated** alias of `WORKTREES_AI_CMD`.
 - A repo can pin its prefix with a committed `.worktree-prefix` file (one line);
   the env var wins over it.
 - Pane 0 hands the command to your `$SHELL -ic` — aliases work; assumes a
   POSIX-ish (bash/zsh/sh) login shell.
 
-Examples: `--ai claude`, `--ai "claude --model opus"`, `--ai codex`,
-`--ai opencode`, `--ai none`.
+- The app's Settings → Codex → Permissions overrides env and config for
+  launches the app makes; the CLI (and MCP `create_worktree`) use env/config.
+  `auto-review` is `--approve-for-me` plus a sandbox that can also write the
+  repo's git common dir (so `git commit` works in a worktree — that includes
+  `.git/hooks` and `.git/config`) and reach the network.
+- Every Codex launch also passes `-c project_doc_fallback_filenames=["CLAUDE.md"]`,
+  so a CLAUDE.md-only project briefs Codex without a repo change.
+  `worktrees agent-setup` checks the default branch and can make AGENTS.md the
+  one instruction file (CLAUDE.md becomes an `@AGENTS.md` stub) on a local
+  `agent-instructions` branch (`fix --push` also pushes it and opens the PR),
+  and link your `~/.claude/skills` into `~/.agents/skills` where Codex looks.
+- `worktrees rules apply` writes the worktrees way of working into the repo,
+  for every agent including ones worktrees did not start: a managed block at
+  the end of AGENTS.md (places, lanes, the MCP tools, planning, finishing), the
+  `close-out` skill, and a `.claude/close-out.md` that is the repo's to edit.
+  Same local branch, same layout fix; `rules status` says whether it is
+  current, and a re-apply updates the block in place without touching
+  anything outside its markers. MCP: `rules_status`, `apply_rules`.
 
-Claude and Codex can both be configured, but each worktree runs one provider
-session at a time. Switching providers closes the current managed tmux session
-before opening the other; each provider keeps its own saved conversation. Settings →
-Claude and Settings → Codex can both be configured. When both CLIs are available,
-the New worktree dialog asks which agent to start; it preselects Settings →
-Commands → Default agent. Entering an existing place keeps its running provider;
+Examples: `--ai claude`, `--ai "claude --model opus"`, `--ai codex`,
+`--ai pi --model <backend/id>`, `--ai kimi`, `--ai opencode`, `--ai none`.
+
+Claude, Codex, pi, and Kimi can all be configured, but each worktree runs one
+provider session at a time. Switching providers closes the current managed
+tmux session before opening the other; each provider keeps its own saved
+conversation. Configure them in their own Settings pages. The New worktree
+dialog offers the available agents and preselects Settings → Agents →
+Default agent. Entering an existing place keeps its running provider;
 the default is used when no agent is running. Changing the default does not
 stop a running session. The CLI keeps its
-`ai_cmd` default and accepts `open <place> --ai claude|codex` and
-`close <place> --ai claude|codex`. An unqualified `close` closes both managed
-agent sessions. Codex resumes its most recent conversation in that place with
-`codex resume --last` when one exists.
+`ai_cmd` default and accepts `open <place> --ai claude|codex|pi|kimi` and
+`close <place> --ai claude|codex|pi|kimi`. An unqualified `close` closes all managed
+agent sessions. Codex resumes the newest interactive conversation started in
+that exact place with `codex resume <session-id>`, excluding subagents and
+scripted runs. Without a matching conversation it starts fresh. The generic
+resume-argument override does not apply to Codex: its `--last` selector can
+include sibling worktrees, so Worktrees always names the session explicitly.
 
 Worktrees-launched Codex sessions require ChatGPT account sign-in. Run
 `codex login` once and complete its browser flow; `codex login status` shows
@@ -241,10 +429,25 @@ for or store an OpenAI API key. If Codex is currently signed in with an API
 key, sign out with `codex logout` and sign back in with `codex login` before
 opening it from Worktrees.
 
-Connect Worktrees tools separately in Settings → Claude and Settings → Codex,
-or run `worktrees mcp --install --ai codex` for Codex. The unqualified MCP setup
+Connect Worktrees tools in the agent's Settings category, or run
+`worktrees mcp --install --ai codex` (or `pi` / `kimi`). The unqualified MCP setup
 command still targets Claude. The MCP `create_worktree` tool accepts an optional
-`provider: "claude" | "codex"`; without one it uses the project's AI command.
+`provider: "claude" | "codex" | "pi" | "kimi"`; without one it uses the project's AI command.
+`open_place` (with `--mutations`) starts the agent in a place that already
+exists; with `brief`, it re-briefs the place as `open --brief` does.
+
+Agents in different places of one project can talk through the same server,
+whichever provider each one is. `report` posts a message to another place
+(`(main)` unless told otherwise; `reply_to` threads an answer), `messages`
+reads what was sent to your place, and `wait` blocks for up to two minutes
+until another place's agent goes idle or a message arrives, so an agent
+waits instead of polling. The sender is the place the agent is working in,
+never a name it passes; anything running as your user can still write the
+log, so that is the trust boundary. Messages live in the repository's shared git data, untracked, and expire
+after a week. With `--mutations`, `send` types one line into another place's
+Codex, pi, or Kimi, labelled as coming from the sending place and guarded
+against interrupting an approval; for a Claude place it answers with the session name to use with
+Claude's own `SendMessage`.
 
 ## Compatibility notes
 
@@ -256,10 +459,13 @@ command still targets Claude. The MCP `create_worktree` tool accepts an optional
 
 ## Development
 
+Install the Worktrees CLI first to use the shared job slots for builds and tests.
+
 ```sh
 git clone --recurse-submodules https://github.com/penard-monkey/worktrees
-make check            # shellcheck + bash-3.2 gates + bats suite
-make test-real-tmux   # 3 integration smokes against real tmux
+cd worktrees
+worktrees run --slot gate -- make check           # lint + bats suite
+worktrees run --slot gate -- make test-real-tmux  # real-tmux integration tests
 ```
 
 Tests are bats-core (vendored as submodules); the suite fakes tmux with a PATH
@@ -274,9 +480,18 @@ installed once per clone:
 
 ```sh
 nvm use                      # or any node >= the version in .nvmrc
-pnpm --dir app install       # first time only
-make dev-app                 # or: pnpm --dir app tauri dev
+(cd app && corepack pnpm install)   # first time only
+worktrees run --slot gate -- make dev-app
 ```
+
+Run **`corepack pnpm`, from `app/`** — not a bare `pnpm`, and not
+`pnpm --dir app` from the root. From the root, corepack fixes its version from
+the current directory's `package.json` before pnpm reads the flag, and the root
+has none, so you get `ERR_PNPM_BAD_PM_VERSION` against the `pnpm@11.5.2` pin.
+And a bare `pnpm` may not exist at all: nvm installs it per node version, and
+the version `.nvmrc` pins ships only `corepack node npm npx`, so `nvm use` can
+take `pnpm` off your PATH. corepack comes with node and is always there. The
+`make` targets do both for you.
 
 That builds the `app` crate and serves the frontend on **port 1420**, with hot
 reload on the TypeScript/CSS side; a Rust change rebuilds and relaunches the
@@ -287,7 +502,7 @@ To work on the UI alone — no Rust build, no tmux, fake backend — use the moc
 harness, which runs the real `App.tsx` against fixtures in a plain browser:
 
 ```sh
-pnpm --dir app dev:mock --port 1425    # any port but 1420
+cd app && corepack pnpm dev:mock --port 1425    # any port but 1420
 ```
 
 Both are development loops. To actually *use* a locally built app, see
@@ -296,9 +511,12 @@ it in `/Applications`.
 
 ### Scripts
 
+These scripts live in `app/scripts/`:
+
 | Script | What it does | Touches |
 |---|---|---|
 | `sandbox.sh` | Builds the current branch and hands you an isolated worktrees to test it in. `--app` launches the desktop app against it. | a scratch repo, or one you name with `--repo` |
+| `staging.sh` | Keeps a place on the `staging` branch up to date with origin and built, and launches `sandbox.sh --app` from it. `--watch` does the pulling and building every 10 minutes. | its own place (`.worktrees/staging`) |
 | `record-readme.sh` | Regenerates the README's desktop media (`docs/media/desktop-*.{gif,png}`). | nothing — mock harness |
 | `shoot-profiles.sh` | Regenerates the AI-profiles screenshots for `docs/ai-profiles.html`. | nothing — mock harness |
 | `record-profiles.sh` | Regenerates that page's walkthrough clip (`walkthrough.mp4`). | nothing — mock harness |
@@ -336,6 +554,52 @@ tmux ls | grep -v sbx-   # yours, untouched
 It also isolates the AI-profile store and, with `--app`, overrides the bundle
 identifier so the sandbox app gets its own `ui-state.json` instead of sharing
 yours.
+
+#### A sandbox that follows `staging`
+
+`staging` is the integration branch for work that several developers iterate on
+together before it is ready for a release (the Ideas working model, first).
+Pull requests for that work target `staging`; CI runs on them and on every merge
+into it; `main` stays releasable, and `staging` is merged into `main` when the
+work is ready. Nothing is ever released from `staging`.
+
+Each developer keeps a sandbox on it:
+
+```sh
+app/scripts/staging.sh --app       # pull staging, build if it moved, launch the sandbox app
+app/scripts/staging.sh             # (--update) just pull and build
+app/scripts/staging.sh --watch     # …every 10 minutes, so --app launches at once
+app/scripts/staging.sh --unwatch
+app/scripts/staging.sh --clean     # sandbox.sh --clean, for staging's sandbox
+```
+
+It works in a place of its own, `.worktrees/staging` (made with `worktrees new
+staging --no-tmux --no-install` the first time), and updates it with `git fetch`
+and `git merge --ff-only origin/staging`. That place holds no work: with local
+changes or local commits the update refuses and says which. A commit it has not
+built yet gets the fresh-worktree bootstrap (submodules, `corepack pnpm install`
+in `app/` under the `.nvmrc` node) and `cargo build --release -p worktrees-cli`
+in the `gate` slot. `--app` then runs `sandbox.sh --app` from the place, so the
+app, its config dir and its tmux prefix are the sandbox's (`sbx-staging`), with
+`DISABLE_AUTOUPDATER=1` set. `--branch <b>` follows another branch.
+
+`--watch` (macOS) installs a launchd agent,
+`~/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist`, that runs the
+update when installed and every 10 minutes after, logging to
+`~/.cache/worktrees/staging/staging.log`. It **only pulls and builds**: it never
+starts, stops or relaunches an app, and it skips its turn while a sandbox app
+launched by `staging.sh --app` is open (a merge under a running `tauri dev`
+would rebuild and relaunch the window by itself), so a new `staging` reaches
+the app the next time you launch it. On Linux there is no agent; run
+`staging.sh` from cron or a systemd timer if you want one.
+
+## Documentation
+
+- [AI profiles](docs/ai-profiles.html) — Claude rules, skills, MCP servers, and models.
+- [Changelog](CHANGELOG.md) — release history and feature details.
+- [Decisions](docs/adr/index.md) and [proposals](docs/proposals/index.md) — design
+  context; check the implementation and changelog for what has shipped.
+- [Roadmap](ROADMAP.md) — deferred work and known follow-ups.
 
 ## License
 
