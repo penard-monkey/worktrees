@@ -132,7 +132,7 @@ export function RemoteAccessSection({ onReport, advertise = true }: { onReport: 
         )}
         {st.state === "listening" && <div className="ra-line">{advertWords(st)}</div>}
         {on && st.owner === "app" && (
-          <div className="ra-line">This app started its engine, so quitting Worktrees turns remote access off. Run <code>worktrees serve</code> yourself to keep it on without the app.</div>
+          <div className="ra-line">This app started its engine, so quitting Hecaton turns remote access off. Run <code>worktrees serve</code> yourself to keep it on without the app.</div>
         )}
         {err && <div className="ra-err" role="alert">{err}</div>}
         <div className="ver-actions">

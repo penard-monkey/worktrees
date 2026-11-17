@@ -18,7 +18,7 @@ import { EnvLine } from "./EnvLine";
 export function launchTrustText(t: PiLaunchTrust, trustPath: string): string {
   const at = t.pi_entry?.path ?? "";
   switch (t.source) {
-    case "shadowed": return "Launches with --no-approve: this repo's .pi/mcp.json defines its own worktrees server, which would replace the Worktrees tools. Nothing else overrides that.";
+    case "shadowed": return "Launches with --no-approve: this repo's .pi/mcp.json defines its own worktrees server, which would replace the Hecaton tools. Nothing else overrides that.";
     case "allowance": return "Allowed below: launches with --approve.";
     case "pi-trusted": return `pi's own trust applies: ${trustPath} trusts ${at}, so lanes here launch with --approve.`;
     case "pi-untrusted": return `pi's own trust applies: ${trustPath} marks ${at} as not trusted, so lanes here launch with --no-approve. Allowing the repo below overrides it.`;

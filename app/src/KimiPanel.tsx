@@ -45,7 +45,7 @@ const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
   mutations: "Connected — kimi lanes can report, wait for and message other arms, and create or close worktrees.",
   "read-only": "Connected with read-only tools.",
   off: "Not connected to kimi.",
-  "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
+  "cli-missing": "Install the worktrees CLI first (Settings → Updates).",
   "kimi-missing": "kimi is not installed.",
 };
 
@@ -53,7 +53,7 @@ const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
 export function kimiTrustText(t: KimiLaunchTrust): string {
   switch (t.source) {
     case "allowance": return "Allowed below: kimi lanes here start trusted, for that launch only.";
-    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Worktrees' own would answer a trusted lane (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
+    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Hecaton's own would answer a trusted lane (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
     default: return "kimi asks, once per arm: \"Trust this folder?\". The arm's dot shows it as waiting until you answer it in the terminal.";
   }
 }
@@ -89,8 +89,8 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
   const on = status && (status.mode === "mutations" || status.mode === "read-only");
   const fromEnv = status?.source === "env";
   return <section className="setting" data-focus={focusId} data-testid="kimi-mcp">
-    <label>Worktrees tools</label>
-    <div className="hint">Connect the Worktrees tools to kimi lanes, the same server Claude, Codex and pi use.</div>
+    <label>Hecaton tools</label>
+    <div className="hint">Connect the Hecaton tools to kimi lanes, the same server Claude, Codex and pi use.</div>
     <div className="hint" data-testid="kimi-mcp-state">{status ? MCP_VERDICT[status.state] : "Checking…"}</div>
     {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">WORKTREES_KIMI_MCP is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
     {status && status.state !== "kimi-missing" && <>
@@ -106,8 +106,8 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
           onClick={() => arm.confirm("off", () => void set("off"))}>{arm.armed ? "Disconnect — sure?" : "Disconnect"}</button>}
         {offerPending && onSilenceOffer && <button className="mcp-dismiss" onClick={onSilenceOffer}>Stop suggesting this</button>}
       </div>
-      {arm.armed && <div className="hint">Every kimi lane loses the Worktrees tools at its next launch.</div>}
-      <div className="hint">kimi has no setting Worktrees can add a server to without editing kimi's own files, so each kimi launch writes it into the arm itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
+      {arm.armed && <div className="hint">Every kimi lane loses the Hecaton tools at its next launch.</div>}
+      <div className="hint">kimi has no setting Hecaton can add a server to without editing kimi's own files, so each kimi launch writes it into the arm itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
       <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>worktrees mcp --install --ai kimi [--read-only]</code>.</div>
     </>}
   </section>;

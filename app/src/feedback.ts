@@ -8,7 +8,7 @@ export const QUEUED_NOTICE = "Feedback is waiting for retry, not yet received. R
 /** The memory-only case, said plainly. The old copy hedged both ways in one
  *  sentence because the SDK could not tell us which had happened; it can now
  *  (`QueuedResult.durable`), so the notice stops guessing. */
-export const QUEUED_MEMORY_NOTICE = "Feedback is waiting for retry, not yet received — and it is held in memory only, so quitting Worktrees loses it.";
+export const QUEUED_MEMORY_NOTICE = "Feedback is waiting for retry, not yet received — and it is held in memory only, so quitting Hecaton loses it.";
 /** There is deliberately no "we received it" notice. The SDK's own dialog
  *  already closes on "Your note is in the queue. Nothing else is needed from
  *  you." — a toast afterwards re-tells the user something they were just told

@@ -89,10 +89,10 @@ function CodexInstallDialog({ onClose, onReport }: { onClose: () => void; onRepo
       onClick={(e) => e.stopPropagation()}>
       <header className="sync-h"><b>Install Codex CLI</b></header>
       <div className="sync-body">
-        <div>Worktrees could not find the Codex CLI. Install it to open a Codex session here, or add an existing installation to your PATH.</div>
+        <div>Hecaton could not find the Codex CLI. Install it to open a Codex session here, or add an existing installation to your PATH.</div>
         <div>Run this in a terminal:</div>
         <code className="codex-install-command">curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>
-        <div>Then run <code>codex login</code> and sign in with your ChatGPT account. Open Codex in Worktrees again after installation.</div>
+        <div>Then run <code>codex login</code> and sign in with your ChatGPT account. Open Codex in Hecaton again after installation.</div>
       </div>
       <footer className="sync-foot">
         <button className="ctrl" onClick={onClose}>Later</button>

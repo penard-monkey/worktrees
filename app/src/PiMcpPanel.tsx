@@ -23,10 +23,10 @@ const VERDICT: Record<PiMcpStatus["state"], string> = {
   "read-only": "Connected with read-only tools.",
   disabled: "In pi's config but disabled (from pi's /mcp). Repair turns it back on.",
   stale: "Configured, but the worktrees binary it names is gone.",
-  foreign: "Another server uses the worktrees name in pi's config. Worktrees leaves it untouched.",
+  foreign: "Another server uses the worktrees name in pi's config. Hecaton leaves it untouched.",
   unreadable: "pi's mcp.json is not valid JSON — pi cannot read it either. Fix it by hand, then come back.",
   absent: "Not connected to pi.",
-  "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
+  "cli-missing": "Install the worktrees CLI first (Settings → Updates).",
   "pi-missing": "pi is not installed.",
 };
 
@@ -65,8 +65,8 @@ export function PiMcpSection({ onReport, onStatus, offerPending = false, onSilen
   const canAct = status && !["foreign", "unreadable", "pi-missing"].includes(status.state);
   const exposure = status?.entry ? status.entry.exposure ?? "codemode (pi's default)" : null;
   return <section className="setting" data-focus={focusId} data-testid="pi-mcp">
-    <label>Worktrees tools</label>
-    <div className="hint">Connect the Worktrees tools to pi, the same server Claude and Codex use. Claude's and Codex's setup is separate.</div>
+    <label>Hecaton tools</label>
+    <div className="hint">Connect the Hecaton tools to pi, the same server Claude and Codex use. Claude's and Codex's setup is separate.</div>
     <div className="hint" data-testid="pi-mcp-state">{status ? VERDICT[status.state] : "Checking…"}</div>
     {exposure && <div className="hint">Exposure: <code>{exposure}</code>{exposure !== "direct" && " — worktrees installs it as direct, so a model calls the tools like its own."}</div>}
     {canAct && <>

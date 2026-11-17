@@ -407,7 +407,7 @@ export function RulesSection({ ctl, onError }: { ctl: AgentSetupCtl; onError: (m
   ] : [];
   return (
     <section className="setting" data-testid="project-rules">
-      <label>Worktrees rules{tag}</label>
+      <label>Hecaton rules{tag}</label>
       {ctl.loadErr ? (
         <div className="hint">Could not check this project — the error is under Agent setup above.</div>
       ) : !ctl.status ? (

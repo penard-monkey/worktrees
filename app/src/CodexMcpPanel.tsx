@@ -53,18 +53,18 @@ export function CodexMcpSection({ onReport, onStatus, offerPending = false, onSi
   };
   return <><section className="setting" data-focus={focusId}>
     <label>Codex MCP server</label>
-    <div className="hint">Worktrees uses Codex's ChatGPT account sign-in. Run <code>codex login</code> in a terminal to complete the browser flow, then <code>codex login status</code> to check it. Worktrees does not ask for an API key.</div>
-    <div className="hint">Connect Worktrees tools to Codex. Claude's MCP setup is separate.</div>
+    <div className="hint">Hecaton uses Codex's ChatGPT account sign-in. Run <code>codex login</code> in a terminal to complete the browser flow, then <code>codex login status</code> to check it. Hecaton does not ask for an API key.</div>
+    <div className="hint">Connect Hecaton tools to Codex. Claude's MCP setup is separate.</div>
     <div className="hint">{status ? {
       installed: "Connected — Codex can create, inspect, and close worktrees.",
       "read-only": "Connected with read-only tools.",
       stale: `Configured, but ${status.entry?.command ?? "the server"} is unavailable.`,
-      foreign: "Another server uses the worktrees name. Worktrees will leave it untouched.",
+      foreign: "Another server uses the worktrees name. Hecaton will leave it untouched.",
       absent: "Not connected to Codex.",
-      "cli-missing": "Install the Worktrees CLI first.",
+      "cli-missing": "Install the worktrees CLI first.",
     }[status.state] : "Checking…"}</div>
-    {status && !status.codex_bin && <div className="hint">Worktrees could not find the Codex CLI. Install it or add it to your PATH. Run <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>, then <code>codex login</code> to sign in with ChatGPT.</div>}
-    {status && !status.worktrees_bin && <div className="hint">Worktrees CLI was not found. Install it under Updates, then reopen Settings.</div>}
+    {status && !status.codex_bin && <div className="hint">Hecaton could not find the Codex CLI. Install it or add it to your PATH. Run <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>, then <code>codex login</code> to sign in with ChatGPT.</div>}
+    {status && !status.worktrees_bin && <div className="hint">worktrees CLI was not found. Install it under Updates, then reopen Settings.</div>}
     {status && status.state !== "foreign" && <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}
         onChange={(e) => setMutations(e.currentTarget.checked)} />Allow create and close tools</label>
@@ -126,7 +126,7 @@ function CodexMcpMigration({ onReport, codexAvailable }: { onReport: (text: stri
   };
   return <section className="setting mcp-migration" data-focus="mcp-migration">
     <label>Copy servers from Claude</label>
-    <div className="hint">Choose servers from Claude's user configuration to add to Codex. Existing names are skipped. Worktrees' own server is managed above. Worktrees serializes its own migrations, but cannot guard against another tool writing Codex configuration at the same moment.</div>
+    <div className="hint">Choose servers from Claude's user configuration to add to Codex. Existing names are skipped. Hecaton's own server is managed above. Hecaton serializes its own migrations, but cannot guard against another tool writing Codex configuration at the same moment.</div>
     {error && <div className="hint" role="alert">{error}</div>}
     {!rows && !error && <div className="hint">Checking Claude servers…</div>}
     {rows?.length === 0 && <div className="hint">No Claude user-scope servers to copy.</div>}

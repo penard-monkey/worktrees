@@ -19,7 +19,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   const announcement = await bubble.textContent();
   ok(announcement.includes("Claude 2.1.320") && announcement.includes("Kimi 0.44.0") && announcement.includes("Pi 0.100.0"),
     `${engine}: bubble lists available harness versions`);
-  ok(!announcement.includes("Worktrees"), `${engine}: harness-only bubble has no worktrees release`);
+  ok(!announcement.includes("Hecaton"), `${engine}: harness-only bubble has no worktrees release`);
   await bubble.locator(".enter-btn").click();
   const section = page.locator("[data-testid=harness-updates]");
   await section.waitFor();
@@ -64,7 +64,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   const all = both.locator("[data-testid=update-bubble]");
   await all.waitFor({ timeout: 12_000 });
   const text = await all.textContent();
-  ok(text.includes("Worktrees 9.9.9") && text.includes("Claude 2.1.320"),
+  ok(text.includes("Hecaton 9.9.9") && text.includes("Claude 2.1.320"),
     `${engine}: shared bubble lists worktrees and harness updates`);
   await both.close();
   await browser.close();

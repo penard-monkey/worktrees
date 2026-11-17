@@ -47,7 +47,7 @@ export function createFeedbackWidget(
     appVersion: version,
     surface: "macos-native",
     launcher: false, // Settings drives it; the SDK's own launcher button is off.
-    title: "Send feedback about Worktrees",
+    title: "Send feedback about Hecaton",
     captureDiagnostics: false,
     collectDeviceContext: false,
     askForEmail: true,

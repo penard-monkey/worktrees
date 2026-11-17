@@ -98,7 +98,7 @@ check("memory", said(HOST.memory).line.startsWith("“#” writes"), true);
 check("no argument", said(`/model ${HOST.noArgs}: pick from what it opens instead`).line.startsWith("/model takes no argument"), true);
 check("another name lit: the terminal", said(`${HOST.menu} (/sub:nested) than /nested: nothing was submitted`).terminal, true);
 check("a prompt is up", said(HOST.promptUp).prompt, true);
-check("an older host", said("unknown command: agent_command").line.includes("update Worktrees"), true);
+check("an older host", said("unknown command: agent_command").line.includes("update Hecaton"), true);
 
 console.log(failed ? `\nslashmenu-check: ${failed} failure(s)` : "\nslashmenu-check: all good");
 process.exit(failed ? 1 : 0);

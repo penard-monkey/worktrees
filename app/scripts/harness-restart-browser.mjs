@@ -66,7 +66,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   await panel.waitFor({ timeout: 8_000 });
   const text = await panel.textContent();
   ok(text.includes("5 Claude sessions run older versions (2.1.314, 2.1.316); 2.1.317 is installed."), `${engine}: the summary counts older sessions and names versions`);
-  ok(text.includes("2 more Claude sessions outside Worktrees"), `${engine}: outside sessions are listed for restart by hand`);
+  ok(text.includes("2 more Claude sessions outside Hecaton"), `${engine}: outside sessions are listed for restart by hand`);
   ok(text.includes("1 of them can't be resumed exactly"), `${engine}: an unresumable session is said, not offered`);
   const inactive = panel.locator("[data-testid=restart-inactive-claude]");
   const force = panel.locator("[data-testid=restart-force-claude]");

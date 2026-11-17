@@ -1571,7 +1571,7 @@ async function uploadAll(t: Target): Promise<string[] | null> {
       const { unsupportedFeature } = await import("./ipcws");
       const old = unsupportedFeature(e, "attachments");
       if (old) {
-        attachOff = `${old}: update Worktrees on it to attach files`;
+        attachOff = `${old}: update Hecaton on it to attach files`;
         views = new Map([...views].map(([k, w]) => [k, { ...w, attachOff }]));
       }
       put(t.path, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name) });

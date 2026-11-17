@@ -241,7 +241,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "auto-resume", page: "agents", tier: "beginner", label: "Resume on open", keywords: ["continue conversation", "last conversation", "auto resume", "reattach"], keys: ["ai_auto_resume"] },
   { id: "chat-view", page: "agents", tier: "beginner", label: "Chat view", keywords: ["chat", "transcript", "conversation view", "messages"], keys: ["chat_view"] },
   { id: "notifications", page: "agents", tier: "beginner", label: "Notifications", keywords: ["notify", "alerts", "banner", "when done", "notification center"], keys: ["notify_hidden"] },
-  { id: "connections", page: "agents", tier: "beginner", label: "Worktrees tools for agents", keywords: ["mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
+  { id: "connections", page: "agents", tier: "beginner", label: "Hecaton tools for agents", keywords: ["worktrees tools", "mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
   { id: "plan-usage", page: "agents", tier: "advanced", label: "Plan usage", keywords: ["usage", "quota", "rate limit", "subscription", "account usage"], keys: ["usage_claude", "usage_codex", "usage_kimi"] },
   { id: "ai-command", page: "agents", tier: "expert", label: "AI command (CLI)", keywords: ["cli", "ai flag", "default command", "launch command"], scope: "computer" },
   // ── Claude

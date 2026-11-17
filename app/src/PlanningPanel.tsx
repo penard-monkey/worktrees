@@ -181,12 +181,12 @@ export function PlanningSection({ status, onStatus, onReport, offerPending = fal
   const skew = cliSkew(status);
   return <section className="setting" data-focus={focusId} data-testid="planning">
     <label>Planning</label>
-    <div className="hint">Let Worktrees keep your agents' plans: one plan folder per place, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.</div>
+    <div className="hint">Let Hecaton keep your agents' plans: one plan folder per arm, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.</div>
     <ul className="planning-how">
       <li>Each arm keeps its plan in <code>.planning/&lt;topic&gt;/</code> — <code>task_plan.md</code>, <code>findings.md</code>, <code>progress.md</code>.</li>
-      <li><code>.planning/.active_plan</code> says which plan is current, and Worktrees writes it when it creates the arm.</li>
+      <li><code>.planning/.active_plan</code> says which plan is current, and Hecaton writes it when it creates the arm.</li>
       <li>The Plan tab and your agents always see the same plan.</li>
-      <li>Claude sessions Worktrees launches get the current phase at start and when the plan changes.</li>
+      <li>Claude sessions Hecaton launches get the current phase at start and when the plan changes.</li>
       <li>Nothing is committed, and <code>.planning/</code> stays out of git.</li>
     </ul>
     <div className="hint"><b>What changes in a repo:</b> <code>.git/info/exclude</code> gains <code>/.planning/</code> the moment a project becomes full, unless git already ignores it — and again at each launch if the line has gone. It is local and never committed; no other file in your repo is written.</div>

@@ -229,7 +229,7 @@ function rig({ visible = true } = {}) {
   ok(M.updateNews({ release: "v0.47.1", worktreesNewer: false, harnesses: rows, dismissed: a?.key }) === null,
     "a dismissed harness version stays dismissed");
   const both = M.updateNews({ release: "v0.47.1", worktreesNewer: true, harnesses: rows });
-  ok(both?.items.join(", ") === "Worktrees 0.47.1, Claude 2.1.320", "bubble lists worktrees and harness releases");
+  ok(both?.items.join(", ") === "Hecaton 0.47.1, Claude 2.1.320", "bubble lists worktrees and harness releases");
   ok(both?.releaseTag === "v0.47.1", "release notes link uses only the worktrees tag");
   const action = M.harnessPaneAction;
   ok(action({ installed_version: "1.0.0", latest_version: "1.1.0", update_available: true, update_command: "fixed" }) === "update",

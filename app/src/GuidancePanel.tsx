@@ -64,7 +64,7 @@ function deliveryLine(h: GuidanceHarness): string {
     case "skipped":
       return `not given it: ${h.reason}`;
     case "unchecked":
-      return "decided the next time Worktrees launches it (it checks for your own developer_instructions first)";
+      return "decided the next time Hecaton launches it (it checks for your own developer_instructions first)";
   }
 }
 
@@ -203,7 +203,7 @@ export function GuidanceSection({ status, onStatus, onReport, offerPending = fal
   };
   return <section className="setting" data-testid="agent-guidance">
     <label>Agent guidance</label>
-    <div className="hint">In a worktrees-managed repo, agents launched from Worktrees are told to do their branch work in an arm, and get a <code>worktrees</code> skill for the rest: handing work to another agent, messaging between places, finishing and releasing. The text ships with Worktrees and you can edit the skill; nothing is written to any agent's own settings.</div>
+    <div className="hint">In a worktrees-managed repo, agents launched from Hecaton are told to do their branch work in an arm, and get a <code>worktrees</code> skill for the rest: handing work to another agent, messaging between places, finishing and releasing. The text ships with Worktrees and you can edit the skill; nothing is written to any agent's own settings.</div>
     {!status ? <div className="hint">Checking…</div> : <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={status.settings.enabled}
         disabled={busy || status.enabled_origin?.source === "env"} data-testid="guidance-enabled"
@@ -215,7 +215,7 @@ export function GuidanceSection({ status, onStatus, onReport, offerPending = fal
         ))}
       </div>
       {status.error && <div className="hint">The guidance files could not be written: {status.error}</div>}
-      <div className="hint">Applies to agents launched from now on; a session already running keeps what it started with. Every connected session also reads the rule through the Worktrees MCP server.</div>
+      <div className="hint">Applies to agents launched from now on; a session already running keeps what it started with. Every connected session also reads the rule through the Hecaton MCP server.</div>
       <div className="hint">Settings file: {status.settings_path}</div>
       {offerPending && onSilenceOffer && <div className="ver-actions"><button className="mcp-dismiss" onClick={onSilenceOffer}>Stop suggesting this</button></div>}
     </>}
@@ -240,7 +240,7 @@ export function GuardSection({ status, onStatus, onReport }: GuidanceProps) {
       <div className="hint">The guard refuses those two commands and tells Claude to use an arm. An agent moving its own arm to another branch is never refused. Switching it off applies to the next command. Off by default.</div>
       {!status.settings.enabled && <div className="hint" data-testid="guard-needs-guidance">The guard rides in the agent guidance, which is off: turn it on under Guidance first.</div>}
       {status.settings.guard && !status.guard_available && <div className="hint" data-testid="guard-unavailable">
-        The guard needs the Worktrees CLI, and none on your PATH has it (missing, or older than this app). Until you install or update it under Updates, Claude gets the skill without the guard.</div>}
+        The guard needs the worktrees CLI, and none on your PATH has it (missing, or older than this app). Until you install or update it under Updates, Claude gets the skill without the guard.</div>}
     </>}
   </section>;
 }

@@ -126,7 +126,7 @@ export function updateNews(a: {
 }): { key: string; items: string[]; releaseTag: string | null } | null {
   const releaseTag = a.worktreesNewer && a.release ? a.release : null;
   const items: string[] = [];
-  if (releaseTag) items.push(`Worktrees ${releaseTag.replace(/^v/, "")}`);
+  if (releaseTag) items.push(`Hecaton ${releaseTag.replace(/^v/, "")}`);
   for (const tool of ["claude", "codex", "kimi", "pi"]) {
     const row = a.harnesses.find((h) => h.tool === tool);
     if (row?.update_available && row.latest_version) {

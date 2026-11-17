@@ -303,7 +303,7 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
       )}
       {plan.unresumable > 0 && (
         <div className="harness-update-meta">
-          {plan.unresumable === 1 ? "1 of them" : `${plan.unresumable} of them`} can't be resumed exactly, so Worktrees leaves {plan.unresumable === 1 ? "it" : "them"} running.
+          {plan.unresumable === 1 ? "1 of them" : `${plan.unresumable} of them`} can't be resumed exactly, so Hecaton leaves {plan.unresumable === 1 ? "it" : "them"} running.
         </div>
       )}
       {outside && <div className="harness-update-meta" data-testid={`restart-outside-${tool}`}>{outside}</div>}
@@ -406,7 +406,7 @@ export function UpdatesPage() {
               </div>
               {known && h.installed_version && <div className="harness-update-meta">
                 {h.manual ? h.manual.why
-                  : method === "unknown" || method === "legacy-python" ? "Worktrees can't update this install itself."
+                  : method === "unknown" || method === "legacy-python" ? "Hecaton can't update this install itself."
                   : method === "not-installed" ? "Not installed"
                   : `Installed ${method === "standalone" ? "standalone" : `with ${method}`}${h.update_command ? ` · ${h.update_command}` : ""}`}
               </div>}

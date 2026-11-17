@@ -202,7 +202,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
     out.push({
       id: "agent-guidance",
       title: "Your agents now learn to work in arms",
-      body: "Claude, Codex and pi get the worktrees skill and rule when Worktrees launches them. Review what they are told, and whether Claude may be stopped from branching in (main).",
+      body: "Claude, Codex and pi get the worktrees skill and rule when Hecaton launches them. Review what they are told, and whether Claude may be stopped from branching in (main).",
       cta: "Review…",
       to: { cat: "guidance", focus: "agent-guidance" },
       fingerprint: `v${g.version}`,
@@ -256,7 +256,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (pl && pl.default === "unset") {
     out.push({
       id: "planning",
-      title: "Let Worktrees keep your agents' plans",
+      title: "Let Hecaton keep your agents' plans",
       body: "One plan folder per arm, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.",
       cta: "Review…",
       to: { cat: "projects", focus: "planning" },

@@ -29,7 +29,7 @@ export function agentSetupLabel(state: string | null): string {
     absent: "Not connected",
     stale: "Needs repair",
     foreign: "Name in use",
-    "cli-missing": "Worktrees CLI missing",
+    "cli-missing": "worktrees CLI missing",
     disabled: "Disabled in pi",
     unreadable: "Config unreadable",
     "pi-missing": "pi not installed",
@@ -39,7 +39,7 @@ export function agentSetupLabel(state: string | null): string {
     "kimi-mutations": "Connected",
     "kimi-read-only": "Connected (read only)",
     "kimi-off": "Not connected",
-    "kimi-cli-missing": "Worktrees CLI missing",
+    "kimi-cli-missing": "worktrees CLI missing",
     "kimi-kimi-missing": "kimi not installed",
   } as Record<string, string>)[state] ?? state;
 }
@@ -201,7 +201,7 @@ export function AgentsPage() {
 
     <Sec id="connections">
       <section className="setting">
-        <label>Worktrees tools for agents</label>
+        <label>Hecaton tools for agents</label>
         <div className="hint">Every agent can be connected at the same time. Their setup is independent of the default agent.</div>
         <div className="conn-rows" data-testid="agent-connections">
           {shown.map((h) => (

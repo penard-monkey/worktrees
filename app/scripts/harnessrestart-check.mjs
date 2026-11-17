@@ -71,8 +71,8 @@ eq(
   "a Codex whose build is unknown",
 );
 eq(M.summaryLine("Claude", claude([])), "", "nothing older, no line");
-eq(M.outsideLine("Claude", mixed), "2 more Claude sessions outside Worktrees (an editor or a terminal) run an older version: restart them by hand.", "outside sessions, by hand");
-eq(M.outsideLine("Claude", claude([], [{ version: "2.1.1" }])), "1 more Claude session outside Worktrees (an editor or a terminal) runs an older version: restart it by hand.", "one outside");
+eq(M.outsideLine("Claude", mixed), "2 more Claude sessions outside Hecaton (an editor or a terminal) run an older version: restart them by hand.", "outside sessions, by hand");
+eq(M.outsideLine("Claude", claude([], [{ version: "2.1.1" }])), "1 more Claude session outside Hecaton (an editor or a terminal) runs an older version: restart it by hand.", "one outside");
 eq(M.outsideLine("Claude", claude([])), "", "none outside, no line");
 
 // ── results ──────────────────────────────────────────────────────────────────

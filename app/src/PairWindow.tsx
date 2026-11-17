@@ -168,7 +168,7 @@ export function PairOpenBody({ w, guest, summary, caps }: {
       <div className="ra-window-txt">
         {guest !== undefined ? (
           <div className="ra-line" data-testid="pair-send-link">
-            Send {guest || "them"} this link. In worktrees they choose <b>Join with a link</b> and paste it.
+            Send {guest || "them"} this link. In Hecaton they choose <b>Join with a link</b> and paste it.
           </div>
         ) : (
           <div className="ra-line">

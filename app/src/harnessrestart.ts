@@ -144,7 +144,7 @@ export const showForce = (p: RestartPlan) => p.busy + p.waiting > 0;
 export function outsideLine(label: string, s: HarnessSessions | null | undefined): string {
   const n = s?.outside?.length ?? 0;
   if (!n) return "";
-  return `${plural(n, `more ${label} session`)} outside Worktrees (an editor or a terminal) ${n === 1 ? "runs" : "run"} an older version: restart ${n === 1 ? "it" : "them"} by hand.`;
+  return `${plural(n, `more ${label} session`)} outside Hecaton (an editor or a terminal) ${n === 1 ? "runs" : "run"} an older version: restart ${n === 1 ? "it" : "them"} by hand.`;
 }
 
 /** One line per session of a restart's answer. */

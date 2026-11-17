@@ -311,7 +311,7 @@ async function run(engine, name) {
   // silence one offer, from the offers list
   await page.click("[data-track=offers]");
   await page.waitForSelector(".wn-offer");
-  await page.locator(".wn-offer", { hasText: "Let Worktrees keep your agents' plans" }).locator(".mcp-dismiss").click();
+  await page.locator(".wn-offer", { hasText: "Let Hecaton keep your agents' plans" }).locator(".mcp-dismiss").click();
   await page.waitForTimeout(600);
   const silenced = Object.keys((await blob(page))?.offers_dismissed ?? {});
   ok(silenced.includes("planning"), `[${name}] an offer silenced (${silenced.join(", ")})`);

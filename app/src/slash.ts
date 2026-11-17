@@ -90,7 +90,7 @@ export function commandProblem(list: SlashCommand[] | null, draft: string, argPr
 /** `agent_command`'s refusals, in words: which ones point at the terminal,
  *  and which at a prompt that is up. */
 export function commandWords(err: string, agent: string): { line: string; terminal?: boolean; prompt?: boolean } {
-  if (err.startsWith("unknown command: agent_command")) return { line: "This host runs no slash commands from the chat yet: update Worktrees on it." };
+  if (err.startsWith("unknown command: agent_command")) return { line: "This host runs no slash commands from the chat yet: update Hecaton on it." };
   if (err.startsWith("denied: this command is in the sensitive tier")) return { line: "A sensitive command: this device needs the admin permission to run it." };
   if (err.startsWith("not a command this session has")) return { line: `${err.replace("not a command this session has:", "Not one of this agent’s commands:")}.` };
   if (err.startsWith("a line starting with '!'")) return { line: "“!” runs a shell in the agent’s terminal; it is not a command, and the chat does not send it." };
