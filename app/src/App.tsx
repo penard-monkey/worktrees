@@ -9421,7 +9421,7 @@ function App() {
         </button>
         <div className="nav-head">
           <button {...gripProps("places")}><Icons.GripVertical size={13} /></button>
-          <span className="nav-title">PLACES</span>
+          <span className="nav-title">ARMS</span>
           {/* Attention is a FILTER here, not a lens of its own: the count is the
               whole answer most of the time, and the rows it would list are the
               rows already on screen. The count is over the WHOLE workspace. */}
