@@ -66,7 +66,7 @@ export type Notice =
 export type Step =
   | { kind: "text"; at: number | null; text: string; cwd?: string }
   | { kind: "user"; at: number | null; text: string }
-  | { kind: "tool"; at: number | null; name: string; call_id?: string; summary?: string; failed?: boolean; detail?: boolean }
+  | { kind: "tool"; at: number | null; name: string; call_id?: string; summary?: string; failed?: boolean; blocked?: Blocked; detail?: boolean }
   | { kind: "question"; at: number | null; answered_at?: number; questions: AskedQuestion[]; answer?: { how: "picked" | "chat" | "declined"; answers?: QuestionAnswer[] } }
   | { kind: "permission"; at: number | null; answered_at?: number; tool: string; summary?: string; allowed: boolean; scope?: string; note?: string }
   | { kind: "plan"; at: number | null; answered_at?: number; plan: string; plan_file?: string; approved?: boolean; note?: string };
@@ -477,7 +477,21 @@ export type Answered = { label: string; note?: string; at: number; confirmed: bo
  *  whether its result says it failed. `call_id` is the call's own id, the
  *  same on every read, and `detail` says `agent_tool_call` has more to show
  *  for it. Text only, never markup. */
-export type ToolCall = { name: string; call_id?: string; summary?: string; failed?: boolean; detail?: boolean };
+export type ToolCall = { name: string; call_id?: string; summary?: string; failed?: boolean; blocked?: Blocked; detail?: boolean };
+
+/** Who refused a call nobody was asked about (`turns::Blocked`): `auto-mode`,
+ *  `rule`, `hook` or `other`, and the classifier's category when it named one.
+ *  Absent from an older host, whose call is just `failed`. */
+export type Blocked = { by: string; reason?: string };
+
+/** A blocked call in words: "Blocked by auto mode (destructive or unwanted
+ *  actions)". The host's `by` and `reason` are data: a name this build does not
+ *  know is "Blocked", and a reason is drawn only as a plain slug. */
+export function blockedWords(b: Blocked): string {
+  const by = b.by === "auto-mode" ? " by auto mode" : b.by === "rule" ? " by a rule" : b.by === "hook" ? " by a hook" : "";
+  const why = b.reason && /^[a-z_-]{1,64}$/.test(b.reason) ? ` (${b.reason.replace(/[_-]/g, " ")})` : "";
+  return `Blocked${by}${why}`;
+}
 
 export type Item =
   | { k: "sep"; key: string; at: number }
@@ -588,7 +602,7 @@ export function itemsOf(shortTurns: Turn[], answered: Answered[], pending: Pendi
           reply.tools.push(st.name);
           reply.calls.push({
             name: st.name, ...(st.call_id ? { call_id: st.call_id } : {}), ...(st.summary ? { summary: st.summary } : {}),
-            ...(st.failed ? { failed: true } : {}), ...(st.detail ? { detail: true } : {}),
+            ...(st.failed ? { failed: true } : {}), ...(st.blocked ? { blocked: st.blocked } : {}), ...(st.detail ? { detail: true } : {}),
           });
         }
         return;
@@ -679,7 +693,7 @@ export function permissionAnswerWords(st: Extract<Step, { kind: "permission" }>)
 /** Whether a turn's calls are drawn as rows (a name and its line) rather
  *  than the bare name chips an older host's turns get: any call says what
  *  it did, or that it failed. */
-export const callsSay = (calls: ToolCall[]) => calls.some((c) => !!c.summary || !!c.failed);
+export const callsSay = (calls: ToolCall[]) => calls.some((c) => !!c.summary || !!c.failed || !!c.blocked);
 
 /** The rows a turn shows before "+N more". A fold never hides one row:
  *  up to one more than this, every call shows. */

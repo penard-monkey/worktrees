@@ -261,6 +261,24 @@ const kinds = (items) => items.map((it) => it.k);
   else ok("the group's label names the tools and how many calls failed");
 }
 
+// 8b. A blocked call (auto mode, a rule, a hook) is a call that failed, drawn in
+//     words, never a person's answer; an older host's has no `blocked`.
+{
+  const w = C.blockedWords({ by: "auto-mode", reason: "destructive_or_unwanted_actions" });
+  if (w !== "Blocked by auto mode (destructive or unwanted actions)") fail(`the classifier's block reads wrong — ${w}`);
+  else if (C.blockedWords({ by: "rule" }) !== "Blocked by a rule" || C.blockedWords({ by: "hook" }) !== "Blocked by a hook") fail("a rule and a hook are named");
+  else if (C.blockedWords({ by: "new-thing", reason: "<b>x</b>" }) !== "Blocked") fail("an unknown by and a non-slug reason are not drawn");
+  else ok("a blocked call says who blocked it, and only in a plain slug's words");
+  const items = C.itemsOf([turn(T0, "go", [{ kind: "tool", at: T0 + 2, name: "mcp__x", failed: true, blocked: { by: "auto-mode" } }])], [], []);
+  const reply = items.find((i) => i.k === "reply");
+  if (!reply || reply.calls[0]?.blocked?.by !== "auto-mode" || !reply.calls[0].failed) fail("the blocked call reaches the reply's calls, failed");
+  else if (items.some((i) => i.k === "answered")) fail("a blocked call drew an answer");
+  else ok("a blocked call stays a failed call in the reply, with no answer beside it");
+  const fold = C.foldCalls([1, 2, 3, 4, 5].map((i) => ({ name: "t", summary: `c${i}`, ...(i === 5 ? { failed: true, blocked: { by: "auto-mode" } } : {}) })), false);
+  if (fold.hiddenFailed !== 1) fail("a blocked call folded out of sight is not counted as failed");
+  else ok("a blocked call past the fold is counted as a failure, as any failed call");
+}
+
 // 9. The place's root comes off a path where a path starts, and nowhere else.
 {
   const root = "/Users/u/repo/.worktrees/feat-x";

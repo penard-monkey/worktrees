@@ -195,6 +195,11 @@ pub enum Step {
         /// command or script, or an interrupt. Only the flag: no output.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         failed: bool,
+        /// Something other than a person refused it: the auto-mode
+        /// classifier, a settings rule, a hook. Additive: a client that does
+        /// not know the field still sees a failed call, never a person's No.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        blocked: Option<Blocked>,
         /// What it was given. Never sent with the turns: that would spend the
         /// poll's budget on text nobody opened ([`CallDetail`] is how it leaves).
         #[serde(skip)]
@@ -248,6 +253,18 @@ pub enum Step {
         #[serde(skip)]
         id: String,
     },
+}
+
+/// Who refused a call no person was asked about, and why.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct Blocked {
+    /// `auto-mode` (the classifier), `rule` (a settings rule or safety
+    /// check), `hook`, or `other`.
+    pub by: &'static str,
+    /// The classifier's category as Claude wrote it
+    /// (`destructive_or_unwanted_actions`), when it named one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// What a tool call was given, read when its step is.
@@ -343,7 +360,7 @@ impl Turn {
         self.steps.push(match name {
             "AskUserQuestion" => Step::Question { at, answered_at: None, questions: questions_of(input), answer: None, id },
             "ExitPlanMode" => Step::Plan { at, answered_at: None, plan: str_of("plan").unwrap_or_default(), plan_file: str_of("planFilePath"), approved: None, note: None, id },
-            _ => Step::Tool { at, name: name.to_string(), id, summary: summary_of(name, input), failed: false, ran: ran_of(name, input), detail: false },
+            _ => Step::Tool { at, name: name.to_string(), id, summary: summary_of(name, input), failed: false, blocked: None, ran: ran_of(name, input), detail: false },
         });
     }
 
@@ -899,13 +916,26 @@ fn answered(turn: &mut Turn, v: &serde_json::Value, blocks: &[serde_json::Value]
     let said = (!said.is_empty() && results.len() == 1).then(|| said.join("\n"));
     let decision = v.get("permissionDecision");
     let source = decision.and_then(|d| d.get("source")).and_then(|s| s.as_str()).unwrap_or("");
-    let refused = v.get("toolDenialKind").and_then(|k| k.as_str()) == Some("user-rejected")
-        || decision.and_then(|d| d.get("decision")).and_then(|d| d.as_str()) == Some("reject");
+    // Only a PERSON's refusal is a No. A reject whose source is the config
+    // (the auto-mode classifier, a rule) or a hook asked nobody: it is a
+    // blocked tool call (`claude-2.1.329-blocked.jsonl`; 2.1.346 writes the
+    // same fields, `claude-2.1.346-blocked.jsonl`).
+    let rejected = decision.and_then(|d| d.get("decision")).and_then(|d| d.as_str()) == Some("reject");
+    let refused = v.get("toolDenialKind").and_then(|k| k.as_str()) == Some("user-rejected") || (rejected && source.starts_with("user"));
+    let blocked = (rejected && !refused).then(|| blocked_by(v, decision));
     let feedback = v.get("userFeedback").and_then(|f| f.as_str()).map(str::trim).filter(|f| !f.is_empty()).map(str::to_string);
     let result = v.get("toolUseResult");
     for r in results {
         let Some(id) = r.get("tool_use_id").and_then(|i| i.as_str()) else { continue };
         let Some(step) = turn.steps.iter_mut().find(|s| s.id() == Some(id)) else { continue };
+        // A question or a plan nobody refused to answer is a call that was
+        // blocked: shown as one, never as a person's "Declined".
+        if let (Some(b), Step::Question { at: called, .. } | Step::Plan { at: called, .. }) = (&blocked, &*step) {
+            let (called, name) = (*called, if matches!(step, Step::Question { .. }) { "AskUserQuestion" } else { "ExitPlanMode" });
+            let id = step.id().unwrap_or_default().to_string();
+            *step = Step::Tool { at: called, name: name.to_string(), id, summary: None, failed: true, blocked: Some(b.clone()), ran: Ran::Nothing, detail: false };
+            continue;
+        }
         match step {
             Step::Question { answered_at, questions, answer, .. } => {
                 *answered_at = at;
@@ -964,10 +994,32 @@ fn answered(turn: &mut Turn, v: &serde_json::Value, blocks: &[serde_json::Value]
             // Claude 2.1.316 writes `is_error: true` on a command that
             // exited non-zero, a Read of a missing file and an interrupt;
             // a success has `false` or no key (`claude-2.1.316-tools.jsonl`).
-            Step::Tool { failed, .. } => *failed = r.get("is_error").and_then(|e| e.as_bool()) == Some(true),
+            Step::Tool { failed, blocked: slot, .. } => {
+                *failed = blocked.is_some() || r.get("is_error").and_then(|e| e.as_bool()) == Some(true);
+                *slot = blocked.clone();
+            }
             _ => {}
         }
     }
+}
+
+/// Who blocked a call no person was asked about: the decision's `reasonType`
+/// (`classifier`, `rule`, `safetyCheck`, `hook`), else its `source`.
+fn blocked_by(v: &serde_json::Value, decision: Option<&serde_json::Value>) -> Blocked {
+    let d = |k: &str| decision.and_then(|d| d.get(k)).and_then(|x| x.as_str()).unwrap_or("");
+    let by = match (d("reasonType"), d("source"), v.get("toolDenialKind").and_then(|k| k.as_str()).unwrap_or("")) {
+        ("classifier", ..) | (_, _, "automode-blocked" | "automode-unavailable") => "auto-mode",
+        ("hook", ..) | (_, "hook", _) => "hook",
+        ("rule" | "safetyCheck", ..) | (_, _, "permission-rule") => "rule",
+        _ => "other",
+    };
+    // The category is a short slug; anything else is not shown.
+    let reason = decision
+        .and_then(|d| d.get("classifierCategory"))
+        .and_then(|c| c.as_str())
+        .filter(|c| !c.is_empty() && c.len() <= 64 && c.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_' || ch == '-'))
+        .map(str::to_string);
+    Blocked { by, reason }
 }
 
 /// What Claude writes as the answer to a preview question sent from its
@@ -1967,7 +2019,7 @@ impl CodexReader {
                         let args = p.get("arguments").and_then(|a| a.as_str()).and_then(|a| serde_json::from_str::<serde_json::Value>(a).ok());
                         Step::Question { at, answered_at: None, questions: questions_of(args.as_ref()), answer: None, id }
                     } else {
-                        Step::Tool { at, name: name.to_string(), id, summary: codex_summary(name, p), failed: false, ran: codex_ran(name, p), detail: false }
+                        Step::Tool { at, name: name.to_string(), id, summary: codex_summary(name, p), failed: false, blocked: None, ran: codex_ran(name, p), detail: false }
                     });
                 }
             }
@@ -2167,6 +2219,7 @@ fn kimi_turns(lines: &[String]) -> Vec<Turn> {
                                 id,
                                 summary: kimi_summary(name, args, e.get("display")),
                                 failed: false,
+                                blocked: None,
                                 ran: kimi_ran(name, args),
                                 detail: false,
                             },
@@ -2580,8 +2633,8 @@ impl Step {
         let opt = |s: &Option<String>| s.as_ref().map_or(0, String::len);
         match self {
             Step::Text { text, .. } | Step::User { text, .. } => text.len(),
-            Step::Tool { name, id, summary, failed, detail, .. } => {
-                name.len() + opt(summary) + if id.is_empty() { 0 } else { CALL_ID_BYTES + id.len() } + if *failed { FAILED_BYTES } else { 0 } + if *detail { DETAIL_BYTES } else { 0 }
+            Step::Tool { name, id, summary, failed, detail, blocked, .. } => {
+                name.len() + blocked.as_ref().map_or(0, |b| BLOCKED_BYTES + b.by.len() + opt(&b.reason)) + opt(summary) + if id.is_empty() { 0 } else { CALL_ID_BYTES + id.len() } + if *failed { FAILED_BYTES } else { 0 } + if *detail { DETAIL_BYTES } else { 0 }
             }
             Step::Question { questions, answer, .. } => {
                 questions.iter().map(|q| q.header.len() + q.question.len() + q.options.iter().map(|o| o.label.len() + o.description.len()).sum::<usize>()).sum::<usize>()
@@ -2595,6 +2648,8 @@ impl Step {
 
 /// What a tool step's `failed` costs toward [`TOTAL_MAX`]: its JSON.
 const FAILED_BYTES: usize = r#","failed":true"#.len();
+/// What a tool step's `blocked` costs beyond its words.
+const BLOCKED_BYTES: usize = r#","blocked":{"by":""}"#.len();
 /// What a tool step's `detail` costs, as `failed` does.
 const DETAIL_BYTES: usize = r#","detail":true"#.len();
 /// What a tool step's `call_id` costs beyond the id itself.
@@ -3605,6 +3660,51 @@ mod tests {
         let (kept, dropped) = within_budget(got);
         assert!(dropped && kept.iter().map(Turn::bytes).sum::<usize>() <= TOTAL_MAX);
         assert!(kept.last().unwrap().user.as_ref().unwrap().starts_with("29 "));
+    }
+
+    /// Claude 2.1.329 (auto mode): a call the classifier, a rule or a hook
+    /// refused asked nobody. The first entry is trimmed from a real
+    /// transcript; the rule, hook, question and plan ones follow its shape
+    /// (the sources and kinds are the surveyed ones). Only the last, with
+    /// `user_reject`, is a person's No.
+    #[test]
+    fn a_refusal_nobody_made_is_a_blocked_call_not_a_no() {
+        let got = claude(&lines(include_str!("../tests/fixtures/transcripts/claude-2.1.329-blocked.jsonl")), 5);
+        let steps: Vec<serde_json::Value> = got.last().unwrap().steps.iter().map(|s| serde_json::to_value(s).unwrap()).collect();
+        let kinds: Vec<&str> = steps.iter().map(|s| s["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["tool", "tool", "tool", "tool", "permission"], "{steps:#?}");
+        for (i, (by, reason)) in [("auto-mode", Some("destructive_or_unwanted_actions")), ("rule", None), ("hook", None), ("auto-mode", Some("destructive_or_unwanted_actions"))].into_iter().enumerate() {
+            assert_eq!(steps[i]["failed"], true, "{i}");
+            assert_eq!(steps[i]["blocked"]["by"], by, "{i}");
+            assert_eq!(steps[i]["blocked"].get("reason").and_then(|r| r.as_str()), reason, "{i}");
+        }
+        assert_eq!(steps[2]["name"], "AskUserQuestion");
+        assert_eq!(steps[3]["name"], "ExitPlanMode");
+        assert_eq!(steps[4]["allowed"], false);
+        assert!(!steps[4].to_string().contains("blocked"));
+        // A blocked call's text never reaches a client.
+        assert!(!serde_json::to_string(&steps).unwrap().contains("classifier."), "{steps:#?}");
+    }
+
+    /// Claude 2.1.346 writes the same fields (surveyed against this machine's
+    /// transcripts, 2026-12-12) and adds `toolDenialAskedLater: true` to some
+    /// classifier blocks: still a block, nobody asked when it happened. A
+    /// classifier with no verdict blocks with no category, a classifier's
+    /// `accept` is a plain call, and a person's No may carry no
+    /// `permissionDecision` at all (`toolDenialBeforeRun`). Synthetic.
+    #[test]
+    fn claude_2_1_346_blocks_read_as_2_1_329_did() {
+        let got = claude(&lines(include_str!("../tests/fixtures/transcripts/claude-2.1.346-blocked.jsonl")), 5);
+        let steps: Vec<serde_json::Value> = got.last().unwrap().steps.iter().map(|s| serde_json::to_value(s).unwrap()).collect();
+        let kinds: Vec<&str> = steps.iter().map(|s| s["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["tool", "tool", "tool", "permission"], "{steps:#?}");
+        assert_eq!(steps[0]["blocked"], serde_json::json!({"by": "auto-mode", "reason": "unauthorized_access"}), "{steps:#?}");
+        assert_eq!(steps[0]["failed"], true);
+        assert_eq!(steps[1]["blocked"], serde_json::json!({"by": "auto-mode"}), "{steps:#?}");
+        assert_eq!(steps[1]["failed"], true);
+        assert!(steps[2].get("blocked").is_none() && steps[2].get("failed").is_none(), "{steps:#?}");
+        assert_eq!((steps[3]["tool"].as_str(), steps[3]["allowed"].as_bool()), (Some("WebFetch"), Some(false)));
+        assert!(!serde_json::to_string(&steps).unwrap().contains("classifier"), "{steps:#?}");
     }
 
     /// The tool steps of a turn, as the wire carries them.
