@@ -166,7 +166,36 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   It refuses a prompt (Esc cancels it), an idle agent (Esc arms Claude's
   `Esc again to clear`; two open rewind) and a draft (Claude then hides
   every hint). Proved on later captures, or `unconfirmed`, never pressed
-  twice.
+  twice. **Its one exception is a second key, `Key::ClearInput` (Ctrl+C),
+  and only for Claude 2.1.332's REWIND** (owner's report, 2026-11-25,
+  `fix/chat-stop-restored-message`): Esc on a message Claude has not
+  answered takes it out of the conversation and puts its text back in
+  Claude's input box, which then refuses every send (`ERR_MID_INPUT`). The
+  box was empty before the press (a drafted composer is refused), so after
+  the press text in it is Claude's restore — but only when the transcript's
+  newest turn is a person's line with no reply whose text, whitespace
+  aside, IS the box's (`restore_proof`: a draft typed meanwhile, an
+  unreadable transcript or a tall box that shows only its last rows clear
+  NOTHING and the stop stays `unconfirmed`). Then, under the same lock, a
+  fresh capture must still show exactly that text, ONE Ctrl+C presses, and
+  the box is proved empty on later captures; the answer carries `restored`
+  (the message) and `cleared`. **Why Ctrl+C**: measured on 2.1.332
+  (`claude-screen/2.1.332/stop-restore/`), Ctrl+U clears only the cursor's
+  ROW of a wrapped draft, Esc twice only arms `esc again to clear` (and on an
+  empty box opens rewind), while Ctrl+C clears a wrapped or multi-line box
+  whole. Its trap is on an EMPTY box: it arms `Press Ctrl-C again to exit`
+  for about a second and a second Ctrl+C quits Claude, so it is pressed
+  only on a box proved non-empty, never retried, never exposed to a client
+  (`Key` stays a closed set), and the audit gets `cleared`, never the text.
+  Codex puts the text back the same way and its Ctrl+C clears it (0.172.0),
+  but nothing records the taken-back message there (no rollout), so there is
+  no cross-check and `agent_interrupt` clears nothing for it; kimi is
+  unmeasured. **A rewind leaves NOTHING in the transcript** until the next
+  prompt, which hangs from the SAME `parentUuid`: `turns::claude` drops a
+  prompt with no user/assistant child that a later prompt shares a parent
+  with (`ClaudeReader::rewound`; the full-history `Indexer` does not), and
+  until then the chat hides the turn by id from `restored`. A QUEUED message
+  is not put back: Esc submits it as the next turn.
 
 - **A place's session is `Project::live_session_in`'s, everywhere**: the
   canonical name, else the session adopted by pane cwd. `close`/`rm`/`doctor`

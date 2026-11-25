@@ -120,7 +120,14 @@ export type AgentAnswer = { answered: true; confirmed: boolean; harness: string;
 export type AgentFilled = { answered: false; harness: string; session: string; choice: number; note: string };
 export type AgentAnsweredMany = { answered: true; confirmed: boolean; harness: string; session: string; choices: number[]; labels: string[] };
 /** `agent_interrupt`'s answer: stopped, or pressed and not seen to stop. */
-export type AgentStopped = { interrupted: boolean; unconfirmed?: boolean; harness: string; session: string; note: string };
+export type AgentStopped = {
+  interrupted: boolean; unconfirmed?: boolean; harness: string; session: string; note: string;
+  /** Claude 2.1.332 REWINDS a message it has not answered when Esc stops it: the
+   *  text goes back into its input box. The host cleared the box and hands the
+   *  message back here (`cleared`), or could not prove it empty (`cleared:
+   *  false`: the text is still in the terminal). */
+  restored?: string; cleared?: boolean;
+};
 /** `agent_attach`'s answer: where the host kept the file, relative to the
  *  place root, and what its bytes are. `name` is the display name, cleaned. */
 /** `slash::Command` (`agent_commands`). */
@@ -359,7 +366,10 @@ export function draftProblem(text: string, what: "message" | "answer" | "note" =
 
 /** What a refused or unconfirmed send says under the field. `terminal` offers
  *  the way back; `prompt` re-reads the prompt the refusal says is up. */
-export type SendWords = { line: string; terminal?: boolean; prompt?: boolean; join?: boolean };
+export type SendWords = { line: string; terminal?: boolean; prompt?: boolean; join?: boolean;
+  /** A stop's message that Claude took back, when the person's own draft was not
+   *  empty to take it: "Put it back" puts it in front of that draft. */
+  putBack?: string };
 /** What a refused or unconfirmed answer says on the card. */
 export type Words = SendWords;
 
@@ -1231,6 +1241,10 @@ export type ChatView = {
   /** A stop in flight, and what the last one said. */
   stopping: boolean;
   stopWords: SendWords | null;
+  /** Turns a stop took back (their ids): the conversation no longer holds them,
+   *  though the transcript keeps the entry until the next message hangs from
+   *  the same parent (`turns::ClaudeReader::rewound`), so they are not drawn. */
+  takenBack: string[];
   /** A stop was SEEN to land: the turn is over, whatever the activity push
    *  (a poll behind) still says, until it next moves. */
   stopped: boolean;
@@ -1270,7 +1284,7 @@ const blank = (): ChatView => ({
   prompt: { data: null, error: null, loading: false, at: null },
   pending: [], answered: [], draft: "", insert: null, sending: false, sendWords: null, sentLine: null, followUp: null,
   selected: null, answerText: "", ticks: null, boxText: "", answering: false, answerWords: null,
-  stopping: false, stopWords: null, stopped: false,
+  stopping: false, stopWords: null, takenBack: [], stopped: false,
   calls: { open: {}, read: {} }, full: {}, fullOff,
   attachments: [], attachWords: null, attachOff,
   commands: { data: null, error: null, loading: false, at: null }, ran: [],
@@ -1640,6 +1654,7 @@ export async function stopTurn(t: Target, agent: string): Promise<void> {
       stopping: false, stopped: r.interrupted,
       stopWords: r.interrupted ? { line: `Stopped. ${agent} is waiting for your next message.` } : { line: STOP_UNCONFIRMED(agent), terminal: true },
     });
+    if (r.interrupted && typeof r.restored === "string") await tookBack(t, agent, r.restored, r.cleared === true);
   } catch (e) {
     // ipcws.ts is never imported statically (main.tsx's dynamic imports
     // decide what a build carries); destructured, so the build tree-shakes it.
@@ -1650,6 +1665,42 @@ export async function stopTurn(t: Target, agent: string): Promise<void> {
     if (w.prompt) void loadPrompt(t);
   }
   void loadTurns(t);
+}
+
+/** Claude took the message back (`AgentStopped.restored`). It is no longer part
+ *  of the conversation: its bubble goes, and its words return to this box when
+ *  the box is empty. Never over what was typed since: then the stop's line
+ *  offers "Put it back" (`putBackStopped`), in front of the draft. A text the
+ *  host could not clear stays in the terminal's input: it is not copied here
+ *  too, and the line says where it is. */
+async function tookBack(t: Target, agent: string, text: string, cleared: boolean): Promise<void> {
+  const cur = viewOf(t.path);
+  const mine = [...cur.pending].reverse().find((p) => isRecordOf(p.text, text));
+  if (mine) put(t.path, { pending: cur.pending.filter((p) => p !== mine) });
+  // The transcript still holds the entry: hide it by its id, once read.
+  await loadTurns(t);
+  const read = viewOf(t.path).turns.data?.turns ?? [];
+  const turn = [...read].reverse().find((x) => x.id && !x.notice && x.user !== null && isRecordOf(text, x.user) && !x.reply && !x.steps?.length);
+  const id = turn?.id;
+  const was = viewOf(t.path).takenBack;
+  const hidden = id && !was.includes(id) ? [...was, id] : was;
+  const v = viewOf(t.path);
+  if (!cleared) {
+    put(t.path, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message, but it is still in the terminal’s input and could not be cleared from here. Clear it in the terminal.`, terminal: true } });
+  } else if (!v.draft.trim()) {
+    put(t.path, { takenBack: hidden, draft: text, stopWords: { line: `Stopped before ${agent} read your message. It is back in the box below.` } });
+  } else {
+    put(t.path, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message. What you are typing is kept.`, putBack: text } });
+  }
+}
+
+/** "Put it back": the message a stop took back goes in front of what is in the
+ *  draft now, so nothing typed since is lost or replaced. */
+export function putBackStopped(path: string): void {
+  const v = viewOf(path);
+  const text = v.stopWords?.putBack;
+  if (!text) return;
+  put(path, { draft: v.draft.trim() ? `${text} ${v.draft}` : text, stopWords: null });
 }
 
 let nextPending = 1;

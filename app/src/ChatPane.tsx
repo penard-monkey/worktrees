@@ -17,7 +17,7 @@ import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
   dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp,
   promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
-  sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
+  putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
 } from "./chat";
 import { previewOf, type ChoiceWay } from "./chat";
@@ -187,7 +187,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   const data = v.turns.data;
   // A Codex command's output, which no rollout keeps, after the transcript's.
-  const items = data ? [...itemsOf(data.turns, v.answered, v.pending, working, v.full), ...ranItems(v.ran)] : [];
+  const items = data ? [...itemsOf(v.takenBack.length ? data.turns.filter((t) => !t.id || !v.takenBack.includes(t.id)) : data.turns, v.answered, v.pending, working, v.full), ...ranItems(v.ran)] : [];
   const lastReply = [...items].reverse().find((it) => it.k === "reply")?.key ?? null;
   const promptKey = promptKeyOf(prompt);
   const { toBottom, fresh, dismiss, take, reveal } = useStickToBottom(scrollRef, !!data, promptKey, lastReply);
@@ -1505,6 +1505,7 @@ function Composer(props: {
         <p id={`${ids}-l`} className={"chat-line" + (alert ? " alert" : "")} role={alert ? "alert" : undefined} data-testid="chat-line">
           {line}
           {joinable && (!v.sendWords || v.sendWords.join) && <> <button className="chat-linkbtn" onClick={() => setDraft(target.path, text.replace(/\s*[\r\n\t]+\s*/g, " ").trim())}>Join into one line</button></>}
+          {v.stopWords?.putBack && !v.sending && !v.stopping && !v.sendWords && <> <button className="chat-linkbtn" onClick={() => putBackStopped(target.path)} data-testid="chat-put-back">Put it back</button></>}
           {said?.terminal && !v.sending && !v.stopping && <> <button className="chat-linkbtn" onClick={props.onTerminal}>Open the terminal</button></>}
         </p>
         <button className="chat-linkbtn chat-refresh" onClick={props.onRefresh} disabled={props.loading} title="Read the transcript and the prompt again">

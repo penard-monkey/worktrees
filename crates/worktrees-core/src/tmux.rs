@@ -1020,6 +1020,13 @@ pub enum Key {
     /// pick as the default (`prompt::answer_key`). Pressed only on a fresh
     /// capture of that list: anywhere else it is a letter typed.
     SessionOnly,
+    /// Ctrl+C: clears Claude's input box WHOLE, a wrapped or multi-line draft
+    /// too (2.1.332; Ctrl+U clears only the cursor's row, and a third Esc
+    /// needs two before it). Pressed ONCE by `agent_interrupt`, and only to
+    /// empty a box that its own Esc made Claude fill with the message it took
+    /// back (`stop-restore/`): on an EMPTY box it arms `Press Ctrl-C again to
+    /// exit` (about a second), and a second one then quits Claude.
+    ClearInput,
 }
 
 impl Key {
@@ -1033,6 +1040,7 @@ impl Key {
             Key::Notes => "n",
             Key::Escape => "Escape",
             Key::SessionOnly => "s",
+            Key::ClearInput => "C-c",
         }
     }
 }

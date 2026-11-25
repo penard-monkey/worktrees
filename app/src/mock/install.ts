@@ -1433,6 +1433,9 @@ const mockTurns = new Map<string, MockTurn[]>();
 const mockImageReads: string[] = [];
 const mockImageMtime = new Map<string, number>();
 const mockAbsorbedSend = new Set<string>();
+/** The turn a stop made Claude take back, by place path: the transcript keeps it
+ *  until the next message, which drops it (a sibling under the same parent). */
+const mockRewound = new Map<string, MockTurn>();
 function mockAnsweredTurns(now: number, place: string): MockTurn[] {
   const q = (header: string, question: string, multi: boolean, options: [string, string][]) => ({ header, question, multi, options: options.map(([label, description]) => ({ label, description })) });
   const plan = "# Plan: add greet.sh\n\n## Context\nA small script at the repo root that prints hello.\n\n## Steps\n1. Create `greet.sh` with a `#!/bin/sh` shebang and `echo hello`.\n2. Make it executable.\n3. Run `./greet.sh` and confirm it prints hello.\n";
@@ -6343,6 +6346,12 @@ Phase 3: Frontend pane and mock harness
       const absorb = queueDemo && queued;
       const at = Math.floor(Date.now() / 1000);
       const turns = mockTurnsAt(args.repo, args.slug);
+      const rewound = mockRewound.get(path);
+      if (rewound) {
+        mockRewound.delete(path);
+        const i = turns.indexOf(rewound);
+        if (i >= 0) turns.splice(i, 1);
+      }
       let turn: MockTurn;
       if (absorb) {
         mockAbsorbedSend.add(path);
@@ -6492,6 +6501,22 @@ Phase 3: Frontend pane and mock harness
       const session = mockAgentSession(args.slug);
       if (mode === "unconfirmed") {
         return { interrupted: false, unconfirmed: true, harness, session, note: "Esc was pressed once, but the turn could not be seen to stop: look at the agent before stopping it again." };
+      }
+      // `restore` / `restoreheld`: Claude 2.1.332 REWOUND the newest message,
+      // which had no reply yet (`stop-restore/`): the host clears its input
+      // box and hands the text back (`cleared`), or could not prove it empty
+      // (`restoreheld`). The transcript keeps the entry until the next
+      // message, as the real one does (`turns::ClaudeReader::rewound`).
+      if (mode === "restore" || mode === "restoreheld") {
+        const turns = mockTurnsAt(args.repo, args.slug);
+        const turn = [...turns].reverse().find((t) => t.user !== null && !t.notice && !t.reply);
+        if (turn?.user) {
+          mockRewound.set(path, turn);
+          setTimeout(() => {
+            emitEvent("sessions:busy", withWaitingBy({ ...ACTIVITY_CYCLE[actIdx], busy: ACTIVITY_CYCLE[actIdx].busy.filter((p) => p !== path) }));
+          }, 300);
+          return { interrupted: true, harness, session, restored: turn.user, cleared: mode === "restore", note: "Stopped before Claude read the message." };
+        }
       }
       // The turn ends as Claude's does: out of the busy set (the next cycle
       // step puts back whatever it says), and a done stamp for the chat.

@@ -2309,6 +2309,12 @@ impl ConnAudit {
             if let Some(b) = v.get("interrupted").and_then(Value::as_bool) {
                 detail.insert("interrupted".into(), json!(b));
             }
+            // A stop that made Claude hand a message back also pressed Ctrl+C
+            // to empty its box: say whether that was seen to work. Never the
+            // message (`restored`): only that there was one.
+            if let Some(b) = v.get("cleared").and_then(Value::as_bool) {
+                detail.insert("cleared".into(), json!(b));
+            }
         }
         // A chat that started: which, by the id the engine made (the workspace
         // is the record's object). Inside `RESERVE_SLACK`, and only a ULID.

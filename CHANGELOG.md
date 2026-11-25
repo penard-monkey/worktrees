@@ -31,6 +31,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **`worktrees ls` shows a Kimi or Codex lane as open.** A lane whose agent runs in its own `~agent~kimi` or `~agent~codex` session, with no other session, showed `○` in the TMUX column while `ls --json` said its session was up. The column now uses the same rule as `--json`: `●` when the place has a session open, whichever it is.
 
+- **Stopping a message before Claude reads it no longer strands the chat.** Claude Code 2.1.332 takes a message back when Esc stops it before any reply: it leaves the conversation and its text returns to Claude's input box, which then refused every message from the chat ("the input already has text in it") while the chat still drew the message as sent. The stop now clears that box with one Ctrl+C, and only after the transcript confirms the box holds exactly that message, and hands the words back: they return to the chat's own box when it is empty, or wait behind "Put it back" in front of what you typed since, and the bubble goes. A box that cannot be proved empty again says so and sends you to the terminal. The conversation's own record no longer shows a message Claude took back once the next one is sent. Codex does the same on stop but is left as before (nothing records its taken-back message to check against), and a message queued behind a running turn is not affected: Esc sends it as the next turn.
+
 ## [0.55.0] - 2026-11-27
 
 ### Added
