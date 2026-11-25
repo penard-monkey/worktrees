@@ -57,12 +57,12 @@ const FIELD_SHARE = 0.4;
  *  enlarge, when it is a picture inside THIS place; every other source is a note
  *  that names it (`imgsrc.ts`, and the host judges the path again). Stable per
  *  place, so `Markdown`'s memo is not defeated by a new function each render. */
-function useChatImage(target: Target, root: string) {
+function useChatImage(target: Target, root: string, cwd?: string) {
   const { repo, slug } = target;
   const idea = isDesk(target);
   // A desk chat has no place for a picture to be in: its images are shown as
   // their alt text, never fetched.
-  return useCallback((src: string, alt: string): ReactNode => (idea ? <span className="chat-img-note">{alt || src}</span> : chatImageNode(src, alt, root, { repo, slug })), [repo, slug, root, idea]);
+  return useCallback((src: string, alt: string): ReactNode => (idea ? <span className="chat-img-note">{alt || src}</span> : chatImageNode(src, alt, root, { repo, slug }, cwd)), [repo, slug, root, idea, cwd]);
 }
 
 /** The focused element, read through shadow roots (the feedback dialog is one). */
@@ -593,7 +593,7 @@ function Shortened(props: { id: string | undefined; what: "reply" | "message"; t
 
 function ChatItem(props: { it: Item; agent: string; target: Target; root: string; reveal: Reveal; fullOff: string | null; full: Record<string, FullRead>; onLink: (href: string) => void; pathLinks: ReturnType<typeof useDocPathLinks>["pathLinks"] }) {
   const { it, agent } = props;
-  const renderImage = useChatImage(props.target, props.root);
+  const renderImage = useChatImage(props.target, props.root, it.k === "reply" ? it.cwd : undefined);
   switch (it.k) {
     case "sep":
       return <li className="chat-sep" title={new Date(it.at * 1000).toLocaleString()}>{dayLabel(it.at)}</li>;

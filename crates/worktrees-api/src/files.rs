@@ -1379,8 +1379,11 @@ pub fn read_file_base64(ctx: &Ctx, path: String, max_bytes: Option<u64>) -> Resu
 /// may read is asked of the result too, as for a `file(path)`. Same cap and
 /// `truncated` as `read_file_base64`. A client that already holds the image
 /// sends its `etag` (mtime + size on disk) and is told `unchanged` instead of
-/// being sent the bytes again, so a re-mounted bubble costs one stat.
-pub fn read_place_image(ctx: &Ctx, repo: String, slug: String, path: String, max_bytes: Option<u64>, etag: Option<String>) -> Result<PlaceImage, String> {
+/// being sent the bytes again, so a re-mounted bubble costs one stat. `cwd` is
+/// the reply's own working directory (Claude records it on every entry): a
+/// RELATIVE path is tried against it first when it lies inside the place, then
+/// against the root (`safepath::place_image_from`); containment is unchanged.
+pub fn read_place_image(ctx: &Ctx, repo: String, slug: String, path: String, cwd: Option<String>, max_bytes: Option<u64>, etag: Option<String>) -> Result<PlaceImage, String> {
     let project = Project::discover(Path::new(&repo)).map_err(|e| e.to_string())?;
     if slug.contains('/') || slug.starts_with('-') || slug == ".." {
         return Err(format!("not a place: {slug}"));
@@ -1397,7 +1400,7 @@ pub fn read_place_image(ctx: &Ctx, repo: String, slug: String, path: String, max
         Some(cl) if unreadable(ctx, cl, canon).is_some() => Err(format!("not readable from this device: {path}")),
         _ => Ok(()),
     };
-    place_image_at(&root, slug == "(main)", &path, cap, etag.as_deref(), &allow)
+    place_image_at(&root, slug == "(main)", &path, cwd.as_deref(), cap, etag.as_deref(), &allow)
 }
 
 /// [`read_place_image`] past the place: the image at `path` under the place's
@@ -1408,11 +1411,12 @@ pub fn place_image_at(
     root: &Path,
     is_main: bool,
     path: &str,
+    cwd: Option<&str>,
     cap: u64,
     etag: Option<&str>,
     allow: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<PlaceImage, String> {
-    let (read, unchanged) = worktrees_core::safepath::open_place_image(root, is_main, path, cap, etag, allow)?;
+    let (read, unchanged) = worktrees_core::safepath::open_place_image(root, is_main, path, cwd, cap, etag, allow)?;
     let etag = format!("{}-{}", read.mtime_ms, read.on_disk);
     let size = if unchanged { read.on_disk.min(cap) } else { read.bytes.len() as u64 };
     Ok(PlaceImage { b64: b64_encode(&read.bytes), size, truncated: read.truncated, mtime: read.mtime_ms, mime: read.mime, etag, unchanged })

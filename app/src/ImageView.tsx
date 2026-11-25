@@ -21,15 +21,15 @@ import { ImagePicture } from "./ImagePicture";
 
 export { CACHE_MAX_BYTES, FRESH_MS, type FileBlob } from "./imagecache";
 export type PlaceRef = { repo: string; slug: string };
-const keyOf = (p: PlaceRef, path: string) => `${p.repo}\0${p.slug}\0${path}`;
+const keyOf = (p: PlaceRef, path: string, cwd?: string) => `${p.repo}\0${p.slug}\0${cwd ? `${cwd}\0` : ""}${path}`;
 
 /** What the cache holds for this image right now, or null. */
-export const peekPlaceImage = (p: PlaceRef, path: string): PlaceBlob | null => peekImage(keyOf(p, path));
+export const peekPlaceImage = (p: PlaceRef, path: string, cwd?: string): PlaceBlob | null => peekImage(keyOf(p, path, cwd));
 
 /** The image, from the cache when it is fresh or the host says `unchanged`,
  *  else from the host. One call in flight per image. Exported for the checks. */
-export function loadPlaceImage(p: PlaceRef, path: string, now = Date.now()): Promise<PlaceBlob> {
-  return loadImage(keyOf(p, path), (etag) => invoke<PlaceBlob>("read_place_image", { repo: p.repo, slug: p.slug, path, etag }), now);
+export function loadPlaceImage(p: PlaceRef, path: string, now = Date.now(), cwd?: string): Promise<PlaceBlob> {
+  return loadImage(keyOf(p, path, cwd), (etag) => invoke<PlaceBlob>("read_place_image", { repo: p.repo, slug: p.slug, path, ...(cwd ? { cwd } : {}), etag }), now);
 }
 
 /** The picture a Claude Read was shown (`agent_call_image`, the host's console
@@ -51,11 +51,11 @@ export const clearPlaceImages = clearImages;
 // Loads bytes as base64 and shows them as a data: URI. Used for an image FILE,
 // for a relative ![]() inside a rendered markdown doc (`inline`) and, with
 // `place`, for the chat's images and a Read's thumbnail (`enlarge`, `thumb`).
-export function ImageView({ path, mime, inline = false, alt = "", onError, place, call, fallbackCall, enlarge = false, thumb = false, errPrefix = "", size }: {
-  path: string; mime?: string; inline?: boolean; alt?: string; onError?: (e: unknown) => void;
+export function ImageView({ path, cwd, mime, inline = false, alt = "", onError, place, call, fallbackCall, enlarge = false, thumb = false, errPrefix = "", size }: {
+  path: string; cwd?: string; mime?: string; inline?: boolean; alt?: string; onError?: (e: unknown) => void;
   place?: PlaceRef; call?: CallRef; fallbackCall?: CallRef; enlarge?: boolean; thumb?: boolean; errPrefix?: string; size?: { width?: number; height?: number };
 }) {
-  const [blob, setBlob] = useState<(FileBlob & { mime?: string }) | null>(() => (call ? peekCallImage(call) : place ? peekPlaceImage(place, path) : null));
+  const [blob, setBlob] = useState<(FileBlob & { mime?: string }) | null>(() => (call ? peekCallImage(call) : place ? peekPlaceImage(place, path, cwd) : null));
   const [err, setErr] = useState<string | null>(null);
   const repo = place?.repo, slug = place?.slug, callId = call?.callId, fbId = fallbackCall?.callId;
 
@@ -70,15 +70,16 @@ export function ImageView({ path, mime, inline = false, alt = "", onError, place
         .catch((e) => { if (!alive) return; setBlob(null); setErr(String(e)); onError?.(e); });
     } else if (repo !== undefined && slug !== undefined) {
       // Cached: shown already, and only replaced when the file changed on disk.
-      setBlob(peekPlaceImage({ repo, slug }, path));
-      loadPlaceImage({ repo, slug }, path)
+      setBlob(peekPlaceImage({ repo, slug }, path, cwd));
+      loadPlaceImage({ repo, slug }, path, Date.now(), cwd)
         .then((b) => { if (alive) setBlob(b); })
         .catch((e) => {
           if (!alive) return;
           // The client cannot predict every host refusal (a link out, a case
           // variant, a moved file). A Read the host calls "outside this place"
           // is shown as if the client had said so: the picture Claude was shown.
-          if (fbId !== undefined && /^outside this place/.test(String(e))) {
+          // (Or says whose tree it is: (main)'s answer for a place's own folder.)
+          if (fbId !== undefined && /^(outside this place|in place .+'s tree, not \(main\)'s)/.test(String(e))) {
             const c = { repo, slug, callId: fbId };
             setBlob(peekCallImage(c));
             loadCallImage(c)
@@ -95,7 +96,7 @@ export function ImageView({ path, mime, inline = false, alt = "", onError, place
         .catch((e) => { if (!alive) return; setErr(String(e)); onError?.(e); });
     }
     return () => { alive = false; };
-  }, [path, repo, slug, callId, fbId, onError]);
+  }, [path, cwd, repo, slug, callId, fbId, onError]);
 
   return <ImagePicture blob={blob} err={err} path={path} mime={mime} inline={inline} alt={alt} enlarge={enlarge} thumb={thumb} errPrefix={errPrefix} size={size} />;
 }

@@ -1105,7 +1105,7 @@ commands! { cx, a;
     // the host, never a client path judged against every project: the place-only
     // rule is the chat's containment (a reply cannot show another place's or the
     // host's files), NOT an access boundary: grants reach projects, not places.
-    read_place_image: Engine [read, place(repo, slug)] => files::read_place_image(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("path")?, a.get("max_bytes")?, a.get("etag")?),
+    read_place_image: Engine [read, place(repo, slug)] => files::read_place_image(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("path")?, a.get("cwd")?, a.get("max_bytes")?, a.get("etag")?),
     write_file: Engine [write, file(path)] => files::write_file(&cx.ctx, a.get("path")?, a.get("content")?, a.get("expected_mtime")?),
 
     // ── the dock: shells, scrollback, and the tmux attach (term) ─────────

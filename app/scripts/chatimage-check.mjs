@@ -97,6 +97,33 @@ try {
   check(kind(".worktrees/x/a.png", false) === "show" && kind(`${mroot}/.worktrees/x/a.png`, false) === "show" && kind(".Worktrees/x/a.png", false) === "show", "a non-main place: the same paths show, unchanged");
   check(kind(".worktrees/x/a.png", undefined) === "show", "the flag defaults to a non-main place");
 
+  // ── a reply's own cwd (the otterly-go (main) chat, 2026-11-25) ──────────────
+  {
+    const sh = (src, cwd, r = mroot, isMain = false) => chatImageSrc(src, "", r, isMain, cwd);
+    check(sh("shots/a.png", `${mroot}/app`).cwd === `${mroot}/app` && sh("shots/a.png", `${mroot}/app/`).cwd === `${mroot}/app`, "a relative path inside the cwd is sent with it (a trailing slash dropped)");
+    check(sh("shots/a.png", `${mroot}/app`).path === "shots/a.png", "the path is sent as written; the host joins it");
+    check(sh("shots/a.png", mroot).cwd === undefined && sh("shots/a.png", undefined).cwd === undefined && sh("shots/a.png", null).cwd === undefined, "the root itself, or no cwd, sends none");
+    check(sh("shots/a.png", "/elsewhere/app").cwd === undefined && sh("shots/a.png", `${mroot}x/app`).cwd === undefined && sh("shots/a.png", "app").cwd === undefined, "a cwd outside the root (or a sibling by prefix, or relative) is not sent");
+    check(sh("shots/a.png", `${mroot}/app/../../x`).cwd === undefined, "a cwd with .. is not sent");
+    check(sh(`${mroot}/shots/a.png`, `${mroot}/app`).cwd === undefined, "an absolute path needs no cwd");
+    check(sh("../x.png", `${mroot}/app`).kind === "note", "`..` is still a note, cwd or not");
+    check(sh(".worktrees/x/a.png", `${mroot}/.worktrees/ot-v1`, mroot, true).kind === "note", "a Read's rule (isMain) is unchanged");
+    const mainNode = (src, cwd) => renderToStaticMarkup(createElement(Markdown, { src, renderImage: (s, a) => chatImageNode(s, a, mroot, { repo: mroot, slug: "(main)" }, cwd) }));
+    check(/loading image…/.test(mainNode("![w](.worktrees-attachments/agent/a.png)", `${mroot}/.worktrees/ot-v1`)), "(main)'s chat asks the host for a path under a place's tree (the host says whose it is)");
+    check(/loading image…/.test(mainNode(`![w](${mroot}/.worktrees/ot-v1/a.png)`)), "…and for an absolute one");
+    check(/outside this place/.test(mainNode("![w](../x.png)", `${mroot}/.worktrees/ot-v1`)), "…but `..` is still said at once");
+    // the host is asked with the cwd, and a different cwd is a different picture
+    IV.clearPlaceImages();
+    const asked = [];
+    globalThis.__invoke = async (cmd, args) => { asked.push({ cmd, ...args }); return { b64: args.cwd ? "CWD1" : "ROOT", size: 3, truncated: false, mtime: 1, mime: "image/png", etag: "1-3", unchanged: false }; };
+    const ref = { repo: mroot, slug: "(main)" };
+    const withCwd = await IV.loadPlaceImage(ref, "a.png", 0, `${mroot}/app`);
+    const plain = await IV.loadPlaceImage(ref, "a.png", 0);
+    check(asked.length === 2 && asked[0].cwd === `${mroot}/app` && !("cwd" in asked[1]) && withCwd.b64 === "CWD1" && plain.b64 === "ROOT", "read_place_image gets the cwd only when there is one, and the cache keeps the two apart");
+    check(IV.peekPlaceImage(ref, "a.png", `${mroot}/app`)?.b64 === "CWD1" && IV.peekPlaceImage(ref, "a.png")?.b64 === "ROOT", "peek is by cwd too");
+    IV.clearPlaceImages();
+  }
+
   // ── a Read's thumbnail ───────────────────────────────────────────────────
   check(readImagePath("Read", "/p/a.PNG", false) === "/p/a.PNG", "a Read of a png has a thumbnail path");
   check(readImagePath("Read", "/p/a.ts", false) === null && readImagePath("Edit", "/p/a.png", false) === null && readImagePath("Read", "/p/a.png", true) === null,
@@ -155,7 +182,7 @@ try {
   // ── the host disagrees: a Read the client called `show` ─────────────────
   check(/fallbackCall=\{c\.call_id \?/.test(fs.readFileSync(path.join(ROOT, "src/ChatPane.tsx"), "utf8")), "a Read with a call id hands ImageView the call to fall back to");
   const ivsrc = fs.readFileSync(path.join(ROOT, "src/ImageView.tsx"), "utf8");
-  check(/fallbackCall/.test(ivsrc) && /\^outside this place/.test(ivsrc), "ImageView falls back only on the host's `outside this place`");
+  check(/fallbackCall/.test(ivsrc) && /\^\(outside this place\|in place/.test(ivsrc), "ImageView falls back only on the host's `outside this place` or its (main) `in place <slug>'s tree` answer");
 
   // ── a guest's view of a shared session ──────────────────────────────────
   {

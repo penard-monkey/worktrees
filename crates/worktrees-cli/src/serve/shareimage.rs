@@ -301,7 +301,10 @@ pub mod rows {
                 _ => Ok(()),
             }
         };
-        let img = files::place_image_at(&place, s.slug == "(main)", &path, files::READ_BASE64_MAX, etag.as_deref(), &allow)?;
+        let img = files::place_image_at(&place, s.slug == "(main)", &path, None, files::READ_BASE64_MAX, etag.as_deref(), &allow)
+            // The owner's chat is told whose tree a file under (main)'s `.worktrees/` is
+            // in; a guest is not told another place's name: the one voice.
+            .map_err(|e| if e.starts_with("in place ") { format!("outside this place: {path}") } else { e })?;
         // Again for the handle that was read: a file written between the two.
         if uploaded.is_some_and(|ms| img.mtime as i64 > ms) {
             return Err(not_shown());

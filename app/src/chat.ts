@@ -64,7 +64,7 @@ export type Notice =
 /** `turns::Step`: the reply's blocks, the tools, and what a person was asked
  *  and answered on the way, each at its own time. */
 export type Step =
-  | { kind: "text"; at: number | null; text: string }
+  | { kind: "text"; at: number | null; text: string; cwd?: string }
   | { kind: "user"; at: number | null; text: string }
   | { kind: "tool"; at: number | null; name: string; call_id?: string; summary?: string; failed?: boolean; detail?: boolean }
   | { kind: "question"; at: number | null; answered_at?: number; questions: AskedQuestion[]; answer?: { how: "picked" | "chat" | "declined"; answers?: QuestionAnswer[] } }
@@ -452,7 +452,7 @@ export type Item =
   | { k: "earlier"; key: string }
   | { k: "user"; key: string; text: string; at: number | null; midTurn?: boolean; cut?: true; turnId?: string; engine?: Turn["engine"] }
   | { k: "notice"; key: string; notice: Notice; at: number | null }
-  | { k: "reply"; key: string; text: string; tools: string[]; calls: ToolCall[]; truncated: boolean; at: number | null; label: boolean; turnId?: string }
+  | { k: "reply"; key: string; text: string; cwd?: string; tools: string[]; calls: ToolCall[]; truncated: boolean; at: number | null; label: boolean; turnId?: string }
   | { k: "asked"; key: string; step: AskedStep; label: boolean }
   | { k: "answer"; key: string; step: AskedStep }
   | { k: "answered"; key: string; a: Answered }
@@ -548,7 +548,7 @@ export function itemsOf(shortTurns: Turn[], answered: Answered[], pending: Pendi
       if (st.kind === "text" || st.kind === "tool") {
         if (st.kind === "text" || !reply) {
           if (st.at !== null) { flushAnswered(st.at); sep(st.at, `s${key}`); }
-          reply = { k: "reply", key: `r${key}`, text: st.kind === "text" ? st.text : "", tools: [], calls: [], truncated: false, at: st.at, label: !lastWasAgent };
+          reply = { k: "reply", key: `r${key}`, text: st.kind === "text" ? st.text : "", ...(st.kind === "text" && st.cwd ? { cwd: st.cwd } : {}), tools: [], calls: [], truncated: false, at: st.at, label: !lastWasAgent };
           out.push(reply);
           lastWasAgent = true;
         }
