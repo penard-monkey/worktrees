@@ -1,0 +1,18 @@
+{
+  "name": "turbo",
+  "engine": "mlx-whisper",
+  "model": "mlx-community/whisper-large-v3-turbo",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": null,
+  "realtime_feed": null,
+  "load_s": 0.874,
+  "first_transcription_s": 0.258,
+  "process_start_to_first_text_s": 1.133,
+  "model_size_mb": 1614.0,
+  "first_hyp": "Check wait the sync test is filing plan. Tell me what y o found before it can't hit plan it in.",
+  "footprint_mb": 3077.0,
+  "footprint_peak_mb": 3077.0,
+  "mlx_peak_mb": 2555.1,
+  "mlx_active_mb": 1618.3
+}

@@ -1,0 +1,16 @@
+{
+  "name": "cpp-turbo",
+  "engine": "whispercpp",
+  "model": "ggml-large-v3-turbo.bin",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": null,
+  "realtime_feed": null,
+  "load_s": 0.46,
+  "first_transcription_s": 0.371,
+  "process_start_to_first_text_s": 0.833,
+  "model_size_mb": 1624.6,
+  "first_hyp": "Check wait the sync test is filing plan. Tell me what you found before changing plan it in.",
+  "footprint_mb": 1943.0,
+  "footprint_peak_mb": 1944.0
+}

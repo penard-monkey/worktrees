@@ -1,0 +1,18 @@
+{
+  "name": "voxtral-fp16",
+  "engine": "voxtral",
+  "model": "mlx-community/Voxtral-Mini-4B-Realtime-2602-fp16",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": 480,
+  "realtime_feed": true,
+  "load_s": 1.277,
+  "first_transcription_s": 10.523,
+  "process_start_to_first_text_s": 11.804,
+  "model_size_mb": 8885.5,
+  "first_hyp": "CQIT5 Test is failing planned. Tell me what YO found before changing planning.",
+  "footprint_mb": 32768.0,
+  "footprint_peak_mb": 32768.0,
+  "mlx_peak_mb": 11883.0,
+  "mlx_active_mb": 8871.1
+}

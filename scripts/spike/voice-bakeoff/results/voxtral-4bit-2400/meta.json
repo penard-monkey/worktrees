@@ -1,0 +1,18 @@
+{
+  "name": "voxtral-4bit-2400",
+  "engine": "voxtral",
+  "model": "mlx-community/Voxtral-Mini-4B-Realtime-2602-4bit",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": 2400,
+  "realtime_feed": true,
+  "load_s": 0.536,
+  "first_transcription_s": 6.989,
+  "process_start_to_first_text_s": 7.527,
+  "model_size_mb": 3148.8,
+  "first_hyp": "Check 85 test is failing. Plan tell me what you found before changing plan it in.",
+  "footprint_mb": 31744.0,
+  "footprint_peak_mb": 31744.0,
+  "mlx_peak_mb": 5467.5,
+  "mlx_active_mb": 3135.7
+}

@@ -1,0 +1,16 @@
+{
+  "name": "cpp-turbo-q5",
+  "engine": "whispercpp",
+  "model": "ggml-large-v3-turbo-q5_0.bin",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": null,
+  "realtime_feed": null,
+  "load_s": 0.242,
+  "first_transcription_s": 0.603,
+  "process_start_to_first_text_s": 0.847,
+  "model_size_mb": 574.0,
+  "first_hyp": "Check wait the sink test is filing plan. Tell me what you found before it changed in plan it.",
+  "footprint_mb": 867.0,
+  "footprint_peak_mb": 867.0
+}
