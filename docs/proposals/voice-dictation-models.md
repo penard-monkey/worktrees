@@ -27,6 +27,15 @@ inside a sentence, and is Voxtral Realtime's live text worth a second engine?
   engines. It is not faster to the finished text, it is 3.15 GB, and it cannot
   be given a vocabulary. Whether to add it depends on whether words appearing
   while you speak are wanted.
+- **A language change between sentences is harder for Whisper than one
+  inside a sentence.** On paragraphs that alternate whole sentences, prompted
+  turbo through whisper.cpp made 5.4 errors per 100 words and translated one
+  English sentence into Spanish. Cutting the recording at pauses and
+  transcribing each piece on its own brought that to 2.6 with nothing
+  translated. Voxtral (1.0) and Scribe (0.3) needed no such help.
+- **Decided on 2026-11-27** (see the last section): full-size turbo, a model
+  downloaded on first use, a feature the user turns on, a moving wave while
+  recording instead of live text, and a cloud engine as a later opt-in.
 - **All of this is on synthetic voices.** Real speech, and the person's own
   voice, were not measured.
 
@@ -205,6 +214,59 @@ It is rare, and it is the failure a user would notice most. A shipped prompt
 needs a guard: reject output that repeats itself or echoes the prompt, and
 transcribe again without the prompt. The guard was not built or measured here.
 
+## A language change between sentences
+
+The 35 sentences each hold one switch or a few. A dictated paragraph changes
+language between sentences too, and Whisper reads the language once per
+30-second window. To test that, `make_paragraphs.py` joined the single-sentence
+recordings into six paragraphs per voice (18 recordings, 20 to 47 s, half a
+second of silence between sentences): Spanish and English sentences
+alternating, a long run of one language and then the other, and mixed
+sentences among pure ones.
+
+| engine | WER % | paragraphs with a language lost (of 18) | the same audio, sentence by sentence, WER % |
+|---|---|---|---|
+| scribe | 0.3 | 0 | 0.6 |
+| voxtral-4bit | 1.0 | 0 | 1.6 |
+| cpp-turbo-prompt, cut at pauses of 0.35 s | 2.6 | 0 | – |
+| cpp-turbo-prompt, cut at pauses of 0.2 s | 2.6 | 0 | – |
+| cpp-turbo-prompt | 5.4 | 0 | 2.4 |
+| turbo-prompt (MLX) | 8.8 | 2 | 0.7 |
+| turbo (MLX) | 14.2 | 5 | – |
+| cpp-turbo | 14.6 | 4 | 3.2 |
+
+The lost column counts a paragraph when half or more of one language's words
+are wrong, so it misses a single translated sentence in a long paragraph.
+
+- **Whisper in one piece is worse on a paragraph than on its sentences.** The
+  last column is the same audio transcribed one sentence at a time (the
+  earlier run). Prompted turbo goes from 2.4 to 5.4 through whisper.cpp and
+  from 0.7 to 8.8 on MLX. Voxtral and Scribe do not get worse.
+- **What goes wrong is translation of a whole sentence.** After three Spanish
+  sentences, "Don't touch the release workflow, I only want the fix for the
+  settings dialog" came out of MLX turbo with the prompt as "No te toques el
+  workflow de la liberación. Solo quiero la fixa para el diálogo de los
+  ajustes." Through whisper.cpp with the prompt the same sentence survived
+  there, and was translated once in the 47-second paragraph ("No te
+  atracciones el workflow de la release…").
+- **Cutting at pauses mostly fixes it.** `run.py --split-pauses 0.35` cuts the
+  recording in the middle of every pause of that length and transcribes each
+  piece separately, so the language is detected per piece. Error fell from 5.4
+  to 2.6 and no sentence was translated. On the 105 single sentences, where a
+  cut can only land inside a sentence, it cost nothing (4.4 against 4.2, a
+  median of one piece per recording, three at most).
+- **It is still not Voxtral.** What remains at 2.6: `ServeBean` for serve bin,
+  stray spaces inside words that whisper.cpp wrote (`serv idor`), and the
+  prompt's first word echoed at the start of a piece ("Vocabulario: necesito
+  que…") twice in one paragraph. The guard has to strip that echo.
+- **Time is not a problem.** A 47-second paragraph in one piece took 0.9 s
+  through whisper.cpp. Cut at pauses, the pieces can be transcribed while the
+  person is still talking; the last piece took 0.5 s at most.
+
+Synthetic pauses are clean and exactly half a second. A person pauses less
+evenly, and pauses in the middle of a sentence; the 0.2 s row is the nearest
+thing measured to that.
+
 ## Technical terms
 
 Terms kept, of 195: scribe 189, large-v3-prompt 185, cpp-turbo-prompt 182,
@@ -262,12 +324,13 @@ last sample is handed over.
 ## Recommendation
 
 **Ship Whisper large-v3-turbo through whisper.cpp, with a mixed-language
-vocabulary prompt, a guard on the output, and automatic language detection.**
+vocabulary prompt, a guard on the output, automatic language detection, and
+the recording cut at pauses so each piece gets its own detection.**
 It is the Rust-friendly route (no Python), model and runtime are MIT, its
 finished text is ready 0.4 s after the key is released, and with the prompt it
 made 4.2 errors per 100 words and translated one recording in 69.
 
-**Quantized or not is open.** The q5_0 file is 0.57 GB and 0.9 GB of memory
+**Quantized or not: the full file was chosen** (see the last sections). The q5_0 file is 0.57 GB and 0.9 GB of memory
 against 1.62 GB and 1.9 GB, and scored 4.7 against 4.2 on the other 104
 recordings. The one it lost is the invented loop above, which the unquantized model did not
 produce. One event is not enough to say quantization caused it. With a working
@@ -301,26 +364,53 @@ translate.
   Max: not run. Voxtral's real-time margin in particular depends on the chip.
 - **Voxtral outside MLX** (the C and Rust ports), and its memory with MLX's
   cache capped.
-- **Long dictation** (over 30 s, where Whisper works in windows), background
-  noise, and a laptop microphone.
+- **Dictation over a minute**, background noise, and a laptop microphone. The
+  longest recording was 47 s.
+- **Pause cutting on real speech.** The paragraphs have clean half-second
+  gaps; a real detector (whisper.cpp ships Silero VAD) on a real voice was
+  not run.
 - **Whisper re-run on partial audio** as a route to live text.
 
-## Decisions for the person
+## Decisions taken (David, 2026-11-27)
 
-1. **Record your own voice?** 35 short recordings named by sentence id in
-   `scripts/spike/voice-bakeoff/audio/<name>/`, then `./run_all.sh <name>`
-   (the README has the steps). It is the test that would confirm or overturn
-   this note.
-2. **Quantized (0.57 GB) or full (1.62 GB) turbo**, which turns on whether the
-   output guard is built first.
-3. **What goes in the vocabulary prompt** and where it comes from: a fixed
+1. **Model: Whisper large-v3-turbo, the full file** (1.62 GB), not q5_0.
+2. **No live text.** A moving wave shows that audio is being heard and
+   recorded while the key is held; text appears when it is released. This
+   removes the main case for Voxtral as a second engine.
+3. **The model is downloaded, not bundled**, so the app stays small.
+4. **The feature is off until the user turns it on.** Turning it on is what
+   starts the download.
+5. **A cloud engine is a later opt-in.**
+6. **The person's own recordings come later.** The concern to settle with
+   them is the one in "A language change between sentences".
+
+### A switch from Whisper to ElevenLabs
+
+Asked as a possibility, not decided. Nothing in the measurements stands in
+its way. Both engines take a finished recording and return text, so the
+choice can sit behind one setting with the same recording, wave and insertion
+on either side. Scribe returned text 0.47 s after a single sentence and 0.9 s
+after a paragraph, upload included, and was the most accurate engine in every
+table here. What a switch adds to the work:
+
+- the user's own ElevenLabs key, kept in the keychain and never in
+  `ui-state.json`;
+- a plain statement, where it is turned on, that recordings leave the Mac;
+- what happens with no network or a refused key (fall back to Whisper, or
+  say so and keep the recording);
+- the cost per minute, which was not looked up.
+
+Whether Scribe accepts a vocabulary list was not tested. It kept 189 of 195
+terms without one.
+
+## Still open
+
+1. **What goes in the vocabulary prompt** and where it comes from: a fixed
    list, the project's own terms, the open place's branch and file names.
-4. **Is live text while speaking wanted?** If yes, try Whisper on partial
-   audio first, then a non-Python Voxtral port.
-5. **Bundle the model or download it on first use.**
-6. **Is a cloud option wanted later?** Scribe made a third of the errors of
-   the best local row. The decision that the engine is local by default
-   stands; this is only whether an opt-in exists.
+2. **How the recording is cut at pauses**: a simple level threshold as in the
+   harness, or whisper.cpp's Silero VAD.
+3. **The output guard**: what it rejects (repetition, the prompt's echo) and
+   what it does next.
 
 ## Appendix: the first run, on macOS's built-in voices
 

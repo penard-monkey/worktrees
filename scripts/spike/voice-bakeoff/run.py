@@ -59,6 +59,39 @@ def read_wav(path: Path) -> np.ndarray:
     return pcm.astype(np.float32) / 32768.0
 
 
+def split_at_pauses(wav: Path, tmp: Path, min_pause_s: float, min_piece_s: float = 1.5) -> list[Path]:
+    """Cut a recording in the middle of every pause of min_pause_s or longer.
+    A piece shorter than min_piece_s stays with the one before it."""
+    x = read_wav(wav)
+    hop = 480  # 30 ms
+    rms = np.array([np.sqrt(np.mean(x[i:i + hop] ** 2)) for i in range(0, len(x) - hop, hop)])
+    quiet = rms < 0.03 * np.percentile(rms, 95)
+    cuts, start = [], None
+    for i, q in enumerate(list(quiet) + [False]):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            if start > 0 and i < len(quiet) and (i - start) * hop / 16000 >= min_pause_s:
+                cuts.append((start + i) // 2 * hop)
+            start = None
+    bounds = [0]
+    for c in cuts:
+        if (c - bounds[-1]) / 16000 >= min_piece_s:
+            bounds.append(c)
+    if len(bounds) > 1 and (len(x) - bounds[-1]) / 16000 < min_piece_s:
+        bounds.pop()
+    bounds.append(len(x))
+    tmp.mkdir(parents=True, exist_ok=True)
+    pieces = []
+    for n, (a, b) in enumerate(zip(bounds, bounds[1:])):
+        dst = tmp / f"{wav.stem}.{n}.wav"
+        with wave.open(str(dst), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes((x[a:b] * 32767).astype(np.int16).tobytes())
+        pieces.append(dst)
+    return pieces
+
+
 def footprint(pid: int) -> dict:
     """macOS physical footprint (includes GPU memory on Apple Silicon), MB."""
     try:
@@ -280,6 +313,9 @@ def main():
                    help="voxtral: hand over the whole file at once")
     p.add_argument("--audio-dir", default=str(HERE / "audio"))
     p.add_argument("--sets", default=None, help="comma separated; default every set")
+    p.add_argument("--split-pauses", type=float, default=None, metavar="SECONDS",
+                   help="cut each recording at pauses this long and transcribe the pieces one by one, "
+                        "so the language is detected per piece (final_s is then the LAST piece's time)")
     p.add_argument("--passes", type=int, default=1, help="timing passes per file (text from the first)")
     a = p.parse_args()
 
@@ -303,6 +339,15 @@ def main():
     t_load = time.perf_counter()
     eng = ENGINES[a.engine](a)
     load_s = time.perf_counter() - t_load
+    if a.split_pauses:
+        whole = eng.transcribe
+
+        def in_pieces(wav):
+            rs = [whole(piece) for piece in split_at_pauses(wav, cache / "pieces", a.split_pauses)]
+            return {"hyp": " ".join(r["hyp"] for r in rs), "final_s": rs[-1]["final_s"],
+                    "pieces": len(rs), "languages": [r.get("language") for r in rs]}
+
+        eng.transcribe = in_pieces
     # First transcription is the cold one: weights page in, kernels compile.
     t = time.perf_counter()
     first = eng.transcribe(jobs[0][2])
@@ -326,7 +371,7 @@ def main():
 
     meta = {
         "name": a.name, "engine": a.engine, "model": Path(a.model).name if a.engine == "whispercpp" else a.model,
-        "prompt": a.prompt,
+        "prompt": a.prompt, "split_pauses_s": a.split_pauses,
         "language": a.language or "auto", "delay_ms": a.delay_ms if a.engine == "voxtral" else None,
         "realtime_feed": a.realtime if a.engine == "voxtral" else None,
         "load_s": round(load_s, 3), "first_transcription_s": round(first_s, 3),

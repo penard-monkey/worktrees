@@ -10,7 +10,9 @@ is `docs/proposals/voice-dictation-models.md`.
 | `sentences.tsv` | the 35 test sentences, language-tagged, with the technical terms each must keep |
 | `tts_elevenlabs.py` | speaks them with ElevenLabs voices into `audio/eleven-<voice>/` |
 | `tts_say.py` | the same with macOS's built-in voices (a weak fallback, no account) |
+| `make_paragraphs.py` | joins those recordings into paragraphs that change language between sentences (`audio/para-<voice>/`) |
 | `run.py` | runs one engine over every audio set, records text and timings |
+| `run.py --split-pauses 0.35` | the same, with each recording cut at pauses and transcribed piece by piece |
 | `run_all.sh` | runs every engine in turn, then scores |
 | `score.py` | word error rate, switch-point losses, term survival, speed |
 | `results/` | what each engine wrote (committed; the audio is not) |
