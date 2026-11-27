@@ -14,6 +14,7 @@ is `docs/proposals/voice-dictation-models.md`.
 | `run.py` | runs one engine over every audio set, records text and timings |
 | `run.py --split-pauses 0.35` | the same, with each recording cut at pauses and transcribed piece by piece |
 | `run_all.sh` | runs every engine in turn, then scores |
+| `guard.py` | the output guard's rule, replayed over `results/` (strips the echoed prompt, rejects loops) |
 | `score.py` | word error rate, switch-point losses, term survival, speed |
 | `results/` | what each engine wrote (committed; the audio is not) |
 

@@ -212,7 +212,43 @@ prompted variant: the prompt's own words, a stock subtitle credit, a loop.
 
 It is rare, and it is the failure a user would notice most. A shipped prompt
 needs a guard: reject output that repeats itself or echoes the prompt, and
-transcribe again without the prompt. The guard was not built or measured here.
+transcribe again without the prompt.
+
+### The guard, replayed on these results
+
+`guard.py` holds the rule and replays it over the text already recorded; it
+transcribes nothing new. It strips the prompt's echoed opener, and rejects
+text that loops (a four-word run three times), is longer than 5.5 words per
+second of audio, is mostly the prompt's own words, or is a stock subtitle
+credit. For a rejected recording it takes the unprompted run of the same
+engine on the same audio, which is what "transcribe again without the prompt"
+would produce.
+
+On the 105 ElevenLabs sentences:
+
+| engine | opener stripped | rejected | correct text rejected | second pass accepted | WER % before | after |
+|---|---|---|---|---|---|---|
+| turbo-prompt (MLX) | 0 | 0 | 0 | – | 3.2 | 3.2 |
+| cpp-turbo-prompt | 13 | 0 | 0 | – | 4.2 | 3.3 |
+| cpp-turbo-q5-prompt | 11 | 1 | 0 | 1 | 9.1 | 4.0 |
+| large-v3-prompt (MLX) | 0 | 0 | 0 | – | 4.2 | 4.2 |
+
+- **whisper.cpp echoes the prompt's label in one recording in eight.** The
+  prompt ends "Vocabulario: worktree, branch, …", and 13 of 105 transcripts
+  through whisper.cpp began "Vocabulario: " before the right sentence. The
+  MLX runtime never did it. Stripped, whisper.cpp's prompted turbo scores 3.3,
+  level with MLX. A prompt written without a label might not be echoed at
+  all; that was not tried.
+- **The loop was caught and the second pass was right**: "Hazle rebase a la
+  rama contra Main y después corre Make Test y Make Length."
+- **Nothing correct was rejected**, here or on the 18 paragraphs (2 openers
+  stripped, no rejection) or on the 70 macOS-voice recordings (2 rejections,
+  a loop and "Subtitles by the Amara.org community", both really wrong, both
+  second passes accepted).
+- **It does not catch everything.** On bad audio one transcript was a
+  fragment of the prompt's list followed by wrong words ("worktree, branch,
+  move, and move"); the guard stripped the opener and let the rest through.
+- Three rejections in 368 prompted transcripts is too few to call a rate.
 
 ## A language change between sentences
 
@@ -357,8 +393,9 @@ translate.
 - **Real speech and the person's own voice.** Not recorded. Synthetic voices
   are cleaner, evenly paced and free of room noise, so real error rates will
   be higher; whether the ranking holds is unknown. This is the largest gap.
-- **The output guard**, and how often the prompt's failure occurs in real use:
-  one event in 105 recordings.
+- **How often the guard fires in real use.** It was replayed on recorded
+  text, with three rejections in all; the retry it stands for was the
+  unprompted run, not a second pass made at the time.
 - **Cold-disk load time:** needs the file cache purged (root).
 - **large-v3 through whisper.cpp**, and anything on a Mac smaller than an M5
   Max: not run. Voxtral's real-time margin in particular depends on the chip.
@@ -403,14 +440,29 @@ table here. What a switch adds to the work:
 Whether Scribe accepts a vocabulary list was not tested. It kept 189 of 195
 terms without one.
 
+### Added the same day
+
+7. **The prompt** is a fixed mixed-language text shipped with the app plus a
+   list of terms the user edits in Settings. Terms taken from the open place
+   are left for later.
+8. **Silence is detected and the recording cut there** before transcribing,
+   after the key is released. Holding the key to talk and releasing it for
+   the text does not change.
+9. **A rejected transcript is transcribed again without the prompt, and the
+   user is told** that it happened. If the second pass is rejected too,
+   nothing is inserted and the user is told that.
+10. **How often this happens is counted.** Counts only, never text or audio:
+    transcriptions, openers stripped, rejections by reason, second passes
+    accepted, and times nothing was inserted.
+
 ## Still open
 
-1. **What goes in the vocabulary prompt** and where it comes from: a fixed
-   list, the project's own terms, the open place's branch and file names.
-2. **How the recording is cut at pauses**: a simple level threshold as in the
-   harness, or whisper.cpp's Silero VAD.
-3. **The output guard**: what it rejects (repetition, the prompt's echo) and
-   what it does next.
+1. **Silence detection**: a level threshold as in the harness, or
+   whisper.cpp's Silero VAD. Not tried on a real voice.
+2. **The prompt's wording**, since the label "Vocabulario:" is what
+   whisper.cpp echoes.
+3. **Where the counts go**: the app has no metrics store today that this note
+   looked at.
 
 ## Appendix: the first run, on macOS's built-in voices
 
