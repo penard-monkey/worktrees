@@ -6,11 +6,11 @@
   "language": "auto",
   "delay_ms": null,
   "realtime_feed": null,
-  "load_s": 0.242,
-  "first_transcription_s": 0.603,
-  "process_start_to_first_text_s": 0.847,
+  "load_s": 0.236,
+  "first_transcription_s": 0.364,
+  "process_start_to_first_text_s": 0.603,
   "model_size_mb": 574.0,
-  "first_hyp": "Check wait the sink test is filing plan. Tell me what you found before it changed in plan it.",
-  "footprint_mb": 867.0,
-  "footprint_peak_mb": 867.0
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything.",
+  "footprint_mb": 876.0,
+  "footprint_peak_mb": 876.0
 }

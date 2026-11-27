@@ -2,7 +2,7 @@
 
   python score.py                 summary tables, every engine and set
   python score.py --sets a,b      only those audio sets
-  python score.py --lost          every sentence whose minority language was lost
+  python score.py --lost          every mixed sentence where one language was lost
   python score.py --show mx05     one sentence, every engine side by side
 """
 
@@ -56,7 +56,9 @@ def judge(r):
         n, wrong, deleted = langs[minority]
         out.update(minority=minority, min_n=n, min_wrong=wrong,
                    lost=wrong / n >= LOST_AT,
-                   lost_kind="dropped" if deleted * 2 > wrong else "replaced")
+                   lost_kind="dropped" if deleted * 2 > wrong else "replaced",
+                   # either language, so a translated MAJORITY language counts too
+                   any_lost=[k for k in ("es", "en") if langs[k][1] / langs[k][0] >= LOST_AT])
     hn = " " + normalize(hyp, True) + " "
     terms = ref["terms"]
     out["terms_n"] = len(terms)
@@ -88,8 +90,8 @@ def summary(rows):
         n_files = len({(r["set"], r["file"]) for r in rows if r["set"] in group})
         print(f"\n### Accuracy: {title} ({n_files} recordings)\n")
         print("| engine | WER | WER, accents folded | es only | en only | mixed | es frame | en frame | multi | "
-              "minority words wrong | minority lost | terms kept |")
-        print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+              "minority words wrong | minority lost | a language lost | terms kept |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for e in engines:
             rs = [r for s in group for r in by.get((e, s), [])]
             if not rs:
@@ -100,7 +102,7 @@ def summary(rows):
                   f"{wer(rs, {'mix-es', 'mix-en', 'mix-multi', 'mixed'})} | {wer(rs, {'mix-es'})} | "
                   f"{wer(rs, {'mix-en'})} | {wer(rs, {'mix-multi'})} | "
                   f"{pct(sum(r['j']['min_wrong'] for r in mixed), sum(r['j']['min_n'] for r in mixed))} | "
-                  f"{len(lost)}/{len(mixed)} | "
+                  f"{len(lost)}/{len(mixed)} | {sum(bool(r['j']['any_lost']) for r in mixed)}/{len(mixed)} | "
                   f"{sum(r['j']['terms_ok'] for r in rs)}/{sum(r['j']['terms_n'] for r in rs)} |")
 
     print("\n### Speed and size\n")
@@ -135,12 +137,13 @@ def show(rows, sid):
 def lost(rows):
     for r in rows:
         r["j"] = judge(r)
-    print("| set | sentence | engine | minority | kind | reference | wrote |")
-    print("|---|---|---|---|---|---|---|")
+    print("| set | sentence | engine | lost | minority | kind | reference | wrote |")
+    print("|---|---|---|---|---|---|---|---|")
     for r in sorted(rows, key=lambda r: (r["id"], r["set"], r["engine"])):
         j = r["j"]
-        if j.get("lost"):
-            print(f"| {r['set']} | {r['id']} | {r['engine']} | {j['minority']} {j['min_wrong']}/{j['min_n']} | "
+        if j.get("any_lost"):
+            print(f"| {r['set']} | {r['id']} | {r['engine']} | {'+'.join(j['any_lost'])} | "
+                  f"{j['minority']} {j['min_wrong']}/{j['min_n']} | "
                   f"{j['lost_kind']} | {plain(expand_alternates(r['ref']['ref'])[0])} | {r['hyp']} |")
 
 

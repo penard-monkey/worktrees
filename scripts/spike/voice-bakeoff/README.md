@@ -30,8 +30,8 @@ Real speech is the test that counts; synthetic voices are cleaner than you are.
    language as it changes: `[es]Haz el [en]merge [es]cuando pase`. Where two
    spellings are equally right, write `{dos|2}`.
 4. `./run_all.sh david`, or `ONLY=turbo-prompt,cpp-turbo-q5 ./run_all.sh david`.
-   `python score.py --sets david --lost` lists the sentences where the smaller
-   language was lost; `python score.py --show mx05` puts every engine side by
+   `python score.py --sets david --lost` lists the sentences where one language
+   was lost; `python score.py --show mx05` puts every engine side by
    side for one sentence.
 
 Record in the room and with the microphone you would really use. Keep the
@@ -71,10 +71,11 @@ tts_elevenlabs.py --list`, then `--voice name=<id>` for each voice.
   sentence.
 - **Minority language.** In a mixed sentence, the language with fewer words.
   "Minority words wrong" is the share of those words substituted or deleted.
-  A sentence is counted "lost" when half or more of them are wrong. Whether a
-  lost one was translated, dropped or mangled is read by a person from
-  `score.py --lost`; the script only separates mostly-deleted from
-  mostly-replaced.
+  A sentence is counted "minority lost" when half or more of them are wrong,
+  and "a language lost" when that is true of either language (Whisper
+  sometimes translates the larger one). Whether a lost one was translated,
+  dropped or mangled is read by a person from `score.py --lost`; the script
+  only separates mostly-deleted from mostly-replaced.
 - **Terms kept.** Each sentence lists the technical terms that must appear in
   the output, with accepted spellings.
 - **Speed.** Audio is decoded to 16 kHz mono before any clock starts. For the

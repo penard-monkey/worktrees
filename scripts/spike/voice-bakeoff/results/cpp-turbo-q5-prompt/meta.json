@@ -6,11 +6,11 @@
   "language": "auto",
   "delay_ms": null,
   "realtime_feed": null,
-  "load_s": 0.185,
-  "first_transcription_s": 0.393,
-  "process_start_to_first_text_s": 0.579,
+  "load_s": 0.225,
+  "first_transcription_s": 0.369,
+  "process_start_to_first_text_s": 0.597,
   "model_size_mb": 574.0,
-  "first_hyp": "Check wait the 5 tests file in plan tell me what y o found before it change in plan it in.",
-  "footprint_mb": 913.0,
-  "footprint_peak_mb": 913.0
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything.",
+  "footprint_mb": 893.0,
+  "footprint_peak_mb": 893.0
 }
