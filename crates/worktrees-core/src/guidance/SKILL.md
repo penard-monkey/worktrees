@@ -128,6 +128,20 @@ cross-project reach on):
   the note/pin/lifecycle setters take another project's place too.
   `remove_worktree` never does.
 
+## Organizing projects and workspaces
+
+- `list_workspaces` lists the named workspaces this session may see and their
+  projects. With mutations, `add_project {path}` registers a repository;
+  `create_workspace`, `rename_workspace`, `workspace_add_project` and
+  `workspace_remove_project` organize its workspaces. None deletes a workspace
+  or unregisters a project.
+- The CLI equivalents work outside a repository: `worktrees projects add
+  <path>` and `worktrees workspaces ls [--json]|create|rename|add|rm-project`.
+- A workspace write touching another project needs full cross-project reach
+  and the usual consent checks. A narrowed lane can create an empty workspace
+  and organize its own project, but cannot use a mixed workspace to widen its
+  reach.
+
 ## Showing the user a file
 
 - When the user asks to open, see or look at a file (or a line of one), use

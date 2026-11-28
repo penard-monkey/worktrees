@@ -301,11 +301,11 @@ fn unique_name(reg: &Registry, want: &str) -> String {
 /// Refused for anything in the workspaces folder: a workspace's memory is a
 /// git repository and never a project (`wsfolder::refuse_project`).
 pub fn add(root: &str) -> Result<Entry, String> {
-    crate::wsfolder::refuse_project(Path::new(root), &crate::wsfolder::root())?;
     add_at(&path(), root)
 }
 
 pub fn add_at(p: &Path, root: &str) -> Result<Entry, String> {
+    crate::wsfolder::refuse_project(Path::new(root), &crate::wsfolder::root())?;
     let seed = seed_name(root);
     edit_at(p, |reg| Ok(add_in(reg, root, &seed)))
 }
@@ -456,17 +456,24 @@ fn report_adoption(ui: &mut dyn crate::ui::Ui, a: &crate::adopt::Adoption, again
 /// `worktrees projects [ls|add|rm|rename|private]` — user-global, so it runs
 /// anywhere (ahead of main.rs's git guard), like `skills`.
 pub fn cmd_projects(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
+    cmd_projects_at(ui, &path(), args)
+}
+
+/// [`cmd_projects`] against a caller's registry file. The CLI uses the user's;
+/// an in-process test or MCP fixture names its own.
+pub fn cmd_projects_at(ui: &mut dyn crate::ui::Ui, registry_path: &Path, args: &[String]) -> i32 {
     let sub = args.first().map(String::as_str).unwrap_or("ls");
     let rest = args.get(1..).unwrap_or(&[]);
-    let json = rest.iter().any(|a| a == "--json");
-    let pos: Vec<&String> = rest.iter().filter(|a| !a.starts_with("--")).collect();
+    let (opts, trailing) = crate::argv::split_options(rest);
+    let json = opts.iter().any(|a| a == "--json");
+    let pos: Vec<&String> = opts.iter().filter(|a| !a.starts_with("--")).chain(trailing.iter()).collect();
     let fail = |ui: &mut dyn crate::ui::Ui, e: String| {
         ui.error(&e);
         1
     };
     match sub {
         "ls" | "list" | "--json" => {
-            let reg = read_lenient();
+            let reg = read_lenient_at(registry_path);
             if json || sub == "--json" {
                 let rows: Vec<serde_json::Value> = reg
                     .projects
@@ -499,8 +506,8 @@ pub fn cmd_projects(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
                 Ok(p) => p,
                 Err(e) => return fail(ui, format!("{}: {}", dir.display(), e.msg)),
             };
-            let had = read_lenient().by_root(&project.main_root).cloned();
-            match add(&project.main_root) {
+            let had = read_lenient_at(registry_path).by_root(&project.main_root).cloned();
+            match add_at(registry_path, &project.main_root) {
                 Ok(e) => {
                     if had.is_some() {
                         ui.info(&format!("already registered as '{}': {}", e.name, e.root));
@@ -521,7 +528,7 @@ pub fn cmd_projects(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
                 ui.error("usage: worktrees projects rm <name|root> [--close|--keep]");
                 return 2;
             };
-            let Some(e) = read_lenient().find(&resolve_key(key)).cloned() else {
+            let Some(e) = read_lenient_at(registry_path).find(&resolve_key(key)).cloned() else {
                 return fail(ui, format!("no registered project: {key}"));
             };
             let (close, keep) = (rest.iter().any(|a| a == "--close"), rest.iter().any(|a| a == "--keep"));
@@ -555,7 +562,7 @@ pub fn cmd_projects(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
                     kept = true;
                 }
             }
-            match remove(&e.root) {
+            match remove_at(registry_path, &e.root) {
                 // Only the registration goes. The repo, its worktrees and its
                 // sessions are untouched.
                 Ok(_) => {
@@ -579,7 +586,7 @@ pub fn cmd_projects(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
                 ui.error("usage: worktrees projects rename <name|root> <new-name>");
                 return 2;
             };
-            match rename(key, new) {
+            match rename_at(registry_path, key, new) {
                 Ok(e) => {
                     ui.info(&format!("'{}' is now named '{}'", e.root, e.name));
                     0
@@ -597,7 +604,7 @@ pub fn cmd_projects(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
                 "off" | "false" | "no" => false,
                 other => return fail(ui, format!("expected on or off, got '{other}'")),
             };
-            match set_private(key, on) {
+            match set_private_at(registry_path, key, on) {
                 Ok(e) => {
                     ui.info(&format!("'{}' is {}", e.name, if e.private { "private" } else { "not private" }));
                     0

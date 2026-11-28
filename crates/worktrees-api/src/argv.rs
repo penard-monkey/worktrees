@@ -73,6 +73,12 @@ impl Argv {
         }
     }
 
+    /// Flags, then `--` and the positionals, for a user-global core parser that
+    /// has no `Project` to pass to [`Argv::call`].
+    pub fn into_args(self) -> Vec<String> {
+        self.into_vec()
+    }
+
     /// Flags, then `--` and the positionals. No `--` when there are none: a
     /// parser that takes no positionals at all (`init`) has no reason to know
     /// the terminator.
