@@ -1,0 +1,93 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { invoke } from './ipc';
+import { useEscape } from './useEscape';
+import { createLeftOff, emptyLeftOff, leftOutText, localDay, type Digest, type DigestArgs, type DigestRow, type LeftOffState } from './leftoff';
+import * as Icons from './icons';
+
+const fetchDigest = (args: DigestArgs) => invoke<Digest>('digest', { ...args });
+const logDigest = (message: string) => { void invoke('log_event', { level: 'info', msg: `left off: ${message}` }).catch(() => {}); };
+
+/** One row in the panel and on Home. Hue is a dot; every word uses text tokens. */
+export function LeftOffRow({ row, highlighted = false, onPick }: { row: DigestRow; highlighted?: boolean; onPick: () => void }) {
+  return <button className={'lop-row' + (highlighted ? ' highlighted' : '')} onClick={onPick} data-repo={row.repo} data-slug={row.slug}>
+    <span className="lop-row-body">
+      <span className="lop-project"><span className={'lop-dot ' + row.reason} aria-hidden />{row.project}</span>
+      <span className="lop-title">{row.title}</span>
+      <span className="lop-line">{row.line}</span>
+    </span>
+  </button>;
+}
+
+export function useLeftOff(on: boolean, returned: { since: number } | null, shown: () => void, select: (repo: string, slug: string) => void) {
+  const [state, setState] = useState<LeftOffState>(emptyLeftOff);
+  const callbacks = useRef({ shown, select });
+  callbacks.current = { shown, select };
+  const [controller] = useState(() => createLeftOff({
+    day: localDay, fetch: fetchDigest, log: logDigest, change: setState,
+    shown: () => callbacks.current.shown(), select: row => callbacks.current.select(row.repo, row.slug),
+  }));
+  useEffect(() => { controller.enable(on); return () => controller.dispose(); }, [controller, on]);
+  useEffect(() => { if (on && returned) void controller.returned(returned.since); }, [controller, on, returned]);
+  useEffect(() => {
+    if (!on || !state.day) return;
+    // Calendar midnight, including 23/25-hour DST days. A late timer after sleep
+    // still compares the current local day before keeping an icon alive.
+    const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(controller.expire, midnight.getTime() - Date.now() + 1);
+    return () => window.clearTimeout(timer);
+  }, [controller, on, state.day]);
+  return { state, controller };
+}
+
+export function LeftOffPanel({ state, controller, anchor, side }: {
+  state: LeftOffState; controller: ReturnType<typeof createLeftOff>; anchor: HTMLElement | null; side: 'left' | 'right';
+}) {
+  const [position, setPosition] = useState<{ x: number; bottom: number } | null>(null);
+  useEscape(controller.shrink);
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    const place = () => {
+      const r = anchor.getBoundingClientRect();
+      setPosition({ x: side === 'left' ? r.right + 10 : window.innerWidth - r.left + 10,
+        bottom: Math.max(8, window.innerHeight - r.bottom) });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(anchor.parentElement ?? anchor);
+    window.addEventListener('resize', place);
+    return () => { observer.disconnect(); window.removeEventListener('resize', place); };
+  }, [anchor, side]);
+  const page = state.page;
+  if (!page) return null;
+  const leftOut = leftOutText(page.left_out);
+  return <section className="lop-panel" aria-label="Where you left off" data-testid="left-off-panel"
+    style={position ? { [side]: position.x, bottom: position.bottom, maxHeight: `calc(100vh - ${position.bottom + 8}px)` } : { visibility: 'hidden' }}>
+    <div className="lop-head"><h2>Where you left off</h2><button className="icon-btn" aria-label="Shrink where you left off" title="Shrink to the rail (Esc)" onClick={controller.shrink}><Icons.X size={14} /></button></div>
+    <div className="lop-rows">{page.rows.map((row, i) => <LeftOffRow key={JSON.stringify([row.repo, row.slug])} row={row} highlighted={state.highlight === i} onPick={() => controller.pick(i)} />)}</div>
+    {leftOut && <p className="lop-note">{leftOut}</p>}
+    {state.exhausted && <p className="lop-note">That’s everything for now.</p>}
+    <div className="lop-actions"><button className="ctrl" onClick={controller.next}>Next</button><button className="ctrl" disabled={state.busy} onClick={() => void controller.more()}>{state.exhausted ? 'First page again' : 'What else'}</button></div>
+  </section>;
+}
+
+/** Mounted only under the beta gate and only while Home is shown. No since:
+ *  Home is the current ranked list, independent of the return announcement. */
+export function LeftOffHome({ select }: { select: (repo: string, slug: string) => void }) {
+  const [page, setPage] = useState<Digest | null>(null);
+  useEffect(() => {
+    let gone = false;
+    fetchDigest({ limit: 5 }).then(page => {
+      if (gone) return;
+      if (page.rows.length) setPage(page);
+      else logDigest('empty Home digest');
+    }).catch(e => { if (!gone) logDigest(`Home: ${String(e)}`); });
+    return () => { gone = true; };
+  }, []);
+  if (!page) return null;
+  const leftOut = leftOutText(page.left_out);
+  return <section className="lop-home" aria-label="Where you left off" data-testid="left-off-home">
+    <div className="resume-h">WHERE YOU LEFT OFF</div>
+    <div className="lop-rows">{page.rows.map(row => <LeftOffRow key={JSON.stringify([row.repo, row.slug])} row={row} onPick={() => select(row.repo, row.slug)} />)}</div>
+    {leftOut && <p className="lop-note">{leftOut}</p>}
+  </section>;
+}

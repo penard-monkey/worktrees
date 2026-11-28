@@ -35,6 +35,8 @@ import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
 import { type McpStatus } from "./McpPanel";
 import { dismissPatch, offersTitle, pendingOffers, type Offer } from "./offers";
 import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
+import { LeftOffHome, LeftOffPanel, useLeftOff } from "./LeftOffPanel";
+import { localDay } from "./leftoff";
 import { UpdateBubble } from "./UpdateBubble";
 import type { CatId } from "./SettingsSheet";
 import {
@@ -69,7 +71,7 @@ import {
   EVERYTHING_ELSE_ID, everythingElse,
 } from "./workspaces";
 import { groupChatBeta, ideasBeta, leftOffBeta, workspaceChatsBeta } from "./beta";
-import { reduceReturning, type ReturnEvent, type ReturningState } from "./returning";
+import { markShown, reduceReturning, type ReturnEvent, type ReturningState } from "./returning";
 import { wireMenu } from "./menu";
 import { zoomDir } from "./zoomkeys";
 import { publishGroupChat } from "./betaLive";
@@ -7595,6 +7597,20 @@ function App() {
     closeCtx();
   };
 
+  const [leftOffAnchor, setLeftOffAnchor] = useState<HTMLButtonElement | null>(null);
+  const leftOff = useLeftOff(settingsReady && leftOffOn, leftOffReturn, () => {
+    returningRef.current = markShown(returningRef.current, localDay());
+    const next: Settings = {
+      ...settingsRef.current,
+      left_off_last_active: returningRef.current.lastActive ?? undefined,
+      left_off_shown_day: returningRef.current.shownDay ?? undefined,
+    };
+    settingsRef.current = next;
+    setSettings(next);
+    saveSettings(next);
+    setLeftOffReturn(null);
+  }, selectSlug);
+
   // THE primary verb: inhabit a place — stamp recency, ensure its session, select it.
   // `fresh` skips the AI auto-resume. Explicit opts.fresh (right-click override)
   // wins; otherwise the ai_auto_resume setting decides — OFF → default opens are
@@ -10912,6 +10928,7 @@ function App() {
         {/* Renders nothing unless the widget initialized, so a build with no
             Orfis configuration leaves the rail exactly as it was. */}
         <FeedbackRailButton />
+        {leftOffOn && leftOff.state.mode !== "none" && <button ref={setLeftOffAnchor} className="rail-icon" title="Where you left off" aria-label="Where you left off" data-testid="left-off-rail" onClick={() => void leftOff.controller.reopen()}><Icons.ListChecks size={17} /></button>}
         <button ref={setGearEl} className={"rail-icon" + (railAlert ? " upd" : "")} data-track="settings" title={railTitle} onClick={() => openSettings()}><Icons.Settings size={17} /></button>
       </nav>
 
@@ -11592,6 +11609,7 @@ function App() {
                     <span className="chip"><span className="dot" style={{ background: "var(--ok)" }} /> {stats.live} live</span>
                     <span className="chip"><span className="dot" style={{ background: "var(--dirty)" }} /> {stats.dirty} dirty</span>
                   </div>
+                  {leftOffOn ? <LeftOffHome select={selectSlug} /> : <>
                   <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
                   <div className="resume">
                     {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
@@ -11613,6 +11631,7 @@ function App() {
                       </div>
                     ))}
                   </div>
+                  </>}
                 </div>
               </div>
             )}
@@ -12981,6 +13000,7 @@ function App() {
         also carries the status chip and the remote-access notice wherever the
         footer does not (`statusChipHost`, `remoteNoticeHost`). Nothing to
         carry, no row — an empty 26px band would be worse than no band. */}
+    {leftOffOn && leftOff.state.mode === "open" && <LeftOffPanel state={leftOff.state} controller={leftOff.controller} anchor={leftOffAnchor} side={mirrored ? "right" : "left"} />}
     {bubble && !settingsOpen && (
       <UpdateBubble
         items={bubble.items} releaseTag={bubble.releaseTag} appVersion={upd?.app_version} cliVersion={upd?.cli_version}
