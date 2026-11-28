@@ -1466,7 +1466,8 @@ commands! { cx, a;
     // (iOS workspaces phase 1): a device reads it projected
     // (`scope::named_workspaces`: only workspaces whose every member it
     // covers, without plan or ideas); the console's answer is unchanged.
-    // Every other workspace row stays console-only, and no MCP tool has any.
+    // Every other serve row here stays console-only; MCP's organizing tools
+    // call the same API functions directly, under their own reach checks.
     workspaces_list: Engine [read, filtered(named_workspaces)] => workspaces::workspaces_list(),
     workspace_create: HostConsole => workspaces::workspace_create(a.get("name")?),
     workspace_rename: HostConsole => workspaces::workspace_rename(a.get("id")?, a.get("name")?),
