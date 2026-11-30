@@ -10,7 +10,8 @@ the fixtures are captures of one version, and there is no fake Claude.
 
 **Re-run this whenever `claude` is upgraded.** The measured values, and the code
 each one reaches, are in
-`crates/worktrees-core/tests/fixtures/claude-screen/2.1.318/multiline/README.md`.
+`crates/worktrees-core/tests/fixtures/claude-screen/2.1.318/multiline/README.md`,
+and the 2.1.332 re-measure (a scrolled box loses its prompt row) in the `2.1.332` one beside it.
 
 If a rule moved, a send fails safe rather than wrong: it stops with words and
 presses no Enter (`prompt::feed_claude`, `prompt::composer_holds`). So the symptom
