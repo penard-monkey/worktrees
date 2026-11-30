@@ -51,9 +51,9 @@ export const clearPlaceImages = clearImages;
 // Loads bytes as base64 and shows them as a data: URI. Used for an image FILE,
 // for a relative ![]() inside a rendered markdown doc (`inline`) and, with
 // `place`, for the chat's images and a Read's thumbnail (`enlarge`, `thumb`).
-export function ImageView({ path, mime, inline = false, alt = "", onError, place, call, fallbackCall, enlarge = false, thumb = false, errPrefix = "" }: {
+export function ImageView({ path, mime, inline = false, alt = "", onError, place, call, fallbackCall, enlarge = false, thumb = false, errPrefix = "", size }: {
   path: string; mime?: string; inline?: boolean; alt?: string; onError?: (e: unknown) => void;
-  place?: PlaceRef; call?: CallRef; fallbackCall?: CallRef; enlarge?: boolean; thumb?: boolean; errPrefix?: string;
+  place?: PlaceRef; call?: CallRef; fallbackCall?: CallRef; enlarge?: boolean; thumb?: boolean; errPrefix?: string; size?: { width?: number; height?: number };
 }) {
   const [blob, setBlob] = useState<(FileBlob & { mime?: string }) | null>(() => (call ? peekCallImage(call) : place ? peekPlaceImage(place, path) : null));
   const [err, setErr] = useState<string | null>(null);
@@ -97,5 +97,5 @@ export function ImageView({ path, mime, inline = false, alt = "", onError, place
     return () => { alive = false; };
   }, [path, repo, slug, callId, fbId, onError]);
 
-  return <ImagePicture blob={blob} err={err} path={path} mime={mime} inline={inline} alt={alt} enlarge={enlarge} thumb={thumb} errPrefix={errPrefix} />;
+  return <ImagePicture blob={blob} err={err} path={path} mime={mime} inline={inline} alt={alt} enlarge={enlarge} thumb={thumb} errPrefix={errPrefix} size={size} />;
 }

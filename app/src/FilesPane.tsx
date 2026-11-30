@@ -36,6 +36,7 @@ import { PrivacyCard, type Denial } from "./PrivacyCard";
 import * as Icons from "./icons";
 import { CodeBlock, type CodeMark } from "./CodeView";
 import { CtxMenu } from "./CtxMenu";
+import { useAppearance } from "./htmlimg";
 import { DiffView, type FileDiffDto } from "./DiffView";
 import { FindBar, useFileFind } from "./Find";
 import { Markdown } from "./markdown";
@@ -898,13 +899,24 @@ export function FileView(props: FileViewProps) {
   // file asks; the hook is unconditional so the hook order is too.
   const { pathLinks, menu: pathMenu } = useDocPathLinks(info.kind === "markdown" ? root : null, path, reloadToken, onOpen);
 
-  const renderImage = useCallback((src: string, alt: string) => {
+  // The ONE image policy of a rendered document: `![alt](src)` and an image
+  // written as raw HTML (`<img>`, `<picture>`; `htmlImages` below, htmlimg.tsx)
+  // both land here. `size` is an `<img width/height>`, already plain numbers.
+  const renderImage = useCallback((src: string, alt: string, _title: string | null, size?: { width?: number; height?: number }) => {
     if (/^https?:/i.test(src)) return <em className="md-img-note">[remote image: {alt || src}]</em>;
+    const s = src.trim();
+    if (!s) return <em className="md-img-note">[image has no src{alt ? `: ${alt}` : ""}]</em>;
+    // Any other scheme (`data:`, `javascript:`, `file:`…) or `//host`: said, never resolved to a path.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) {
+      const scheme = s.startsWith("//") ? "//" : s.split(":")[0].toLowerCase() + ":";
+      return <em className="md-img-note">[image not loaded: {scheme} sources are never loaded{alt ? ` (${alt})` : ""}]</em>;
+    }
     const abs = resolve(src);
     const inf = fileInfo(abs);
     if (inf.kind !== "image") return <em className="md-img-note">[{alt || src}]</em>;
-    return <ImageView key={abs} path={abs} mime={inf.mime} inline alt={alt} />;
+    return <ImageView key={abs} path={abs} mime={inf.mime} inline alt={alt} size={size} />;
   }, [resolve]);
+  const appearance = useAppearance();
 
   // ── editing ──────────────────────────────────────────────────────────
   // Markdown Source only — the module header says why this does not widen to
@@ -1025,7 +1037,7 @@ export function FileView(props: FileViewProps) {
       // as it was before you started.
       return (
         <div className="scroll" ref={scrollRef} style={{ "--md-zoom": zoom } as CSSProperties}>
-          <Markdown src={text} onLink={onLink} renderImage={renderImage} pathLinks={pathLinks} />
+          <Markdown src={text} onLink={onLink} renderImage={renderImage} htmlImages={appearance} pathLinks={pathLinks} />
           {pathMenu}
         </div>
       );

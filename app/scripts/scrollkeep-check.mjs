@@ -138,7 +138,7 @@ const build = await load(body, [
   "Component", "Fragment", "useCallback", "useEffect", "useLayoutEffect", "useMemo", "useRef", "useState", "useSyncExternalStore",
   "invoke", "copyToClipboard", "openInDefaultApp", "openUrl", "revealItemInDir", "Icons", "CodeBlock", "CtxMenu", "DiffView",
   "FindBar", "useFileFind", "Markdown", "useDocPathLinks", "basename", "fileInfo", "humanSize", "relPath", "revealsThrough",
-  "treePath", "MD_ZOOM_MAX", "MD_ZOOM_MIN", "clampMdZoom", "stepMdZoom", "applyMd", "spliceRange", "useScrollKeep",
+  "treePath", "MD_ZOOM_MAX", "MD_ZOOM_MIN", "clampMdZoom", "stepMdZoom", "applyMd", "spliceRange", "useScrollKeep", "useAppearance",
   "h", "F", "CSS", "document",
 ], ["FileView"]);
 
@@ -158,6 +158,7 @@ const env = {
   CodeBlock: function CodeBlock() { return null; }, CtxMenu: () => null, DiffView: () => null,
   FindBar: () => null, useFileFind: () => ({}), Markdown: MarkdownStub,
   useDocPathLinks: () => ({ pathLinks: undefined, menu: null }),
+  useAppearance: () => "light",
   basename: (p) => p.slice(p.lastIndexOf("/") + 1),
   fileInfo: () => ({ kind: "markdown", label: "Markdown", mime: "text/markdown", lang: "" }),
   humanSize: (n) => `${n} B`, relPath: (p) => p, revealsThrough: () => false, treePath: (p) => p,

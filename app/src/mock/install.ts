@@ -2733,6 +2733,34 @@ const MOCK_PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAMAAACWlYwtAAAAD1BMVEUaGyZ6oveezmrgr2i7mvf67mx0AAAA" +
   "RElEQVR42u2QMQoAMAgDbe3/39wOEcTN0XK3ZcgFYiaWiLxFZBeRjzAEXwg4D0GmW6zDCGYLOA9BpluswwhmCzgPweMCcYUPAT0FSt4AAAAASUVORK5CYII=";
 
+
+// Raw-HTML images fixture (docs/html-images.md): two 80×40 solids that tell a
+// light/dark `<picture>` apart by their bytes (cream / navy), and a 1600×60 one
+// that is wider than any column. Generated, not drawn: a flat colour is enough
+// to prove WHICH file was asked for and how big it was laid out.
+const MOCK_PNG_LIGHT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAQ0lEQVR42u3PMQ0AAAgDsMlGMSK4cMFDkxpopuuVCAsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsL31rC9020vjtLSAAAAABJRU5ErkJggg==";
+const MOCK_PNG_DARK_B64 = "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARUlEQVR42u3PQQ0AAAgEoAthCDPZP4gt/MhGAVI9r0RYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWPjWAottU2omRT9PAAAAAElFTkSuQmCC";
+const MOCK_PNG_WIDE_B64 = "iVBORw0KGgoAAAANSUhEUgAABkAAAAA8CAIAAACxXuFwAAABkklEQVR42u3YQQ0AAAjEsBOGEtQhFRskNKmCPZeaBgAAAICzIgEAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAICBBQAAAAAGFgAAAAAYWAAAAAAYWAAAAABgYAEAAABgYAEAAACAgQUAAAAABhYAAAAABhYAAAAAGFgAAAAAGFgqAAAAAGBgAQAAAICBBQAAAICBBQAAAAAGFgAAAAAYWAAAAAAYWAAAAABgYAEAAABgYAEAAACAgQUAAAAABhYAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAICBpQIAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAMAXC8JfNJsFPQ7DAAAAAElFTkSuQmCC";
+const MOCK_HTML_IMAGES = `# HTML images
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="shots/home-dark.png">
+  <img alt="theme picture" src="shots/home-light.png">
+</picture>
+
+<p align="center"><img alt="centred" src="shots/home-light.png" height="50"></p>
+
+<img alt="wide" src="shots/wide.png" width="2000">
+
+<a href="https://example.com/ci"><img alt="badge one" src="shots/home-dark.png" width="40"></a> <a href="https://example.com/v"><img alt="badge two" src="shots/home-light.png" width="40"></a>
+
+<img alt="hostile data" src="data:image/svg+xml,<svg/>">
+
+<img alt="remote" src="https://example.com/remote.png">
+
+<script>alert(1)</script>
+`;
+
 // Per-name fixture content, so every renderer the dock has is reachable
 // headlessly: markdown (all GFM constructs), TS, Rust, TOML, JSON, shell,
 // an image, and a file the backend would report as binary.
@@ -2850,6 +2878,10 @@ install -m 0755 target/release/worktrees "$BIN"
 
 function mockContent(name: string, path: string): { content: string; binary: boolean; b64?: string } {
   const lower = name.toLowerCase();
+  if (lower === "html-images.md") return { content: MOCK_HTML_IMAGES, binary: false };
+  if (lower === "home-light.png") return { content: "", binary: true, b64: MOCK_PNG_LIGHT_B64 };
+  if (lower === "home-dark.png") return { content: "", binary: true, b64: MOCK_PNG_DARK_B64 };
+  if (lower === "wide.png") return { content: "", binary: true, b64: MOCK_PNG_WIDE_B64 };
   if (lower.endsWith(".md")) return { content: MOCK_MD, binary: false };
   if (lower.endsWith(".tsx") || lower.endsWith(".ts")) return { content: MOCK_TS, binary: false };
   if (lower.endsWith(".toml")) return { content: MOCK_TOML, binary: false };
@@ -2903,7 +2935,8 @@ function seedDir(dir: string) {
     mk("bundle.js", false, true),
   ];
   else if (base === "crates") entries = [mk("worktrees-core", true), mk("worktrees-cli", true)];
-  else if (base === "docs") entries = [mk("DESIGN.md", false), mk("spec.pdf", false)];
+  else if (base === "docs") entries = [mk("DESIGN.md", false), mk("spec.pdf", false), mk("html-images.md", false), mk("shots", true)];
+  else if (base === "shots") entries = [mk("home-light.png", false), mk("home-dark.png", false), mk("wide.png", false)];
   // The in-workspace symlink's target. Without a branch it falls through to the
   // repo-root listing and `shared/` grows a second copy of the whole tree.
   else if (base === "shared") entries = [mk("logo.svg", false), mk("theme.css", false)];
