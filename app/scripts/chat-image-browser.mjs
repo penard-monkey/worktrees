@@ -130,6 +130,27 @@ async function show(browserType, name) {
       } else check(false, "the Chat/Terminal switch was not found");
       await page.context().close();
     }
+    // ── a reply's own cwd: (main)'s chat after its agent worked in a place ──
+    {
+      const page = await (await browser.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
+      await open(page, "turns=images&imgcwd=1&activity=3&agentprompt=off", "(main)");
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-img-note"]').length >= 1, null, { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const m = await page.evaluate(() => ({
+        notes: [...document.querySelectorAll('[data-testid="chat-img-note"]')].map((n) => n.textContent.trim()),
+        errs: [...document.querySelectorAll(".chat-bubble-agent")].map((b) => b.textContent),
+        imgs: [...document.querySelectorAll('[data-testid="chat-img"] img')].length,
+        reads: window.__mock.imageReads.slice(),
+      }));
+      const said = m.errs.join(" | ");
+      check(/in place ot-v1's tree, not \(main\)'s/.test(said) && !/not found/.test(said), `(main): an image in another place's tree says whose tree it is, never "not found" (${said.slice(0, 200)})`);
+      check(/only \(main\)'s own files/.test(said), "(main): and that its chat shows only its own files");
+      check(m.reads.some((r) => r.endsWith("/app/shots/in-app.png")), `a reply from a subfolder of the place is asked for against that folder (${m.reads})`);
+      check(m.reads.some((r) => r.endsWith("/.worktrees-attachments/agent/at-root.png")), "a reply with no cwd is asked for against the root");
+      check(!m.reads.some((r) => r.includes("/.worktrees/ot-v1/")), "(main): nothing under another place's tree is ever read");
+      await page.screenshot({ path: path.join(shots, `chat-cwd-main-${name}.png`) });
+      await page.context().close();
+    }
     // ── (main): a Read under another place's tree, and the host disagreeing ──
     {
       const page = await (await browser.newContext({ viewport: { width: 1100, height: 900 } })).newPage();

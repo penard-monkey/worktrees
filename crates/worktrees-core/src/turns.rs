@@ -165,8 +165,13 @@ pub enum Notice {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Step {
-    /// A block of the reply.
-    Text { at: Option<i64>, text: String },
+    /// A block of the reply. `cwd` is where the agent's shell stood when it
+    /// wrote the block (Claude's `cwd` on the transcript entry): a relative
+    /// `![](path)` in `text` is the agent's own, relative to it
+    /// (`safepath::place_image_from`). Only a clean absolute path is kept; a
+    /// client sends it back to the host, which judges it again. Absent from an
+    /// older host, from Codex and from kimi, whose logs carry none we measured.
+    Text { at: Option<i64>, text: String, #[serde(skip_serializing_if = "Option::is_none")] cwd: Option<String> },
     /// A person's message Claude absorbed while working on this turn.
     User { at: Option<i64>, text: String },
     /// A tool it called that nobody was asked about.
@@ -313,6 +318,10 @@ impl Turn {
     }
 
     fn say(&mut self, at: Option<i64>, text: &str) {
+        self.say_in(at, text, None);
+    }
+
+    fn say_in(&mut self, at: Option<i64>, text: &str, cwd: Option<String>) {
         let t = text.trim();
         if t.is_empty() {
             return;
@@ -321,7 +330,7 @@ impl Turn {
             self.reply.push_str("\n\n");
         }
         self.reply.push_str(t);
-        self.steps.push(Step::Text { at, text: t.to_string() });
+        self.steps.push(Step::Text { at, text: t.to_string(), cwd });
     }
 
     /// A tool call: its name in `tools`, and its step. A question and a plan
@@ -533,9 +542,10 @@ impl ClaudeReader {
             Some("assistant") => {
                 let Some(serde_json::Value::Array(blocks)) = content else { return };
                 let turn = current(turns, at, &uuid_of(&v));
+                let cwd = entry_cwd(&v);
                 for b in blocks {
                     match b.get("type").and_then(|t| t.as_str()) {
-                        Some("text") => turn.say(at, b.get("text").and_then(|t| t.as_str()).unwrap_or("")),
+                        Some("text") => turn.say_in(at, b.get("text").and_then(|t| t.as_str()).unwrap_or(""), cwd.clone()),
                         Some("tool_use") => {
                             if let Some(name) = b.get("name").and_then(|n| n.as_str()) {
                                 turn.call(at, name, b.get("id").and_then(|i| i.as_str()).unwrap_or(""), b.get("input"));
@@ -690,6 +700,13 @@ fn command_output(text: &str) -> Option<String> {
 /// Whole-wrapper parser for Claude's injected user entries. The human origin
 /// wins even when a person types XML verbatim. The peer origin is checked
 /// before `isMeta`, since 2.1.316 marks peer messages as meta.
+/// The working directory a Claude transcript entry records, when it is a clean
+/// absolute path: no control or invisible character, at most 1024 bytes.
+fn entry_cwd(v: &serde_json::Value) -> Option<String> {
+    let c = v.get("cwd").and_then(|c| c.as_str())?;
+    (c.starts_with('/') && c.len() <= 1024 && !c.chars().any(|x| x.is_control() || crate::harness::invisible(x))).then(|| c.to_string())
+}
+
 fn claude_entry(v: &serde_json::Value, text: &str) -> ClaudeEntry {
     let origin = v.get("origin");
     let kind = origin.and_then(|o| o.get("kind")).and_then(|k| k.as_str());
@@ -2962,6 +2979,32 @@ mod tests {
         assert!(got.iter().any(|t| t.user.as_deref() == Some("Reply with the single word pong. Use no tools.") && t.reply == "pong"));
         // The literal line /compact writes first is the command's turn, once.
         assert!(!got.iter().any(|t| t.notice.is_none() && t.user.as_deref().is_some_and(|u| u.starts_with("/compact"))), "{got:#?}");
+    }
+
+    /// A reply block carries the working directory its transcript entry
+    /// records (measured on Claude Code 2.1.332: `cwd` on every entry, moving
+    /// with the shell), because a relative `![](path)` in it is relative to
+    /// that, not to the place's root. A cwd that is not a clean absolute path
+    /// is dropped, never repaired; a text with none serializes no key.
+    #[test]
+    fn a_claude_reply_block_carries_its_entry_cwd() {
+        let entry = |cwd: &str, text: &str| serde_json::json!({
+            "type": "assistant", "timestamp": "2026-11-25T21:37:29.647Z", "cwd": cwd, "uuid": "u1",
+            "message": { "content": [{ "type": "text", "text": text }] },
+        }).to_string();
+        let user = serde_json::json!({ "type": "user", "timestamp": "2026-11-25T21:37:00.000Z", "uuid": "u0", "message": { "content": "show me" } }).to_string();
+        let cwd_of = |cwd: &str| match &claude(&[user.clone(), entry(cwd, "![a](x.png)")], 5)[0].steps[0] {
+            Step::Text { cwd, .. } => cwd.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(cwd_of("/r/.worktrees/ot-v1/app").as_deref(), Some("/r/.worktrees/ot-v1/app"));
+        for bad in ["relative/dir", "/a\u{1b}[31m", "/a\u{202e}b", ""] {
+            assert_eq!(cwd_of(bad), None, "{bad:?}");
+        }
+        let wire = serde_json::to_string(&claude(&[user.clone(), entry("/r", "hi")], 5)[0].steps[0]).unwrap();
+        assert!(wire.contains(r#""cwd":"/r""#), "{wire}");
+        let none = serde_json::json!({ "type": "assistant", "timestamp": "2026-11-25T21:37:29.647Z", "uuid": "u2", "message": { "content": [{ "type": "text", "text": "hi" }] } }).to_string();
+        assert!(!serde_json::to_string(&claude(&[user, none], 5)[0].steps[0]).unwrap().contains("cwd"));
     }
 
     /// A Claude transcript shaped like 2.1.309's (the entry types and fields a

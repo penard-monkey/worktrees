@@ -1564,7 +1564,7 @@ function mockToolTurns(now: number, place: string, harness: string): MockTurn[] 
 // escape and a file the host refuses; a user message with an image; a Read of
 // an image in the place and one in /tmp; and, with `&filler=N`, N turns above
 // them so the images sit below the fold (`chat-image-browser.mjs`).
-function mockImageTurns(now: number, place: string, filler: number, extra = false): MockTurn[] {
+function mockImageTurns(now: number, place: string, filler: number, extra = false, cwdTurn = false): MockTurn[] {
   const f = Array.from({ length: filler }, (_, i): MockTurn => ({
     at: now - 3000 - (filler - i) * 20, user: `Earlier question ${i + 1}.`, tools: [], truncated: false,
     reply: `Earlier answer ${i + 1}, a few lines long so the list is taller than the pane.\n\nSecond paragraph of answer ${i + 1}, which says nothing more.`,
@@ -1590,7 +1590,18 @@ function mockImageTurns(now: number, place: string, filler: number, extra = fals
       "Not an image: ![Notes](notes.txt)",
     ].join("\n\n") },
   ];
+  // `&imgcwd=1`: replies whose entry recorded a cwd (`turns::Step::Text.cwd`),
+  // for the case the owner hit in the otterly-go (main) chat, 2026-11-25: the
+  // agent stood in another place's tree and linked a path relative to it; and
+  // one that stood in a subfolder of its own place.
+  const cwdSteps: Record<string, unknown>[] = cwdTurn ? [
+    { kind: "text", at: now - 90, cwd: `${place}/.worktrees/ot-v1`, text: "In the other tree: ![Home](.worktrees-attachments/agent/internet-home.png)" },
+    { kind: "text", at: now - 80, cwd: `${place}/app`, text: "In a subfolder: ![Sub](shots/in-app.png)" },
+    { kind: "text", at: now - 70, text: "No cwd: ![Root](.worktrees-attachments/agent/at-root.png)" },
+  ] : [];
   return [...f,
+    ...(cwdTurn ? [{ at: now - 100, user: "Show me what you saved.", truncated: false, steps: cwdSteps,
+      reply: cwdSteps.map((x) => x.text).join("\n\n"), tools: [] } as MockTurn] : []),
     { at: now - 200, user: "Look at this one: ![mine](shots/mine.png)", reply: "I see it.", tools: [], truncated: false },
     { at: now - 120, user: "Render a design preview and show it to me.", truncated: false, steps,
       reply: steps.filter((x) => x.kind === "text").map((x) => x.text).join("\n\n"), tools: ["Read", "Read"] },
@@ -1722,7 +1733,7 @@ function mockTurnsAt(repo: string, slug: string) {
     return t;
   }
   if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "images") {
-    t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1");
+    t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1", new URLSearchParams(location.search).get("imgcwd") === "1");
     mockTurns.set(key, t);
     return t;
   }
@@ -4758,12 +4769,24 @@ Phase 3: Frontend pane and mock harness
       if (given.startsWith("/")) {
         if (!given.startsWith(place + "/")) throw outside;
         rel = given.slice(place.length + 1);
-      } else rel = given.replace(/^(\.\/)+/, "");
+      } else {
+        rel = given.replace(/^(\.\/)+/, "");
+        // The reply's own cwd, when inside the place (`safepath::place_image_from`):
+        // the joined path is the file, and the root is tried when it has none.
+        const cwd = String(args.cwd ?? "").replace(/\/+$/, "");
+        if (cwd.startsWith(place + "/") && !cwd.split("/").includes("..") && !rel.split("/").some((x) => x === "..")) rel = `${cwd.slice(place.length + 1)}/${rel}`;
+      }
       if (rel.split("/").some((x) => x === ".." || x === "")) throw outside;
       const ext = /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase();
       const mimes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml" };
       if (!ext || !mimes[ext]) throw `not an image: ${args.path}`;
-      if (args.slug === "(main)" && rel.startsWith(".worktrees/")) throw outside;
+      // (main)'s root holds every other place's tree: a real folder there is said
+      // to be that place's (`safepath::main_refusal`), a link is one voice.
+      if (args.slug === "(main)" && rel.startsWith(".worktrees/")) {
+        const [, slug, ...inner] = rel.split("/");
+        if (!slug || !inner.length || (rel.split("/").pop() ?? "").startsWith("linked")) throw outside;
+        throw `in place ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
+      }
       const base = rel.split("/").pop() ?? "";
       if (base.startsWith("linked")) throw outside;
       if (base.startsWith("missing")) throw `not found: ${args.path}`;
