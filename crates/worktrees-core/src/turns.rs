@@ -413,7 +413,7 @@ pub fn latest(harness: &str, lines: &[String], n: usize, openers: &[Opener]) -> 
 
 /// Every turn in a Claude transcript's `lines`, as [`claude`] reads them.
 fn claude_turns(lines: &[String]) -> Vec<Turn> {
-    let mut r = ClaudeReader::default();
+    let mut r = ClaudeReader { track_rewinds: true, ..ClaudeReader::default() };
     for l in lines {
         r.feed(l);
     }
@@ -448,6 +448,18 @@ struct ClaudeReader {
     early: Option<(String, String)>,
     /// … or an attachment an earlier removal names.
     late: Option<(String, String)>,
+    /// Each person's line that began a turn: (its turn, its `uuid`, its
+    /// `parentUuid`). A line Claude took back (Esc on a message it has not
+    /// answered: 2.1.332 REWINDS it) is a leaf of its parent that a later
+    /// line then shares ([`ClaudeReader::rewound`]).
+    prompts: Vec<(usize, String, String)>,
+    /// The `parentUuid` of every user or assistant entry read: a `uuid` named
+    /// here has a reply, or a next step, in the conversation.
+    continued: HashSet<String>,
+    /// Whether to keep the two above: only a reader that will call
+    /// [`ClaudeReader::finish`] needs them (the full-history [`Indexer`] reads
+    /// every line of a transcript and never does).
+    track_rewinds: bool,
 }
 
 impl ClaudeReader {
@@ -455,7 +467,6 @@ impl ClaudeReader {
         self.reached = None;
         self.early = None;
         self.late = None;
-        let ClaudeReader { turns, queued, absorbed, reached, early, late } = self;
         if !(l.contains("\"type\":\"user\"")
             || l.contains("\"type\":\"assistant\"")
             || l.contains("\"type\":\"attachment\"")
@@ -468,6 +479,12 @@ impl ClaudeReader {
         if v.get("isSidechain").and_then(|s| s.as_bool()) == Some(true) {
             return;
         }
+        if self.track_rewinds && matches!(v.get("type").and_then(|t| t.as_str()), Some("user" | "assistant")) {
+            if let Some(p) = v.get("parentUuid").and_then(|p| p.as_str()) {
+                self.continued.insert(p.to_string());
+            }
+        }
+        let ClaudeReader { turns, queued, absorbed, reached, early, late, prompts, track_rewinds, .. } = self;
         let at = v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::sysclock::parse_iso8601);
         let content = v.pointer("/message/content");
         match v.get("type").and_then(|t| t.as_str()) {
@@ -523,6 +540,11 @@ impl ClaudeReader {
                     *reached = absorb(turns, at, claude_entry(&v, &text), text);
                     if turns.len() > before {
                         turns[before].id = uuid_of(&v);
+                        if *track_rewinds && turns[before].notice.is_none() {
+                            if let (Some(u), Some(p)) = (v.get("uuid").and_then(|u| u.as_str()), v.get("parentUuid").and_then(|p| p.as_str())) {
+                                prompts.push((before, u.to_string(), p.to_string()));
+                            }
+                        }
                     }
                 } else if let (Some(serde_json::Value::Array(blocks)), Some(turn)) = (content, turns.last_mut()) {
                     answered(turn, &v, blocks, at);
@@ -559,7 +581,25 @@ impl ClaudeReader {
         }
     }
 
+    /// The turns whose person's line Claude took back. Esc on a message
+    /// Claude has not answered REWINDS it (2.1.332): the line leaves the
+    /// conversation and its text returns to the input box, and the transcript
+    /// keeps the entry with NOTHING marking it. What shows it is the next
+    /// line: it hangs from the same parent, so the old one is a leaf beside it
+    /// (`stop-restore/rewind-transcript.jsonl`). A line with a reply, or one
+    /// nothing later shares a parent with, is the conversation's.
+    fn rewound(&self) -> HashSet<usize> {
+        let mut gone = HashSet::new();
+        for (i, (turn, uuid, parent)) in self.prompts.iter().enumerate() {
+            if !self.continued.contains(uuid) && self.prompts[i + 1..].iter().any(|(_, _, p)| p == parent) {
+                gone.insert(*turn);
+            }
+        }
+        gone
+    }
+
     fn finish(self) -> Vec<Turn> {
+        let gone = self.rewound();
         let ClaudeReader { mut turns, queued, absorbed, .. } = self;
         let mut inserted = vec![0; turns.len()];
         for q in queued.into_iter().filter(|q| {
@@ -568,6 +608,11 @@ impl ClaudeReader {
             turns[q.turn].steps.insert(q.step + inserted[q.turn], Step::User { at: q.at, text: q.text });
             inserted[q.turn] += 1;
         }
+        let mut at = 0;
+        turns.retain(|_| {
+            at += 1;
+            !gone.contains(&(at - 1))
+        });
         unique_ids(&mut turns);
         turns
     }
@@ -4415,5 +4460,58 @@ mod tests {
         assert_eq!(got.last().unwrap().user.as_deref(), Some("question 39"));
         assert!(got.iter().all(|t| t.user.is_some()));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn rewind_fixture() -> Vec<String> {
+        include_str!("../tests/fixtures/claude-screen/2.1.332/stop-restore/rewind-transcript.jsonl").lines().map(str::to_string).collect()
+    }
+
+    /// Claude 2.1.332 REWINDS a message that Esc stops before it is answered:
+    /// the entry stays in the transcript with nothing marking it, and the
+    /// next message hangs from the SAME parent. Three such lines, then a
+    /// message that went on to a reply (a sibling too, with a child), a queued
+    /// one the turn absorbed, and a second turn's: only the lines the
+    /// conversation still holds are turns.
+    #[test]
+    fn a_message_claude_took_back_is_not_a_turn() {
+        let said: Vec<String> = claude(&rewind_fixture(), 50).into_iter().filter(|t| t.notice.is_none()).filter_map(|t| t.user).collect();
+        assert_eq!(
+            said,
+            vec![
+                "tell me a long story about a lighthouse",
+                "write a very long story about a lighthouse keeper, at least 800 words",
+                "and make it rhyme please",
+                "write a very long story about a dragon, at least 800 words",
+                "and make it about cheese",
+                // The last one was taken back too, and nothing has followed
+                // it: see the next test.
+                "why is tailscale a requirement",
+            ],
+            "{said:?}"
+        );
+    }
+
+    /// Until the next message the transcript cannot say a line was taken back
+    /// (the host's stop answer does, `restored`): the newest line is a turn.
+    #[test]
+    fn a_taken_back_message_is_a_turn_until_another_follows_it() {
+        let lines = rewind_fixture();
+        let upto = lines.iter().position(|l| l.contains("7e63b8a3")).unwrap();
+        let said: Vec<String> = claude(&lines[..=upto], 50).into_iter().filter_map(|t| t.user).collect();
+        assert!(said.last().is_some_and(|t| t.starts_with("why is tailscale")), "{said:?}");
+    }
+
+    /// A line with a reply is the conversation's even when a later one shares
+    /// its parent (a fork, a resume): only a LEAF is taken back.
+    #[test]
+    fn a_sibling_with_a_reply_stays() {
+        use serde_json::json;
+        let line = |ty: &str, uuid: &str, parent: &str, text: &str| {
+            let content = if ty == "user" { json!(text) } else { json!([{"type": "text", "text": text}]) };
+            json!({"type": ty, "uuid": uuid, "parentUuid": parent, "timestamp": "2026-11-25T21:37:52.895Z", "message": {"role": ty, "content": content}}).to_string()
+        };
+        let lines = vec![line("user", "a", "p", "first"), line("assistant", "r", "a", "reply"), line("user", "b", "p", "second")];
+        let said: Vec<String> = claude(&lines, 10).into_iter().filter_map(|t| t.user).collect();
+        assert_eq!(said, vec!["first", "second"]);
     }
 }
