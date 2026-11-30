@@ -1440,6 +1440,13 @@ export const START_REREAD_MS = [500, 1000, 2000, 4000, 8000, 15000] as const;
  *  another read is on its way (`START_REREAD_MS`). */
 export const startingUp = (v: ChatView) => noSessionYet(v.turns.error) && v.startMisses > 0 && v.startMisses <= START_REREAD_MS.length;
 
+/** The start re-reads ran out and the place's Claude still has no session
+ *  file, with no prompt this app could read in front of it: Claude sits on a
+ *  screen the app cannot read (a picker or dialog it does not know), or is not
+ *  running Claude's composer at all. Not "starting", and not a raw error: the
+ *  terminal is the one place that screen can be answered. */
+export const waitingOnUnreadScreen = (v: ChatView) => noSessionYet(v.turns.error) && !startingUp(v) && !(v.prompt.data?.waiting);
+
 export const CHANGED = "Not sent: the prompt changed before the answer reached it. Someone may have answered it in the terminal.";
 
 const fpOf = (p: AgentPrompt | null) => (p && p.waiting && p.readable ? p.fingerprint : null);

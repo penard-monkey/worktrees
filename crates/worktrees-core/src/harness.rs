@@ -290,6 +290,16 @@ pub trait Adapter: Sync {
         ResumeTarget::NotNamed
     }
 
+    /// The conversation of the place at `cwd` that was started under
+    /// `session` (`--name`), when this harness records the name where it can
+    /// be read back: Claude's transcripts (`claudename`). A reopen then
+    /// resumes it by id, and the harness's own picker never shows. `None`
+    /// for a harness that names its conversations no such way, and for no
+    /// match: the resume is then `resume_target`'s, or the harness's own.
+    fn resume_named(&self, _project: &Project, _cwd: &str, _session: &str) -> Option<String> {
+        None
+    }
+
     /// Whether a resume requested in `cwd` may actually be launched. Claude's
     /// `-r` is harmless with nothing to resume. Codex needs a conversation
     /// HERE: it resumes by exact id now (`resume_target`), and the `--last`
@@ -425,6 +435,10 @@ impl Adapter for Claude {
 
     fn session_present(&self, project: &Project, cwd: &str) -> bool {
         project.claude_session_present(cwd)
+    }
+
+    fn resume_named(&self, project: &Project, cwd: &str, session: &str) -> Option<String> {
+        crate::claudename::named_resume_id(&project.claude_config_root(), cwd, session)
     }
 
     fn activity(&self, scan: &Scan, canonical: &str, path: &str) -> Option<Activity> {

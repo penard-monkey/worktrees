@@ -76,6 +76,11 @@ const kimiMissing = () => new URLSearchParams(location.search).get("kimi") === "
 /** `?claudestart=<ms>`: how long after the page loads every Claude has written
  *  no session file yet (`agent_turns`). */
 const mockClaudeStartMs = Number(new URLSearchParams(location.search).get("claudestart") ?? 0) || 0;
+/** `?unreadscreen`: every Claude is sitting on a screen the host cannot read
+ *  (Claude 2.1.332's resume picker, before the reader knew it): no session file
+ *  ever, and `agent_prompt` finds no prompt. The chat must say so in words once
+ *  its start re-reads run out, never end on the raw error. */
+const mockUnreadScreen = new URLSearchParams(location.search).has("unreadscreen");
 const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
@@ -6514,6 +6519,9 @@ Phase 3: Frontend pane and mock harness
       // `?claudestart=<ms>`: every Claude is still starting for that long
       // after the page loads, with no session file written yet (about a
       // second on 2.1.318), as a chat opened with a new session meets it.
+      if (harness === "claude" && mockUnreadScreen) {
+        throw `the claude in ${mockAgentSession(args.slug)} has written no session file yet`;
+      }
       if (harness === "claude" && performance.now() < mockClaudeStartMs) {
         throw `the claude in ${mockAgentSession(args.slug)} has written no session file yet`;
       }

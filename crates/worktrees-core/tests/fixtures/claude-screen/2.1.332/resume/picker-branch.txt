@@ -1,0 +1,31 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Resume session
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ⌕ Search…                                                                                                        │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+    repo · main
+
+  ❯ Apple
+    37 seconds ago · main · 428.7KB
+
+    Grape
+    4 minutes ago · main · 427.9KB
+
+    Fig
+    5 minutes ago · main · 427.8KB
+
+    Elder
+    5 minutes ago · main · 427.8KB
+
+    Date
+    5 minutes ago · main · 427.9KB
+
+    Cherry
+    6 minutes ago · main · 427.9KB
+
+    Banana
+    6 minutes ago · main · 427.9KB
+
+  Ctrl+A to show all projects · Ctrl+B to show all branches · Ctrl+W to only show current worktree · Space to preview
+  · Ctrl+R to rename · Type to search · Enter to resume · Esc to close
