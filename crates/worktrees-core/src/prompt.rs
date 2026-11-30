@@ -3521,6 +3521,60 @@ mod tests {
         assert!(composer_holds(multi!("tokens-40"), &tokens, Some(24)));
     }
 
+    macro_rules! long80 {
+        ($n:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.332/multiline/long-80x24-", $n, ".e.txt"))
+        };
+    }
+
+    /// Claude 2.1.332 at 80x24, one 777-byte paragraph pasted 152 bytes a call
+    /// (the chat message that stopped "after about 608 of 777 bytes"). Once the
+    /// box outgrows its 7-row window it scrolls, and the prompt row goes with
+    /// its top rows: the top edge turns into `─── ↑ N more ───`, with no `❯`
+    /// under it. The reader must still see the box, and what it holds.
+    #[test]
+    fn a_scrolled_box_of_2_1_332_is_read_as_what_it_holds() {
+        let text = "the quick brown fox jumps over the lazy dog while everyone watches the long running build finish before lunch and then some more words follow ".repeat(50);
+        let text = &text[..777];
+        let frames = [long80!("0"), long80!("1"), long80!("2"), long80!("3"), long80!("4"), long80!("5")];
+        let mut went_in = String::new();
+        for (i, chunk) in text.as_bytes().chunks(152).enumerate() {
+            went_in.push_str(std::str::from_utf8(chunk).unwrap());
+            assert!(composer_holds(frames[i], &went_in, Some(24)), "after call {} ({} bytes)", i + 1, went_in.len());
+        }
+        let (_, shown) = agent::composer_box(frames[3]).expect("the scrolled box is still a box");
+        assert_eq!(shown, box_window(24), "a scrolled box shows exactly its window");
+        // A window is full, so it is not "whole": its start may be above.
+        assert!(!read_box(frames[3], Some(24)).unwrap().1);
+        // Safety kept: someone's text typed after the paste is not the message,
+        // and a message that merely contains an arrow row is not a box top.
+        let typed = frames[3].replace("the lazy", "the lazy TYPED");
+        assert!(!composer_holds(&typed, &text[..608], Some(24)), "typed in a scrolled box");
+        assert!(!composer_holds(frames[3], &text[..456], Some(24)), "more than the message");
+        assert!(agent::draft_from_screen(frames[3]).is_some() && agent::prompt_box_on_screen(frames[3]));
+        assert!(!agent::prompt_box_on_screen("  ─── ↑ 2 more ───\n  text\n────\n  status\n"), "indented: a message's row");
+        let (top, close) = agent::prompt_box_edges(frames[3]).unwrap();
+        assert_eq!(close - top - 1, box_window(24));
+        // And the real send, through feed_claude's own looks.
+        let t = std::cell::Cell::new(0u64);
+        let calls = std::cell::RefCell::new(Vec::<usize>::new());
+        let got = feed_claude(
+            text,
+            Some((24, 80)),
+            |b| {
+                calls.borrow_mut().push(b.len());
+                Ok(())
+            },
+            || Some(match calls.borrow().len() {
+                0 => include_str!("../tests/fixtures/claude-screen/2.1.332/multiline/empty-80x24.e.txt"),
+                n => frames[(n - 1).min(5)],
+            }.to_string()),
+            || t.get(),
+            |ms| t.set(t.get() + ms),
+        );
+        assert_eq!(got, Ok(()), "calls: {:?}", calls.borrow());
+    }
+
     /// Someone typing steadily through the proof before Enter: a stop, no Enter,
     /// and not "could not be confirmed" eight seconds later.
     #[test]

@@ -27,7 +27,9 @@ Each draft went in by `tmux paste-buffer -p`, one line per paste unless noted:
 
 ## What Claude does with a paste: undocumented, so re-measure on upgrade
 
-`docs/claude-paste-manual-checks.md` says how. On 2.1.318, with these flags:
+`docs/claude-paste-manual-checks.md` says how. On 2.1.318, with these flags (2.1.332 is
+re-measured beside it in `../../2.1.332/multiline/README.md`: one difference, a scrolled
+box has no prompt row):
 
 | What | Measured | Where it matters |
 |---|---|---|
