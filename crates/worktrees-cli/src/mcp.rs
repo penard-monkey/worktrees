@@ -1309,6 +1309,15 @@ impl Server {
                  to reach a place directly; it must name an existing place. To answer a message, \
                  pass its id as `reply_to` so the question and its answer stay threaded. Your own place is filled in as the \
                  sender automatically. The recipient reads it with `messages` or `wait`. \
+                 Filing wakes nobody: the result's `note` says whether an agent runs there and \
+                 whether it will see the message, and `recipient` is the same in data: \
+                 `state` (none, busy, waiting, idle, unknown), `provider`, `session` (the name a \
+                 Claude is messaged by), for an idle agent `notify` — the one line that \
+                 reaches it now (Claude's own SendMessage to its session, or `send` to a Codex, \
+                 pi or kimi place) — and `engine_wakes` when the app, while it runs with that \
+                 beta on, types one line into an idle workspace chat or idea conversation to say \
+                 a message waits (it never does so for a place). If the agent is idle and it \
+                 matters, do what `notify` says. \
                  Plain text, up to 8 KB.",
                 serde_json::json!({
                     "type": "object",
@@ -2076,17 +2085,27 @@ impl Server {
                     };
                     let from = format!("{my_name}:{}", me.slug);
                     return match messages::post_routed(&dir, &own_log, &from, &r.conv.id, &s("text"), reply_to, None, routed.as_deref(), messages::now_ms()) {
-                        Ok(m) => Ok(text_ok(
-                            &serde_json::to_string_pretty(&serde_json::json!({
-                                "id": m.id,
-                                "from": m.from,
-                                "to": r.addr.text(),
-                                "created": m.created,
-                                "reply_to": m.reply_to,
-                                "note": routed_note.as_deref().unwrap_or("Filed in the idea conversation's inbox. It sees it with messages, or wakes from wait, and replies to your qualified address."),
-                            }))
-                            .unwrap_or_default(),
-                        )),
+                        Ok(m) => {
+                            let addr = r.addr.text();
+                            let act = idea_recipient_activity(&addr, &r.conv.id);
+                            let base = routed_note.as_deref().unwrap_or("Filed in the idea conversation's inbox; it replies to your qualified address.");
+                            Ok(text_ok(
+                                &serde_json::to_string_pretty(&with_recipient(
+                                    serde_json::json!({
+                                        "id": m.id,
+                                        "from": m.from,
+                                        "to": addr,
+                                        "created": m.created,
+                                        "reply_to": m.reply_to,
+                                    }),
+                                    base,
+                                    &act,
+                                    &addr,
+                                    idea_wake(&m.from),
+                                ))
+                                .unwrap_or_default(),
+                            ))
+                        }
                         Err(e) => Ok(text_err(&e)),
                     };
                 }
@@ -2104,28 +2123,38 @@ impl Server {
                     };
                     let from = format!("{my_name}:{}", me.slug);
                     return match messages::post_routed(&dir, &own_log, &from, &r.addr.conv, &s("text"), reply_to, None, routed.as_deref(), messages::now_ms()) {
-                        Ok(m) => Ok(text_ok(
-                            &serde_json::to_string_pretty(&serde_json::json!({
-                                "id": m.id,
-                                "from": m.from,
-                                "to": r.addr.text(),
-                                "created": m.created,
-                                "reply_to": m.reply_to,
-                                "note": routed_note.as_deref().unwrap_or("Filed in the workspace chat's inbox. Its agent sees it with messages, or wakes from wait, and replies to your qualified address."),
-                            }))
-                            .unwrap_or_default(),
-                        )),
+                        Ok(m) => {
+                            let addr = r.addr.text();
+                            let act = chat_recipient_activity(&addr, &r.chat.id);
+                            let base = routed_note.as_deref().unwrap_or("Filed in the workspace chat's inbox; it replies to your qualified address.");
+                            Ok(text_ok(
+                                &serde_json::to_string_pretty(&with_recipient(
+                                    serde_json::json!({
+                                        "id": m.id,
+                                        "from": m.from,
+                                        "to": addr,
+                                        "created": m.created,
+                                        "reply_to": m.reply_to,
+                                    }),
+                                    base,
+                                    &act,
+                                    &addr,
+                                    chat_wake(&m.from),
+                                ))
+                                .unwrap_or_default(),
+                            ))
+                        }
                         Err(e) => Ok(text_err(&e)),
                     };
                 }
-                let (dir, from, to, foreign) = match self.target(&to) {
+                let (dir, from, to, foreign, other) = match self.target(&to) {
                     Ok(Target::Local(t)) => {
                         if t == me.slug {
                             return Ok(text_err(&format!(
                                 "you are in {t}; a report goes to ANOTHER place (with no `to`, the nearest live lane above yours, else (main))"
                             )));
                         }
-                        (own_log.clone(), me.slug.clone(), t, None)
+                        (own_log.clone(), me.slug.clone(), t, None, None)
                     }
                     Ok(Target::Foreign { project: fp, name, place }) => {
                         // The per-TARGET hub-copy refusal (§5.4): mail filed in
@@ -2142,22 +2171,32 @@ impl Server {
                             return Ok(text_err("this project has no registry name to sign a cross-project message with"));
                         };
                         let addr = format!("{name}:{}", place.slug);
-                        (messages::dir(std::path::Path::new(&fp.git_common)), format!("{my_name}:{}", me.slug), place.slug, Some(addr))
+                        (messages::dir(std::path::Path::new(&fp.git_common)), format!("{my_name}:{}", me.slug), place.slug, Some(addr), Some(fp))
                     }
                     Err(e) => return Ok(text_err(&e)),
                 };
                 match messages::post_routed(&dir, &own_log, &from, &to, &s("text"), reply_to, None, routed.as_deref(), messages::now_ms()) {
-                    Ok(m) if foreign.is_some() => Ok(text_ok(
-                        &serde_json::to_string_pretty(&serde_json::json!({
-                            "id": m.id,
-                            "from": m.from,
-                            "to": foreign,
-                            "created": m.created,
-                            "reply_to": m.reply_to,
-                            "note": "Filed in that project's log. Its agent sees it with messages, or wakes from wait, and replies to your qualified address.",
-                        }))
-                        .unwrap_or_default(),
-                    )),
+                    Ok(m) if foreign.is_some() => {
+                        let addr = foreign.clone().unwrap_or_default();
+                        let act = recipient_activity(other.as_ref().unwrap_or(project), &m.to);
+                        let base = "Filed in that project's log; it replies to your qualified address.";
+                        Ok(text_ok(
+                            &serde_json::to_string_pretty(&with_recipient(
+                                serde_json::json!({
+                                    "id": m.id,
+                                    "from": m.from,
+                                    "to": foreign,
+                                    "created": m.created,
+                                    "reply_to": m.reply_to,
+                                }),
+                                base,
+                                &act,
+                                &addr,
+                                None,
+                            ))
+                            .unwrap_or_default(),
+                        ))
+                    }
                     // The write itself was refused. For a cross-project post
                     // the likeliest cause is a sandbox that lets this session
                     // write only its OWN repository's git dir (Codex's
@@ -2177,17 +2216,26 @@ impl Server {
                         foreign.as_deref().and_then(|a| a.split(':').next()).unwrap_or("that project"),
                         e.rsplit(": ").next().unwrap_or("the write was refused")
                     ))),
-                    Ok(m) => Ok(text_ok(
-                        &serde_json::to_string_pretty(&serde_json::json!({
-                            "id": m.id,
-                            "from": m.from,
-                            "to": m.to,
-                            "created": m.created,
-                            "reply_to": m.reply_to,
-                            "note": routed_note.as_deref().unwrap_or("Filed. The recipient sees it with messages, or wakes from wait."),
-                        }))
-                        .unwrap_or_default(),
-                    )),
+                    Ok(m) => {
+                        let act = recipient_activity(project, &m.to);
+                        let base = routed_note.as_deref().unwrap_or("Filed.");
+                        Ok(text_ok(
+                            &serde_json::to_string_pretty(&with_recipient(
+                                serde_json::json!({
+                                    "id": m.id,
+                                    "from": m.from,
+                                    "to": m.to,
+                                    "created": m.created,
+                                    "reply_to": m.reply_to,
+                                }),
+                                base,
+                                &act,
+                                &m.to,
+                                None,
+                            ))
+                            .unwrap_or_default(),
+                        ))
+                    }
                     Err(e) => Ok(text_err(&e)),
                 }
             }
@@ -3567,6 +3615,187 @@ fn report_live(project: &Project) -> Box<dyn Fn(&str) -> bool + '_> {
         return Box::new(move |s: &str| v.iter().any(|x| x == s));
     }
     Box::new(worktrees_core::lineage::live_reader(project))
+}
+
+/// What the sender's server can know about the agent a report was filed for,
+/// from the ONE reader `place_status` and `wait` use
+/// (`activity::place_activity`; a workspace chat's is
+/// `workspacechats::chat_activity`, an idea conversation's
+/// `ideainbox::activity`), and what that means for whether the message will be
+/// SEEN. Filing a message wakes nobody (nothing here types into a pane or
+/// writes to an agent's socket): a Claude reads its log when it calls
+/// `messages` or while a `wait` runs, and `wait` leaves no trace a sender's
+/// server can read, except that a call in progress reads as `busy`. So `busy`
+/// is worded as "unless it is inside `wait`", and `idle` too, because the
+/// sender should not have to know that.
+///
+/// The one thing that does wake a recipient is the engine's wake line
+/// (`worktrees_api::workspacewake`, `ideawake`): while the app runs with that
+/// beta on, serve's poll types one line into an idle workspace chat or idea
+/// conversation that has a message its rule covers. `wake` is that rule's
+/// answer for this sender and recipient ([`chat_wake`], [`idea_wake`]); a
+/// place is never woken. This server cannot see whether the app runs, so the
+/// note says it as a condition.
+///
+/// `recipient` is the machine-readable half: `state`, and when there is an
+/// agent, `provider`, `session` (the name a Claude is messaged by) and, for an
+/// idle one, `notify` (the one line that reaches it now); `engine_wakes` when
+/// the wake line covers it. `addr` is how a sender names the place to MCP
+/// `send`.
+pub(crate) fn recipient_report(act: &activity::Activity, addr: &str, wake: Option<Wake>) -> (serde_json::Value, String) {
+    use activity::State;
+    let claude = act.provider == Some("claude");
+    let who = act.provider.map_or_else(|| "its agent".to_string(), |p| format!("its {p} agent"));
+    let notify = match (claude, act.session.as_deref()) {
+        (true, Some(session)) => Some(format!("SendMessage to \"{session}\"")),
+        (true, None) => Some("SendMessage to its session name (place_status shows it)".to_string()),
+        (false, _) => Some(format!("send to \"{addr}\"")),
+    };
+    let woken = |when: &str| {
+        wake.map_or_else(String::new, |w| {
+            format!(" While the app runs with the {} beta on, it types one line into the {} {when} to say a message waits.", w.beta, w.noun)
+        })
+    };
+    let (note, notify) = match act.state {
+        State::None => (
+            format!(
+                "No agent is running in {addr}. The message waits in its log and is read when the place is next opened and its agent calls `messages`.{}",
+                woken("once it runs and sits idle with this unread")
+            ),
+            None,
+        ),
+        State::Idle => (
+            match wake {
+                None => format!(
+                    "{} is running but idle. Unless it is inside `wait`, it will not see this until it calls `messages`. To notify it now: {}.",
+                    cap(&who),
+                    notify.clone().unwrap_or_default()
+                ),
+                Some(w) => format!(
+                    "{} is running but idle. While the app runs with the {} beta on, it types one line into the {} within a minute to say a message waits; otherwise, unless it is inside `wait`, it will not see this until it calls `messages`. To notify it now: {}.",
+                    cap(&who),
+                    w.beta,
+                    w.noun,
+                    notify.clone().unwrap_or_default()
+                ),
+            },
+            notify,
+        ),
+        State::Busy => (
+            format!(
+                "{} is busy mid-turn. It reads nothing on its own: it sees this when it next calls `messages`, or now if it is inside `wait`, which wakes on it (this server cannot tell `wait` from other work).{}",
+                cap(&who),
+                woken("once it sits idle with this unread")
+            ),
+            None,
+        ),
+        State::Waiting => (
+            format!(
+                "{} is stopped on a prompt for the user (an approval or a question). It will not read this until that is answered and it calls `messages`.{}",
+                cap(&who),
+                woken("once it sits idle with this unread")
+            ),
+            None,
+        ),
+        State::Unknown => (
+            "A program no agent reports on runs in that place's session, so nothing says it reads messages. It is read when an agent there calls `messages`.".to_string(),
+            None,
+        ),
+    };
+    let mut r = serde_json::json!({ "state": act.state });
+    if let Some(p) = act.provider {
+        r["provider"] = serde_json::json!(p);
+    }
+    if let Some(s) = &act.session {
+        r["session"] = serde_json::json!(s);
+    }
+    if let Some(n) = notify {
+        r["notify"] = serde_json::json!(n);
+    }
+    if wake.is_some() && act.state != State::Unknown {
+        r["engine_wakes"] = serde_json::json!(true);
+    }
+    (r, note)
+}
+
+fn cap(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// The engine's wake line, where its rule covers a message: the beta it runs
+/// under and what the recipient is called.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wake {
+    beta: &'static str,
+    noun: &'static str,
+}
+
+/// Whether a message signed `from` wakes an idle workspace chat: the
+/// engine's own rule (`workspacewake::wakes_for`: a place or an idea
+/// conversation, never another chat).
+pub(crate) fn chat_wake(from: &str) -> Option<Wake> {
+    worktrees_api::workspacewake::wakes_for(from).then_some(Wake { beta: "Workspace chats", noun: "chat" })
+}
+
+/// Whether a message signed `from` wakes an idle idea conversation: the
+/// engine's own rule (`ideawake::wakes_for`: a place's message only).
+pub(crate) fn idea_wake(from: &str) -> Option<Wake> {
+    worktrees_api::ideawake::wakes_for(from).then_some(Wake { beta: "Ideas", noun: "conversation" })
+}
+
+/// A place's agent as `report` reads it: the core reader, or a test's fixed
+/// answer (`TEST_ACTIVITY`, keyed by the address asked — a test never reads
+/// real panes). Unset in a test: nobody is running.
+pub(crate) fn recipient_activity(project: &Project, slug: &str) -> activity::Activity {
+    let _ = project;
+    #[cfg(test)]
+    {
+        return TEST_ACTIVITY.with(|t| t.borrow().get(slug).cloned()).unwrap_or_else(activity::Activity::none);
+    }
+    #[cfg(not(test))]
+    activity::place_activity(project, slug, &project.place_dir(slug))
+}
+
+/// A workspace chat's agent, by its address text, the same way.
+pub(crate) fn chat_recipient_activity(addr: &str, conv: &str) -> activity::Activity {
+    probed_activity(addr, |probes| worktrees_core::workspacechats::chat_activity(probes, conv))
+}
+
+/// An idea conversation's agent, by its address text, the same way.
+pub(crate) fn idea_recipient_activity(addr: &str, conv: &str) -> activity::Activity {
+    probed_activity(addr, |probes| worktrees_core::ideainbox::activity(probes, conv))
+}
+
+/// A Claude session's activity read from the live probes by `read`, or in a
+/// test the fixed answer for `addr`.
+fn probed_activity(addr: &str, read: impl FnOnce(&[agent::ClaudeProbe]) -> activity::Activity) -> activity::Activity {
+    let _ = addr;
+    #[cfg(test)]
+    {
+        let _ = read;
+        return TEST_ACTIVITY.with(|t| t.borrow().get(addr).cloned()).unwrap_or_else(activity::Activity::none);
+    }
+    #[cfg(not(test))]
+    {
+        let panes = tmux::PaneList::fetch();
+        let probes = agent::live_probes_in(panes.as_ref());
+        read(&probes)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_ACTIVITY: std::cell::RefCell<std::collections::HashMap<String, activity::Activity>> = std::cell::RefCell::new(Default::default());
+}
+
+/// Put the sender's note and the recipient's state into a `report` result.
+/// `base` is the note the path already had (a route's words, or "Filed.").
+fn with_recipient(mut result: serde_json::Value, base: &str, act: &activity::Activity, addr: &str, wake: Option<Wake>) -> serde_json::Value {
+    let (r, said) = recipient_report(act, addr, wake);
+    result["note"] = serde_json::json!(format!("{base} {said}"));
+    result["recipient"] = r;
+    result
 }
 
 /// A test's answer to "is the chat that started this lane running".
@@ -5259,6 +5488,103 @@ mod tests {
         out
     }
 
+    /// Fix what `report` reads about the recipients named by key (a slug, or a
+    /// chat's address) for the closure; every other key reads "no agent".
+    fn with_activity<T>(rows: &[(&str, activity::Activity)], f: impl FnOnce() -> T) -> T {
+        TEST_ACTIVITY.with(|t| *t.borrow_mut() = rows.iter().map(|(k, a)| (k.to_string(), a.clone())).collect());
+        let out = f();
+        TEST_ACTIVITY.with(|t| t.borrow_mut().clear());
+        out
+    }
+
+    fn agent_act(provider: &'static str, state: activity::State, session: &str) -> activity::Activity {
+        activity::Activity { provider: Some(provider), state, last_done: None, session: Some(session.into()), reason: None }
+    }
+
+    /// The four states a sender must be told about, for ONE filing path.
+    /// `file` files a report and answers the result's body; `key` is how the
+    /// path's recipient is looked up and `addr` what a sender passes to `send`.
+    /// `wake` is the beta under which the engine's wake line covers this
+    /// sender and recipient (`workspacewake`, `ideawake`), or `None` when it
+    /// never wakes it: every note then says so, or says nothing of it.
+    fn check_recipient_states(key: &str, addr: &str, wake: Option<&str>, file: &mut dyn FnMut() -> serde_json::Value) {
+        let woke = |r: &serde_json::Value| {
+            let note = r["note"].as_str().unwrap();
+            match wake {
+                Some(beta) => {
+                    assert!(note.contains(&format!("While the app runs with the {beta} beta on, it types one line into the")), "{note}");
+                    assert_eq!(r["recipient"]["engine_wakes"], true, "{r}");
+                }
+                None => {
+                    assert!(!note.contains("beta on") && !note.contains("types one line"), "{note}");
+                    assert!(r["recipient"].get("engine_wakes").is_none(), "{r}");
+                }
+            }
+        };
+        // No agent: said so, and when it will be read.
+        let r = with_activity(&[], &mut *file);
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("No agent is running in") && note.contains("next opened") && note.contains("calls `messages`"), "{note}");
+        assert!(!note.contains("wakes from wait"), "{note}");
+        assert_eq!(r["recipient"]["state"], "none", "{r}");
+        assert!(r["recipient"].get("notify").is_none(), "{r}");
+        woke(&r);
+        // Idle Claude: its own SendMessage, to the exact session name.
+        let r = with_activity(&[(key, agent_act("claude", activity::State::Idle, "proj-(main)"))], &mut *file);
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("running but idle") && note.to_lowercase().contains("unless it is inside `wait`"), "{note}");
+        assert!(note.contains("SendMessage to \"proj-(main)\""), "{note}");
+        assert!(!note.contains("MCP `send`") && !note.contains("send to"), "{note}");
+        assert_eq!(r["recipient"]["state"], "idle");
+        assert_eq!(r["recipient"]["session"], "proj-(main)");
+        assert_eq!(r["recipient"]["notify"], "SendMessage to \"proj-(main)\"");
+        woke(&r);
+        if wake.is_some() {
+            assert!(note.contains("within a minute"), "{note}");
+        }
+        // Idle Codex: MCP `send` to the place.
+        let r = with_activity(&[(key, agent_act("codex", activity::State::Idle, "p-x~agent~codex"))], &mut *file);
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("idle") && note.contains(&format!("send to \"{addr}\"")), "{note}");
+        assert!(!note.contains("SendMessage"), "{note}");
+        assert_eq!(r["recipient"]["provider"], "codex");
+        // Busy: reads nothing on its own, and the server cannot see `wait`.
+        let r = with_activity(&[(key, agent_act("claude", activity::State::Busy, "proj-(main)"))], &mut *file);
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("busy") && note.contains("next calls `messages`") && note.contains("inside `wait`"), "{note}");
+        assert!(r["recipient"].get("notify").is_none(), "{r}");
+        woke(&r);
+        // Waiting on a prompt.
+        let r = with_activity(&[(key, agent_act("claude", activity::State::Waiting, "s"))], &mut *file);
+        assert!(r["note"].as_str().unwrap().contains("stopped on a prompt"), "{r}");
+        woke(&r);
+    }
+
+    #[test]
+    fn a_report_to_a_place_says_whether_its_agent_will_see_it() {
+        let sc = scratch("rec-local");
+        let c = family(&sc);
+        let mut kid = server_in(&sc.root, &c, false);
+        check_recipient_states("b", "b", None, &mut || body(&call(&mut kid, "report", serde_json::json!({ "text": "done", "to": "b" }))));
+        // (main) too, by its own name.
+        check_recipient_states("(main)", "(main)", None, &mut || body(&call(&mut kid, "report", serde_json::json!({ "text": "done", "to": "(main)" }))));
+    }
+
+    /// A routed default (no `to`) keeps the route's words and adds the state.
+    #[test]
+    fn a_routed_report_keeps_its_route_note_and_adds_the_recipients_state() {
+        let sc = scratch("rec-routed");
+        let c = family(&sc);
+        let mut kid = server_in(&sc.root, &c, false);
+        let r = with_live(&["b", "a"], || {
+            with_activity(&[("b", agent_act("claude", activity::State::Idle, "p-b"))], || {
+                body(&call(&mut kid, "report", serde_json::json!({ "text": "done" })))
+            })
+        });
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("your starter b, which has an agent running") && note.contains("SendMessage to \"p-b\""), "{note}");
+    }
+
     fn inbox(root: &std::path::Path, place: &str) -> Vec<serde_json::Value> {
         let here = if place == "(main)" { root.to_path_buf() } else { root.join(".worktrees").join(place) };
         let mut s = server_in(root, &here, false);
@@ -5316,7 +5642,7 @@ mod tests {
         let mut kid = server_in(&sc.root, &c, false);
         let r = with_live(&["b"], || call(&mut kid, "report", serde_json::json!({ "text": "hi", "to": "(main)" })));
         assert_eq!(body(&r)["to"], "(main)");
-        assert_eq!(body(&r)["note"], "Filed. The recipient sees it with messages, or wakes from wait.");
+        assert!(body(&r)["note"].as_str().unwrap().starts_with("Filed. No agent is running in"), "{}", body(&r)["note"]);
         // (main) asks c; c answers with reply_to and no `to`: back to (main), not to b.
         let mut main = server_in(&sc.root, &sc.root, false);
         let q = call(&mut main, "report", serde_json::json!({ "text": "status?", "to": "c" }));
@@ -5328,7 +5654,7 @@ mod tests {
         let mut feat = server_in(&sc.root, &sc.root.join(".worktrees/feat"), false);
         let r = with_live(&["a", "b", "c"], || call(&mut feat, "report", serde_json::json!({ "text": "done" })));
         assert_eq!(body(&r)["to"], "(main)");
-        assert_eq!(body(&r)["note"], "Filed. The recipient sees it with messages, or wakes from wait.");
+        assert!(body(&r)["note"].as_str().unwrap().starts_with("Filed. No agent is running in"), "{}", body(&r)["note"]);
     }
 
     /// `from` is the place the SERVER resolved itself to, never an argument:
@@ -6340,6 +6666,13 @@ mod tests {
         assert_eq!(back["messages"][0]["reply_to"], serde_json::json!(qid));
     }
 
+    #[test]
+    fn a_report_to_another_project_says_whether_its_agent_will_see_it() {
+        let t = two("xp-rec");
+        let mut a = t.server(&t.alpha.join(".worktrees/lane"), Level::Read);
+        check_recipient_states("(main)", "beta:(main)", None, &mut || body(&call(&mut a, "report", serde_json::json!({ "to": "beta:(main)", "text": "hi" }))));
+    }
+
     /// Mail from another project stays waitable when reach is off: the filter
     /// is the carried `from`, matched literally, not a fresh resolution.
     #[test]
@@ -7299,6 +7632,43 @@ mod tests {
             assert_eq!(r["isError"], serde_json::json!(true), "{to}");
             assert!(says(&r).contains("is not an idea conversation linked to a workspace this project belongs to") || says(&r).contains("not an idea conversation's address"), "{to}: {}", says(&r));
         }
+    }
+
+    /// A place reporting to a workspace chat's inbox, and a chat reporting to a
+    /// place, both say whether the other end will see it.
+    #[test]
+    fn a_report_to_and_from_a_workspace_chat_says_whether_it_will_be_seen() {
+        let f = ws_fix("ws-rec");
+        let me = chat_addr(&f);
+        let mut lane = lane_server(&f, &f.sc.root, false);
+        check_recipient_states(&me, &me, Some("Workspace chats"), &mut || body(&call(&mut lane, "report", serde_json::json!({ "to": me, "text": "hi" }))));
+        let mut chat = ws_server(&f, Some(&f.conv), false);
+        check_recipient_states("(main)", "proj:(main)", None, &mut || body(&call(&mut chat, "report", serde_json::json!({ "to": "proj:(main)", "text": "hi" }))));
+        // Another chat of the workspace: a chat's message never wakes a chat.
+        let sib = worktrees_core::workspacechats::prepare_at(&f.root, &f.ws, |_| String::new()).unwrap();
+        let sib = format!("workspace:{}/{}", f.ws, sib.id);
+        check_recipient_states(&sib, &sib, None, &mut || body(&call(&mut chat, "report", serde_json::json!({ "to": sib, "text": "hi" }))));
+    }
+
+    /// A place reporting to an idea conversation, and the conversation
+    /// reporting to a place and to a chat of its workspace, all say whether
+    /// the other end will see it, and the engine's wake only where its rule
+    /// covers the sender (a place's message wakes a conversation, a
+    /// conversation's wakes a chat, nothing wakes a place).
+    #[test]
+    fn a_report_to_and_from_an_idea_conversation_says_whether_it_will_be_seen() {
+        use worktrees_core::ideasessions as sessions;
+        let f = ws_fix("idea-rec");
+        let idea = ideas::list_at(&f.ideas).unwrap().ideas.iter().find(|d| d.kind == ideas::Kind::Idea).and_then(|d| d.id.clone()).unwrap();
+        worktrees_core::workspaces::link_idea_at(&f.ws_file, &f.ws, &idea).unwrap();
+        let c = sessions::prepare_at(&f.ideas, &idea).unwrap();
+        let addr = format!("idea:{idea}/{}", c.id);
+        let mut lane = lane_server(&f, &f.sc.root, false);
+        check_recipient_states(&addr, &addr, Some("Ideas"), &mut || body(&call(&mut lane, "report", serde_json::json!({ "to": addr, "text": "hi" }))));
+        let mut conv = idea_server(&f, Some(&c.id), true);
+        check_recipient_states("(main)", "proj:(main)", None, &mut || body(&call(&mut conv, "report", serde_json::json!({ "to": "proj:(main)", "text": "hi" }))));
+        let chat = chat_addr(&f);
+        check_recipient_states(&chat, &chat, Some("Workspace chats"), &mut || body(&call(&mut conv, "report", serde_json::json!({ "to": chat, "text": "hi" }))));
     }
 
     /// The lane tools are refused, in words, outside the workspace's

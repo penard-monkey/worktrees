@@ -866,29 +866,37 @@ impl IdeaMode {
     fn report(&self, n: &Now, a: &Value) -> Result<Value, String> {
         let text = a.get("text").and_then(|v| v.as_str()).unwrap_or("");
         let to = opt_str(a, "to")?.ok_or("to is required: <project>:<slug>, or a chat's workspace:<ws>/<chat>")?;
-        let (dir, to_key, shown) = if Address::claims(&to) {
+        let (dir, to_key, shown, act) = if Address::claims(&to) {
             let addr = Address::parse(&to).ok_or_else(|| format!("{to:?} is not a chat's address: workspace:<ws>/<chat>"))?;
             if !self.workspaces(n)?.iter().any(|w| w.id == addr.ws) {
                 return Err(format!("{to} is not a chat of this idea's workspaces"));
             }
             chats::sibling_at(&self.ws_root, &addr.ws, &addr)?;
-            (chats::inbox_at(&self.ws_root, &addr.ws)?, addr.conv.clone(), addr.text())
+            let text = addr.text();
+            let act = super::chat_recipient_activity(&text, &addr.conv);
+            (chats::inbox_at(&self.ws_root, &addr.ws)?, addr.conv.clone(), text, act)
         } else {
             let (name, project, slug) = self.place(n, &to, true)?;
-            (messages::dir(Path::new(&project.git_common)), slug.clone(), format!("{name}:{slug}"))
+            let act = super::recipient_activity(&project, &slug);
+            (messages::dir(Path::new(&project.git_common)), slug.clone(), format!("{name}:{slug}"), act)
         };
         // An answer names a message in this conversation's own inbox, where
         // it arrived (`post_into`'s cross-log rule).
         let reply_to = opt_str(a, "reply_to")?;
         let m = messages::post_into(&dir, &self.inbox_path(), &self.address(), &to_key, text, reply_to.as_deref(), None, messages::now_ms())
             .map_err(|e| if ["text", "from ", "to ", "reply_to"].iter().any(|p| e.starts_with(p)) { e } else { format!("could not file the message for {shown}: the write was refused") })?;
+        // A conversation's message wakes an idle chat (`workspacewake`), never
+        // a place; the engine's rule answers it.
+        let wake = if Address::claims(&to) { super::chat_wake(&m.from) } else { None };
+        let (recipient, said) = super::recipient_report(&act, &shown, wake);
         Ok(json!({
             "id": m.id,
             "from": m.from,
             "to": shown,
             "created": m.created,
             "reply_to": m.reply_to,
-            "note": "Filed. Its agent sees it with messages or wait, and replies to this conversation's address.",
+            "note": format!("Filed; it replies to this conversation's address. {said}"),
+            "recipient": recipient,
         }))
     }
 
