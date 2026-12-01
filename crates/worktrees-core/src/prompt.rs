@@ -335,7 +335,8 @@ const CODEX_EMPTY_NOTES: &str = "Add notes";
 const RESUME_HEAD: &str = "Resume session";
 /// How the picker's key hints end while its list has the keyboard, and while
 /// its search field has it.
-const RESUME_FOOT: &str = "Esc to cancel";
+/// 2.1.316 ends them `Esc to cancel`, 2.1.332 `Enter to resume · Esc to close`.
+const RESUME_FOOTS: &[&str] = &["Esc to cancel", "Esc to close"];
 const RESUME_SEARCH_FOOT: &str = "Esc to clear";
 /// The head of a Claude question's key hints, which wrap in a narrow pane.
 const SELECT_FOOT: &str = "Enter to select";
@@ -1374,6 +1375,26 @@ struct ResumeList {
     /// Each conversation's rows, `start..end`: its title row, then Claude's
     /// rows about it.
     items: Vec<(usize, usize)>,
+    /// 2.1.332's `↑ k more` / `↓ k more` rows, which stand between the scope
+    /// row and the first conversation, and under the last.
+    above: Option<u32>,
+    below: Option<u32>,
+}
+
+impl ResumeList {
+    /// The list has the keyboard (its hints end as `RESUME_FOOTS` say).
+    fn listing(&self) -> bool {
+        RESUME_FOOTS.iter().any(|f| self.hints.ends_with(f))
+    }
+}
+
+/// 2.1.332's row for what a window leaves out: `    ↓ 3 more`.
+fn resume_more(row: &str) -> Option<(char, u32)> {
+    let rest = row.strip_prefix("    ")?;
+    let mut cs = rest.chars();
+    let c = cs.next().filter(|c| matches!(c, '↑' | '↓'))?;
+    let n = cs.as_str().strip_prefix(' ')?.strip_suffix(" more")?.parse().ok()?;
+    Some((c, n))
 }
 
 /// Claude's resume picker (`claude -r`; fixtures `2.1.316/resume/`), from
@@ -1404,14 +1425,24 @@ fn resume_list(rows: &[String], last: usize, width: usize) -> Option<ResumeList>
     }
     let mut groups: Vec<(usize, usize)> = Vec::new();
     let mut open = None;
+    let (mut above, mut below) = (None, None);
     for i in bottom + 1..foot {
-        match (rows[i].trim().is_empty(), open) {
+        // A `more` row parts the rows beside it like a blank one, and is
+        // counted, never a conversation's.
+        let more = resume_more(&rows[i]);
+        match (rows[i].trim().is_empty() || more.is_some(), open) {
             (false, None) => open = Some(i),
             (true, Some(s)) => {
                 groups.push((s, i));
                 open = None;
             }
             _ => {}
+        }
+        match more {
+            Some(('↑', n)) if above.is_none() => above = Some(n),
+            Some(('↓', n)) if below.is_none() => below = Some(n),
+            Some(_) => return None,
+            None => {}
         }
     }
     // The scope row stands alone; every conversation has rows under its title.
@@ -1422,7 +1453,7 @@ fn resume_list(rows: &[String], last: usize, width: usize) -> Option<ResumeList>
     let shaped = |&(s, e): &(usize, usize)| {
         e - s >= 2 && resume_title(&rows[s]).is_some() && rows[s + 1..e].iter().all(|r| r.starts_with("    "))
     };
-    (!items.is_empty() && items.iter().all(shaped)).then_some(ResumeList { head, counter, foot, hints, items })
+    (!items.is_empty() && items.iter().all(shaped)).then_some(ResumeList { head, counter, foot, hints, items, above, below })
 }
 
 /// The picker's head, `Resume session` or `Resume session (k of N)`:
@@ -1461,7 +1492,7 @@ fn resume_title(row: &str) -> Option<(Option<char>, &str)> {
 /// is no prompt to answer: arrows would leave the field, and keys typed
 /// there search. Esc, the other key it names, ends Claude.
 fn claude_resume(rows: &[String], last: usize, list: &ResumeList) -> Option<Modal> {
-    if !list.hints.ends_with(RESUME_FOOT) {
+    if !list.listing() {
         return None;
     }
     let titles: Vec<(Option<char>, &str)> = list.items.iter().map(|&(s, _)| resume_title(&rows[s])).collect::<Option<_>>()?;
@@ -1478,12 +1509,16 @@ fn claude_resume(rows: &[String], last: usize, list: &ResumeList) -> Option<Moda
     }
     let marked = |c: char| titles.iter().any(|(m, _)| *m == Some(c));
     let (window, hidden) = match list.counter {
-        None if marked('↑') || marked('↓') => return None,
+        None if marked('↑') || marked('↓') || list.above.is_some() || list.below.is_some() => return None,
         None => (1, 0),
         Some((k, n)) => {
             let first = k.checked_sub(hl as u32).filter(|&f| f >= 1 && f + shown - 1 <= n)?;
             let (above, below) = (first > 1, first + shown - 1 < n);
             if (marked('↑') && !above) || (marked('↓') && !below) {
+                return None;
+            }
+            // 2.1.332's `more` rows say how many, and must agree with the count.
+            if list.above.is_some_and(|a| !above || a != first - 1) || list.below.is_some_and(|b| !below || b != n - (first + shown - 1)) {
                 return None;
             }
             (first, n - shown)
@@ -1518,7 +1553,7 @@ fn claude_resume_shown(screen: &str) -> bool {
     let rows = rows(screen);
     let Some(width) = rows.iter().map(|r| r.chars().count()).max() else { return false };
     let Some(last) = last_nonblank(&rows, rows.len()) else { return false };
-    resume_list(&rows, last, width).is_some_and(|l| l.hints.ends_with(RESUME_FOOT) || l.hints.ends_with(RESUME_SEARCH_FOOT))
+    resume_list(&rows, last, width).is_some_and(|l| l.listing() || l.hints.ends_with(RESUME_SEARCH_FOOT))
 }
 
 /// What `harness`'s screen asks the user, on one line: a readable prompt's
@@ -4884,6 +4919,90 @@ mod tests {
         assert!(claude(&stray).is_none(), "a `↓` that is not on the window's last row");
         let uncounted = resume!("picker-long.txt").replacen(" (1 of 7)", "", 1);
         assert!(claude(&uncounted).is_none(), "a scrolled window with no count");
+    }
+
+    macro_rules! resume332 {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.332/resume/", $name))
+        };
+    }
+
+    /// Claude 2.1.332's picker (`2.1.332/resume/`; the user's report of
+    /// 2026-11-30: the chat said "starting" and then "no session file"
+    /// beside a picker it could not read). Its hints end `Enter to resume ·
+    /// Esc to close`, a long list's rest is a `↓ 3 more` row of its own, and
+    /// the scope row may be `repo · main`.
+    #[test]
+    fn claude_2_1_332_resume_picker_is_read() {
+        for name in ["picker-long.txt", "picker-long.e.txt"] {
+            let s = if name.ends_with(".e.txt") { resume332!("picker-long.e.txt") } else { resume332!("picker-long.txt") };
+            let m = claude(s).unwrap_or_else(|| panic!("{name}: the 2.1.332 picker"));
+            assert_eq!((m.kind, m.picker, m.hidden, m.window), (Kind::Question, Some(Picker::Resume), Some(3), Some(1)), "{name}");
+            assert_eq!(m.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Grape", "Fig", "Elder", "Date"], "{name}");
+            assert_eq!(m.choices[0].more, vec!["1 minute ago · main · 427.9KB".to_string()]);
+            assert_eq!(steps(&m, 3), Some(vec![Key::Down, Key::Down]));
+        }
+        assert_eq!(asking("claude", resume332!("picker-long.txt")).as_deref(), Some("Resume session"));
+    }
+
+    /// The window scrolling draws `↑ k more` under the scope row, and the end
+    /// of the list draws no `↓` row at all. Counts must agree with `(k of N)`.
+    #[test]
+    fn claude_2_1_332_resume_window_counts_its_more_rows() {
+        let top = claude(resume332!("picker-long.txt")).unwrap();
+        // The captures were taken minutes apart and every age is recomputed, so
+        // the highlight is moved by hand, as Claude draws it on `Down` ×3.
+        let moved = resume332!("picker-long.txt").replacen("  ❯ Grape", "    Grape", 1).replacen("    Date", "  ❯ Date", 1).replacen("(1 of 7)", "(4 of 7)", 1);
+        let last = claude(&moved).unwrap();
+        assert!(same_prompt(&top, &last), "the highlight moved, nothing else");
+        assert_eq!(last.choices.iter().find(|c| c.highlighted).map(|c| c.n), Some(4));
+        assert_eq!(claude(resume332!("picker-long-last.txt")).map(|m| m.window), Some(Some(1)));
+        let scrolled = claude(resume332!("picker-long-scrolled.txt")).unwrap();
+        assert_eq!((scrolled.hidden, scrolled.window), (Some(3), Some(2)));
+        assert!(!same_prompt(&last, &scrolled));
+        let end = claude(resume332!("picker-long-end.txt")).unwrap();
+        assert_eq!((end.window, end.choices.iter().find(|c| c.highlighted).map(|c| c.n)), (Some(4), Some(4)));
+        let lied = resume332!("picker-long-scrolled.txt").replacen("↓ 2 more", "↓ 5 more", 1);
+        assert!(claude(&lied).is_none(), "a `more` count that disagrees with `(k of N)`");
+        let uncounted = resume332!("picker-long.txt").replacen(" (1 of 7)", "", 1);
+        assert!(claude(&uncounted).is_none(), "a `more` row with no count");
+    }
+
+    /// Short lists, wide panes, a worktree's scope rows and hints, and the
+    /// tight pane that marks its window's edges with `↑`/`↓` on the titles.
+    #[test]
+    fn claude_2_1_332_resume_other_shapes() {
+        let w = claude(resume332!("picker-wide.txt")).unwrap();
+        assert_eq!((w.choices.len(), w.hidden), (7, None));
+        let moved = claude(resume332!("picker-wide-moved.txt")).unwrap();
+        assert!(same_prompt(&w, &moved));
+        assert_eq!(steps(&moved, 1), Some(vec![Key::Up]));
+        for f in [resume332!("picker-worktrees-hint.txt"), resume332!("picker-all-worktrees.txt"), resume332!("picker-branch.txt")] {
+            assert_eq!(claude(f).map(|m| (m.picker, m.choices.len())), Some((Some(Picker::Resume), if f.contains("Kiwi") { 8 } else { 7 })));
+        }
+        let tight = claude(resume332!("picker-narrow-worktrees.txt")).unwrap();
+        assert_eq!((tight.hidden, tight.choices.len(), tight.choices[3].label.as_str()), (Some(3), 4, "Elder"));
+        let tight2 = claude(resume332!("picker-narrow-worktrees-scrolled.txt")).unwrap();
+        assert_eq!((tight2.window, tight2.choices[0].label.as_str()), (Some(2), "Grape"));
+    }
+
+    /// A title may carry Claude's badge (`audiorb-(main)  ⧉ 1`, the user's
+    /// own screen) and a meta row a PR link (`… · 63.4MB · org/repo#83`).
+    #[test]
+    fn claude_2_1_332_resume_badge_and_pr_row_are_the_rows_own() {
+        let s = resume332!("picker-wide.txt").replacen("  ❯ Grape\n    1 minute ago · main · 427.9KB", "  ❯ Grape  ⧉ 1\n    1 hour ago · main · 63.4MB · org/repo#83", 1);
+        let m = claude(&s).expect("a badge and a PR row");
+        assert_eq!(m.choices[0].more, vec!["1 hour ago · main · 63.4MB · org/repo#83".to_string()]);
+    }
+
+    /// The search field, empty or typed in, holds the keyboard: Claude waits
+    /// on the user, and nothing here answers it.
+    #[test]
+    fn claude_2_1_332_resume_search_field_waits_and_is_not_answered() {
+        for f in [resume332!("picker-search-focused.txt"), resume332!("picker-search-typed.txt"), resume332!("picker-wide-search.txt"), resume332!("picker-search-typed.e.txt")] {
+            assert!(claude(f).is_none());
+            assert_eq!(asking("claude", f).as_deref(), Some("Resume session"));
+        }
     }
 
     macro_rules! preview {

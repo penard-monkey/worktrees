@@ -15,7 +15,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
-  dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp,
+  dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
   promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
   putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
@@ -251,6 +251,17 @@ export function ChatPane(props: ChatPaneProps) {
       // Not a failure either: a Claude writes its session file a moment
       // after it starts, and the read is retried until it has.
       body = <p className="chat-note" role="status" data-testid="chat-starting">{agent} is starting…</p>;
+    } else if (waitingOnUnreadScreen(v)) {
+      // The re-reads ran out with no session file and no prompt this app can
+      // read: Claude is on a screen the chat cannot show (a picker or dialog
+      // this app does not know). Say so in plain words, not the raw error.
+      body = (
+        <div className="chat-fallback" role="status" data-testid="chat-unread-screen">
+          <p><b>{agent} is waiting on a screen this app can’t read here.</b> It has not opened a conversation yet. Its terminal shows what it is asking.</p>
+          <button className="ctrl sm with-icon" onClick={props.onTerminal}><Icons.SquareTerminal size={13} /> Open the terminal</button>
+          <button className="ctrl sm" onClick={refresh}>Try again</button>
+        </div>
+      );
     } else if (v.turns.error) {
       body = (
         <div className="chat-fallback" role="alert" data-testid="chat-failed">
