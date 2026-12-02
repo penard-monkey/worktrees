@@ -1,0 +1,14 @@
+/* A workspace chat's project requests, in the Overview (ProjectRequests.tsx).
+   Words keep --txt-hi / --txt; the card's left rule carries the hue
+   (AGENTS.md: an accent token is a fill, not text). */
+.wsf-card.prq-card { border-left: 3px solid var(--accent); }
+.prq-list { list-style: none; margin: 0; padding: 0; }
+.prq-row { display: flex; flex-direction: column; gap: 4px; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); min-width: 0; }
+.prq-row:first-child { border-top: 0; }
+.prq-head { color: var(--txt-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prq-detail { color: var(--txt-dim); font-size: var(--fs-meta); }
+.prq-why { color: var(--txt); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.prq-by { color: var(--txt-dim); }
+.prq-acts { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
+.prq-note { flex: 1 1 auto; min-width: 0; color: var(--txt-dim); font-size: var(--fs-meta); }
+.prq-review { font-weight: var(--fw-med); }

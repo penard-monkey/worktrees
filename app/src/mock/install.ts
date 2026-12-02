@@ -572,6 +572,10 @@ const MOCK_WS_COLORS = ["blue", "purple", "green", "amber", "orange", "red", "te
 let mockWsSeq = 0;
 const mockWsId = () => `01MOCK${String(++mockWsSeq).padStart(20, "0")}`;
 let mockWsDefs: MockWsDef[] | null = null;
+type MockProjReq = { id: string; ws: string; chat: string; at: string; kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; state: "pending" | "declined" | "partial" | "done"; root?: string };
+const mockProjReqs: MockProjReq[] = [];
+const mockReqAnswers: { id: string; answer: string; made?: string }[] = [];
+let mockReqSeq = 0;
 /** The tab `open_companion` opened, for `close_companion`. */
 let mockCompanionTab: Window | null = null;
 const mockWsSeed = (): MockWsDef[] => {
@@ -5193,6 +5197,35 @@ Phase 3: Frontend pane and mock harness
     case "idea_conversations": {
       return { id: args.id, conversations: mockOwned(args.id as string).rows };
     }
+    // Slice 3: a workspace chat's project requests (core `projreq`), with the
+    // engine's answer rules: once, a stale workspace refused, `partial` when
+    // the project is not in the workspace yet, and a partial one finished only
+    // by its own root.
+    case "project_requests": {
+      mockWsView();
+      if (!mockWsDefs!.some((w) => w.id === args.id)) throw new Error(`the workspace ${args.id} is no longer in the list: its requests are stale, and nothing was written`);
+      return { id: args.id, requests: mockProjReqs.filter((r) => r.ws === args.id).slice().reverse() };
+    }
+    case "project_request_answer": {
+      mockWsView();
+      const w = mockWsDefs!.find((x) => x.id === args.id);
+      if (!w) throw new Error(`the workspace ${args.id} is no longer in the list: its requests are stale, and nothing was written`);
+      const r = mockProjReqs.find((x) => x.id === args.req && x.ws === args.id);
+      if (!r) throw new Error(`request ${args.req} is not one of this workspace's`);
+      if (args.answer === "decline") {
+        if (r.state !== "pending") throw new Error(`request ${r.id} is already answered (${r.state})`);
+        r.state = "declined";
+        return clone(r);
+      }
+      const made = String(args.made ?? "");
+      if (!findProject(made)) throw new Error(`${made} is not a registered project: finish it in the dialog, then answer the request`);
+      if (r.state === "partial" && r.root !== made) throw new Error(`request ${r.id} already made its project (${r.root}): only its membership is left`);
+      if (r.state !== "pending" && r.state !== "partial") throw new Error(`request ${r.id} is already answered (${r.state})`);
+      r.root = made;
+      r.state = w.projects.includes(made) ? "done" : "partial";
+      mockReqAnswers.push({ id: r.id, answer: "done", made });
+      return clone(r);
+    }
     case "workspace_idea_conversations": {
       mockWsView();
       const w = mockWsGet(args.id);
@@ -7796,6 +7829,17 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   ideaConvs: (id: string) => (mockConvs.get(id) ?? []).map(mockConvRow),
   /** An idea conversation's state, as its Claude would move it: `idle`,
    *  `busy`, `waiting`, or `ended` (its session gone). */
+  /** A workspace chat asks for a project (`request_project`): `chat`
+   *  defaults to the workspace's first chat. Returns the request's id. */
+  projectRequest(ws: string, ask: { kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; chat?: string }): string {
+    mockWsView();
+    const id = `01JC9REQ${String(++mockReqSeq).padStart(18, "0")}`;
+    const chat = ask.chat ?? mockChats.get(ws)?.[0]?.id ?? "01JC90A2000000000000000000";
+    mockProjReqs.push({ id, ws, chat, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: ask.kind, url: ask.url, name: ask.name, dir: ask.dir, why: ask.why, state: "pending" });
+    return id;
+  },
+  /** Every `done` answer recorded, in order. */
+  projectRequestAnswers() { return clone(mockReqAnswers); },
   ideaConvState(id: string, conv: string, state: "idle" | "busy" | "waiting" | "ended") {
     const c = convOf(id, conv);
     if (state === "ended") { c.live = false; c.prompt = null; } else { c.live = true; c.state = state; }

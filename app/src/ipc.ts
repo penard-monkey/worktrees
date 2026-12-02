@@ -548,7 +548,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   // the Ideas window's chips: the workspaces an idea is linked to
   "idea_workspaces",
   // a workspace's linked ideas' conversations, beside its own chats
-  "workspace_idea_conversations",
+  "workspace_idea_conversations", "project_requests", "project_request_answer",
   // A workspace's memory: the host's own folder, the console's.
   "workspace_memory", "workspace_memory_make", "workspace_memory_file", "workspace_memory_image", "workspace_memory_write",
   "workspace_memory_put", "workspace_memory_log", "workspace_memory_diff", "workspace_memory_revert",

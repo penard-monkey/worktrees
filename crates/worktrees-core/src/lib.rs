@@ -70,6 +70,7 @@ pub mod procinfo;
 pub mod profile;
 pub mod provider;
 pub mod projcfg;
+pub mod projreq;
 pub mod prompt;
 pub mod project;
 pub mod provision;
