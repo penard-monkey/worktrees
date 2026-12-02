@@ -5,6 +5,17 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Voice dictation: the own-voice run, and three things the bake-off left
+  open.** Voice may not leave its beta until the owner has run
+  `scripts/spike/voice-bakeoff` on his own recordings (the summary has the
+  commands; it needs the 3 GB folder
+  `~/.cache/worktrees/worktrees/research-voice-model-bakeoff`, which can be
+  deleted after that run). Open: how silence is detected (a level threshold or
+  whisper.cpp's Silero VAD, neither tried on a real voice); the prompt's
+  wording, since whisper.cpp echoes its "Vocabulario:" label in 13 of 105
+  recordings; and where the guard's counts are stored. Not measured: whether
+  ElevenLabs Scribe takes a vocabulary list, and its cost per minute.
+  _From: [2026-12-01 voice-model-bakeoff](docs/sessions/2026-12-01-voice-model-bakeoff/summary.md)_
 - **The Files viewer rewrites a CRLF markdown file to LF on save.** Measured in
   Chromium and WebKit on 2026-11-27: a textarea's value is LF, so every `\r\n`
   comes back `\n`, and for a CRLF file "unsaved" never clears. The fix that

@@ -30,7 +30,7 @@ PROMPT_SHARE = 0.6      # share of the text's 3-word runs that are the prompt's
 ECHO = re.compile(r"^\s*(vocabulario|vocabulary)\s*[:.,]\s*", re.I)
 STOCK = re.compile(r"subt[ií]tulos|amara\.org|gracias por ver|thanks for watching|suscr[ií]bete", re.I)
 PAIRS = {"turbo-prompt": "turbo", "cpp-turbo-prompt": "cpp-turbo", "cpp-turbo-q5-prompt": "cpp-turbo-q5",
-         "large-v3-prompt": "large-v3"}
+         "large-v3-prompt": "large-v3", "cpp-turbo-prompt-split0.35": "cpp-turbo"}
 
 
 def grams(words, n):

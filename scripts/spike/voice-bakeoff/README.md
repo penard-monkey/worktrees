@@ -32,10 +32,28 @@ Real speech is the test that counts; synthetic voices are cleaner than you are.
    said, in plain text. To get the switch-point numbers for it, mark the
    language as it changes: `[es]Haz el [en]merge [es]cuando pase`. Where two
    spellings are equally right, write `{dos|2}`.
-4. `./run_all.sh david`, or `ONLY=turbo-prompt,cpp-turbo-q5 ./run_all.sh david`.
-   `python score.py --sets david --lost` lists the sentences where one language
-   was lost; `python score.py --show mx05` puts every engine side by
-   side for one sentence.
+4. Run the setup the write-up recommends and the three it is compared with,
+   then read the result:
+
+   ```sh
+   cd scripts/spike/voice-bakeoff
+   B=~/.cache/worktrees/worktrees/research-voice-model-bakeoff
+   ONLY=cpp-turbo-prompt-split0.35,cpp-turbo-prompt,cpp-turbo,turbo-prompt ./run_all.sh david
+   $B/venv/bin/python score.py --sets david --lost    # sentences where a language was lost
+   $B/venv/bin/python guard.py --sets david --show    # what the output guard would strip or reject
+   $B/venv/bin/python score.py --show mx05            # one sentence, every engine side by side
+   ```
+
+   `cpp-turbo-prompt-split0.35` is the recommended one: turbo through
+   whisper.cpp, with the prompt, cut at pauses. A plain `./run_all.sh david`
+   tries every engine and prints `FAILED` for any whose model is not on the
+   disk (large-v3, Voxtral and the quantized turbo were removed after the
+   first runs; "Set up from nothing" downloads them again). Scribe runs only
+   when `ELEVENLABS_API_KEY` is exported, and it uploads the recordings:
+   leave it unset to keep your voice on the Mac.
+5. A run rewrites `results/<engine>/meta.json`, which holds the speed figures
+   of the committed runs. To keep those, `git checkout -- 'results/*/meta.json'`
+   before committing your `results/*/david.jsonl`.
 
 Record in the room and with the microphone you would really use. Keep the
 files out of git (`audio/` is ignored).

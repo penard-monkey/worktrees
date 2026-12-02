@@ -36,6 +36,8 @@ run turbo-force-en         --engine mlx-whisper --model $T --language en
 run turbo-prompt-force-es  --engine mlx-whisper --model $T --language es --prompt
 run cpp-turbo          --engine whispercpp --server $WC/build/bin/whisper-server --model $WC/models/ggml-large-v3-turbo.bin
 run cpp-turbo-prompt   --engine whispercpp --server $WC/build/bin/whisper-server --model $WC/models/ggml-large-v3-turbo.bin --prompt
+# the recommended setup: prompted, cut at pauses and transcribed piece by piece
+run cpp-turbo-prompt-split0.35 --engine whispercpp --server $WC/build/bin/whisper-server --model $WC/models/ggml-large-v3-turbo.bin --prompt --split-pauses 0.35
 run cpp-turbo-q5       --engine whispercpp --server $WC/build/bin/whisper-server --model $WC/models/ggml-large-v3-turbo-q5_0.bin
 run cpp-turbo-q5-prompt --engine whispercpp --server $WC/build/bin/whisper-server --model $WC/models/ggml-large-v3-turbo-q5_0.bin --prompt
 run voxtral-4bit       --engine voxtral --model $V-4bit
