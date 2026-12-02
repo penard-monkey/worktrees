@@ -1525,6 +1525,7 @@ commands! { cx, a;
     workspace_answer_text: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_answer_text(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?),
     workspace_answer_many: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_answer_many(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("choices")?, a.get("fingerprint")?),
     workspace_send: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_send(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("text")?),
+    workspace_attach: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_attach(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("name")?, a.get("data")?),
     workspace_interrupt: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_interrupt(&cx.ctx, a.get("id")?, a.get("conv")?),
     workspace_term_open: HostConsole [console, workspace_chat(conv, id)] => {
         let (session, id) = workspacechats::workspace_term_open(
@@ -1629,7 +1630,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 328, "the table has 328 commands");
+        assert_eq!(TABLE.len(), 329, "the table has 329 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2074,7 +2075,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 140), ("stream", 10), ("instruct", 8), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 141), ("stream", 10), ("instruct", 8), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

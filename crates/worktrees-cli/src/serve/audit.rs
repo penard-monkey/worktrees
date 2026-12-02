@@ -265,6 +265,12 @@ const STREAM_TRAFFIC: &[&str] = &["term_write", "shell_write", "term_wheel", "te
 const PROJECT_KEYS: &[&str] = &["repo", "root", "dir", "location", "parent"];
 const OBJECT_KEYS: &[&str] = &["slug", "path", "session", "branch", "name", "id"];
 
+fn audited_object(row: &Row, args: &Args) -> Option<String> {
+    // Upload names are display data, including on a resolver refusal.
+    let keys = if row.name == "workspace_attach" { &["id"][..] } else { OBJECT_KEYS };
+    arg_ident(args, keys)
+}
+
 // ── one record ──────────────────────────────────────────────────────────────
 
 /// A record before the writer stamps it. Built only in this file.
@@ -2013,7 +2019,7 @@ impl ConnAudit {
         let mut rec = self.base("refused", Some(row.name), Value::Object(detail));
         rec.cap = row.cap.map(Capability::name);
         rec.project = arg_ident(args, PROJECT_KEYS);
-        rec.object = arg_ident(args, OBJECT_KEYS);
+        rec.object = audited_object(row, args);
         rec.outcome = Some("refused");
         self.audit.charged(Charge::Refusals, rec);
     }
@@ -2211,18 +2217,29 @@ impl ConnAudit {
             // it, which can say what it holds (`payslip.pdf`). An upload that
             // does not decode — too big, not base64 — is recorded by the size
             // of what was sent. `kind` is the end's, from the answer.
-            "agent_attach" => match arg(args, "data") {
-                Some(Value::String(d)) => match worktrees_core::attach::decode(d) {
-                    Ok(b) => {
-                        detail.insert("bytes".into(), json!(b.len()));
-                        detail.insert("sha256".into(), json!(sha256_hex(&b)));
+            "agent_attach" | "workspace_attach" => {
+                let max = if name == "workspace_attach" {
+                    for (key, field) in [("id", "workspace"), ("conv", "conv")] {
+                        if let Some(Value::String(id)) = arg(args, key) {
+                            detail.insert(field.into(), json!(ident(id)));
+                        }
                     }
-                    Err(_) => {
-                        detail.insert("encoded_bytes".into(), json!(d.len()));
+                    worktrees_core::memory::MAX_FILE_BYTES
+                } else {
+                    worktrees_core::attach::MAX_BYTES
+                };
+                if let Some(Value::String(d)) = arg(args, "data") {
+                    match worktrees_core::attach::decode_with_limit(d, max) {
+                        Ok(b) => {
+                            detail.insert("bytes".into(), json!(b.len()));
+                            detail.insert("sha256".into(), json!(sha256_hex(&b)));
+                        }
+                        Err(_) => {
+                            detail.insert("encoded_bytes".into(), json!(d.len()));
+                        }
                     }
-                },
-                _ => {}
-            },
+                }
+            }
             // A multi-select's boxes: which, to which prompt.
             "agent_answer_many" | "idea_answer_many" | "workspace_answer_many" => {
                 if let Some(Value::String(c)) = arg(args, "conv") {
@@ -2271,7 +2288,7 @@ impl ConnAudit {
             // The first project the row's objects resolved to; the argument
             // only where nothing resolved one (a `new_path`, a global row).
             project: projects.first().map(|p| ident(p)).or_else(|| arg_ident(args, PROJECT_KEYS)),
-            object: arg_ident(args, OBJECT_KEYS),
+            object: audited_object(row, args),
             detail,
             what,
             t0: Instant::now(),
@@ -2335,7 +2352,7 @@ impl ConnAudit {
         }
         // An attach's kind, the sniff's word — only one of its three, never
         // anything else the answer carries (its `name` is the user's).
-        if let (true, Outcome::Ok(v)) = (p.cmd == "agent_attach", &outcome) {
+        if let (true, Outcome::Ok(v)) = (matches!(p.cmd, "agent_attach" | "workspace_attach"), &outcome) {
             if let Some(k) = v.get("kind").and_then(Value::as_str).filter(|k| ["image", "pdf", "text"].contains(k)) {
                 detail.insert("kind".into(), json!(k));
             }
@@ -4212,6 +4229,68 @@ mod tests {
         let refused = through(&pcx, &p, &g.w, "idea_send", json!({ "id": id, "conv": conv.id, "text": "x" }));
         assert_eq!(refused, Err(json!("console-only")), "{refused:?}");
         assert_eq!(pane.sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn workspace_attachments_store_and_send_relative_paths_from_the_console() {
+        use worktrees_core::{attach, memory, workspacechats as chats, workspaces};
+        let mut g = Gate::new("wsattach", Caller::console());
+        let (dir, file) = (g.top.join("workspaces"), g.top.join("workspaces.json"));
+        let id = workspaces::create_at(&file, "Home").unwrap().id;
+        let other = workspaces::create_at(&file, "Other").unwrap().id;
+        memory::init_at(&dir, &id, "Home").unwrap();
+        let chat = chats::prepare_at(&dir, &id, |_| String::new()).unwrap();
+        let session = chats::session_name(&chat.id);
+        let pane = super::super::tests::ScriptedAgent::new(&session, super::super::tests::CLAUDE_EMPTY, super::super::tests::CLAUDE_EMPTY);
+        g.cx.ctx = g.cx.ctx.clone().with_agents(worktrees_api::agents::Agents::new(pane.clone())).with_workspaces_dir(dir.clone()).with_workspaces_file(file);
+        let console = ConnAudit::new(g.a.clone(), 7, None, Caller::console());
+        let body = b"SECRET-UPLOAD-CONTENT\n";
+        let data = worktrees_api::files::b64_encode(body);
+        let args = |ws: &str, bytes: &str| json!({ "id": ws, "conv": chat.id, "name": "../SECRET-UPLOAD-NAME.md", "data": bytes });
+        let call = |ws: &str, data: &str| through(&g.cx, &console, &g.w, "workspace_attach", args(ws, data));
+        let saved = call(&id, &data).unwrap();
+        let path = saved["path"].as_str().unwrap();
+        assert!(path.starts_with("memory/files/") && path.ends_with(".md") && !path.contains("SECRET"));
+        assert_eq!(std::fs::read(dir.join(&id).join(path)).unwrap(), body);
+        assert_eq!(saved["bytes"], body.len());
+        assert_eq!(saved["sha256"], sha256_hex(body));
+        assert_eq!(saved["kind"], "text");
+        let line = format!("Read this. [attached: {path}]");
+        let sent = through(&g.cx, &console, &g.w, "workspace_send", json!({ "id": id, "conv": chat.id, "text": line })).unwrap();
+        assert_eq!(sent["delivered"], true);
+        assert_eq!(*pane.sent.lock().unwrap(), vec![line]);
+        assert!(call(&other, &data).is_err(), "a chat of another workspace");
+        assert_eq!(call(&id, "!!!"), Err(json!(attach::ERR_NOT_BASE64)));
+        assert!(call(&id, "AAAA").unwrap_err().as_str().unwrap().starts_with("attach-type: "));
+        let over = worktrees_api::files::b64_encode(&vec![b'a'; memory::MAX_FILE_BYTES + 1]);
+        assert_eq!(call(&id, &over), Err(json!(format!("attach-size: {}", memory::MAX_FILE_BYTES))));
+        let exact = worktrees_api::files::b64_encode(&vec![b'a'; memory::MAX_FILE_BYTES]);
+        assert_eq!(call(&id, &exact).unwrap()["bytes"], memory::MAX_FILE_BYTES);
+        let mut pcx = g.cx.with(g.cx.ctx.clone(), g.cx.frames.clone());
+        pcx.caller = phone_caller();
+        assert_eq!(through(&pcx, &phone(&g.a, 9), &g.w, "workspace_attach", args(&id, &data)), Err(json!("console-only")));
+        pcx.caller = Caller::paired(PrincipalId::new("guest"), DeviceId::new("d_guest"));
+        let guest = ConnAudit::new(g.a.clone(), 10, None, pcx.caller.clone());
+        assert!(through(&pcx, &guest, &g.w, "workspace_attach", args(&id, &data)).is_err());
+        let detail = &g.records("call", "workspace_attach")[0]["detail"];
+        assert_eq!(detail, &json!({ "workspace": id, "conv": chat.id, "bytes": body.len(), "sha256": sha256_hex(body), "kind": "text" }));
+        let raw = std::fs::read_to_string(g.d.join(FILE)).unwrap();
+        assert!(!raw.contains("SECRET-UPLOAD") && !raw.contains(&data), "{raw}");
+        let committed = memory::commit_if_dirty_at(&dir, &id, None).unwrap().unwrap();
+        assert!(committed.files.iter().any(|f| f.path == path.strip_prefix("memory/").unwrap()));
+        let files = dir.join(&id).join("memory/files");
+        let original = files.with_extension("original");
+        let outside = g.top.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::rename(&files, &original).unwrap();
+        std::os::unix::fs::symlink(&outside, &files).unwrap();
+        assert_eq!(call(&id, &data), Err(json!(attach::ERR_UNSAFE)));
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        std::fs::remove_file(&files).unwrap();
+        std::fs::rename(&original, &files).unwrap();
+        chats::remove_at(&dir, &id, &chat.id).unwrap();
+        assert_eq!(std::fs::read(dir.join(&id).join(path)).unwrap(), body);
+        assert!(call(&id, &data).is_err(), "a removed chat cannot upload");
     }
 
     /// The workspace chats' door: `workspace_send` and `workspace_answer_text`

@@ -233,10 +233,15 @@ try {
     check((gs.match(/<Markdown [^>]*renderImage=/g) ?? []).length === 2 && /chat-bubble-agent"><Markdown [^>]*renderImage=\{renderImage\}/.test(gs) && /<Markdown src=\{sent\.text\} [^>]*renderImage=\{renderPersonImage\}/.test(gs) && /sharedImageNode\(src, alt, at, t\.seq, true\)/.test(gs), "guest: the agent's bubble draws pictures, and a person's asks as a PERSON's (the host shows only what it stored)");
     check(G.refusalShows("not shown in this shared session: a.png", false, true) === "plain" && G.refusalShows("not shown in this shared session: a.png", true, true) === "plain" && G.refusalShows("not shown in this shared session: a.png", false) === "words" && G.refusalShows("not found: a.png", false, true) === "words", "guest: a person's picture the host will not show is its alt text; the agent's is said");
     check(/<SharedAttachment key=\{p\} at=\{at\} turn=\{turn\} path=\{p\} \/>/.test(gs) && /attachedKind\(p\) === "image"/.test(gs), "guest: an image attached to a person's message is asked for, by its turn");
-    // The guest view reads the `[attached: …]` tail with its own copy of
-    // chat.ts's reader (it may not import chat.ts): the two regexes are one.
-    const re = (f) => /^const ATTACHED = (\/.*\/[a-z]*);$/m.exec(fs.readFileSync(path.join(ROOT, f), "utf8"))?.[1] ?? null;
-    check(re("src/attached.ts") !== null && re("src/attached.ts") === re("src/chat.ts"), "guest: attached.ts reads the `[attached: …]` tail exactly as chat.ts does");
+    const pane = fs.readFileSync(path.join(ROOT, "src/ChatPane.tsx"), "utf8");
+    const { splitAttached } = await load("/src/attached.ts");
+    const name = "20261201-0123456789abcdef.png";
+    check(/import \{[^}]*splitAttached[^}]*\} from "\.\/attached"/.test(gs) &&
+      /import \{[^}]*splitAttached[^}]*\} from "\.\/attached"/.test(pane) &&
+      /splitAttached\(p.text\)/.test(gs) &&
+      splitAttached(`see [attached: .worktrees-attachments/${name}]`).paths.length === 1 &&
+      splitAttached(`see [attached: memory/files/${name}]`).paths.length === 0,
+      "guest and desktop share the suffix parser, with guests limited to lane attachments");
     check(/<SharedThumb [^>]*readImagePath\(props\.name, props\.summary, props\.failed\)\} callId=\{props\.call_id\}/.test(gs), "guest: a Read of an image draws its thumbnail, and names its call for a file outside the place");
     {
       const cl = fake(() => ({ call_id: "toolu_o", mime: "image/png", b64: "BBBB", size: 3, truncated: false }));

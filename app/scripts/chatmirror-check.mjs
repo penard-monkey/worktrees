@@ -40,6 +40,8 @@ const SRC = {
   turns: process.env.CHATMIRROR_TURNS ?? here("../../crates/worktrees-core/src/turns.rs"),
   mock: process.env.CHATMIRROR_MOCK ?? here("../src/mock/install.ts"),
   attach: process.env.CHATMIRROR_ATTACH ?? here("../../crates/worktrees-core/src/attach.rs"),
+  memory: here("../../crates/worktrees-core/src/memory.rs"),
+  attached: here("../src/attached.ts"),
   budget: process.env.CHATMIRROR_BUDGET ?? here("../../crates/worktrees-cli/src/serve/budget.rs"),
   slash: process.env.CHATMIRROR_SLASH ?? here("../../crates/worktrees-core/src/slash.rs"),
 };
@@ -63,9 +65,11 @@ const stubbed = chatSrc
 if (/^import /m.test(stubbed)) { fail("chat.ts gained an import this check does not stub — extend the stubs above"); done(); }
 const js = (await transformWithEsbuild(stubbed, "chat.ts", { loader: "ts", format: "esm" })).code;
 const C = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const attachedJs = (await transformWithEsbuild(read(SRC.attached), "attached.ts", { loader: "ts", format: "esm" })).code;
+const { splitAttached } = await import("data:text/javascript;base64," + Buffer.from(attachedJs).toString("base64"));
 for (const name of [
   "AGENT_ERR", "draftProblem", "answerWords", "sendWords", "stopWords", "SEND_MAX", "MESSAGE_MAX", "ONE_LINE", "sendRulesFor", "TURNS_MAX",
-  "ATTACH_ERR", "ATTACH_MAX", "ATTACH_PATH_MAX", "ATTACH_PER_MESSAGE", "attachLine", "attachLead", "attachProblem", "attachWords", "splitAttached",
+  "ATTACH_ERR", "ATTACH_MAX", "ATTACH_PATH_MAX", "ATTACH_PER_MESSAGE", "attachLine", "attachLead", "attachProblem", "attachWords", "attachmentPrefix",
 ]) {
   if (C[name] === undefined) fail(`chat.ts exports no ${name}`);
 }
@@ -435,10 +439,27 @@ const shapes = [
 const bad = shapes.filter(([got, want]) => got !== want);
 if (bad.length) fail(`attachLine's shape: ${bad.map(([g, w]) => `${JSON.stringify(g)} should be ${JSON.stringify(w)}`).join("; ")}`);
 else ok("attachLine writes `<text> [attached: <path>, <path>]`, and the lead-in when there is no text");
-const split = C.splitAttached(C.attachLine("Compare", [P1, P2]));
+const split = splitAttached(C.attachLine("Compare", [P1, P2]));
 if (split.text !== "Compare" || split.paths.join("|") !== `${P1}|${P2}`) fail(`splitAttached does not undo attachLine: ${JSON.stringify(split)}`);
 else ok("splitAttached undoes attachLine");
-if (C.splitAttached("see [attached: /etc/passwd]").paths.length) fail("splitAttached takes a path the host never writes");
+if (splitAttached("see [attached: /etc/passwd]").paths.length) fail("splitAttached takes a path the host never writes");
+const mem = read(SRC.memory);
+const wsPrefix = C.attachmentPrefix({ ws: { id: "id", conv: "conv" } });
+const w1 = "memory/files/20261101-1f3a9c2e5b7d0a46.webp";
+const wsLine = C.attachLine("Compare", [w1]);
+const wsMax = /pub const MAX_FILE_BYTES: usize = (\d+) \* 1024 \* 1024;/.exec(mem)?.[1];
+if (!wsMax || C.WORKSPACE_ATTACH_MAX !== Number(wsMax) * 1024 ** 2 || wsPrefix !== `${strConst(mem, "DIR")}/${strConst(mem, "FILES")}/`) {
+  fail("workspace composer cap and path match the memory store");
+} else ok("workspace composer cap and path match the memory store");
+if (splitAttached(wsLine, wsPrefix).paths[0] !== w1 || splitAttached(wsLine).paths.length ||
+    splitAttached(C.attachLine("Compare", [w1, P1]), wsPrefix).paths.length ||
+    splitAttached(C.attachLine("Compare", ["memory/files/../" + w1.split("/").at(-1)]), wsPrefix).paths.length) {
+  fail("workspace attachment suffix uses only workspace memory paths");
+} else ok("workspace attachment suffix uses only workspace memory paths");
+const wsBudget = { lineBreaks: false, maxBytes: wsLine.length };
+if (C.attachProblem("Compare", 1, wsBudget, wsPrefix) || !C.attachProblem("Compare!", 1, wsBudget, wsPrefix)) {
+  fail("workspace attachment preflight uses the longest generated memory path");
+} else ok("workspace attachment preflight uses the longest generated memory path");
 // What the composer believes: this build's table (which must be core's), and a
 // paired host's `send_caps` as the iOS app reads it.
 {
@@ -496,7 +517,7 @@ const mb = ma < 0 ? -1 : mock.indexOf('\n    case "', ma + 1);
 if (ma < 0 || mb < 0) fail("the mock has no `case \"agent_attach\"` for this check to read");
 else {
   const throws = [...mock.slice(ma, mb).matchAll(/throw ("(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/g)].map((m) => (m[1][0] === '"' ? JSON.parse(m[1]) : m[1].slice(1, -1)));
-  const stray = throws.filter((t) => !hostTokens.some((tok) => tok && (t === tok || t.startsWith(`${tok}: `))));
+  const stray = throws.filter((t) => t !== strConst(attach, "ERR_NOT_BASE64") && !hostTokens.some((tok) => tok && (t === tok || t.startsWith(`${tok}: `))));
   const typeWords = throws.filter((t) => t.startsWith(`${C.ATTACH_ERR.type}: `)).filter((t) => !t.endsWith(` (${accepted})`));
   if (!throws.length) fail("the mock's agent_attach throws nothing — the pattern this check reads no longer matches");
   else if (stray.length || typeWords.length) fail(`the mock's agent_attach refuses as the host never does: ${[...stray, ...typeWords].map((x) => JSON.stringify(x)).join(", ")}`);

@@ -173,8 +173,12 @@ pub fn b64_decode(data: &str) -> Option<Vec<u8>> {
 /// The bytes of an upload, or why not: [`err_size`] past [`MAX_BYTES`]
 /// (judged before decoding), [`ERR_NOT_BASE64`].
 pub fn decode(data: &str) -> Result<Vec<u8>, String> {
-    if decoded_len(data).is_some_and(|n| n > MAX_BYTES) {
-        return Err(err_size());
+    decode_with_limit(data, MAX_BYTES)
+}
+
+pub fn decode_with_limit(data: &str, max: usize) -> Result<Vec<u8>, String> {
+    if decoded_len(data).is_some_and(|n| n > max) {
+        return Err(format!("{ERR_SIZE}: {max}"));
     }
     b64_decode(data).ok_or_else(|| ERR_NOT_BASE64.to_string())
 }
@@ -306,12 +310,42 @@ pub fn display_name(name: &str) -> String {
 /// What [`store`] kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stored {
-    /// Relative to the place root: `.worktrees-attachments/<name>`.
+    /// Relative to the agent's launch folder.
     pub path: String,
     pub bytes: usize,
     pub kind: Kind,
     /// The display name ([`display_name`]).
     pub name: String,
+}
+
+/// Store a desk attachment in its already pinned directory. `prefix` is
+/// relative to the agent's launch folder. The caller serializes writers.
+pub fn store_pinned(dir: &crate::pindir::Dir, prefix: &str, name: &str, data: &[u8]) -> Result<Stored, String> {
+    let name = display_name(name);
+    let (kind, ext) = sniff(data, &name)?;
+    let file = available_name(ext, SystemTime::now(), &mut crate::fsx::random_u64, |f| {
+        dir.stat(f).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    })?;
+    let path = format!("{prefix}/{file}");
+    if !crate::safepath::lexically_ok(&path) {
+        return Err(ERR_UNSAFE.into());
+    }
+    if kind == Kind::Image {
+        let mime = crate::safepath::IMAGE_TYPES.iter().find(|(e, _)| *e == ext).map(|(_, mime)| *mime)
+            .ok_or_else(|| err_type("an unsupported image"))?;
+        crate::safepath::check_image(data, mime, &path).map_err(|_| err_type("an unreadable or oversized image"))?;
+    }
+    crate::fsx::write_atomic_in(dir, &file, data, Some(0o600))
+        .map_err(|e| format!("could not write the attachment: {e}"))?;
+    Ok(Stored { path, bytes: data.len(), kind, name })
+}
+
+fn available_name(ext: &str, now: SystemTime, rand: &mut dyn FnMut() -> u64, free: impl FnMut(&String) -> bool) -> Result<String, String> {
+    let day = yyyymmdd(now);
+    (0..16)
+        .map(|_| format!("{day}-{:016x}.{ext}", rand()))
+        .find(free)
+        .ok_or_else(|| "could not find a free name for the attachment".to_string())
 }
 
 /// Keep `data` in `place`'s [`DIR`] and say where. `git_common` is the repo's
@@ -345,11 +379,7 @@ pub fn store_in(
         return Err(format!("{ERR_BYTES}: {MAX_TOTAL}"));
     }
     ensure_excluded(git_common)?;
-    let day = yyyymmdd(now);
-    let file = (0..16)
-        .map(|_| format!("{day}-{:016x}.{ext}", rand()))
-        .find(|f| fs::symlink_metadata(dir.join(f)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
-        .ok_or_else(|| "could not find a free name for the attachment".to_string())?;
+    let file = available_name(ext, now, rand, |f| fs::symlink_metadata(dir.join(f)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))?;
     let rel = format!("{DIR}/{file}");
     // The exclude must be seen to work: a repo's own `.gitignore` can
     // un-ignore the folder (`!/.worktrees-attachments/`), which outranks

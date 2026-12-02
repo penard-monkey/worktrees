@@ -135,7 +135,7 @@ async function chat(page, tag, name) {
   await page.click("[data-testid=ws-chat-menu]"); await page.click("[data-testid=ws-chat-readsb]");
   await page.keyboard.press("Escape");
   ok(await until(page, () => /Which ships first\?/.test(document.querySelector("[data-testid=chat-list]")?.textContent ?? "")), `${tag} its transcript`);
-  ok(!(await page.$("[data-testid=ws-chat-col] .chat-attach")) && !/for a command|\/ for/.test(await page.locator("[data-testid=ws-chat-col]").innerText()) && (await draft(page).getAttribute("placeholder")) === "Message this chat", `${tag} no attachments and no slash commands in the composer`);
+  ok(!/for a command|\/ for/.test(await page.locator("[data-testid=ws-chat-col]").innerText()) && (await draft(page).getAttribute("placeholder")) === "Message this chat", `${tag} no slash commands in the composer`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsc-chat-${name}.png` });
   await call(page, "workspace_chat_rename", { id: ws, conv: await row(page, "Release order").getAttribute("data-chat"), title: "Release order, a name much too long for any header there is to hold whole" });
   await page.locator("[data-testid=ws-chat-menu]").waitFor();
@@ -534,10 +534,44 @@ async function off(page, tag) {
   ok(await until(page, () => !!document.querySelector(".qs-empty")), `${tag} …nor in ⌘K`);
 }
 
+async function attachments(page, tag) {
+  const id = await boot(page);
+  await row(page, "Release order").click();
+  const field = draft(page);
+  const attach = page.getByTestId("chat-attach");
+  await attach.waitFor({ timeout: 5000 });
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), attach.click()]);
+  await picker.setFiles({ name: "picked.txt", mimeType: "text/plain", buffer: Buffer.from("picked") });
+  const fileEvent = (event, name, content) => field.evaluate((el, [event, name, content]) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(content)], name));
+    const e = new Event(event, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, event === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+    el.dispatchEvent(e);
+  }, [event, name, content]);
+  await fileEvent("paste", "pasted.txt", [97]);
+  await fileEvent("drop", "dropped.pdf", [...Buffer.from("%PDF-1.7")]);
+  await fileEvent("drop", "refused.bin", [0, 255]);
+  await field.fill("Read these files.");
+  await field.press("Enter");
+  await page.getByText(/Not attached:.*refused.bin.*binary data/).waitFor({ timeout: 5000 });
+  ok((await sends(page)).length === 0 && await field.inputValue() === "Read these files.", `${tag} a refused upload retains the draft and sends nothing`);
+  await page.getByRole("button", { name: /Remove.*refused.bin/ }).click();
+  await field.fill("");
+  await field.press("Enter");
+  const sent = page.getByTestId("chat-sent-files");
+  await sent.waitFor({ timeout: 5000 });
+  const paths = await sent.locator("li").evaluateAll((nodes) => nodes.map((n) => n.title));
+  ok(paths.length === 3 && paths.every((p) => /^memory\/files\/\d{8}-[0-9a-f]{16}\.(txt|pdf)$/.test(p)), `${tag} pick, paste and drop appear as three sent chips`);
+  ok((await sends(page)).at(-1)?.id === id && (await sends(page)).at(-1)?.text === `Look at the attached files. [attached: ${paths.join(", ")}]`, `${tag} the agent gets the same paths in order`);
+  await page.getByTestId("chat-list").getByText(/Noted:/).waitFor({ timeout: 5000 });
+  ok(await sent.locator("li").count() === 3, `${tag} the transcript keeps the chips`);
+}
+
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
-  for (const part of [nav, chat, rowmenu, picker, start, narrow, back, trust, themes, model, notified, off]) {
+  for (const part of [nav, chat, attachments, rowmenu, picker, start, narrow, back, trust, themes, model, notified, off]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     const errors = [];
