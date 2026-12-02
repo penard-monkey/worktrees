@@ -132,7 +132,7 @@ function place(prefix: string, root: string, o: Opt): Place {
 }
 
 function cdv(): ProjectView {
-  const root = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo";
+  const root = "/Users/demo/workspace/cautious-barnacle";
   const P = "cdv";
   const places: Place[] = [
     place(P, root, {
