@@ -9,6 +9,7 @@
 // it started from. An ended conversation reads read-only, with Resume.
 import { STATE_WORDS, stateOf, type ConvState, type Expect } from "../src/desk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { hasMore, shortError } from "./acterror";
 import { ChatPane, type ComposerQuote } from "../src/ChatPane";
 import { ideaChatKey } from "../src/chat";
 import { invoke } from "../src/ipc";
@@ -107,7 +108,10 @@ export function IdeaChat(props: {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ideaId]);
-  useEffect(() => { setConvs(null); setSel(null); setMenu(false); setRenaming(null); void refresh(); }, [refresh]);
+  // A conversation act's refusal, shown in this panel beside what caused it.
+  // Another idea is another panel: switching clears it.
+  const [err, setErr] = useState<{ what: string; text: string } | null>(null);
+  useEffect(() => { setConvs(null); setSel(null); setMenu(false); setRenaming(null); setErr(null); void refresh(); }, [refresh]);
   // Asked for one: select it when the list has it, and read the list again
   // if it does not yet (it was started a moment ago, elsewhere).
   const wantConv = props.want?.conv ?? null, wantN = props.want?.n ?? 0;
@@ -133,7 +137,8 @@ export function IdeaChat(props: {
 
   const act = async (what: string, run: () => Promise<unknown>) => {
     setBusy(true);
-    try { await run(); } catch (e) { props.onNotice(`Could not ${what}: ${errText(e)}`); }
+    // The same act succeeding clears its refusal; another act's stays.
+    try { await run(); setErr((x) => (x?.what === what ? null : x)); } catch (e) { setErr({ what, text: errText(e) }); }
     finally { setBusy(false); void refresh(); }
   };
   const start = () => act("start a conversation", async () => {
@@ -209,6 +214,9 @@ export function IdeaChat(props: {
           {cur && state === "ended" && <button className="ix-btn" data-testid="idea-conv-resume" disabled={busy} onClick={() => void resume()}>Resume</button>}
         </div>
       </header>
+      {/* Under the header that holds New conversation, Resume and Close; with
+          no conversation yet it is under that button instead (below). */}
+      {err && convs.length > 0 && <ActError err={err} dismiss={() => setErr(null)} />}
       {menu && (
         <div className="ix-chat-menu" role="menu" data-testid="idea-conv-list">
           <button role="menuitem" className="ix-btn ix-btn-primary" data-testid="idea-conv-new" disabled={busy} onClick={() => void start()}>New conversation</button>
@@ -279,8 +287,30 @@ export function IdeaChat(props: {
           <p className="ix-none-title">No conversation yet</p>
           <p className="ix-quiet">Talk this idea through with Claude. The idea stays as it is unless you ask for a change.</p>
           <button className="ix-btn ix-btn-primary" data-testid="idea-conv-first" disabled={busy} onClick={() => void start()}>New conversation</button>
+          {err && <ActError err={err} dismiss={() => setErr(null)} />}
         </div>
       )}
     </aside>
+  );
+}
+
+/** A conversation act's refusal: the short line, the engine's whole text
+ *  behind Details (wrapped: a session name never runs past the panel), and
+ *  Dismiss. Module scope (AGENTS.md: components inside one remount). */
+function ActError(props: { err: { what: string; text: string }; dismiss(): void }) {
+  const short = shortError(props.err.what, props.err.text);
+  return (
+    <div className="ix-acterr" role="alert" data-testid="idea-conv-error">
+      <div className="ix-acterr-row">
+        <span className="ix-acterr-short" data-testid="idea-conv-error-short">{short}</span>
+        <button className="ix-btn ix-btn-quiet ix-btn-small" data-testid="idea-conv-error-dismiss" onClick={props.dismiss}>Dismiss</button>
+      </div>
+      {hasMore(short, props.err.text) && (
+        <details className="ix-acterr-more" data-testid="idea-conv-error-details">
+          <summary>Details</summary>
+          <p className="ix-acterr-full" data-testid="idea-conv-error-full">{props.err.text}</p>
+        </details>
+      )}
+    </div>
   );
 }

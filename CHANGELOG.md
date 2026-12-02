@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
+- **The Ideas window says why a conversation did not start, where you are looking, and lets it go.** A refused New conversation, Resume, Close, Remove or Rename now shows in the conversations panel, beside the button you pressed, so it is seen even in a narrow window. It is one short line, such as "Could not start: 4 agents are already live (limit 4).", with the full message behind **Details** (wrapped, so long session names no longer run past the edge) and a **Dismiss**. It clears when the same action next succeeds or when you open another idea; before, it stayed above the idea's title, beside the conversation that had started since.
 - The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step. An open idea now names the workspaces it is linked to beside **Link to workspace…**: a click shows the workspace in the main window and × unlinks it, and a link or unlink made in either window shows in the other without a reload.
 
 ## [0.56.0] - 2026-12-01

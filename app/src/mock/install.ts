@@ -576,6 +576,8 @@ type MockProjReq = { id: string; ws: string; chat: string; at: string; kind: "cl
 const mockProjReqs: MockProjReq[] = [];
 const mockReqAnswers: { id: string; answer: string; made?: string }[] = [];
 let mockReqSeq = 0;
+/** `__mock.refuseStarts(n)`: the next n idea conversation starts are refused at the live-agent cap. */
+let mockStartRefusals = 0;
 /** The tab `open_companion` opened, for `close_companion`. */
 let mockCompanionTab: Window | null = null;
 const mockWsSeed = (): MockWsDef[] => {
@@ -5239,6 +5241,11 @@ Phase 3: Frontend pane and mock harness
       return { id: args.id, ideas: out };
     }
     case "idea_conversation_start": {
+      if (mockStartRefusals > 0) {
+        mockStartRefusals--;
+        // The engine's words, verbatim (ops::refuse_over_cap), session ids and all.
+        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`worktrees close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/worktrees/config.toml");
+      }
       const d = ideaById(args.id as string);
       const list = mockConvs.get(d.id!) ?? [];
       const conv = ideaId();
@@ -7838,6 +7845,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
     mockProjReqs.push({ id, ws, chat, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: ask.kind, url: ask.url, name: ask.name, dir: ask.dir, why: ask.why, state: "pending" });
     return id;
   },
+  refuseStarts(n: number) { mockStartRefusals = n; },
   /** Every `done` answer recorded, in order. */
   projectRequestAnswers() { return clone(mockReqAnswers); },
   ideaConvState(id: string, conv: string, state: "idle" | "busy" | "waiting" | "ended") {

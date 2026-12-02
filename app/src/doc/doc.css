@@ -64,7 +64,7 @@
   background: var(--bg-panel); color: var(--txt-hi); font-size: var(--fs-body);
 }
 .ix-banner { border-left: 3px solid var(--warn); }
-.ix-banner > span, .ix-notice > span { flex: 1 1 16rem; min-width: 0; }
+.ix-banner > span, .ix-notice > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .ix-engine { margin: 0; padding: var(--s2) var(--s4); color: var(--txt); font-size: var(--fs-meta); border-bottom: 1px solid var(--line); }
 
 .ix-body { position: relative; flex: 1 1 auto; min-height: 0; }

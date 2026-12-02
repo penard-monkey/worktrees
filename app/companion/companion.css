@@ -182,3 +182,13 @@ body.dragging .ix-row-main:hover { background: transparent; }
    (the plan strip's From chips' shape), its name showing the workspace. */
 .ix-planstrip .ix-ws-head { margin-left: var(--s2); }
 .ix-chip-ws .ix-chip-open { max-width: 12rem; }
+
+/* A conversation act's refusal, in the conversations panel (IdeaChat's
+   ActError). Hue in the left rule only; words keep --txt-hi / --txt. Long
+   tokens (session ids, paths) break anywhere rather than run past the edge. */
+.ix-acterr { align-self: stretch; margin: var(--s2) var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: 6px; background: var(--bg-panel); text-align: left; min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.ix-acterr-row { display: flex; align-items: flex-start; gap: var(--s2); }
+.ix-acterr-short { flex: 1 1 auto; min-width: 0; color: var(--txt-hi); }
+.ix-acterr-more { margin-top: 4px; color: var(--txt); font-size: var(--fs-meta); }
+.ix-acterr-more > summary { cursor: pointer; color: var(--txt-dim); }
+.ix-acterr-full { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
