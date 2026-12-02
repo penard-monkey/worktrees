@@ -85,6 +85,8 @@ import { useGone } from "./useGone";
 import { NoMemory, WorkspaceOverview, type DocLite, type WsParts } from "./WorkspaceOverview";
 import { WorkspaceFrame, WorkspaceTopBar } from "./WorkspaceFrame";
 import { ChatDot, ChatLines, ChatsTab, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
+import { IdeaConvLines, IdeaConvSection, NavIdeaConvs } from "./IdeaConv";
+import { ideaConvMatches, ideaNavRows, liveIdeaConvs, useIdeaConvs, type IdeaConvRow } from "./ideaconvs";
 import { PickPlaceWs, WorkspaceDock, type DockDoc } from "./WorkspaceDock";
 import { useWsChats } from "./useWsChats";
 import { keepFiles, MemoryCard, MemoryFiles, MemoryHistory, MemoryPreview, MemoryStrips, MemoryUnread } from "./WorkspaceMemory";
@@ -6901,6 +6903,10 @@ function App() {
   const wsById = (id: string) => wsList?.workspaces.find((w) => w.id === id) ?? null;
   // The workspaces' chats (workspace chats' beta), for the nav, ⌘K and the view.
   const wsChats = useWsChats(wsChatsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]), wsList);
+  // Its linked ideas' conversations (slice 1 of docs/proposals/ideas-and-workspaces.md):
+  // listed beside its own chats where the Chats card is, opened in the Ideas window.
+  const ideaConvsOn = ideasOn && wsChatsOn;
+  const ideaConvs = useIdeaConvs(ideaConvsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]), wsList);
   const wsMem = useWsMemory(wsChatsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]));
   const chatWaits = (wsList?.workspaces ?? []).some((w) => wsChats.rows(w.id).some((x) => x.state === "waiting"));
   // A workspace chat, or its fold, that stops on a person is told like a
@@ -7360,11 +7366,18 @@ function App() {
   }, [docShown]);
   /** Ask the Ideas window to open a document (Float, and its card's Show).
    *  `null`: it has it open. Else why not, and nothing has moved. */
-  const floatDoc = useCallback((to: DocTarget, ws: { id: string; name: string } | null): Promise<string | null> => {
-    const doc: HandDoc | null = to.source === ideaSource ? ideaHand(to.name) : ws ? { kind: "memory", ws: ws.id, name: ws.name, path: to.name } : null;
+  const floatHand = useCallback((doc: HandDoc | null): Promise<string | null> => {
     if (!ideasOn || !doc) return Promise.resolve("Ideas is off (Settings → General → Beta features).");
     return ask(windowEnv(), FLOAT, doc, () => invoke("open_companion"), "The Ideas window");
   }, [ideasOn]);
+  const floatDoc = useCallback((to: DocTarget, ws: { id: string; name: string } | null): Promise<string | null> =>
+    floatHand(to.source === ideaSource ? ideaHand(to.name) : ws ? { kind: "memory", ws: ws.id, name: ws.name, path: to.name } : null), [floatHand]);
+  /** A workspace's row for an idea's conversation: that exact conversation, in
+   *  the Ideas window's chat (the hand-off's `conv`). */
+  const openIdeaConv = (r: IdeaConvRow) => {
+    void floatHand({ kind: "idea", id: r.idea, conv: r.conv })
+      .then((why) => { if (why) fail(`Could not open the conversation in the Ideas window: ${why}`); });
+  };
   /** …and back: the Ideas window's Dock. Answered once the document is open. */
   const docking = useRef<{ a: Ask; to: DocTarget } | null>(null);
   const landedHere = (to: DocTarget, ok: boolean) => {
@@ -10586,9 +10599,12 @@ function App() {
           const open = !settings.ws_collapsed?.[w.id];
           const places = w.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []).filter(visiblePlace));
           const chats = wsChatsOn ? wsChats.rows(w.id) : [];
+          const iconvs = ideaConvs.rows(w.id);
+          const iconvNav = ideaNavRows(iconvs, q);
           const rollup = rollupOf([
             ...places.map((p) => ({ a: activityOf(p) as string, done: doneOf(p) === 1 })),
             ...chats.map((r) => ({ a: chatActivity(r.state), done: false })),
+            ...iconvs.map((r) => ({ a: chatActivity(r.state), done: false })),
           ], (x) => x.a, (x) => x.done);
           const dropOn = (drag?.target?.kind === "ws-add" || drag?.target?.kind === "ws-plan" || drag?.target?.kind === "ws-idea") && drag.target.id === w.id;
           const dragged = drag?.item.kind === "workspace" && drag.item.id === w.id;
@@ -10621,7 +10637,11 @@ function App() {
                     {wsChatsOn && (
                       <NavChats
                         rows={chats}
-                        total={wsChats.of(w.id)?.chats.length ?? 0}
+                        total={(wsChats.of(w.id)?.chats.length ?? 0) + iconvs.length}
+                        extra={iconvs.length === 0 ? undefined : {
+                          node: <NavIdeaConvs rows={iconvNav.rows} ago={ago} open={(r) => { openIdeaConv(r); setMenu(null); closeCtx(); hideNav(); }} />,
+                          shown: iconvNav.rows.length, live: liveIdeaConvs(iconvs), rest: iconvNav.rest,
+                        }}
                         q={q}
                         on={!guestOpen && wsShown?.id === w.id ? wsChat[w.id] ?? null : null}
                         starting={wsStart?.ws === w.id && wsStart.why === null}
@@ -10750,7 +10770,7 @@ function App() {
   ];
   const workspaceLabel = wsShown && {
     id: wsShown.id, name: wsShown.name, color: wsColorOf(wsShown),
-    counts: wsCounts(wsShown.projects.length, wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.live).length : 0),
+    counts: wsCounts(wsShown.projects.length, wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.live).length + liveIdeaConvs(ideaConvs.rows(wsShown.id)) : 0),
   };
   const WS_RAIL: DockRailItem[] = [
     { key: "overview", track: "workspace.dock.overview", icon: <Icons.WorkspaceOverview size={17} />, title: "Overview" },
@@ -11627,9 +11647,14 @@ function App() {
                 dock={wsDock && dockShown && !wsTerminal ? workspaceDockBody : null}
                 middle={wsMiddle}
                 firstChat={() => { if (wsShown) void startChat(wsShown.id); }}
-                chatsTab={wsShown && wsChatsOn && (wsChats.of(wsShown.id)?.chats.length ?? 0) > 0 && (
+                chatsTab={wsShown && wsChatsOn && ((wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length) > 0 && (
                   <ChatsTab note={(path) => openMemory(wsShown.id, path)} rows={wsChats.rows(wsShown.id)} on={wsChat[wsShown.id] ?? null} starting={wsStart?.why === null} ago={ago}
-                    open={(conv) => openChat(wsShown.id, conv)} start={() => void startChat(wsShown.id)} acts={chatActsHost(wsShown.id)} more={chatMore(wsShown.id, "ws-chats-new-more")} />
+                    open={(conv) => openChat(wsShown.id, conv)} start={() => void startChat(wsShown.id)} acts={chatActsHost(wsShown.id)} more={chatMore(wsShown.id, "ws-chats-new-more")}
+                    ideas={ideaConvs.rows(wsShown.id).length === 0 ? undefined : {
+                      count: ideaConvs.rows(wsShown.id).length,
+                      matches: (n) => ideaConvs.rows(wsShown.id).filter((r) => !n || ideaConvMatches(r, n)).length,
+                      node: (n) => <IdeaConvSection rows={ideaConvs.rows(wsShown.id)} needle={n} open={openIdeaConv} />,
+                    }} />
                 )}
                 parts={wsParts}
                 overview={wsShown && (
@@ -11656,8 +11681,11 @@ function App() {
                           changed={() => void wsMem.refresh(wsShown.id)} />
                       )}
                     memorySide={memView?.made && memView.index ? `${memView.index.path} · ${sizeWords(memView.index.size)} · ${memView.count} files` : null}
-                    chats={wsChatsOn ? <ChatLines rows={navRows(wsChats.rows(wsShown.id)).rows} ago={ago} open={(conv) => openChat(wsShown.id, conv)} /> : null}
-                    chatCount={wsChats.of(wsShown.id)?.chats.length ?? 0}
+                    chats={wsChatsOn ? <>
+                      <ChatLines rows={navRows(wsChats.rows(wsShown.id)).rows} ago={ago} open={(conv) => openChat(wsShown.id, conv)} />
+                      <IdeaConvLines rows={ideaNavRows(ideaConvs.rows(wsShown.id)).rows} ago={ago} open={openIdeaConv} />
+                    </> : null}
+                    chatCount={(wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length}
                     newChat={() => void startChat(wsShown.id)}
                     projects={wsShown.projects.map((p) => {
                       const places = (ws?.projects.find((v) => v.root === p.root)?.snapshot?.places ?? []);

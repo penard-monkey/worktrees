@@ -172,17 +172,22 @@ export function NavChats(props: {
   /** The field's text, untrimmed, and the title it started from. */
   onRenamed?(conv: string, typed: string, current: string): void;
   onRenameCancel?(): void;
+  /** Rows after its own chats: its linked ideas' conversations (IdeaConv.tsx),
+   *  `shown` of them, `live` of them counted in "N live", `rest` when more are
+   *  kept for the Chats tab. */
+  extra?: { node: React.ReactNode; shown: number; live: number; rest: boolean };
 }) {
   const { rows, rest } = navRows(props.rows, props.q);
   const menu = useRowMenu();
   const mrow = menu.m && props.rows.find((r) => r.chat.id === menu.m!.conv);
-  const live = props.rows.filter((r) => r.live).length;
-  if (props.q && rows.length === 0) return null;
+  const extraLive = props.extra?.live ?? 0;
+  const live = props.rows.filter((r) => r.live).length + extraLive;
+  if (props.q && rows.length === 0 && !props.extra?.shown) return null;
   return (
     <div className="wsc-nav" data-testid="ws-chats">
       <div className="wsc-nav-h">
         <span className="wsc-nav-t">Chats</span>
-        {live > 0 && <span className="wsc-nav-n">{live} live</span>}
+        {live > 0 && <span className="wsc-nav-n" data-testid="ws-chats-live" title={extraLive > 0 ? `${live} live, ${extraLive} of them ${extraLive === 1 ? "a conversation" : "conversations"} about a linked idea` : undefined}>{live} live</span>}
         <button className="wsc-plus" title="New chat" aria-label="New chat" data-testid="ws-chat-new" data-track="nav.workspace.chat.new" disabled={props.starting} onClick={props.start}><Icons.Plus size={13} /></button>
       </div>
       {props.error && <p className="wsc-nav-err" role="alert" data-testid="ws-chats-error">Its chats could not be read: {props.error}. <button className="wsf-link" onClick={props.retry}>Try again</button></p>}
@@ -214,9 +219,10 @@ export function NavChats(props: {
           </button>
         );
       })}
+      {props.extra?.node}
       {mrow && props.acts && menu.m && <ChatRowMenu x={menu.m.x} y={menu.m.y} host={props.acts} row={mrow} rows={props.rows} onClose={menu.close}
         onRename={props.onRename ? () => props.onRename!(mrow.chat.id) : undefined} />}
-      {rest && <button className="wsc-all" data-testid="ws-chats-all" data-track="nav.workspace.chats" onClick={props.all}>All chats · {props.total} ▸</button>}
+      {(rest || props.extra?.rest) && <button className="wsc-all" data-testid="ws-chats-all" data-track="nav.workspace.chats" onClick={props.all}>All chats · {props.total} ▸</button>}
     </div>
   );
 }
@@ -588,7 +594,10 @@ export function ChatLines(props: { rows: readonly ChatRow[]; ago(epoch: number):
  *  month. */
 export function ChatsTab(props: { note(path: string): void; rows: readonly ChatRow[]; on: string | null; starting: boolean; ago(epoch: number): string; open(conv: string): void; start(): void; acts?: ChatActsHost;
   /** New chat's ▾. */
-  more?: React.ReactNode }) {
+  more?: React.ReactNode;
+  /** Its linked ideas' conversations, below its own chats (IdeaConv.tsx):
+   *  `count` of them, and how many and which the filter's `needle` keeps. */
+  ideas?: { count: number; matches(needle: string): number; node(needle: string): React.ReactNode } }) {
   const [q, setQ] = useState("");
   const menu = useRowMenu();
   const mrow = menu.m && props.rows.find((r) => r.chat.id === menu.m!.conv);
@@ -606,10 +615,11 @@ export function ChatsTab(props: { note(path: string): void; rows: readonly ChatR
   return (
     <div className="wsc-tab" data-testid="ws-chats-tab">
       <div className="wsc-tab-h">
-        <input className="wsc-filter" data-testid="ws-chats-filter" placeholder={`Filter ${props.rows.length} chats`} value={q} spellCheck={false} onChange={(e) => setQ(e.currentTarget.value)} />
+        <input className="wsc-filter" data-testid="ws-chats-filter" placeholder={`Filter ${props.rows.length + (props.ideas?.count ?? 0)} chats`}
+          title={props.ideas?.count ? `${props.rows.length} of this workspace's own, ${props.ideas.count} about its linked ideas` : undefined} value={q} spellCheck={false} onChange={(e) => setQ(e.currentTarget.value)} />
         <button className="enter-btn sm" data-testid="ws-chats-new" data-track="workspace.chat.new" disabled={props.starting} onClick={props.start}>New chat</button>{props.more}
       </div>
-      {hit.length === 0 && <p className="ws-ov-none">No chat's title matches.</p>}
+      {hit.length === 0 && !props.ideas?.matches(needle) && <p className="ws-ov-none">No chat's title matches.</p>}
       {groups.map((g) => (
         <section key={g.name} aria-label={g.name}>
           <div className="wsf-card-name">{g.name}</div>
@@ -631,6 +641,7 @@ export function ChatsTab(props: { note(path: string): void; rows: readonly ChatR
           </ul>
         </section>
       ))}
+      {props.ideas?.node(needle)}
       {mrow && props.acts && menu.m && <ChatRowMenu x={menu.m.x} y={menu.m.y} host={props.acts} row={mrow} rows={props.rows} onClose={menu.close} />}
     </div>
   );

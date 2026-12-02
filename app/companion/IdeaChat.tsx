@@ -31,7 +31,12 @@ export type Conv = {
   started_from: string;
   session: string;
   state: ConvState;
+  /** The idea whose record holds it: this idea, or one merged into it. Its
+   *  rows are addressed by this id. */
+  owner?: string;
 };
+/** The id a conversation's rows take. */
+const ownerOf = (c: Conv, idea: string) => c.owner || idea;
 
 /** The dot an idea gets in the list: amber while a conversation waits on the
  *  person, green while one works, a ring while one is merely open. */
@@ -66,6 +71,10 @@ export function IdeaChat(props: {
   /** The editor's selection, as a message would quote it; null for none. */
   quote: Quote | null;
   uiRem: number;
+  /** A conversation another window asked for (a workspace's Open in Ideas):
+   *  selected once the list has it. `n` makes a second ask for the same one
+   *  count. */
+  want?: { conv: string; n: number } | null;
   onNotice(msg: string): void;
 }) {
   const { ideaId, sessions } = props;
@@ -99,6 +108,15 @@ export function IdeaChat(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ideaId]);
   useEffect(() => { setConvs(null); setSel(null); setMenu(false); setRenaming(null); void refresh(); }, [refresh]);
+  // Asked for one: select it when the list has it, and read the list again
+  // if it does not yet (it was started a moment ago, elsewhere).
+  const wantConv = props.want?.conv ?? null, wantN = props.want?.n ?? 0;
+  useEffect(() => {
+    if (!wantConv) return;
+    if (convs?.some((c) => c.id === wantConv)) setSel(wantConv);
+    else if (convs) void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantConv, wantN, convs === null]);
   // A conversation that started or ended elsewhere (a terminal, a quit):
   // re-read the list when the live set moves.
   const liveKey = (sessions?.live ?? []).join(",");
@@ -125,21 +143,21 @@ export function IdeaChat(props: {
     setSel(r.conversation.id);
   });
   const resume = () => cur && act("resume it", async () => {
-    await invoke("idea_conversation_resume", { id: ideaId, conv: cur.id });
+    await invoke("idea_conversation_resume", { id: ownerOf(cur, ideaId), conv: cur.id });
     setExpect({ conv: cur.id, live: true });
   });
   const close = () => cur && act("close it", async () => {
-    await invoke("idea_conversation_close", { id: ideaId, conv: cur.id });
+    await invoke("idea_conversation_close", { id: ownerOf(cur, ideaId), conv: cur.id });
     setExpect({ conv: cur.id, live: false });
   });
   const remove = () => cur && arm.confirm("remove", () => void act("remove it", async () => {
-    await invoke("idea_conversation_remove", { id: ideaId, conv: cur.id });
+    await invoke("idea_conversation_remove", { id: ownerOf(cur, ideaId), conv: cur.id });
     setSel(null);
   }));
   const rename = (title: string) => {
     setRenaming(null);
     if (!cur || !title.trim() || title.trim() === cur.title) return;
-    void act("rename it", () => invoke("idea_conversation_rename", { id: ideaId, conv: cur.id, title: title.trim() }));
+    void act("rename it", () => invoke("idea_conversation_rename", { id: ownerOf(cur, ideaId), conv: cur.id, title: title.trim() }));
   };
   const terminal = () => { setTerm(true); setFocus((n) => n + 1); };
   const terminalApp = () => {
@@ -167,7 +185,7 @@ export function IdeaChat(props: {
   if (convs === null) return <aside className="ix-side ix-chat" data-testid="idea-chat"><p className="ix-quiet">Loading conversations…</p></aside>;
 
   return (
-    <aside className="ix-side ix-chat" data-testid="idea-chat" aria-label="Conversations">
+    <aside className="ix-side ix-chat" data-testid="idea-chat" data-conv={cur?.id} aria-label="Conversations">
       <header className="ix-chat-head">
         {renaming !== null && cur ? (
           <input className="ix-rename" data-testid="idea-conv-rename-input" autoFocus value={renaming}
@@ -222,8 +240,8 @@ export function IdeaChat(props: {
       {cur ? (
         <div className="ix-chat-body ix-chat-split" ref={body}>
           <div className="ix-chat-view">
-          <ChatPane key={cur.id} repo="" slug="" path={ideaChatKey({ id: ideaId, conv: cur.id })} root={props.dir ?? undefined}
-            idea={{ id: ideaId, conv: cur.id }} provider="claude" session={cur.session}
+          <ChatPane key={cur.id} repo="" slug="" path={ideaChatKey({ id: ownerOf(cur, ideaId), conv: cur.id })} root={props.dir ?? undefined}
+            idea={{ id: ownerOf(cur, ideaId), conv: cur.id }} provider="claude" session={cur.session}
             activity={state === "busy" ? "busy" : state === "waiting" ? "waiting" : ""}
             doneAt={0} paneDraft={null} uiRem={props.uiRem}
             quote={quote} onTerminal={terminal} onOpenPath={() => {}} reloadToken={0} onError={props.onNotice}
@@ -252,7 +270,7 @@ export function IdeaChat(props: {
                   title="Attach to this conversation in your terminal app">Open in terminal app</button>}
                 <button className="ix-btn ix-btn-quiet ix-btn-small" data-testid="idea-term-hide" onClick={() => setTerm(false)}>Hide</button>
               </div>
-              <IdeaTerminalPane key={`${cur.session}:${props.gen}`} session={cur.session} idea={{ id: ideaId, conv: cur.id }} focusToken={focus} />
+              <IdeaTerminalPane key={`${cur.session}:${props.gen}`} session={cur.session} idea={{ id: ownerOf(cur, ideaId), conv: cur.id }} focusToken={focus} />
             </div>
           )}
         </div>

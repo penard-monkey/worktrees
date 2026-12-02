@@ -560,6 +560,15 @@ impl Index {
         self.absorbed.get(id).and_then(|o| o.as_deref())
     }
 
+    /// The ids merged into the live idea `live` (its `absorbed:` ids that
+    /// resolve to it alone), sorted. An idea conversation recorded under one
+    /// of them is still this idea's.
+    pub fn absorbed_into(&self, live: &str) -> Vec<String> {
+        let mut out: Vec<String> = self.absorbed.iter().filter(|(_, by)| by.as_deref() == Some(live)).map(|(id, _)| id.clone()).collect();
+        out.sort();
+        out
+    }
+
     /// A live idea's relations as its own file writes them.
     pub fn rels(&self, id: &str) -> Option<&Rels> {
         self.rels.get(id)

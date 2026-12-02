@@ -256,6 +256,8 @@ export function Companion() {
   // Phase S: the open idea's conversations beside the editor.
   const [sessions, setSessions] = useState<IdeaSessionsEv | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  /** The conversation the main window asked for (Open in Ideas). */
+  const [wantConv, setWantConv] = useState<{ conv: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<{ terminal: string; uiRem: number }>({ terminal: "", uiRem: 15 });
   const dots = useMemo(() => ideaDots(sessions), [sessions]);
   // Phase 3: selection, drags, the asks, the `[[` picker, history, relations.
@@ -722,6 +724,8 @@ export function Companion() {
     trace(gen, `asked to show ${d.kind === "idea" ? d.id : `${d.ws} ${d.path}`}`);
     lastNotice.current = null;
     const ok = d.kind === "idea" ? await openIdea(d.id) : await openMemory({ ws: d.ws, name: d.name, path: d.path });
+    // One of its conversations: the chat opens on it.
+    if (ok && d.kind === "idea" && d.conv) { setChatOpen(true); setWantConv((w) => ({ conv: d.conv!, n: (w?.n ?? 0) + 1 })); }
     const at = memRef.current;
     const now: HandDoc | null = d.kind === "idea" ? d : at ? { kind: "memory", ...at } : d;
     answer(windowEnv(), FLOAT, a, ok && now ? { ok: true, doc: d.kind === "memory" ? d : now } : { ok: false, why: unsavedHere.current() ?? `The Ideas window did not open it${lastNotice.current ? `: ${lastNotice.current}` : "."}` });
@@ -1073,7 +1077,7 @@ export function Companion() {
       {combineAsk && <CombineAsk titles={combineAsk.map(titleOf)} act={(t) => void doCombine(combineAsk, t)} close={() => setCombineAsk(null)} />}
       {splitAsk && <SplitAsk preview={splitAsk.text} act={(o) => void doSplit(splitAsk, o.extract, o.title)} close={() => setSplitAsk(null)} />}
       {open && chatOpen
-        ? <IdeaChat ideaId={open.id} dir={listing?.dir ?? null} sessions={sessions} terminalCmd={prefs.terminal} gen={gen} quote={quoting ? quote : null} uiRem={prefs.uiRem} onNotice={setNotice} />
+        ? <IdeaChat ideaId={open.id} dir={listing?.dir ?? null} sessions={sessions} terminalCmd={prefs.terminal} gen={gen} quote={quoting ? quote : null} uiRem={prefs.uiRem} want={wantConv} onNotice={setNotice} />
         : <aside className="ix-side" aria-hidden="true" />}
     </main>
   );

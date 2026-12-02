@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **An idea's conversations show in the workspaces that link it.** With Ideas and Workspace chats on, a workspace's Chats list in the sidebar, its Overview's Chats card and its Chats tab list the conversations of every idea linked to it, after the workspace's own chats, with their live state: waiting on you, working, open or ended. A small light bulb stands where a chat draws its dot, in the same colours, so an idea's conversation is told from the workspace's own chats at a glance. The same conversation shows in every workspace that links its idea, and a click opens that exact conversation in the Ideas window, where it lives; unlinking the idea from one workspace takes it out of that one only. They count with the workspace's chats: in "N chats live" beside its name, "N live" in the sidebar, the Chats tab's filter and the Overview's **All N**. The Ideas window now also lists the conversations of ideas that were merged into the open one.
+
 ### Fixed
 
 - The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step. An open idea now names the workspaces it is linked to beside **Link to workspace…**: a click shows the workspace in the main window and × unlinks it, and a link or unlink made in either window shows in the other without a reload.

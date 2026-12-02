@@ -588,9 +588,10 @@ const mockWsSeed = (): MockWsDef[] => {
       `### Tidy the docs\nproject: ${name}\nbranch: docs-tidy\nbrief: |\n  Tidy the docs folder.\n\n` +
       `### Release notes for 0.54\nproject: ${name}\nbranch: release-notes\nproposed: Release order · 01JC90A2000000000000000000 · 2026-11-25 10:00\nbrief: |\n  Draft the release notes from the merged PRs.\n\n  Stop and report when the draft is written.\n` });
   }
+  const linked = new URLSearchParams(location.search).get("ideaconvs") === "1" ? { ideas: ["01JC8Z4K3M9QX2T7VB00000901"] } : {};
   return [
-    { id: mockWsId(), name: "Everything", projects: [...roots.slice(0, 2), "/Users/demo/workspace/unregistered-thing"], plan },
-    { id: mockWsId(), name: "Tools", projects: roots.slice(1, 2) },
+    { id: mockWsId(), name: "Everything", projects: [...roots.slice(0, 2), "/Users/demo/workspace/unregistered-thing"], plan, ...linked },
+    { id: mockWsId(), name: "Tools", projects: roots.slice(1, 2), ...linked },
   ];
 };
 const mockWsView = () => {
@@ -2306,7 +2307,7 @@ const mockConvs = new Map<string, MockConv[]>(); // idea id → conversations
 const IDEA_REPLY_MS = Number(new URLSearchParams(location.search).get("ideareply") ?? 600);
 const convSession = (c: MockConv) => `worktrees~idea~${c.id}`;
 function convOf(id: string, conv: string): MockConv {
-  ideaById(id);
+  ideaLookup(id);
   const c = (mockConvs.get(id) ?? []).find((x) => x.id === conv);
   if (!c) throw `the idea ${id} has no conversation ${conv}`;
   return c;
@@ -2339,9 +2340,31 @@ function convReply(idea: string, c: MockConv, user: string | null, reply: string
 const mockConvRow = (c: MockConv) => ({
   id: c.id, harness: c.harness, session_id: c.session_id, title: c.title, started: c.started, started_from: c.started_from,
   session: convSession(c), state: !c.live ? "ended" : c.state === "idle" ? "running" : c.state,
+  owner: [...mockConvs.entries()].find(([, cs]) => cs.includes(c))?.[0] ?? "",
 });
+/** `ideasessions::owned_at`: the live idea's conversations and those of every
+ *  id merged into it, newest first. */
+function mockOwned(id: string) {
+  const d = ideaLookup(id).d;
+  const owners = [d.id!, ...ideaList(d.content, "absorbed")];
+  return { d, rows: owners.flatMap((o) => (mockConvs.get(o) ?? []).map(mockConvRow)).sort((a, b) => (a.id < b.id ? 1 : -1)) };
+}
 const NOT_LIVE = (c: MockConv) => `no agent this place launched is running in ${convSession(c)}`;
 
+// `?ideaconvs=1`: the seeded idea 01JC…0901 has two conversations with
+// fixed ids, one open and one ended, and (`?workspaces=1`) both seeded
+// workspaces link it: what slice 1 shows, the same in every page of a check.
+if (new URLSearchParams(location.search).get("ideaconvs") === "1") {
+  const idea = "01JC8Z4K3M9QX2T7VB00000901";
+  const iso = (ago: number) => new Date(Date.now() - ago).toISOString().replace(/\.\d+Z$/, "Z");
+  const turn = (reply: string) => [{ id: "t1", at: Math.floor(Date.now() / 1000) - 600, user: null, engine: "start" as const, reply, tools: [], truncated: false as const }];
+  mockConvs.set(idea, [
+    { id: "01JC8Z4K3M9QX2T7VB0000C001", harness: "claude", session_id: crypto.randomUUID(), title: "Sharing with family", started: iso(3_600_000), started_from: `.history/${idea}/1.md`,
+      live: true, state: "idle", turns: turn("I read **Jellyfin Sharing**. Who should see which libraries?"), prompt: null },
+    { id: "01JC8Z4K3M9QX2T7VB0000C002", harness: "claude", session_id: crypto.randomUUID(), title: "First pass", started: iso(2 * 86_400_000), started_from: `.history/${idea}/0.md`,
+      live: false, state: "idle", turns: turn("I read **Jellyfin Sharing**. What would you like to sharpen first?"), prompt: null },
+  ]);
+}
 // The poll's first tick pushes whatever the sets hold (`scope::SNAPSHOT`).
 setTimeout(() => ideaSessionsPush(), 300);
 // ── workspace chats (api `workspacechats.rs`): Claude in a workspace's folder ─
@@ -3843,6 +3866,10 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     // The Ideas companion: a second Tauri window in the app; in the harness, a
     // second tab on the same dev server, carrying this page's query.
     case "open_companion":
+      // The app raises a window that is open (it never reloads it); WebKit's
+      // window.open of a named tab that exists reloads it, losing what it was
+      // just asked to show.
+      if (mockCompanionTab && !mockCompanionTab.closed) { mockCompanionTab.focus(); return null; }
       mockCompanionTab = window.open(`/companion/index.html${location.search}`, "worktrees-companion");
       return null;
     // The Ideas beta was turned off: close the tab `open_companion` opened, if
@@ -5164,8 +5191,19 @@ Phase 3: Frontend pane and mock harness
     }
     // ── idea sessions (phase S): see `mockConvs` ─────────────────────────────
     case "idea_conversations": {
-      ideaById(args.id as string);
-      return { id: args.id, conversations: [...(mockConvs.get(args.id as string) ?? [])].sort((a, b) => (a.id < b.id ? 1 : -1)).map(mockConvRow) };
+      return { id: args.id, conversations: mockOwned(args.id as string).rows };
+    }
+    case "workspace_idea_conversations": {
+      mockWsView();
+      const w = mockWsGet(args.id);
+      const out: { idea: string; held: string; title: string; conversations: ReturnType<typeof mockConvRow>[] }[] = [];
+      for (const held of w.ideas ?? []) {
+        let o: ReturnType<typeof mockOwned>;
+        try { o = mockOwned(held); } catch { continue; }
+        if (ideaRow(o.d).kind === "plan" || out.some((x) => x.idea === o.d.id)) continue;
+        out.push({ idea: o.d.id!, held, title: ideaRow(o.d).title, conversations: o.rows });
+      }
+      return { id: args.id, ideas: out };
     }
     case "idea_conversation_start": {
       const d = ideaById(args.id as string);
@@ -7756,6 +7794,13 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   /** Phase S: what `idea_send` sent, and each idea's conversations. */
   ideaSends: () => mockIdeaSends.slice(),
   ideaConvs: (id: string) => (mockConvs.get(id) ?? []).map(mockConvRow),
+  /** An idea conversation's state, as its Claude would move it: `idle`,
+   *  `busy`, `waiting`, or `ended` (its session gone). */
+  ideaConvState(id: string, conv: string, state: "idle" | "busy" | "waiting" | "ended") {
+    const c = convOf(id, conv);
+    if (state === "ended") { c.live = false; c.prompt = null; } else { c.live = true; c.state = state; }
+    ideaSessionsPush();
+  },
   /** Workspace chats: what `workspace_send` sent, each workspace's chats, a
    *  chat whose Claude exits, and a fold moved to a state: `folding`, `waiting`
    *  (a prompt is up), `checking`, `failed` (`why`, or the real words), `landed`
