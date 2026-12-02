@@ -1,0 +1,615 @@
+//! A lane's finish that nobody was told of (`docs/proposals/lane-finish-notice.md`).
+//!
+//! A lane is a place that was launched against a brief. It FINISHES when its
+//! agent goes idle after a turn or its session ends, and the finish is
+//! UNREPORTED when the lane neither filed a `report` to the place its reports
+//! route to, nor sent a message, since that turn began. This module is the ONE
+//! derivation of that, read on demand from what already exists: the probes and
+//! pane list (`activity`), the transcript's CONTENT (never its mtime), the
+//! message log (`messages`) and git. It writes nothing, needs no running serve,
+//! and the same answer reaches the Claude hook (`agent-hook lane-notice`), MCP
+//! `place_status` / `messages`, and any harness that can call them.
+//!
+//! The rule is pure ([`unreported`]) and tested apart from the reading
+//! ([`Reader`]). The seen-marker that makes a hook announce each finish once
+//! per Claude session is the hook's ([`Marker`]); the derivation has no state.
+
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+use crate::activity::{self, State};
+use crate::model::PlaceRef;
+use crate::project::Project;
+use crate::{agent, harness, lineage, messages, ops, store, tmux};
+
+/// How much of a transcript's end is read for the last turn.
+pub const TAIL_BYTES: u64 = 256 * 1024;
+/// A finish older than this is history, not news: a lane that ended last week
+/// was seen or abandoned, and announcing it now is noise.
+pub const MAX_AGE_SECS: i64 = 24 * 3600;
+/// Commits named in a notice.
+const SHOWN_COMMITS: usize = 3;
+
+/// The newest turn of a lane's agent, as its transcript says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    /// When the person's (or the brief opener's) prompt that began it was
+    /// written. `None` when the tail holds no such entry: the turn began
+    /// further back than the window.
+    pub started: Option<i64>,
+    /// The newest timestamp INSIDE the transcript.
+    pub ended: i64,
+    /// The agent sent a message of its own (Claude's `SendMessage`) after the
+    /// turn began. Name only: nothing of its text is read.
+    pub sent: bool,
+}
+
+/// What the rule needs to know about one lane.
+#[derive(Clone, Debug)]
+pub struct Facts {
+    /// The place has a brief (`ops::BRIEF_PATH`): it is a lane.
+    pub briefed: bool,
+    /// When the brief was written, the floor for "work it has acted on".
+    pub brief_at: Option<i64>,
+    pub state: State,
+    pub turn: Option<Turn>,
+    /// When the lane filed messages to the place its reports route to.
+    pub reports: Vec<i64>,
+    pub now: i64,
+}
+
+/// The finished turn's end, when it is an unreported finish. Pure.
+///
+/// Not a finish: no brief; the agent is busy, waiting, or something nobody
+/// reports on (`unknown`); no turn at all; a turn that ended before the brief
+/// was written; one older than [`MAX_AGE_SECS`]. Reported: a message from the
+/// lane to the route's place no earlier than the turn's first prompt (or, when
+/// the tail cannot say, the brief), or a `SendMessage` of the lane's own in the
+/// turn.
+pub fn unreported(f: &Facts) -> Option<i64> {
+    if !f.briefed || !matches!(f.state, State::Idle | State::None) {
+        return None;
+    }
+    let turn = f.turn.as_ref()?;
+    if f.brief_at.is_some_and(|b| turn.ended < b) || f.now - turn.ended > MAX_AGE_SECS {
+        return None;
+    }
+    (!reported(turn, f.brief_at, &f.reports)).then_some(turn.ended)
+}
+
+/// Whether `turn` was reported: a `SendMessage` of the lane's own in it, or a
+/// message from the lane to the route's place no earlier than the turn's first
+/// prompt (the brief, when the tail cannot say). The cheap half of the rule: it
+/// needs no agent state, so the reader asks it first and most lanes stop here.
+pub fn reported(turn: &Turn, brief_at: Option<i64>, reports: &[i64]) -> bool {
+    let since = turn.started.or(brief_at).unwrap_or(0);
+    turn.sent || reports.iter().any(|r| *r >= since)
+}
+
+/// One unreported finish.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Finish {
+    pub lane: String,
+    /// When the last turn ended (epoch seconds).
+    pub finished: i64,
+    /// The session is gone (as against idle at its prompt).
+    pub ended: bool,
+    /// Commits on the lane's branch that the default base does not have.
+    pub ahead: u32,
+    /// The newest of them, short.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<String>,
+    /// Who the lane's reports route to.
+    pub reports_to: String,
+}
+
+impl Finish {
+    /// What a once-only marker remembers it by: a new turn is a new finish.
+    pub fn id(&self) -> String {
+        format!("{}@{}", self.lane, self.finished)
+    }
+
+    /// The notice, one line. `now` for the age.
+    pub fn line(&self, now: i64) -> String {
+        let age = age(now - self.finished);
+        let what = if self.ended { "'s session ended" } else { " went idle" };
+        let work = match (self.ahead, self.commits.first()) {
+            (0, _) => "no commits".to_string(),
+            (n, Some(_)) => format!("{n} commit{} ahead: {}", if n == 1 { "" } else { "s" }, self.commits.join(", ")),
+            (n, None) => format!("{n} commit{} ahead", if n == 1 { "" } else { "s" }),
+        };
+        format!(
+            "Lane {}{what} {age} ago ({work}) and has not reported. Check it: place_status {}, then read its terminal or message it.",
+            self.lane, self.lane
+        )
+    }
+}
+
+fn age(secs: i64) -> String {
+    match secs.max(0) {
+        s if s < 90 => format!("{s}s"),
+        s if s < 90 * 60 => format!("{}m", (s + 30) / 60),
+        s => format!("{}h", (s + 1800) / 3600),
+    }
+}
+
+// ── the transcript ──────────────────────────────────────────────────────────
+
+/// The newest turn in transcript `lines` (oldest first). `None` when no entry
+/// carries a timestamp. Claude writes tool results, system reminders and
+/// compact summaries as `type: "user"` too, so a PROMPT is a user entry that is
+/// not meta, not a sidechain, not a compact summary, and whose content is text.
+pub fn last_turn(lines: &[String]) -> Option<Turn> {
+    let mut ended: Option<i64> = None;
+    let mut started: Option<i64> = None;
+    let mut sent_at: Vec<i64> = Vec::new();
+    for l in lines {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(l) else { continue };
+        let Some(at) = v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::sysclock::parse_iso8601) else { continue };
+        ended = Some(ended.map_or(at, |e| e.max(at)));
+        if is_prompt(&v) {
+            started = Some(at);
+            sent_at.clear();
+        } else if sends(&v) {
+            sent_at.push(at);
+        }
+    }
+    Some(Turn { started, ended: ended?, sent: !sent_at.is_empty() })
+}
+
+fn is_prompt(v: &serde_json::Value) -> bool {
+    if v.get("type").and_then(|t| t.as_str()) != Some("user") {
+        return false;
+    }
+    let flag = |k: &str| v.get(k).and_then(|b| b.as_bool()) == Some(true);
+    if flag("isMeta") || flag("isSidechain") || flag("isCompactSummary") {
+        return false;
+    }
+    match v.pointer("/message/content") {
+        Some(serde_json::Value::String(s)) => !s.trim().is_empty(),
+        Some(serde_json::Value::Array(a)) => a.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("text")),
+        _ => false,
+    }
+}
+
+/// An assistant entry that calls Claude's own messaging. The tool's name only.
+fn sends(v: &serde_json::Value) -> bool {
+    v.get("type").and_then(|t| t.as_str()) == Some("assistant")
+        && v.pointer("/message/content").and_then(|c| c.as_array()).is_some_and(|a| {
+            a.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_use") && b.get("name").and_then(|n| n.as_str()) == Some("SendMessage"))
+        })
+}
+
+// ── the reading ─────────────────────────────────────────────────────────────
+
+/// What one derivation reads, fetched once: the places, the store, the panes
+/// and the Claude probes. Cheap by design: no `ls()` (a git status per place),
+/// so a hook can afford it on every prompt.
+pub struct Reader<'a> {
+    p: &'a Project,
+    places: Vec<PlaceRef>,
+    births: Vec<(String, Option<i64>)>,
+    store: store::Store,
+    /// Probes as the files say, with no pane lookup: enough to find a lane's
+    /// transcript, and read before any `tmux` is spawned.
+    raw_probes: std::cell::OnceCell<Vec<agent::ClaudeProbe>>,
+    /// Panes and probes located in them: what the activity readers need, read
+    /// only once a lane has not been dismissed by its transcript and messages.
+    live: std::cell::OnceCell<(Option<tmux::PaneList>, Vec<agent::ClaudeProbe>)>,
+    now: i64,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(p: &'a Project) -> Reader<'a> {
+        let places = p.place_index();
+        let store = store::read_lenient(&p.main_root);
+        // Birth times only decide whether a lineage link still holds (the
+        // place it names was not born after it); a project with no links needs
+        // none, and each is a `stat` process (~2 ms a place).
+        let linked = store.places.values().any(|d| d.started_by.is_some() || d.handed_to.is_some() || d.under.is_some());
+        let births = if linked { p.births_of(&places) } else { places.iter().map(|r| (r.slug.clone(), None)).collect() };
+        Reader { p, places, births, store, raw_probes: Default::default(), live: Default::default(), now: crate::sysclock::now_epoch() }
+    }
+
+    fn raw_probes(&self) -> &[agent::ClaudeProbe] {
+        self.raw_probes.get_or_init(|| agent::live_probes_in(None))
+    }
+
+    fn live_state(&self) -> &(Option<tmux::PaneList>, Vec<agent::ClaudeProbe>) {
+        self.live.get_or_init(|| {
+            let panes = tmux::PaneList::fetch();
+            let probes = agent::live_probes_in(panes.as_ref());
+            (panes, probes)
+        })
+    }
+
+    /// The place `here` lies in (the deepest), from the index already read.
+    pub fn place_at(&self, here: &Path) -> Option<&PlaceRef> {
+        let here = std::fs::canonicalize(here).unwrap_or_else(|_| here.to_path_buf());
+        let wt = Path::new(self.p.wt_root_dir());
+        self.places
+            .iter()
+            .filter(|r| here.starts_with(&r.path))
+            .max_by_key(|r| r.path.len())
+            .filter(|r| !(r.is_main && here.starts_with(wt)))
+    }
+
+    fn path(&self, slug: &str) -> Option<&str> {
+        self.places.iter().find(|r| r.slug == slug).map(|r| r.path.as_str())
+    }
+
+    fn activity(&self, slug: &str, path: &str) -> activity::Activity {
+        let (panes, probes) = self.live_state();
+        let scan = harness::Scan { probes, panes: panes.as_ref() };
+        let readings = harness::place_activities(self.p, slug, path, &scan);
+        let here = panes.as_ref().map(|pl| self.p.place_panes(slug, pl));
+        activity::place_answer(readings.into_iter().map(|(_, x)| x), here.as_deref(), &self.p.session_name(slug))
+    }
+
+    fn live(&self, slug: &str) -> bool {
+        let (panes, probes) = self.live_state();
+        self.path(slug).is_some_and(|path| self.p.agent_running(slug, path, probes, panes.as_ref()))
+    }
+
+    /// Where `lane`'s reports route to now. `None` for `(main)` and for a lane
+    /// a workspace chat started (its reports go to the chat, which is no place).
+    pub fn route_of(&self, lane: &str) -> Option<String> {
+        if lane == lineage::MAIN || self.store.places.get(lane).and_then(|d| d.started_by.as_ref()).is_some_and(|l| l.chat.is_some()) {
+            return None;
+        }
+        let index = lineage::Index::new(self.births.iter().map(|(s, b)| (s.as_str(), *b)), &self.store.places);
+        Some(index.route(lane, &|s| self.live(s)).to)
+    }
+
+    /// The lane's own finish, whoever it reports to.
+    pub fn finish_of(&self, lane: &str) -> Option<Finish> {
+        let to = self.route_of(lane)?;
+        self.finish_to(lane, &to)
+    }
+
+    /// `lane`'s unreported finish, with `to` as the place that must hear of it.
+    fn finish_to(&self, lane: &str, to: &str) -> Option<Finish> {
+        let path = self.path(lane)?.to_string();
+        let brief = Path::new(&path).join(ops::BRIEF_PATH);
+        let md = std::fs::symlink_metadata(&brief).ok().filter(|m| m.file_type().is_file())?;
+        let brief_at = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+        let dir = messages::dir(Path::new(&self.p.git_common));
+        let reports: Vec<i64> =
+            messages::for_place(&dir, to, messages::now_ms()).into_iter().filter(|s| s.msg.from == lane).map(|s| s.msg.created).collect();
+        // Cheapest first: a Claude lane that reported its last turn is done
+        // with here, before any harness is asked what it is doing (the bulk of
+        // the cost on a project with many lanes).
+        let claude = self.claude_turn(&path);
+        if claude.as_ref().is_some_and(|t| reported(t, brief_at, &reports)) {
+            return None;
+        }
+        let act = self.activity(lane, &path);
+        let turn = match act.provider {
+            Some("claude") | None => claude,
+            Some(_) => act.last_done.map(|d| Turn { started: None, ended: d, sent: false }),
+        };
+        let facts = Facts { briefed: true, brief_at, state: act.state, turn, reports, now: self.now };
+        let finished = unreported(&facts)?;
+        let (ahead, commits) = self.commits(&path);
+        Some(Finish { lane: lane.to_string(), finished, ended: act.state == State::None, ahead, commits, reports_to: to.to_string() })
+    }
+
+    /// The transcript of the lane's Claude: the live probe's session, else the
+    /// newest file of its project folder (a session that ended). Dated by
+    /// content; the mtime only picks the candidate.
+    fn claude_turn(&self, path: &str) -> Option<Turn> {
+        let probes = self.raw_probes();
+        let file = agent::agents_at(probes, path)
+            .into_iter()
+            .find_map(|a| probes.iter().find(|p| p.pid == a.pid).and_then(agent::probe_transcript))
+            .filter(|f| f.is_file())
+            .or_else(|| newest_transcript(&self.p.claude_config_root(), path))?;
+        last_turn(&activity::tail_lines_checked(&file, TAIL_BYTES).ok()?)
+    }
+
+    fn commits(&self, path: &str) -> (u32, Vec<String>) {
+        let base = self.p.base_ref();
+        let range = format!("{base}..HEAD");
+        let n = crate::git::git_out(path, &["rev-list", "--count", &range, "--"]).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        if n == 0 {
+            return (0, Vec::new());
+        }
+        let shown = format!("-{SHOWN_COMMITS}");
+        let log = crate::git::git_out(path, &["log", &shown, "--format=%h", &range, "--"]).unwrap_or_default();
+        (n, log.lines().map(str::to_string).collect())
+    }
+
+    /// Every lane whose reports route to `me`, finished and unreported, oldest
+    /// first.
+    pub fn pending_for(&self, me: &str) -> Vec<Finish> {
+        let lanes: Vec<String> = self.places.iter().filter(|r| !r.is_main && r.slug != me).map(|r| r.slug.clone()).collect();
+        let mut out: Vec<Finish> = lanes
+            .iter()
+            .filter(|l| self.has_brief(l))
+            .filter(|l| self.route_of(l).as_deref() == Some(me))
+            .filter_map(|l| self.finish_to(l, me))
+            .collect();
+        out.sort_by_key(|f| (f.finished, f.lane.clone()));
+        out
+    }
+
+    fn has_brief(&self, slug: &str) -> bool {
+        self.path(slug).is_some_and(|p| std::fs::symlink_metadata(Path::new(p).join(ops::BRIEF_PATH)).is_ok_and(|m| m.file_type().is_file()))
+    }
+}
+
+/// The newest `*.jsonl` of `root`'s project folder for `path`, by mtime.
+fn newest_transcript(root: &Path, path: &str) -> Option<PathBuf> {
+    let dir = crate::project::claude_dir_in(root, path);
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".jsonl") && e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max()
+        .map(|(_, p)| p)
+}
+
+// ── the once-only marker ────────────────────────────────────────────────────
+
+/// What one Claude session has been told, in `<state dir>/lane-finish/<session>.json`
+/// (0600, `fsx::write_atomic`, never in a repo).
+pub struct Marker {
+    path: PathBuf,
+}
+
+/// Most ids a marker remembers.
+const MARKER_CAP: usize = 200;
+/// A marker nobody touched in this long belongs to a dead session.
+const MARKER_STALE_SECS: u64 = 7 * 24 * 3600;
+
+impl Marker {
+    pub fn dir() -> Option<PathBuf> {
+        Some(crate::init::state_dir()?.join("lane-finish"))
+    }
+
+    /// `None` for a session id that is not safe in a file name.
+    pub fn for_session(dir: &Path, session: &str) -> Option<Marker> {
+        crate::pending::session_ok(session).then(|| Marker { path: dir.join(format!("{session}.json")) })
+    }
+
+    pub fn seen(&self) -> Vec<String> {
+        std::fs::read(&self.path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("seen").cloned())
+            .and_then(|s| serde_json::from_value(s).ok())
+            .unwrap_or_default()
+    }
+
+    /// Remember `ids` too. Best effort: a write that fails only means a notice
+    /// may be said twice.
+    pub fn add(&self, ids: &[String]) {
+        let mut all = self.seen();
+        all.extend(ids.iter().cloned());
+        if all.len() > MARKER_CAP {
+            all.drain(..all.len() - MARKER_CAP);
+        }
+        let Some(dir) = self.path.parent() else { return };
+        if std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(dir).is_err() {
+            return;
+        }
+        let body = serde_json::json!({ "seen": all }).to_string();
+        let _ = crate::fsx::write_atomic(&self.path, body.as_bytes(), Some(std::os::unix::fs::PermissionsExt::from_mode(0o600)));
+        sweep(dir);
+    }
+}
+
+fn sweep(dir: &Path) {
+    let now = std::time::SystemTime::now();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d.as_secs() > MARKER_STALE_SECS));
+        if old && e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+// ── the hook ────────────────────────────────────────────────────────────────
+
+/// What `agent-hook lane-notice` prints for the Claude of the place at `cwd`:
+/// the notices it has not said yet, one line each, then remembered. `all`
+/// ignores the marker (a compacted or cleared context lost what it was told).
+/// Empty when nothing is pending, when `cwd` is in no place of a project, or on
+/// any failure.
+pub fn hook_output(cwd: &Path, session: &str, all: bool, marker_dir: Option<&Path>) -> String {
+    let Ok(project) = Project::discover(cwd) else { return String::new() };
+    let reader = Reader::new(&project);
+    let Some(me) = reader.place_at(cwd).map(|r| r.slug.clone()) else { return String::new() };
+    let pending = reader.pending_for(&me);
+    notices(pending, session, all, marker_dir, crate::sysclock::now_epoch())
+}
+
+/// The marker half of [`hook_output`], apart so it is testable.
+pub fn notices(pending: Vec<Finish>, session: &str, all: bool, marker_dir: Option<&Path>, now: i64) -> String {
+    let marker = marker_dir.and_then(|d| Marker::for_session(d, session));
+    let said = if all { Vec::new() } else { marker.as_ref().map(Marker::seen).unwrap_or_default() };
+    let fresh: Vec<&Finish> = pending.iter().filter(|f| !said.contains(&f.id())).collect();
+    if fresh.is_empty() {
+        return String::new();
+    }
+    if let Some(m) = &marker {
+        m.add(&fresh.iter().map(|f| f.id()).collect::<Vec<_>>());
+    }
+    let mut out = String::new();
+    for f in &fresh {
+        out.push_str(&f.line(now));
+        out.push('\n');
+    }
+    out
+}
+
+/// `worktrees agent-hook lane-notice <prompt|session>`: Claude's stdin JSON in,
+/// the notices on stdout, 0 whatever happens.
+pub fn cmd_lane_notice(args: &[String]) -> i32 {
+    std::panic::set_hook(Box::new(|_| {}));
+    let _ = std::panic::catch_unwind(|| {
+        let mut input = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(std::io::stdin(), 256 * 1024), &mut input);
+        let v: serde_json::Value = serde_json::from_slice(&input).unwrap_or_default();
+        let session = v.get("session_id").and_then(|s| s.as_str()).unwrap_or_default();
+        let source = v.get("source").and_then(|s| s.as_str()).unwrap_or_default();
+        let cwd = std::env::var("CLAUDE_PROJECT_DIR").ok().filter(|d| d.starts_with('/')).or_else(|| v.get("cwd").and_then(|c| c.as_str()).map(str::to_string));
+        let Some(cwd) = cwd else { return };
+        let all = args.first().map(String::as_str) == Some("session") && matches!(source, "compact" | "clear");
+        let out = hook_output(Path::new(&cwd), session, all, Marker::dir().as_deref());
+        if !out.is_empty() {
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(out.as_bytes());
+        }
+    });
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn facts() -> Facts {
+        Facts {
+            briefed: true,
+            brief_at: Some(NOW - 3600),
+            state: State::Idle,
+            turn: Some(Turn { started: Some(NOW - 600), ended: NOW - 60, sent: false }),
+            reports: vec![],
+            now: NOW,
+        }
+    }
+
+    #[test]
+    fn an_idle_briefed_lane_with_no_report_has_an_unreported_finish() {
+        assert_eq!(unreported(&facts()), Some(NOW - 60));
+        // A lane whose session ended is a finish too.
+        assert_eq!(unreported(&Facts { state: State::None, ..facts() }), Some(NOW - 60));
+    }
+
+    #[test]
+    fn a_lane_still_working_or_not_a_lane_is_no_finish() {
+        for state in [State::Busy, State::Waiting, State::Unknown] {
+            assert_eq!(unreported(&Facts { state, ..facts() }), None, "{state:?}");
+        }
+        assert_eq!(unreported(&Facts { briefed: false, ..facts() }), None, "no brief: a place the person works in");
+        assert_eq!(unreported(&Facts { turn: None, ..facts() }), None, "never ran");
+    }
+
+    #[test]
+    fn a_report_since_the_turn_began_settles_it_and_an_older_one_does_not() {
+        let f = facts();
+        assert_eq!(unreported(&Facts { reports: vec![NOW - 300], ..f.clone() }), None, "reported mid-turn");
+        assert_eq!(unreported(&Facts { reports: vec![NOW - 30], ..f.clone() }), None, "reported after it ended");
+        assert_eq!(unreported(&Facts { reports: vec![NOW - 900], ..f.clone() }), Some(NOW - 60), "a report from the turn before is not this one's");
+    }
+
+    #[test]
+    fn a_send_message_in_the_turn_counts_as_a_report() {
+        let f = facts();
+        let turn = Turn { sent: true, ..f.turn.clone().unwrap() };
+        assert_eq!(unreported(&Facts { turn: Some(turn), ..f }), None);
+    }
+
+    #[test]
+    fn a_tail_that_cannot_say_when_the_turn_began_falls_back_to_the_brief() {
+        let turn = Some(Turn { started: None, ended: NOW - 60, sent: false });
+        let f = Facts { turn, ..facts() };
+        assert_eq!(unreported(&Facts { reports: vec![NOW - 7200], ..f.clone() }), Some(NOW - 60), "before the brief");
+        assert_eq!(unreported(&Facts { reports: vec![NOW - 1800], ..f }), None, "after the brief");
+    }
+
+    #[test]
+    fn a_turn_from_before_the_brief_or_a_day_old_is_not_news() {
+        let before = Turn { started: Some(NOW - 9000), ended: NOW - 8000, sent: false };
+        assert_eq!(unreported(&Facts { turn: Some(before), ..facts() }), None);
+        let old = Turn { started: Some(NOW - 200_000), ended: NOW - MAX_AGE_SECS - 1, sent: false };
+        assert_eq!(unreported(&Facts { brief_at: None, turn: Some(old), ..facts() }), None);
+    }
+
+    fn entry(kind: &str, at: &str, extra: serde_json::Value) -> String {
+        let mut v = serde_json::json!({ "type": kind, "timestamp": at });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v.to_string()
+    }
+
+    #[test]
+    fn the_last_turn_is_dated_by_the_content_and_begins_at_a_real_prompt() {
+        let lines = vec![
+            entry("user", "2026-12-02T15:00:00.000Z", serde_json::json!({"message": {"content": "Read .planning/brief.md and begin."}})),
+            entry("assistant", "2026-12-02T15:10:00.000Z", serde_json::json!({"message": {"content": [{"type": "text", "text": "ok"}]}})),
+            // A tool result and a meta reminder are "user" entries that begin nothing.
+            entry("user", "2026-12-02T15:20:00.000Z", serde_json::json!({"message": {"content": [{"type": "tool_result", "content": "x"}]}})),
+            entry("user", "2026-12-02T15:25:00.000Z", serde_json::json!({"isMeta": true, "message": {"content": "<system-reminder>…</system-reminder>"}})),
+            entry("assistant", "2026-12-02T15:49:00.000Z", serde_json::json!({"message": {"content": [{"type": "text", "text": "done"}]}})),
+            "{not json".into(),
+        ];
+        let t = last_turn(&lines).unwrap();
+        let at = |s: &str| crate::sysclock::parse_iso8601(s).unwrap();
+        assert_eq!(t.started, Some(at("2026-12-02T15:00:00.000Z")));
+        assert_eq!(t.ended, at("2026-12-02T15:49:00.000Z"));
+        assert!(!t.sent);
+        assert_eq!(last_turn(&[]), None);
+    }
+
+    #[test]
+    fn a_send_message_counts_only_in_the_turn_it_was_sent_in() {
+        let send = |at: &str| entry("assistant", at, serde_json::json!({"message": {"content": [{"type": "tool_use", "name": "SendMessage", "input": {"to": "x"}}]}}));
+        let prompt = |at: &str| entry("user", at, serde_json::json!({"message": {"content": "go on"}}));
+        let reply = |at: &str| entry("assistant", at, serde_json::json!({"message": {"content": [{"type": "text", "text": "…"}]}}));
+        let sent = last_turn(&[prompt("2026-12-02T15:00:00Z"), send("2026-12-02T15:05:00Z"), reply("2026-12-02T15:06:00Z")]).unwrap();
+        assert!(sent.sent);
+        let later = last_turn(&[prompt("2026-12-02T15:00:00Z"), send("2026-12-02T15:05:00Z"), prompt("2026-12-02T16:00:00Z"), reply("2026-12-02T16:30:00Z")]).unwrap();
+        assert!(!later.sent, "the message belonged to the turn before");
+    }
+
+    fn finish(lane: &str, at: i64) -> Finish {
+        Finish { lane: lane.into(), finished: at, ended: false, ahead: 1, commits: vec!["b0342698".into()], reports_to: "(main)".into() }
+    }
+
+    #[test]
+    fn the_notice_names_the_lane_the_age_and_the_work() {
+        let l = finish("docs-readme-chat-refresh", NOW - 600).line(NOW);
+        assert_eq!(
+            l,
+            "Lane docs-readme-chat-refresh went idle 10m ago (1 commit ahead: b0342698) and has not reported. Check it: place_status docs-readme-chat-refresh, then read its terminal or message it."
+        );
+        let gone = Finish { ended: true, ahead: 0, commits: vec![], ..finish("x", NOW - 7300) }.line(NOW);
+        assert!(gone.starts_with("Lane x's session ended 2h ago (no commits) and has not reported."), "{gone}");
+    }
+
+    #[test]
+    fn each_finish_is_announced_once_per_session_and_a_new_turn_is_a_new_finish() {
+        let dir = std::env::temp_dir().join(format!("wt-lanefinish-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let one = vec![finish("a", NOW - 60)];
+        let first = notices(one.clone(), "sess-1", false, Some(&dir), NOW);
+        assert!(first.contains("Lane a went idle"), "{first}");
+        assert_eq!(notices(one.clone(), "sess-1", false, Some(&dir), NOW), "", "said once");
+        assert!(notices(one.clone(), "sess-2", false, Some(&dir), NOW).contains("Lane a"), "another session has not heard");
+        let next = vec![finish("a", NOW - 60), finish("a", NOW + 500), finish("b", NOW)];
+        let out = notices(next.clone(), "sess-1", false, Some(&dir), NOW + 600);
+        assert_eq!(out.lines().count(), 2, "{out}");
+        assert!(out.contains("Lane b"), "{out}");
+        // A compacted context lost what it was told: `all` says it again.
+        assert_eq!(notices(next, "sess-1", true, Some(&dir), NOW + 600).lines().count(), 3);
+        // The marker is 0600, in a 0700 folder.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.join("sess-1.json")), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+        // An unsafe session id is no session: nothing is remembered, nothing breaks.
+        assert!(notices(one.clone(), "../evil", false, Some(&dir), NOW).contains("Lane a"));
+        assert!(notices(one, "../evil", false, Some(&dir), NOW).contains("Lane a"), "no marker for it");
+        assert!(!dir.join("../evil.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_pending_prints_nothing() {
+        assert_eq!(notices(vec![], "s", false, None, NOW), "");
+    }
+}

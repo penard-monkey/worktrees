@@ -56,6 +56,7 @@ pub mod netif;
 pub mod ops;
 pub mod pairuri;
 pub mod pathclass;
+pub mod lanefinish;
 pub mod pending;
 pub mod pi;
 pub mod pimcp;
