@@ -119,8 +119,7 @@ The desktop and guest copies of `splitAttached` currently match only
 `.worktrees-attachments/<generated-name>`. Move parsing to the dependency-free
 `attached.ts` module and make the allowed prefix depend on the chat: a
 workspace bubble accepts a list of generated `memory/files/` paths, and place
-and guest bubbles keep the lane shape. An idea bubble gains no workspace
-interpretation. Both the pending and transcript bubbles use the applicable
+and guest bubbles keep the lane shape. The idea slice adds its conversation-relative prefix. Both the pending and transcript bubbles use the applicable
 parser and the same `SentFiles` renderer. Update `chatimage-check.mjs`'s
 textual regex equality assertion to check the shared parser and the
 place-only guest behavior. Extend `chatmirror-check.mjs` to exercise both
@@ -150,17 +149,32 @@ Agent reply images and Read-tool thumbnails are outside this slice.
 
 ## 5. Idea conversations
 
-Leave idea attachments out. `ChatPane` already serves both desktop desk
-targets. Narrow its attachment gates to idea targets and route workspace
-uploads by `{id, conv}`. Keep the common picker, paste, drop, preparation,
-chips and send state machine. Track old-host upload support by row so a
-missing `workspace_attach` does not disable lane uploads on the same host.
-Ideas have their own storage and lifecycle and retain their existing text
-composer.
-[Target and desk rows](../../app/src/chat.ts#L1172-L1207) ·
-[Attachment controls](../../app/src/ChatPane.tsx#L1411-L1476) ·
-[Workspace ChatPane mount](../../app/src/WorkspaceChat.tsx#L407-L414) ·
-[Idea browser assertion](../../app/scripts/ideas-sessions-browser.mjs#L75)
+The owner included idea conversations on 2026-12-02. Store their uploads
+in `<ideas root>/.desk/<idea id>/<conv id>/files/<generated-name>` and
+send the same path relative to the Ideas root, which is Claude's launch
+directory. Use the lane's 8 MiB per-file cap and the shared 10-file composer
+limit. Attachments stay with their conversation through close and resume.
+Deleting the conversation removes its folder and uploads. Removing the idea
+currently closes its live conversations and leaves their on-disk records
+available if the idea is restored. Apply that same lifecycle to the uploads.
+
+Add `idea_attach: HostConsole [console, idea_conv(conv, id)]`, with the
+same request and response fields as `workspace_attach`. Validate the
+conversation, open its existing directory without following symlinks, and
+write through the pinned atomic writer. The existing `idea_send` carries
+the generated paths. The sent bubble recognizes only paths for its own idea
+and conversation and uses the existing file chips.
+
+Linking or unlinking an idea changes workspace membership. The attachment
+lives under the stable idea and conversation ids, so a future workspace
+surface for linked idea chats can use the original idea target, records and
+paths directly. Each workspace chat's own uploads still belong to its
+workspace memory. Linking an idea does not copy its uploads there.
+[Ideas root launch](../../crates/worktrees-core/src/ideasessions.rs#L285-L306) ·
+[Idea conversation paths and removal](../../crates/worktrees-core/src/ideasessions.rs#L127-L150) ·
+[Idea conversation removal](../../crates/worktrees-core/src/ideasessions.rs#L217-L223) ·
+[Idea removal](../../crates/worktrees-api/src/ideas.rs#L74-L83) ·
+[Idea send](../../crates/worktrees-api/src/ideasessions.rs#L161-L168)
 
 ## 6. Harnesses and their access
 
@@ -216,11 +230,17 @@ reads. An upload in its workspace adds no external read grant.
    [Repo gates](../../AGENTS.md#L871-L910) ·
    [Frontend and Rust gate notes](../../AGENTS.md#L1024-L1041)
 
-## Owner decision
+## Implementation order
 
-Approve the workspace policy before implementation. Files saved through the
+Commit the workspace feature first. In a separate commit, add the idea row
+and reuse the same composer, routing, classifier, and attachment chips.
+Show idea-specific storage, dispatch, mirror, and Chromium and WebKit browser
+tests failing before the idea implementation. Include close/resume,
+conversation removal, and stable attachment paths after linking in the
+storage and lifecycle coverage.
+
+The 2026-12-02 go confirms the workspace policy. Files saved through the
 composer become durable workspace memory at 4 MiB per file, including files
 already uploaded before a message fails. They can be seen by other chats in
 the workspace and retained in local memory history. Desktop file chips are
-the proposed release surface. Pixel previews would add scope. Wait for
-`(main)` to relay the Phase 2 go.
+the proposed release surface. The release uses file chips in both chat types.
