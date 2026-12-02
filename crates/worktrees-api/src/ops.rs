@@ -946,13 +946,13 @@ pub fn open_place(
             // id and `Codex::prepare` would correctly degrade to a fresh
             // launch, silently dropping (main)'s own conversation.
             let (allowed, resume_id) = if resume && !ai_cmd.is_empty() {
-                ops::resume_plan(p, &ai_cmd, &p.main_root)
+                ops::resume_plan(p, &ai_cmd, &p.main_root, &p.session_name("(main)"))
             } else {
                 (false, None)
             };
             let resume = resume && allowed;
             if resume {
-                ai_cmd = ops::resume_command(&ai_cmd, &p.main_root);
+                ai_cmd = ops::resume_words(&ai_cmd, &p.main_root, resume_id.as_deref());
             }
             // Propagate launch's rc: a failed new-session must reach the UI
             // banner / app.log, not silently report success. Single-pane

@@ -76,6 +76,11 @@ const kimiMissing = () => new URLSearchParams(location.search).get("kimi") === "
 /** `?claudestart=<ms>`: how long after the page loads every Claude has written
  *  no session file yet (`agent_turns`). */
 const mockClaudeStartMs = Number(new URLSearchParams(location.search).get("claudestart") ?? 0) || 0;
+/** `?unreadscreen`: every Claude is sitting on a screen the host cannot read
+ *  (Claude 2.1.332's resume picker, before the reader knew it): no session file
+ *  ever, and `agent_prompt` finds no prompt. The chat must say so in words once
+ *  its start re-reads run out, never end on the raw error. */
+const mockUnreadScreen = new URLSearchParams(location.search).has("unreadscreen");
 const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
@@ -1433,6 +1438,9 @@ const mockTurns = new Map<string, MockTurn[]>();
 const mockImageReads: string[] = [];
 const mockImageMtime = new Map<string, number>();
 const mockAbsorbedSend = new Set<string>();
+/** The turn a stop made Claude take back, by place path: the transcript keeps it
+ *  until the next message, which drops it (a sibling under the same parent). */
+const mockRewound = new Map<string, MockTurn>();
 function mockAnsweredTurns(now: number, place: string): MockTurn[] {
   const q = (header: string, question: string, multi: boolean, options: [string, string][]) => ({ header, question, multi, options: options.map(([label, description]) => ({ label, description })) });
   const plan = "# Plan: add greet.sh\n\n## Context\nA small script at the repo root that prints hello.\n\n## Steps\n1. Create `greet.sh` with a `#!/bin/sh` shebang and `echo hello`.\n2. Make it executable.\n3. Run `./greet.sh` and confirm it prints hello.\n";
@@ -1564,7 +1572,7 @@ function mockToolTurns(now: number, place: string, harness: string): MockTurn[] 
 // escape and a file the host refuses; a user message with an image; a Read of
 // an image in the place and one in /tmp; and, with `&filler=N`, N turns above
 // them so the images sit below the fold (`chat-image-browser.mjs`).
-function mockImageTurns(now: number, place: string, filler: number, extra = false): MockTurn[] {
+function mockImageTurns(now: number, place: string, filler: number, extra = false, cwdTurn = false): MockTurn[] {
   const f = Array.from({ length: filler }, (_, i): MockTurn => ({
     at: now - 3000 - (filler - i) * 20, user: `Earlier question ${i + 1}.`, tools: [], truncated: false,
     reply: `Earlier answer ${i + 1}, a few lines long so the list is taller than the pane.\n\nSecond paragraph of answer ${i + 1}, which says nothing more.`,
@@ -1590,7 +1598,18 @@ function mockImageTurns(now: number, place: string, filler: number, extra = fals
       "Not an image: ![Notes](notes.txt)",
     ].join("\n\n") },
   ];
+  // `&imgcwd=1`: replies whose entry recorded a cwd (`turns::Step::Text.cwd`),
+  // for the case the owner hit in the otterly-go (main) chat, 2026-11-25: the
+  // agent stood in another place's tree and linked a path relative to it; and
+  // one that stood in a subfolder of its own place.
+  const cwdSteps: Record<string, unknown>[] = cwdTurn ? [
+    { kind: "text", at: now - 90, cwd: `${place}/.worktrees/ot-v1`, text: "In the other tree: ![Home](.worktrees-attachments/agent/internet-home.png)" },
+    { kind: "text", at: now - 80, cwd: `${place}/app`, text: "In a subfolder: ![Sub](shots/in-app.png)" },
+    { kind: "text", at: now - 70, text: "No cwd: ![Root](.worktrees-attachments/agent/at-root.png)" },
+  ] : [];
   return [...f,
+    ...(cwdTurn ? [{ at: now - 100, user: "Show me what you saved.", truncated: false, steps: cwdSteps,
+      reply: cwdSteps.map((x) => x.text).join("\n\n"), tools: [] } as MockTurn] : []),
     { at: now - 200, user: "Look at this one: ![mine](shots/mine.png)", reply: "I see it.", tools: [], truncated: false },
     { at: now - 120, user: "Render a design preview and show it to me.", truncated: false, steps,
       reply: steps.filter((x) => x.kind === "text").map((x) => x.text).join("\n\n"), tools: ["Read", "Read"] },
@@ -1722,7 +1741,7 @@ function mockTurnsAt(repo: string, slug: string) {
     return t;
   }
   if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "images") {
-    t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1");
+    t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1", new URLSearchParams(location.search).get("imgcwd") === "1");
     mockTurns.set(key, t);
     return t;
   }
@@ -2733,6 +2752,34 @@ const MOCK_PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAMAAACWlYwtAAAAD1BMVEUaGyZ6oveezmrgr2i7mvf67mx0AAAA" +
   "RElEQVR42u2QMQoAMAgDbe3/39wOEcTN0XK3ZcgFYiaWiLxFZBeRjzAEXwg4D0GmW6zDCGYLOA9BpluswwhmCzgPweMCcYUPAT0FSt4AAAAASUVORK5CYII=";
 
+
+// Raw-HTML images fixture (docs/html-images.md): two 80×40 solids that tell a
+// light/dark `<picture>` apart by their bytes (cream / navy), and a 1600×60 one
+// that is wider than any column. Generated, not drawn: a flat colour is enough
+// to prove WHICH file was asked for and how big it was laid out.
+const MOCK_PNG_LIGHT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAQ0lEQVR42u3PMQ0AAAgDsMlGMSK4cMFDkxpopuuVCAsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsL31rC9020vjtLSAAAAABJRU5ErkJggg==";
+const MOCK_PNG_DARK_B64 = "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARUlEQVR42u3PQQ0AAAgEoAthCDPZP4gt/MhGAVI9r0RYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWPjWAottU2omRT9PAAAAAElFTkSuQmCC";
+const MOCK_PNG_WIDE_B64 = "iVBORw0KGgoAAAANSUhEUgAABkAAAAA8CAIAAACxXuFwAAABkklEQVR42u3YQQ0AAAjEsBOGEtQhFRskNKmCPZeaBgAAAICzIgEAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAICBBQAAAAAGFgAAAAAYWAAAAAAYWAAAAABgYAEAAABgYAEAAACAgQUAAAAABhYAAAAABhYAAAAAGFgAAAAAGFgqAAAAAGBgAQAAAICBBQAAAICBBQAAAAAGFgAAAAAYWAAAAAAYWAAAAABgYAEAAABgYAEAAACAgQUAAAAABhYAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAICBpQIAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAMAXC8JfNJsFPQ7DAAAAAElFTkSuQmCC";
+const MOCK_HTML_IMAGES = `# HTML images
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="shots/home-dark.png">
+  <img alt="theme picture" src="shots/home-light.png">
+</picture>
+
+<p align="center"><img alt="centred" src="shots/home-light.png" height="50"></p>
+
+<img alt="wide" src="shots/wide.png" width="2000">
+
+<a href="https://example.com/ci"><img alt="badge one" src="shots/home-dark.png" width="40"></a> <a href="https://example.com/v"><img alt="badge two" src="shots/home-light.png" width="40"></a>
+
+<img alt="hostile data" src="data:image/svg+xml,<svg/>">
+
+<img alt="remote" src="https://example.com/remote.png">
+
+<script>alert(1)</script>
+`;
+
 // Per-name fixture content, so every renderer the dock has is reachable
 // headlessly: markdown (all GFM constructs), TS, Rust, TOML, JSON, shell,
 // an image, and a file the backend would report as binary.
@@ -2850,6 +2897,10 @@ install -m 0755 target/release/worktrees "$BIN"
 
 function mockContent(name: string, path: string): { content: string; binary: boolean; b64?: string } {
   const lower = name.toLowerCase();
+  if (lower === "html-images.md") return { content: MOCK_HTML_IMAGES, binary: false };
+  if (lower === "home-light.png") return { content: "", binary: true, b64: MOCK_PNG_LIGHT_B64 };
+  if (lower === "home-dark.png") return { content: "", binary: true, b64: MOCK_PNG_DARK_B64 };
+  if (lower === "wide.png") return { content: "", binary: true, b64: MOCK_PNG_WIDE_B64 };
   if (lower.endsWith(".md")) return { content: MOCK_MD, binary: false };
   if (lower.endsWith(".tsx") || lower.endsWith(".ts")) return { content: MOCK_TS, binary: false };
   if (lower.endsWith(".toml")) return { content: MOCK_TOML, binary: false };
@@ -2903,7 +2954,8 @@ function seedDir(dir: string) {
     mk("bundle.js", false, true),
   ];
   else if (base === "crates") entries = [mk("worktrees-core", true), mk("worktrees-cli", true)];
-  else if (base === "docs") entries = [mk("DESIGN.md", false), mk("spec.pdf", false)];
+  else if (base === "docs") entries = [mk("DESIGN.md", false), mk("spec.pdf", false), mk("html-images.md", false), mk("shots", true)];
+  else if (base === "shots") entries = [mk("home-light.png", false), mk("home-dark.png", false), mk("wide.png", false)];
   // The in-workspace symlink's target. Without a branch it falls through to the
   // repo-root listing and `shared/` grows a second copy of the whole tree.
   else if (base === "shared") entries = [mk("logo.svg", false), mk("theme.css", false)];
@@ -4725,12 +4777,24 @@ Phase 3: Frontend pane and mock harness
       if (given.startsWith("/")) {
         if (!given.startsWith(place + "/")) throw outside;
         rel = given.slice(place.length + 1);
-      } else rel = given.replace(/^(\.\/)+/, "");
+      } else {
+        rel = given.replace(/^(\.\/)+/, "");
+        // The reply's own cwd, when inside the place (`safepath::place_image_from`):
+        // the joined path is the file, and the root is tried when it has none.
+        const cwd = String(args.cwd ?? "").replace(/\/+$/, "");
+        if (cwd.startsWith(place + "/") && !cwd.split("/").includes("..") && !rel.split("/").some((x) => x === "..")) rel = `${cwd.slice(place.length + 1)}/${rel}`;
+      }
       if (rel.split("/").some((x) => x === ".." || x === "")) throw outside;
       const ext = /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase();
       const mimes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml" };
       if (!ext || !mimes[ext]) throw `not an image: ${args.path}`;
-      if (args.slug === "(main)" && rel.startsWith(".worktrees/")) throw outside;
+      // (main)'s root holds every other place's tree: a real folder there is said
+      // to be that place's (`safepath::main_refusal`), a link is one voice.
+      if (args.slug === "(main)" && rel.startsWith(".worktrees/")) {
+        const [, slug, ...inner] = rel.split("/");
+        if (!slug || !inner.length || (rel.split("/").pop() ?? "").startsWith("linked")) throw outside;
+        throw `in place ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
+      }
       const base = rel.split("/").pop() ?? "";
       if (base.startsWith("linked")) throw outside;
       if (base.startsWith("missing")) throw `not found: ${args.path}`;
@@ -6343,6 +6407,12 @@ Phase 3: Frontend pane and mock harness
       const absorb = queueDemo && queued;
       const at = Math.floor(Date.now() / 1000);
       const turns = mockTurnsAt(args.repo, args.slug);
+      const rewound = mockRewound.get(path);
+      if (rewound) {
+        mockRewound.delete(path);
+        const i = turns.indexOf(rewound);
+        if (i >= 0) turns.splice(i, 1);
+      }
       let turn: MockTurn;
       if (absorb) {
         mockAbsorbedSend.add(path);
@@ -6493,6 +6563,22 @@ Phase 3: Frontend pane and mock harness
       if (mode === "unconfirmed") {
         return { interrupted: false, unconfirmed: true, harness, session, note: "Esc was pressed once, but the turn could not be seen to stop: look at the agent before stopping it again." };
       }
+      // `restore` / `restoreheld`: Claude 2.1.332 REWOUND the newest message,
+      // which had no reply yet (`stop-restore/`): the host clears its input
+      // box and hands the text back (`cleared`), or could not prove it empty
+      // (`restoreheld`). The transcript keeps the entry until the next
+      // message, as the real one does (`turns::ClaudeReader::rewound`).
+      if (mode === "restore" || mode === "restoreheld") {
+        const turns = mockTurnsAt(args.repo, args.slug);
+        const turn = [...turns].reverse().find((t) => t.user !== null && !t.notice && !t.reply);
+        if (turn?.user) {
+          mockRewound.set(path, turn);
+          setTimeout(() => {
+            emitEvent("sessions:busy", withWaitingBy({ ...ACTIVITY_CYCLE[actIdx], busy: ACTIVITY_CYCLE[actIdx].busy.filter((p) => p !== path) }));
+          }, 300);
+          return { interrupted: true, harness, session, restored: turn.user, cleared: mode === "restore", note: "Stopped before Claude read the message." };
+        }
+      }
       // The turn ends as Claude's does: out of the busy set (the next cycle
       // step puts back whatever it says), and a done stamp for the chat.
       setTimeout(() => {
@@ -6514,6 +6600,9 @@ Phase 3: Frontend pane and mock harness
       // `?claudestart=<ms>`: every Claude is still starting for that long
       // after the page loads, with no session file written yet (about a
       // second on 2.1.318), as a chat opened with a new session meets it.
+      if (harness === "claude" && mockUnreadScreen) {
+        throw `the claude in ${mockAgentSession(args.slug)} has written no session file yet`;
+      }
       if (harness === "claude" && performance.now() < mockClaudeStartMs) {
         throw `the claude in ${mockAgentSession(args.slug)} has written no session file yet`;
       }

@@ -1,0 +1,18 @@
+{
+  "name": "voxtral-fp16",
+  "engine": "voxtral",
+  "model": "mlx-community/Voxtral-Mini-4B-Realtime-2602-fp16",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": 480,
+  "realtime_feed": true,
+  "load_s": 1.206,
+  "first_transcription_s": 10.091,
+  "process_start_to_first_text_s": 11.302,
+  "model_size_mb": 8885.5,
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything.",
+  "footprint_mb": 33792.0,
+  "footprint_peak_mb": 33792.0,
+  "mlx_peak_mb": 11895.7,
+  "mlx_active_mb": 8871.1
+}

@@ -15,6 +15,7 @@ pub mod authz;
 pub mod childenv;
 pub mod choice;
 pub mod config;
+pub mod claudename;
 pub mod codex;
 pub mod codextrust;
 pub mod claude_usage;

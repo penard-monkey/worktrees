@@ -15,9 +15,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
-  dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp,
+  dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
   promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
-  sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
+  putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
 } from "./chat";
 import { previewOf, type ChoiceWay } from "./chat";
@@ -57,12 +57,12 @@ const FIELD_SHARE = 0.4;
  *  enlarge, when it is a picture inside THIS place; every other source is a note
  *  that names it (`imgsrc.ts`, and the host judges the path again). Stable per
  *  place, so `Markdown`'s memo is not defeated by a new function each render. */
-function useChatImage(target: Target, root: string) {
+function useChatImage(target: Target, root: string, cwd?: string) {
   const { repo, slug } = target;
   const idea = isDesk(target);
   // A desk chat has no place for a picture to be in: its images are shown as
   // their alt text, never fetched.
-  return useCallback((src: string, alt: string): ReactNode => (idea ? <span className="chat-img-note">{alt || src}</span> : chatImageNode(src, alt, root, { repo, slug })), [repo, slug, root, idea]);
+  return useCallback((src: string, alt: string): ReactNode => (idea ? <span className="chat-img-note">{alt || src}</span> : chatImageNode(src, alt, root, { repo, slug }, cwd)), [repo, slug, root, idea, cwd]);
 }
 
 /** The focused element, read through shadow roots (the feedback dialog is one). */
@@ -187,7 +187,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   const data = v.turns.data;
   // A Codex command's output, which no rollout keeps, after the transcript's.
-  const items = data ? [...itemsOf(data.turns, v.answered, v.pending, working, v.full), ...ranItems(v.ran)] : [];
+  const items = data ? [...itemsOf(v.takenBack.length ? data.turns.filter((t) => !t.id || !v.takenBack.includes(t.id)) : data.turns, v.answered, v.pending, working, v.full), ...ranItems(v.ran)] : [];
   const lastReply = [...items].reverse().find((it) => it.k === "reply")?.key ?? null;
   const promptKey = promptKeyOf(prompt);
   const { toBottom, fresh, dismiss, take, reveal } = useStickToBottom(scrollRef, !!data, promptKey, lastReply);
@@ -251,6 +251,17 @@ export function ChatPane(props: ChatPaneProps) {
       // Not a failure either: a Claude writes its session file a moment
       // after it starts, and the read is retried until it has.
       body = <p className="chat-note" role="status" data-testid="chat-starting">{agent} is starting…</p>;
+    } else if (waitingOnUnreadScreen(v)) {
+      // The re-reads ran out with no session file and no prompt this app can
+      // read: Claude is on a screen the chat cannot show (a picker or dialog
+      // this app does not know). Say so in plain words, not the raw error.
+      body = (
+        <div className="chat-fallback" role="status" data-testid="chat-unread-screen">
+          <p><b>{agent} is waiting on a screen this app can’t read here.</b> It has not opened a conversation yet. Its terminal shows what it is asking.</p>
+          <button className="ctrl sm with-icon" onClick={props.onTerminal}><Icons.SquareTerminal size={13} /> Open the terminal</button>
+          <button className="ctrl sm" onClick={refresh}>Try again</button>
+        </div>
+      );
     } else if (v.turns.error) {
       body = (
         <div className="chat-fallback" role="alert" data-testid="chat-failed">
@@ -593,7 +604,7 @@ function Shortened(props: { id: string | undefined; what: "reply" | "message"; t
 
 function ChatItem(props: { it: Item; agent: string; target: Target; root: string; reveal: Reveal; fullOff: string | null; full: Record<string, FullRead>; onLink: (href: string) => void; pathLinks: ReturnType<typeof useDocPathLinks>["pathLinks"] }) {
   const { it, agent } = props;
-  const renderImage = useChatImage(props.target, props.root);
+  const renderImage = useChatImage(props.target, props.root, it.k === "reply" ? it.cwd : undefined);
   switch (it.k) {
     case "sep":
       return <li className="chat-sep" title={new Date(it.at * 1000).toLocaleString()}>{dayLabel(it.at)}</li>;
@@ -1505,6 +1516,7 @@ function Composer(props: {
         <p id={`${ids}-l`} className={"chat-line" + (alert ? " alert" : "")} role={alert ? "alert" : undefined} data-testid="chat-line">
           {line}
           {joinable && (!v.sendWords || v.sendWords.join) && <> <button className="chat-linkbtn" onClick={() => setDraft(target.path, text.replace(/\s*[\r\n\t]+\s*/g, " ").trim())}>Join into one line</button></>}
+          {v.stopWords?.putBack && !v.sending && !v.stopping && !v.sendWords && <> <button className="chat-linkbtn" onClick={() => putBackStopped(target.path)} data-testid="chat-put-back">Put it back</button></>}
           {said?.terminal && !v.sending && !v.stopping && <> <button className="chat-linkbtn" onClick={props.onTerminal}>Open the terminal</button></>}
         </p>
         <button className="chat-linkbtn chat-refresh" onClick={props.onRefresh} disabled={props.loading} title="Read the transcript and the prompt again">

@@ -147,6 +147,14 @@ else {
   else ok("rawhtml.tsx refuses every element outside the HTML namespace");
   if (!/safeHref/.test(raw)) fail("rawhtml.tsx does not route href through markdown.tsx's safeHref — that is a second link policy");
   else ok("raw-HTML links go through the same safeHref as markdown links");
+  // `<picture>` is drawn through the module the dock shares, never by widening
+  // the allow-list above (`srcset` stays off it, checked above).
+  if (!/from "\.\.\/src\/htmlimg"/.test(raw) || !/pictureChoice\(/.test(raw)) fail("rawhtml.tsx does not draw <picture> through src/htmlimg.tsx's pictureChoice — a second source-picking rule");
+  else ok("<picture> goes through the shared src/htmlimg.tsx, not a second rule");
+  if (tags && (tags.includes("picture") || tags.includes("source"))) fail("picture/source are on the raw-HTML tag allow-list: they are handled whole by htmlimg.tsx, not as generic elements");
+  const shared = path.join(APP, "src/htmlimg.tsx");
+  if (fs.existsSync(shared) && /from "\.\.\/viewer/.test(fs.readFileSync(shared, "utf8"))) fail("app/src/htmlimg.tsx imports from app/viewer — src must never import the viewer");
+  else ok("app/src/htmlimg.tsx imports nothing from app/viewer");
 }
 
 // ── 2c. ONE tree, two surfaces ──────────────────────────────────────────────

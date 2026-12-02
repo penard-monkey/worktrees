@@ -74,6 +74,21 @@ const kinds = (items) => items.map((it) => it.k);
   else ok("the agent's name comes back after the answer");
 }
 
+// 1b. A reply block carries the cwd its transcript entry recorded: a relative
+// `![](path)` in it is relative to that (the otterly-go (main) chat). One block
+// per cwd: a later block in another folder does not borrow the first's.
+{
+  const items = C.itemsOf([turn(T0, "Show me", [
+    { kind: "text", at: T0 + 1, text: "![a](a.png)", cwd: "/r/.worktrees/ot-v1" },
+    { kind: "tool", at: T0 + 2, name: "Read" },
+    { kind: "text", at: T0 + 3, text: "![b](b.png)", cwd: "/r/.worktrees/ot-v1/app" },
+    { kind: "text", at: T0 + 4, text: "no cwd (an older host, or Codex)" },
+  ])], [], []);
+  const cwds = items.filter((it) => it.k === "reply").map((it) => it.cwd);
+  if (!eq(cwds, ["/r/.worktrees/ot-v1", "/r/.worktrees/ot-v1/app", undefined])) fail(`each reply block keeps its own cwd — got ${JSON.stringify(cwds)}`);
+  else ok("each reply block keeps the cwd of its own entry");
+}
+
 // 2. Not answered yet: the live card shows it, the history does not.
 {
   const items = C.itemsOf([turn(T0, "Ask me", [{ kind: "text", at: T0 + 1, text: "Asking." }, question(T0 + 3, null, [])])], [], []);

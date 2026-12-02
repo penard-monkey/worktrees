@@ -1,0 +1,23 @@
+
+────────────────────────────────────────────────────────────────────────────────
+  Resume session (5 of 7)
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │ ⌕ Search…                                                                │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+    repo
+
+  ↑ Grape
+    4 minutes ago · main · 427.9KB
+
+    Fig
+    5 minutes ago · main · 427.8KB
+
+    Elder
+    5 minutes ago · main · 427.8KB
+
+  ❯ Date
+    5 minutes ago · main · 427.9KB
+
+  Ctrl+A to show all projects · Ctrl+B to only show current branch · Ctrl+W to
+  show all worktrees · Space to preview · Ctrl+R to rename · Type to search ·
+  Enter to resume · Esc to close

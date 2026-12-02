@@ -611,11 +611,11 @@ pub fn draft_from_screen(screen: &str) -> Option<String> {
     // the shape of a wrapped draft. Reading it would put "No, exit Yes, I trust
     // this folder" on the row as an unsent prompt. (A menu drawn inside a box —
     // the permission prompt — is already immune: its lines start with `│`.)
-    let start = prompt_start(&stripped)?;
+    let (start, scrolled) = box_top(&stripped)?;
     if body_starts_dim(raw[start]) {
         return None;
     }
-    let mut parts: Vec<&str> = vec![prompt_body(&stripped[start])?];
+    let mut parts: Vec<&str> = vec![if scrolled { "" } else { prompt_body(&stripped[start])? }];
     for line in &stripped[start + 1..] {
         let t = line.trim();
         // The box's closing rule ends the draft; so does a blank line, which is
@@ -660,16 +660,18 @@ pub fn composer_text(screen: &str) -> Option<String> {
 pub fn composer_box(screen: &str) -> Option<(String, usize)> {
     let raw: Vec<&str> = screen.lines().collect();
     let stripped: Vec<String> = raw.iter().map(|l| strip_escapes(l)).collect();
-    let start = prompt_start(&stripped)?;
+    let (start, scrolled) = box_top(&stripped)?;
     if body_starts_dim(raw[start]) {
         return Some((String::new(), 0));
     }
     let end = stripped.iter().rposition(|l| is_box_edge(l.trim())).filter(|e| *e > start)?;
-    let mut text = String::from(prompt_body(&stripped[start])?);
+    let mut text = String::from(if scrolled { "" } else { prompt_body(&stripped[start])? });
     for row in &stripped[start + 1..end] {
         text.push_str(row);
     }
-    Some((text.chars().filter(|c| !c.is_whitespace()).collect(), end - start))
+    // The prompt row is a body row; a scrolled box's top row is its edge.
+    let rows = if scrolled { end - start - 1 } else { end - start };
+    Some((text.chars().filter(|c| !c.is_whitespace()).collect(), rows))
 }
 
 /// Whether `screen` shows claude's input box at all — the question
@@ -679,7 +681,7 @@ pub fn composer_box(screen: &str) -> Option<(String, usize)> {
 /// is not an empty composer.
 pub fn prompt_box_on_screen(screen: &str) -> bool {
     let stripped: Vec<String> = screen.lines().map(strip_escapes).collect();
-    prompt_start(&stripped).is_some()
+    box_top(&stripped).is_some()
 }
 
 /// The rows of claude's input box on `screen` (`screen.lines()` indices):
@@ -690,9 +692,37 @@ pub fn prompt_box_on_screen(screen: &str) -> bool {
 /// it closes.
 pub fn prompt_box_edges(screen: &str) -> Option<(usize, usize)> {
     let stripped: Vec<String> = screen.lines().map(strip_escapes).collect();
-    let start = prompt_start(&stripped)?;
+    let (start, scrolled) = box_top(&stripped)?;
     let close = stripped[start + 1..].iter().position(|l| is_box_edge(l.trim()))? + start + 1;
-    Some((start - 1, close))
+    Some((if scrolled { start } else { start - 1 }, close))
+}
+
+/// The top of claude's input box on `stripped`, and whether it is scrolled.
+///
+/// Not scrolled: [`prompt_start`], the prompt row, whose edge is the row above.
+/// Scrolled: a draft taller than the box's window scrolls inside it, and
+/// Claude 2.1.332 takes the prompt row off with the top rows, turning the top
+/// edge itself into `─── ↑ 2 more ─── <name> ─`, so the returned row IS that
+/// edge and the body starts under it (measured: `claude-screen/2.1.332/
+/// multiline/`). The lower of the two wins: an older prompt row above the
+/// marker is history.
+fn box_top(stripped: &[String]) -> Option<(usize, bool)> {
+    let prompt = prompt_start(stripped);
+    match stripped.iter().rposition(|l| is_scrolled_edge(l)) {
+        Some(m) if prompt.is_none_or(|p| m > p) => Some((m, true)),
+        _ => prompt.map(|p| (p, false)),
+    }
+}
+
+/// A box's top edge with rows scrolled off above it: `─── ↑ 2 more ──── name ─`
+/// from column 0. A message's own rows are indented, so a draft line that
+/// looks like this is not one.
+fn is_scrolled_edge(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix('\u{2500}') else { return false };
+    let Some(rest) = rest.trim_start_matches('\u{2500}').trim_start().strip_prefix('\u{2191}') else { return false };
+    let rest = rest.trim_start();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0 && rest[digits..].trim_start().starts_with("more")
 }
 
 /// The LAST line that is the top row inside claude's input box: a prompt line

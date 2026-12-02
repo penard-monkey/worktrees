@@ -165,8 +165,13 @@ pub enum Notice {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Step {
-    /// A block of the reply.
-    Text { at: Option<i64>, text: String },
+    /// A block of the reply. `cwd` is where the agent's shell stood when it
+    /// wrote the block (Claude's `cwd` on the transcript entry): a relative
+    /// `![](path)` in `text` is the agent's own, relative to it
+    /// (`safepath::place_image_from`). Only a clean absolute path is kept; a
+    /// client sends it back to the host, which judges it again. Absent from an
+    /// older host, from Codex and from kimi, whose logs carry none we measured.
+    Text { at: Option<i64>, text: String, #[serde(skip_serializing_if = "Option::is_none")] cwd: Option<String> },
     /// A person's message Claude absorbed while working on this turn.
     User { at: Option<i64>, text: String },
     /// A tool it called that nobody was asked about.
@@ -313,6 +318,10 @@ impl Turn {
     }
 
     fn say(&mut self, at: Option<i64>, text: &str) {
+        self.say_in(at, text, None);
+    }
+
+    fn say_in(&mut self, at: Option<i64>, text: &str, cwd: Option<String>) {
         let t = text.trim();
         if t.is_empty() {
             return;
@@ -321,7 +330,7 @@ impl Turn {
             self.reply.push_str("\n\n");
         }
         self.reply.push_str(t);
-        self.steps.push(Step::Text { at, text: t.to_string() });
+        self.steps.push(Step::Text { at, text: t.to_string(), cwd });
     }
 
     /// A tool call: its name in `tools`, and its step. A question and a plan
@@ -404,7 +413,7 @@ pub fn latest(harness: &str, lines: &[String], n: usize, openers: &[Opener]) -> 
 
 /// Every turn in a Claude transcript's `lines`, as [`claude`] reads them.
 fn claude_turns(lines: &[String]) -> Vec<Turn> {
-    let mut r = ClaudeReader::default();
+    let mut r = ClaudeReader { track_rewinds: true, ..ClaudeReader::default() };
     for l in lines {
         r.feed(l);
     }
@@ -439,6 +448,18 @@ struct ClaudeReader {
     early: Option<(String, String)>,
     /// … or an attachment an earlier removal names.
     late: Option<(String, String)>,
+    /// Each person's line that began a turn: (its turn, its `uuid`, its
+    /// `parentUuid`). A line Claude took back (Esc on a message it has not
+    /// answered: 2.1.332 REWINDS it) is a leaf of its parent that a later
+    /// line then shares ([`ClaudeReader::rewound`]).
+    prompts: Vec<(usize, String, String)>,
+    /// The `parentUuid` of every user or assistant entry read: a `uuid` named
+    /// here has a reply, or a next step, in the conversation.
+    continued: HashSet<String>,
+    /// Whether to keep the two above: only a reader that will call
+    /// [`ClaudeReader::finish`] needs them (the full-history [`Indexer`] reads
+    /// every line of a transcript and never does).
+    track_rewinds: bool,
 }
 
 impl ClaudeReader {
@@ -446,7 +467,6 @@ impl ClaudeReader {
         self.reached = None;
         self.early = None;
         self.late = None;
-        let ClaudeReader { turns, queued, absorbed, reached, early, late } = self;
         if !(l.contains("\"type\":\"user\"")
             || l.contains("\"type\":\"assistant\"")
             || l.contains("\"type\":\"attachment\"")
@@ -459,6 +479,12 @@ impl ClaudeReader {
         if v.get("isSidechain").and_then(|s| s.as_bool()) == Some(true) {
             return;
         }
+        if self.track_rewinds && matches!(v.get("type").and_then(|t| t.as_str()), Some("user" | "assistant")) {
+            if let Some(p) = v.get("parentUuid").and_then(|p| p.as_str()) {
+                self.continued.insert(p.to_string());
+            }
+        }
+        let ClaudeReader { turns, queued, absorbed, reached, early, late, prompts, track_rewinds, .. } = self;
         let at = v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::sysclock::parse_iso8601);
         let content = v.pointer("/message/content");
         match v.get("type").and_then(|t| t.as_str()) {
@@ -514,6 +540,11 @@ impl ClaudeReader {
                     *reached = absorb(turns, at, claude_entry(&v, &text), text);
                     if turns.len() > before {
                         turns[before].id = uuid_of(&v);
+                        if *track_rewinds && turns[before].notice.is_none() {
+                            if let (Some(u), Some(p)) = (v.get("uuid").and_then(|u| u.as_str()), v.get("parentUuid").and_then(|p| p.as_str())) {
+                                prompts.push((before, u.to_string(), p.to_string()));
+                            }
+                        }
                     }
                 } else if let (Some(serde_json::Value::Array(blocks)), Some(turn)) = (content, turns.last_mut()) {
                     answered(turn, &v, blocks, at);
@@ -533,9 +564,10 @@ impl ClaudeReader {
             Some("assistant") => {
                 let Some(serde_json::Value::Array(blocks)) = content else { return };
                 let turn = current(turns, at, &uuid_of(&v));
+                let cwd = entry_cwd(&v);
                 for b in blocks {
                     match b.get("type").and_then(|t| t.as_str()) {
-                        Some("text") => turn.say(at, b.get("text").and_then(|t| t.as_str()).unwrap_or("")),
+                        Some("text") => turn.say_in(at, b.get("text").and_then(|t| t.as_str()).unwrap_or(""), cwd.clone()),
                         Some("tool_use") => {
                             if let Some(name) = b.get("name").and_then(|n| n.as_str()) {
                                 turn.call(at, name, b.get("id").and_then(|i| i.as_str()).unwrap_or(""), b.get("input"));
@@ -549,7 +581,25 @@ impl ClaudeReader {
         }
     }
 
+    /// The turns whose person's line Claude took back. Esc on a message
+    /// Claude has not answered REWINDS it (2.1.332): the line leaves the
+    /// conversation and its text returns to the input box, and the transcript
+    /// keeps the entry with NOTHING marking it. What shows it is the next
+    /// line: it hangs from the same parent, so the old one is a leaf beside it
+    /// (`stop-restore/rewind-transcript.jsonl`). A line with a reply, or one
+    /// nothing later shares a parent with, is the conversation's.
+    fn rewound(&self) -> HashSet<usize> {
+        let mut gone = HashSet::new();
+        for (i, (turn, uuid, parent)) in self.prompts.iter().enumerate() {
+            if !self.continued.contains(uuid) && self.prompts[i + 1..].iter().any(|(_, _, p)| p == parent) {
+                gone.insert(*turn);
+            }
+        }
+        gone
+    }
+
     fn finish(self) -> Vec<Turn> {
+        let gone = self.rewound();
         let ClaudeReader { mut turns, queued, absorbed, .. } = self;
         let mut inserted = vec![0; turns.len()];
         for q in queued.into_iter().filter(|q| {
@@ -558,6 +608,11 @@ impl ClaudeReader {
             turns[q.turn].steps.insert(q.step + inserted[q.turn], Step::User { at: q.at, text: q.text });
             inserted[q.turn] += 1;
         }
+        let mut at = 0;
+        turns.retain(|_| {
+            at += 1;
+            !gone.contains(&(at - 1))
+        });
         unique_ids(&mut turns);
         turns
     }
@@ -690,6 +745,13 @@ fn command_output(text: &str) -> Option<String> {
 /// Whole-wrapper parser for Claude's injected user entries. The human origin
 /// wins even when a person types XML verbatim. The peer origin is checked
 /// before `isMeta`, since 2.1.316 marks peer messages as meta.
+/// The working directory a Claude transcript entry records, when it is a clean
+/// absolute path: no control or invisible character, at most 1024 bytes.
+fn entry_cwd(v: &serde_json::Value) -> Option<String> {
+    let c = v.get("cwd").and_then(|c| c.as_str())?;
+    (c.starts_with('/') && c.len() <= 1024 && !c.chars().any(|x| x.is_control() || crate::harness::invisible(x))).then(|| c.to_string())
+}
+
 fn claude_entry(v: &serde_json::Value, text: &str) -> ClaudeEntry {
     let origin = v.get("origin");
     let kind = origin.and_then(|o| o.get("kind")).and_then(|k| k.as_str());
@@ -2964,6 +3026,32 @@ mod tests {
         assert!(!got.iter().any(|t| t.notice.is_none() && t.user.as_deref().is_some_and(|u| u.starts_with("/compact"))), "{got:#?}");
     }
 
+    /// A reply block carries the working directory its transcript entry
+    /// records (measured on Claude Code 2.1.332: `cwd` on every entry, moving
+    /// with the shell), because a relative `![](path)` in it is relative to
+    /// that, not to the place's root. A cwd that is not a clean absolute path
+    /// is dropped, never repaired; a text with none serializes no key.
+    #[test]
+    fn a_claude_reply_block_carries_its_entry_cwd() {
+        let entry = |cwd: &str, text: &str| serde_json::json!({
+            "type": "assistant", "timestamp": "2026-11-25T21:37:29.647Z", "cwd": cwd, "uuid": "u1",
+            "message": { "content": [{ "type": "text", "text": text }] },
+        }).to_string();
+        let user = serde_json::json!({ "type": "user", "timestamp": "2026-11-25T21:37:00.000Z", "uuid": "u0", "message": { "content": "show me" } }).to_string();
+        let cwd_of = |cwd: &str| match &claude(&[user.clone(), entry(cwd, "![a](x.png)")], 5)[0].steps[0] {
+            Step::Text { cwd, .. } => cwd.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(cwd_of("/r/.worktrees/ot-v1/app").as_deref(), Some("/r/.worktrees/ot-v1/app"));
+        for bad in ["relative/dir", "/a\u{1b}[31m", "/a\u{202e}b", ""] {
+            assert_eq!(cwd_of(bad), None, "{bad:?}");
+        }
+        let wire = serde_json::to_string(&claude(&[user.clone(), entry("/r", "hi")], 5)[0].steps[0]).unwrap();
+        assert!(wire.contains(r#""cwd":"/r""#), "{wire}");
+        let none = serde_json::json!({ "type": "assistant", "timestamp": "2026-11-25T21:37:29.647Z", "uuid": "u2", "message": { "content": [{ "type": "text", "text": "hi" }] } }).to_string();
+        assert!(!serde_json::to_string(&claude(&[user, none], 5)[0].steps[0]).unwrap().contains("cwd"));
+    }
+
     /// A Claude transcript shaped like 2.1.309's (the entry types and fields a
     /// real session wrote, the content invented): user prompts, replies and
     /// structured local-command and interrupt notices come back, without
@@ -4372,5 +4460,58 @@ mod tests {
         assert_eq!(got.last().unwrap().user.as_deref(), Some("question 39"));
         assert!(got.iter().all(|t| t.user.is_some()));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn rewind_fixture() -> Vec<String> {
+        include_str!("../tests/fixtures/claude-screen/2.1.332/stop-restore/rewind-transcript.jsonl").lines().map(str::to_string).collect()
+    }
+
+    /// Claude 2.1.332 REWINDS a message that Esc stops before it is answered:
+    /// the entry stays in the transcript with nothing marking it, and the
+    /// next message hangs from the SAME parent. Three such lines, then a
+    /// message that went on to a reply (a sibling too, with a child), a queued
+    /// one the turn absorbed, and a second turn's: only the lines the
+    /// conversation still holds are turns.
+    #[test]
+    fn a_message_claude_took_back_is_not_a_turn() {
+        let said: Vec<String> = claude(&rewind_fixture(), 50).into_iter().filter(|t| t.notice.is_none()).filter_map(|t| t.user).collect();
+        assert_eq!(
+            said,
+            vec![
+                "tell me a long story about a lighthouse",
+                "write a very long story about a lighthouse keeper, at least 800 words",
+                "and make it rhyme please",
+                "write a very long story about a dragon, at least 800 words",
+                "and make it about cheese",
+                // The last one was taken back too, and nothing has followed
+                // it: see the next test.
+                "why is tailscale a requirement",
+            ],
+            "{said:?}"
+        );
+    }
+
+    /// Until the next message the transcript cannot say a line was taken back
+    /// (the host's stop answer does, `restored`): the newest line is a turn.
+    #[test]
+    fn a_taken_back_message_is_a_turn_until_another_follows_it() {
+        let lines = rewind_fixture();
+        let upto = lines.iter().position(|l| l.contains("7e63b8a3")).unwrap();
+        let said: Vec<String> = claude(&lines[..=upto], 50).into_iter().filter_map(|t| t.user).collect();
+        assert!(said.last().is_some_and(|t| t.starts_with("why is tailscale")), "{said:?}");
+    }
+
+    /// A line with a reply is the conversation's even when a later one shares
+    /// its parent (a fork, a resume): only a LEAF is taken back.
+    #[test]
+    fn a_sibling_with_a_reply_stays() {
+        use serde_json::json;
+        let line = |ty: &str, uuid: &str, parent: &str, text: &str| {
+            let content = if ty == "user" { json!(text) } else { json!([{"type": "text", "text": text}]) };
+            json!({"type": ty, "uuid": uuid, "parentUuid": parent, "timestamp": "2026-11-25T21:37:52.895Z", "message": {"role": ty, "content": content}}).to_string()
+        };
+        let lines = vec![line("user", "a", "p", "first"), line("assistant", "r", "a", "reply"), line("user", "b", "p", "second")];
+        let said: Vec<String> = claude(&lines, 10).into_iter().filter_map(|t| t.user).collect();
+        assert_eq!(said, vec!["first", "second"]);
     }
 }

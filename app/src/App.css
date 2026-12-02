@@ -2477,6 +2477,15 @@ body.dragging .menu-catch { pointer-events: none; }
 .md-table th { background: var(--bg-elev); color: var(--txt-hi); font-weight: var(--fw-med); }
 .md-img img { max-width: 100%; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .md-img-note, .md-rawhtml { color: var(--txt-mute); }
+/* Images written as raw HTML (htmlimg.tsx). SPANs everywhere (they may sit in a
+   <p>), made block where a wrapper means a block. An author's width/height are
+   attributes; the column still wins, and a lone width keeps the aspect. */
+.md-rawimg-wrap { display: block; margin: var(--md-s2) 0; }
+.md-rawimg-center { text-align: center; }
+.md-rawimg-left { text-align: left; }
+.md-rawimg-right { text-align: right; }
+.md-rawimg-img img { max-width: 100%; object-fit: contain; }
+.md-rawimg-img img[width]:not([height]) { height: auto; }
 /* a link whose scheme we refuse to hand to the OS — visible, never clickable */
 .md-link-blocked { color: var(--txt-dim); text-decoration: line-through dotted; cursor: help; }
 .inline-note { padding: 0 var(--s1); }

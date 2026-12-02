@@ -868,6 +868,16 @@ pub fn agent_session_name(canonical: &str, ai_word: &str) -> String {
 /// `ai_cmd` with its resume words. A harness that resumes an exact session
 /// has none (`AiLaunch::resume` carries it), and gets `ai_cmd` back untouched —
 /// not with a trailing space `launch_cmd` would carry into argv.
+pub fn resume_words(ai_cmd: &str, cwd: &str, resume_id: Option<&str>) -> String {
+    if resume_id.is_some() && crate::harness::for_cmd(ai_cmd).is_some_and(|a| a.provider().id == crate::provider::CLAUDE.id) {
+        // `--resume '<id>'` is carried by the launch (`Claude::launch_args`):
+        // a bare `-r` beside it would open the picker.
+        return ai_cmd.to_string();
+    }
+    resume_command(ai_cmd, cwd)
+}
+
+/// `ai_cmd` with its configured resume words (see [`resume_words`]).
 pub fn resume_command(ai_cmd: &str, cwd: &str) -> String {
     let arg = crate::config::resolve_ai_resume_arg_for(ai_cmd, cwd);
     if arg.is_empty() {
@@ -895,8 +905,17 @@ pub fn may_resume(p: &Project, ai_cmd: &str, wt: &str) -> bool {
 /// branch that handled the disagreement was unreachable from either caller and
 /// so untested; it was standing guard over the cross-worktree resume this whole
 /// change exists to prevent.
-pub fn resume_plan(p: &Project, ai_cmd: &str, wt: &str) -> (bool, Option<String>) {
+///
+/// `canonical` is the place's canonical tmux session name. A harness that
+/// records the name its agent was launched under (Claude) resumes the
+/// conversation of that exact name first, by id, and that wins over a
+/// user-set `ai_resume_arg`, as Codex's exact session does: the picker is the
+/// fallback only. See [`resume_words`].
+pub fn resume_plan(p: &Project, ai_cmd: &str, wt: &str, canonical: &str) -> (bool, Option<String>) {
     let Some(a) = crate::harness::for_cmd(ai_cmd) else { return (true, None) };
+    if let Some(id) = a.resume_named(p, wt, &agent_session_name(canonical, a.provider().match_word)) {
+        return (true, Some(id));
+    }
     match a.resume_target(p, wt) {
         // Claude and pi: the id is not how they resume, so the old question
         // still decides.
@@ -1440,13 +1459,13 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let install_cmd = if do_install && !already { detect_install_cmd(&wt) } else { String::new() };
     let mut ai_cmd = crate::config::resolve_ai_cmd(ai_flag.as_deref());
     let (allowed, resume_id) = if resume && !ai_cmd.is_empty() {
-        resume_plan(p, &ai_cmd, &wt)
+        resume_plan(p, &ai_cmd, &wt, &session)
     } else {
         (false, None)
     };
     let resume = resume && allowed;
     if resume {
-        ai_cmd = resume_command(&ai_cmd, &wt);
+        ai_cmd = resume_words(&ai_cmd, &wt, resume_id.as_deref());
     }
 
     if !do_tmux {
@@ -1769,13 +1788,13 @@ pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
         }
     }
     let (allowed, resume_id) = if req.resume && !ai_cmd.is_empty() {
-        resume_plan(p, &ai_cmd, &wt)
+        resume_plan(p, &ai_cmd, &wt, &session)
     } else {
         (false, None)
     };
     let resume = req.resume && allowed;
     if resume {
-        ai_cmd = resume_command(&ai_cmd, &wt);
+        ai_cmd = resume_words(&ai_cmd, &wt, resume_id.as_deref());
     }
     let mut ai = ai_launch_for(p, ui, &wt, &ai_cmd);
     (ai.model, ai.resume, ai.force) = (req.model.clone(), resume, req.force);
@@ -4420,6 +4439,15 @@ fn hint_init(p: &Project, ui: &mut dyn Ui) {
 
 #[cfg(test)]
 mod tests {
+    /// A named Claude resume is `--resume '<id>'` from the launch, so the
+    /// configured resume words (`-r`, which opens the picker) are NOT added
+    /// beside it; with no id they are, as before.
+    #[test]
+    fn a_named_claude_resume_adds_no_bare_resume_word() {
+        assert_eq!(resume_words("claude", "/x", Some("11111111-1111-4111-8111-111111111111")), "claude");
+        assert_eq!(resume_words("claude", "/x", None), resume_command("claude", "/x"));
+    }
+
     /// What removing a project would leave running: each place's own session
     /// (an adopted one included), its provider sidecars, and the agent each
     /// runs — and nothing of another place's or of no place's.
