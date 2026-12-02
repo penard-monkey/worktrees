@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step.
+
 ## [0.56.0] - 2026-12-01
 
 ### Added
@@ -24,8 +28,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - **Workspace chats use the same reference dock as lanes.** The right rail opens Overview, Memory, Plan, Ideas, Chats or Terminal. Use ⌘J, the active rail button or the dock’s close button to give the chat more room. The chat title menu holds read access, tool setup and Close. The chat still shows when it is folding or has no worktrees tools.
 
 ### Fixed
-
-- The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step.
 
 - **A long message to an agent no longer stops part way on Claude Code 2.1.332.** Sending a message from the chat (or an Ideas conversation) that was taller than the agent's input box, about 600 bytes of prose in a small 80-by-24 pane, failed with "the agent's input could not be read part way" and left the first part sitting in the box. Claude 2.1.332 draws a box that has scrolled differently from 2.1.318, and worktrees did not recognise it. It reads both now, with every check against someone typing at the terminal kept.
 
