@@ -39,6 +39,9 @@ Works in **any** git repo. No config required.
   have dedicated integrations for launch, resume, models, activity, and
   Worktrees MCP setup. Run one provider at a time in a place, with a separate
   saved conversation for each. Custom AI commands are also supported.
+- **Chat with the agent or use its terminal.** Read replies and tool calls as
+  a chat, answer the agent's prompts and send it lines from there, or switch to
+  the terminal for the same session.
 - **Work beside the agent.** The embedded agent terminal attaches to tmux.
   Add named shell tabs, search terminal output, and open file paths at a line.
   Arrange the agent, navigation, reference panels, and lower terminal by
@@ -91,26 +94,42 @@ The CLI uses the same Rust core, so both work with the same git worktrees,
 tmux sessions, and declared state. The window can also connect to a paired
 remote host.
 
-Create a place, work in its terminal, read its plan and changes, switch branches,
-and remove the place when you are finished. Agent terminals attach to tmux,
-so their sessions survive quitting the app.
+Create a place, then talk to its agent in a **chat** or work in its
+**terminal**; both are the same tmux session, and the Chat / Terminal switch
+above the agent is one click. Read the plan and changes, switch branches, and
+remove the place when you are finished. Agent terminals attach to tmux, so
+their sessions survive quitting the app.
+
+The chat shows the conversation as messages: the agent's replies rendered as
+Markdown (lists, inline code, highlighted code blocks) and the tools it called
+as chips with what they touched. When the agent stops to ask something, a
+permission or a question with options, the prompt appears in the chat with its
+choices, and you pick one and send it without leaving the chat; "Answer in the
+terminal" is there when you would rather. Type a line in the composer to send
+it to the agent.
 
 <p align="center">
-  <img src="docs/media/desktop-flow.gif" width="820" alt="Creating a place and opening its session in the worktrees desktop app">
+  <img src="docs/media/desktop-flow.gif" width="820" alt="Answering a question from the chat, sending a line, reading the reply with its tool calls, then switching to the terminal">
 </p>
 
-<p align="center"><sub><i>New → list → open — driven headlessly against the built-in mock harness. The real app embeds a live tmux terminal running your AI CLI.</i></sub></p>
+<p align="center"><sub><i>Answer a question → send a line → read the reply → switch to the terminal. Recorded headlessly against the built-in mock harness, with an invented conversation; the real app runs your AI CLI in tmux.</i></sub></p>
 
-Every place, grouped by how active it is, with a home panel to resume where you left off:
+A place's chat, with the agent's last reply and a question waiting for an answer:
 
 <p align="center">
-  <img src="docs/media/desktop-overview.png" width="820" alt="worktrees desktop app — workspace overview">
+  <img src="docs/media/desktop-chat.png" width="820" alt="worktrees desktop app — a place's chat with a Markdown reply and a question to answer">
 </p>
 
-Open a place to see its branch state, notes, and embedded terminal:
+The terminal is still there, attached to the same session:
 
 <p align="center">
-  <img src="docs/media/desktop-session.png" width="820" alt="worktrees desktop app — a place with its embedded terminal">
+  <img src="docs/media/desktop-terminal.png" width="820" alt="worktrees desktop app — the same place's terminal view">
+</p>
+
+Every place, grouped by how active it is, with a Home panel to resume where you left off:
+
+<p align="center">
+  <img src="docs/media/desktop-overview.png" width="820" alt="worktrees desktop app — Home panel and workspace overview">
 </p>
 
 Install it alongside the CLI on macOS or Linux (`WORKTREES_INSTALL_APP=1`, or
@@ -517,20 +536,23 @@ These scripts live in `app/scripts/`:
 |---|---|---|
 | `sandbox.sh` | Builds the current branch and hands you an isolated worktrees to test it in. `--app` launches the desktop app against it. | a scratch repo, or one you name with `--repo` |
 | `staging.sh` | Keeps a place on the `staging` branch up to date with origin and built, and launches `sandbox.sh --app` from it. `--watch` does the pulling and building every 10 minutes. | its own place (`.worktrees/staging`) |
-| `record-readme.sh` | Regenerates the README's desktop media (`docs/media/desktop-*.{gif,png}`). | nothing — mock harness |
+| `record-readme.sh` | Regenerates the README's desktop media (`docs/media/desktop-*.{gif,png}`: the chat, terminal and Home views, and a chat flow). | nothing — mock harness |
 | `shoot-profiles.sh` | Regenerates the AI-profiles screenshots for `docs/ai-profiles.html`. | nothing — mock harness |
 | `record-profiles.sh` | Regenerates that page's walkthrough clip (`walkthrough.mp4`). | nothing — mock harness |
 
 The three media scripts drive the **mock harness** — the real `App.tsx` against
 fixtures, in a plain browser — so they are deterministic and cannot touch your
-projects. The `.py` file beside each is the Playwright driver; run the `.sh`,
+projects. The Playwright driver beside each (`.cjs` for `record-readme`, `.py` for the others) is run by the `.sh`,
 which starts the harness, waits for it, drives it, encodes, and cleans up.
 
 `sandbox.sh` is the exception: it builds and runs the REAL binary, against a
 scratch repo by default and against whatever you pass to `--repo` if you ask.
 
-They need Python Playwright and Chromium once — `pip install playwright &&
-playwright install chromium` — plus `ffmpeg` for the two that record video.
+`record-readme.sh` needs Node, Chromium (`npx playwright install chromium`) and
+`ffmpeg`; it installs the pinned `playwright` npm package into
+`~/.cache/worktrees/` on first run. The other two need Python Playwright and
+Chromium once — `pip install playwright && playwright install chromium` — plus
+`ffmpeg` for the one that records video.
 
 #### Testing a branch without disturbing an app you already have open
 
