@@ -33,6 +33,23 @@ const DOT_TITLE: Record<RowState, string> = {
 export function ChatDot({ state }: { state: RowState }) {
   return <span className={`wsc-dot ${state}`} title={DOT_TITLE[state]} aria-hidden="true" />;
 }
+/** A speech bubble, in a 12px box: a rounded body and a tail at the bottom
+ *  left. Its optical centre is the box's, so it sits where the dot sat. */
+const BUBBLE = "M6 1C8.9 1 11.25 2.9 11.25 5.25S8.9 9.5 6 9.5c-.75 0-1.45-.12-2.1-.34L1.25 10.9l.72-2.62C1.2 7.5.75 6.42.75 5.25.75 2.9 3.1 1 6 1Z";
+/** The nav's chat rows: the SAME state as `ChatDot`, in the shape of a bubble,
+ *  so a chat reads as a chat beside a lane's round dot. Fill, ring, halo and
+ *  colour are the dot's, per state (WorkspaceChat.css `.wsc-bubble`); its box is
+ *  the dot's 8px, so neither the row's height nor the label moves. */
+export function ChatBubble({ state }: { state: RowState }) {
+  return (
+    <span className={`wsc-bubble ${state}`} title={DOT_TITLE[state]} aria-hidden="true" data-testid="ws-chat-bubble">
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+        {state === "folding" && <path className="wsc-bubble-halo" d={BUBBLE} />}
+        <path className="wsc-bubble-body" d={BUBBLE} />
+      </svg>
+    </span>
+  );
+}
 
 /** What a chat runs on, in words: `Claude`, `Claude · sonnet`. */
 export const onWords = (c: WsChat): string => `${isHarness(c.harness) ? HARNESS_LABEL[c.harness] : c.harness}${c.model ? ` · ${c.model}` : ""}`;
@@ -186,7 +203,7 @@ export function NavChats(props: {
         <button className="wsc-plus" title="New chat" aria-label="New chat" data-testid="ws-chat-new" data-track="nav.workspace.chat.new" disabled={props.starting} onClick={props.start}><Icons.Plus size={13} /></button>
       </div>
       {props.error && <p className="wsc-nav-err" role="alert" data-testid="ws-chats-error">Its chats could not be read: {props.error}. <button className="wsf-link" onClick={props.retry}>Try again</button></p>}
-      {props.starting && <div className="wsc-row starting" data-testid="ws-chat-starting"><span className="wsc-dot folding" aria-hidden="true" /><span className="wsc-title">Starting…</span></div>}
+      {props.starting && <div className="wsc-row starting" data-testid="ws-chat-starting"><ChatBubble state="folding" /><span className="wsc-title">Starting…</span></div>}
       {rows.map((r) => {
         const age = ageWords(r, props.ago(activeAt(r.chat)));
         // Renamed in place: a div, never the row's <button>, which would take
@@ -194,7 +211,7 @@ export function NavChats(props: {
         if (props.naming === r.chat.id && props.onRenamed) return (
           <div key={r.chat.id} className={"wsc-row naming" + (r.chat.id === props.on ? " on" : "")} data-testid="ws-chat-row" data-chat={r.chat.id} data-state={r.state}>
             <span className="wsc-row-in">
-              <ChatDot state={r.state} />
+              <ChatBubble state={r.state} />
               <RowNameField initial={r.chat.title} label="Chat name" testid="ws-chat-row-name-input" className="wsc-row-name"
                 onSave={(typed) => props.onRenamed!(r.chat.id, typed, r.chat.title)} onCancel={() => props.onRenameCancel?.()} />
             </span>
@@ -206,7 +223,7 @@ export function NavChats(props: {
             data-drag-handle="" onPointerDown={props.arm ? (e) => props.arm!(e, r.chat.id, r.chat.title) : undefined}
             {...(props.acts ? menu.on(r.chat.id) : {})} aria-haspopup={props.acts ? "menu" : undefined}>
             <span className="wsc-row-in">
-              <ChatDot state={r.state} />
+              <ChatBubble state={r.state} />
               <span className="wsc-title">{r.chat.title}</span>
               {r.unread > 0 && <span className="wsc-unread" data-testid="ws-chat-unread" title={unreadWords(r.unread)} aria-label={unreadWords(r.unread)}>{r.unread}</span>}
               <span className={"wsc-age" + (age.strong ? " strong" : "")}>{age.text}</span>
