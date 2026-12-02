@@ -43,10 +43,10 @@ import {
   combineCall, combineDrop, ideaDrop, mergeCall, mergedNote, nextSelection,
   relateCall, splitCall, type Call, type Choice,
 } from "../src/doc/ideasrelate";
-import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type RegProject, type WsOption } from "./PlanPanel";
+import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type LinkedWs, type RegProject, type WsOption } from "./PlanPanel";
 import {
   addIdeasCall, addProjectCall, agentFor, fromPlanCall, ideaOntoPlan, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, makePlanCall, MAIN_ASK_KEY, missingPlaces,
-  placeOntoItem, planSources, plansIn, projectOntoPlan, removeIdeaCall, setPlanCall, startCall, WS_CHANGED_KEY, WS_SHOW_KEY,
+  placeOntoItem, planSources, plansIn, projectOntoPlan, removeIdeaCall, setPlanCall, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY,
   type Activity, type ItemRef, type MainAsk, type PlanView, type Snap, type StartDone, type WorkItem,
 } from "../src/plans";
 import { PickPlace, StartReview } from "../src/StartWork";
@@ -590,6 +590,36 @@ export function Companion() {
     return true;
   }, [act, titleOf]);
 
+  /** The workspaces the open idea is linked to: its chips. Read again when it
+   *  changes here (`bump`), when the main window says it changed a workspace
+   *  (`WS_CHANGED_KEY`'s `storage` event) and on focus. */
+  const [linkedWs, setLinkedWs] = useState<{ idea: string; rows: LinkedWs[] } | null>(null);
+  const [wsTick, setWsTick] = useState(0);
+  useEffect(() => {
+    const again = () => setWsTick((n) => n + 1);
+    const onStorage = (e: StorageEvent) => { if (e.key === WS_CHANGED_KEY) again(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", again);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener("focus", again); };
+  }, []);
+  const linkedFor = open && open.kind !== "plan" && up ? open.id : null;
+  useEffect(() => {
+    if (!linkedFor) { setLinkedWs(null); return; }
+    let gone = false;
+    invoke<{ workspaces: LinkedWs[] }>("idea_workspaces", { id: linkedFor })
+      .then((r) => { if (!gone) setLinkedWs({ idea: linkedFor, rows: r.workspaces }); })
+      .catch(() => { if (!gone) setLinkedWs({ idea: linkedFor, rows: [] }); });
+    return () => { gone = true; };
+  }, [linkedFor, relTick, wsTick]);
+  const unlinkWs = useCallback(async (idea: string, w: LinkedWs) => {
+    const l = await act(unlinkIdeaCall(w.id, w.held), `unlink ${idea} from workspace ${w.id}`);
+    if (!l) return;
+    wsChanged();
+    setNotice(`Unlinked “${titleOf(idea)}” from “${w.name}”. The idea and the workspace stay.`);
+    bump();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [act, titleOf]);
+
   const createWorkspaceForIdea = async (p: NonNullable<typeof wsPick>, name: string) => {
     const l = await act<{ created_id?: string }>({ cmd: "workspace_create", args: { name } }, `create workspace “${name}”`);
     if (!l) return;
@@ -935,6 +965,9 @@ export function Companion() {
                 open={(id) => void openIdea(id)}
                 make={() => void doMakePlan(planSources(openRow, selected, ideaRowsAll))}
                 link={() => void openWsPick("link-idea", open.id)}
+                workspaces={linkedWs?.idea === open.id ? linkedWs.rows : null}
+                showWs={showWorkspace}
+                unlinkWs={(w) => void unlinkWs(open.id, w)}
               />
             )}
             </>}

@@ -5141,6 +5141,12 @@ Phase 3: Frontend pane and mock harness
       w.ideas = (w.ideas ?? []).filter((i) => i !== args.idea);
       return mockWsView();
     }
+    case "idea_workspaces": {
+      const live = ideaLookup(args.id as string).d.id;
+      const same = (i: string) => { try { return ideaLookup(i).d.id === live; } catch { return false; } };
+      const rows = mockWsView().workspaces.flatMap((w) => { const held = (w.ideas ?? []).find(same); return held ? [{ id: w.id, name: w.name, held }] : []; });
+      return { id: args.id, workspaces: rows };
+    }
     case "workspace_overview": {
       mockWsView();
       const w = mockWsGet(args.id);

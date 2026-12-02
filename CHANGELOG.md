@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
-- The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step.
+- The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step. An open idea now names the workspaces it is linked to beside **Link to workspace…**: a click shows the workspace in the main window and × unlinks it, and a link or unlink made in either window shows in the other without a reload.
 
 ## [0.56.0] - 2026-12-01
 

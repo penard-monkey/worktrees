@@ -178,3 +178,7 @@ body.dragging .ix-row-main:hover { background: transparent; }
 .ix .wsf-link, .ix .wsf-more { border: 0; background: none; padding: 0; color: var(--txt-hi); font: inherit; font-size: var(--fs-meta); text-decoration: underline; cursor: pointer; }
 .ix .ws-ov-none { margin: 0; color: var(--txt); font-size: var(--fs-meta); }
 .ix .ctrl { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-elev); padding: 3px var(--s2); color: var(--txt-hi); font: inherit; font-size: var(--fs-meta); }
+/* The workspaces an idea is linked to, beside "Link to workspace…": a chip each
+   (the plan strip's From chips' shape), its name showing the workspace. */
+.ix-planstrip .ix-ws-head { margin-left: var(--s2); }
+.ix-chip-ws .ix-chip-open { max-width: 12rem; }

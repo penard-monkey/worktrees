@@ -6893,8 +6893,11 @@ function App() {
   const setNavView = (v: NavView) => { if (v !== settings.nav_view) updateSettings({ nav_view: v }); };
   /** Every row answers with the whole list; a failure is the error banner
    *  and leaves the list as it was. */
+  /** The Ideas window reads its workspace chips again (`WS_CHANGED_KEY`'s
+   *  `storage` event, which this window's own write does not hear). */
+  const wsTell = () => { try { window.localStorage.setItem(WS_CHANGED_KEY, String(Date.now())); } catch { /* it reads on focus */ } };
   const wsRun = (cmd: string, args: Record<string, unknown>): Promise<WsList | null> =>
-    invoke<WsList>(cmd, args).then((l) => { setWsList(l); return l; }).catch((e) => { fail(e); return null; });
+    invoke<WsList>(cmd, args).then((l) => { setWsList(l); wsTell(); return l; }).catch((e) => { fail(e); return null; });
   const wsById = (id: string) => wsList?.workspaces.find((w) => w.id === id) ?? null;
   // The workspaces' chats (workspace chats' beta), for the nav, ⌘K and the view.
   const wsChats = useWsChats(wsChatsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]), wsList);
@@ -7529,7 +7532,7 @@ function App() {
     try { made = await invoke<{ id: string }>("idea_create", { title: null }); } catch (e) { fail(`Could not make a new idea: ${String(e)}`); return; }
     setIdeasTick((n) => n + 1);
     const c = linkIdeaCall(id, made.id);
-    try { setWsList(await invoke<WsList>(c.cmd, c.args)); } catch (e) {
+    try { setWsList(await invoke<WsList>(c.cmd, c.args)); wsTell(); } catch (e) {
       fail(`Made the new idea, but could not link it to this workspace: ${String(e)}. It is open here; Link puts it in the workspace.`);
     }
     openDocHere(made.id, "title");

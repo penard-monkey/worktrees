@@ -19,7 +19,7 @@ async function openPicker(page) {
 let failures = 0;
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
-  const page = await browser.newPage();
+  const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(2500);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -92,6 +92,62 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await rows.nth(1).click();
     await page.getByTestId("plan-open-ws").getByText(/Tools/).waitFor();
     assert.equal((await list(page)).find((w) => w.id === tools.id).plan, plan.id);
+  });
+  await check("shows the idea's workspaces as chips: open in the main window, unlink", async () => {
+    const [everything, tools] = await list(page);
+    // Everything holds the idea; Tools holds nothing.
+    await call(page, "workspace_link_idea", { id: everything.id, idea });
+    await page.locator(`[data-idea="${idea}"] .ix-row-main`).click();
+    const chips = page.getByTestId("idea-ws-chip");
+    await chips.first().waitFor();
+    assert.deepEqual(await chips.allTextContents(), ["Everything×"]);
+    assert.equal(await page.getByTestId("idea-ws-chip").getAttribute("data-ws"), everything.id);
+    // Beside "Link to workspace…", on the same strip.
+    const strip = page.getByTestId("plans-strip");
+    assert.equal(await strip.getByTestId("idea-ws-chip").count(), 1);
+    assert.equal(await strip.getByTestId("plans-link-ws").count(), 1);
+    if (screenshots) await strip.screenshot({ path: `${screenshots}/idea-workspace-chips-${name}.png` });
+    await page.getByTestId("idea-ws-open").click();
+    const shown = await page.evaluate(() => JSON.parse(localStorage.getItem("wt.workspace.show") ?? "null"));
+    assert.equal(shown?.id, everything.id, "the chip asks the main window to show it");
+    await page.getByTestId("idea-ws-unlink").click();
+    await page.getByTestId("ideas-notice").getByText(/Unlinked.*Everything/).waitFor();
+    await chips.first().waitFor({ state: "detached" });
+    assert.deepEqual((await list(page)).find((w) => w.id === everything.id).ideas, []);
+    assert.equal(tools.ideas.length, 0);
+  });
+  await check("each window hears the other link and unlink, without a reload", async () => {
+    // The mock keeps each page's state on its own: the other page's mock is
+    // put in step quietly (a bare invoke), and only the signal can redraw it.
+    const main = await page.context().newPage();
+    await main.addInitScript(() => {
+      if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, nav_view: "workspaces", restore_last: false, beta_ideas: true }));
+    });
+    await main.goto(`${base}/?ideas=seed&workspaces=1&folding=0`);
+    await main.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
+    await main.getByTestId("ws-overview").waitFor();
+    const ws = (await list(main)).find((w) => w.name === "Everything").id;
+    // Main → Ideas: linked in the main window's Overview.
+    await page.locator(`[data-idea="${idea}"] .ix-row-main`).click();
+    await page.getByTestId("plans-strip").waitFor();
+    assert.equal(await page.getByTestId("idea-ws-chip").count(), 0);
+    await call(page, "workspace_link_idea", { id: ws, idea });
+    await main.getByTestId("ws-ov-link-idea").click();
+    await main.locator(`[data-testid=ws-ov-idea-pick-row][data-doc='${idea}']`).click();
+    await page.getByTestId("idea-ws-chip").first().waitFor();
+    // …and unlinked there.
+    await call(page, "workspace_unlink_idea", { id: ws, idea });
+    await main.locator(`[data-testid=ws-ov-idea][data-idea='${idea}'] [data-testid=ws-ov-idea-unlink]`).click();
+    await page.getByTestId("idea-ws-chip").first().waitFor({ state: "detached" });
+    // Ideas → main: linked from the chip strip's picker, unlinked by the chip.
+    await call(main, "workspace_link_idea", { id: ws, idea });
+    const picker = await openPicker(page);
+    await picker.getByTestId("plan-pick-ws-row").filter({ hasText: "Everything" }).click();
+    await main.locator(`[data-testid=ws-ov-idea][data-idea='${idea}']`).waitFor();
+    await call(main, "workspace_unlink_idea", { id: ws, idea });
+    await page.getByTestId("idea-ws-unlink").click();
+    await main.locator(`[data-testid=ws-ov-idea][data-idea='${idea}']`).waitFor({ state: "detached" });
+    await main.close();
   });
   assert.deepEqual(errors, []);
   await browser.close();

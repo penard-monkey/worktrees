@@ -444,6 +444,33 @@ pub fn link_idea_in(f: &Files, id: &str, idea: &str) -> Result<Workspaces, Strin
     ws_list_in(&f.ws, &f.reg)
 }
 
+/// One workspace that links an idea, as the Ideas window's chips show it.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct LinkedWs {
+    pub id: String,
+    pub name: String,
+    /// The id the workspace holds: the idea's own, or one merged into it. An
+    /// unlink names this one.
+    pub held: String,
+}
+
+/// The workspaces that link the idea `id` names, in the list's order. A
+/// workspace that holds an id merged into it counts: it is the same idea.
+pub fn idea_workspaces_in(f: &Files, id: &str) -> Result<Vec<LinkedWs>, String> {
+    let idx = ideas::list_at(&f.ideas)?;
+    let live = idx.resolve(id)?.id.clone().unwrap_or_default();
+    let same = |held: &str| idx.resolve(held).is_ok_and(|d| d.id.as_deref() == Some(live.as_str()));
+    let file = store::read_at(&f.ws)?;
+    Ok(file
+        .workspaces
+        .into_iter()
+        .filter_map(|w| {
+            let held = w.ideas.iter().find(|i| same(i))?.clone();
+            Some(LinkedWs { id: w.id, name: w.name, held })
+        })
+        .collect())
+}
+
 pub fn unlink_idea_in(f: &Files, id: &str, idea: &str) -> Result<Workspaces, String> {
     store::unlink_idea_at(&f.ws, id, idea)?;
     ws_list_in(&f.ws, &f.reg)
@@ -607,6 +634,13 @@ pub fn workspace_link_idea(ctx: &Ctx, id: String, idea: String) -> Result<Worksp
 
 pub fn workspace_unlink_idea(ctx: &Ctx, id: String, idea: String) -> Result<Workspaces, String> {
     unlink_idea_in(&Files::of(ctx), &id, &idea)
+}
+
+/// `idea_workspaces`: the workspaces that link the idea, for the Ideas
+/// window's chips beside "Link to workspace…".
+pub fn idea_workspaces(ctx: &Ctx, id: String) -> Result<serde_json::Value, String> {
+    let ws = idea_workspaces_in(&Files::of(ctx), &id)?;
+    Ok(serde_json::json!({ "id": id, "workspaces": ws }))
 }
 
 pub fn workspace_overview(ctx: &Ctx, id: String) -> Result<Overview, String> {
@@ -866,6 +900,30 @@ mod tests {
         ideas::remove_at(&f.ideas, &p, None).unwrap();
         let o = overview_in(&f, &w1).unwrap();
         assert!(o.plan.unwrap().error.is_some());
+        let _ = fs::remove_dir_all(d);
+    }
+    #[test]
+    fn an_ideas_workspaces_are_found_through_a_merged_id() {
+        let (d, f) = files("idea-ws");
+        let (a, b, c) = (mk(&f, "Jellyfin Sharing"), mk(&f, "Home server GPU"), mk(&f, "Other"));
+        let w1 = store::create_at(&f.ws, "Jellyfin").unwrap().id;
+        let w2 = store::create_at(&f.ws, "Homelab").unwrap().id;
+        let w3 = store::create_at(&f.ws, "Elsewhere").unwrap().id;
+        store::link_idea_at(&f.ws, &w1, &a).unwrap();
+        // Linked before the merge: the workspace still holds b's own id.
+        store::link_idea_at(&f.ws, &w2, &b).unwrap();
+        store::link_idea_at(&f.ws, &w3, &c).unwrap();
+        ideas::merge_at(&f.ideas, &a, &b, None, None, None).unwrap();
+        let want = vec![
+            LinkedWs { id: w1.clone(), name: "Jellyfin".into(), held: a.clone() },
+            LinkedWs { id: w2.clone(), name: "Homelab".into(), held: b.clone() },
+        ];
+        assert_eq!(idea_workspaces_in(&f, &a).unwrap(), want);
+        assert_eq!(idea_workspaces_in(&f, &b).unwrap(), want, "asked by the merged-away id, the same answer");
+        assert_eq!(idea_workspaces_in(&f, &c).unwrap().iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), [w3.as_str()]);
+        unlink_idea_in(&f, &w2, &b).unwrap();
+        assert_eq!(idea_workspaces_in(&f, &a).unwrap().len(), 1, "unlinking the held id takes it off");
+        assert!(idea_workspaces_in(&f, "nope").is_err());
         let _ = fs::remove_dir_all(d);
     }
 }
