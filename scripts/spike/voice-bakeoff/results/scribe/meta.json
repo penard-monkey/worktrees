@@ -1,0 +1,14 @@
+{
+  "name": "scribe",
+  "engine": "scribe",
+  "model": "scribe_v2",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": null,
+  "realtime_feed": null,
+  "load_s": 0.0,
+  "first_transcription_s": 0.548,
+  "process_start_to_first_text_s": 0.551,
+  "model_size_mb": null,
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything"
+}
