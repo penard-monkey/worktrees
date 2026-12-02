@@ -36,14 +36,14 @@ const src = fs.readFileSync(SRC, "utf8")
   .replace(/^import \{ useSyncExternalStore \} from "react";$/m, "const useSyncExternalStore = (_subscribe, snapshot) => snapshot();")
   .replace(/^import \{ invoke, windowOnHost \} from "\.\/ipc";$/m, "const invoke = (...args) => globalThis.__chatSendInvoke(...args); const windowOnHost = () => true;")
   .replace(/^import \{ convertPhoto, jpegName, photoDecision, photoKind, INPUT_MAX \} from "\.\/chat-image";$/m, "const INPUT_MAX = 40 * 1024 * 1024; const convertPhoto = () => undefined; const jpegName = () => undefined; const photoDecision = () => undefined; const photoKind = () => undefined;")
-  // A `data:` module cannot resolve a relative import, and this one only names
-  // an old host's refusal, which no case here is.
-  .replaceAll('await import("./ipcws")', "({ unsupportedFeature: () => null })");
+  .replaceAll('await import("./ipcws")', "globalThis.__chatSendIpcws");
 if (/^import /m.test(src)) {
   console.log("not ok chat.ts gained an import this check does not stub: extend the stubs above");
   process.exit(1);
 }
 const js = (await transformWithEsbuild(src, "chat.ts", { loader: "ts", format: "esm" })).code;
+const ipcws = (await transformWithEsbuild(fs.readFileSync(here("../src/ipcws.ts"), "utf8"), "ipcws.ts", { loader: "ts", format: "esm" })).code;
+globalThis.__chatSendIpcws = await import("data:text/javascript;base64," + Buffer.from(ipcws).toString("base64"));
 const C = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 
 // ── the harness ─────────────────────────────────────────────────────────────
@@ -479,7 +479,7 @@ if (typeof C.draftIsOwnSend !== "function") {
     await drain();
     held.length = 0;
     C.setDraft(r.path, "stale");
-    C.addAttachments(r.path, [new Blob(["hello"], { type: "text/plain" })]);
+    C.addAttachments(r, [new Blob(["hello"], { type: "text/plain" })]);
     await settle();
     const sending = C.sendDraft(r, "Claude");
     await settle();
@@ -516,6 +516,46 @@ if (typeof C.draftIsOwnSend !== "function") {
   await drain();
 
   check(!own("anything", { sentLine: null }), "nothing sent, nothing to discount");
+}
+
+// A failed later upload leaves earlier paths ready for retry. An older host
+// can support uploads in one chat kind while missing another kind's row.
+{
+  const ws = { id: "workspace", conv: "chat" };
+  const t = { ...place(), ws, path: C.wsChatKey(ws) };
+  const first = "memory/files/20261202-0123456789abcdef.txt";
+  C.addAttachments(t, ["one", "two"].map((text) => new Blob([text], { type: "text/plain" })));
+  await settle();
+  const attempt = await startSend(t, "Compare");
+  await answer("workspace_attach", { path: first });
+  const missing = take("workspace_attach");
+  check(missing?.args.data === "dHdv", "workspace uploads in order");
+  missing?.reject("attach-type: binary data");
+  check(await attempt.done === false && !take("workspace_send"), "a refused second upload sends nothing");
+  check(C.useChat(t.path).draft === "Compare" && C.useChat(t.path).attachments[0]?.path === first, "retry keeps the draft and the first upload");
+  const retry = await startSend(t, "Compare");
+  const second = "memory/files/20261202-fedcba9876543210.txt";
+  const next = take("workspace_attach");
+  check(next?.args.data === "dHdv", "retry uploads only the missing file");
+  next?.resolve({ path: second });
+  await settle();
+  const send = take("workspace_send");
+  check(send?.args.text === C.attachLine("Compare", [first, second]), "workspace_send receives the two stored paths");
+  send?.resolve(SENT);
+  await retry.done;
+  await drain();
+
+  const conv = { id: "idea", conv: "talk" };
+  const i = { ...place(), idea: conv, path: C.ideaChatKey(conv) };
+  C.addAttachments(i, [new Blob(["note"], { type: "text/plain" })]);
+  await settle();
+  const old = await startSend(i, "Read");
+  take("idea_attach")?.reject("unknown command: idea_attach");
+  await old.done;
+  check(/update Worktrees/.test(C.useChat(i.path).attachOff ?? "") &&
+    !C.useChat(t.path).attachOff && !C.useChat(place().path).attachOff,
+    "a missing idea row disables only idea uploads");
+  await drain();
 }
 
 // ── 4. a stop that makes Claude take the message back ──────────────────────

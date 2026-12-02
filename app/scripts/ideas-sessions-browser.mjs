@@ -14,7 +14,7 @@
 //     edit prompt; approving it in the chat changes the idea's file and the
 //     editor shows the new line (clean: reloaded; dirty: "changed under you");
 //   - every call went to an `idea_*` row, never an `agent_*` one; the
-//     composer has no attach button and no slash menu;
+//     composer supports attachments and has no slash menu;
 //   - a second conversation on the same idea; the menu lists both, newest
 //     first, each with its state and start date;
 //   - close ends it: read-only, with Resume, and the transcript still shows;
@@ -72,7 +72,6 @@ async function run(engine, name) {
   await page.click("[data-testid=idea-conv-first]");
   ok(await until(page, () => document.querySelector("[data-testid=chat] .chat-bubble") && [...document.querySelectorAll(".chat-bubble")].some((b) => b.textContent.includes("What would you like to sharpen first"))), `${tag} the conversation starts and Claude's first turn shows`);
   ok(await until(page, (id) => document.querySelector(`[data-idea='${id}'] [data-testid=ideas-dot]`), JELLY), `${tag} the idea's list row has a dot while it has a live conversation`);
-  ok(!(await page.$("[data-testid=chat-attach]")), `${tag} no attach button in an idea conversation`);
   const ph = await page.getAttribute("[data-testid=chat-field]", "placeholder");
   ok(ph && !ph.includes("/ for a command"), `${tag} the composer offers no slash commands ("${ph}")`);
 
@@ -123,12 +122,41 @@ async function run(engine, name) {
   await page.keyboard.press("Escape");
   ok(await until(page, () => !document.querySelector("[data-testid=idea-conv-list]")), `${tag} Escape closes the menu`);
 
+  const attach = page.getByTestId("chat-attach");
+  const canAttach = await attach.isVisible();
+  ok(canAttach, `${tag} the idea conversation has an attachment button`);
+  const chips = page.getByTestId("chat-sent-files");
+  let sentPaths = [];
+  if (canAttach) {
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), attach.click()]);
+    await picker.setFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("Some notes") });
+    const field = page.getByTestId("chat-field");
+    for (const type of ["paste", "drop"]) {
+      await field.evaluate((el, type) => {
+        const data = new DataTransfer();
+        data.items.add(new File(["More notes"], `${type}.txt`));
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+        el.dispatchEvent(event);
+      }, type);
+    }
+    await field.fill("Read these notes.");
+    await field.press("Enter");
+    await chips.waitFor({ timeout: 6000 });
+    sentPaths = await chips.locator("li").evaluateAll((nodes) => nodes.map((n) => n.title));
+    const sent = await page.evaluate(() => window.__mock.ideaSends().at(-1));
+    const prefix = `.desk/${JELLY}/${sent.conv}/files/`;
+    ok(sentPaths.length === 3 && sentPaths.every((p) => p.startsWith(prefix)), `${tag} pick, paste and drop show the conversation's three files`);
+    ok(sent.id === JELLY && sent.text === `Read these notes. [attached: ${sentPaths.join(", ")}]`, `${tag} idea_send carries those paths in order`);
+  }
+
   // ── close: read-only, transcript still there; resume ──
   await page.click("[data-testid=idea-conv-close]");
   ok(await until(page, () => document.querySelector("[data-testid=idea-conv-ended]") && !document.querySelector("[data-testid=chat-field]")), `${tag} a closed conversation is read-only, with Resume`);
   ok(await until(page, () => [...document.querySelectorAll(".chat-bubble")].some((b) => b.textContent.includes("What would you like to sharpen first"))), `${tag} its transcript still reads`);
   await page.click("[data-testid=idea-conv-resume]");
   ok(await until(page, () => document.querySelector("[data-testid=chat-field]") && !document.querySelector("[data-testid=idea-conv-ended]")), `${tag} Resume brings the composer back`);
+  if (canAttach) ok(JSON.stringify(await chips.locator("li").evaluateAll((nodes) => nodes.map((n) => n.title))) === JSON.stringify(sentPaths), `${tag} the sent files survive close and resume`);
 
   // ── rename, remove (asks first) ──
   await page.click("[data-testid=idea-conv-menu]");
@@ -146,7 +174,7 @@ async function run(engine, name) {
   const agentRows = [...new Set(calls.filter((c) => c.startsWith("agent_")))];
   ok(agentRows.length === 0, `${tag} no agent_* row was called (${agentRows.join(", ") || "none"})`);
   const ideaRows = new Set(calls.filter((c) => c.startsWith("idea_")));
-  ok(["idea_conversations", "idea_conversation_start", "idea_turns", "idea_prompt", "idea_send", "idea_answer", "idea_conversation_close", "idea_conversation_resume", "idea_conversation_rename", "idea_conversation_remove"].every((c) => ideaRows.has(c)), `${tag} the panel drives the idea rows (${[...ideaRows].sort().join(", ")})`);
+  ok(["idea_conversations", "idea_conversation_start", "idea_turns", "idea_prompt", "idea_send", "idea_attach", "idea_answer", "idea_conversation_close", "idea_conversation_resume", "idea_conversation_rename", "idea_conversation_remove"].every((c) => ideaRows.has(c)), `${tag} the panel drives the idea rows (${[...ideaRows].sort().join(", ")})`);
 
   // ── the main window: the lightbulb ambers while a conversation waits ──
   const main = await browser.newPage({ viewport: { width: 1280, height: 900 } });

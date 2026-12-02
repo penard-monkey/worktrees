@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **Attach files in workspace and idea chats.** Pick, paste or drop files into the composer. Sent messages show file chips. Workspace chats save uploads up to 4 MB in shared memory. Idea chats save uploads up to 8 MB with the conversation, where they stay when you link the idea to a workspace.
+
 ## [0.56.0] - 2026-12-01
 
 ### Added

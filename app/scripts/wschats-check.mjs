@@ -116,11 +116,16 @@ const chatTs = read("../src/chat.ts");
 const table = chatTs.slice(chatTs.indexOf("const DESK_ROWS = {"), chatTs.indexOf("} as const;", chatTs.indexOf("const DESK_ROWS = {")));
 const kind = (k) => [...(table.match(new RegExp(`${k}: \\{([\\s\\S]*?)\\}`))?.[1] ?? "").matchAll(/(\w+): "(\w+)"/g)].map((m) => [m[1], m[2]]);
 eq("both kinds name the same acts", kind("idea").map((x) => x[0]), kind("ws").map((x) => x[0]));
-eq("…each on its own rows", [kind("idea").every(([a, row]) => row === `idea_${a}`), kind("ws").every(([a, row]) => row === `workspace_${a}`), kind("ws").length], [true, true, 9]);
+eq("…each on its own rows", [kind("idea").every(([a, row]) => row === `idea_${a}`), kind("ws").every(([a, row]) => row === `workspace_${a}`), kind("ws").length], [true, true, 10]);
 const dispatch = read("../../crates/worktrees-cli/src/serve/dispatch.rs");
-for (const [, row] of kind("ws")) eq(`${row} is a row, console only, on the chat`, new RegExp(`^\\s+${row}: HostConsole \\[console, workspace_chat\\(conv, id\\)\\]`, "m").test(dispatch), true);
+for (const [target, object] of [["ws", "workspace_chat"], ["idea", "idea_conv"]]) {
+  for (const [, row] of kind(target)) eq(`${row} is a console-only row on its conversation`, new RegExp(`^\\s+${row}: HostConsole \\[console, ${object}\\(conv, id\\)\\]`, "m").test(dispatch), true);
+}
 eq("no other idea_* or workspace_* chat row is invoked from chat.ts", (chatTs.replace(table, "").match(/"(idea|workspace)_[a-z_]+"/g) ?? []), []);
-eq("a desk chat sends no file and no command", [(chatTs.match(/if \(isDesk\(t\)\) return/g) ?? []).length], [3]);
+for (const name of ["loadCommands", "sendCommand"]) {
+  const body = chatTs.split(`export async function ${name}(`)[1]?.split("\n}")[0] ?? "";
+  eq(`${name} skips desk chats`, /if \(isDesk\(t\)\) return/.test(body), true);
+}
 
 // ── its rules ──
 eq("the intro's limits are the engine's words", W.introWords([], "The rules are set when the chat starts."), "It reads the memory index first, and the workspace has no projects to read. It is told not to write in a project. The rules are set when the chat starts.");
