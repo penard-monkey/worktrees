@@ -61,7 +61,7 @@
 // to `innerHTML` — an element not on the list simply never becomes an element,
 // which is the same invariant `markdown.tsx` is built on.
 import { createElement, type ReactNode } from "react";
-import { safeHref } from "../src/markdown";
+import { isMailto, safeHref } from "../src/markdown";
 import { imgSize, pageAppearance, pictureChoice } from "../src/htmlimg";
 import { onLink, renderImage, type DocCtx, type ImgSize } from "./docctx";
 
@@ -195,6 +195,7 @@ export function sanitizeHtml(raw: string, ctx: DocCtx): SanitizeResult {
       // refused here, and refused visibly rather than silently.
       const href = safeHref(rawHref);
       if (!href) {
+        if (isMailto(rawHref)) return <span key={key} title={rawHref.trim().replace(/^mailto:/i, "")}>{kids}</span>;
         dropped++;
         return <span key={key} className="md-link-blocked" title={`blocked link: ${rawHref}`}>{kids}</span>;
       }

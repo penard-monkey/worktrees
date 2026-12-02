@@ -181,6 +181,10 @@ try {
   const bl = run(`<a href="javascript:alert(1)"><img alt="x" src="a.png"></a>\n`);
   check(!/<a /.test(bl.html) && /md-link-blocked/.test(bl.html), "a javascript: link around an image is shown blocked, never an <a>");
   check(!/javascript/.test(bl.html.replace(/title="[^"]*"/, "")), "…and its scheme is in no href");
+  const ml = run(`<a href="mailto:x@y.z"><img alt="x" src="a.png"></a>\n`);
+  check(!/<a |href=|md-link-blocked/.test(ml.html) && /title="x@y\.z"/.test(ml.html), "a mailto: link around an image is plain: no <a>, no strike, the address as its title");
+  const fl = run(`<a href="file:///etc/passwd"><img alt="x" src="a.png"></a>\n`);
+  check(/md-link-blocked/.test(fl.html), "a file: link around an image keeps .md-link-blocked");
 
   // ── the same image policy as ![alt](src) ──────────────────────────────────
   const same = run(`![the alt](docs/a.png "T")\n\n<img alt="the alt" src="docs/a.png" title="T">\n`);
