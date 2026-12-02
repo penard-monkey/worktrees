@@ -1,0 +1,38 @@
+# id	category	reference	terms
+# reference: [es]/[en] switch the language of the words that follow; {spoken|also accepted} lists
+# equally correct spellings (the first is what the speaker says). terms: ';' separated, '|' = accepted variants.
+es01	es	[es]Revisa por qué falla la prueba de sincronización y dime qué encontraste antes de cambiar nada.	
+es02	es	[es]Necesito que organices los archivos de la carpeta de documentos por fecha de modificación.	
+es03	es	[es]Explícame paso a paso cómo funciona el servidor cuando se conecta un dispositivo nuevo.	
+es04	es	[es]Antes de seguir, corre todas las pruebas y avísame si alguna se demora más de {dos|2} minutos.	
+es05	es	[es]No borres nada todavía, primero quiero ver la lista completa de cambios.	
+es06	es	[es]Listo, eso quedó bien; ahora hagamos lo mismo para la pantalla de configuración.	
+en01	en	[en]Check why the sync test is failing and tell me what you found before changing anything.	
+en02	en	[en]Rename the function so it matches the rest of the module, then update every caller.	
+en03	en	[en]Write a short summary of what changed and put it at the top of the changelog.	changelog|change log
+en04	en	[en]Run the full test suite and let me know if anything takes longer than {thirty|30} seconds.	test suite
+en05	en	[en]Don't touch the release workflow, I only want the fix for the settings dialog.	workflow|work flow
+en06	en	[en]Open a pull request against main and add Codex as a reviewer.	pull request;codex
+mx01	mix-es	[es]Crea un [en]worktree [es]nuevo para el [en]branch fix chat scroll [es]y arranca [en]Claude [es]ahí.	worktree;branch;fix chat scroll;claude
+mx02	mix-es	[es]Haz el [en]merge [es]del [en]pull request [es]{cuatrocientos doce|412} cuando pase el [en]CI.	merge;pull request;ci
+mx03	mix-es	[es]El [en]test [es]de [en]serve bin [es]está fallando en [en]Linux, [es]revisa el [en]log [es]y dime qué pasó.	test;serve bin|servebin;linux;log
+mx04	mix-es	[es]Ábreme el archivo [en]{dispatch [es]punto [en]rs|dispatch rs} [es]y busca dónde se registra el comando [en]agent send.	dispatch punto rs|dispatch rs;agent send
+mx05	mix-es	[es]Pásale el [en]brief [es]a [en]Codex [es]y que [en]Kimi [es]haga el [en]code review [es]cuando termine.	brief;codex;kimi;code review
+mx06	mix-es	[es]Hazle [en]rebase [es]a la rama contra [en]main [es]y después corre [en]make test [es]y [en]make lint.	rebase;main;make test;make lint
+mx07	mix-es	[es]Súbele el [en]timeout [es]a {ciento veinte|120} segundos y deja el [en]retry [es]en {tres|3} intentos.	timeout;retry
+mx08	mix-es	[es]Parce, el [en]build [es]se rompió otra vez; mira si fue el último [en]commit [es]o el [en]cache [es]de [en]cargo.	build;commit;cache|caché;cargo
+mx09	mix-es	[es]Quiero un [en]feature flag [es]para el [en]voice chat, [es]apagado por defecto, con su [en]checkbox [es]en [en]settings.	feature flag;voice chat;checkbox;settings
+me01	mix-en	[en]Open the settings file and, [es]antes de cambiar algo, [en]show me the current values.	settings
+me02	mix-en	[en]The deploy looks fine, [es]pero no estoy seguro de que el servidor haya reiniciado bien.	deploy
+me03	mix-en	[en]Can you check the logs, [es]porque creo que el error viene de la base de datos.	logs
+me04	mix-en	[en]Let's park this branch for now, [es]mañana lo retomamos con calma.	branch
+me05	mix-en	[en]I think the bug is in the resize handler, [es]o sea, cuando la ventana se hace más pequeña.	bug;resize handler
+me06	mix-en	[en]Write the tests first, [es]y después sí implementamos la función.	tests
+me07	mix-en	[en]Tell Claude to stop, [es]que no siga tocando ese archivo hasta que yo le diga.	claude
+mm01	mix-multi	[es]Mira, [en]the worktree for the release branch [es]quedó desactualizado, [en]so fetch origin [es]y hazle un [en]rebase.	worktree;release branch;fetch origin;rebase
+mm02	mix-multi	[en]Okay, [es]primero corre [en]cargo test, then if it passes, [es]abre el [en]pull request [es]y me avisas.	cargo test;pull request
+mm03	mix-multi	[es]El problema [en]is that the token expires, [es]entonces el cliente [en]needs to reconnect [es]cada {cinco|5} minutos.	token;reconnect
+mm04	mix-multi	[es]Dile a [en]Kimi [es]que revise el [en]diff, and ask Codex for a second opinion, [es]pero no hagan [en]merge [es]todavía.	kimi;diff;codex;merge
+mm05	mix-multi	[en]So the plan is: [es]creamos el [en]branch, [es]escribimos los [en]tests, and then we ship it [es]el viernes.	branch;tests;ship it
+mm06	mix-multi	[es]Necesito que el [en]agent [es]lea el archivo [en]README, summarize it in {three|3} bullets, [es]y lo guarde en la carpeta [en]docs.	agent;readme;bullets;docs
+mm07	mix-multi	[en]That's weird, [es]ayer funcionaba; [en]check git log [es]a ver quién cambió [en]{store [es]punto [en]rs|store rs}.	git log;store punto rs|store rs
