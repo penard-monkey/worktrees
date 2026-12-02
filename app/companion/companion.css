@@ -110,6 +110,10 @@ body.dragging .ix-row-main:hover { background: transparent; }
 }
 .ix-dialog-head { margin: 0; color: var(--txt-hi); font-weight: var(--fw-bold); }
 .ix-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); }
+.ix-ws-name { display: grid; gap: var(--s2); }
+.ix-pop-item.ix-ws-option { display: flex; justify-content: space-between; gap: var(--s2); }
+.ix-ws-option-name { overflow: hidden; text-overflow: ellipsis; }
+.ix-ws-option-status { color: var(--txt); font-size: var(--fs-meta); }
 .ix-pick-rows { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
 .ix-split-preview { margin: 0; max-height: 8rem; overflow: auto; padding: var(--s2); border: 1px solid var(--line); border-radius: 5px; background: var(--bg-abyss); color: var(--txt); font-size: var(--fs-meta); white-space: pre-wrap; }
 .ix-check { display: flex; align-items: center; gap: var(--s2); color: var(--txt-hi); font-size: var(--fs-body); }

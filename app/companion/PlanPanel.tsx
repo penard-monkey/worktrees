@@ -202,21 +202,56 @@ export function PickProject(props: { rows: RegProject[]; skip: string[]; act(roo
   );
 }
 
-/** "Link to workspace…" (an idea) or "Link ▸" (a plan, onto a workspace with
- *  none): the workspaces it can go to. */
-export function PickWorkspace(props: { title: string; rows: WsOption[]; act(id: string): void; close(): void; empty: string }) {
-  useEscape(props.close, true);
+/** The workspaces and their availability for the idea or plan. */
+export function PickWorkspace(props: { title: string; rows: WsOption[]; status(w: WsOption): string | null; act(id: string): void; close(): void; create?(name: string): Promise<void> }) {
+  const [name, setName] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  useEscape(() => { if (!creating) props.close(); });
   return (
-    <div className="ix-scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) props.close(); }}>
+    <div className="ix-scrim" onPointerDown={(e) => { if (e.target === e.currentTarget && !creating) props.close(); }}>
       <div className="ix-dialog" role="dialog" aria-label={props.title} data-testid="plan-pick-ws">
         <p className="ix-dialog-head">{props.title}</p>
-        <ul className="ix-pick-rows">
-          {props.rows.map((w) => (
-            <li key={w.id}><button className="ix-pop-item" data-testid="plan-pick-ws-row" data-ws={w.id} onClick={() => props.act(w.id)}>{w.name}</button></li>
-          ))}
-          {props.rows.length === 0 && <li className="ix-quiet">{props.empty}</li>}
-        </ul>
-        <div className="ix-dialog-foot"><button className="ix-btn" onClick={props.close}>Cancel</button></div>
+        {name === null ? (
+          <>
+            <ul className="ix-pick-rows">
+              {props.rows.map((w) => {
+                const status = props.status(w);
+                return (
+                  <li key={w.id}>
+                    <button className="ix-pop-item ix-ws-option" data-testid="plan-pick-ws-row" data-ws={w.id}
+                      disabled={!!status} title={w.name} onClick={() => props.act(w.id)}>
+                      <span className="ix-ws-option-name">{w.name}</span>
+                      {status && <span className="ix-ws-option-status">{status}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+              {props.rows.length === 0 && <li className="ix-quiet">No workspaces yet.</li>}
+            </ul>
+            <div className="ix-dialog-foot">
+              <button className="ix-btn" onClick={props.close}>Cancel</button>
+              {props.create && <button className="ix-btn" onClick={() => setName("")}>New workspace…</button>}
+            </div>
+          </>
+        ) : (
+          <form className="ix-ws-name" onSubmit={async (e) => {
+            e.preventDefault();
+            const trimmed = name.trim();
+            if (!trimmed || creating || !props.create) return;
+            setCreating(true);
+            await props.create(trimmed);
+            props.close();
+          }}>
+            <input className="ix-filter" aria-label="Workspace name" placeholder="Workspace name" autoFocus
+              value={name} disabled={creating} onChange={(e) => setName(e.target.value)} />
+            <div className="ix-dialog-foot">
+              <button type="button" className="ix-btn" disabled={creating} onClick={() => setName(null)}>Back</button>
+              <button type="submit" className="ix-btn ix-btn-primary" disabled={creating || !name.trim()}>
+                {creating ? "Creating…" : "Create and link"}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

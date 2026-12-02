@@ -3489,8 +3489,10 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return mockWsView();
     case "workspace_create": {
       mockWsView();
-      mockWsDefs!.push({ id: mockWsId(), name: mockWsName(args.name), projects: [] });
-      return mockWsView();
+      const name = mockWsName(args.name);
+      const id = mockWsId();
+      mockWsDefs!.push({ id, name, projects: [] });
+      return { ...mockWsView(), created_id: id };
     }
     case "workspace_rename": {
       mockWsView();

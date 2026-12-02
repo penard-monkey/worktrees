@@ -833,6 +833,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_workspace_can_link_an_idea_without_projects() {
+        let (d, f) = files("link-empty");
+        let idea = mk(&f, "Jellyfin Sharing");
+        let created = crate::workspaces::create_in(&f.ws, &f.reg, "Jellyfin").unwrap();
+        let id = created.created_id.unwrap();
+        assert_eq!(created.workspaces[0].id, id);
+        let linked = link_idea_in(&f, &id, &idea).unwrap();
+        assert!(linked.workspaces[0].projects.is_empty());
+        assert_eq!(linked.workspaces[0].ideas, vec![idea]);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn a_workspaces_plan_and_ideas_are_set_by_live_id_and_refused_otherwise() {
         let (d, f) = files("link");
         register(&f, &[]);

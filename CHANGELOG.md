@@ -23,6 +23,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
+- The Ideas window lists every workspace when linking an idea or assigning a plan. It marks workspaces that already have the idea or a plan, and **New workspace…** creates an empty workspace and links the idea in one step.
+
 - **A long message to an agent no longer stops part way on Claude Code 2.1.332.** Sending a message from the chat (or an Ideas conversation) that was taller than the agent's input box, about 600 bytes of prose in a small 80-by-24 pane, failed with "the agent's input could not be read part way" and left the first part sitting in the box. Claude 2.1.332 draws a box that has scrolled differently from 2.1.318, and worktrees did not recognise it. It reads both now, with every check against someone typing at the terminal kept.
 
 - **A project inside a private project now counts as inside it whatever its folder is called.** A private project whose path has a character no permission rule can hold (a letter like é, or a name ending in a space) did not count as holding the projects inside it, so a workspace chat gave their path's characters as the reason they were not read, rather than the private project around them. They were never read either way; the reason is now the right one, and the digest leaves them out with the private projects.

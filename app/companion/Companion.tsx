@@ -575,22 +575,31 @@ export function Companion() {
   const openWsPick = useCallback(async (mode: "link-idea" | "set-plan", id: string) => {
     try {
       const l = await invoke<{ workspaces: WsOption[] }>("workspaces_list");
-      const rows = l.workspaces.filter((w) => (mode === "set-plan" ? !w.plan : !w.ideas.includes(id)));
-      setWsPick({ mode, id, rows });
+      setWsPick({ mode, id, rows: l.workspaces });
     } catch (e) { setNotice(`Could not list the workspaces: ${errText(e)}`); }
   }, []);
-  const doWsPick = useCallback(async (ws: string) => {
-    const p = wsPick;
-    setWsPick(null);
-    if (!p) return;
+  const assignWorkspace = useCallback(async (p: NonNullable<typeof wsPick>, ws: string, newName?: string) => {
     const call = p.mode === "set-plan" ? setPlanCall(ws, p.id) : linkIdeaCall(ws, p.id);
-    const l = await act<{ workspaces: { id: string; name: string }[] }>(call, `${p.mode} ${p.id} → ${ws}`);
-    if (!l) return;
+    const label = newName ? `link the idea to the new workspace “${newName}”` : `${p.mode} ${p.id} → ${ws}`;
+    const l = await act<{ workspaces: WsOption[] }>(call, label);
+    if (!l) return false;
     wsChanged();
     const name = l.workspaces.find((w) => w.id === ws)?.name ?? "";
     setNotice(p.mode === "set-plan" ? `“${name}” is this plan's workspace now.` : `Linked “${titleOf(p.id)}” to “${name}”.`);
     bump();
-  }, [wsPick, act, titleOf]);
+    return true;
+  }, [act, titleOf]);
+
+  const createWorkspaceForIdea = async (p: NonNullable<typeof wsPick>, name: string) => {
+    const l = await act<{ created_id?: string }>({ cmd: "workspace_create", args: { name } }, `create workspace “${name}”`);
+    if (!l) return;
+    if (l.created_id) {
+      if (await assignWorkspace(p, l.created_id, name)) return;
+    } else {
+      setNotice(`Created “${name}”. Reopen Link to workspace to select it.`);
+    }
+    wsChanged();
+  };
 
   const openProjectPick = useCallback(async () => {
     try {
@@ -1020,10 +1029,11 @@ export function Companion() {
       )}
       {wsPick && (
         <PickWorkspace
-          title={wsPick.mode === "set-plan" ? `Make a workspace “${titleOf(wsPick.id)}”'s` : `Link “${titleOf(wsPick.id)}” to a workspace`}
+          title={wsPick.mode === "set-plan" ? `Assign “${titleOf(wsPick.id)}” to a workspace` : `Link “${titleOf(wsPick.id)}” to a workspace`}
           rows={wsPick.rows}
-          empty={wsPick.mode === "set-plan" ? "Every workspace has a plan already. Make one with Make workspace." : "No workspace to link it to. Make one in the main window, under Workspaces."}
-          act={(id) => void doWsPick(id)}
+          status={(w) => wsPick.mode === "set-plan" ? (w.plan ? "Has a plan" : null) : (w.ideas.includes(wsPick.id) ? "Linked" : null)}
+          act={(id) => { setWsPick(null); void assignWorkspace(wsPick, id); }}
+          create={wsPick.mode === "link-idea" ? (name) => createWorkspaceForIdea(wsPick, name) : undefined}
           close={() => setWsPick(null)}
         />
       )}
