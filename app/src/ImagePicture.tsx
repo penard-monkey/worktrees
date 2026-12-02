@@ -19,9 +19,12 @@ function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: ()
   );
 }
 
-export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", enlarge = false, thumb = false, errPrefix = "" }: {
+export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", enlarge = false, thumb = false, errPrefix = "", size }: {
   blob: (FileBlob & { mime?: string }) | null; err: string | null;
   path: string; mime?: string; inline?: boolean; alt?: string; enlarge?: boolean; thumb?: boolean; errPrefix?: string;
+  /** `width`/`height` an author gave a raw-HTML `<img>`, already validated as plain
+   *  numbers (htmlimg.tsx). CSS keeps it inside the column (`.md-img img`). */
+  size?: { width?: number; height?: number };
 }) {
   const [actual, setActual] = useState(false);
   const [big, setBig] = useState(false);
@@ -44,6 +47,8 @@ export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", 
       className={"img-el" + (actual ? " actual" : "")}
       src={src}
       alt={label}
+      width={size?.width}
+      height={size?.height}
       onLoad={(e) => setDim({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
     />
   );

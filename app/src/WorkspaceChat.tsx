@@ -12,6 +12,8 @@ import { CtxMenu } from "./CtxMenu";
 import * as Icons from "./icons";
 import { DeskTerminalPane } from "./TerminalPane";
 import { useArmed } from "./useArmed";
+import { RowNameField } from "./RowNameField";
+import { namedChange } from "./rowname";
 import {
   accessWords, activeAt, ageWords, asksTrust, chatActs, endedLine, failedWords, firstMessage, foldOf, foldRuns, introWords, isDefaultTitle, monthOf, navRows, quietLine, readsWords, stateWords, titleFrom, transcriptGone, TRUST_WORDS, whenWords,
   type ChatAct, type ChatActItem, type ChatRow, type DocRead, unreadWords, type ProjectRead, type RowState, type WsChat, type WsChats, type WsSessionsEv,
@@ -117,12 +119,13 @@ function ActItem({ a, acts, busy, row, close }: { a: ChatActItem; acts: ChatActs
 }
 
 /** A chat row's right-click menu: the acts its header has, by its state. */
-function ChatRowMenu({ x, y, host, row, rows, onClose }: { x: number; y: number; host: ChatActsHost; row: ChatRow; rows: readonly ChatRow[]; onClose(): void }) {
+function ChatRowMenu({ x, y, host, row, rows, onClose, onRename }: { x: number; y: number; host: ChatActsHost; row: ChatRow; rows: readonly ChatRow[]; onClose(): void; onRename?(): void }) {
   const reason = useChat(wsChatKey({ id: host.ws, conv: row.chat.id })).turns.data?.reason;
   const acts = useChatActs(host, row, rows, transcriptGone(reason));
   return (
     <CtxMenu x={x} y={y} onClose={() => { acts.arm.disarm(); onClose(); }}>
       <div className="pop-head wsc-menu-h" title={row.chat.title}>{row.chat.title}</div>
+      {onRename && <button className="pop-item" data-testid="ws-chat-row-rename" data-act="rename" data-track="workspace.chat.row.rename" onClick={() => { acts.arm.disarm(); onClose(); onRename(); }}><span className="wsc-act-in"><span>Rename…</span></span></button>}
       {acts.items.map((a) => <ActItem key={a.act} a={a} acts={acts} busy={acts.busy} row={row} close={onClose} />)}
     </CtxMenu>
   );
@@ -163,6 +166,12 @@ export function NavChats(props: {
   arm?(e: React.PointerEvent, conv: string, title: string): void;
   /** A row's right-click menu. */
   acts?: ChatActsHost;
+  /** The chat whose row is an inline name field (rowname.ts), or null. */
+  naming?: string | null;
+  onRename?(conv: string): void;
+  /** The field's text, untrimmed, and the title it started from. */
+  onRenamed?(conv: string, typed: string, current: string): void;
+  onRenameCancel?(): void;
 }) {
   const { rows, rest } = navRows(props.rows, props.q);
   const menu = useRowMenu();
@@ -180,6 +189,17 @@ export function NavChats(props: {
       {props.starting && <div className="wsc-row starting" data-testid="ws-chat-starting"><span className="wsc-dot folding" aria-hidden="true" /><span className="wsc-title">Starting…</span></div>}
       {rows.map((r) => {
         const age = ageWords(r, props.ago(activeAt(r.chat)));
+        // Renamed in place: a div, never the row's <button>, which would take
+        // Space and Enter as its own press and cannot hold a field.
+        if (props.naming === r.chat.id && props.onRenamed) return (
+          <div key={r.chat.id} className={"wsc-row naming" + (r.chat.id === props.on ? " on" : "")} data-testid="ws-chat-row" data-chat={r.chat.id} data-state={r.state}>
+            <span className="wsc-row-in">
+              <ChatDot state={r.state} />
+              <RowNameField initial={r.chat.title} label="Chat name" testid="ws-chat-row-name-input" className="wsc-row-name"
+                onSave={(typed) => props.onRenamed!(r.chat.id, typed, r.chat.title)} onCancel={() => props.onRenameCancel?.()} />
+            </span>
+          </div>
+        );
         return (
           <button key={r.chat.id} className={"wsc-row" + (r.state === "ended" ? " closed" : "") + (r.chat.id === props.on ? " on" : "")} data-testid="ws-chat-row" data-track="nav.workspace.chat"
             data-chat={r.chat.id} data-state={r.state} title={`${r.chat.title} · ${stateWords(r)} · ${onWords(r.chat)}`} aria-current={r.chat.id === props.on || undefined} onClick={() => props.open(r.chat.id)}
@@ -194,7 +214,8 @@ export function NavChats(props: {
           </button>
         );
       })}
-      {mrow && props.acts && menu.m && <ChatRowMenu x={menu.m.x} y={menu.m.y} host={props.acts} row={mrow} rows={props.rows} onClose={menu.close} />}
+      {mrow && props.acts && menu.m && <ChatRowMenu x={menu.m.x} y={menu.m.y} host={props.acts} row={mrow} rows={props.rows} onClose={menu.close}
+        onRename={props.onRename ? () => props.onRename!(mrow.chat.id) : undefined} />}
       {rest && <button className="wsc-all" data-testid="ws-chats-all" data-track="nav.workspace.chats" onClick={props.all}>All chats · {props.total} ▸</button>}
     </div>
   );
@@ -269,7 +290,8 @@ export function WorkspaceChatColumn(props: {
   const row = props.rows.find((r) => r.chat.id === conv) ?? null;
   const c: WsChat | null = row?.chat ?? null;
   const [view, setView] = useState<"chat" | "terminal">("chat");
-  const [menu, setMenu] = useState<{ kind: "chats" | "reads" | "close"; x: number; y: number } | null>(null);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState<{ kind: "chats" | "reads"; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   /** The engine's own sentence, when it would not fold. */
   const [said, setSaid] = useState<string | null>(null);
@@ -317,18 +339,17 @@ export function WorkspaceChatColumn(props: {
       </div>
     );
   }
-  const at = (kind: "chats" | "reads" | "close") => (e: React.MouseEvent) => {
+  const at = (e: React.MouseEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
-    // What it reads, as it is now.
-    if (kind === "reads") void live.refresh(ws.id);
-    setMenu((m) => (m?.kind === kind ? null : { kind, x: kind === "close" ? r.right - 180 : r.left, y: r.bottom + 4 }));
+    setMenu((m) => m ? null : { kind: "chats", x: r.left, y: r.bottom + 4 });
   };
   const now = foldOf(c, live.sessions);
   const ended = endedLine(c, transcriptGone(reason));
   const closeItem = acts.item("close"), foldNow = acts.item("fold-now"), resumeItem = acts.item("resume");
   const rename = (t: string) => {
     setRenaming(null);
-    if (t.trim() && t.trim() !== c.title) void act("rename it", () => live.rename(ws.id, conv, t.trim()), false);
+    const n = namedChange(t, c.title);
+    if (n.kind === "set") void act("rename it", () => live.rename(ws.id, conv, n.title), false);
   };
   const term = view === "terminal" && row.live;
   const model = modelWords(c, live.sessions, row.live);
@@ -337,36 +358,32 @@ export function WorkspaceChatColumn(props: {
     <div className="wsc-col" data-testid="ws-chat-col" data-chat={conv} data-state={row.state}>
       <header className="wsc-head">
         {renaming !== null ? (
-          <input className="title-input wsc-rename" data-testid="ws-chat-rename-input" autoFocus value={renaming}
-            onChange={(e) => setRenaming(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") rename(renaming); if (e.key === "Escape") { e.stopPropagation(); setRenaming(null); } }}
-            onBlur={() => setRenaming(null)} />
+          <RowNameField key={conv} initial={renaming} label="Chat name" testid="ws-chat-rename-input" className="wsc-rename"
+            onSave={rename} onCancel={() => setRenaming(null)} />
         ) : (
-          <button className="wsc-name" data-testid="ws-chat-menu" data-track="workspace.chat.menu" title={`${c.title} · ${stateWords(row)}`} aria-haspopup="menu" aria-expanded={menu?.kind === "chats"} onClick={at("chats")}>
+          <button ref={titleButton} className="wsc-name" data-testid="ws-chat-menu" data-track="workspace.chat.menu" title={`${c.title} · ${stateWords(row)}`} aria-haspopup="menu" aria-expanded={menu?.kind === "chats"} onClick={at}>
             {/* An inner span is the row: WebKit shrink-wraps a <button> that is
                 itself the flex container (AGENTS.md). */}
             <span className="wsc-name-in"><ChatDot state={row.state} /><span className="wsc-name-t">{c.title}</span><Icons.ChevronDown size={11} /></span>
           </button>
         )}
         {model && <span className="agent-model wsc-model" data-testid="ws-chat-model" title={modelOf(c, live.sessions, row.live) ? "the model this chat last replied with" : "the model this chat was started on"}>{who} {model}</span>}
-        <button className="wsc-readsb" data-testid="ws-chat-readsb" data-track="workspace.chat.reads" title="Which projects this chat reads" aria-expanded={menu?.kind === "reads"} onClick={at("reads")}>{readsWords(info.projects)} ▾</button>
-        {c.access === "stale" && <button className="wsc-stale-b" data-testid="ws-chat-stale-chip" title="What it may read has changed since it started" onClick={at("reads")}>its rules changed</button>}
-        {props.mcp && <button className="wsc-stale-b wsc-nomcp" data-testid="ws-chat-no-mcp" title={props.mcp.words} aria-label={`${props.mcp.words} Set up.`} onClick={props.mcp.setUp}>no tools · Set up</button>}
         <span className="wsc-acts">
           {row.live && (
             <span className="agent-view" role="group" aria-label="View">
-              <button className={"agent-view-b" + (term ? "" : " on")} aria-pressed={!term} data-testid="ws-chat-view-chat" onClick={() => setView("chat")}>Chat</button>
-              <button className={"agent-view-b" + (term ? " on" : "")} aria-pressed={term} data-testid="ws-chat-view-terminal" onClick={() => setView("terminal")}>Terminal</button>
+              <button className={"agent-view-b" + (term ? "" : " on")} aria-pressed={!term} data-track="workspace.chat.view.chat" data-testid="ws-chat-view-chat" onClick={() => setView("chat")}>Chat</button>
+              <button className={"agent-view-b" + (term ? " on" : "")} aria-pressed={term} data-track="workspace.chat.view.terminal" data-testid="ws-chat-view-terminal" onClick={() => setView("terminal")}>Terminal</button>
             </span>
           )}
-          {row.live ? (
-            <span className="wsc-close">
-              <button className="ctrl sm" data-testid="ws-chat-close" data-track="workspace.chat.fold" disabled={busy || !!closeItem?.why} title={closeItem?.why ?? closeItem?.title} onClick={() => void fold()}>Close</button>
-              <button className="ctrl sm" data-testid="ws-chat-close-menu" aria-label="More" aria-haspopup="menu" aria-expanded={menu?.kind === "close"} onClick={at("close")}>▾</button>
-            </span>
-          ) : <button className="ctrl sm" data-testid="ws-chat-close-menu" aria-label="More" aria-haspopup="menu" aria-expanded={menu?.kind === "close"} onClick={at("close")}>▾</button>}
         </span>
       </header>
+      {(props.mcp || c.access === "stale" || (term && running && now)) && (
+        <div className="wsc-status" role="status">
+          {props.mcp && <span data-testid="ws-chat-no-mcp" title={props.mcp.words}>No worktrees tools</span>}
+          {c.access === "stale" && <span data-testid="ws-chat-stale-chip">Read access changed</span>}
+          {term && running && now && <span>{now.state === "waiting" ? "The fold is waiting on your answer." : now.state === "checking" ? "Checking the fold…" : "Folding into memory…"}</span>}
+        </div>
+      )}
       {said && (
         <div className="wsc-said" role="alert" data-testid="ws-chat-said">
           <span>{said.replace(/^./, (x) => x.toUpperCase()).replace(/([^.!?])$/, "$1.")}</span>
@@ -416,10 +433,30 @@ export function WorkspaceChatColumn(props: {
         )}
       </div>
       {menu?.kind === "chats" && (
-        <CtxMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+        <CtxMenu x={menu.x} y={menu.y} onClose={() => { setMenu(null); arm.disarm(); }}>
           <div className="wsc-menu" data-testid="ws-chat-list">
             <button className="pop-item" data-testid="ws-chat-rename" data-track="workspace.chat.rename" onClick={() => { setMenu(null); setRenaming(c.title); }}>Rename…</button>
             <button className="pop-item" data-testid="ws-chat-away" data-track="workspace.chat.away" onClick={() => { setMenu(null); props.away(); }}>Put the chat away</button>
+            <button className="pop-item" data-testid="ws-chat-readsb" data-track="workspace.chat.reads"
+              onClick={() => { void live.refresh(ws.id); setMenu({ ...menu, kind: "reads" }); }}>
+              What this chat reads · {readsWords(info.projects)}
+            </button>
+            {props.mcp && <button className="pop-item" data-track="workspace.chat.setup-tools"
+              title={props.mcp.words} onClick={() => { setMenu(null); props.mcp?.setUp(); }}>Set up worktrees tools</button>}
+            {row.live && <button className="pop-item" data-testid="ws-chat-close" data-track="workspace.chat.fold"
+              disabled={busy || !!closeItem?.why} title={closeItem?.why ?? closeItem?.title}
+              onClick={() => { setMenu(null); void fold(); }}>Close</button>}
+            {row.live && (
+              <button className={"pop-item" + (arm.armed === "close" ? " danger armed" : "")} data-testid="ws-chat-close-item" data-track="workspace.chat.close" title={acts.item("close-none")?.title}
+                onClick={() => { if (row.state !== "busy" || arm.armed === "close") setMenu(null); acts.closeAsk(); }}>
+                {arm.armed === "close" ? "It is working. Close?" : "Close without folding"}
+              </button>
+            )}
+            {row.live && props.terminalCmd.trim() && <button className="pop-item" data-testid="ws-chat-terminal-app" data-track="workspace.chat.terminal-app" onClick={() => { setMenu(null); props.openTerminalApp(c.session); }}>Open in terminal app</button>}
+            <button className={"pop-item danger" + (arm.armed === "delete" ? " armed" : "")} data-testid="ws-chat-delete" data-track="workspace.chat.delete"
+              title={acts.item("delete")?.title} onClick={() => acts.remove(() => setMenu(null))}>
+              {arm.armed === "delete" ? "Delete this chat?" : "Delete"}
+            </button>
             <div className="pop-hint">the workspace's chats</div>
             {props.rows.map((r) => (
               <button key={r.chat.id} className="pop-item" data-testid="ws-chat-list-row" data-track="workspace.chat.pick" data-chat={r.chat.id} title={`${r.chat.title} · ${stateWords(r)}`}
@@ -430,22 +467,7 @@ export function WorkspaceChatColumn(props: {
           </div>
         </CtxMenu>
       )}
-      {menu?.kind === "reads" && <CtxMenu x={menu.x} y={menu.y} panel="What this chat reads" onClose={() => setMenu(null)}><Reads chat={c} projects={info.projects} documents={info.documents ?? []} limits={info.limits} /></CtxMenu>}
-      {menu?.kind === "close" && (
-        <CtxMenu x={menu.x} y={menu.y} onClose={() => { setMenu(null); arm.disarm(); }}>
-          {row.live && (
-            <button className={"pop-item" + (arm.armed === "close" ? " danger armed" : "")} data-testid="ws-chat-close-item" data-track="workspace.chat.close" title={acts.item("close-none")?.title}
-              onClick={() => { if (row.state !== "busy" || arm.armed === "close") setMenu(null); acts.closeAsk(); }}>
-              {arm.armed === "close" ? "It is working. Close?" : "Close without folding"}
-            </button>
-          )}
-          {row.live && props.terminalCmd.trim() && <button className="pop-item" data-testid="ws-chat-terminal-app" data-track="workspace.chat.terminal-app" onClick={() => { setMenu(null); props.openTerminalApp(c.session); }}>Open in terminal app</button>}
-          <button className={"pop-item danger" + (arm.armed === "delete" ? " armed" : "")} data-testid="ws-chat-delete" data-track="workspace.chat.delete"
-            title={acts.item("delete")?.title} onClick={() => acts.remove(() => setMenu(null))}>
-            {arm.armed === "delete" ? "Delete this chat?" : "Delete"}
-          </button>
-        </CtxMenu>
-      )}
+      {menu?.kind === "reads" && <CtxMenu x={menu.x} y={menu.y} panel="What this chat reads" onClose={() => { setMenu(null); titleButton.current?.focus(); }}><Reads chat={c} projects={info.projects} documents={info.documents ?? []} limits={info.limits} /></CtxMenu>}
     </div>
   );
 }

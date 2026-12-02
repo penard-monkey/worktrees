@@ -1,0 +1,30 @@
+
+[38;5;231m⏺[39m [1;3;4mThe Last Ember of Karrowdeep[0m
+
+  In the high country of Karrowdeep, where the mountains wore snow like old men wear hats, there
+  lived a dragon named Ashmere, and she was very tired.
+
+  She was not tired in the way that comes from flying, though she was nine hundred years old and her
+  wings ached in the cold. She was tired in the way that comes from being the last of something.
+  The other dragons had gone, some to sleep beneath the mountains, some to the far west where the
+  maps ran out, and some, it was whispered, to dust. Ashmere had stayed behind in her cave of black
+  glass, guarding a hoard that no one came to steal.
+
+  The hoard was not what the stories said. There was
+[38;5;246m  ⎿  Interrupted · What should Claude do instead?[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mand make it about cheese[39m
+
+[38;5;231m[49m⏺[39m [1;3;4mThe Last Ember of Karrowdeep[0m
+
+  In the high country of Karrowdeep, where the mountains wore snow like old men wear hats, there
+  lived a dragon named Ashmere, and she was very tired.
+
+  She was not tired from flying, though she was nine hundred years old and her wings ached in the
+  cold. She was tired in the way that comes from being the last of something. The other dragons had
+  gone, some to sleep beneath the mountains, some to the far west where the maps ran out, and some,
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────── rs-lane ─
+[38;5;246m❯ [39m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;220m⏵⏵ auto mode on[38;5;246m (shift+tab to cycle) · esc to interrupt · ← 1 agent[39m

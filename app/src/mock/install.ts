@@ -76,6 +76,11 @@ const kimiMissing = () => new URLSearchParams(location.search).get("kimi") === "
 /** `?claudestart=<ms>`: how long after the page loads every Claude has written
  *  no session file yet (`agent_turns`). */
 const mockClaudeStartMs = Number(new URLSearchParams(location.search).get("claudestart") ?? 0) || 0;
+/** `?unreadscreen`: every Claude is sitting on a screen the host cannot read
+ *  (Claude 2.1.332's resume picker, before the reader knew it): no session file
+ *  ever, and `agent_prompt` finds no prompt. The chat must say so in words once
+ *  its start re-reads run out, never end on the raw error. */
+const mockUnreadScreen = new URLSearchParams(location.search).has("unreadscreen");
 const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
@@ -99,6 +104,7 @@ const MOCK_HOST_POLICY_KEY = "wt-mock-host-policy";
 const CONSOLE: By = { principal: "owner", device: { kind: "console" } };
 type MockHostPolicy = {
   codex_permissions: string;
+  kimi_permissions: string;
   pi_project_trust: string;
   fetch_interval_min: number;
   term_persist_scrollback: boolean;
@@ -107,7 +113,7 @@ type MockHostPolicy = {
 };
 const mockHostPolicy: MockHostPolicy = (() => {
   const d: MockHostPolicy = {
-    codex_permissions: "auto-review", pi_project_trust: "never",
+    codex_permissions: "auto-review", kimi_permissions: "ask-when-needed", pi_project_trust: "never",
     fetch_interval_min: 0, term_persist_scrollback: true, term_per_tab_history: true, keep_awake: false,
   };
   try { return { ...d, ...JSON.parse(sessionStorage.getItem(MOCK_HOST_POLICY_KEY) ?? "{}") }; } catch { return d; }
@@ -459,6 +465,33 @@ let mockPiMcp: Record<string, unknown> = (() => {
     config_path: "/Users/demo/.pi/agent/mcp.json",
   };
 })();
+// The `digest` row's answer: the contract's shape, from the mock's places.
+function mockDigest(since: number | null, limit: number | null, offset: number | null, empty: boolean) {
+  const t = now();
+  const reasons: [string, (title: string) => string, number][] = [
+    ["waiting", () => "Claude is waiting on your answer (4 min ago)", t - 240],
+    ["finished", () => "Finished 2 h ago, not seen yet: \u201cmake the retry banner say when it will try again\u201d", t - 7200],
+    ["pr", () => "Pull request #412: CI failing", t - 3 * 3600],
+    ["draft", () => "A message sits unsent at the prompt", t - 5 * 3600],
+    ["at-risk", () => "3 commits not on origin/main and 2 uncommitted files, untouched for 21 days", t - 21 * 86400],
+    ["recent", () => "Last active 1 day ago, plan at \u201cPhase 2: wire the poll\u201d", t - 86400],
+    ["recent", () => "Last active 3 days ago", t - 3 * 86400],
+  ];
+  const places = ws.projects.flatMap((p) =>
+    (p.snapshot?.places ?? []).map((pl) => ({ project: p.root.split("/").pop() ?? p.root, repo: p.root, slug: pl.slug, title: pl.declared?.title || pl.slug })),
+  );
+  const all = empty ? [] : reasons.slice(0, places.length).map(([reason, line, at], i) => ({ ...places[i], reason, line: line(places[i].title), at }));
+  const rows = all.slice(offset ?? 0, (offset ?? 0) + (limit ?? 5));
+  const changed = since == null ? all.length > 0 : all.some((r) => ["waiting", "finished", "pr"].includes(r.reason) && r.at > since);
+  return {
+    generated: t,
+    changed,
+    total: all.length,
+    rows,
+    left_out: { private: 0, unreadable: ws.projects.filter((p) => !p.ok).length },
+  };
+}
+
 // Cross-project reach (`cross_project_status`): `?reach=read|full` starts the
 // user's level there (default off, as shipped); `?private=<name>,…` marks
 // those registered projects private. Names are the root's basename, which is
@@ -608,24 +641,24 @@ const mockQuotaNow = () => ({ ...mockQuota, config_path: "/Users/demo/.config/wo
 // `apply_policy_preset`): core's `policy_presets`, mirrored — the same three
 // presets and keys, Balanced the shipped defaults, the name kept only for a
 // whole apply. `?preset=cautious` starts as if Cautious had been applied.
-const MOCK_PRESET_KEYS = ["codex_access", "main_guard", "pi_trust", "cross_project", "quota_gate", "quota_weekly_pct", "max_live_agents"];
-type MockPresetValues = { codex_access: string; main_guard: boolean; pi_trust: string; cross_project: string; quota_gate: boolean; quota_weekly_pct: number | null; max_live_agents: number | null };
+const MOCK_PRESET_KEYS = ["codex_access", "kimi_access", "main_guard", "pi_trust", "cross_project", "quota_gate", "quota_weekly_pct", "max_live_agents"];
+type MockPresetValues = { codex_access: string; kimi_access: string; main_guard: boolean; pi_trust: string; cross_project: string; quota_gate: boolean; quota_weekly_pct: number | null; max_live_agents: number | null };
 const MOCK_PRESETS: { name: string; label: string; summary: string; values: MockPresetValues; mutations_default: boolean; pair_scope: string }[] = [
-  { name: "cautious", label: "Cautious", summary: "Codex asks before each command, Claude may not branch in (main), pi skips repo resources, agents see only their own project and stop at 80% of a weekly plan, and two may be live at once.",
-    values: { codex_access: "ask", main_guard: true, pi_trust: "never", cross_project: "off", quota_gate: true, quota_weekly_pct: 80, max_live_agents: 2 }, mutations_default: false, pair_scope: "observe" },
-  { name: "balanced", label: "Balanced", summary: "Codex's reviewer approves or refuses each command, pi skips repo resources, agents see only their own project and stop on a nearly spent plan, up to this machine's default number at once. Today's defaults.",
-    values: { codex_access: "auto-review", main_guard: false, pi_trust: "never", cross_project: "off", quota_gate: true, quota_weekly_pct: null, max_live_agents: null }, mutations_default: true, pair_scope: "observe" },
-  { name: "autonomous", label: "Autonomous", summary: "Codex runs with no prompts and no sandbox, pi asks about each repo's resources, agents may read your other projects, and no plan check stops a launch.",
-    values: { codex_access: "full", main_guard: false, pi_trust: "ask", cross_project: "read", quota_gate: false, quota_weekly_pct: null, max_live_agents: null }, mutations_default: true, pair_scope: "operate" },
+  { name: "cautious", label: "Cautious", summary: "Codex and Kimi ask before each command, Claude may not branch in (main), pi skips repo resources, agents see only their own project and stop at 80% of a weekly plan, and two may be live at once.",
+    values: { codex_access: "ask", kimi_access: "ask", main_guard: true, pi_trust: "never", cross_project: "off", quota_gate: true, quota_weekly_pct: 80, max_live_agents: 2 }, mutations_default: false, pair_scope: "observe" },
+  { name: "balanced", label: "Balanced", summary: "Codex's reviewer approves or refuses each command, Kimi asks only for risky ones, pi skips repo resources, agents see only their own project and stop on a nearly spent plan, up to this machine's default number at once. Today's defaults.",
+    values: { codex_access: "auto-review", kimi_access: "ask-when-needed", main_guard: false, pi_trust: "never", cross_project: "off", quota_gate: true, quota_weekly_pct: null, max_live_agents: null }, mutations_default: true, pair_scope: "observe" },
+  { name: "autonomous", label: "Autonomous", summary: "Codex runs with no prompts and no sandbox, Kimi never asks, pi asks about each repo's resources, agents may read your other projects, and no plan check stops a launch.",
+    values: { codex_access: "full", kimi_access: "never-ask", main_guard: false, pi_trust: "ask", cross_project: "read", quota_gate: false, quota_weekly_pct: null, max_live_agents: null }, mutations_default: true, pair_scope: "operate" },
 ];
 let mockPresetApplied: { name: string; version: number } | null =
-  mockQuotaQ.get("preset") ? { name: mockQuotaQ.get("preset")!, version: 1 } : null;
+  mockQuotaQ.get("preset") ? { name: mockQuotaQ.get("preset")!, version: 2 } : null;
 const mockPresetDiffers = (a: MockPresetValues, b: MockPresetValues) => MOCK_PRESET_KEYS.filter((k) =>
   k === "quota_weekly_pct" ? a.quota_gate && b.quota_gate && a.quota_weekly_pct !== b.quota_weekly_pct
     : a[k as keyof MockPresetValues] !== b[k as keyof MockPresetValues]);
 function mockPresetStatus() {
   const current: MockPresetValues = {
-    codex_access: mockHostPolicy.codex_permissions, main_guard: mockGuidanceSettings.guard,
+    codex_access: mockHostPolicy.codex_permissions, kimi_access: mockHostPolicy.kimi_permissions, main_guard: mockGuidanceSettings.guard,
     pi_trust: mockHostPolicy.pi_project_trust, cross_project: mockReach,
     quota_gate: mockQuota.gate, quota_weekly_pct: mockQuota.weekly_warn_pct, max_live_agents: mockLimits.max_live_agents ?? null,
   };
@@ -633,10 +666,10 @@ function mockPresetStatus() {
   const known = MOCK_PRESETS.find((p) => p.name === mockPresetApplied?.name);
   return {
     name: known ? known.name : matches[0] ?? "custom",
-    applied: mockPresetApplied, version: 1, stale: false,
+    applied: mockPresetApplied, version: 2, stale: false,
     modified: known ? mockPresetDiffers(known.values, current) : [],
     matches, current, presets: MOCK_PRESETS,
-    sources: { codex_access: mockOrigin("codex", "set_codex_permissions"), pi_trust: mockOrigin("pi", "set_pi_trust") },
+    sources: { codex_access: mockOrigin("codex", "set_codex_permissions"), kimi_access: { source: mockHostPolicySets.some((x) => x.cmd === "set_kimi_permissions") ? "host" : "default", env: null }, pi_trust: mockOrigin("pi", "set_pi_trust") },
   };
 }
 
@@ -1405,6 +1438,9 @@ const mockTurns = new Map<string, MockTurn[]>();
 const mockImageReads: string[] = [];
 const mockImageMtime = new Map<string, number>();
 const mockAbsorbedSend = new Set<string>();
+/** The turn a stop made Claude take back, by place path: the transcript keeps it
+ *  until the next message, which drops it (a sibling under the same parent). */
+const mockRewound = new Map<string, MockTurn>();
 function mockAnsweredTurns(now: number, place: string): MockTurn[] {
   const q = (header: string, question: string, multi: boolean, options: [string, string][]) => ({ header, question, multi, options: options.map(([label, description]) => ({ label, description })) });
   const plan = "# Plan: add greet.sh\n\n## Context\nA small script at the repo root that prints hello.\n\n## Steps\n1. Create `greet.sh` with a `#!/bin/sh` shebang and `echo hello`.\n2. Make it executable.\n3. Run `./greet.sh` and confirm it prints hello.\n";
@@ -1536,7 +1572,7 @@ function mockToolTurns(now: number, place: string, harness: string): MockTurn[] 
 // escape and a file the host refuses; a user message with an image; a Read of
 // an image in the place and one in /tmp; and, with `&filler=N`, N turns above
 // them so the images sit below the fold (`chat-image-browser.mjs`).
-function mockImageTurns(now: number, place: string, filler: number, extra = false): MockTurn[] {
+function mockImageTurns(now: number, place: string, filler: number, extra = false, cwdTurn = false): MockTurn[] {
   const f = Array.from({ length: filler }, (_, i): MockTurn => ({
     at: now - 3000 - (filler - i) * 20, user: `Earlier question ${i + 1}.`, tools: [], truncated: false,
     reply: `Earlier answer ${i + 1}, a few lines long so the list is taller than the pane.\n\nSecond paragraph of answer ${i + 1}, which says nothing more.`,
@@ -1562,7 +1598,18 @@ function mockImageTurns(now: number, place: string, filler: number, extra = fals
       "Not an image: ![Notes](notes.txt)",
     ].join("\n\n") },
   ];
+  // `&imgcwd=1`: replies whose entry recorded a cwd (`turns::Step::Text.cwd`),
+  // for the case the owner hit in the otterly-go (main) chat, 2026-11-25: the
+  // agent stood in another place's tree and linked a path relative to it; and
+  // one that stood in a subfolder of its own place.
+  const cwdSteps: Record<string, unknown>[] = cwdTurn ? [
+    { kind: "text", at: now - 90, cwd: `${place}/.worktrees/ot-v1`, text: "In the other tree: ![Home](.worktrees-attachments/agent/internet-home.png)" },
+    { kind: "text", at: now - 80, cwd: `${place}/app`, text: "In a subfolder: ![Sub](shots/in-app.png)" },
+    { kind: "text", at: now - 70, text: "No cwd: ![Root](.worktrees-attachments/agent/at-root.png)" },
+  ] : [];
   return [...f,
+    ...(cwdTurn ? [{ at: now - 100, user: "Show me what you saved.", truncated: false, steps: cwdSteps,
+      reply: cwdSteps.map((x) => x.text).join("\n\n"), tools: [] } as MockTurn] : []),
     { at: now - 200, user: "Look at this one: ![mine](shots/mine.png)", reply: "I see it.", tools: [], truncated: false },
     { at: now - 120, user: "Render a design preview and show it to me.", truncated: false, steps,
       reply: steps.filter((x) => x.kind === "text").map((x) => x.text).join("\n\n"), tools: ["Read", "Read"] },
@@ -1694,7 +1741,7 @@ function mockTurnsAt(repo: string, slug: string) {
     return t;
   }
   if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "images") {
-    t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1");
+    t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1", new URLSearchParams(location.search).get("imgcwd") === "1");
     mockTurns.set(key, t);
     return t;
   }
@@ -2705,6 +2752,34 @@ const MOCK_PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAMAAACWlYwtAAAAD1BMVEUaGyZ6oveezmrgr2i7mvf67mx0AAAA" +
   "RElEQVR42u2QMQoAMAgDbe3/39wOEcTN0XK3ZcgFYiaWiLxFZBeRjzAEXwg4D0GmW6zDCGYLOA9BpluswwhmCzgPweMCcYUPAT0FSt4AAAAASUVORK5CYII=";
 
+
+// Raw-HTML images fixture (docs/html-images.md): two 80×40 solids that tell a
+// light/dark `<picture>` apart by their bytes (cream / navy), and a 1600×60 one
+// that is wider than any column. Generated, not drawn: a flat colour is enough
+// to prove WHICH file was asked for and how big it was laid out.
+const MOCK_PNG_LIGHT_B64 = "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAQ0lEQVR42u3PMQ0AAAgDsMlGMSK4cMFDkxpopuuVCAsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsL31rC9020vjtLSAAAAABJRU5ErkJggg==";
+const MOCK_PNG_DARK_B64 = "iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARUlEQVR42u3PQQ0AAAgEoAthCDPZP4gt/MhGAVI9r0RYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWPjWAottU2omRT9PAAAAAElFTkSuQmCC";
+const MOCK_PNG_WIDE_B64 = "iVBORw0KGgoAAAANSUhEUgAABkAAAAA8CAIAAACxXuFwAAABkklEQVR42u3YQQ0AAAjEsBOGEtQhFRskNKmCPZeaBgAAAICzIgEAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAICBBQAAAAAGFgAAAAAYWAAAAAAYWAAAAABgYAEAAABgYAEAAACAgQUAAAAABhYAAAAABhYAAAAAGFgAAAAAGFgqAAAAAGBgAQAAAICBBQAAAICBBQAAAAAGFgAAAAAYWAAAAAAYWAAAAABgYAEAAABgYAEAAACAgQUAAAAABhYAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAICBpQIAAAAABhYAAAAAGFgAAAAAGFgAAAAAYGABAAAAgIEFAAAAgIEFAAAAAAYWAAAAAAYWAAAAABhYAAAAAGBgAQAAAGBgAQAAAICBBQAAAMAXC8JfNJsFPQ7DAAAAAElFTkSuQmCC";
+const MOCK_HTML_IMAGES = `# HTML images
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="shots/home-dark.png">
+  <img alt="theme picture" src="shots/home-light.png">
+</picture>
+
+<p align="center"><img alt="centred" src="shots/home-light.png" height="50"></p>
+
+<img alt="wide" src="shots/wide.png" width="2000">
+
+<a href="https://example.com/ci"><img alt="badge one" src="shots/home-dark.png" width="40"></a> <a href="https://example.com/v"><img alt="badge two" src="shots/home-light.png" width="40"></a>
+
+<img alt="hostile data" src="data:image/svg+xml,<svg/>">
+
+<img alt="remote" src="https://example.com/remote.png">
+
+<script>alert(1)</script>
+`;
+
 // Per-name fixture content, so every renderer the dock has is reachable
 // headlessly: markdown (all GFM constructs), TS, Rust, TOML, JSON, shell,
 // an image, and a file the backend would report as binary.
@@ -2822,6 +2897,10 @@ install -m 0755 target/release/worktrees "$BIN"
 
 function mockContent(name: string, path: string): { content: string; binary: boolean; b64?: string } {
   const lower = name.toLowerCase();
+  if (lower === "html-images.md") return { content: MOCK_HTML_IMAGES, binary: false };
+  if (lower === "home-light.png") return { content: "", binary: true, b64: MOCK_PNG_LIGHT_B64 };
+  if (lower === "home-dark.png") return { content: "", binary: true, b64: MOCK_PNG_DARK_B64 };
+  if (lower === "wide.png") return { content: "", binary: true, b64: MOCK_PNG_WIDE_B64 };
   if (lower.endsWith(".md")) return { content: MOCK_MD, binary: false };
   if (lower.endsWith(".tsx") || lower.endsWith(".ts")) return { content: MOCK_TS, binary: false };
   if (lower.endsWith(".toml")) return { content: MOCK_TOML, binary: false };
@@ -2875,7 +2954,8 @@ function seedDir(dir: string) {
     mk("bundle.js", false, true),
   ];
   else if (base === "crates") entries = [mk("worktrees-core", true), mk("worktrees-cli", true)];
-  else if (base === "docs") entries = [mk("DESIGN.md", false), mk("spec.pdf", false)];
+  else if (base === "docs") entries = [mk("DESIGN.md", false), mk("spec.pdf", false), mk("html-images.md", false), mk("shots", true)];
+  else if (base === "shots") entries = [mk("home-light.png", false), mk("home-dark.png", false), mk("wide.png", false)];
   // The in-workspace symlink's target. Without a branch it falls through to the
   // repo-root listing and `shared/` grows a second copy of the whole tree.
   else if (base === "shared") entries = [mk("logo.svg", false), mk("theme.css", false)];
@@ -3285,6 +3365,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const want = (k: string) => !keys || keys.includes(k);
       const v = p.values;
       if (want("codex_access")) setHostPolicy("set_codex_permissions", { codex_permissions: v.codex_access });
+      if (want("kimi_access")) setHostPolicy("set_kimi_permissions", { kimi_permissions: v.kimi_access });
       if (want("main_guard")) mockGuidanceSettings = { ...mockGuidanceSettings, guard: v.main_guard };
       if (want("pi_trust")) setHostPolicy("set_pi_trust", { pi_project_trust: v.pi_trust });
       if (want("cross_project")) mockReach = v.cross_project;
@@ -3292,7 +3373,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         gate: want("quota_gate") ? v.quota_gate : mockQuota.gate,
         weekly_warn_pct: want("quota_weekly_pct") ? v.quota_weekly_pct : mockQuota.weekly_warn_pct, problems: [] };
       if (want("max_live_agents")) { if (v.max_live_agents === null) delete mockLimits.max_live_agents; else mockLimits.max_live_agents = v.max_live_agents; }
-      if (!keys) mockPresetApplied = { name, version: 1 };
+      if (!keys) mockPresetApplied = { name, version: 2 };
       return mockPresetStatus();
     }
     case "limits_settings":
@@ -3320,6 +3401,15 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     }
     case "cross_project_status":
       return mockCrossProject();
+    // "Where you left off" (`worktrees_api::digest`, console only): one row
+    // per reason from the mock's own places, ranked as the engine ranks them
+    // (reason, then newest). `?digest=empty` answers nothing to show, and
+    // `?digest=old` is a host from before the row.
+    case "digest": {
+      const mode = new URLSearchParams(location.search).get("digest");
+      if (mode === "old") throw `unknown command: ${cmd}`;
+      return mockDigest(args.since as number | null, args.limit as number | null, args.offset as number | null, mode === "empty");
+    }
     case "planning_status":
       return mockPlanning();
     case "set_planning_default":
@@ -3413,6 +3503,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const memory = mockMemory.remove(id);
       const held = mockWsDefs!.some((w) => w.id === id) && ((mockChats.get(id)?.length ?? 0) > 0 || memory);
       mockWsDefs = mockWsDefs!.filter((w) => w.id !== id);
+      // Its dock shells go with it (`term::forget_shell_scope`).
+      for (const k of [...shellSidecars.keys()]) if (k === sidecarKey("~", id)) shellSidecars.delete(k);
       // Its live chats end and its folder is moved, never deleted.
       mockChats.delete(id);
       chatSessionsPush();
@@ -4685,12 +4777,24 @@ Phase 3: Frontend pane and mock harness
       if (given.startsWith("/")) {
         if (!given.startsWith(place + "/")) throw outside;
         rel = given.slice(place.length + 1);
-      } else rel = given.replace(/^(\.\/)+/, "");
+      } else {
+        rel = given.replace(/^(\.\/)+/, "");
+        // The reply's own cwd, when inside the place (`safepath::place_image_from`):
+        // the joined path is the file, and the root is tried when it has none.
+        const cwd = String(args.cwd ?? "").replace(/\/+$/, "");
+        if (cwd.startsWith(place + "/") && !cwd.split("/").includes("..") && !rel.split("/").some((x) => x === "..")) rel = `${cwd.slice(place.length + 1)}/${rel}`;
+      }
       if (rel.split("/").some((x) => x === ".." || x === "")) throw outside;
       const ext = /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase();
       const mimes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml" };
       if (!ext || !mimes[ext]) throw `not an image: ${args.path}`;
-      if (args.slug === "(main)" && rel.startsWith(".worktrees/")) throw outside;
+      // (main)'s root holds every other place's tree: a real folder there is said
+      // to be that place's (`safepath::main_refusal`), a link is one voice.
+      if (args.slug === "(main)" && rel.startsWith(".worktrees/")) {
+        const [, slug, ...inner] = rel.split("/");
+        if (!slug || !inner.length || (rel.split("/").pop() ?? "").startsWith("linked")) throw outside;
+        throw `in place ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
+      }
       const base = rel.split("/").pop() ?? "";
       if (base.startsWith("linked")) throw outside;
       if (base.startsWith("missing")) throw `not found: ${args.path}`;
@@ -5335,6 +5439,12 @@ Phase 3: Frontend pane and mock harness
     // registry the same way — spawn-or-reattach keyed by repo+slug+index — so a
     // tab flip re-renders the banner exactly where the real one replays its ring.
     case "shell_open": {
+      // A workspace's dock shells (wsdock.ts): the engine's own refusal for
+      // one `workspaces.json` does not list (`term::shell_start`).
+      if (args.repo === "~") {
+        mockWsView();
+        if (!mockWsDefs!.some((w) => w.id === args.slug)) throw `no such workspace: ${String(args.slug)}`;
+      }
       const i = (args.index as number) ?? 1;
       const k = sidecarKey(args.repo, args.slug);
       const tk = tabKey(args.repo as string, args.slug as string, i);
@@ -5355,7 +5465,7 @@ Phase 3: Frontend pane and mock harness
       const banner =
         "\x1b[38;5;110m worktrees \x1b[0m mock shell — design harness\r\n" +
         "\x1b[90m(a real login shell only in the Tauri app)\x1b[0m\r\n\r\n" +
-        `\x1b[32m➜\x1b[0m  \x1b[36m${args.slug} sh ${i}\x1b[0m $ \x1b[5m▌\x1b[0m\r\n`;
+        `\x1b[32m➜\x1b[0m  \x1b[36m${args.repo === "~" ? "~" : args.slug} sh ${i}\x1b[0m $ \x1b[5m▌\x1b[0m\r\n`;
       // `replay_cols` is snake_case because it comes off a Rust struct verbatim
       // (serde is pass-through here, as for `app_version`).
       const gen = ++shellGen;
@@ -6149,6 +6259,18 @@ Phase 3: Frontend pane and mock harness
       setHostPolicy("set_codex_permissions", { codex_permissions: mode });
       return null;
     }
+    case "set_kimi_permissions": {
+      const mode = String(args.mode);
+      if (!["ask", "ask-when-needed", "never-ask"].includes(mode)) {
+        throw `unknown Kimi permission mode '${mode}' (expected ask, ask-when-needed or never-ask)`;
+      }
+      setHostPolicy("set_kimi_permissions", { kimi_permissions: mode });
+      return null;
+    }
+    case "get_kimi_permissions": {
+      const held = mockHostPolicySets.some((x) => x.cmd === "set_kimi_permissions");
+      return { value: mockHostPolicy.kimi_permissions, source: held ? "host" : "default", env: null };
+    }
     case "get_codex_permissions": {
       const origin = mockOrigin("codex", "set_codex_permissions");
       const value = origin.source === "env" ? "full" : mockHostPolicy.codex_permissions;
@@ -6285,6 +6407,12 @@ Phase 3: Frontend pane and mock harness
       const absorb = queueDemo && queued;
       const at = Math.floor(Date.now() / 1000);
       const turns = mockTurnsAt(args.repo, args.slug);
+      const rewound = mockRewound.get(path);
+      if (rewound) {
+        mockRewound.delete(path);
+        const i = turns.indexOf(rewound);
+        if (i >= 0) turns.splice(i, 1);
+      }
       let turn: MockTurn;
       if (absorb) {
         mockAbsorbedSend.add(path);
@@ -6435,6 +6563,22 @@ Phase 3: Frontend pane and mock harness
       if (mode === "unconfirmed") {
         return { interrupted: false, unconfirmed: true, harness, session, note: "Esc was pressed once, but the turn could not be seen to stop: look at the agent before stopping it again." };
       }
+      // `restore` / `restoreheld`: Claude 2.1.332 REWOUND the newest message,
+      // which had no reply yet (`stop-restore/`): the host clears its input
+      // box and hands the text back (`cleared`), or could not prove it empty
+      // (`restoreheld`). The transcript keeps the entry until the next
+      // message, as the real one does (`turns::ClaudeReader::rewound`).
+      if (mode === "restore" || mode === "restoreheld") {
+        const turns = mockTurnsAt(args.repo, args.slug);
+        const turn = [...turns].reverse().find((t) => t.user !== null && !t.notice && !t.reply);
+        if (turn?.user) {
+          mockRewound.set(path, turn);
+          setTimeout(() => {
+            emitEvent("sessions:busy", withWaitingBy({ ...ACTIVITY_CYCLE[actIdx], busy: ACTIVITY_CYCLE[actIdx].busy.filter((p) => p !== path) }));
+          }, 300);
+          return { interrupted: true, harness, session, restored: turn.user, cleared: mode === "restore", note: "Stopped before Claude read the message." };
+        }
+      }
       // The turn ends as Claude's does: out of the busy set (the next cycle
       // step puts back whatever it says), and a done stamp for the chat.
       setTimeout(() => {
@@ -6456,6 +6600,9 @@ Phase 3: Frontend pane and mock harness
       // `?claudestart=<ms>`: every Claude is still starting for that long
       // after the page loads, with no session file written yet (about a
       // second on 2.1.318), as a chat opened with a new session meets it.
+      if (harness === "claude" && mockUnreadScreen) {
+        throw `the claude in ${mockAgentSession(args.slug)} has written no session file yet`;
+      }
       if (harness === "claude" && performance.now() < mockClaudeStartMs) {
         throw `the claude in ${mockAgentSession(args.slug)} has written no session file yet`;
       }

@@ -518,7 +518,79 @@ if (typeof C.draftIsOwnSend !== "function") {
   check(!own("anything", { sentLine: null }), "nothing sent, nothing to discount");
 }
 
+// ── 4. a stop that makes Claude take the message back ──────────────────────
+//
+// Claude 2.1.332 REWINDS a message Esc stops before it is answered: it leaves
+// the conversation and its text returns to Claude's input box. The host clears
+// that box and hands the text back (`agent_interrupt`'s `restored`, `cleared`),
+// and the chat must not keep the message as a sent bubble, nor leave the
+// person with a box it cannot send past (`ERR_MID_INPUT`, 2026-11-25).
+{
+  const text = "why is tailscale a requirement for this";
+  const mine = { ...turn(T0, text), id: "u1" };
+  const stopped = { interrupted: true, harness: "claude", session: "s", note: "Stopped before Claude read the message.", restored: text, cleared: true };
+  /** The turns the chat draws: ChatPane's own filter over what was read. */
+  const drawn = (t) => {
+    const v = C.useChat(t.path);
+    return (v.turns.data?.turns ?? []).filter((x) => !x.id || !v.takenBack.includes(x.id)).map((x) => x.user);
+  };
+  /** A sent message, still pending, then a stop with `reply`, then the read that follows it. */
+  async function stopWith(t, reply, typed = "") {
+    const { done } = await startSend(t, text);
+    await answer("agent_send", SENT);
+    await done;
+    if (typed) C.setDraft(t.path, typed);
+    const st = C.stopTurn(t, "Claude");
+    await settle();
+    await answer("agent_interrupt", reply);
+    await answer("agent_turns", turnsOf(mine));
+    await st;
+    await drain(turnsOf(mine));
+  }
+
+  // The draft is empty: the words go back in the chat's own box, the bubble goes.
+  const a = place();
+  await stopWith(a, stopped);
+  const va = C.useChat(a.path);
+  check(va.draft === text, "a message Claude took back returns to the chat's box when it was empty", `draft ${JSON.stringify(va.draft)}`);
+  check(va.pending.length === 0 && same(drawn(a), []), "… and neither its pending bubble nor the transcript's entry is drawn", `pending ${va.pending.length}, drawn ${JSON.stringify(drawn(a))}`);
+  check(/before Claude read your message/.test(va.stopWords?.line ?? "") && !va.stopWords?.putBack, "… and the stop's line says it was stopped before Claude read it");
+
+  // Something typed since is never overwritten: the message waits behind "Put it back".
+  const b = place();
+  await stopWith(b, stopped, "actually, never mind that");
+  const vb = C.useChat(b.path);
+  check(vb.draft === "actually, never mind that", "what the person typed since is untouched", `draft ${JSON.stringify(vb.draft)}`);
+  check(vb.stopWords?.putBack === text && same(drawn(b), []), "… and the stop's line offers the message back, its bubble gone");
+  C.putBackStopped(b.path);
+  const vb2 = C.useChat(b.path);
+  check(vb2.draft === `${text} actually, never mind that` && !vb2.stopWords, "\"Put it back\" puts it IN FRONT of the draft, losing nothing", `draft ${JSON.stringify(vb2.draft)}`);
+
+  // A box the host could not prove empty still holds the text: not copied here too.
+  const c = place();
+  await stopWith(c, { ...stopped, cleared: false });
+  const vc = C.useChat(c.path);
+  check(vc.draft === "" && vc.stopWords?.terminal === true, "a box not seen empty is not copied into the chat: the line sends them to the terminal", `draft ${JSON.stringify(vc.draft)}`);
+
+  // An ordinary stop leaves everything as it was.
+  const d = place();
+  {
+    const { done } = await startSend(d, "keep going");
+    await answer("agent_send", SENT);
+    await done;
+    const st = C.stopTurn(d, "Claude");
+    await settle();
+    await answer("agent_interrupt", { interrupted: true, harness: "claude", session: "s", note: "Stopped" });
+    await st;
+    await drain(turnsOf());
+    const vd = C.useChat(d.path);
+    check(vd.draft === "" && vd.takenBack.length === 0 && vd.pending.length === 1, "a stop that took nothing back changes neither the box nor the bubble");
+  }
+}
+
 const pane = fs.readFileSync(PANE, "utf8");
+check(/v\.takenBack\.includes\(t\.id\)/.test(pane) && /putBackStopped\(target\.path\)/.test(pane),
+  "the pane hides a taken-back turn by its id and offers \"Put it back\"");
 check(/props\.paneDraft && !props\.waiting && !draftIsOwnSend\(props\.paneDraft\.text, v\)/.test(pane),
   "the composer's notice goes through draftIsOwnSend");
 

@@ -138,10 +138,14 @@ cross-project reach on):
 ## Showing the user an image
 
 - The worktrees app's chat view draws `![what it is](path)` in your reply as a
-  picture. Save an image the user should see (a render, screenshot, chart)
-  inside the place under `.worktrees-attachments/agent/` (`mkdir -p` it;
+  picture. Save an image the user should see (a render, screenshot, chart) in
+  `.worktrees-attachments/agent/` at the ROOT of your place (`mkdir -p` it;
   git-excluded, cleared after seven days), never in a scratchpad or `/tmp`, and
-  write `![preview](.worktrees-attachments/agent/preview.png)`.
+  link it by its absolute path: `![preview](/<place root>/.worktrees-attachments/agent/preview.png)`.
+- The place's root is where your session started, not your shell's cwd. After
+  you `cd` into a subfolder, or into another place's tree (as `(main)` does
+  for branch work), it is still the same folder: do not save into the tree you
+  are standing in, or `(main)`'s chat cannot show it.
 - Only an image inside the place shows (png, jpg, gif, webp, bmp, svg; up to
   4 MB). A file elsewhere or a URL shows as a note, so copy it in first. This
   is for the chat view; a terminal prints the markdown.

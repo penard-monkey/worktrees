@@ -262,6 +262,14 @@ fn ai_launch_inner(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> crat
                 ui.warn(&crate::trust::pi_shadow_warning(wt));
             }
         }
+        // kimi keeps a conversation's mode across a resume and has no flag for
+        // Always Ask, so a resume under it can come back looser: said here.
+        if a.provider().id == crate::provider::KIMI.id {
+            let recorded = crate::kimi::current_session(wt).and_then(|s| crate::kimi::session_mode(&s.wire()));
+            if let Some(note) = crate::kimi::resume_note(crate::kimi::permissions(), recorded) {
+                ui.warn(&format!("if this launch resumes: {note}"));
+            }
+        }
     }
     // Reads the same flag the PROBE side reads, so the two cannot get out of
     // step — `claude_config_dir_for_repo` returns `~/.claude` while this is off.
@@ -860,6 +868,16 @@ pub fn agent_session_name(canonical: &str, ai_word: &str) -> String {
 /// `ai_cmd` with its resume words. A harness that resumes an exact session
 /// has none (`AiLaunch::resume` carries it), and gets `ai_cmd` back untouched —
 /// not with a trailing space `launch_cmd` would carry into argv.
+pub fn resume_words(ai_cmd: &str, cwd: &str, resume_id: Option<&str>) -> String {
+    if resume_id.is_some() && crate::harness::for_cmd(ai_cmd).is_some_and(|a| a.provider().id == crate::provider::CLAUDE.id) {
+        // `--resume '<id>'` is carried by the launch (`Claude::launch_args`):
+        // a bare `-r` beside it would open the picker.
+        return ai_cmd.to_string();
+    }
+    resume_command(ai_cmd, cwd)
+}
+
+/// `ai_cmd` with its configured resume words (see [`resume_words`]).
 pub fn resume_command(ai_cmd: &str, cwd: &str) -> String {
     let arg = crate::config::resolve_ai_resume_arg_for(ai_cmd, cwd);
     if arg.is_empty() {
@@ -887,8 +905,17 @@ pub fn may_resume(p: &Project, ai_cmd: &str, wt: &str) -> bool {
 /// branch that handled the disagreement was unreachable from either caller and
 /// so untested; it was standing guard over the cross-worktree resume this whole
 /// change exists to prevent.
-pub fn resume_plan(p: &Project, ai_cmd: &str, wt: &str) -> (bool, Option<String>) {
+///
+/// `canonical` is the place's canonical tmux session name. A harness that
+/// records the name its agent was launched under (Claude) resumes the
+/// conversation of that exact name first, by id, and that wins over a
+/// user-set `ai_resume_arg`, as Codex's exact session does: the picker is the
+/// fallback only. See [`resume_words`].
+pub fn resume_plan(p: &Project, ai_cmd: &str, wt: &str, canonical: &str) -> (bool, Option<String>) {
     let Some(a) = crate::harness::for_cmd(ai_cmd) else { return (true, None) };
+    if let Some(id) = a.resume_named(p, wt, &agent_session_name(canonical, a.provider().match_word)) {
+        return (true, Some(id));
+    }
     match a.resume_target(p, wt) {
         // Claude and pi: the id is not how they resume, so the old question
         // still decides.
@@ -1432,13 +1459,13 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let install_cmd = if do_install && !already { detect_install_cmd(&wt) } else { String::new() };
     let mut ai_cmd = crate::config::resolve_ai_cmd(ai_flag.as_deref());
     let (allowed, resume_id) = if resume && !ai_cmd.is_empty() {
-        resume_plan(p, &ai_cmd, &wt)
+        resume_plan(p, &ai_cmd, &wt, &session)
     } else {
         (false, None)
     };
     let resume = resume && allowed;
     if resume {
-        ai_cmd = resume_command(&ai_cmd, &wt);
+        ai_cmd = resume_words(&ai_cmd, &wt, resume_id.as_deref());
     }
 
     if !do_tmux {
@@ -1761,13 +1788,13 @@ pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
         }
     }
     let (allowed, resume_id) = if req.resume && !ai_cmd.is_empty() {
-        resume_plan(p, &ai_cmd, &wt)
+        resume_plan(p, &ai_cmd, &wt, &session)
     } else {
         (false, None)
     };
     let resume = req.resume && allowed;
     if resume {
-        ai_cmd = resume_command(&ai_cmd, &wt);
+        ai_cmd = resume_words(&ai_cmd, &wt, resume_id.as_deref());
     }
     let mut ai = ai_launch_for(p, ui, &wt, &ai_cmd);
     (ai.model, ai.resume, ai.force) = (req.model.clone(), resume, req.force);
@@ -3037,6 +3064,10 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
     // Only when asked for by name: it starts kimi's own `kimi web` for one
     // request (`kimi_usage`), which the plain `doctor` should not pay for.
     let usage = (with_usage && bin.is_some()).then(crate::kimi_usage::read);
+    let (perm, perm_origin) = crate::kimi::permissions_origin();
+    // The mode this place's conversation is in, which a resume keeps.
+    let recorded = crate::kimi::current_session(&place).and_then(|s| crate::kimi::session_mode(&s.wire()));
+    let resume_note = crate::kimi::resume_note(perm, recorded);
     let rc = if bin.is_none() { crate::diag::EXIT_FINDINGS } else { 0 };
     if json {
         let (models, default, catalog_error) = match &catalog {
@@ -3048,6 +3079,14 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
                 "kimi": bin.as_ref().map(|b| b.to_string_lossy().into_owned()),
                 "version": version,
                 "trust": launch,
+                "permissions": {
+                    "mode": perm.as_str(),
+                    "label": perm.label(),
+                    "flag": perm.flag(),
+                    "origin": perm_origin,
+                    "session_mode": recorded.map(crate::kimi::Permissions::as_str),
+                    "resume_note": resume_note,
+                },
                 "mcp": mcp,
                 "models": models,
                 "default_model": default,
@@ -3069,6 +3108,17 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
         _ => "kimi asks once per place (worktrees trust kimi to allow this repo)",
     };
     ui.info(&format!("trust {trust}"));
+    let from = match perm_origin.source {
+        crate::config::Source::Host => "this computer's Settings",
+        crate::config::Source::Env => crate::kimi::PERMISSIONS_ENV,
+        crate::config::Source::Config => "kimi_permissions in config.toml",
+        _ => "the default",
+    };
+    let flag = perm.flag().map(|f| format!(" ({f})")).unwrap_or_default();
+    ui.info(&format!("perms {}{flag}, from {from}", perm.label()));
+    if let Some(note) = &resume_note {
+        ui.warn(note);
+    }
     let mcp_line = match mcp.state {
         "mutations" => "mutating — each kimi lane gets <place>/.kimi-code/mcp.json".to_string(),
         "read-only" => "READ-ONLY — kimi lanes cannot create or close places".to_string(),
@@ -4389,6 +4439,15 @@ fn hint_init(p: &Project, ui: &mut dyn Ui) {
 
 #[cfg(test)]
 mod tests {
+    /// A named Claude resume is `--resume '<id>'` from the launch, so the
+    /// configured resume words (`-r`, which opens the picker) are NOT added
+    /// beside it; with no id they are, as before.
+    #[test]
+    fn a_named_claude_resume_adds_no_bare_resume_word() {
+        assert_eq!(resume_words("claude", "/x", Some("11111111-1111-4111-8111-111111111111")), "claude");
+        assert_eq!(resume_words("claude", "/x", None), resume_command("claude", "/x"));
+    }
+
     /// What removing a project would leave running: each place's own session
     /// (an adopted one included), its provider sidecars, and the agent each
     /// runs — and nothing of another place's or of no place's.

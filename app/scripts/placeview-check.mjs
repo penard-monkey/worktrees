@@ -81,22 +81,26 @@ const UPDATE = lines.slice(from, to + 1).join("\n");
 const uSrc = `
 type DockPatch = any; type PlacePanels = any; type Settings = any;
 export function build(env: any) {
-  const { useCallback, setSettings, selRef, hydrated, preHydration, panelsFor, placeKey, applySettings, saveSettings } = env;
+  const { useCallback, setSettings, selRef, wsDockRef, WORKSPACE_SCOPE, hydrated, preHydration, panelsFor, placeKey, workspaceTerminalSelected, applySettings, saveSettings } = env;
 ${UPDATE}
   return updatePanels;
 }`;
 const { build } = await import("data:text/javascript;base64," + Buffer.from(
   (await transformWithEsbuild(uSrc, "updatePanels.ts", { loader: "ts", format: "esm" })).code).toString("base64"));
-/** A one-place App: `state` is `settings`, `sel` is the selected place. */
-function world(state, slug, isHydrated = true) {
+/** A one-place App: `state` is `settings`, `sel` is the selected place —
+ *  or, with `slug` null, no place and workspace `ws`'s view (wsdock.ts). */
+function world(state, slug, isHydrated = true, ws = null) {
   const w = {
     state, saved: null,
     useCallback: (f) => f,
     setSettings: (fn) => { w.state = fn(w.state); },
-    selRef: { current: { repo: "/r", slug } },
+    selRef: { current: slug === null ? null : { repo: "/r", slug } },
+    wsDockRef: { current: ws },
+    WORKSPACE_SCOPE: "~",
     hydrated: { current: isHydrated },
     preHydration: { current: {} },
     panelsFor: S.panelsFor, placeKey: S.placeKey,
+    workspaceTerminalSelected: (stored) => stored?.workspace_terminal ?? (stored?.dock_tab === "terminal"),
     applySettings: () => {},
     saveSettings: (s) => { w.saved = s; },
   };
@@ -228,6 +232,30 @@ const wp = world(s, "a", false);
 wp.update({ dock_open: true });
 eq("pre-hydration, the stash never holds a view", "agent_view" in wp.preHydration.current, false);
 
+// ── 4b. a workspace remembers its dock and contributes only to the width seed ──
+const WS = "~|01WS";
+const ww = world(s, null, true, "01WS");
+ww.update({ dock_open: true });
+eq("a workspace's ⌘J writes the workspace's record", ww.state.place_panels[WS], { dock_open: true, dock_tab: "terminal", workspace_terminal: false });
+eq("…and no global moves", flat(ww.state), flat(s));
+ok("…and no place's record is touched", Object.keys(s.place_panels).every((k) => ww.state.place_panels[k] === s.place_panels[k]));
+ww.update({ dock_tab: "terminal", dock_width: 333 });
+eq("a workspace stores its Terminal selection and width", ww.state.place_panels[WS], { dock_open: true, dock_tab: "terminal", workspace_terminal: true, dock_width: 333 });
+eq("…only the width becomes the shared seed", flat(ww.state), { ...flat(s), dock_width: 333 });
+ww.update({ dock_open: true }, { id: "01WS", terminal: false });
+eq("a workspace can select a reference panel and retain its compatibility key", ww.state.place_panels[WS], { dock_open: true, dock_tab: "terminal", workspace_terminal: false, dock_width: 333 });
+ww.update((cur) => ({ dock_open: !cur.dock_open }));
+eq("the function form toggles the workspace's own dock", ww.state.place_panels[WS].dock_open, false);
+const back = world(ww.state, "a");
+eq("a place visited after it keeps its own dock", S.panelsFor(back.state, A).dock_open, s.place_panels[A].dock_open);
+eq("…and a never-visited place still starts closed", S.panelsFor(back.state, C).dock_open, false);
+const wwp = world(s, null, false, "01WS");
+wwp.update({ dock_open: true });
+eq("pre-hydration, a workspace stashes nothing over the globals", wwp.preHydration.current, {});
+const none = world(s, null, true, null);
+none.update({ dock_open: true });
+eq("with neither a place nor a workspace, no record is made", none.state.place_panels, s.place_panels);
+
 // ── 5. App.tsx reads it in one place and writes it in one place ────────────
 const chatOn = [...app.matchAll(/const chatOn = ([^;\n]+);/g)];
 eq("one `const chatOn =` in App.tsx", chatOn.length, 1);
@@ -246,7 +274,7 @@ const isComment = (l) => /^\s*(\/\/|\*|\/\*)/.test(l);
 const stray = lines
   .map((l, i) => ({ l, i }))
   .filter(({ l, i }) => l.includes("agent_view") && !isComment(l) && !(i >= from && i <= to)
-    && !l.includes('Omit<PlacePanels, "agent_view">'));
+    && !/^type DockPatch = /.test(l));
 eq("App.tsx names agent_view in code only inside updatePanels", stray.map(({ l, i }) => `${i + 1}: ${l.trim()}`), []);
 
 if (failed) {

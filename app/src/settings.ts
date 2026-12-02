@@ -77,6 +77,8 @@ export type PlacePanels = {
    *  spreads only the keys that are there). */
   dock_tab?: "files" | "terminal" | "docs" | "plan" | "prs" | "workspace";
   dock_width?: number;
+  /** Workspace dock selection. Older workspace records only had Terminal. */
+  workspace_terminal?: boolean;
   /** Markdown reading size for THIS place. Seeds from the flat last-used value
    *  (unlike `dock_open`, which deliberately does not seed — see `panelsFor`):
    *  a size you just chose is the best guess for the next place's docs, and
@@ -144,7 +146,7 @@ export function panelsFor(s: Settings, key: string | null): Settings {
   // Settings object carrying it would make one the first time it was spread
   // back into `settings`.
   if (p) {
-    const { agent_view: _view, ...dock } = p;
+    const { agent_view: _view, workspace_terminal: _terminal, ...dock } = p;
     return { ...s, ...dock, files_md_zoom: p.files_md_zoom ?? s.files_md_zoom, files_diff: p.files_diff ?? s.files_diff };
   }
   // A place you have never opened the dock in starts CLOSED — the global
@@ -201,6 +203,11 @@ export function withAgentView(s: Settings, key: string, view: AgentView, provide
 // `Settings` carries a copy of each for OLDER builds only (end of the type).
 export const CODEX_PERMISSIONS = ["ask", "auto-review", "full"] as const;
 export type CodexPermissions = (typeof CODEX_PERMISSIONS)[number];
+// Settings → Agent policy → Kimi permissions: kimi's three modes, the strings
+// `worktrees_core::kimi::Permissions::parse` accepts. HOST policy too, born
+// there: unlike Codex's it has no copy in `Settings` (no older build reads it).
+export const KIMI_PERMISSIONS = ["ask", "ask-when-needed", "never-ask"] as const;
+export type KimiPermissions = (typeof KIMI_PERMISSIONS)[number];
 export const PI_PROJECT_TRUST = ["never", "ask"] as const;
 export type PiProjectTrust = (typeof PI_PROJECT_TRUST)[number];
 
@@ -221,6 +228,7 @@ export type Settings = {
   theme_dark: ThemeId;
   density: "comfortable" | "compact";
   nav_width: number; // 220–460, further capped by the viewport (see fitLayout)
+  quiet_chrome: boolean; // Tuck away secondary Places and place header details.
   nav_guides: boolean; // draw the tree plumb lines in the nav (data-guides on <html>)
   // Settings → Layout → "Show Everything Else in Workspaces" (the owner,
   // 2026-11-25: "All projects holds all projects; the workspaces show only
@@ -489,6 +497,14 @@ export type Settings = {
   // and its memory). Off by default; read ONLY through `beta.ts`
   // (`workspaceChatsBeta`). Its own key, never Ideas'.
   beta_workspace_chats: boolean;
+  // Settings → General → Beta features → Where you left off. Off by default;
+  // read only through `leftOffBeta`, which gates its listeners and writes.
+  beta_left_off: boolean;
+  // Where you left off's return rule (returning.ts). Optional so a build with
+  // the beta off never introduces these keys into the whole-blob settings save.
+  // Absent last activity means a first run, which is deliberately not a return.
+  left_off_last_active?: number;
+  left_off_shown_day?: string;
   // Group chat's *Use these*: ask once before sending comments with no note
   // (the note is the instruction; without one Codex answered "the plan is
   // unchanged" in the 2026-11-14 rehearsal). False after "Don't ask again".
@@ -595,6 +611,7 @@ export const DEFAULTS: Settings = {
   theme_dark: "tokyo-night",
   density: "comfortable",
   nav_width: 300,
+  quiet_chrome: true,
   nav_guides: true,
   nav_ee_in_workspaces: true,
   done_horizon_secs: 12 * 3600,
@@ -651,6 +668,7 @@ export const DEFAULTS: Settings = {
   beta_ideas: false,
   beta_group_chat: false,
   beta_workspace_chats: false,
+  beta_left_off: false,
   use_these_ask_note: true,
   hidden_tiers: [],
   sort_mode: "recent",
@@ -1016,6 +1034,13 @@ export async function loadSettings(): Promise<Settings> {
     if (s.beta_ideas !== true) s.beta_ideas = false;
     if (s.beta_group_chat !== true) s.beta_group_chat = false;
     if (s.beta_workspace_chats !== true) s.beta_workspace_chats = false;
+    if (s.beta_left_off !== true) s.beta_left_off = false;
+    if (s.left_off_last_active !== undefined
+      && (typeof s.left_off_last_active !== "number" || !Number.isFinite(s.left_off_last_active) || s.left_off_last_active < 0))
+      delete s.left_off_last_active;
+    if (s.left_off_shown_day !== undefined
+      && (typeof s.left_off_shown_day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s.left_off_shown_day)))
+      delete s.left_off_shown_day;
     if (s.use_these_ask_note !== false) s.use_these_ask_note = true;
     if (!isHarness(s.default_provider)) s.default_provider = HARNESSES[0];
     // A tab that no longer exists must land on Files, globally AND per place.
@@ -1069,4 +1094,13 @@ export function saveSettings(s: Settings) {
       /* harness / offline — ignore */
     });
   }, 250);
+}
+
+/** A save that cannot wait out the debounce because the page is going away. */
+export function saveSettingsNow(s: Settings) {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  invoke("set_settings", { settings: s }).catch(() => {
+    /* harness / offline — ignore */
+  });
 }
