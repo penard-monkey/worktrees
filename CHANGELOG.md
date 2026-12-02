@@ -9,6 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **Attach files in workspace and idea chats.** Pick, paste or drop files into the composer. Sent messages show file chips. Workspace chats save uploads up to 4 MB in shared memory. Idea chats save uploads up to 8 MB with the conversation, where they stay when you link the idea to a workspace.
 
+### Fixed
+
+- **An email address in markdown no longer has a strike through it.** A bare address, `<address>` or `[label](mailto:…)` is drawn as plain text, in chat and in the docs viewer, instead of as a struck-through "blocked link". It stays unclickable; links with other refused schemes (`file:`, `data:`, `javascript:`…) keep the warning style.
+
 ## [0.56.0] - 2026-12-01
 
 ### Added
