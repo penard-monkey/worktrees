@@ -208,6 +208,13 @@ impl Desk {
         self.read::<C>()?.conversations.into_iter().find(|c| c.id() == conv).ok_or_else(|| self.missing(conv))
     }
 
+    /// Use a conversation while its entry is held against a concurrent removal.
+    pub(crate) fn with_conversation<C: Entry, T>(&self, conv: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let _serial = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.find::<C>(conv)?;
+        f()
+    }
+
     /// Its conversations, newest first.
     pub fn list<C: Entry>(&self) -> Result<Vec<C>, String> {
         let mut v = self.read::<C>()?.conversations;

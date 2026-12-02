@@ -267,7 +267,7 @@ const OBJECT_KEYS: &[&str] = &["slug", "path", "session", "branch", "name", "id"
 
 fn audited_object(row: &Row, args: &Args) -> Option<String> {
     // Upload names are display data, including on a resolver refusal.
-    let keys = if row.name == "workspace_attach" { &["id"][..] } else { OBJECT_KEYS };
+    let keys = if matches!(row.name, "workspace_attach" | "idea_attach") { &["id"][..] } else { OBJECT_KEYS };
     arg_ident(args, keys)
 }
 
@@ -2217,13 +2217,19 @@ impl ConnAudit {
             // it, which can say what it holds (`payslip.pdf`). An upload that
             // does not decode — too big, not base64 — is recorded by the size
             // of what was sent. `kind` is the end's, from the answer.
-            "agent_attach" | "workspace_attach" => {
-                let max = if name == "workspace_attach" {
-                    for (key, field) in [("id", "workspace"), ("conv", "conv")] {
+            "agent_attach" | "workspace_attach" | "idea_attach" => {
+                if let Some(owner) = match name {
+                    "workspace_attach" => Some("workspace"),
+                    "idea_attach" => Some("idea"),
+                    _ => None,
+                } {
+                    for (key, field) in [("id", owner), ("conv", "conv")] {
                         if let Some(Value::String(id)) = arg(args, key) {
                             detail.insert(field.into(), json!(ident(id)));
                         }
                     }
+                }
+                let max = if name == "workspace_attach" {
                     worktrees_core::memory::MAX_FILE_BYTES
                 } else {
                     worktrees_core::attach::MAX_BYTES
@@ -2352,7 +2358,7 @@ impl ConnAudit {
         }
         // An attach's kind, the sniff's word — only one of its three, never
         // anything else the answer carries (its `name` is the user's).
-        if let (true, Outcome::Ok(v)) = (matches!(p.cmd, "agent_attach" | "workspace_attach"), &outcome) {
+        if let (true, Outcome::Ok(v)) = (matches!(p.cmd, "agent_attach" | "workspace_attach" | "idea_attach"), &outcome) {
             if let Some(k) = v.get("kind").and_then(Value::as_str).filter(|k| ["image", "pdf", "text"].contains(k)) {
                 detail.insert("kind".into(), json!(k));
             }
@@ -4229,6 +4235,62 @@ mod tests {
         let refused = through(&pcx, &p, &g.w, "idea_send", json!({ "id": id, "conv": conv.id, "text": "x" }));
         assert_eq!(refused, Err(json!("console-only")), "{refused:?}");
         assert_eq!(pane.sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn idea_attachments_follow_the_conversation_when_its_idea_is_linked() {
+        use worktrees_core::{attach, ideas, ideasessions as sessions, workspaces};
+        let mut g = Gate::new("ideaattach", Caller::console());
+        let dir = g.top.join("ideas");
+        let ws_file = g.top.join("workspaces.json");
+        let id = ideas::create_at(&dir, "Talk").unwrap().idea.id.unwrap();
+        let wrong_idea = ideas::create_at(&dir, "Other idea").unwrap().idea.id.unwrap();
+        let conv = sessions::prepare_at(&dir, &id).unwrap();
+        let other = sessions::prepare_at(&dir, &id).unwrap();
+        let pane = super::super::tests::ScriptedAgent::new(&sessions::session_name(&conv.id), super::super::tests::CLAUDE_EMPTY, super::super::tests::CLAUDE_EMPTY);
+        g.cx.ctx = g.cx.ctx.clone().with_agents(worktrees_api::agents::Agents::new(pane.clone())).with_ideas_dir(dir.clone());
+        let console = ConnAudit::new(g.a.clone(), 7, None, Caller::console());
+        let bytes = b"%PDF-1.7\nSECRET-IDEA-FILE";
+        let data = worktrees_api::files::b64_encode(bytes);
+        let args = |id: &str, conv: &str, data: &str| json!({ "id": id, "conv": conv, "name": "../SECRET-IDEA-NAME.txt", "data": data });
+        let call = |id: &str, conv: &str, data: &str| through(&g.cx, &console, &g.w, "idea_attach", args(id, conv, data));
+        let saved = call(&id, &conv.id, &data).unwrap();
+        let path = saved["path"].as_str().unwrap();
+        let prefix = format!(".desk/{id}/{}/files/", conv.id);
+        assert!(path.starts_with(&prefix) && path.ends_with(".pdf") && !path.contains("SECRET"));
+        assert_eq!(std::fs::read(dir.join(path)).unwrap(), bytes);
+        assert_eq!(saved["kind"], "pdf");
+        assert_eq!(saved["sha256"], sha256_hex(bytes));
+        assert!(call(&wrong_idea, &conv.id, &data).is_err());
+        assert!(call(&id, "../files", &data).is_err());
+        let large = worktrees_api::files::b64_encode(&vec![b'a'; attach::MAX_BYTES + 1]);
+        assert_eq!(call(&id, &conv.id, &large), Err(json!(attach::err_size())));
+        let ws = workspaces::create_at(&ws_file, "Home").unwrap().id;
+        workspaces::link_idea_at(&ws_file, &ws, &id).unwrap();
+        assert_eq!(sessions::find_at(&dir, &id, &conv.id).unwrap().session_id, conv.session_id);
+        let line = format!("Read the PDF. [attached: {path}]");
+        let sent = through(&g.cx, &console, &g.w, "idea_send", json!({ "id": id, "conv": conv.id, "text": line })).unwrap();
+        assert_eq!(sent["delivered"], true);
+        assert_eq!(*pane.sent.lock().unwrap(), vec![line]);
+        workspaces::unlink_idea_at(&ws_file, &ws, &id).unwrap();
+        assert_eq!(std::fs::read(dir.join(path)).unwrap(), bytes);
+
+        let outside = g.top.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        let other_dir = dir.join(".desk").join(&id).join(&other.id);
+        std::os::unix::fs::symlink(&outside, other_dir.join("files")).unwrap();
+        assert_eq!(call(&id, &other.id, &data), Err(json!(attach::ERR_UNSAFE)));
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        let mut pcx = g.cx.with(g.cx.ctx.clone(), g.cx.frames.clone());
+        pcx.caller = phone_caller();
+        assert_eq!(through(&pcx, &phone(&g.a, 9), &g.w, "idea_attach", args(&id, &conv.id, &data)), Err(json!("console-only")));
+        let raw = std::fs::read_to_string(g.d.join(FILE)).unwrap();
+        assert!(!raw.contains("SECRET-IDEA") && !raw.contains(&data));
+        assert_eq!(g.records("call", "idea_attach")[0]["detail"],
+            json!({ "idea": id, "conv": conv.id, "bytes": bytes.len(), "sha256": sha256_hex(bytes), "kind": "pdf" }));
+        sessions::remove_at(&dir, &id, &conv.id).unwrap();
+        assert!(!dir.join(path).exists());
+        assert!(call(&id, &conv.id, &data).is_err());
     }
 
     #[test]

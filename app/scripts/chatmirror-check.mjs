@@ -460,6 +460,22 @@ const wsBudget = { lineBreaks: false, maxBytes: wsLine.length };
 if (C.attachProblem("Compare", 1, wsBudget, wsPrefix) || !C.attachProblem("Compare!", 1, wsBudget, wsPrefix)) {
   fail("workspace attachment preflight uses the longest generated memory path");
 } else ok("workspace attachment preflight uses the longest generated memory path");
+const idea = { id: "01JC8Z4K3M9QX2T7VB00000901", conv: "01JC8Z4K3M9QX2T7VB00000902" };
+const ideaPrefix = C.attachmentPrefix({ idea });
+const wantedIdeaPrefix = `.desk/${idea.id}/${idea.conv}/files/`;
+const i1 = wantedIdeaPrefix + "20261101-1f3a9c2e5b7d0a46.webp";
+const ideaLine = C.attachLine("", [i1]);
+if (ideaPrefix !== wantedIdeaPrefix || splitAttached(ideaLine, ideaPrefix).paths[0] !== i1 ||
+    splitAttached(ideaLine, C.attachmentPrefix({ idea: { ...idea, conv: idea.id } })).paths.length ||
+    splitAttached(ideaLine).paths.length || splitAttached(ideaLine, wsPrefix).paths.length) {
+  fail("idea attachment suffix stays with its conversation");
+} else ok("idea attachment suffix stays with its conversation");
+const quote = "> Quoted";
+const ideaBudget = { lineBreaks: true, maxBytes: (quote + "\n\n" + ideaLine).length };
+if (C.attachProblem("", 1, ideaBudget, wantedIdeaPrefix, quote) ||
+    !C.attachProblem("", 1, { ...ideaBudget, maxBytes: ideaBudget.maxBytes - 1 }, wantedIdeaPrefix, quote)) {
+  fail("attachment-only idea messages budget for the quote and the lead-in");
+} else ok("attachment-only idea messages budget for the quote and the lead-in");
 // What the composer believes: this build's table (which must be core's), and a
 // paired host's `send_caps` as the iOS app reads it.
 {

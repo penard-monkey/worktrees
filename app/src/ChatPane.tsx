@@ -1238,17 +1238,18 @@ function Composer(props: {
   const text = v.draft;
   const files = v.attachments.length;
   const rules = sendRulesFor(props.harness, remoteHost() !== null, hostSendCaps());
+  const prefix = attachmentPrefix(target);
   // A line that starts with `/` is a slash command: the session's own list
   // (`agent_commands`) decides what it may be, and `agent_command` runs it.
   const slash = isDesk(target) ? null : slashDraft(text);
   const cmds = v.commands.data?.commands ?? null;
   const own = slash
     ? (files ? "Files go with a message, not a command: remove them, or write a message." : commandProblem(cmds, text, (a) => draftProblem(a)) ?? (v.commands.error && !cmds ? commandWords(v.commands.error, agent).line : null))
-    : files ? attachProblem(text, files, rules, attachmentPrefix(target)) : draftProblem(text, "message", rules);
+    : files ? attachProblem(text, files, rules, prefix) : draftProblem(text, "message", rules);
   // The quote's own trouble, or the two being too long together: said as the
   // quote's, since removing it is what helps.
   const quote = props.quote?.on ? props.quote.text : null;
-  const withIt = quote && !own ? draftProblem(withQuote(quote, text), "message", rules) : null;
+  const withIt = quote && !own ? attachProblem(text, files, rules, prefix, quote) : null;
   const problem = own ?? (withIt && `With the quote: ${withIt}`);
   const cmd: SlashCommand | null = slash && cmds ? cmds.find((c) => c.name === slash.name) ?? null : null;
   useEffect(() => { if (slash) void loadCommands(target); }, [!!slash, target.session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1413,7 +1414,7 @@ function Composer(props: {
   return (
     <div className={"chat-composer" + (dropping ? " dropping" : "")} data-testid="chat-composer"
       onDragOver={(e) => {
-        if (!withFiles(e) || v.attachOff || target.idea) return;
+        if (!withFiles(e) || v.attachOff) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         setDropping(true);
@@ -1421,7 +1422,7 @@ function Composer(props: {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}
       onDrop={(e) => {
         setDropping(false);
-        if (!withFiles(e) || v.attachOff || target.idea) return;
+        if (!withFiles(e) || v.attachOff) return;
         e.preventDefault();
         addAttachments(target, Array.from(e.dataTransfer.files));
         field.current?.focus({ preventScroll: true });
@@ -1449,11 +1450,11 @@ function Composer(props: {
             e.currentTarget.value = "";
             field.current?.focus({ preventScroll: true });
           }} />
-        {!target.idea && <button className="chat-attach" onClick={() => picker.current?.click()} disabled={v.sending || !!v.attachOff}
+        <button className="chat-attach" onClick={() => picker.current?.click()} disabled={v.sending || !!v.attachOff}
           aria-label={v.attachOff ? `Attach files: ${v.attachOff}` : "Attach files"} title={v.attachOff ?? "Attach files (or paste or drop them here)"}
           data-testid="chat-attach">
           <Icons.Paperclip size={15} />
-        </button>}
+        </button>
         <label htmlFor={`${ids}-f`} className="sr-only">Message {agent}</label>
         <textarea id={`${ids}-f`} ref={field} className="chat-field" rows={1} value={text}
           placeholder={props.waiting ? "Answer the prompt to continue" : dropping ? "Drop to attach" : (isDesk(target) ? (props.to ? `Message ${props.to}` : `Message ${agent}`) : `Message ${agent}, or / for a command`)}
@@ -1467,7 +1468,7 @@ function Composer(props: {
             // An image or a file on the clipboard is an attachment; text
             // pastes as it always has.
             const pasted = Array.from(e.clipboardData?.files ?? []);
-            if (!pasted.length || v.attachOff || target.idea) return;
+            if (!pasted.length || v.attachOff) return;
             e.preventDefault();
             addAttachments(target, pasted);
           }}

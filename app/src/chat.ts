@@ -283,12 +283,13 @@ export function attachLine(text: string, paths: string[]): string {
 /** Why the message would be refused, checked BEFORE anything is uploaded:
  *  the text by today's rule, then the line it becomes with `n` attachments,
  *  every path at its longest. */
-export function attachProblem(text: string, n: number, rules: SendRules = ONE_LINE, prefix = PLACE_ATTACH_PREFIX): string | null {
+export function attachProblem(text: string, n: number, rules: SendRules = ONE_LINE, prefix = PLACE_ATTACH_PREFIX, quote?: string | null): string | null {
   const own = draftProblem(text, "message", rules);
-  if (own || !n) return own;
+  if (own || (!n && !quote)) return own;
   if (n > ATTACH_PER_MESSAGE) return `At most ${ATTACH_PER_MESSAGE} files in one message.`;
-  const line = attachLine(text, Array.from({ length: n }, () => "x".repeat(ATTACH_PATH_MAX - PLACE_ATTACH_PREFIX.length + prefix.length)));
-  if (bytes(line) > rules.maxBytes) {
+  const paths = Array.from({ length: n }, () => "x".repeat(ATTACH_PATH_MAX - PLACE_ATTACH_PREFIX.length + prefix.length));
+  const line = withQuote(quote, attachLine(text, paths));
+  if (n && bytes(line) > rules.maxBytes) {
     return `Too long with ${n === 1 ? "the attachment" : `${n} attachments`}: ${bytes(line).toLocaleString()} of ${rules.maxBytes.toLocaleString()} bytes.`;
   }
   return draftProblem(line, "message", rules);
@@ -302,7 +303,7 @@ export function sizeWords(n: number): string {
 }
 
 /** What a refused upload says under the field: `name` is the file's. */
-export function attachWords(err: string, name: string, workspace = false): SendWords {
+export function attachWords(err: string, name: string, scope: "workspace" | "idea" | "place" = "place"): SendWords {
   const detail = (tok: string) => err.slice(tok.length + 2);
   const shown = `“${name}”`;
   if (err.startsWith(`${ATTACH_ERR.type}: `)) {
@@ -319,7 +320,8 @@ export function attachWords(err: string, name: string, workspace = false): SendW
   }
   if (err.startsWith(`${ATTACH_ERR.budget}: `)) return { line: `Not attached: too much was uploaded too quickly. Try again in ${detail(ATTACH_ERR.budget)} s.` };
   if (err === ATTACH_ERR.unsafe) {
-    if (workspace) return { line: "Not attached: this workspace’s memory/files folder isn’t safe to write to.", terminal: true };
+    if (scope === "workspace") return { line: "Not attached: this workspace’s memory/files folder isn’t safe to write to.", terminal: true };
+    if (scope === "idea") return { line: "Not attached: this conversation’s files folder isn’t safe to write to.", terminal: true };
     return { line: "Not attached: this place’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
   }
   return { line: `Not attached: ${err}` };
@@ -1183,16 +1185,19 @@ export function wsChatKey(c: IdeaConv): string {
 const DESK_ROWS = {
   idea: {
     turns: "idea_turns", turn_text: "idea_turn_text", tool_call: "idea_tool_call", prompt: "idea_prompt", answer: "idea_answer",
-    answer_text: "idea_answer_text", answer_many: "idea_answer_many", send: "idea_send", interrupt: "idea_interrupt",
+    answer_text: "idea_answer_text", answer_many: "idea_answer_many", send: "idea_send", attach: "idea_attach", interrupt: "idea_interrupt",
   },
   ws: {
     turns: "workspace_turns", turn_text: "workspace_turn_text", tool_call: "workspace_tool_call", prompt: "workspace_prompt", answer: "workspace_answer",
-    answer_text: "workspace_answer_text", answer_many: "workspace_answer_many", send: "workspace_send", interrupt: "workspace_interrupt",
+    answer_text: "workspace_answer_text", answer_many: "workspace_answer_many", send: "workspace_send", attach: "workspace_attach", interrupt: "workspace_interrupt",
   },
 } as const;
 /** It belongs to no place. */
 export const isDesk = (t: Pick<Target, "idea" | "ws">): boolean => !!(t.idea || t.ws);
-export const attachmentPrefix = (t: Pick<Target, "ws">): string => t.ws ? WORKSPACE_ATTACH_PREFIX : PLACE_ATTACH_PREFIX;
+export function attachmentPrefix(t: Pick<Target, "ws" | "idea">): string {
+  if (t.idea) return `.desk/${t.idea.id}/${t.idea.conv}/files/`;
+  return t.ws ? WORKSPACE_ATTACH_PREFIX : PLACE_ATTACH_PREFIX;
+}
 
 /** A desk target's rows, or null for a place's. */
 function deskOf(t: Target) {
@@ -1271,7 +1276,7 @@ export type ChatView = {
 };
 
 /** Old hosts can have one upload row and lack another. */
-const attachGroup = (path: string) => path.startsWith("ws:") ? "workspace" : "place";
+const attachGroup = (path: string) => path.startsWith("ws:") ? "workspace" : path.startsWith("idea:") ? "idea" : "place";
 const attachOff = new Map<string, string>();
 /** Set once a host answers `unknown command: agent_turn_text`. */
 let fullOff: string | null = null;
@@ -1548,7 +1553,7 @@ let nextAttachment = 1;
 export function addAttachments(t: Target, files: Blob[]): void {
   const { path } = t;
   const v = viewOf(path);
-  if (t.idea || v.sending || v.attachOff || !files.length) return;
+  if (v.sending || v.attachOff || !files.length) return;
   const nameOf = (f: Blob) => ("name" in f && typeof f.name === "string" && f.name) || (f.type.startsWith("image/") ? "pasted image" : "pasted file");
   const add: Attachment[] = [];
   const big: string[] = [];
@@ -1626,8 +1631,9 @@ async function uploadAll(t: Target): Promise<string[] | null> {
     setAttachment(t.path, a.id, { state: "uploading" });
     try {
       const file = { name: a.name, data: await base64Of(a.file) };
-      const r = t.ws
-        ? await invoke<AgentAttached>("workspace_attach", { ...t.ws, ...file })
+      const desk = deskOf(t);
+      const r = desk
+        ? await desk<AgentAttached>("attach", file)
         : await invoke<AgentAttached>("agent_attach", { repo: t.repo, slug: t.slug, ...file });
       setAttachment(t.path, a.id, { state: "attached", path: r.path });
       paths.push(r.path);
@@ -1642,7 +1648,7 @@ async function uploadAll(t: Target): Promise<string[] | null> {
         emptyOff.delete(group);
         views = new Map([...views].map(([k, w]) => [k, attachGroup(k) === group ? { ...w, attachOff: off } : w]));
       }
-      put(t.path, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name, !!t.ws) });
+      put(t.path, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name, attachGroup(t.path)) });
       return null;
     }
   }
@@ -1741,7 +1747,7 @@ export async function sendDraft(t: Target, agent: string, rules: SendRules = ONE
   const n = v.attachments.length;
   const prefix = attachmentPrefix(t);
   if (v.sending || v.attachments.some((a) => a.state === "preparing") || (!draft.trim() && !n) || attachProblem(draft, n, rules, prefix)) return false;
-  if (quote && attachProblem(withQuote(quote, draft), n, rules, prefix)) return false;
+  if (quote && attachProblem(draft, n, rules, prefix, quote)) return false;
   put(t.path, { sending: true, sentLine: null, sendWords: null, stopWords: null, attachWords: null });
   const paths = n ? await uploadAll(t) : [];
   if (!paths) return false;

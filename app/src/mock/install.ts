@@ -3133,6 +3133,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
   if (cmd === "agent_interrupt" && new URLSearchParams(location.search).get("agentinterrupt") === "old") throw `unknown command: ${cmd}`;
   if (cmd === "agent_attach" && new URLSearchParams(location.search).get("attach") === "old") throw `unknown command: ${cmd}`;
   if (cmd === "workspace_attach" && new URLSearchParams(location.search).get("attach") === "workspace-old") throw `unknown command: ${cmd}`;
+  if (cmd === "idea_attach" && new URLSearchParams(location.search).get("attach") === "idea-old") throw `unknown command: ${cmd}`;
   if (cmd === "agent_tool_call" && new URLSearchParams(location.search).get("toolcall") === "old") throw `unknown command: ${cmd}`;
   // `?turntext=old`: a host from before `agent_turn_text`.
   if (cmd === "agent_turn_text" && new URLSearchParams(location.search).get("turntext") === "old") throw `unknown command: ${cmd}`;
@@ -6679,10 +6680,14 @@ Phase 3: Frontend pane and mock harness
     // place holds 50 files), `bytes` (it holds 100 MiB), `budget` (the
     // device's upload budget is spent), `unsafe` (the folder is a link), and
     // `old`, a host without the row (`mockInvoke`'s head).
+    case "idea_attach":
     case "workspace_attach":
     case "agent_attach": {
       const workspace = cmd === "workspace_attach";
+      const idea = cmd === "idea_attach";
       if (workspace) chatOf(args.id as string, args.conv as string);
+      if (idea) convOf(args.id as string, args.conv as string);
+      const prefix = workspace ? "memory/files/" : idea ? `.desk/${args.id}/${args.conv}/files/` : ".worktrees-attachments/";
       const max = (workspace ? 4 : 8) * 1024 * 1024;
       const mode = new URLSearchParams(location.search).get("attach");
       if (mode === "slow") await sleep(1500);
@@ -6690,9 +6695,9 @@ Phase 3: Frontend pane and mock harness
       const size = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
       if (size > max) throw `attach-size: ${max}`;
       if (mode === "refuse") throw "attach-type: HEIC (accepted: PNG, JPEG, GIF, WebP, PDF, UTF-8 text)";
-      if (!workspace && mode === "full") throw "attach-files: 50";
-      if (!workspace && mode === "bytes") throw `attach-bytes: ${100 * 1024 * 1024}`;
-      if (!workspace && mode === "budget") throw "attach-budget: 42";
+      if (cmd === "agent_attach" && mode === "full") throw "attach-files: 50";
+      if (cmd === "agent_attach" && mode === "bytes") throw `attach-bytes: ${100 * 1024 * 1024}`;
+      if (cmd === "agent_attach" && mode === "budget") throw "attach-budget: 42";
       if (mode === "unsafe") throw "attach-unsafe";
       let decoded: string;
       try { decoded = atob(data); } catch { throw "invalid args `data`: not base64"; }
@@ -6718,7 +6723,7 @@ Phase 3: Frontend pane and mock harness
       const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
       const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       return {
-        path: `${workspace ? "memory/files/" : ".worktrees-attachments/"}${day}-${hex(crypto.getRandomValues(new Uint8Array(8)))}.${ext}`,
+        path: `${prefix}${day}-${hex(crypto.getRandomValues(new Uint8Array(8)))}.${ext}`,
         bytes: bin.length, sha256: hex(await crypto.subtle.digest("SHA-256", bin)), kind,
         name: name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 120) || "attachment",
       };

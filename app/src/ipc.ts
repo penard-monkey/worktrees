@@ -523,7 +523,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   "idea_relate", "idea_merge", "idea_combine", "idea_split", "idea_related", "idea_versions", "idea_restore",
   "idea_conversations", "idea_conversation_start", "idea_conversation_resume", "idea_conversation_close",
   "idea_conversation_remove", "idea_conversation_rename", "idea_turns", "idea_turn_text", "idea_tool_call",
-  "idea_prompt", "idea_answer", "idea_answer_text", "idea_answer_many", "idea_send", "idea_interrupt", "idea_term_open",
+  "idea_prompt", "idea_answer", "idea_answer_text", "idea_answer_many", "idea_send", "idea_attach", "idea_interrupt", "idea_term_open",
   // named workspaces (idea board phase 2): desktop only (`workspaces_list`
   // is a device's since iOS phase 1, but not this window's: CONSOLE_SHAPED)
   "workspace_create", "workspace_rename", "workspace_remove", "workspace_set_projects",
