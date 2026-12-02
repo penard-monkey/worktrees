@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-01
+
 ### Added
 
 - **Images written as HTML show in the Files tab.** A README's `<img>`, a light/dark `<picture>`, a `<p align="center">` or `<div>` around images, and a badge row of `<a href><img></a>` now draw as images, in the dock's viewer and in the reading overlay, where they were shown as tag text. They load as `![alt](path)` does: a path is read from the place, a remote one is shown as a note and never fetched, and `data:` or any other scheme is not loaded and says so. A `<picture>` picks its `prefers-color-scheme` source by the app's theme (not the OS) and changes when you change theme; any other `media` uses the `<img>`. `width` and `height` as plain numbers are kept, never wider than the column. Nothing else in raw HTML is drawn: tags such as `<script>`, `<svg>`, `<table>` and text beside an image stay literal. The browser docs viewer draws `<picture>` the same way, by its own page's theme.
