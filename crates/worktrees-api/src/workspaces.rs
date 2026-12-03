@@ -44,12 +44,17 @@ pub struct WsRow {
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct Workspaces {
     pub workspaces: Vec<WsRow>,
+    /// Only set by workspace creation. Callers can follow up by id even if
+    /// another writer renames or reorders workspaces before the list is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_id: Option<String>,
 }
 
 fn view(ws: &Path, reg: &Path) -> Result<Workspaces, String> {
     let file = store::read_at(ws)?;
     let reg = registry::read_lenient_at(reg);
     Ok(Workspaces {
+        created_id: None,
         workspaces: file
             .workspaces
             .into_iter()
@@ -77,8 +82,10 @@ pub fn list_in(ws: &Path, reg: &Path) -> Result<Workspaces, String> {
 }
 
 pub fn create_in(ws: &Path, reg: &Path, name: &str) -> Result<Workspaces, String> {
-    store::create_at(ws, name)?;
-    view(ws, reg)
+    let made = store::create_at(ws, name)?;
+    let mut list = view(ws, reg)?;
+    list.created_id = Some(made.id);
+    Ok(list)
 }
 
 pub fn rename_in(ws: &Path, reg: &Path, id: &str, name: &str) -> Result<Workspaces, String> {

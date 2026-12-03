@@ -573,6 +573,9 @@ pub fn start_text(folder: &Path, conv: &str) -> String {
               `plan_write` edits the plan; `plan_start_work` starts an item. Every change is kept in history.\n\
             - Ideas: `idea_create`, then `idea_write` and `idea_append` on ideas you made or the workspace\n\
               links; `workspace_link_idea` links one.\n\
+            - Projects: you cannot clone, make or add one. `request_project` asks the person (a url to\n\
+              clone, a new project's name, or an existing folder), who answers in the app; a project added\n\
+              is yours from this chat's next start or resume.\n\
             - Messages: your address is the `workspace` tool's `chat.address`. Lanes you start report to you.\n\
               Read them with `messages` or `wait`; answer with `report`. `read_chat` reads another chat.\n\
               A line that starts `[worktrees:` is the app's, not the person's: it says new messages wait.\n\
@@ -2927,7 +2930,7 @@ mod tests {
     #[test]
     fn start_md_tells_the_chat_its_tools() {
         let t = start_text(Path::new("/w/ws"), "01JC90A1000000000000000000");
-        for tool in ["create_worktree", "plan_make", "plan_write", "plan_start_work", "idea_create", "report", "messages", "read_chat", "remember", "forget"] {
+        for tool in ["create_worktree", "plan_make", "plan_write", "plan_start_work", "idea_create", "request_project", "report", "messages", "read_chat", "remember", "forget"] {
             assert!(t.contains(&format!("`{tool}`")), "{tool}: {t}");
         }
         assert!(!t.contains("person's own") && !t.contains("never change"), "{t}");

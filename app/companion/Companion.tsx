@@ -43,10 +43,10 @@ import {
   combineCall, combineDrop, ideaDrop, mergeCall, mergedNote, nextSelection,
   relateCall, splitCall, type Call, type Choice,
 } from "../src/doc/ideasrelate";
-import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type RegProject, type WsOption } from "./PlanPanel";
+import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type LinkedWs, type RegProject, type WsOption } from "./PlanPanel";
 import {
   addIdeasCall, addProjectCall, agentFor, fromPlanCall, ideaOntoPlan, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, makePlanCall, MAIN_ASK_KEY, missingPlaces,
-  placeOntoItem, planSources, plansIn, projectOntoPlan, removeIdeaCall, setPlanCall, startCall, WS_CHANGED_KEY, WS_SHOW_KEY,
+  placeOntoItem, planSources, plansIn, projectOntoPlan, removeIdeaCall, setPlanCall, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY,
   type Activity, type ItemRef, type MainAsk, type PlanView, type Snap, type StartDone, type WorkItem,
 } from "../src/plans";
 import { PickPlace, StartReview } from "../src/StartWork";
@@ -256,6 +256,8 @@ export function Companion() {
   // Phase S: the open idea's conversations beside the editor.
   const [sessions, setSessions] = useState<IdeaSessionsEv | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  /** The conversation the main window asked for (Open in Ideas). */
+  const [wantConv, setWantConv] = useState<{ conv: string; n: number } | null>(null);
   const [prefs, setPrefs] = useState<{ terminal: string; uiRem: number }>({ terminal: "", uiRem: 15 });
   const dots = useMemo(() => ideaDots(sessions), [sessions]);
   // Phase 3: selection, drags, the asks, the `[[` picker, history, relations.
@@ -575,22 +577,61 @@ export function Companion() {
   const openWsPick = useCallback(async (mode: "link-idea" | "set-plan", id: string) => {
     try {
       const l = await invoke<{ workspaces: WsOption[] }>("workspaces_list");
-      const rows = l.workspaces.filter((w) => (mode === "set-plan" ? !w.plan : !w.ideas.includes(id)));
-      setWsPick({ mode, id, rows });
+      setWsPick({ mode, id, rows: l.workspaces });
     } catch (e) { setNotice(`Could not list the workspaces: ${errText(e)}`); }
   }, []);
-  const doWsPick = useCallback(async (ws: string) => {
-    const p = wsPick;
-    setWsPick(null);
-    if (!p) return;
+  const assignWorkspace = useCallback(async (p: NonNullable<typeof wsPick>, ws: string, newName?: string) => {
     const call = p.mode === "set-plan" ? setPlanCall(ws, p.id) : linkIdeaCall(ws, p.id);
-    const l = await act<{ workspaces: { id: string; name: string }[] }>(call, `${p.mode} ${p.id} → ${ws}`);
-    if (!l) return;
+    const label = newName ? `link the idea to the new workspace “${newName}”` : `${p.mode} ${p.id} → ${ws}`;
+    const l = await act<{ workspaces: WsOption[] }>(call, label);
+    if (!l) return false;
     wsChanged();
     const name = l.workspaces.find((w) => w.id === ws)?.name ?? "";
     setNotice(p.mode === "set-plan" ? `“${name}” is this plan's workspace now.` : `Linked “${titleOf(p.id)}” to “${name}”.`);
     bump();
-  }, [wsPick, act, titleOf]);
+    return true;
+  }, [act, titleOf]);
+
+  /** The workspaces the open idea is linked to: its chips. Read again when it
+   *  changes here (`bump`), when the main window says it changed a workspace
+   *  (`WS_CHANGED_KEY`'s `storage` event) and on focus. */
+  const [linkedWs, setLinkedWs] = useState<{ idea: string; rows: LinkedWs[] } | null>(null);
+  const [wsTick, setWsTick] = useState(0);
+  useEffect(() => {
+    const again = () => setWsTick((n) => n + 1);
+    const onStorage = (e: StorageEvent) => { if (e.key === WS_CHANGED_KEY) again(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", again);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener("focus", again); };
+  }, []);
+  const linkedFor = open && open.kind !== "plan" && up ? open.id : null;
+  useEffect(() => {
+    if (!linkedFor) { setLinkedWs(null); return; }
+    let gone = false;
+    invoke<{ workspaces: LinkedWs[] }>("idea_workspaces", { id: linkedFor })
+      .then((r) => { if (!gone) setLinkedWs({ idea: linkedFor, rows: r.workspaces }); })
+      .catch(() => { if (!gone) setLinkedWs({ idea: linkedFor, rows: [] }); });
+    return () => { gone = true; };
+  }, [linkedFor, relTick, wsTick]);
+  const unlinkWs = useCallback(async (idea: string, w: LinkedWs) => {
+    const l = await act(unlinkIdeaCall(w.id, w.held), `unlink ${idea} from workspace ${w.id}`);
+    if (!l) return;
+    wsChanged();
+    setNotice(`Unlinked “${titleOf(idea)}” from “${w.name}”. The idea and the workspace stay.`);
+    bump();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [act, titleOf]);
+
+  const createWorkspaceForIdea = async (p: NonNullable<typeof wsPick>, name: string) => {
+    const l = await act<{ created_id?: string }>({ cmd: "workspace_create", args: { name } }, `create workspace “${name}”`);
+    if (!l) return;
+    if (l.created_id) {
+      if (await assignWorkspace(p, l.created_id, name)) return;
+    } else {
+      setNotice(`Created “${name}”. Reopen Link to workspace to select it.`);
+    }
+    wsChanged();
+  };
 
   const openProjectPick = useCallback(async () => {
     try {
@@ -683,6 +724,8 @@ export function Companion() {
     trace(gen, `asked to show ${d.kind === "idea" ? d.id : `${d.ws} ${d.path}`}`);
     lastNotice.current = null;
     const ok = d.kind === "idea" ? await openIdea(d.id) : await openMemory({ ws: d.ws, name: d.name, path: d.path });
+    // One of its conversations: the chat opens on it.
+    if (ok && d.kind === "idea" && d.conv) { setChatOpen(true); setWantConv((w) => ({ conv: d.conv!, n: (w?.n ?? 0) + 1 })); }
     const at = memRef.current;
     const now: HandDoc | null = d.kind === "idea" ? d : at ? { kind: "memory", ...at } : d;
     answer(windowEnv(), FLOAT, a, ok && now ? { ok: true, doc: d.kind === "memory" ? d : now } : { ok: false, why: unsavedHere.current() ?? `The Ideas window did not open it${lastNotice.current ? `: ${lastNotice.current}` : "."}` });
@@ -926,6 +969,9 @@ export function Companion() {
                 open={(id) => void openIdea(id)}
                 make={() => void doMakePlan(planSources(openRow, selected, ideaRowsAll))}
                 link={() => void openWsPick("link-idea", open.id)}
+                workspaces={linkedWs?.idea === open.id ? linkedWs.rows : null}
+                showWs={showWorkspace}
+                unlinkWs={(w) => void unlinkWs(open.id, w)}
               />
             )}
             </>}
@@ -1020,17 +1066,18 @@ export function Companion() {
       )}
       {wsPick && (
         <PickWorkspace
-          title={wsPick.mode === "set-plan" ? `Make a workspace “${titleOf(wsPick.id)}”'s` : `Link “${titleOf(wsPick.id)}” to a workspace`}
+          title={wsPick.mode === "set-plan" ? `Assign “${titleOf(wsPick.id)}” to a workspace` : `Link “${titleOf(wsPick.id)}” to a workspace`}
           rows={wsPick.rows}
-          empty={wsPick.mode === "set-plan" ? "Every workspace has a plan already. Make one with Make workspace." : "No workspace to link it to. Make one in the main window, under Workspaces."}
-          act={(id) => void doWsPick(id)}
+          status={(w) => wsPick.mode === "set-plan" ? (w.plan ? "Has a plan" : null) : (w.ideas.includes(wsPick.id) ? "Linked" : null)}
+          act={(id) => { setWsPick(null); void assignWorkspace(wsPick, id); }}
+          create={wsPick.mode === "link-idea" ? (name) => createWorkspaceForIdea(wsPick, name) : undefined}
           close={() => setWsPick(null)}
         />
       )}
       {combineAsk && <CombineAsk titles={combineAsk.map(titleOf)} act={(t) => void doCombine(combineAsk, t)} close={() => setCombineAsk(null)} />}
       {splitAsk && <SplitAsk preview={splitAsk.text} act={(o) => void doSplit(splitAsk, o.extract, o.title)} close={() => setSplitAsk(null)} />}
       {open && chatOpen
-        ? <IdeaChat ideaId={open.id} dir={listing?.dir ?? null} sessions={sessions} terminalCmd={prefs.terminal} gen={gen} quote={quoting ? quote : null} uiRem={prefs.uiRem} onNotice={setNotice} />
+        ? <IdeaChat ideaId={open.id} dir={listing?.dir ?? null} sessions={sessions} terminalCmd={prefs.terminal} gen={gen} quote={quoting ? quote : null} uiRem={prefs.uiRem} want={wantConv} onNotice={setNotice} />
         : <aside className="ix-side" aria-hidden="true" />}
     </main>
   );

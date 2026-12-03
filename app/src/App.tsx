@@ -86,6 +86,9 @@ import { useGone } from "./useGone";
 import { NoMemory, WorkspaceOverview, type DocLite, type WsParts } from "./WorkspaceOverview";
 import { WorkspaceFrame, WorkspaceTopBar } from "./WorkspaceFrame";
 import { ChatDot, ChatLines, ChatsTab, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
+import { IdeaConvLines, IdeaConvSection, NavIdeaConvs } from "./IdeaConv";
+import { ProjectRequestsCard, useProjectRequests, type ProjReq } from "./ProjectRequests";
+import { ideaConvMatches, ideaNavRows, liveIdeaConvs, useIdeaConvs, type IdeaConvRow } from "./ideaconvs";
 import { PickPlaceWs, WorkspaceDock, type DockDoc } from "./WorkspaceDock";
 import { useWsChats } from "./useWsChats";
 import { keepFiles, MemoryCard, MemoryFiles, MemoryHistory, MemoryPreview, MemoryStrips, MemoryUnread } from "./WorkspaceMemory";
@@ -3652,8 +3655,10 @@ function nameProblem(n: string): string {
  *  one dialog that can pre-set planning from the repo's own `[plan]` section
  *  (owned-planning §2.3). The suggestion pre-sets the choice and says why; it
  *  never applies itself. Module scope (CLAUDE.md): it owns a text input. */
-function AddProjectDialog({ dir, suggested, planningDefault, into, onAdd, onClose }: {
+function AddProjectDialog({ dir, suggested, planningDefault, into, ask, onAdd, onClose }: {
   dir: string;
+  /** A workspace chat's request this answers, in words. */
+  ask?: string | null;
   /** The workspace it then goes into, by name (`wsArrive`), if any. */
   into?: string | null;
   suggested: boolean;
@@ -3674,6 +3679,7 @@ function AddProjectDialog({ dir, suggested, planningDefault, into, onAdd, onClos
         <header className="sync-h"><b>Add project</b></header>
         <div className="sync-body">
           <div className="np-path" data-testid="add-path">will add <code>{dir}</code></div>
+          <AskedLine ask={ask} />
           {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
           <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} suggested={suggested} />
         </div>
@@ -3689,7 +3695,11 @@ function AddProjectDialog({ dir, suggested, planningDefault, into, onAdd, onClos
 /** A plan's project on its way in (idea board phase 5): which line of which
  *  plan, and the dialog's fields. The person still reads and presses the
  *  dialog's own button. */
-type PlanSeed = { plan: string; name: string; url?: string; location?: string; folder?: string };
+type PlanSeed = { plan: string; name: string; url?: string; location?: string; folder?: string; ask?: string };
+/** Said in a dialog opened from a workspace chat's project request. */
+function AskedLine({ ask }: { ask?: string | null }) {
+  return ask ? <div className="np-path" data-testid="dialog-request">asked by <b>{ask}</b></div> : null;
+}
 const ON_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 /** Said before a project is written somewhere macOS guards. */
 function PrivacyNote({ path }: { path: string }) {
@@ -3756,7 +3766,8 @@ function NewProjectDialog({ defaultLocation, seed, planningDefault, busy, error,
             will create <code>{full}</code>
           </div>
           <PrivacyNote path={full} />
-          {seed && <div className="np-path" data-testid="dialog-plan">then marks <b>{seed.name}</b> registered in its plan</div>}
+          {seed?.plan && <div className="np-path" data-testid="dialog-plan">then marks <b>{seed.name}</b> registered in its plan</div>}
+          <AskedLine ask={seed?.ask} />
           {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
           <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={busy} />
           {problem && <div className="sync-err" data-testid="np-error">{problem}</div>}
@@ -3810,7 +3821,7 @@ function CloneDialog({ defaultParent, seed, planningDefault, running, cancelling
   const [url, setUrl] = useState(seed?.url ?? "");
   const [pick, setPick] = useState<PlanningPick>(() => initialPick(planningDefault, false));
   const [parent, setParent] = useState(defaultParent);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(seed?.folder ?? "");
   const urlRef = useRef<HTMLInputElement | null>(null);
   // preventScroll: `.sync-modal` hides its overflow, and a plain focus() may
   // scroll that box to reveal the input (AGENTS.md: never autofocus inside an
@@ -3864,7 +3875,8 @@ function CloneDialog({ defaultParent, seed, planningDefault, running, cancelling
             will create <code>{`${trimmedParent || "…"}/${folder || "…"}`}</code>
           </div>
           <PrivacyNote path={`${trimmedParent}/${folder}`} />
-          {seed && <div className="np-path" data-testid="dialog-plan">then marks <b>{seed.name}</b> registered in its plan</div>}
+          {seed?.plan && <div className="np-path" data-testid="dialog-plan">then marks <b>{seed.name}</b> registered in its plan</div>}
+          <AskedLine ask={seed?.ask} />
           {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
           <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={running} />
           {problem && <div className="sync-err" data-testid="clone-problem">{problem}</div>}
@@ -4488,7 +4500,10 @@ function App() {
   const [cloneSeed, setCloneSeed] = useState<PlanSeed | null>(null);
   // Add existing's confirm step (planning choice), and Clone's post-clone
   // planning line (owned-planning §2.3).
-  const [addAsk, setAddAsk] = useState<{ dir: string; suggested: boolean; into: string | null } | null>(null);
+  const [addAsk, setAddAsk] = useState<{ dir: string; suggested: boolean; into: string | null; ask?: string } | null>(null);
+  /** The workspace chat's project request a dialog was opened for (slice 3):
+   *  answered `done` once that dialog's own work succeeds. */
+  const [reqFor, setReqFor] = useState<{ ws: string; id: string } | null>(null);
   const [planHint, setPlanHint] = useState<{ root: string; name: string } | null>(null);
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [confirmRm, setConfirmRm] = useState<string | null>(null);
@@ -6646,9 +6661,11 @@ function App() {
     setAddAsk(null);
     try {
       const before = ws;
+      const rq = reqFor;
       const after = await invoke<Workspace>("add_project", { dir: ask.dir });
       await wsArrive(ask.into, before, after, ask.dir);
       commitWs(after);
+      await reqArrive(rq, arrivedRoot((before?.projects ?? []).map((p) => p.root), after.projects.map((p) => p.root), ask.dir));
       await applyPick(newRoot(before, after), pick);
     } catch (e) { fail(e); }
   };
@@ -6679,11 +6696,13 @@ function App() {
       setErr("");
       const before = ws;
       const into = npInto;
+      const rq = reqFor;
       const after = await invoke<Workspace>("create_project", { location, name });
       await wsArrive(into, before, after, null);
       commitWs(after);
       setNpOpen(false);
       await planArrive(npSeed, newRoot(before, after));
+      await reqArrive(rq, newRoot(before, after));
       await applyPick(newRoot(before, after), pick);
       // The folder that just worked is the next dialog's default — for this
       // one and for "Clone from URL…" alike (one remembered answer).
@@ -6739,6 +6758,7 @@ function App() {
     onProgress.onmessage = (p) => setCloneProg(p);
     const into = cloneInto;
     const seed = cloneSeed;
+    const rq = reqFor;
     try {
       setErr("");
       const done = await invoke<{ workspace: Workspace; root: string; dir: string; has_submodules: boolean }>(
@@ -6748,6 +6768,7 @@ function App() {
       updateSettings({ projects_parent: parent });
       setCloneOpen(false);
       await planArrive(seed, done.root);
+      await reqArrive(rq, done.root);
       await applyPick(done.root, pick);
       // The repo exists only now, so its `[plan]` suggestion is a line AFTER
       // the clone rather than a pre-set choice — and only while the project is
@@ -6897,11 +6918,18 @@ function App() {
   const setNavView = (v: NavView) => { if (v !== settings.nav_view) updateSettings({ nav_view: v }); };
   /** Every row answers with the whole list; a failure is the error banner
    *  and leaves the list as it was. */
+  /** The Ideas window reads its workspace chips again (`WS_CHANGED_KEY`'s
+   *  `storage` event, which this window's own write does not hear). */
+  const wsTell = () => { try { window.localStorage.setItem(WS_CHANGED_KEY, String(Date.now())); } catch { /* it reads on focus */ } };
   const wsRun = (cmd: string, args: Record<string, unknown>): Promise<WsList | null> =>
-    invoke<WsList>(cmd, args).then((l) => { setWsList(l); return l; }).catch((e) => { fail(e); return null; });
+    invoke<WsList>(cmd, args).then((l) => { setWsList(l); wsTell(); return l; }).catch((e) => { fail(e); return null; });
   const wsById = (id: string) => wsList?.workspaces.find((w) => w.id === id) ?? null;
   // The workspaces' chats (workspace chats' beta), for the nav, ⌘K and the view.
   const wsChats = useWsChats(wsChatsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]), wsList);
+  // Its linked ideas' conversations (slice 1 of docs/proposals/ideas-and-workspaces.md):
+  // listed beside its own chats where the Chats card is, opened in the Ideas window.
+  const ideaConvsOn = ideasOn && wsChatsOn;
+  const ideaConvs = useIdeaConvs(ideaConvsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]), wsList);
   const wsMem = useWsMemory(wsChatsOn && !!wsList, useMemo(() => (wsList?.workspaces ?? []).map((w) => w.id), [wsList]));
   const chatWaits = (wsList?.workspaces ?? []).some((w) => wsChats.rows(w.id).some((x) => x.state === "waiting"));
   // A workspace chat, or its fold, that stops on a person is told like a
@@ -7361,11 +7389,18 @@ function App() {
   }, [docShown]);
   /** Ask the Ideas window to open a document (Float, and its card's Show).
    *  `null`: it has it open. Else why not, and nothing has moved. */
-  const floatDoc = useCallback((to: DocTarget, ws: { id: string; name: string } | null): Promise<string | null> => {
-    const doc: HandDoc | null = to.source === ideaSource ? ideaHand(to.name) : ws ? { kind: "memory", ws: ws.id, name: ws.name, path: to.name } : null;
+  const floatHand = useCallback((doc: HandDoc | null): Promise<string | null> => {
     if (!ideasOn || !doc) return Promise.resolve("Ideas is off (Settings → General → Beta features).");
     return ask(windowEnv(), FLOAT, doc, () => invoke("open_companion"), "The Ideas window");
   }, [ideasOn]);
+  const floatDoc = useCallback((to: DocTarget, ws: { id: string; name: string } | null): Promise<string | null> =>
+    floatHand(to.source === ideaSource ? ideaHand(to.name) : ws ? { kind: "memory", ws: ws.id, name: ws.name, path: to.name } : null), [floatHand]);
+  /** A workspace's row for an idea's conversation: that exact conversation, in
+   *  the Ideas window's chat (the hand-off's `conv`). */
+  const openIdeaConv = (r: IdeaConvRow) => {
+    void floatHand({ kind: "idea", id: r.idea, conv: r.conv })
+      .then((why) => { if (why) fail(`Could not open the conversation in the Ideas window: ${why}`); });
+  };
   /** …and back: the Ideas window's Dock. Answered once the document is open. */
   const docking = useRef<{ a: Ask; to: DocTarget } | null>(null);
   const landedHere = (to: DocTarget, ok: boolean) => {
@@ -7428,7 +7463,7 @@ function App() {
    *  references it. The plan is read fresh for its mtime: a clone takes
    *  minutes, and the line is found by its name. */
   const planArrive = async (seed: PlanSeed | null, root: string | null) => {
-    if (!seed) return;
+    if (!seed?.plan) return;
     if (!root) { setNotice(`The project was added, but ${seed.name} could not be matched to it in the plan. Write its line by hand.`); return; }
     try {
       const v = await invoke<PlanView>("plan_read", { id: seed.plan });
@@ -7438,6 +7473,50 @@ function App() {
       setIdeasTick((n) => n + 1);
       setWsList(await invoke<WsList>("workspaces_list"));
     } catch (e) { fail(e); }
+  };
+  // ── a workspace chat's project requests (slice 3) ──
+  const projReqs = useProjectRequests(wsChatsOn && !!wsShown, wsShown?.id ?? null);
+  const [reqBusy, setReqBusy] = useState<string | null>(null);
+  // A dialog closed without its work done leaves the request pending.
+  useEffect(() => { if (!npOpen && !cloneOpen && !addAsk) setReqFor(null); }, [npOpen, cloneOpen, addAsk]);
+  /** The dialog a request was reviewed in made `root`: record the answer. The
+   *  engine says `partial` when it is not in the workspace yet. */
+  const reqArrive = async (rq: { ws: string; id: string } | null, root: string | null) => {
+    if (!rq) return;
+    if (!root) { setNotice("The project was made, but which one could not be told: the request stays open. Answer it once the project is in the workspace."); return; }
+    try {
+      await invoke("project_request_answer", { id: rq.ws, req: rq.id, answer: "done", made: root });
+    } catch (e) { fail(e); }
+    void projReqs.refresh();
+  };
+  const reqAsk = (r: ProjReq) => `${chatNavName(r.ws, r.chat) ?? "a chat"}: ${r.why}`;
+  /** Review…: the dialog the person would open themselves, filled in. */
+  const reviewRequest = async (r: ProjReq) => {
+    if (npOpen || cloneOpen || addAsk) { setNotice("Finish the Add project dialog that is open first."); return; }
+    const ask = reqAsk(r);
+    if (r.kind === "clone") { openClone(r.ws, { plan: "", name: "", url: r.url, folder: r.name, ask }); setReqFor({ ws: r.ws, id: r.id }); return; }
+    if (r.kind === "create") { openNewProject(r.ws, { plan: "", name: "", folder: r.name, ask }); setReqFor({ ws: r.ws, id: r.id }); return; }
+    try {
+      const probe = await invoke<DirProbe>("probe_dir", { dir: r.dir });
+      if (!probe.is_git) { setNotice(`${r.dir} is not a git repository (or is not there). The request stays open: decline it, or add the folder yourself.`); return; }
+      setAddAsk({ dir: r.dir, suggested: !!probe.plan_suggested, into: r.ws, ask });
+      setReqFor({ ws: r.ws, id: r.id });
+    } catch (e) { fail(e); }
+  };
+  const declineRequest = async (r: ProjReq) => {
+    setReqBusy(r.id);
+    try { await invoke("project_request_answer", { id: r.ws, req: r.id, answer: "decline" }); } catch (e) { fail(e); }
+    setReqBusy(null);
+    void projReqs.refresh();
+  };
+  /** A partial request: the project exists, only the membership is left. */
+  const addRequestMember = async (r: ProjReq) => {
+    const w = wsById(r.ws);
+    if (!w || !r.root) return;
+    setReqBusy(r.id);
+    if (w.projects.some((p) => p.root === r.root) || await wsRun("workspace_set_projects", { id: r.ws, roots: rootsWith(w, r.root) }))
+      await reqArrive({ ws: r.ws, id: r.id }, r.root);
+    setReqBusy(null);
   };
   /** A plan's "to clone" or "to create" project: the Add project dialogs,
    *  filled in and waiting for the person. */
@@ -7533,7 +7612,7 @@ function App() {
     try { made = await invoke<{ id: string }>("idea_create", { title: null }); } catch (e) { fail(`Could not make a new idea: ${String(e)}`); return; }
     setIdeasTick((n) => n + 1);
     const c = linkIdeaCall(id, made.id);
-    try { setWsList(await invoke<WsList>(c.cmd, c.args)); } catch (e) {
+    try { setWsList(await invoke<WsList>(c.cmd, c.args)); wsTell(); } catch (e) {
       fail(`Made the new idea, but could not link it to this workspace: ${String(e)}. It is open here; Link puts it in the workspace.`);
     }
     openDocHere(made.id, "title");
@@ -10594,9 +10673,12 @@ function App() {
           const open = !settings.ws_collapsed?.[w.id];
           const places = w.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []).filter(visiblePlace));
           const chats = wsChatsOn ? wsChats.rows(w.id) : [];
+          const iconvs = ideaConvs.rows(w.id);
+          const iconvNav = ideaNavRows(iconvs, q);
           const rollup = rollupOf([
             ...places.map((p) => ({ a: activityOf(p) as string, done: doneOf(p) === 1 })),
             ...chats.map((r) => ({ a: chatActivity(r.state), done: false })),
+            ...iconvs.map((r) => ({ a: chatActivity(r.state), done: false })),
           ], (x) => x.a, (x) => x.done);
           const dropOn = (drag?.target?.kind === "ws-add" || drag?.target?.kind === "ws-plan" || drag?.target?.kind === "ws-idea") && drag.target.id === w.id;
           const dragged = drag?.item.kind === "workspace" && drag.item.id === w.id;
@@ -10629,7 +10711,11 @@ function App() {
                     {wsChatsOn && (
                       <NavChats
                         rows={chats}
-                        total={wsChats.of(w.id)?.chats.length ?? 0}
+                        total={(wsChats.of(w.id)?.chats.length ?? 0) + iconvs.length}
+                        extra={iconvs.length === 0 ? undefined : {
+                          node: <NavIdeaConvs rows={iconvNav.rows} ago={ago} open={(r) => { openIdeaConv(r); setMenu(null); closeCtx(); hideNav(); }} />,
+                          shown: iconvNav.rows.length, live: liveIdeaConvs(iconvs), rest: iconvNav.rest,
+                        }}
                         q={q}
                         on={!guestOpen && wsShown?.id === w.id ? wsChat[w.id] ?? null : null}
                         starting={wsStart?.ws === w.id && wsStart.why === null}
@@ -10758,7 +10844,7 @@ function App() {
   ];
   const workspaceLabel = wsShown && {
     id: wsShown.id, name: wsShown.name, color: wsColorOf(wsShown),
-    counts: wsCounts(wsShown.projects.length, wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.live).length : 0),
+    counts: wsCounts(wsShown.projects.length, wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.live).length + liveIdeaConvs(ideaConvs.rows(wsShown.id)) : 0),
   };
   const WS_RAIL: DockRailItem[] = [
     { key: "overview", track: "workspace.dock.overview", icon: <Icons.WorkspaceOverview size={17} />, title: "Overview" },
@@ -11635,9 +11721,14 @@ function App() {
                 dock={wsDock && dockShown && !wsTerminal ? workspaceDockBody : null}
                 middle={wsMiddle}
                 firstChat={() => { if (wsShown) void startChat(wsShown.id); }}
-                chatsTab={wsShown && wsChatsOn && (wsChats.of(wsShown.id)?.chats.length ?? 0) > 0 && (
+                chatsTab={wsShown && wsChatsOn && ((wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length) > 0 && (
                   <ChatsTab note={(path) => openMemory(wsShown.id, path)} rows={wsChats.rows(wsShown.id)} on={wsChat[wsShown.id] ?? null} starting={wsStart?.why === null} ago={ago}
-                    open={(conv) => openChat(wsShown.id, conv)} start={() => void startChat(wsShown.id)} acts={chatActsHost(wsShown.id)} more={chatMore(wsShown.id, "ws-chats-new-more")} />
+                    open={(conv) => openChat(wsShown.id, conv)} start={() => void startChat(wsShown.id)} acts={chatActsHost(wsShown.id)} more={chatMore(wsShown.id, "ws-chats-new-more")}
+                    ideas={ideaConvs.rows(wsShown.id).length === 0 ? undefined : {
+                      count: ideaConvs.rows(wsShown.id).length,
+                      matches: (n) => ideaConvs.rows(wsShown.id).filter((r) => !n || ideaConvMatches(r, n)).length,
+                      node: (n) => <IdeaConvSection rows={ideaConvs.rows(wsShown.id)} needle={n} open={openIdeaConv} />,
+                    }} />
                 )}
                 parts={wsParts}
                 overview={wsShown && (
@@ -11664,8 +11755,13 @@ function App() {
                           changed={() => void wsMem.refresh(wsShown.id)} />
                       )}
                     memorySide={memView?.made && memView.index ? `${memView.index.path} · ${sizeWords(memView.index.size)} · ${memView.count} files` : null}
-                    chats={wsChatsOn ? <ChatLines rows={navRows(wsChats.rows(wsShown.id)).rows} ago={ago} open={(conv) => openChat(wsShown.id, conv)} /> : null}
-                    chatCount={wsChats.of(wsShown.id)?.chats.length ?? 0}
+                    chats={wsChatsOn ? <>
+                      <ChatLines rows={navRows(wsChats.rows(wsShown.id)).rows} ago={ago} open={(conv) => openChat(wsShown.id, conv)} />
+                      <IdeaConvLines rows={ideaNavRows(ideaConvs.rows(wsShown.id)).rows} ago={ago} open={openIdeaConv} />
+                    </> : null}
+                    chatCount={(wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length}
+                    requests={wsChatsOn ? <ProjectRequestsCard rows={projReqs.rows} wsName={wsShown.name} chatName={(c) => chatNavName(wsShown.id, c) ?? "A chat"}
+                      busy={reqBusy} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
                     newChat={() => void startChat(wsShown.id)}
                     projects={wsShown.projects.map((p) => {
                       const places = (ws?.projects.find((v) => v.root === p.root)?.snapshot?.places ?? []);
@@ -12499,7 +12595,7 @@ function App() {
       )}
       {addAsk && (
         <AddProjectDialog dir={addAsk.dir} suggested={addAsk.suggested} planningDefault={planning?.default}
-          into={addAsk.into ? wsById(addAsk.into)?.name : null}
+          into={addAsk.into ? wsById(addAsk.into)?.name : null} ask={addAsk.ask}
           onAdd={confirmAdd} onClose={() => setAddAsk(null)} />
       )}
       {cloneOpen && (

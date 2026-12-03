@@ -309,10 +309,14 @@ export function WorkspaceOverview(props: WsParts & {
   chats: ReactNode;
   chatCount: number;
   newChat(): void;
+  /** A workspace chat's project requests (ProjectRequests.tsx), first in the
+   *  side column: they wait on the person. */
+  requests?: ReactNode;
 }) {
   const work = props.ideasOn && <WorkCard {...props} />;
   const reference = (
     <div className="wsf-col wsf-col-side">
+      {props.requests}
       {props.chatsOn && <Card name="Chats" testId="ws-ov-card-chats" act={props.chatCount > 0 && <button className="ctrl sm" data-testid="ws-ov-chats-all" onClick={() => props.showTab("chats")}>All {props.chatCount}</button>}>{props.chatCount > 0 ? props.chats : <NoChats newChat={props.newChat} />}</Card>}
       {props.chatsOn && work}
       {props.ideasOn && <IdeasCard {...props} />}

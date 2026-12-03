@@ -7034,6 +7034,48 @@ mod tests {
         assert!(says(&call(&mut s, "plan_make", serde_json::json!({ "title": "Another" }))).contains("has a plan already"));
     }
 
+    /// Slice 3: a chat ASKS for a project, as data. A folder inside a
+    /// private project or the workspaces' own folder is refused in one voice;
+    /// the same ask is one request; a read-only server cannot ask; and a
+    /// project the person adds does not widen this live chat's reach.
+    #[test]
+    fn a_chat_requests_a_project_and_gains_no_reach_from_the_answer() {
+        let f = ws_fix("ws-projreq");
+        let mut ro = ws_server(&f, Some(&f.conv), false);
+        assert_eq!(call(&mut ro, "request_project", serde_json::json!({ "kind": "create", "name": "x", "why": "y" }))["isError"], serde_json::json!(true));
+        let mut s = ws_server(&f, Some(&f.conv), true);
+        let secret = std::fs::canonicalize(f.sc.base.join("secret")).unwrap();
+        std::fs::create_dir_all(secret.join("inner")).unwrap();
+        let there = secret.join("inner").to_string_lossy().into_owned();
+        let gone = secret.join("nope").to_string_lossy().into_owned();
+        let a = says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": there, "why": "y" })));
+        let b = says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": gone, "why": "y" })));
+        assert!(a.contains("not a folder this chat can ask for") && b.contains("not a folder this chat can ask for"), "{a} / {b}");
+        assert_eq!(a.replace(&there, "X"), b.replace(&gone, "X"), "one voice, whether or not it exists");
+        let inside = f.root.join("x").to_string_lossy().into_owned();
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": inside, "why": "y" }))).contains("not a folder this chat can ask for"));
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://u:t@h.example/a/b.git", "why": "y" }))).contains("password"));
+        let r = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        let again = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
+        assert_eq!((body(&again)["request"].clone(), body(&again)["new"].clone()), (body(&r)["request"].clone(), serde_json::json!(false)));
+        // Ask for `outside`, registered and not in the workspace, and answer it.
+        let r = call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": f.outside.to_string_lossy(), "why": "the tools live there" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        let id = body(&r)["request"].as_str().unwrap().to_string();
+        let mut roots: Vec<String> = worktrees_core::workspaces::read_at(&f.ws_file).unwrap().workspaces[0].projects.iter().map(|p| p.root.clone()).collect();
+        roots.push(f.outside.to_string_lossy().into_owned());
+        worktrees_core::workspaces::set_projects_at(&f.ws_file, &f.ws, &roots, |_| true).unwrap();
+        let files = worktrees_api::plans::Files { ideas: f.ideas.clone(), ws: f.ws_file.clone(), reg: f.reg.clone() };
+        let done = worktrees_api::projectrequests::answer_in(&files, &f.ws, &id, "done", Some(&f.outside.to_string_lossy())).unwrap();
+        assert_eq!(done.state, worktrees_core::projreq::State::Done);
+        let listed = body(&call(&mut s, "workspace", serde_json::json!({})))["project_requests"].clone();
+        assert!(listed.as_array().unwrap().iter().any(|q| q["id"] == serde_json::json!(id) && q["state"] == "done" && q["project"] == "outside"), "{listed}");
+        // This chat's projects were fixed at its launch: `outside` stays out.
+        let r = call(&mut s, "list_places", serde_json::json!({ "project": "outside" }));
+        assert!(says(&r).contains("not answered for this chat"), "{}", says(&r));
+    }
+
     /// Ideas: a chat creates one (made by it, recorded in the engine's
     /// record) and edits it; it edits a linked one, and no other. Every write
     /// and every append keeps the version it replaces.

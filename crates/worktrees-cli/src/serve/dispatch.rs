@@ -1,4 +1,4 @@
-//! The 330 commands, each with its exposure, capability and objects, in ONE
+//! The 334 commands, each with its exposure, capability and objects, in ONE
 //! table.
 //!
 //! A row is `name: Exposure [capability, object, …] => body`, and the macro
@@ -39,7 +39,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Arc;
-use worktrees_api::{agents, config, digest, disk, files, hostenv, ideas, ideasessions, keepawake, macprivacy, memory, meta, ops, plans, prefs, presets, profiles, project, status, term, viewer, workspace, workspacechats, workspacefolds, workspaces, Ctx};
+use worktrees_api::{agents, config, digest, disk, files, hostenv, ideas, ideasessions, keepawake, macprivacy, memory, meta, ops, plans, prefs, presets, profiles, project, projectrequests, status, term, viewer, workspace, workspacechats, workspacefolds, workspaces, Ctx};
 use worktrees_core::authz::{self, Caller, Capability, Caps, DeviceId, Grant, Projects, Registry};
 use worktrees_core::fetchpolicy::Fetcher;
 
@@ -1498,6 +1498,7 @@ commands! { cx, a;
     workspace_link_idea: HostConsole [console, idea(idea)] => plans::workspace_link_idea(&cx.ctx, a.get("id")?, a.get("idea")?),
     workspace_unlink_idea: HostConsole => plans::workspace_unlink_idea(&cx.ctx, a.get("id")?, a.get("idea")?),
     workspace_overview: HostConsole => plans::workspace_overview(&cx.ctx, a.get("id")?),
+    idea_workspaces: HostConsole [console, idea(id)] => plans::idea_workspaces(&cx.ctx, a.get("id")?),
     // ── workspace chats (`worktrees_core::workspacechats`) ──────────────────
     // Claude in its own tmux session (`worktrees~ws~<conv>`), in the
     // workspace's own folder, belonging to no project and never a place.
@@ -1508,6 +1509,15 @@ commands! { cx, a;
     // `idea_answer_text`'s behind one more console-only door (the owner,
     // 2026-11-24), audited the same way.
     workspace_chats: HostConsole [console, workspace(id)] => workspacechats::workspace_chats(&cx.ctx, a.get("id")?),
+    // The ideas it links and their conversations, shown beside its own chats
+    // (slice 1 of docs/proposals/ideas-and-workspaces.md): a reference, opened
+    // in the Ideas window. Console only, like every idea row.
+    workspace_idea_conversations: HostConsole [console, workspace(id)] => ideasessions::workspace_idea_conversations(&cx.ctx, a.get("id")?),
+    // Slice 3: what a workspace chat asked for (`request_project`, data only)
+    // and the person's answer, recorded once the existing dialog (Clone from
+    // URL…, New project…, Add existing…) did the work. Console only.
+    project_requests: HostConsole [console, workspace(id)] => projectrequests::project_requests(&cx.ctx, a.get("id")?),
+    project_request_answer: HostConsole [console, workspace(id)] => projectrequests::project_request_answer(&cx.ctx, a.get("id")?, a.get("req")?, a.get("answer")?, a.get("made")?),
     workspace_chat_start: HostConsole [console, workspace(id)] => workspacechats::workspace_chat_start(&cx.ctx, a.get("id")?, a.get("harness")?, a.get("model")?),
     // Tidy…: a chat on the engine's own tidy file. It takes the id alone, so
     // no client text reaches what the chat is told.
@@ -1592,7 +1602,7 @@ mod tests {
         Args(v.as_object().cloned().unwrap_or_default())
     }
 
-    /// 330 rows, no duplicates: the command layer's (143 at the extraction;
+    /// 334 rows, no duplicates: the command layer's (143 at the extraction;
     /// host policy's three getters, Kimi's six, the slots pair and
     /// `privacy_denial` since),
     /// Phase 2 slice 5's sixteen — the device rows, pairing and step-up —
@@ -1615,7 +1625,8 @@ mod tests {
     /// `idea_combine`, `idea_split`, `idea_related`, `idea_versions`,
     /// `idea_restore`), phase 4's ten plan and workspace rows (`plan_*`,
     /// `workspace_from_plan`, `workspace_set_plan`, `workspace_link_idea`,
-    /// `workspace_unlink_idea`, `workspace_overview`) and phase 5's three
+    /// `workspace_unlink_idea`, `workspace_overview`), the Ideas window's
+    /// `idea_workspaces`, a workspace's `workspace_idea_conversations`, its `project_requests` and `project_request_answer`, and phase 5's three
     /// (`plan_set_project`, `plan_start`, `plan_link_place`), and the chat's images (`read_place_image`, `agent_call_image`), and phase S's sixteen
     /// idea-session console rows (`idea_conversation*`, `idea_*` over the agent bodies, `idea_term_open`), the workspace
     /// chats' seventeen console rows (`workspace_chat*`, `workspace_*` over the agent bodies, `workspace_term_open`), and group
@@ -1632,7 +1643,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 330, "the table has 330 commands");
+        assert_eq!(TABLE.len(), 334, "the table has 334 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2055,7 +2066,7 @@ mod tests {
     /// `push_allow_security`); Settings → Agent policy → Limits'
     /// `limits_settings` (`read`) and `set_limits` (`admin`); and the policy
     /// presets' `policy_preset_status` (`read`) and `apply_policy_preset`
-    /// (console); the named workspaces' six (console) and `workspaces_list` (`read`, a device's since iOS phase 1, projected); and the idea board's seven and phase 3's seven (console); phase 4's ten and phase 5's three (console); phase S's sixteen idea-session rows plus attachments (console); the workspace chats' seventeen and a workspace's memory's nine (console); `read_place_image`, `agent_call_image` and `digest` are `read` (all three refuse a device in the body); the host's sleep hold's `get_keep_awake` (`read`) and `set_keep_awake` (`admin`); disk usage's `disk_usage` and `disk_place_tree` (`read`) and `disk_delete` (`write`); and group chat's
+    /// (console); the named workspaces' six (console) and `workspaces_list` (`read`, a device's since iOS phase 1, projected); and the idea board's seven and phase 3's seven (console); phase 4's ten, the Ideas window's `idea_workspaces`, a workspace's `workspace_idea_conversations`, `project_requests` and `project_request_answer` and phase 5's three (console); phase S's sixteen idea-session rows plus attachments (console); the workspace chats' seventeen and a workspace's memory's nine (console); `read_place_image`, `agent_call_image` and `digest` are `read` (all three refuse a device in the body); the host's sleep hold's `get_keep_awake` (`read`) and `set_keep_awake` (`admin`); disk usage's `disk_usage` and `disk_place_tree` (`read`) and `disk_delete` (`write`); and group chat's
     /// shares: fourteen console rows (`share_*` for the owner, `share_used`, `share_check`, `guest_places_hide`,
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
@@ -2077,7 +2088,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 142), ("stream", 10), ("instruct", 8), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 146), ("stream", 10), ("instruct", 8), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();
@@ -2241,8 +2252,8 @@ mod tests {
         assert!(run("plan_read", json!({"id": a})).unwrap_err().as_str().unwrap().contains("not a plan"));
         for cmd in [
             "plan_make", "plan_read", "plan_add_ideas", "plan_remove_idea", "plan_add_project", "workspace_from_plan",
-            "workspace_set_plan", "workspace_link_idea", "workspace_unlink_idea", "workspace_overview",
-            "plan_set_project", "plan_start", "plan_link_place",
+            "workspace_set_plan", "workspace_link_idea", "workspace_unlink_idea", "workspace_overview", "idea_workspaces",
+            "project_requests", "project_request_answer", "plan_set_project", "plan_start", "plan_link_place",
         ] {
             assert_eq!(exposure(cmd), Some(Exposure::HostConsole), "{cmd}: desktop only");
         }

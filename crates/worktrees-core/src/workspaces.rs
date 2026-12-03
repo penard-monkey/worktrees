@@ -151,7 +151,7 @@ pub fn read() -> Result<WorkspacesFile, String> {
 }
 
 /// The guard's rule on its inputs (`registry::refuse_real`'s twin).
-fn refuse_real(p: &Path, real: &Path, forbidden: bool) -> Result<(), String> {
+pub(crate) fn refuse_real(p: &Path, real: &Path, forbidden: bool) -> Result<(), String> {
     if forbidden && p == real {
         return Err(format!(
             "refused: a test reached the user's real {FILE} ({}). Give the engine under test its own \

@@ -110,6 +110,10 @@ body.dragging .ix-row-main:hover { background: transparent; }
 }
 .ix-dialog-head { margin: 0; color: var(--txt-hi); font-weight: var(--fw-bold); }
 .ix-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); }
+.ix-ws-name { display: grid; gap: var(--s2); }
+.ix-pop-item.ix-ws-option { display: flex; justify-content: space-between; gap: var(--s2); }
+.ix-ws-option-name { overflow: hidden; text-overflow: ellipsis; }
+.ix-ws-option-status { color: var(--txt); font-size: var(--fs-meta); }
 .ix-pick-rows { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
 .ix-split-preview { margin: 0; max-height: 8rem; overflow: auto; padding: var(--s2); border: 1px solid var(--line); border-radius: 5px; background: var(--bg-abyss); color: var(--txt); font-size: var(--fs-meta); white-space: pre-wrap; }
 .ix-check { display: flex; align-items: center; gap: var(--s2); color: var(--txt-hi); font-size: var(--fs-body); }
@@ -174,3 +178,17 @@ body.dragging .ix-row-main:hover { background: transparent; }
 .ix .wsf-link, .ix .wsf-more { border: 0; background: none; padding: 0; color: var(--txt-hi); font: inherit; font-size: var(--fs-meta); text-decoration: underline; cursor: pointer; }
 .ix .ws-ov-none { margin: 0; color: var(--txt); font-size: var(--fs-meta); }
 .ix .ctrl { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-elev); padding: 3px var(--s2); color: var(--txt-hi); font: inherit; font-size: var(--fs-meta); }
+/* The workspaces an idea is linked to, beside "Link to workspace…": a chip each
+   (the plan strip's From chips' shape), its name showing the workspace. */
+.ix-planstrip .ix-ws-head { margin-left: var(--s2); }
+.ix-chip-ws .ix-chip-open { max-width: 12rem; }
+
+/* A conversation act's refusal, in the conversations panel (IdeaChat's
+   ActError). Hue in the left rule only; words keep --txt-hi / --txt. Long
+   tokens (session ids, paths) break anywhere rather than run past the edge. */
+.ix-acterr { align-self: stretch; margin: var(--s2) var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: 6px; background: var(--bg-panel); text-align: left; min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.ix-acterr-row { display: flex; align-items: flex-start; gap: var(--s2); }
+.ix-acterr-short { flex: 1 1 auto; min-width: 0; color: var(--txt-hi); }
+.ix-acterr-more { margin-top: 4px; color: var(--txt); font-size: var(--fs-meta); }
+.ix-acterr-more > summary { cursor: pointer; color: var(--txt-dim); }
+.ix-acterr-full { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
