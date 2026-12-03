@@ -2,13 +2,12 @@
 //! `worktrees_core::workspaces`. NOT `workspace.rs`, which is today's
 //! "every registered project on this host" (`list_workspace`).
 //!
-//! Desktop only, by the owner's decision (2026-11-08): every row here is
-//! `HostConsole` in serve's table, and there is no MCP tool — save
-//! `workspaces_list`, which a paired device reads PROJECTED since the owner's
-//! lift of 2026-11-25 (serve's `scope::named_workspaces`), and
-//! `workspaces:changed` ([`emit_writes`]). Every row answers
-//! with the whole list, each project joined with the registry so the nav can
-//! say "not registered" without a second call.
+//! Serve's mutating rows here are `HostConsole`; `workspaces_list` is also
+//! read by a paired device PROJECTED (serve's `scope::named_workspaces`), with
+//! `workspaces:changed` ([`emit_writes`]). The CLI and MCP organizing tools
+//! use these same `_in` functions. Every row answers with the whole list, each
+//! project joined with the registry so the nav can say "not registered"
+//! without a second call.
 //!
 //! The registry is READ here, never written: a workspace references a
 //! project and never touches one.
