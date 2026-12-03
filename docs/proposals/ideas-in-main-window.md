@@ -344,12 +344,24 @@ without docking is ⌘` and Window → main, which exist.
 
 ### 4.9 Closing a pane window: drafts and live work
 
-- **A draft.** `useDoc` flushes on `pagehide` and `beforeunload`
-  (`useDoc.ts:382`). Whether that save completes in a closing WKWebView is
-  **not measured** (`(main)` is measuring it in the VM). Proposed either way:
-  the shim handles `CloseRequested` for `pane-*`, prevents it, asks the page to
-  `leave()`, and destroys the window on the answer or after 2 s. Text that
-  cannot be saved keeps the window open with its banner.
+- **A draft: the close-time flush saves it (measured).** `useDoc` flushes on
+  `visibilitychange`, `pagehide` and `beforeunload` (`useDoc.ts:382`).
+  Measured by `(main)` on 2026-12-03 in the Parallels VM: macOS 27 guest,
+  v0.57.0 release build, system WKWebView, the Ideas window, one idea in Edit,
+  loopback serve. A marker was typed and the window closed at once, 7 runs (4
+  by the red button 0.13 to 0.22 s after the keys, 3 by ⌘W in the same
+  script). All 7 markers were on disk 0.2 s after the close. `SAVE_PAUSE_MS` is
+  800, so the flush wrote them, not the timer.
+- **Not measured:** a large document, a slow or remote door, ⌘Q with the window
+  open, and a save that fails at close.
+- **So no round trip on every close.** Recommended instead, for the one case the
+  measurement cannot cover: a close is held only while the page's text can be
+  saved NOWHERE (a conflict, a removed idea: `MainDocument`'s `stuck`). The page
+  tells the shim when it enters and leaves that state (`pane_hold`, a
+  client-local command), and the shim prevents `CloseRequested` only for a held
+  window, which then shows its banner. Every other close is immediate. A save
+  that fails at close for another reason (the engine gone) is still lost
+  without a word; that is today's behaviour for the Ideas window too.
 - **A live agent, conversation or shell.** Closing a window detaches; it never
   ends anything (tmux sessions and dock shells keep running, **read**:
   `term.rs:335`, "detach, never kill"). It shows in main as before.
@@ -411,7 +423,7 @@ them, and ⌘⇧I. …"
 
 | Risk | Read or measured | Mitigation |
 |---|---|---|
-| A save on window close does not complete | Assumed: flush on `pagehide` is in code, its completion in a closing WKWebView is not measured | The shim's `CloseRequested` round trip (§4.9); `(main)` is measuring it in the VM |
+| A save on window close does not complete | Measured, common case: 7 of 7 closes saved (VM, v0.57.0, 2026-12-03, §4.9). Not measured: a large document, a slow or remote door, ⌘Q, a save that fails at close | Hold the close only while the text can be saved nowhere (`pane_hold`, §4.9); no round trip otherwise |
 | Step 5 (lifting about 1,100 lines of JSX and the state they read out of App.tsx) regresses main | Read: `App.tsx:11127-12253` | Its own lane, landed alone, no behaviour change; the existing browser checks are its gate |
 | A second writer of `ui-state.json` | Read: whole-blob save, `settings.ts:1090`; `loadSettings` can itself save on migration (`settings.ts:1082`) | The pane entry reads with a no-save variant; a check fails on `saveSettings` reachable from `app/src/pane/` |
 | A one-shot event lands in a pane window | Read: `scope::ONE_SHOT` goes to every socket that declared it | The pane entry declares none; a check holds its listen list |
@@ -452,5 +464,6 @@ D7 one workstream.
 - A Tauri rule: "a pane window never attaches a terminal or a dock shell that
   main also attaches: tmux sizes to the latest client, and a dock shell has
   one sink".
-- Once §4.9 is measured: whether a window that closes on its own may lose a
-  save.
+- From §4.9's measurement: a window's close-time flush saves a draft (7 of 7,
+  v0.57.0); only a held window, whose text can be saved nowhere, refuses to
+  close.
