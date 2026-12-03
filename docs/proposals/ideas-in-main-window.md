@@ -1,130 +1,171 @@
-# Ideas in the main window
+# Ideas in the main window, and pop-out for everything
 
 Research lane `research/ideas-in-main-window`, 2026-12-03, for the owner's ask of
 the same day. Read only: no product code changed. Source references are to
 `main` at `b8b653f7` (v0.57.0).
 
+Revision 2, the same day, after the owner's answers:
+
+- **D1** yes: a linked idea leaves the Ideas list, and an All ideas list stays.
+- **D2** top of Workspaces, "maybe it should be a drawer?": worked out in §2.
+- **D4** yes. **D6** yes: everything stays behind `beta_ideas`.
+- **D7**: the whole workstream is the fast-follow. It ships when the owner is
+  happy, so §0 is one workstream with an order, not a slice that ships early.
+- **D3, D5** reopened: pop-out is now for EVERY selection (a lane, a workspace
+  chat, an idea), as a window with the top bar, the centre and the right rail,
+  and no left nav or left rail. §4 is rewritten for that.
+
 ## 0. Recommendation
 
-**Build it in five slices, each landable alone. Keep the Ideas window's bundle,
-and shrink it to the pop-out form of one idea.** Most of the parts exist
-already; the work is moving them, not inventing them.
+**One workstream in seven steps. Ideas move into the main window behind a
+drawer. Pop-out becomes a general "pane window", a second entry of the main
+bundle that hosts the same workbench main draws. The Ideas window's separate
+bundle is retired at the end, once ideas pop out through the pane window like
+everything else.**
 
-| # | Slice | At the end the owner can | Size | Files |
+| # | Step | At its end | Size | Files |
 |---|---|---|---|---|
-| 1 | The Ideas group and an idea's view | See unlinked ideas in the nav, click one, edit it in the main window with the top bar and rail of an idea | M | `App.tsx`, `navHistory.ts`, new `app/src/ideas/IdeasGroup.tsx` and `IdeaView.tsx`, `wsview.ts`, `App.css` |
-| 2 | Conversations in the main window | Talk an idea through beside its document, in the main window. A workspace's bulb rows (#746) open here, not in the Ideas window | M | move `app/companion/IdeaChat.tsx`, `acterror.ts`, `ideaquote.ts` to `app/src/ideas/`; `App.tsx`, `IdeaConv.tsx`, `ideaconvs.ts` |
-| 3 | Plans, relations and the acts between ideas | Relate, Merge, Split, Combine, Make a plan, Link to workspace, the plan's panel, all from the main window | M | move `PlanPanel.tsx`, `IdeaRelate.tsx` to `app/src/ideas/`; `App.tsx`; `plans.ts` |
-| 4 | Pop out | Right click an idea, Pop out. Its nav row then brings that window forward. Closing it forgets it | S–M | `app/companion/Companion.tsx`, `main.tsx`; shim `companion.rs`, `lib.rs`, `winstate.rs`; `doc/handoff.ts`; `ipc.ts`'s `SHIM_COMMANDS` |
-| 5 | Delete the old window's list | The Ideas window has no list of its own; the rail's bulb and ⌘⇧I go to the Ideas group | S | `Companion.tsx` (about 600 of its 1084 lines), `beta.ts`'s words, the checks listed in §5 |
+| 1 | An idea's view in main | An idea is a selection: top bar, document, an idea-only rail. Back and Forward know it | M | `App.tsx`, `navHistory.ts`, new `app/src/ideas/IdeaView.tsx`, `wsview.ts`, `App.css` |
+| 2 | The Ideas drawer | The rail's bulb and ⌘⇧I open a drawer over the nav: unlinked ideas, All ideas, search, New, Adopt, the row menu, drag onto a workspace to link | M | new `app/src/ideas/IdeasDrawer.tsx`; `App.tsx` (rail bulb, keys); `navdrag.ts` |
+| 3 | Conversations in main | Talk an idea through beside its document. #746's bulb rows open here, not in the Ideas window | M | move `app/companion/IdeaChat.tsx`, `acterror.ts`, `ideaquote.ts` to `app/src/ideas/`; `IdeaConv.tsx`, `ideaconvs.ts` |
+| 4 | Plans, relations, the acts between ideas | Relate, Merge, Split, Combine, Make a plan, Link, the plan's panel | M | move `PlanPanel.tsx`, `IdeaRelate.tsx` to `app/src/ideas/`; `plans.ts` |
+| 5 | Lift the workbench out of App | Main draws the same screen through `app/src/workbench/`. Nothing visible changes | **L** | `App.tsx` lines 11127-12253 (the "space": header, terminal, chat, dock, lower slot, reading mode) and the state they read |
+| 6 | The pane window | Right click, Pop out, on a place, a workspace chat or an idea. Many at once. A nav click focuses it. Close forgets. Back to main | M–L | new `app/pane.html`, `app/src/pane/main.tsx`; shim `pane.rs`, `capabilities/pane.json`, `winmenu.rs`, `winstate.rs`, `lib.rs`; `ipc.ts`'s `SHIM_COMMANDS`; `engine-route-check.mjs` |
+| 7 | Retire the Ideas window | Ideas and memory files pop out through step 6. `app/companion/` is deleted | M | `app/companion/*`, `vite.companion.config.ts`, `companion.rs`, `companion.json`, 15 check scripts (§5) |
 
-Total: about two releases of a lane's work, or one large one. The owner's "not
-a significant lift" holds for slices 1 and 2. Slices 3 and 4 are where the
-companion's acts and its window plumbing move, and they carry the risks in §8.
+**Order and why.**
 
-A fast-follow after v0.57.0 can ship slices 1 and 2 alone. The Ideas window
-keeps working beside them until slice 5.
+- Steps 1 to 4 are the ideas work, and need nothing from pop-out. The Ideas
+  window's existing Float keeps working beside them.
+- Step 5 is a pure refactor and the largest step. It can run in a lane of its
+  own **beside** 1 to 4, from the start. Everything in step 6 waits on it.
+- Step 6 builds the window once, for all three kinds.
+- Step 7 deletes the old window last, so there is never a release with no way
+  to float an idea.
+
+If the owner later wants ideas without general pop-out, the cut is after step
+4: ship 1 to 4 and keep the Ideas window's Float, with the three rules of §4.3
+applied to it (a small change in `companion.rs` and `handoff.ts`).
 
 ## 1. How much already exists
 
-**About half of "ideas in the main window" is on `main` today.**
+**About half of "ideas in the main window" is on `main` today. Almost none of
+general pop-out is.**
 
 | Part | Where it is today | In the main window? |
 |---|---|---|
-| The editor (CodeMirror), loaded on first use | `app/src/doc/editor.ts`, reached only through `loadeditor.ts` (AGENTS.md, third exception) | Yes |
+| The editor (CodeMirror), loaded on first use | `app/src/doc/editor.ts`, reached only through `loadeditor.ts` | Yes |
 | The document pane: Edit and Read, saving, conflicts, history | `app/src/doc/` (`MainDocument.tsx`, `DocumentPane.tsx`, `useDoc.ts`, `ideasave.ts`) | Yes, in a workspace's Plan and Ideas tabs |
 | A LINKED idea, edited | `WorkspaceFrame.tsx` `IdeasSide`, `MainDocument` | Yes. Only inside a workspace view (`MainDoc` = `DocTarget & { ws: string; tab }`, `App.tsx:604`) |
 | An UNLINKED idea | Ideas window only | **No.** `MainDoc` needs a `ws` |
 | The list of all ideas, search, New, Adopt | `Companion.tsx` `IdeaList` | **No** |
-| Float to the Ideas window, Dock back | `doc/handoff.ts` (`FLOAT`, `DOCK` over localStorage), `App.tsx:7392` | Yes |
-| An idea's conversations (the chat) | `app/companion/IdeaChat.tsx`, built on main's own `ChatPane` (`ChatPane.tsx:107`, prop `idea`) | **No.** The chat view is shared; its host is not |
+| Float to the Ideas window, Dock back | `doc/handoff.ts` (`FLOAT`, `DOCK` over localStorage), `App.tsx:7392` | Yes, for one document |
+| An idea's conversations | `app/companion/IdeaChat.tsx`, built on main's own `ChatPane` (`ChatPane.tsx:107`, prop `idea`) | **No.** The chat view is shared; its host is not |
 | Bulb rows for a linked idea's conversations (#746) | `IdeaConv.tsx`, `ideaconvs.ts` | The rows yes. A click floats to the Ideas window (`App.tsx:7400`) |
-| Relate, Merge, Split, Combine, Remove, versions | `Companion.tsx`, `IdeaRelate.tsx`, logic in `app/src/doc/ideasrelate.ts` | Logic is shared; the buttons are the companion's |
-| Plan panel, Make a plan, Make workspace, Start work | `PlanPanel.tsx`, logic in `app/src/plans.ts`, `StartWork.tsx` | Partly: the workspace's Plan tab and Review/Start |
-| A built-in nav group with nothing to change | `EverythingElseHeader`, `App.tsx:1283` | Yes, a template for the Ideas group |
-
-So the main window can already edit any idea; it cannot list, find, or talk
-to one that no workspace links, and it cannot reach an idea's acts.
+| Relate, Merge, Split, Combine, Remove, versions | `Companion.tsx`, `IdeaRelate.tsx`, logic in `app/src/doc/ideasrelate.ts` | Logic shared; buttons the companion's |
+| A place's workbench as a component | Inline in `App.tsx` (lines 11127-12253, about 1,100 lines of JSX, plus the state above it) | It IS main. **Not** reusable by another page yet |
+| A second window that reaches serve | The companion: loopback, `neverStart` (`reconnect.ts:21`), its own capability | For one document only |
 
 **Measured on the owner's host (MCP `ideas_list`, `list_workspaces`, today):**
-7 documents, 5 ideas and 2 plans. Every one is linked or assigned. "Jellyfin
-Sharing" is linked to two workspaces (Jellyfin and Personal). So with the
-owner's rule as written, his Ideas group would be empty today. See decision D1.
+7 documents, 5 ideas and 2 plans. All 7 are linked or assigned. "Jellyfin
+Sharing" is linked to two workspaces. So "unlinked ideas" is an empty list
+today, and the All ideas list is where every idea is found.
 
-## 2. The Ideas group in the nav
+## 2. Where ideas are listed: a drawer, not a nav group
+
+### 2.1 The two shapes
+
+**A. A nav group** (revision 1's proposal), at the top of the Workspaces view:
 
 ```
  Workspaces │ All projects
- ▾ 💡 Ideas                          2   + 
-     ○ Switch from WO to DIAN       3d
-     ◐ voice chat                   1h     ← amber bulb: a conversation waits
-     ▤ Plan: Garden                 5d     ← a plan no workspace has
+ ▾ 💡 Ideas                          0   +
      All ideas (7) ▸
  ▾ ◈ Worktrees                       3   ⋯
      Memory · Plan · Ideas 3
      CHATS  ● Release order …
-            💡 voice chat · brainstorm      ← #746, unchanged
-     ▸ worktrees …
  ▾ ◈ Jellyfin                        1   ⋯
  ▸ ◈ Everything Else                 2
 ```
 
-- **Where.** At the top of the Workspaces view. Ideas come before a workspace,
-  so they read first. Not in All projects, which lists projects only; the
-  rail's bulb switches to Workspaces and unfolds the group (slice 5).
-- **Header.** `EverythingElseHeader`'s shape: the fold, a bulb icon carrying
-  the roll-up dot (`rollupOf` over its ideas' conversations, `ideaDots`), the
-  name, a count, and one **+** (New idea). Nothing else.
-- **A row.** Bulb glyph in the dot's slot (`IdeaGlyph`, its state from
-  `ideas:sessions`), the title, the age (`age()` from the companion). A plan
-  draws the document glyph. A popped-out idea gets a small ⇱ after its title.
-- **Which rows.** Ideas linked to no workspace, and plans assigned to none.
-  Newest edited first, as the companion's list. Then **All ideas (N) ▸**,
-  which opens the full list in the main pane (search, multi-select, Combine,
-  Adopt, the rows with a `problem`).
-- **A linked idea.** It leaves the group and shows in each workspace that links
-  it, through the workspace's Ideas chip and tab, as today. Linked to two, it
-  shows in both. That is #746's "reference" rule, which the owner chose on
-  2026-12-01.
-- **Unlink the last workspace.** It comes back to the group on the next list.
-- **Drag.** A row drags onto a workspace header to link it (`navdrag.ts` has
-  the kinds already: `ideas-workspaces-browser.mjs` drives them in the
-  companion).
-- **Right click.** Pop out, Rename, Link to workspace…, Make a plan, Relate…,
-  Merge into…, Remove. The same list as the companion's row menu.
+**B. A drawer** from the left rail's bulb, over the nav column:
 
-**What the Ideas group must NOT offer** (real workspaces have these):
+```
+ rail  drawer (the nav's width, over it)        main (unchanged)
+ ┌──┐ ┌──────────────────────────────────┐ ┌─────────────────────────────
+ │  │ │ Ideas                        + ✕ │ │ ‹ › ◈ Worktrees …
+ │💡│ │ [ search ideas…               ]  │ │
+ │● │ │ NOT LINKED                       │ │
+ │  │ │   (none: all 7 are linked)       │ │
+ │⊕ │ │ ALL                              │ │
+ │  │ │ ◐ voice chat        Worktrees 1h │ │
+ │⚙ │ │ ○ Jellyfin Sharing  2 ws     5d  │ │
+ └──┘ │ ▤ Plan: Worktrees   Worktrees 6d │ │
+      │ …                                │ │
+      └──────────────────────────────────┘ └─────────────────────────────
+```
 
-| A real workspace has | The Ideas group |
-|---|---|
-| Rename, Color (`WS_COLORS`) | No: it is not in `workspaces.json` |
-| Add project, drop a project on it, Clone, New project | No. It is not a drop target for projects (no `data-ws-id`) |
-| Remove workspace | No |
-| Reorder by drag | No. Fixed at the top |
-| Memory, Plan, Chats tabs, New chat, a terminal | No. An idea has conversations, not workspace chats |
-| MCP `list_workspaces`, `rename_workspace`, `workspace_add_project` | Must not list it. It is a view, not a record: nothing is written to `workspaces.json`, so no MCP tool can see or change it |
-| Its own dock (`wsDockKey`) | No |
+### 2.2 What the drawer is
 
-The group is drawn from `ideas_list` plus `workspaces_list` (both already
-fetched by the app). No new engine row.
+- **Opens from** the left rail's bulb (`ideas-rail`, `App.tsx:11003`, which
+  today opens the Ideas window) and ⌘⇧I. Both toggle it. File → New Idea
+  opens it with a new idea's title selected.
+- **Covers** the nav column only: same width, same edge, drawn over it. The
+  main area, the right rail and the dock do not move, so no terminal resizes
+  (each distinct grid is a SIGWINCH, AGENTS.md). With the nav hidden
+  (`hideNav`), it takes the nav's would-be width.
+- **Holds** a search field, NOT LINKED (ideas and plans no workspace has),
+  then ALL (every idea, each with the workspaces that link it), newest edited
+  first. Multi-select, Combine, Adopt and the rows with a `problem` live here.
+  This is the companion's `IdeaList`, moved.
+- **A row** draws `IdeaGlyph` (its conversations' state), the title, its
+  workspaces, the age, and ⇱ when it is popped out (§4).
+- **Click a row**: the idea opens in main (§3) and the drawer closes. ⌥-click
+  keeps it open.
+- **Drag a row onto a workspace**: the drawer goes transparent to the pointer
+  while a drag is armed (the `body.dragging .menu-catch` rule, AGENTS.md), so
+  the nav's workspace headers under it take the drop. Linking needs no other
+  door.
+- **Closes on** Escape (one `useEscape` entry), a click outside, a pick, or the
+  bulb again.
+- **The bulb's dot** carries the drawer's roll-up: amber while any idea
+  conversation waits (`ideaWaiting`, `App.tsx:5452`, which it already shows).
+- **Both nav views.** It is not tied to Workspaces or All projects.
+
+### 2.3 Compared
+
+| | A. Nav group | B. Drawer |
+|---|---|---|
+| With the owner's data | One header, a count of 0, one link row | A list of 7 with search, one click from anywhere |
+| Nav views | Workspaces only; All projects has none | Both |
+| Always visible state | Its header's dot | The bulb's dot, which exists |
+| Space | A permanent block above every workspace | None until asked |
+| Search, multi-select, Combine | Need All ideas as a second screen in main | In the drawer itself |
+| Drag to link | Rows sit beside the targets | Works through the transparent-on-drag rule |
+| Code | A fixed header like `EverythingElseHeader`, rows in the nav's tree | One overlay component, the companion's list moved into it |
+| New idea | The header's + | The drawer's +, ⌘⇧I, File → New Idea |
+| What a real workspace offers that it must not (rename, color, add project, remove, reorder, MCP workspace tools) | Must be kept off a header that looks like one | Nothing looks like a workspace, so nothing to keep off |
+
+**Recommendation: B, the drawer.** The group is empty for the owner today and
+would mostly be a doorway to "All ideas" anyway, which is the drawer's own
+content. The drawer keeps the bulb's meaning (Ideas live here), keeps the nav
+about places and workspaces, and adds no fake workspace for MCP or the
+workspace menu to be careful about. Linked ideas still show in their
+workspace's Ideas chip and tab (D4), and their conversations as #746's rows.
 
 ## 3. An idea selected: top bar, main pane, rail
 
 ### 3.1 The selection
 
-Today the main area shows a place (`sel`, `selected`), a workspace
-(`wsOpen` → `wsShown`) or Home. Add a third: an idea.
+Today the main area shows a place (`sel`, `selected`), a workspace (`wsOpen` →
+`wsShown`) or Home. Add a third: an idea.
 
 - `Loc` (`navHistory.ts:31`) gains `idea?: { id: string; conv?: string }`.
-  Back and Forward learn it, as they learned workspaces.
-- `MainDoc` (`App.tsx:604`) lets `ws` be `null` with a new `tab: "idea"`. The
-  pane stays one at a time, and leaving still runs `leave()` (save first, and
-  refuse to move if the text can be saved nowhere).
-- `wsShown` stays null while an idea is shown. An idea is never `sel`.
-- A linked idea clicked inside a workspace keeps opening in the workspace's
-  Ideas tab, as today. The idea view is for the Ideas group and All ideas.
-  **Open question:** whether a linked idea's tab should offer "Open on its own"
-  (D4).
+- `MainDoc` (`App.tsx:604`) lets `ws` be `null` with a new `tab: "idea"`. One
+  document at a time, and leaving still runs `leave()`.
+- An idea is never `sel`, and `wsShown` is null while one is shown.
+- A linked idea clicked inside its workspace opens in the workspace's Ideas
+  tab, as today (D4). Its `⋯` offers "Open on its own" for the idea view.
 
 ### 3.2 The layout
 
@@ -135,230 +176,281 @@ Today the main area shows a place (`sel`, `selected`), a workspace
  ─────────────────────────────────────────│──────────────────────────────────────────
    the chat view (ChatPane, idea mode)    │ RELATED  Have the app evolve · Plan: Worktrees
                                           │ # voice chat
-                                          │ …
- [ Message brainstorm…                 ⏎ ]│
+ [ Message brainstorm…                 ⏎ ]│ …
 ```
 
-- **No conversation open:** the document is the whole room, as a workspace
-  with no chat (workspace-view-design.md §3.1). The top bar's **+
-  Conversation** starts one.
-- **A conversation open:** the split of workspace-view-design.md §3.2. Chat in
-  the middle, the document on the `dock_side` side at 46 percent. The same
-  code: the workspace view already draws exactly this for a workspace chat
-  and a memory file.
-- **Top bar** (the place header's slot): Back and Forward, the bulb, the
-  title (click to rename, as the place title), one line of facts (idea or
-  plan, how many conversations, which workspaces link it, each a link), **+
-  Conversation**, **⇱ Pop out**, and **⋯** with the row menu's acts.
-- **The right rail** (`DOCK_RAIL`, `RailTab`). An idea has no place, branch,
-  git, files tree, PRs or terminal. So the rail shows ONE tab group:
-  - **Conversations**: the idea's conversations, each with its state, Resume,
-    Rename, Remove (the companion's menu in `IdeaChat.tsx`, as a list).
-  - **Related**: relations, the plan it is in, linked workspaces.
-  - **History**: the document's versions (`idea_versions`), today a pane mode.
-  The rail hides Files, Git, PRs, Terminal, Docs, Disk and the place's
-  workspace tab. Hiding is by `RailTab` membership, the rule `wsTabs` already
-  uses for betas.
-- **A plan** gets the Plan panel (Projects, Work, Review, Start) where the
-  companion draws it today: a strip over the document (`strips`). It needs no
-  new surface.
+- **No conversation open:** the document is the whole room.
+- **A conversation open:** the split of workspace-view-design.md §3.2: chat in
+  the middle, document on the `dock_side` side at 46 percent. The workspace
+  view already draws exactly this.
+- **Top bar:** Back and Forward, the bulb, the title (click to rename), one
+  line of facts (idea or plan, conversations, linking workspaces as links), +
+  Conversation, ⇱ Pop out, and `⋯` with the row menu's acts.
+- **Right rail:** Conversations (state, Resume, Rename, Remove), Related,
+  History. It hides Files, Git, PRs, Terminal, Docs and Disk: an idea has no
+  place, branch or terminal of its own. Hidden by `RailTab` membership, as
+  `wsTabs` hides tabs by beta.
+- **A plan** gets the Plan panel as a strip over the document (`strips`).
 
-## 4. Pop out
+## 4. Pop out, for everything
 
-### 4.1 Keep the companion bundle
+### 4.1 What the window shows
 
-**Recommendation: keep `app/companion/` as the popped-out window, cut down to
-one document and its conversations.** Do not make a second window of the main
-bundle.
+```
+ pane window: "release-order · worktrees"                        ⇲ Back to main
+ ┌──────────────────────────────────────────────────────────────────────────────┐
+ │ ‹ ›  ● release-order  feat/release-order ↑2   [Chat|Terminal]  Share  ⋯      │
+ ├───────────────────────────────────────────────────┬──────────────────────┬──┤
+ │                                                   │ Files  ▸ src/…       │▤ │
+ │   the centre: Claude's chat, or the terminal      │                      │⎇ │
+ │                                                   │  the dock            │▶ │
+ │                                                   │                      │  │
+ └───────────────────────────────────────────────────┴──────────────────────┴──┘
+   no left rail, no nav
+```
 
-| | Keep the companion bundle | A second main-bundle window |
-|---|---|---|
-| Engine door | Exists: loopback client, `neverStart` retries, so only `main` restarts serve (`companion.rs` header) | Main's boot would need a "do not start serve" mode and a page that is not App |
-| Capabilities | `capabilities/companion.json`: core, reveal, http(s) links only. Narrow on purpose | Would inherit main's (opener, dialog, updater, process) unless a second capability file is written |
-| Menus, ⌘ keys | `winmenu.rs` routes `Scope::Companion` already | App's keydown handler would run twice |
-| Handoff | `doc/handoff.ts` Float and Dock, with a virtual-clock check | Same handoff, or a new one |
-| Size of App | Unchanged | App.tsx is 13,119 lines; a second instance is a second poller, nav, usage meter |
-| Cost | Delete its list (§5) | New window code, a capability file, boot changes |
+The same three regions main draws for the selection: top bar, centre, right
+rail with its dock. For a place: the agent's chat or terminal and the place's
+dock. For a workspace chat: the workspace view with the chat open. For an
+idea: §3.2.
 
-The shared parts already live in `app/src/`: the document pane, `ChatPane`,
-`useDoc`. After slices 2 and 3 move `IdeaChat`, `PlanPanel` and `IdeaRelate`
-to `app/src/ideas/`, the companion is a thin host over the same modules,
-which is what workspace-chats.md §4.5 asked for ("one source, two builds").
+### 4.2 What the window is
 
-### 4.2 The behaviour
+A lane's centre needs, from the bundle:
 
-- **Pop out** is on the nav row's right-click menu, the idea view's top bar
-  (⇱) and its `⋯`. It is today's Float: save here first; if the save fails,
-  nothing moves (`MainDocument`'s `float`).
-- **One window, one idea.** Popping out a second idea replaces the first
-  window's idea, through the same ask: if the window holds unsaved text it
-  refuses, and the refusal is said where the new idea still is (the handoff's
-  `ok: false`). This keeps one `companion` label, one capability, one
-  winstate slot. A window per idea is D3.
-- **The main pane after Pop out** shows today's card ("…is in its own
-  window · Show the window · Open it here"). Other ideas and places work.
-- **A nav click on a popped-out idea** brings the window forward
-  (`open_companion`, which already unminimizes, shows and focuses) and does
-  NOT change the main pane. The ⇱ on the row says why.
-- **Close forgets.** Closing the window ends the popped-out state, and the
-  next click opens the idea in the main window.
+| Part | Needs |
+|---|---|
+| Terminal attach | `TerminalPane`, `term_open`/`term_write`/`term_resize` rows, a channel per attach, the replay mute, xterm addons (graphemes, search) |
+| Chat view | `ChatPane`, `agent_turns`/`agent_prompt`/`agent_send` rows, images (`read_place_image`), the composer's attachments |
+| Dock | Files (`FilesPane`, `CodeView`, `DiffView`), shells (`shell_open`, the ring), Docs (`DocsPane`), PRs, the editor for files |
+| Top bar | The place snapshot (`list_places` for one project), lifecycle, agent sessions, share (group chat beta), harness restart |
+| Events | `sessions:busy`, `sessions:done`, `places:changed`, `ideas:sessions`, `workspaces:sessions` |
 
-### 4.3 Where "popped out" lives, and how it is forgotten
+Three shapes:
 
-Nothing about it is persisted. Two places hold it today or would:
+| | A. Grow the companion bundle | B. Main's page with a `?pane=` flag | C. A pane-host entry of the main bundle |
+|---|---|---|---|
+| What it is | `app/companion/` imports the workbench from `app/src/` and draws it | The whole App, with nav and left rail hidden | `app/pane.html` + `app/src/pane/main.tsx`, a second input of main's vite build, rendering `app/src/workbench/` for one selection |
+| Needs step 5 (lift the workbench out of App) | Yes | **No** | Yes |
+| Bundle | A second build of the same modules: everything is shipped twice | One | One; the two entries share chunks. The editor stays one lazy chunk (`editor-boundary-check.mjs` holds "exactly one built file") |
+| Engine door | Exists: loopback, `neverStart` | Main's boot: would start or restart serve, unless the flag changes the boot | Companion's door, copied: loopback, `neverStart`. Only `main` starts or restarts serve (`reconnect.ts`) |
+| Pollers | Only what it mounts | **All of App's**: every `list_workspace` git fan-out, usage, update poll, remote layer. Per window | Only what the selection needs: one project's places, its events |
+| `ui-state.json` | Reads only | **Writes it whole** (`saveSettings`, `settings.ts:1090`). Two writers of one whole-blob file lose each other's changes, the exact trap AGENTS.md records | Reads only. Never calls `saveSettings` (a check holds it) |
+| Menus and keys | Its own (`Scope::Companion`) | App's keydown handler runs per window; every `Scope::Main` item needs a rethink | A `Scope::Pane` for its few items; zoom is `Scope::Focused` already |
+| Capabilities | `companion.json` (narrow) | Main's, unless split | `pane.json`: core, reveal, http(s) open-url, open-path for the dock's "Open in editor"? See D9 |
+| Honest cost | Step 5 plus a doubled bundle and a second vite config forever | Low code, but doubled host load and a settings clobber that no suite would catch | Step 5 plus a thin entry (about 300 lines) and the shim's window code |
 
-1. **`window-state.json`'s `companion.open`** (the shim's file, not
-   `ui-state.json`). Today a companion open at quit comes back at launch
-   (`companion::reopens_at_launch`, called at `lib.rs:507`). **Delete that
-   call.** Keep writing `open` and the frame, so the window still opens where
-   it was. The frame is a convenience, not "popped out".
-2. **Which idea the window holds.** Main needs it for the nav's ⇱ and the
-   focus-on-click. Today main keeps `floated` in React state only, and it is
-   never cleared when the window closes, because main is never told
-   (**checked**: no event, no shim query; the card is "words, not a lock").
-   Proposed:
-   - The window writes `wt.ideas.held = {id, at}` to localStorage when it opens
-     a document and removes it on `pagehide`. Main hears the `storage` event.
-   - Main also asks the shim once on focus and before acting on a click
-     (`companion_open` → bool, a new `SHIM_COMMANDS` entry, with
-     `engine-route-check.mjs` updated), so a key left by a crash is not
-     believed. No window, no popped-out state.
-   - Main's `floated` is cleared when either says the window is gone.
+**Recommendation: C.** It costs step 5, but so does A, and step 5 is worth
+doing for App.tsx's sake on its own. B is cheap to write and wrong at run
+time: two App instances double the git fan-out on every refresh and fight
+over `ui-state.json`.
 
-So "cleared on close" is in the window's `pagehide` and in main's state, and
-nothing survives a restart.
+### 4.3 The three rules, for every kind
 
-### 4.4 What closing the window does to a draft and a chat
+1. **Right click, then Pop out.** On a place row, a workspace chat row, an
+   idea row (drawer or workspace), and ⇱ in the top bar. A place pops out
+   with whatever view it has (chat or terminal); a workspace chat pops out
+   that chat; an idea pops out its view.
+2. **A nav click on something popped out focuses its window and leaves main
+   alone.** The row draws ⇱. Main keeps showing what it showed.
+3. **Close forgets.** Nothing is persisted. The next click opens it in main.
+
+Where that state lives, and how it is forgotten:
+
+- The shim keeps a map, in memory only: window label → selection key
+  (`place:<repo>/<slug>`, `wschat:<ws>/<conv>`, `idea:<id>`). It is filled
+  when a pane window is made and emptied on `Destroyed`.
+- Main asks it (`pane_windows` → the map, a new `SHIM_COMMANDS` entry, held by
+  `engine-route-check.mjs`) on focus and before acting on a nav click, and
+  hears a shim event when a window goes. No localStorage key, so a crash
+  leaves nothing stale.
+- `window-state.json` gets no slot for pane windows. A new one opens beside
+  main (`companion::beside`, which moves to `pane.rs`), cascading by 24 px for
+  each one already open. This answers D5 for many windows: no frame is
+  remembered.
+- `companion::reopens_at_launch` and its call (`lib.rs:507`) are deleted in
+  step 7. Until then, step 6 does not touch the companion.
+
+### 4.4 Many windows at once
+
+| Concern | Rule |
+|---|---|
+| Labels | `pane-<n>`, `n` unique per process (as `term`'s generations are) |
+| One per selection | Popping out something already popped out focuses its window |
+| Capability | `capabilities/pane.json` with `"windows": ["pane-*"]`. **Assumed**: tauri 2 matches window globs in a capability's `windows`; to check first in step 6 |
+| winstate | No slot (§4.3). winstate seeds and writes only the labels it knows, so the file is unchanged for older builds (**read**: `winstate.rs:37-39`) |
+| Escape stack | Per page: `useEscape`'s stack is module state, so each window has its own |
+| Zoom | Starts at main's `app_zoom`; ⌘+/⌘− act on the focused window (`Scope::Focused`, `winmenu.rs:107`) and are not kept |
+| `place_panels` (dock open, tab, width, agent view) | Read from `ui-state.json` when the window opens; changes stay in the window and are forgotten on close. Never written: only main writes that file |
+| Dock state (open file, shells) | The window's own, in memory |
+| Listen declarations | The window declares only the events its selection needs, and **never a one-shot one** (`app:open-doc`, `worktrees show`), or a `show` could land in a pane window instead of main (`scope::ONE_SHOT`) |
+| Engine | Loopback, `neverStart`. Main alone starts or restarts serve. An app-owned serve's idle stop counts loopback sockets (`console_len`), so an open pane window counts as a client, as the companion does |
+| `main` closes | Every pane window closes with it and the app quits, as the companion does today (`main_closed`) |
+| ⌘` | Already cycles windows (`winmenu.rs` `next_label`); it learns `pane-*` |
+
+### 4.5 The way back to main
+
+**Recommendation: one control in the pane window's top bar, "⇲ Back to main",
+that DOCKS**: main selects that thing, then this window closes. Focusing main
+without docking is ⌘` and Window → main, which exist.
+
+- Docking is the act people need a button for: it undoes Pop out.
+- "Focus main only" as a button would leave this window behind main, which is
+  what ⌘` and a click on main already do.
+- A dirty document docks through `leave()`: saved first, or the window stays
+  with its banner.
+
+### 4.6 What main shows for something popped out
+
+- **Not attached.** Main never attaches the terminal or the dock shells of a
+  popped-out place. If main was showing it when it popped out, main shows a
+  card in the centre: "release-order is in its own window · Show it · Bring it
+  back". Bring it back docks it (§4.5).
+- **Why not attach twice.** Two reasons, both read in code:
+  - An agent terminal is a tmux client per attach (`term.rs:134`). Our
+    sessions run `window-size latest` with `aggressive-resize`
+    (`tmux.rs:764-774`), so the pane takes the size of whichever client was
+    used last, and the other window shows it clipped or with empty margins,
+    flipping on every keystroke.
+  - A dock shell has ONE sink (`term.rs:357-370`): a second attach takes it
+    and the first goes silent, with no error.
+- **Chat view twice** is safe (it reads transcripts, and sends go through the
+  place lock), but rule 2 means it does not happen through the nav.
+
+### 4.7 Remote-door windows
+
+**Not in the first cut. Pop out is offered only where `remoteHost() === null`.**
+
+- A remote-door window drives a paired host through its own pinned pipe
+  (`main.tsx` `remoteBoot`). A pane window opening its own would be a second
+  device connection.
+- Step-up is per connection (`serve/stepup.rs`), so every drive act in the
+  pane window would ask for step-up again.
+- Budgets are per device across connections, so two windows share one.
+- Workable later, with the pane window reading `remote_hosts`' chosen host as
+  main does. Not needed for the large-display case on this Mac.
+
+### 4.8 Ideas as one case
+
+- An idea pops out like anything else: the pane window draws §3.2's idea view.
+- A memory file today floats alone. After step 7 it pops out as its workspace
+  view with that file open.
+- `doc/handoff.ts`'s ask and answer move to the shim's map (§4.3) and Back to
+  main (§4.5). The Ideas window, `FLOAT`, `DOCK` and their check go in step 7.
+- **Order** (D7): ideas do not wait for the general window. Steps 1 to 4 ship
+  in main while the Ideas window keeps floating them, and step 7 switches them
+  over once step 6 exists. The workstream ships as one, so no release carries
+  two pop-outs.
+
+### 4.9 Closing a pane window: drafts and live work
 
 - **A draft.** `useDoc` flushes on `pagehide` and `beforeunload`
-  (`useDoc.ts:382`). A save is a socket round trip, and whether it completes
-  inside a closing WKWebView is **not measured**. Safer, and proposed: the
-  shim handles `CloseRequested` for `companion`, prevents it, asks the page to
-  `leave()` (the same save-and-say used by Dock), and destroys the window on
-  the answer or after a bound (2 s). Text that cannot be saved keeps the
-  window open with its banner. That is the pane's existing rule.
-- **A live chat.** A conversation is its own tmux session
-  (`worktrees~idea~<conv>`). Closing the window does not end it
-  (**checked**: only `idea_conversation_close` does). It keeps running and
-  shows in the main window's idea view, its bulb in the nav.
-- **`main` closes.** The companion goes with it (`companion::main_closed`),
-  unchanged.
-
-### 4.5 Two windows on one idea
-
-Allowed today and kept: blur saves, a clean copy reloads on the other's save,
-and a dirty one gets the "changed under you" banner (workspace-view-design.md
-§4.6, measured there). With slice 4 the nav no longer opens a popped-out idea
-in main, so the case needs the card's **Open it here** on purpose.
-
-### 4.6 Memory files
-
-The companion also floats a workspace's memory files (`MemoryDoc.tsx`,
-`MemorySide`). Keep that: it is the same one-document window. Pop out from a
-memory file follows the same close-forgets rule.
+  (`useDoc.ts:382`). Whether that save completes in a closing WKWebView is
+  **not measured** (`(main)` is measuring it in the VM). Proposed either way:
+  the shim handles `CloseRequested` for `pane-*`, prevents it, asks the page to
+  `leave()`, and destroys the window on the answer or after 2 s. Text that
+  cannot be saved keeps the window open with its banner.
+- **A live agent, conversation or shell.** Closing a window detaches; it never
+  ends anything (tmux sessions and dock shells keep running, **read**:
+  `term.rs:335`, "detach, never kill"). It shows in main as before.
 
 ## 5. What gets deleted and what is kept
 
-| Deleted (slice 5) | Kept |
+| Deleted (step 7) | Kept |
 |---|---|
-| `Companion.tsx`'s `IdeaList`, its filter, multi-select, row menu, combine/plan pickers (moved to main in slice 3) | The companion bundle, `vite.companion.config.ts`, `companion.json`, `companion.rs` (`open`, `close`, `beside`, `stays`) |
-| `companion::reopens_at_launch` and its call at `lib.rs:507` | `window-state.json`'s `companion` slot (frame, `open`, zoom) |
-| The rail bulb's "open the Ideas window" and ⌘⇧I's: both now show the Ideas group | `doc/handoff.ts` (`FLOAT`, `DOCK`) and `doc-handoff-check.mjs` |
-| Window → Ideas, File → New Idea's routing to the companion (`menu_ideas`, `winmenu.rs`): New Idea makes one in main | `menu_ideas` itself (it gates the File item on the beta) |
-| `openIdeaConv`'s float (`App.tsx:7400`): a bulb row opens the conversation in main | `IdeaConv.tsx`'s rows and glyph |
+| `app/companion/` (Companion, MemoryDoc, main.tsx, zoom.ts, linkguard.ts, companion.css; IdeaChat, PlanPanel, IdeaRelate moved out in steps 3 and 4) | `app/src/doc/` (the pane), `app/src/ideas/` |
+| `vite.companion.config.ts`, the companion build in `package.json` | `window-state.json`'s `companion` slot: not written, not read, not erased |
+| `companion.rs` (`beside` and `stays` move to `pane.rs`), `capabilities/companion.json` | `menu_ideas` (gates File → New Idea on the beta) |
+| `companion::reopens_at_launch` and `lib.rs:507` | `IdeaConv.tsx`'s rows and glyph |
+| `doc/handoff.ts`, `doc-handoff-check.mjs` | `beta_ideas` |
+| `Scope::Companion` in `winmenu.rs` | |
 
-**Checks that read the companion and must change with it:** `ideas-browser.mjs`,
-`ideas-pane-browser.mjs`, `ideas-sessions-browser.mjs`,
+**Checks that read the companion and move to main or the pane window:**
+`ideas-browser.mjs`, `ideas-pane-browser.mjs`, `ideas-sessions-browser.mjs`,
 `ideas-workspaces-browser.mjs`, `idea-conv-error-browser.mjs`,
 `ideas-relate-check.mjs`, `ideas-quote-check.mjs`, `plans-browser.mjs`,
 `documents-float-browser.mjs`, `beta-browser.mjs`, `beta-check.mjs`,
 `menu-check.mjs`, `editor-boundary-check.mjs`, `zoom-check.mjs`,
-`reconnect-check.mjs`. Most drive the companion page against the mock; they
-move to driving main, which is the bulk of slice 5's work.
+`reconnect-check.mjs`. Move them step by step, not at the end.
 
 **Downgrade** (AGENTS.md, "Retiring a key from `ui-state.json` breaks a
 DOWNGRADE"):
 
-- No `ui-state.json` key is added or retired. `beta_ideas` stays.
-- `window-state.json`: the new build stops reading `companion.open` and keeps
-  writing it. An older build reopens a companion that was open at the last
-  quit. Harmless: it opens its own list, as it always did.
-- localStorage: `wt.ideas.held` is new; an older build ignores it. `FLOAT` and
-  `DOCK` keys are unchanged, so an older companion still answers a newer main.
-- An older companion with a newer main: the older one still has its list, so
-  nothing is lost in either direction.
+- No `ui-state.json` key is added or retired; the pane window never writes it.
+- `window-state.json`: the new build leaves the `companion` slot as it found
+  it. An older build that finds `open: true` reopens its Ideas window: harmless.
+- localStorage `wt.ideas.show`/`wt.main.doc` stop being written. An older
+  build's handoff just finds no ask.
 
 ## 6. The beta flag
 
-**Recommendation: stay behind `beta_ideas`. No new flag.** This is the Ideas
-feature changing shape, not a second feature, so the one-flag rule ("a second
-feature never goes under an existing flag", `beta.ts`) is not crossed.
+**Recommendation, as the owner decided: ideas in main stay behind
+`beta_ideas`.** It is the Ideas feature changing shape, so no second flag.
 
-- Off: no Ideas group, no idea view, no Pop out, no rail bulb (as today).
-- `beta.ts`'s `what` text changes: "Adds Ideas to the nav (the Workspaces
-  view) … and a window to pop one out into."
-- `wsview.ts`'s rule that Plan and Ideas tabs are Ideas' stays.
-- Linked conversations (#746) stay under `ideas && chats` (`ideaConvsOn`,
-  `App.tsx:6931`), unchanged.
+**General pop-out is a different feature**, for places and chats, and has
+nothing to do with Ideas. By the one-flag rule (`beta.ts`) it gets its own
+entry: `beta_pop_out`, "Pop out a lane, a chat or an idea into its own
+window." Ideas' Pop out then needs both switches. See D8.
 
-If the owner wants to try the main-window form while the old window stays the
-default, that would be a new entry (`beta_ideas_main`), with its own
-checkbox. I do not recommend it: two forms of one feature to test against.
+`beta.ts`'s Ideas words change to: "Adds Ideas: the lightbulb in the rail opens
+them, and ⌘⇧I. …"
 
 ## 7. Remote and paired devices
 
-- **Every idea row is console only today.** All `idea_*`, `plan_*`,
-  `workspace_*_idea*` and `ideas_list` rows are `HostConsole`
-  (`dispatch.rs:1344-1515`). A paired device's grant reaches none of them.
-- **The remote door does not draw workspaces at all**: `App.tsx:6959` sets the
-  list to null when `remoteHost()` is set. The Ideas group is drawn from the
-  same data plus `ideas_list`, so it is absent there too. Gate it on
-  `remoteHost() === null` explicitly, as `wsTerminalAvailable` is
-  (`App.tsx:5987`), rather than by accident.
-- **Pop out on a remote-door window:** none. The companion is a loopback
-  client of this machine's serve.
-- **Nothing moves to a device.** This change adds no row and widens none.
+- **Every idea row is console only today**: all `idea_*`, `plan_*`,
+  `workspace_*_idea*` and `ideas_list` are `HostConsole`
+  (`dispatch.rs:1344-1515`).
+- **The remote door does not draw workspaces** (`App.tsx:6959`). Gate the
+  drawer and the idea view on `remoteHost() === null` explicitly, as
+  `wsTerminalAvailable` is (`App.tsx:5987`).
+- **Pop out** is not offered on a remote-door window (§4.7).
+- **No row is added for a device, and none is widened.** The shim's
+  `pane_windows` is client-local.
 
 ## 8. Risks
 
 | Risk | Read or measured | Mitigation |
 |---|---|---|
-| A save on window close does not complete | Assumed: flush on `pagehide` is in code, its completion in a closing WKWebView is not measured | The shim's `CloseRequested` round trip (§4.4); measure it in the sandbox before slice 4 lands |
-| App.tsx grows again | Read: 13,119 lines | New code in `app/src/ideas/`; App holds only the selection and the nav slot |
-| A stale "popped out" key sends clicks to a window that is gone | Read: main is never told today | `companion_open` shim check before acting (§4.3) |
-| The owner's Ideas group is empty | Measured: 7 of 7 linked or assigned | All ideas (N) row always present; D1 |
-| `MainDoc.ws` nullable touches every `mainDoc.ws` read | Read: about 28 lines in App.tsx read a document's `.ws` | One helper; `tsc` finds every site |
-| Mock answers instantly | AGENTS.md | Drive the pop-out and close path in `sandbox.sh --app` once, by hand |
-| The companion's browser checks are the larger part of slice 5 | Read: 15 scripts | Move them slice by slice, not at the end |
+| A save on window close does not complete | Assumed: flush on `pagehide` is in code, its completion in a closing WKWebView is not measured | The shim's `CloseRequested` round trip (§4.9); `(main)` is measuring it in the VM |
+| Step 5 (lifting about 1,100 lines of JSX and the state they read out of App.tsx) regresses main | Read: `App.tsx:11127-12253` | Its own lane, landed alone, no behaviour change; the existing browser checks are its gate |
+| A second writer of `ui-state.json` | Read: whole-blob save, `settings.ts:1090`; `loadSettings` can itself save on migration (`settings.ts:1082`) | The pane entry reads with a no-save variant; a check fails on `saveSettings` reachable from `app/src/pane/` |
+| A one-shot event lands in a pane window | Read: `scope::ONE_SHOT` goes to every socket that declared it | The pane entry declares none; a check holds its listen list |
+| A terminal attached twice fights over size | Read: `window-size latest`, `tmux.rs:774` | Main never attaches a popped-out place (§4.6) |
+| A dock shell attached twice goes silent | Read: one sink, `term.rs:357-370` | Same rule |
+| Capability globs on window labels | Assumed | Check first in step 6; else one label per kind with a counter in the capability list |
+| Mock answers instantly; windows are not in the mock | AGENTS.md | Drive pop-out, close and dock once in `sandbox.sh --app`, by hand |
+| App.tsx grows | Read: 13,119 lines | New code in `app/src/ideas/`, `app/src/workbench/`, `app/src/pane/` |
 
 ## 9. Decisions for the owner
 
-1. **D1. Does a linked idea also stay in the Ideas group?** Recommended: **no**,
-   as you said; the group always ends with **All ideas (N) ▸**, the one place
-   that lists every idea. (Today every one of your 7 is linked, so without
-   that row the group is empty.)
-2. **D2. Where is the Ideas group?** Recommended: **top of the Workspaces
-   view**, folded state kept like a workspace's. Not in All projects; the rail
-   bulb switches views.
-3. **D3. One popped-out window, or one per idea?** Recommended: **one**, the
-   second Pop out replacing the first (refused while it holds unsaved text).
-   A window per idea needs per-label capabilities, winstate slots and menu
-   routing; it can follow if one is not enough.
-4. **D4. A linked idea, clicked in its workspace: workspace tab or idea view?**
-   Recommended: **its workspace's Ideas tab, as today**, with "Open on its
-   own" in its `⋯` for the idea view (conversations, relations).
-5. **D5. Does the frame of the popped-out window stay remembered?**
-   Recommended: **yes**. "Forget" covers whether it is popped out, not where
-   it sat.
-6. **D6. Beta.** Recommended: **stay behind `beta_ideas`**, no new flag (§6).
-7. **D7. Ship order.** Recommended: **slices 1 and 2 as the fast-follow**,
-   3 to 5 in the release after. The Ideas window keeps its list until 5.
+Decided: D1 yes, D2 top of Workspaces (now: a drawer, below), D4 yes, D6 yes,
+D7 one workstream.
+
+1. **D2'. Drawer or nav group?** Recommended: **the drawer** from the rail's
+   bulb, over the nav, in both nav views (§2).
+2. **D3. One pane window per selection, many at once?** Recommended: **yes**,
+   one window per popped-out thing, as many as wanted.
+3. **D5. Are pane windows' frames remembered?** Recommended: **no**. Each opens
+   beside main, cascaded. "Close forgets" then covers the frame too.
+4. **D8. Is general pop-out its own beta (`beta_pop_out`)?** Recommended:
+   **yes**, by the one-flag rule. Ideas' Pop out needs both.
+5. **D9. Does a pane window get "Open in editor" and "Open in terminal" (main's
+   open-path and client-local rows)?** Recommended: **yes**, through
+   `onhost.ts` as main does, with `pane.json` carrying exactly those rights.
+6. **D10. Back to main docks, or only focuses main?** Recommended: **it docks**
+   (§4.5); ⌘` focuses.
+7. **D11. Pop out on a remote-door window?** Recommended: **not now** (§4.7).
+8. **D12. The workbench lift (step 5) as its own lane, started now, beside the
+   ideas steps?** Recommended: **yes**. It is the longest step and gates step 6.
 
 ## 10. Suggestions for AGENTS.md (not made here)
 
-- The CodeMirror paragraph names "the Ideas window is the floated form of the
-  same pane". After slice 5, add: "the Ideas window holds one document and
-  its conversations; ideas are listed only in the main window's nav".
-- A line under the Tauri rules: "the companion's close is a round trip
-  (save, then destroy); a window that closes on its own may lose a save".
-  Only once §4.4 is measured.
+- The CodeMirror paragraph says "the Ideas window is the floated form of the
+  same pane". After step 7: "a pane window (`app/pane.html`) hosts any
+  popped-out selection; it never writes `ui-state.json` and never starts
+  serve".
+- A Tauri rule: "a pane window never attaches a terminal or a dock shell that
+  main also attaches: tmux sizes to the latest client, and a dock shell has
+  one sink".
+- Once §4.9 is measured: whether a window that closes on its own may lose a
+  save.
