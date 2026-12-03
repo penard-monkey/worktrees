@@ -145,7 +145,10 @@ for (const r of ROWS) {
   ok(`the mock answers ${r}`, mock.includes(`case "${r}":`));
 }
 const mcp = read("../../crates/worktrees-cli/src/mcp.rs");
-ok("no MCP tool reaches a workspace", !/workspace_(create|rename|remove|set_projects|reorder|set_color)|workspaces_list/.test(mcp));
+const mcpWorkspaceTools = [...mcp.matchAll(/\btool\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((name) => name.includes("workspace"));
+eq("MCP offers exactly the five organizing workspace tools", mcpWorkspaceTools, ["list_workspaces", "create_workspace", "rename_workspace", "workspace_add_project", "workspace_remove_project"]);
+const forbiddenWorkspaceTools = ["workspace_remove", "workspace_reorder", "workspace_set_color", "workspace_set_projects", "workspaces_list"];
+eq("MCP has no workspace removal, reorder, color, set-projects or serve-list tool", mcpWorkspaceTools.filter((name) => forbiddenWorkspaceTools.includes(name)), []);
 
 // ── 2b. the card colors: ONE palette, by name, in five places ──
 // Core's COLORS decides what the file may hold, the page's WS_COLORS what the
