@@ -13,7 +13,8 @@
 //! `typed_line_ok` and empty-composer and no-prompt checks for `idea_send`
 //! and `idea_answer_text` — `agent_send`'s path with a second, console-only
 //! door (C14) — and one lock per conversation where a place has the place
-//! lock. No slash commands and no attachments from this chat (phase S).
+//! lock. Attachments are stored in the conversation's folder and sent
+//! through the same console door. These chats take no slash commands.
 //!
 //! **An ended conversation still reads**: its transcript is found by the
 //! session id the record chose before the launch, so `idea_turns` answers
@@ -156,6 +157,13 @@ pub fn idea_answer_text(ctx: &Ctx, id: String, conv: String, choice: u32, finger
 
 pub fn idea_answer_many(ctx: &Ctx, id: String, conv: String, choices: Vec<u32>, fingerprint: String) -> Result<Value, String> {
     agents::answer_many_at(ctx, &locus(ctx, &id, &conv)?, choices, fingerprint)
+}
+
+/// Store a file in a conversation and answer with its path from Claude's cwd.
+pub fn idea_attach(ctx: &Ctx, id: String, conv: String, name: String, data: String) -> Result<Value, String> {
+    let bytes = worktrees_core::attach::decode(&data)?;
+    let stored = sessions::put_attachment_at(ctx.ideas_dir(), &id, &conv, &name, &bytes)?;
+    Ok(agents::attached_json(stored, &bytes))
 }
 
 /// `idea_send`: `agent_send`'s body, into the conversation's own session.

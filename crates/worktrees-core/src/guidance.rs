@@ -108,7 +108,8 @@ pub const SKILL_MD: &str = include_str!("guidance/SKILL.md");
 /// 6: showing the user an image in the chat view (`.worktrees-attachments/`).
 /// 7: lanes stay local; (main) pushes, opens the PR and merges.
 /// 8: the ideas tools: read from any place, written from (main).
-pub const VERSION: u32 = 8;
+/// 9: subscribe to a lane when you start it; a lane reports before it stops.
+pub const VERSION: u32 = 9;
 
 /// The rule plus where the how-to lives, for the channels that take a prompt
 /// rather than a skill (pi's `--append-system-prompt`, Codex's
@@ -713,8 +714,18 @@ fn prompt_plugin_files(bin: &Path) -> Result<Vec<(String, String)>, String> {
         "command": image_hook_command(),
         "timeout": 10,
     }] }]);
+    // The one hook besides the image rule that prints: a lane that finished
+    // without reporting reaches this place's Claude at its next prompt, and at
+    // a start, resume, clear or compact (`lanefinish`). It never blocks or
+    // fails the prompt: stderr discarded, `|| true`, and it reads no prompt.
+    let notice = |arg: &str| {
+        serde_json::json!({ "type": "command", "command": format!("{q} agent-hook lane-notice {arg} 2>/dev/null || true"), "timeout": 10 })
+    };
+    let mut image = image;
+    image[0]["hooks"].as_array_mut().map(|h| h.push(notice("session")));
+    let prompt = serde_json::json!([{ "hooks": [notice("prompt")] }]);
     let hooks = serde_json::to_string_pretty(&serde_json::json!({
-        "hooks": { "PermissionRequest": hook("permission-request"), "SessionEnd": hook("session-end"), "SessionStart": image }
+        "hooks": { "PermissionRequest": hook("permission-request"), "SessionEnd": hook("session-end"), "SessionStart": image, "UserPromptSubmit": prompt }
     }))
     .map_err(|e| e.to_string())?;
     Ok(vec![
@@ -1506,7 +1517,19 @@ mod tests {
         assert!(dir.ends_with("claude-prompt") && dir.starts_with(root.join("agent")), "{}", dir.display());
         let hooks: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("hooks/hooks.json")).unwrap()).unwrap();
         let events: Vec<&String> = hooks["hooks"].as_object().unwrap().keys().collect();
-        assert_eq!(events, ["PermissionRequest", "SessionEnd", "SessionStart"]);
+        assert_eq!(events, ["PermissionRequest", "SessionEnd", "SessionStart", "UserPromptSubmit"]);
+        // The lane-finish notice (`lanefinish`): at every prompt, and after the
+        // image rule at a start. Stdout is kept (it is what reaches the model);
+        // stderr is dropped and the command ends `|| true`, so it never fails a prompt.
+        assert_eq!(
+            hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
+            "'/opt/wt bin/worktrees' agent-hook lane-notice prompt 2>/dev/null || true"
+        );
+        assert!(hooks["hooks"]["UserPromptSubmit"][0].get("matcher").is_none());
+        assert_eq!(
+            hooks["hooks"]["SessionStart"][0]["hooks"][1]["command"],
+            "'/opt/wt bin/worktrees' agent-hook lane-notice session 2>/dev/null || true"
+        );
         let command = |event: &str| hooks["hooks"][event][0]["hooks"][0]["command"].as_str().unwrap().to_string();
         assert!(hooks["hooks"]["PermissionRequest"][0].get("matcher").is_none(), "every tool's prompt");
         assert_eq!(command("PermissionRequest"), "'/opt/wt bin/worktrees' agent-hook permission-request >/dev/null 2>&1 || true");
@@ -1528,6 +1551,15 @@ mod tests {
                 assert_eq!(out.status.code(), Some(0), "{event} with {}", bin.display());
                 assert!(out.stdout.is_empty(), "{event}: {}", String::from_utf8_lossy(&out.stdout));
             }
+        }
+        // The notice hook prints on purpose, but a binary that is missing or exits 2
+        // still leaves the prompt alone: exit 0, whatever it did.
+        for bin in [root.join("missing/worktrees"), root.join("bad-worktrees")] {
+            let dir = materialize_prompt_in(&root, &bin).unwrap();
+            let hooks: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("hooks/hooks.json")).unwrap()).unwrap();
+            let cmd = hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].as_str().unwrap();
+            let out = crate::proc::run_deadline_stdin({ let mut c = crate::childenv::command("/bin/sh"); c.args(["-c", cmd]); c }, b"{}".to_vec(), 10).unwrap();
+            assert_eq!(out.status.code(), Some(0), "lane-notice with {}", bin.display());
         }
         let _ = std::fs::remove_dir_all(&root);
     }

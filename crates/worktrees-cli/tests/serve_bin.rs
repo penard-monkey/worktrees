@@ -844,6 +844,14 @@ fn a_tidy_chat_opens_on_the_engines_file_and_one_runs_at_a_time() {
     assert!(start == tidy(&home) || start == tidy(&std::fs::canonicalize(&home).unwrap()), "the engine's tidy file: {start}");
     assert_eq!(std::fs::read_to_string(folder.join(&id).join("memory/MEMORY.md")).unwrap(), long, "the engine never cuts it");
 
+    // The binary returns a path the agent can read from its actual launch cwd.
+    let bytes = b"attachment in the workspace launch folder\n";
+    let data = worktrees_api::files::b64_encode(bytes);
+    let uploaded = call("workspace_attach", json!({ "id": id, "conv": conv, "name": "notes.txt", "data": data })).unwrap();
+    let attach = uploaded["path"].as_str().unwrap();
+    assert!(attach.starts_with("memory/files/"), "{uploaded}");
+    assert_eq!(std::fs::read(Path::new(&got[0]).join(attach)).unwrap(), bytes);
+
     let e = call("workspace_chat_tidy", json!({ "id": id })).unwrap_err();
     assert_eq!(e, worktrees_core::workspacechats::ERR_TIDY_RUNNING);
     let l = call("workspace_chats", json!({ "id": id })).unwrap();

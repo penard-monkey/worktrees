@@ -237,6 +237,9 @@ fn sweep_in(dir: &Path, now: std::time::SystemTime) {
 pub fn cmd_agent_hook(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         Some("--version") => println!("{HOOK_VERSION}"),
+        // The one hook of the three that PRINTS (stdout reaches the model):
+        // lanes that finished and never reported (`lanefinish`).
+        Some("lane-notice") => return crate::lanefinish::cmd_lane_notice(&args[1..]),
         Some(event @ ("permission-request" | "session-end")) => {
             std::panic::set_hook(Box::new(|_| {}));
             let _ = std::panic::catch_unwind(|| hook(event, dir().as_deref(), &mut std::io::stdin()));

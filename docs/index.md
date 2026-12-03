@@ -57,7 +57,7 @@ keeps running.
 
 ## Desktop app
 
-A place, its branch state, and its embedded terminal — with a dock that browses
-and renders the worktree's files.
+A place's chat with its agent — replies, tool calls, and a question to answer —
+with the same session one click away in the terminal.
 
-<img src="media/desktop-session.png" width="820" alt="worktrees desktop app — a place with its embedded terminal">
+<img src="media/desktop-chat.png" width="820" alt="worktrees desktop app — a place's chat with a Markdown reply and a question to answer">

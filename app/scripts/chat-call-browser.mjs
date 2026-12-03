@@ -98,7 +98,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   check(true, `${name}: Space opens it`);
 
   // ── the poll, and the fold ──
-  await page.evaluate(() => window.__mock.agentReply("/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees/messaging", "A new reply."));
+  await page.evaluate(() => window.__mock.agentReply("/Users/demo/workspace/cautious-barnacle/.worktrees/messaging", "A new reply."));
   await page.locator(".chat-bubble-agent", { hasText: "A new reply." }).waitFor();
   await page.evaluate(() => document.querySelector('[data-testid="chat-refresh"]')?.click());
   await settled(page);
@@ -169,7 +169,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => { const e = document.querySelector(".chat-scroll"); e.scrollTop = e.scrollHeight; });
   await settled(page);
-  await page.evaluate(() => window.__mock.agentReply("/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees/messaging", "Followed."));
+  await page.evaluate(() => window.__mock.agentReply("/Users/demo/workspace/cautious-barnacle/.worktrees/messaging", "Followed."));
   await page.locator(".chat-bubble-agent", { hasText: "Followed." }).waitFor();
   await settled(page);
   check((await fromBottom(page)) <= 1, `${name}: and it follows a new reply from there`);

@@ -1,20 +1,18 @@
-// A sent line's attachments (chat attachments, `attach.rs`), for the GUEST's
-// session view: ` [attached: <path>, …]`, the tail `attachLine` (chat.ts)
-// writes. A copy of chat.ts's `splitAttached`, because the guest view may not
-// reach chat.ts (guestview-check.mjs) and chat.ts may gain no import its
-// checks do not stub; chatimage-check.mjs holds the two regexes equal. The
-// host's guest row reads the same tail (`shareimage.rs`, `attached`).
+// Sent attachment suffixes are shared by the desktop and guest chat views.
+// Guests use the default lane prefix. Desktop chat supplies its own prefix.
+const ATTACHED = /^(.*) \[attached: ([^\[\]\r\n]+)\]$/su;
+const BASENAME = /^\d{8}-[0-9a-f]{16}\.[a-z]{2,4}$/u;
 
-const ATTACHED = /^(.*) \[attached: (\.worktrees-attachments\/\d{8}-[0-9a-f]{16}\.[a-z]{2,4}(?:, \.worktrees-attachments\/\d{8}-[0-9a-f]{16}\.[a-z]{2,4})*)\]$/su;
-
-/** A sent line's attachments, split off its end so they can be drawn as
- *  files: what came before ` [attached: …]`, and the paths. Only the host's
- *  own path shape counts; anything else is all text. */
-export function splitAttached(line: string): { text: string; paths: string[] } {
+export function splitAttached(line: string, prefix = ".worktrees-attachments/"): { text: string; paths: string[] } {
   const m = ATTACHED.exec(line);
-  return m ? { text: m[1], paths: m[2].split(", ") } : { text: line, paths: [] };
+  if (m) {
+    const paths = m[2].split(", ");
+    if (paths.every((p) => p.startsWith(prefix) && BASENAME.test(p.slice(prefix.length)))) {
+      return { text: m[1], paths };
+    }
+  }
+  return { text: line, paths: [] };
 }
 
-/** The kind a stored file's extension says (the host chose it from the bytes). */
 export const attachedKind = (path: string): "image" | "pdf" | "text" =>
   /\.(png|jpg|gif|webp)$/.test(path) ? "image" : path.endsWith(".pdf") ? "pdf" : "text";

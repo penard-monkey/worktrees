@@ -1,4 +1,4 @@
-//! The 328 commands, each with its exposure, capability and objects, in ONE
+//! The 330 commands, each with its exposure, capability and objects, in ONE
 //! table.
 //!
 //! A row is `name: Exposure [capability, object, …] => body`, and the macro
@@ -1382,6 +1382,7 @@ commands! { cx, a;
     idea_answer_text: HostConsole [console, idea_conv(conv, id)] => ideasessions::idea_answer_text(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?),
     idea_answer_many: HostConsole [console, idea_conv(conv, id)] => ideasessions::idea_answer_many(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("choices")?, a.get("fingerprint")?),
     idea_send: HostConsole [console, idea_conv(conv, id)] => ideasessions::idea_send(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("text")?),
+    idea_attach: HostConsole [console, idea_conv(conv, id)] => ideasessions::idea_attach(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("name")?, a.get("data")?),
     idea_interrupt: HostConsole [console, idea_conv(conv, id)] => ideasessions::idea_interrupt(&cx.ctx, a.get("id")?, a.get("conv")?),
     // The companion's terminal pane: `term_open` for a conversation, whose
     // session is no place's (`session(…)` refuses it). The client names the
@@ -1526,6 +1527,7 @@ commands! { cx, a;
     workspace_answer_text: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_answer_text(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?),
     workspace_answer_many: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_answer_many(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("choices")?, a.get("fingerprint")?),
     workspace_send: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_send(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("text")?),
+    workspace_attach: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_attach(&cx.ctx, a.get("id")?, a.get("conv")?, a.get("name")?, a.get("data")?),
     workspace_interrupt: HostConsole [console, workspace_chat(conv, id)] => workspacechats::workspace_interrupt(&cx.ctx, a.get("id")?, a.get("conv")?),
     workspace_term_open: HostConsole [console, workspace_chat(conv, id)] => {
         let (session, id) = workspacechats::workspace_term_open(
@@ -1590,7 +1592,7 @@ mod tests {
         Args(v.as_object().cloned().unwrap_or_default())
     }
 
-    /// 328 rows, no duplicates: the command layer's (143 at the extraction;
+    /// 330 rows, no duplicates: the command layer's (143 at the extraction;
     /// host policy's three getters, Kimi's six, the slots pair and
     /// `privacy_denial` since),
     /// Phase 2 slice 5's sixteen — the device rows, pairing and step-up —
@@ -1630,7 +1632,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 328, "the table has 328 commands");
+        assert_eq!(TABLE.len(), 330, "the table has 330 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2053,7 +2055,7 @@ mod tests {
     /// `push_allow_security`); Settings → Agent policy → Limits'
     /// `limits_settings` (`read`) and `set_limits` (`admin`); and the policy
     /// presets' `policy_preset_status` (`read`) and `apply_policy_preset`
-    /// (console); the named workspaces' six (console) and `workspaces_list` (`read`, a device's since iOS phase 1, projected); and the idea board's seven and phase 3's seven (console); phase 4's ten and phase 5's three (console); phase S's sixteen idea-session rows (console); the workspace chats' sixteen and a workspace's memory's nine (console); `read_place_image`, `agent_call_image` and `digest` are `read` (all three refuse a device in the body); the host's sleep hold's `get_keep_awake` (`read`) and `set_keep_awake` (`admin`); disk usage's `disk_usage` and `disk_place_tree` (`read`) and `disk_delete` (`write`); and group chat's
+    /// (console); the named workspaces' six (console) and `workspaces_list` (`read`, a device's since iOS phase 1, projected); and the idea board's seven and phase 3's seven (console); phase 4's ten and phase 5's three (console); phase S's sixteen idea-session rows plus attachments (console); the workspace chats' seventeen and a workspace's memory's nine (console); `read_place_image`, `agent_call_image` and `digest` are `read` (all three refuse a device in the body); the host's sleep hold's `get_keep_awake` (`read`) and `set_keep_awake` (`admin`); disk usage's `disk_usage` and `disk_place_tree` (`read`) and `disk_delete` (`write`); and group chat's
     /// shares: fourteen console rows (`share_*` for the owner, `share_used`, `share_check`, `guest_places_hide`,
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
@@ -2075,7 +2077,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 140), ("stream", 10), ("instruct", 8), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 142), ("stream", 10), ("instruct", 8), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

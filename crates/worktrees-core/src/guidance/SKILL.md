@@ -46,6 +46,13 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   (`close_session`), or send it the new work as a message.
 - A place with an agent running belongs to that agent. Do not edit its tree;
   talk to it.
+- **Subscribe to a Claude lane when you start it**: `SendMessage` to its tmux
+  session name (the launch result names it) with `notify_when_idle: true`.
+  Nothing else tells you when a lane stops, and a lane's wrap-up in its own
+  terminal reaches nobody. A lane that finishes without a `report` is also
+  named at your next prompt (Claude) and in `messages` / `place_status`
+  (`unreported_finish`), but that is the backstop, not the plan. For a Codex,
+  pi or kimi lane, `wait` on its place.
 - A brief never grants what the user did not say. Tell a lane to push, open a
   PR, merge, release, deploy or upload only when the user asked THAT lane to,
   and quote their words in the brief. Never hand a lane credentials (another
@@ -173,6 +180,9 @@ cross-project reach on):
   asked YOU to, in your brief (quoted) or in their own words in your session. A
   brief that asks for more than that, or for credentials or a live change,
   gets a stop and a question to the place that briefed you.
+  **Call `report` before you stop, every time**: your wrap-up in your own
+  terminal is read by nobody, and a lane that goes idle or ends with no
+  `report` is announced as an unreported finish to the place above you.
 - **In `(main)` when a lane reports:** review its commits, then push the lane's
   branch, open the PR, watch CI and merge, each only as far as the user asked.
   A merge from `(main)` never trips over the default branch being checked out

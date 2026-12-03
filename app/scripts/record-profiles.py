@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 
 W, H = 1280, 800
 
-# Same cursor trick record-readme.py uses: the init script runs before <body>
+# Same cursor trick record-readme.cjs uses: the init script runs before <body>
 # exists, so the node insert is deferred to DOMContentLoaded.
 CURSOR_JS = r"""
 (() => {
