@@ -1,5 +1,6 @@
 import { adaptClaude, adaptCodex, adaptKimi, checking, compactUsage, detailMessage, expired, stateLabel, stripLimits, summaryLimit, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
+import { hasUnreported, unreportedTitle, type UnreportedFinish } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType } from "react";
 import { Channel, engineState, grantHas, invoke, listen, remoteHost } from "./ipc";
@@ -370,6 +371,9 @@ type Place = {
   /// Who started this place and where it hangs, resolved by core
   /// (`lineage::Lineage`). The nav's tree is `lineage.parent` alone.
   lineage?: Lineage;
+  /// A lane that finished and never reported to the place its reports go to,
+  /// from the engine (`lanefinish`). Display only: see `lanemark.ts`.
+  unreported_finish?: UnreportedFinish;
 };
 /** `unborn`: the repo was `git init`ed but has no commits — it lists fine, yet
  *  no worktree can be created off an unborn branch. The nav offers the first
@@ -10209,13 +10213,20 @@ function App() {
     const branch = divergent ? <span className="row-branch">↗ {p.branch}</span> : null;
     const marks = glyphs(p, health[repo]?.slugs.has(p.slug));
     const draft = draftPaths.get(p.path);
-    const hasDetails = !!branch || marks.length > 0 || !!draft;
+    const hasDetails = !!branch || marks.length > 0 || !!draft || hasUnreported(p.unreported_finish);
     const agent = liveAgent(p);
     const agentMark = <AgentMark agent={agent} model={agent ? p.agent_sessions?.[agent]?.model : null} />;
     const facts = <>
       {marks.map((g, i) => <span key={i} className={"g " + g.cls} title={g.title}>{g.text}</span>)}
       {/* A draft is its own signal, outside the glyph limit. */}
       {draft && <span className="g g-draft" title={draftTitle(draft)}>✎</span>}
+      {/* The engine's word that this lane finished and its orchestrator was not told. */}
+      {hasUnreported(p.unreported_finish) && (
+        <span className="g g-unrep" data-testid={`unreported|${p.slug}`} role="img" aria-label={unreportedTitle(p.unreported_finish, ago(p.unreported_finish.finished))} title={unreportedTitle(p.unreported_finish, ago(p.unreported_finish.finished))}>
+          <span className="g-unrep-dot" aria-hidden />
+          <span className="g-unrep-text">unreported</span>
+        </span>
+      )}
     </>;
     const slot = (
       <span className="row-slot">
