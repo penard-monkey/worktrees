@@ -55,6 +55,7 @@ export type Place = {
   declared: Declared;
   lifecycle_effective: string;
   lineage?: Lineage;
+  unreported_finish?: { finished: number; ended: boolean; ahead: number; reports_to: string };
 };
 export type Stray = { path: string; branch: string | null; slug: string };
 export type Snapshot = { repo: string; prefix: string; places: Place[]; unborn?: boolean; strays?: Stray[] };
@@ -128,6 +129,7 @@ function place(prefix: string, root: string, o: Opt): Place {
     profile_name: o.profile_name ?? null,
     profile_stale: o.profile_stale ?? false,
     ...(o.lineage ? { lineage: o.lineage } : {}),
+    ...(o.unreported_finish ? { unreported_finish: o.unreported_finish } : {}),
   };
 }
 
@@ -372,6 +374,7 @@ function brokenRepo(): ProjectView {
 export function laneTreeRepo(): ProjectView {
   const root = "/Users/demo/workspace/lane-tree";
   const P = "lanes";
+  const unreported = new URLSearchParams(location.search).has("unreported");
   const T0 = NOW - 3 * DAY;
   const by = (place: string, at = T0 + 3600): Link => ({ place, at });
   const live = (slug: string, harness: Harness = "claude") => ({
@@ -389,9 +392,11 @@ export function laneTreeRepo(): ProjectView {
   const places: Place[] = [
     place(P, root, { slug: "(main)", branch: "main", is_main: true, created_epoch: T0 - DAY, ...live("(main)") }),
     lane("orchestrator", { declared: { last_opened_epoch: NOW - 600, last_worked_epoch: NOW - 300 } }),
-    lane("feat-docs", { declared: { started_by: by("orchestrator") } }),
+    // `?unreported` (with `?lanes`): lanes the engine says finished without
+    // reporting (`lanefinish`). feat-docs went idle; critique's session ended.
+    lane("feat-docs", { declared: { started_by: by("orchestrator") }, ...(unreported ? { unreported_finish: { finished: NOW - 12 * 60, ended: false, ahead: 2, reports_to: "orchestrator" } } : {}) }),
     lane("view-combined", { declared: { started_by: by("orchestrator"), lifecycle: "closed", last_opened_epoch: NOW - 9 * DAY } }, false),
-    lane("critique", { declared: { started_by: by("view-combined", T0 + 7200) } }),
+    lane("critique", { declared: { started_by: by("view-combined", T0 + 7200) }, ...(unreported ? { unreported_finish: { finished: NOW - 3 * 3600, ended: true, ahead: 0, reports_to: "(main)" } } : {}) }),
     lane("probe-fonts", { declared: { started_by: by("critique", T0 + 9000) } }),
     lane("view-kimi", { ...live("view-kimi", "kimi"), declared: { started_by: by("orchestrator") } }),
     lane("design-chats", { declared: { lifecycle: "closed", last_opened_epoch: NOW - 9 * DAY } }, false),

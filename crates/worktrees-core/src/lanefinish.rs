@@ -333,6 +333,15 @@ impl<'a> Reader<'a> {
         out
     }
 
+    /// Every lane's own unreported finish, each with the place ITS reports
+    /// route to (the nav's mark on the lane's row), oldest first.
+    pub fn all_finishes(&self) -> Vec<Finish> {
+        let mut out: Vec<Finish> =
+            self.places.iter().filter(|r| !r.is_main && self.has_brief(&r.slug)).filter_map(|r| self.finish_of(&r.slug)).collect();
+        out.sort_by_key(|f| (f.finished, f.lane.clone()));
+        out
+    }
+
     fn has_brief(&self, slug: &str) -> bool {
         self.path(slug).is_some_and(|p| std::fs::symlink_metadata(Path::new(p).join(ops::BRIEF_PATH)).is_ok_and(|m| m.file_type().is_file()))
     }
@@ -348,6 +357,133 @@ fn newest_transcript(root: &Path, path: &str) -> Option<PathBuf> {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .max()
         .map(|(_, p)| p)
+}
+
+// ── the nav's mark, and the cache that keeps the poll cheap ─────────────────
+
+/// What a place's snapshot row carries as `unreported_finish`: lane-free
+/// facts only (times, a count, the place its reports go to). The commits'
+/// names stay out: a row reaches paired devices.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub finished: i64,
+    pub ended: bool,
+    pub ahead: u32,
+    pub reports_to: String,
+}
+
+impl From<&Finish> for Mark {
+    fn from(f: &Finish) -> Mark {
+        Mark { finished: f.finished, ended: f.ended, ahead: f.ahead, reports_to: f.reports_to.clone() }
+    }
+}
+
+/// The lanes of `p` that could have a finish: places under `.worktrees/` with a
+/// brief. A directory read and a stat each, no git, no tmux.
+pub fn briefed_lanes(p: &Project) -> Vec<(String, String)> {
+    p.worktree_dirs()
+        .into_iter()
+        .filter(|d| std::fs::symlink_metadata(Path::new(d).join(ops::BRIEF_PATH)).is_ok_and(|m| m.file_type().is_file()))
+        .map(|d| (Path::new(&d).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), d))
+        .collect()
+}
+
+fn stat_key(path: &Path) -> String {
+    match std::fs::metadata(path) {
+        Ok(m) => {
+            let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            format!("{}:{t}", m.len())
+        }
+        Err(_) => "-".into(),
+    }
+}
+
+/// Everything that can change an answer, reduced to one string: each lane's
+/// brief and transcript (the live probe's session file, else the project
+/// folder's own stamp, which moves when a session starts), its probes' states,
+/// the message log's stamp and the store's. A few stats and
+/// one directory scan: this is what a poll tick pays when nothing happened.
+pub fn signature(p: &Project, lanes: &[(String, String)]) -> String {
+    let probes = agent::live_probes_in(None);
+    let root = p.claude_config_root();
+    let mut s = String::new();
+    for (slug, path) in lanes {
+        s.push_str(slug);
+        s.push('|');
+        s.push_str(&stat_key(&Path::new(path).join(ops::BRIEF_PATH)));
+        let mine: Vec<&agent::ClaudeProbe> = probes.iter().filter(|q| q.represents_place_agent() && q.place_dir() == path.as_str()).collect();
+        for q in &mine {
+            s.push_str(&format!("|{}:{}:{:?}", q.pid, q.status, q.updated_at));
+            if let Some(f) = agent::probe_transcript(q) {
+                s.push('|');
+                s.push_str(&stat_key(&f));
+            }
+        }
+        s.push('|');
+        s.push_str(&stat_key(Path::new(&crate::project::claude_dir_in(&root, path))));
+        s.push('\n');
+    }
+    s.push_str(&stat_key(&messages::dir(Path::new(&p.git_common))));
+    s.push('\n');
+    s.push_str(&stat_key(&Path::new(&p.main_root).join(".worktrees.places.json")));
+    s.push('\n');
+    s
+}
+
+/// One project's finishes, kept between polls. [`Cache::refresh`] recomputes
+/// only when the [`signature`] (or the poll's tmux fingerprint) moved, or when
+/// `force` says the clock may have (a finish ages out after [`MAX_AGE_SECS`],
+/// and a Codex turn ends in a file nothing here stats).
+///
+/// Two readers share it: the snapshot reads [`Cache::mark`], the poll asks
+/// [`Cache::moved`] and re-lists when it says yes. `moved` compares with what
+/// the POLL last announced, not with what any refresh last saw, so a snapshot
+/// that happened to recompute first cannot swallow the change for every other
+/// client.
+#[derive(Default)]
+pub struct Cache {
+    sig: Option<String>,
+    extra: String,
+    finishes: Vec<Finish>,
+    announced: Vec<Finish>,
+}
+
+impl Cache {
+    /// `extra`: the poll's tmux fingerprint (a session ending moves no file but
+    /// moves that); `None` from a caller that has none, which leaves it as the
+    /// poll last said.
+    pub fn refresh(&mut self, p: &Project, extra: Option<&str>, force: bool) {
+        let lanes = briefed_lanes(p);
+        let sig = signature(p, &lanes);
+        let extra_moved = extra.is_some_and(|e| e != self.extra);
+        if let Some(e) = extra {
+            self.extra = e.to_string();
+        }
+        if !force && !extra_moved && self.sig.as_deref() == Some(sig.as_str()) {
+            return;
+        }
+        self.sig = Some(sig);
+        self.finishes = if lanes.is_empty() { Vec::new() } else { Reader::new(p).all_finishes() };
+    }
+
+    /// Whether the set of finishes differs from the last one this returned
+    /// `true` for. Remembers it.
+    pub fn moved(&mut self) -> bool {
+        if self.finishes == self.announced {
+            return false;
+        }
+        self.announced = self.finishes.clone();
+        true
+    }
+
+    pub fn finishes(&self) -> &[Finish] {
+        &self.finishes
+    }
+
+    /// `slug`'s mark, if it has a finish.
+    pub fn mark(&self, slug: &str) -> Option<Mark> {
+        self.finishes.iter().find(|f| f.lane == slug).map(Mark::from)
+    }
 }
 
 // ── the once-only marker ────────────────────────────────────────────────────
@@ -611,5 +747,22 @@ mod tests {
     #[test]
     fn nothing_pending_prints_nothing() {
         assert_eq!(notices(vec![], "s", false, None, NOW), "");
+    }
+
+    #[test]
+    fn the_cache_announces_a_changed_set_once_and_marks_by_lane() {
+        let mut c = Cache::default();
+        assert!(!c.moved(), "nothing yet is no change");
+        c.finishes = vec![finish("a", NOW - 60)];
+        assert!(c.moved());
+        assert!(!c.moved(), "said once");
+        let m = c.mark("a").unwrap();
+        assert_eq!((m.ended, m.ahead, m.reports_to.as_str()), (false, 1, "(main)"));
+        assert!(c.mark("b").is_none());
+        c.finishes = vec![finish("a", NOW - 60), finish("b", NOW - 30)];
+        assert!(c.moved(), "a second lane is a change");
+        c.finishes.clear();
+        assert!(c.moved(), "a report that empties the set is a change too");
+        assert!(!c.moved());
     }
 }

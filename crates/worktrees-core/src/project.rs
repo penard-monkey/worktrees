@@ -233,7 +233,7 @@ impl Project {
     }
 
     /// Sorted (glob-order) worktree subdirs of `.worktrees/`.
-    fn worktree_dirs(&self) -> Vec<String> {
+    pub fn worktree_dirs(&self) -> Vec<String> {
         let mut dirs: Vec<String> = match std::fs::read_dir(&self.wt_root) {
             Ok(rd) => rd
                 .filter_map(|e| e.ok())

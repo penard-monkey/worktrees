@@ -108,11 +108,40 @@ an idle Claude; see the first open question.
   place: every lane that routes its reports here, finished, unreported. A Codex,
   pi or kimi orchestrator has no hook, but it calls `messages` (and `wait` ends on
   a lane's idle), so this is where it learns. Absent when empty.
-- Nothing is added to `list_places`/`ls --json`: that snapshot is the app's poll
-  and a per-lane transcript read does not belong in it. If the nav should draw
-  the fact (a dot on the place a lane reports to), the app's poll can call
-  `Reader::pending_for` once per place with lanes; written up as an open question,
-  not built.
+- **The nav draws it** (open question 3, built on the owner's "implement 3"). The
+  place row carries `unreported_finish: {finished, ended, ahead, reports_to}` (core's
+  `lanefinish::Mark`: times, a count and a place, no commit names) and the app
+  renders a small amber dot on that lane's own row, titled "Finished 12m ago (2
+  commits ahead) and has not reported to orchestrator" (or "Its session ended 3h
+  ago …"). It is not the status dot and not the afterglow: `unreadOf`/`unseenWork`
+  and the ack never read it, so a visit does not clear it; it goes when the lane
+  reports or a newer turn starts, because the engine stops sending it.
+  - **Cache, not a per-tick derivation.** `Watch::lane_refresh` keeps one
+    `lanefinish::Cache` per project root, with the project itself (a `discover` is
+    ~16 ms). Each poll tick computes a signature from stats alone (every briefed
+    lane's brief, its Claude transcript folder, each probe file, the message log's
+    folder and the store) plus the tmux fingerprint, and re-derives only when it
+    moved, or every 10th tick as a safety beat (a finish also ages out, and a Codex
+    turn ends in a file nothing here stats). The snapshot reads the cache.
+  - **Re-list trigger.** A finished turn moves no tmux, so `host.rs` asks
+    `Cache::moved` (compared with what the POLL last announced, so a snapshot that
+    refreshed first cannot swallow it) and emits `places:changed` when the set of
+    finishes differs. The mark appears within one tick of the finish and clears
+    within one of a `report`: `crates/worktrees-api/tests/lane_marks.rs` proves both
+    and that a tick where nothing moved announces nothing.
+  - **Cost, measured** (release, this repo, 11 places, 10 briefed lanes): 0.2 ms a
+    tick when nothing changed (n=50, median 0.198 ms); about 19 ms when a transcript
+    or message moved (one derivation, project kept); 28 ms for a forced beat; 38 ms
+    for the first tick of a project (discover plus derive).
+  - **Devices.** The field rides on place rows to paired devices: it holds a lane's
+    own slug, times, a count and `reports_to`, a same-project slug the row's
+    `lineage.reports_to` already carries; no commit subjects.
+  - Frontend: `app/src/lanemark.ts` words it and mirrors nothing of the rule;
+    `lanemark-check.mjs` holds the wording, core's `Mark` against the TS type, and
+    that the afterglow never reads it; `lanemark-browser.mjs` holds the render in
+    Chromium and WebKit in all six themes. The words are in the tooltip and an
+    aria-label; the pill is dot-only because the text cost a lane's name its room at
+    the default nav width.
 
 ### 4. The launch tools say it
 
@@ -162,9 +191,7 @@ it and nothing was built on it. A merge touches the same area of `SKILL.md`
    goes idle and "unreported" after each answer. The brief condition and the
    24-hour cap bound it; a stricter rule (only lanes with commits ahead, or only the
    first finish per brief) is one line in `unreported`. Which is right?
-3. **A nav indicator.** Draw "a lane under this place finished unreported" in the
-   app (the app's poll would call `Reader::pending_for`). Worth a cheap per-place
-   cache keyed on the transcripts' sizes?
+3. **A nav indicator.** Built, as above. Still open: a lane's mark could also roll up onto the place it reports to (a dot on the orchestrator's row); not drawn.
 4. **`SendMessage` is counted as a report without checking its recipient.** A lane
    that messages some other session counts as having reported. Checking `input.to`
    against the route's session name is possible; it reads a field of a tool call
