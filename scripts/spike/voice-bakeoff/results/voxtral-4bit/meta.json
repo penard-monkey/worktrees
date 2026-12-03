@@ -1,0 +1,18 @@
+{
+  "name": "voxtral-4bit",
+  "engine": "voxtral",
+  "model": "mlx-community/Voxtral-Mini-4B-Realtime-2602-4bit",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": 480,
+  "realtime_feed": true,
+  "load_s": 0.748,
+  "first_transcription_s": 4.684,
+  "process_start_to_first_text_s": 5.438,
+  "model_size_mb": 3148.8,
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything.",
+  "footprint_mb": 26624.0,
+  "footprint_peak_mb": 26624.0,
+  "mlx_peak_mb": 5350.0,
+  "mlx_active_mb": 3135.7
+}

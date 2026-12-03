@@ -233,7 +233,7 @@ impl Project {
     }
 
     /// Sorted (glob-order) worktree subdirs of `.worktrees/`.
-    fn worktree_dirs(&self) -> Vec<String> {
+    pub fn worktree_dirs(&self) -> Vec<String> {
         let mut dirs: Vec<String> = match std::fs::read_dir(&self.wt_root) {
             Ok(rd) => rd
                 .filter_map(|e| e.ok())
@@ -607,7 +607,12 @@ impl Project {
     /// no per-place git. `ls` has these already; a removal or a report that
     /// has no snapshot reads them here.
     pub fn place_births(&self) -> Vec<(String, Option<i64>)> {
-        self.place_index().into_iter().map(|r| (r.slug, Some(self.clock.stat_birth(&r.path)))).collect()
+        self.births_of(&self.place_index())
+    }
+
+    /// [`Self::place_births`] for a `place_index` already in hand.
+    pub fn births_of(&self, places: &[PlaceRef]) -> Vec<(String, Option<i64>)> {
+        places.iter().map(|r| (r.slug.clone(), Some(self.clock.stat_birth(&r.path)))).collect()
     }
 
     /// The place `here` lies in — the deepest, since places nest under the

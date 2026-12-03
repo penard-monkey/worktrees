@@ -55,9 +55,47 @@ pub struct Watch {
     /// Live kimi lanes, by place path: set by the snapshot (like `codex`)
     /// while kimi itself runs in the place's session.
     kimi: Mutex<HashMap<String, KimiWatched>>,
+    /// Per project root, the project and its lanes' unreported finishes
+    /// (`worktrees_core::lanefinish`): the poll keeps it current and the
+    /// snapshot reads it, so the derivation runs when something it reads moved,
+    /// not every 3 s.
+    lanes: Mutex<HashMap<String, (Project, worktrees_core::lanefinish::Cache)>>,
 }
 
 impl Watch {
+    /// Bring `root`'s finish cache up to date. The project is found once and
+    /// kept (a `discover` is ~16 ms of git); `force` re-finds it and recomputes.
+    /// `false` when `root` is no project.
+    pub fn lane_refresh(&self, root: &str, extra: Option<&str>, force: bool) -> bool {
+        let mut map = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        if force || !map.contains_key(root) {
+            match Project::discover(Path::new(root)) {
+                Ok(p) => {
+                    let cache = map.remove(root).map(|(_, c)| c).unwrap_or_default();
+                    map.insert(root.to_string(), (p, cache));
+                }
+                Err(_) => {
+                    map.remove(root);
+                    return false;
+                }
+            }
+        }
+        if let Some((p, cache)) = map.get_mut(root) {
+            cache.refresh(p, extra, force);
+        }
+        true
+    }
+
+    /// Whether `root`'s set of finishes moved since the poll last said so.
+    pub fn lane_moved(&self, root: &str) -> bool {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner()).get_mut(root).is_some_and(|(_, c)| c.moved())
+    }
+
+    /// `slug`'s `unreported_finish` mark in `root`, from the cache.
+    pub fn lane_mark(&self, root: &str, slug: &str) -> Option<worktrees_core::lanefinish::Mark> {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner()).get(root).and_then(|(_, c)| c.mark(slug))
+    }
+
     /// Which place paths are being watched right now, by harness id.
     ///
     /// The maps themselves stay private — `pi_watch_set` keeps startup memory

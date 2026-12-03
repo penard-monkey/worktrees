@@ -168,7 +168,7 @@ def main():
         page.goto(url)
         page.wait_for_selector(".row", timeout=15000)
         page.wait_for_timeout(700)
-        page.locator(".project-h", has_text="casa-del-valle").first.click(button="right")
+        page.locator(".project-h", has_text="cautious-barnacle").first.click(button="right")
         page.wait_for_selector(".pop-item", timeout=8000)
         page.wait_for_timeout(250)
         tap(page.locator(".pop-item", has_text="Project").first)

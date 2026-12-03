@@ -116,7 +116,7 @@ async function send(page, text) {
   await page.locator('[data-testid="chat-send"]').click();
 }
 const replyCount = () => document.querySelectorAll('[data-testid="chat-agent"]').length;
-const path = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees/messaging";
+const path = "/Users/demo/workspace/cautious-barnacle/.worktrees/messaging";
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   if (only && only !== name) continue;

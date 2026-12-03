@@ -134,9 +134,15 @@ pub fn snapshot(w: &Watch, repo: &str) -> Result<serde_json::Value, String> {
     let effective = worktrees_core::profile::resolve_profile_id_in(&profiles, repo);
     let agent_panes = tmux::PaneList::fetch();
     let probes = worktrees_core::agent::live_probes_in(agent_panes.as_ref());
+    // Lanes that finished and never reported (`lanefinish`), from the cache
+    // the poll keeps; this refresh is a few stats when nothing moved.
+    w.lane_refresh(&project.main_root, None, false);
     if let Some(places) = v.get_mut("places").and_then(|p| p.as_array_mut()) {
         for place in places.iter_mut() {
             let slug = place.get("slug").and_then(|s| s.as_str()).unwrap_or("").to_string();
+            if let Some(mark) = w.lane_mark(&project.main_root, &slug) {
+                place["unreported_finish"] = serde_json::to_value(mark).unwrap_or_default();
+            }
             let canonical = project.session_name(&slug);
             let primary_up = place.pointer("/tmux_session/up").and_then(|b| b.as_bool()).unwrap_or(false);
             let primary_name = place.pointer("/tmux_session/name").and_then(|s| s.as_str()).unwrap_or(&canonical).to_string();

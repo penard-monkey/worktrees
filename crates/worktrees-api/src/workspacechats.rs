@@ -427,6 +427,17 @@ pub fn workspace_answer_many(ctx: &Ctx, id: String, conv: String, choices: Vec<u
     Ok(v)
 }
 
+/// Store one file in the workspace's memory and return its path from the chat's cwd.
+pub fn workspace_attach(ctx: &Ctx, id: String, conv: String, name: String, data: String) -> Result<Value, String> {
+    let bytes = worktrees_core::attach::decode_with_limit(&data, worktrees_core::memory::MAX_FILE_BYTES)?;
+    let lock = life_lock(ctx, &id);
+    let _life = lock.lock().unwrap_or_else(|e| e.into_inner());
+    workspace(ctx, &id)?;
+    chats::find_at(ctx.workspaces_dir(), &id, &conv)?;
+    let stored = worktrees_core::memory::put_attachment_at(ctx.workspaces_dir(), &id, &name, &bytes)?;
+    Ok(agents::attached_json(stored, &bytes))
+}
+
 /// `workspace_send`: `agent_send`'s body, into the chat's own session.
 pub fn workspace_send(ctx: &Ctx, id: String, conv: String, text: String) -> Result<Value, String> {
     let at = locus(ctx, &id, &conv)?;

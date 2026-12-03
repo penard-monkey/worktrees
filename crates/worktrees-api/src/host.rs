@@ -156,6 +156,8 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     let mut wakes = crate::workspacewake::Wakes::default();
     let mut last_models: Option<Vec<(i32, Option<String>)>> = None;
     let mut ticks: u32 = 0;
+    // The finish cache's own safety beat (every ~30 s), as the re-list's.
+    let mut lane_ticks: u32 = 0;
     // Inbox requests the last tick left waiting for a client, for its log line.
     let mut held: usize = 0;
     // Auto-fetch scheduling. The pass runs INLINE on this thread (no extra
@@ -344,6 +346,23 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
                     }
                 }
             }
+        }
+        // Lanes that finished without reporting: the cache recomputes only when
+        // a stat it keeps moved (or `fp` did: a session ended), and a change in
+        // the SET re-lists, because a finished turn moves no tmux.
+        lane_ticks += 1;
+        let lane_force = lane_ticks >= 10;
+        if lane_force {
+            lane_ticks = 0;
+        }
+        let mut lanes_moved = false;
+        for root in read_projects(&pollctx) {
+            if watch.lane_refresh(&root, Some(&fp), lane_force) {
+                lanes_moved |= watch.lane_moved(&root);
+            }
+        }
+        if lanes_moved {
+            pollctx.emit("places:changed", serde_json::Value::Null);
         }
         let ((busy, waiting, models), idea_sessions, chats) = claude_activity(watch, &mut panes, &fp);
         let idea_sessions = if idea_sessions.live.is_empty() { idea_sessions } else { idea_sessions.with_ideas(pollctx.ideas_dir()) };
