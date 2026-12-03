@@ -523,7 +523,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   "idea_relate", "idea_merge", "idea_combine", "idea_split", "idea_related", "idea_versions", "idea_restore",
   "idea_conversations", "idea_conversation_start", "idea_conversation_resume", "idea_conversation_close",
   "idea_conversation_remove", "idea_conversation_rename", "idea_turns", "idea_turn_text", "idea_tool_call",
-  "idea_prompt", "idea_answer", "idea_answer_text", "idea_answer_many", "idea_send", "idea_interrupt", "idea_term_open",
+  "idea_prompt", "idea_answer", "idea_answer_text", "idea_answer_many", "idea_send", "idea_attach", "idea_interrupt", "idea_term_open",
   // named workspaces (idea board phase 2): desktop only (`workspaces_list`
   // is a device's since iOS phase 1, but not this window's: CONSOLE_SHAPED)
   "workspace_create", "workspace_rename", "workspace_remove", "workspace_set_projects",
@@ -531,7 +531,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   // workspace chats: Claude in a workspace's own folder, desktop only
   "workspace_chats", "workspace_chat_start", "workspace_chat_tidy", "workspace_chat_resume", "workspace_chat_fold", "workspace_chat_close", "workspace_chat_remove",
   "workspace_chat_rename", "workspace_turns", "workspace_turn_text", "workspace_tool_call", "workspace_prompt",
-  "workspace_answer", "workspace_answer_text", "workspace_answer_many", "workspace_send", "workspace_interrupt",
+  "workspace_answer", "workspace_answer_text", "workspace_answer_many", "workspace_send", "workspace_attach", "workspace_interrupt",
   "workspace_term_open",
   // group chat's shares (PR A): the owner's acts and listings
   "share_create", "share_again", "share_allow", "share_remove_guest", "share_stop", "guest_places_hide",

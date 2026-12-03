@@ -859,6 +859,16 @@ html[data-guides="off"] .kids > .places::after { display: none; }
 /* An unsent prompt. Dim, not amber: the waiting dot already owns "Claude needs
    input", and this is the quieter cousin — YOU left something half-typed. */
 .g-draft { color: var(--txt-dim); }
+/* A lane that finished and its orchestrator was not told. Hue is a dot on a tint;
+   the words are --txt-hi (measured: --txt-dim on the tint is 2.7:1 in nord and 3.0:1 in tokyo-day; an accent token is a fill, not text). Not the status
+   dot's slot: that one is the afterglow's, and a visit does not clear this. */
+.g-unrep { display: inline-flex; align-items: center; gap: 4px; color: var(--txt-hi); padding: 0 5px 0 4px; border-radius: var(--r-full); background: color-mix(in srgb, var(--warn) 8%, var(--bg-panel)); white-space: nowrap; }
+.g-unrep-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.g-unrep-text { flex: none; }
+/* Dot only: the words cost a lane's name its room at the default nav width
+   ("feat…"), and the tooltip and aria-label carry them. */
+.g-unrep { padding: 3px; }
+.g-unrep-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Which agent is live: the Claude spark or the OpenAI blossom. Text token, no
    hue — the status dot is the row's only colour signal, and a hued mark beside
    it would read as a second state. The SVG's width/height attributes are

@@ -26,7 +26,7 @@ import { hostSendCaps, remoteHost } from "./ipc";
 // What a screen reader is told (VoiceOver): its own line, so the lanes' imports merge apart.
 import { announcement, gather, hear, promptKeyOf, type Bundle, type ChatView, type Heard } from "./chat";
 // Attachments (docs/proposals/chat-attachments.md): their own line, for the same reason.
-import { addAttachments, attachProblem, removeAttachment, sizeWords, splitAttached, isDesk, type Attachment, type IdeaConv } from "./chat";
+import { addAttachments, attachProblem, removeAttachment, sizeWords, attachmentPrefix, isDesk, type Attachment, type IdeaConv } from "./chat";
 import { loadCommands, ranItems, sendCommand, type SlashCommand } from "./chat";
 import { chatLinkAction } from "./chatlink";
 import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands, menuFor, slashDraft, sourceWord, type Armed } from "./slash";
@@ -39,6 +39,7 @@ import { chatImageNode } from "./chatImageNode";
 import { useDocPathLinks } from "./useDocPathLinks";
 import { BeforeCommit, useStickToBottom } from "./stickToBottom";
 import { escapeDepth, useEscape } from "./useEscape";
+import { attachedKind, splitAttached } from "./attached";
 import "./ChatPane.css";
 
 /** While the agent works, the one visible chat re-reads its turns this often:
@@ -611,7 +612,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
     case "earlier":
       return <li className="chat-note">This turn began before the transcript window: its message isn’t shown.</li>;
     case "user": {
-      const sent = splitAttached(it.text);
+      const sent = splitAttached(it.text, attachmentPrefix(props.target));
       return (
         <li className="chat-row chat-row-user">
           <div className="chat-bubble chat-bubble-user" role="group"
@@ -662,7 +663,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
         </li>
       );
     case "pending": {
-      const sent = splitAttached(it.p.text);
+      const sent = splitAttached(it.p.text, attachmentPrefix(props.target));
       return (
         <li className="chat-row chat-row-user">
           <div className="chat-bubble chat-bubble-user chat-bubble-pending" data-testid="chat-pending">
@@ -697,9 +698,6 @@ function NoticeItem({ it }: { it: Extract<Item, { k: "notice" }> }) {
   }
 }
 
-/** The kind a stored file's extension says (the host chose it from the bytes). */
-const kindOf = (path: string): "image" | "pdf" | "text" =>
-  /\.(png|jpg|gif|webp)$/.test(path) ? "image" : path.endsWith(".pdf") ? "pdf" : "text";
 const KIND_WORD = { image: "Image", pdf: "PDF", text: "Text file" } as const;
 
 /** The files a sent message named, under its text: the host's names, which
@@ -709,8 +707,8 @@ function SentFiles(props: { paths: string[] }) {
     <ul className="chat-sent-files" aria-label={props.paths.length === 1 ? "1 attached file" : `${props.paths.length} attached files`} data-testid="chat-sent-files">
       {props.paths.map((p) => (
         <li key={p} className="chat-sent-file" title={p}>
-          {kindOf(p) === "image" ? <Icons.Image size={12} className="chat-file-kind" /> : <Icons.FileText size={12} className="chat-file-kind" />}
-          <span className="sr-only">{KIND_WORD[kindOf(p)]}: </span>{p.split("/").pop()}
+          {attachedKind(p) === "image" ? <Icons.Image size={12} className="chat-file-kind" /> : <Icons.FileText size={12} className="chat-file-kind" />}
+          <span className="sr-only">{KIND_WORD[attachedKind(p)]}: </span>{p.split("/").pop()}
         </li>
       ))}
     </ul>
@@ -1240,17 +1238,18 @@ function Composer(props: {
   const text = v.draft;
   const files = v.attachments.length;
   const rules = sendRulesFor(props.harness, remoteHost() !== null, hostSendCaps());
+  const prefix = attachmentPrefix(target);
   // A line that starts with `/` is a slash command: the session's own list
   // (`agent_commands`) decides what it may be, and `agent_command` runs it.
   const slash = isDesk(target) ? null : slashDraft(text);
   const cmds = v.commands.data?.commands ?? null;
   const own = slash
     ? (files ? "Files go with a message, not a command: remove them, or write a message." : commandProblem(cmds, text, (a) => draftProblem(a)) ?? (v.commands.error && !cmds ? commandWords(v.commands.error, agent).line : null))
-    : files ? attachProblem(text, files, rules) : draftProblem(text, "message", rules);
+    : files ? attachProblem(text, files, rules, prefix) : draftProblem(text, "message", rules);
   // The quote's own trouble, or the two being too long together: said as the
   // quote's, since removing it is what helps.
   const quote = props.quote?.on ? props.quote.text : null;
-  const withIt = quote && !own ? draftProblem(withQuote(quote, text), "message", rules) : null;
+  const withIt = quote && !own ? attachProblem(text, files, rules, prefix, quote) : null;
   const problem = own ?? (withIt && `With the quote: ${withIt}`);
   const cmd: SlashCommand | null = slash && cmds ? cmds.find((c) => c.name === slash.name) ?? null : null;
   useEffect(() => { if (slash) void loadCommands(target); }, [!!slash, target.session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1415,7 +1414,7 @@ function Composer(props: {
   return (
     <div className={"chat-composer" + (dropping ? " dropping" : "")} data-testid="chat-composer"
       onDragOver={(e) => {
-        if (!withFiles(e) || v.attachOff || isDesk(target)) return;
+        if (!withFiles(e) || v.attachOff) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         setDropping(true);
@@ -1423,9 +1422,9 @@ function Composer(props: {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}
       onDrop={(e) => {
         setDropping(false);
-        if (!withFiles(e) || v.attachOff || isDesk(target)) return;
+        if (!withFiles(e) || v.attachOff) return;
         e.preventDefault();
-        addAttachments(target.path, Array.from(e.dataTransfer.files));
+        addAttachments(target, Array.from(e.dataTransfer.files));
         field.current?.focus({ preventScroll: true });
       }}>
       {props.paneDraft && !props.waiting && !draftIsOwnSend(props.paneDraft.text, v) && (
@@ -1447,15 +1446,15 @@ function Composer(props: {
             same through the remote door. */}
         <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true" data-testid="chat-file-input"
           onChange={(e) => {
-            addAttachments(target.path, Array.from(e.currentTarget.files ?? []));
+            addAttachments(target, Array.from(e.currentTarget.files ?? []));
             e.currentTarget.value = "";
             field.current?.focus({ preventScroll: true });
           }} />
-        {!isDesk(target) && <button className="chat-attach" onClick={() => picker.current?.click()} disabled={v.sending || !!v.attachOff}
+        <button className="chat-attach" onClick={() => picker.current?.click()} disabled={v.sending || !!v.attachOff}
           aria-label={v.attachOff ? `Attach files: ${v.attachOff}` : "Attach files"} title={v.attachOff ?? "Attach files (or paste or drop them here)"}
           data-testid="chat-attach">
           <Icons.Paperclip size={15} />
-        </button>}
+        </button>
         <label htmlFor={`${ids}-f`} className="sr-only">Message {agent}</label>
         <textarea id={`${ids}-f`} ref={field} className="chat-field" rows={1} value={text}
           placeholder={props.waiting ? "Answer the prompt to continue" : dropping ? "Drop to attach" : (isDesk(target) ? (props.to ? `Message ${props.to}` : `Message ${agent}`) : `Message ${agent}, or / for a command`)}
@@ -1469,9 +1468,9 @@ function Composer(props: {
             // An image or a file on the clipboard is an attachment; text
             // pastes as it always has.
             const pasted = Array.from(e.clipboardData?.files ?? []);
-            if (!pasted.length || v.attachOff || isDesk(target)) return;
+            if (!pasted.length || v.attachOff) return;
             e.preventDefault();
-            addAttachments(target.path, pasted);
+            addAttachments(target, pasted);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;

@@ -113,6 +113,35 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   ok(!!again, `${tag} Everything's row opens the open one in the Ideas window`);
   ok(ctx.pages().length === 2, `${tag} …one Ideas window, not a second (${ctx.pages().length} pages)`);
 
+  // ── attachments (main's #740) work in a conversation opened from a
+  //    workspace, and in a merged idea's they go to the OWNING idea ──
+  const INTO = "01JC8Z4K3M9QX2T7VB00000903"; // LF: the mock writes `absorbed` into LF frontmatter only
+  // A file is uploaded when the message is sent (chat.ts's uploadAll).
+  const attach = async (name) => {
+    const before = (await again.evaluate(() => window.__mock.ideaAttaches())).length;
+    await again.locator("[data-testid=idea-chat] [data-testid=chat-file-input]").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(`notes for ${name}\n`) });
+    await again.waitForSelector("[data-testid=idea-chat] [data-testid=chat-chip][data-state=ready]");
+    await again.locator("[data-testid=idea-chat] [data-testid=chat-field]").fill(`read ${name}`);
+    await again.locator("[data-testid=idea-chat] [data-testid=chat-field]").press("Enter");
+    return until(again, (n) => window.__mock.ideaAttaches().length > n && !document.querySelector("[data-testid=idea-chat] [data-testid=chat-chip]"), before, 8000);
+  };
+  const chipOk = (n) => again.evaluate((n) => [...document.querySelectorAll("[data-testid=idea-chat] [data-testid=chat-chip]")].find((x) => x.textContent.includes(n))?.dataset.state ?? "sent", n);
+  ok(await attach("one.md"), `${tag} a file attaches and sends in the conversation opened from a workspace (chip ${await chipOk("one.md")})`);
+  let sent = await again.evaluate(() => window.__mock.ideaAttaches());
+  ok(sent.length === 1 && sent[0].id === JELLY && sent[0].conv === C1, `${tag} …to its own idea and conversation (${JSON.stringify(sent)})`);
+  await again.evaluate(([from, into]) => window.__TAURI_INTERNALS__.invoke("idea_merge", { from, into }), [JELLY, INTO]);
+  await again.click(`[data-idea='${INTO}'] button.ix-row-main`);
+  if (!(await again.locator("[data-testid=idea-chat]").count())) await again.click("[data-testid=ideas-chat-toggle]");
+  ok(await until(again, () => !!document.querySelector("[data-testid=idea-chat]")), `${tag} the absorbing idea's panel`);
+  if (await again.evaluate((c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv !== c, C1)) {
+    await again.click("[data-testid=idea-conv-menu]");
+    await again.click(`[data-testid=idea-conv-list] [data-conv='${C1}']`);
+  }
+  ok(await until(again, (c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv === c, C1), `${tag} …lists and opens the merged idea's conversation`);
+  ok(await attach("two.md"), `${tag} a file attaches and sends there too (chip ${await chipOk("two.md")})`);
+  sent = await again.evaluate(() => window.__mock.ideaAttaches());
+  ok(sent.length === 2 && sent[1].id === JELLY && sent[1].conv === C1, `${tag} …sent with the OWNING idea's id, not the open one's (${JSON.stringify(sent[1])})`);
+
   // ── unlink in one workspace leaves the other's ──
   const wsIds = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("workspaces_list", {})).workspaces.map((w) => [w.name, w.id]));
   const tools = wsIds.find(([n]) => n === "Tools")[1];

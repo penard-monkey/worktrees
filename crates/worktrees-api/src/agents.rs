@@ -1374,14 +1374,18 @@ pub fn agent_attach(ctx: &Ctx, repo: String, slug: String, name: String, data: S
             crate::log::log("warn", &format!("agent_attach: could not stamp {repo}:{slug}: {e}"));
         }
     }
-    let sha256: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    Ok(json!({
+    Ok(attached_json(stored, &bytes))
+}
+
+pub(crate) fn attached_json(stored: attach::Stored, bytes: &[u8]) -> Value {
+    let sha256: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    json!({
         "path": stored.path,
         "bytes": stored.bytes,
         "sha256": sha256,
         "kind": stored.kind.as_str(),
         "name": stored.name,
-    }))
+    })
 }
 
 /// The poll's half of the seven-day cleanup (`attach::sweep`, the other half

@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// The string half of the check: no empty, `.` or `..` component, nothing
 /// absolute, no backslash (a Windows separator that this platform would treat
 /// as an ordinary character in a name), no drive letter, no NUL.
-fn lexically_ok(rel: &str) -> bool {
+pub(crate) fn lexically_ok(rel: &str) -> bool {
     if rel.is_empty() || rel.len() > 1024 || rel.contains('\0') || rel.contains('\\') {
         return false;
     }

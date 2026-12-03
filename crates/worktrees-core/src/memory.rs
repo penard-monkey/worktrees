@@ -1338,6 +1338,20 @@ fn saved(path: &str, content: &str, md: &Stat) -> Saved {
     Saved { path: path.into(), file: name_of(path), title: title_for(path, content), mtime_ms: md.mtime_ms, rev: rev_of(content.as_bytes()), size: md.size }
 }
 
+/// Put a chat attachment in this workspace's memory under a generated name.
+pub fn put_attachment_at(root: &Path, id: &str, name: &str, data: &[u8]) -> Result<crate::attach::Stored, String> {
+    if data.len() > MAX_FILE_BYTES {
+        return Err(format!("{}: {MAX_FILE_BYTES}", crate::attach::ERR_SIZE));
+    }
+    wsfolder::refuse_real(root)?;
+    let _held = wslock::take(root, id)?;
+    let dir = made(root, id)?.mem.make(FILES).map_err(|e| {
+        crate::logsink::log("warn", &format!("workspace {id}: could not open memory/{FILES}: {e}"));
+        crate::attach::ERR_UNSAFE.to_string()
+    })?;
+    crate::attach::store_pinned(&dir, &format!("{DIR}/{FILES}"), name, data)
+}
+
 /// Put a file under `files/`, under its own name or the next free one
 /// (`rack-2.png`). `name` is a plain file name.
 pub fn put_file_at(root: &Path, id: &str, name: &str, bytes: &[u8]) -> Result<Saved, String> {

@@ -1,0 +1,16 @@
+{
+  "name": "cpp-turbo-q5",
+  "engine": "whispercpp",
+  "model": "ggml-large-v3-turbo-q5_0.bin",
+  "prompt": false,
+  "language": "auto",
+  "delay_ms": null,
+  "realtime_feed": null,
+  "load_s": 0.236,
+  "first_transcription_s": 0.364,
+  "process_start_to_first_text_s": 0.603,
+  "model_size_mb": 574.0,
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything.",
+  "footprint_mb": 876.0,
+  "footprint_peak_mb": 876.0
+}

@@ -121,6 +121,17 @@ export function safeHref(href: string): string | undefined {
   return h; // relative path — resolved against the doc's dir by the caller
 }
 
+/**
+ * A `mailto:` target. `safeHref` refuses it and must keep refusing it, but an
+ * address is not a hazard worth a warning: marked's GFM autolinker makes a link
+ * of every bare email, so drawing it as a struck-through "blocked link" marked
+ * up ordinary prose. Such a link renders as plain text (no href, no strike),
+ * the address as its title; every OTHER refused scheme keeps `.md-link-blocked`.
+ */
+export function isMailto(href: string): boolean {
+  return /^mailto:/i.test(href.trim());
+}
+
 /** GitHub-style heading slug, so `[x](#some-heading)` has something to hit. */
 function slugify(text: string): string {
   return text.toLowerCase().trim()
@@ -222,7 +233,9 @@ function rawHtml(raw: string, where: "inline" | "block", ctx: Ctx, k: string): R
         </a>
       );
     },
-    blocked: (href, kids, key) => (
+    blocked: (href, kids, key) => isMailto(href) ? (
+      <span key={`${k}-${key}`} title={href.trim().replace(/^mailto:/i, "")}>{kids}</span>
+    ) : (
       <span key={`${k}-${key}`} className="md-link-blocked" title={`blocked link: ${href}`}>{kids}</span>
     ),
   });
@@ -268,7 +281,14 @@ function inline(tokens: Token[] | undefined, ctx: Ctx, keyBase = "i", depth = 0)
         if (!href) {
           // Refused scheme (file:, data:, vbscript:, a custom app scheme…).
           // Shown, never linked — and the URL is visible so the reader can
-          // judge it themselves.
+          // judge it themselves. A mailto: is only text (see `isMailto`).
+          if (isMailto(lt.href)) {
+            return (
+              <span key={k} title={lt.href.trim().replace(/^mailto:/i, "")}>
+                {inline(lt.tokens, ctx, k, depth + 1)}
+              </span>
+            );
+          }
           return (
             <span key={k} className="md-link-blocked" title={`blocked link: ${lt.href}`}>
               {inline(lt.tokens, ctx, k, depth + 1)}

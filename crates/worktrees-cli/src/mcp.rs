@@ -1714,6 +1714,15 @@ impl Server {
                         let mut v = serde_json::to_value(p).unwrap_or_default();
                         self.cut_lineage(&mut v);
                         add_agent_status(&mut v, self.proj()?, &p.slug, &p.path);
+                        // A lane that finished and never reported
+                        // (`lanefinish`): one derivation, also what the Claude
+                        // hook tells the place it reports to.
+                        if !p.is_main {
+                            if let Some(f) = worktrees_core::lanefinish::Reader::new(self.proj()?).finish_of(&p.slug) {
+                                v["unreported_finish"] = serde_json::to_value(&f).unwrap_or_default();
+                                v["unreported_finish"]["notice"] = serde_json::json!(f.line(worktrees_core::sysclock::now_epoch()));
+                            }
+                        }
                         v["plan"] = plan_json(&p.path);
                         add_provenance(&mut v, store::read_lenient(&self.proj()?.main_root).places.get(&p.slug));
                         // Heavy jobs this place holds a machine-wide slot for,
@@ -2111,14 +2120,28 @@ impl Server {
                         return Ok(text_err(&e));
                     }
                 }
-                Ok(text_ok(
-                    &serde_json::to_string_pretty(&serde_json::json!({
-                        "place": me.slug,
-                        "messages": rows,
-                        "reading_notes": MESSAGE_NOTE,
-                    }))
-                    .unwrap_or_default(),
-                ))
+                let mut body = serde_json::json!({
+                    "place": me.slug,
+                    "messages": rows,
+                    "reading_notes": MESSAGE_NOTE,
+                });
+                // Lanes that route their reports here, finished, and never
+                // reported (`lanefinish`): a harness with no hook (Codex, pi,
+                // kimi) learns of them here, and so does Claude's own.
+                let now = worktrees_core::sysclock::now_epoch();
+                let finishes: Vec<serde_json::Value> = worktrees_core::lanefinish::Reader::new(project)
+                    .pending_for(&me.slug)
+                    .into_iter()
+                    .map(|f| {
+                        let mut v = serde_json::to_value(&f).unwrap_or_default();
+                        v["notice"] = serde_json::json!(f.line(now));
+                        v
+                    })
+                    .collect();
+                if !finishes.is_empty() {
+                    body["unreported_finishes"] = serde_json::json!(finishes);
+                }
+                Ok(text_ok(&serde_json::to_string_pretty(&body).unwrap_or_default()))
             }
             "wait" => self.wait(&a),
             "send" => match self.mutable_target(&s("slug"), name) {
@@ -2185,7 +2208,7 @@ impl Server {
                 // The model's values go after `--`, so even one that slipped
                 // past `safe_arg` is a branch or a base, never a flag (R3).
                 args.push("--".to_string());
-                args.push(branch);
+                args.push(branch.clone());
                 args.extend(base);
                 // In another registered project (cross-project P3): named by
                 // its REGISTRY name, never a path; reach `full` + this
@@ -2196,8 +2219,8 @@ impl Server {
                 // the new place's starter, unless it is (main), which starts
                 // nothing. Derived, never an argument.
                 match a.get("project") {
-                    None | Some(serde_json::Value::Null) => Ok(self.run_new_here(args)),
-                    Some(serde_json::Value::String(pn)) if Some(pn.trim()) == self.reach.my_name() => Ok(self.run_new_here(args)),
+                    None | Some(serde_json::Value::Null) => Ok(self.new_here_with_line(args, &a, &branch)),
+                    Some(serde_json::Value::String(pn)) if Some(pn.trim()) == self.reach.my_name() => Ok(self.new_here_with_line(args, &a, &branch)),
                     Some(serde_json::Value::String(pn)) => {
                         let pn = pn.trim();
                         let target = match self.foreign_project(pn) {
@@ -2226,6 +2249,9 @@ impl Server {
                         };
                         let mut out =
                             run_op_full(&target, self.launched_by.clone(), from, CREATE_REFUSED_NOTE, move |p, ui| ops::cmd_new(p, ui, &args));
+                        if brief_given(&a) {
+                            subscribe_line(&mut out, &target, &branch.replace('/', "-"), &lane_harness(&a), CREATE_REFUSED_NOTE);
+                        }
                         if reused {
                             if let Some(c) = out["content"].as_array_mut() {
                                 c.push(serde_json::json!({ "type": "text", "text": format!(
@@ -2271,6 +2297,8 @@ impl Server {
                 if let (Some(pn), Some(b)) = (foreign.as_deref(), brief.as_mut()) {
                     *b = format!("{}{b}", self.brief_provenance(pn));
                 }
+                let briefed = brief.is_some();
+                let lane_slug = slug.clone();
                 let req = ops::OpenRequest {
                     name: slug,
                     ai: provider,
@@ -2283,6 +2311,9 @@ impl Server {
                 // (§7.5): a scoped device's lane must not start, or re-brief, an agent
                 // with the host's reach.
                 let mut out = run_op_with(&project, self.launched_by.clone(), OPEN_REFUSED_NOTE, move |p, ui| ops::open_place(p, ui, &req));
+                if briefed {
+                    subscribe_line(&mut out, &project, &lane_slug, &lane_harness(&a), OPEN_REFUSED_NOTE);
+                }
                 // Core's warning names the CLI; say the tools too.
                 let skipped = out["content"][0]["text"].as_str().is_some_and(|t| t.contains(ops::BRIEF_SKIPPED));
                 if skipped {
@@ -3132,6 +3163,18 @@ impl Server {
 
     /// `cmd_new` in this server's own project, recording this place as the
     /// starter.
+    /// [`Self::run_new_here`], then, for a launch with a brief, the line that
+    /// tells the caller how to hear of the lane's finish (`subscribe_line`).
+    fn new_here_with_line(&self, args: Vec<String>, a: &serde_json::Value, branch: &str) -> serde_json::Value {
+        let mut out = self.run_new_here(args);
+        if brief_given(a) {
+            if let Ok(project) = self.proj() {
+                subscribe_line(&mut out, project, &branch.replace('/', "-"), &lane_harness(a), CREATE_REFUSED_NOTE);
+            }
+        }
+        out
+    }
+
     fn run_new_here(&self, args: Vec<String>) -> serde_json::Value {
         let Ok(project) = self.proj() else { return text_err(NO_PROJECT) };
         run_op_full(project, self.launched_by.clone(), self.started_from(None), CREATE_REFUSED_NOTE, move |p, ui| {
@@ -3394,6 +3437,46 @@ fn settled(prev: Option<&activity::Activity>, cur: &activity::Activity) -> bool 
 /// provider of ours, and a model checked as DATA (`model_ok`) against the
 /// harness that will run it — the chosen one, else the project's AI command.
 /// The values for `--ai` and `--model`.
+fn brief_given(a: &serde_json::Value) -> bool {
+    a.get("brief").is_some_and(|b| b.is_string())
+}
+
+/// The harness a launch call asks for: its `provider`, else the configured
+/// default (the rule `agent_choice` uses for a model).
+fn lane_harness(a: &serde_json::Value) -> String {
+    a.get("provider")
+        .and_then(|p| p.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| worktrees_core::profile::ai_word_of(&worktrees_core::config::resolve_ai_cmd(None)))
+}
+
+/// What a launch tool's result ends with when it started a lane on a brief
+/// (`docs/proposals/lane-finish-notice.md`): how to hear of its finish. A lane
+/// that never reports is a miss only the caller can prevent by subscribing, so
+/// the launch says so at the moment it matters. A refused launch (`refused`
+/// is the note core adds then) started nothing and gets no line.
+fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, harness: &str, refused: &str) {
+    if out["isError"].as_bool() == Some(true) || out["content"].as_array().is_some_and(|c| c.iter().any(|b| b["text"].as_str().is_some_and(|t| t.contains(refused)))) {
+        return;
+    }
+    let session = project.session_name(slug);
+    let text = if harness == worktrees_core::provider::CLAUDE.id {
+        format!(
+            "To hear when '{slug}' finishes, subscribe now: SendMessage to \"{session}\" with notify_when_idle: true. \
+             Nothing else tells you when a lane stops; worktrees also names an unreported finish at your next prompt, \
+             and place_status shows it as unreported_finish."
+        )
+    } else {
+        format!(
+            "To hear when '{slug}' finishes: wait {{ slug: \"{slug}\", until: \"idle\" }}, or read messages, which lists any \
+             lane that finished without reporting (unreported_finishes); place_status shows it as unreported_finish."
+        )
+    };
+    if let Some(c) = out["content"].as_array_mut() {
+        c.push(serde_json::json!({ "type": "text", "text": text }));
+    }
+}
+
 fn agent_choice(a: &serde_json::Value) -> Result<(Option<String>, Option<String>), String> {
     let provider = match a.get("provider") {
         None | Some(serde_json::Value::Null) => None,
@@ -4695,6 +4778,52 @@ mod tests {
         store::edit(&root, "b", |d| d.started_by = Some(store::Link::to("a", at))).unwrap();
         store::edit(&root, "c", |d| d.started_by = Some(store::Link::to("b", at))).unwrap();
         std::fs::canonicalize(sc.root.join(".worktrees/c")).unwrap()
+    }
+
+    /// A launch with a brief ends with how to hear of the lane's finish
+    /// (`docs/proposals/lane-finish-notice.md`): `SendMessage` with
+    /// `notify_when_idle` to the lane's session for Claude, `wait` / `messages`
+    /// for another harness, and nothing when the launch failed or was refused.
+    #[test]
+    fn a_launch_with_a_brief_says_how_to_hear_of_the_finish() {
+        let sc = scratch("subscribe");
+        let project = Project::discover(&sc.root).unwrap();
+        let ok = || serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": "created" }] });
+        let last = |v: &serde_json::Value| v["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
+
+        let mut out = ok();
+        subscribe_line(&mut out, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        let say = last(&out);
+        let session = project.session_name("docs-x");
+        assert!(say.contains(&format!("SendMessage to \"{session}\" with notify_when_idle: true")), "{say}");
+        assert!(say.contains("unreported_finish"), "{say}");
+
+        let mut out = ok();
+        subscribe_line(&mut out, &project, "docs-x", "codex", CREATE_REFUSED_NOTE);
+        let say = last(&out);
+        assert!(say.contains("wait {") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+
+        let mut failed = serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "no" }] });
+        subscribe_line(&mut failed, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        assert_eq!(failed["content"].as_array().unwrap().len(), 1, "a failed launch started no lane");
+        let mut refused = serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": format!("made it. {CREATE_REFUSED_NOTE}") }] });
+        subscribe_line(&mut refused, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        assert_eq!(refused["content"].as_array().unwrap().len(), 1, "a refused launch started no agent to subscribe to");
+
+        assert!(brief_given(&serde_json::json!({ "brief": "x" })) && !brief_given(&serde_json::json!({})));
+        assert_eq!(lane_harness(&serde_json::json!({ "provider": "codex" })), "codex");
+    }
+
+    /// `messages` and `place_status` carry the finish only when there is one.
+    #[test]
+    fn nothing_unreported_adds_no_field_to_messages_or_place_status() {
+        let sc = scratch("nofinish");
+        repo_with_worktree(&sc);
+        let mut s = server_in(&sc.root, &sc.root, true);
+        let got = body(&call(&mut s, "messages", serde_json::json!({})));
+        assert!(got.get("unreported_finishes").is_none(), "{got}");
+        let st = body(&call(&mut s, "place_status", serde_json::json!({ "slug": "feat" })));
+        assert!(st.get("unreported_finish").is_none(), "{st}");
     }
 
     /// Adoption over MCP (§8): (main) may move any lane, at any depth, and

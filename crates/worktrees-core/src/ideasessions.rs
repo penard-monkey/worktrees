@@ -49,6 +49,7 @@ use crate::ideas;
 /// The folder under the ideas folder that holds conversations' records and
 /// files. Starts with `.`, so the store never lists it.
 pub const DESK_DIR: &str = ".desk";
+const ATTACHMENTS: &str = "files";
 /// The record's file name in `.desk/<idea id>/`.
 pub const RECORD: &str = "sessions.json";
 /// The file each conversation opens on, in `.desk/<idea id>/<conv>/`.
@@ -149,6 +150,33 @@ pub fn read_record_at(root: &Path, idea: &str) -> Result<Record, String> {
 pub fn find_at(root: &Path, idea: &str, conv: &str) -> Result<Conversation, String> {
     check_conv(conv)?;
     idea_desk(root, idea)?.find(conv)
+}
+
+/// Keep an upload in this conversation's folder. Return its path relative
+/// to the ideas root, the conversation's launch folder.
+pub fn put_attachment_at(root: &Path, idea: &str, conv: &str, name: &str, bytes: &[u8]) -> Result<crate::attach::Stored, String> {
+    use crate::{attach, pindir::Dir};
+    if bytes.len() > attach::MAX_BYTES {
+        return Err(attach::err_size());
+    }
+    ideas::refuse_real(root)?;
+    ideas::list_at(root)?.resolve(idea)?;
+    let desk = idea_desk(root, idea)?;
+    desk.with_conversation::<Conversation, _>(conv, || {
+        let rel = format!("{DESK_DIR}/{idea}/{conv}");
+        if !crate::safepath::lexically_ok(&rel) {
+            return Err(attach::ERR_UNSAFE.into());
+        }
+        // The configured Ideas root may itself be reached by a symlink.
+        // Inside it, every directory is opened without following links.
+        let dir = fs::canonicalize(root).and_then(|root| Dir::open(&root))
+            .and_then(|root| root.under(&rel)).and_then(|dir| dir.make(ATTACHMENTS))
+            .map_err(|e| {
+                crate::logsink::log("warn", &format!("idea {idea}/{conv}: could not open {ATTACHMENTS}: {e}"));
+                attach::ERR_UNSAFE.to_string()
+            })?;
+        attach::store_pinned(&dir, &format!("{rel}/{ATTACHMENTS}"), name, bytes)
+    })
 }
 
 /// The idea's conversations, newest first.

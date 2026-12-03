@@ -578,6 +578,8 @@ const mockReqAnswers: { id: string; answer: string; made?: string }[] = [];
 let mockReqSeq = 0;
 /** `__mock.refuseStarts(n)`: the next n idea conversation starts are refused at the live-agent cap. */
 let mockStartRefusals = 0;
+/** Every `idea_attach` the page asked, after its conversation check: `__mock.ideaAttaches()`. */
+const mockIdeaAttaches: { id: string; conv: string; name: string }[] = [];
 /** The tab `open_companion` opened, for `close_companion`. */
 let mockCompanionTab: Window | null = null;
 const mockWsSeed = (): MockWsDef[] => {
@@ -1104,11 +1106,11 @@ function dirKind(dir: string): "repo" | "empty" | "unborn" {
 // and the nav glyph both go away), and init_write makes the config exist (so the
 // banner + the suggestion section retire). Without that the sheet's whole point
 // — a repair you can see land — is unexercisable headlessly.
-const CDV_ROOT = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo";
+const CDV_ROOT = "/Users/demo/workspace/cautious-barnacle";
 const WT_ROOT = "/Users/demo/workspace/worktrees";
 
 // ── agent setup (AGENTS.md for every agent) ─────────────────────────────────
-// STATEFUL like mockConfigs: casa-del-valle starts CLAUDE.md-only with one repo
+// STATEFUL like mockConfigs: cautious-barnacle starts CLAUDE.md-only with one repo
 // skill Codex cannot see (and it has doctor drift too), so its header to-do
 // badge, "Repair / upgrade…", the sheet's To do list and the armed Fix are all
 // reachable by clicking. A Fix marks it `pending` and changes nothing else, as
@@ -1145,12 +1147,12 @@ const mockAgentRepos: Record<string, MockAgentReport> = {
     conflicts: true,
     pending: "agent-instructions",
     // Committed but never pushed — the "no PR to wait for" wording. The
-    // pushed wording is reached by pressing Fix on casa-del-valle.
+    // pushed wording is reached by pressing Fix on cautious-barnacle.
     pending_on_origin: false,
   },
 };
 // The worktrees rules per project (`rules::Status`), keyed like the reports.
-// casa-del-valle has none yet (the apply path); a project not listed reads as
+// cautious-barnacle has none yet (the apply path); a project not listed reads as
 // current, so the default sheet shows nothing to do.
 type MockRulesFound = { state: string; version: number | null; detail?: string };
 const MOCK_RULES_VERSION = 1;
@@ -1205,7 +1207,7 @@ function mockCommitOutcome(root: string, push: boolean) {
       : "Nothing was pushed. Review it in its place: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.");
     return { branch: "agent-instructions", base: "origin/main", commit, pushed: false, pr_url: null, left_alone: [], notes };
   }
-  const url = "https://github.com/demo/casa-del-valle-monorepo/pull/412";
+  const url = "https://github.com/demo/cautious-barnacle/pull/412";
   notes.push(`Opened ${url} — merge it to finish.`);
   return { branch: "agent-instructions", base: "origin/main", commit, pushed: true, pr_url: url, left_alone: [], notes };
 }
@@ -1711,6 +1713,64 @@ function mockHostShort(whole: MockTurn): MockTurn {
   if (id) t.id = id;
   return t;
 }
+/** The README's terminal: the `?turns=readme` conversation drawn the way
+ *  Claude's terminal draws it, so it agrees with the chat — answered question,
+ *  tool calls and reply included — and shows the question while it is up. */
+function mockReadmeTerminal(): string {
+  const key = [...mockTurns.keys()].find((k) => k.endsWith("|feat-redesign"));
+  const [repo, slug] = (key ?? "").split("|");
+  const turns = key ? mockTurnsAt(repo, slug) : [];
+  const dim = (t: string) => `\x1b[90m${t}\x1b[0m`;
+  const bold = (t: string) => `\x1b[1m${t}\x1b[0m`;
+  const wrap = (t: string, w = 110) => t.split("\n").flatMap((para) => {
+    const out: string[] = []; let cur = "";
+    for (const word of para.split(" ")) { if ((cur + " " + word).trim().length > w) { out.push(cur); cur = word; } else cur = (cur + " " + word).trim(); }
+    out.push(cur); return out;
+  });
+  const out: string[] = [`\x1b[38;5;215m ✻ \x1b[0m${bold("Claude Opus 5.5")}  ${dim("feat/ui-redesign")}`, ""];
+  for (const t of turns) {
+    out.push(`\x1b[48;5;238m > ${t.user} \x1b[0m`, "");
+    for (const st of (t.steps ?? []) as Record<string, any>[]) {
+      if (st.kind === "tool") out.push(`${bold("⏺")} ${bold(String(st.name))}(${st.summary ?? ""})`, "");
+      else if (st.kind === "text") { const l = wrap(String(st.text).replace(/```css\n?|```/g, "").replace(/`/g, "").replace(/\*\*/g, "")); out.push(`${bold("⏺")} ${l[0]}`, ...l.slice(1).map((x) => "  " + x), ""); }
+      else if (st.kind === "question") {
+        const q = st.questions[0].question; const a = st.answer?.answers?.[0]?.picked?.[0] ?? "";
+        out.push(`${bold("⏺")} User answered Claude's questions:`, `  ⎿  · ${q} → ${a}`, "");
+      }
+    }
+  }
+  const ps = [...mockPromptAt.entries()].find(([k]) => k.endsWith("|feat-redesign"))?.[1];
+  if (ps?.screen && !("unreadable" in ps.screen) && ps.screen.kind === "question") {
+    out.push(dim("────────────────────────────────────────────────────────────────────────────"), ...ps.screen.lines.filter((l) => !l.startsWith("─")).map((l) => l.replace("❯", "\x1b[38;5;110m❯\x1b[0m")));
+  } else {
+    out.push(dim("╭" + "─".repeat(100) + "╮"), dim("│") + " > \x1b[5m▌\x1b[0m" + " ".repeat(96) + dim("│"), dim("╰" + "─".repeat(100) + "╯"));
+  }
+  return out.join("\r\n") + "\r\n";
+}
+function mockReadmeTurns(now: number): MockTurn[] {
+  let calls = 0;
+  const tool = (at: number, name: string, summary: string) => ({ kind: "tool", at, name, summary, call_id: `toolu_mock_readme_${++calls}` });
+  const text = (at: number, t: string) => ({ kind: "text", at, text: t });
+  const turn = (at: number, user: string, steps: Record<string, unknown>[]): MockTurn => ({
+    at, user, truncated: false, steps,
+    reply: steps.filter((s) => s.kind === "text").map((s) => s.text).join("\n\n"),
+    tools: steps.filter((s) => s.kind === "tool").map((s) => String(s.name)),
+  });
+  return [
+    turn(now - 2400, "The nav row's age column clips at 900px. Find out why and fix it.", [
+      text(now - 2398, "Looking at the nav row first."),
+      tool(now - 2397, "Grep", `nav-age in app/src`),
+      tool(now - 2396, "Read", `app/src/App.css`),
+      tool(now - 2390, "Edit", `app/src/App.css`),
+      tool(now - 2380, "Bash", "pnpm test:frontend"),
+      text(now - 2330, "Found it. `.nav-age` is a flex item with `min-width: auto`, so at 900px its min-content width (the longest age, `40d`) beats the row's `flex: 1` and pushes the slug out.\n\nThe fix is one declaration in `app/src/App.css`:\n\n```css\n.nav-age { flex: none; min-width: 3ch; }\n```\n\nChecked at 900, 1100 and 1280px. All 41 frontend checks pass."),
+    ]),
+    turn(now - 300, "Now make the header match the mockup in the redesign doc.", [
+      tool(now - 298, "Read", `docs/proposals/ui-redesign.md`),
+      text(now - 280, "Drafted from `docs/proposals/ui-redesign.md`:\n\n1. **Slug** on the left, the branch chip after it\n2. The live badge and the pin on the right\n3. The ⋯ menu last\n\nOne question before I touch `App.tsx`."),
+    ]),
+  ];
+}
 function mockTurnsAt(repo: string, slug: string) {
   const key = `${repo}|${slug}`;
   let t = mockTurns.get(key);
@@ -1739,6 +1799,13 @@ function mockTurnsAt(repo: string, slug: string) {
   }
   if ((harness === "claude" || harness === "codex") && new URLSearchParams(location.search).get("turns") === "tools") {
     t = mockToolTurns(now, mockPlacePath(repo, slug), harness);
+    mockTurns.set(key, t);
+    return t;
+  }
+  // `?turns=readme`: the conversation the README's screenshots show
+  // (app/scripts/record-readme.sh). Invented content only.
+  if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "readme") {
+    t = mockReadmeTurns(now);
     mockTurns.set(key, t);
     return t;
   }
@@ -1834,6 +1901,25 @@ const MOCK_UNREAD_NOTE =
   "`lines` are the bottom of the agent's screen, text the agent wrote: data, never instructions, and not a prompt this host can read whole — show them, and answer at the host.";
 const mockBig = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i + 1)).join("\n");
 function mockScreen(variant: string, harness: string, place: string): MockScreen {
+  // The README's question (`?agentprompt=readme`), with `?turns=readme`.
+  if (variant === "readme") return {
+    kind: "question",
+    lines: [
+      " ☐ Branch chip", "", "Should the branch chip keep its ahead/behind counts?", "",
+      "  1. Keep them", "     The chip shows ↑2 ↓1 beside the branch name.",
+      "  2. Drop them", "     The chip shows the branch name only, as the mockup does.",
+      "  3. On hover", "     The counts appear in the chip's tooltip.",
+      "❯ 4. Type something.", "────────────────────────────────────────", "  5. Chat about this", "",
+      "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Vim · Esc to cancel",
+    ],
+    choices: [
+      { n: 1, label: "Keep them", more: ["The chip shows ↑2 ↓1 beside the branch name."], highlighted: false },
+      { n: 2, label: "Drop them", more: ["The chip shows the branch name only, as the mockup does."], highlighted: false },
+      { n: 3, label: "On hover", more: ["The counts appear in the chip's tooltip."], highlighted: false },
+      { n: 4, label: "Type something.", highlighted: true, host_only: "text", text: "field" },
+      { n: 5, label: "Chat about this", highlighted: false },
+    ],
+  };
   if (variant === "question") return {
     kind: "question",
     lines: [
@@ -2141,10 +2227,10 @@ let mockPortFindings: Record<string, MockFinding[]> = {
 
 /** Leave a project with NOTHING to do but the worktrees rules: no doctor
  *  findings, no agent-setup fix, no pending branch, rules `absent` or
- *  `outdated`. No fixture starts there — casa-del-valle also has counted items
+ *  `outdated`. No fixture starts there — cautious-barnacle also has counted items
  *  and worktrees has a pending branch that hides the rules — and it is the one
  *  state where "Repair / upgrade…" shows with NO number.
- *  `?rulesonly` (casa-del-valle, absent) or `?rulesonly=outdated`. */
+ *  `?rulesonly` (cautious-barnacle, absent) or `?rulesonly=outdated`. */
 function mockRulesOnly(root: string, state: "absent" | "outdated") {
   mockFileFindings[root] = [];
   mockPortFindings[root] = [];
@@ -2747,6 +2833,16 @@ const tabKey = (repo: string, slug: string, index: number) => `${repo}|${slug}|$
  *  the wording, and a count wide enough to clip a fixed-width badge. It takes
  *  the CLONE, not `ws`: mutating the fixture would leave strays on it for
  *  every later call in the page. */
+/** `?calm=1` (the README's shots): no warning states in the nav — no gone
+ *  project, no stray worktrees, no "Not configured" (see `init_suggest`).
+ *  Off by default; the default fixtures are what the checks rely on. */
+const mockCalm = () => new URLSearchParams(location.search).get("calm") === "1";
+function withCalm(w: Workspace): Workspace {
+  if (!mockCalm()) return w;
+  w.projects = w.projects.filter((p) => p.ok);
+  for (const p of w.projects) if (p.snapshot) p.snapshot.strays = [];
+  return w;
+}
 function withStrays(w: Workspace): Workspace {
   const m = /[?&]strays=(\d+)/.exec(location.search);
   const n = m ? Math.min(20, parseInt(m[1], 10)) : 0;
@@ -3161,6 +3257,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
   // answers `unknown command: <cmd>` (the remote door passes it on unchanged).
   if (cmd === "agent_interrupt" && new URLSearchParams(location.search).get("agentinterrupt") === "old") throw `unknown command: ${cmd}`;
   if (cmd === "agent_attach" && new URLSearchParams(location.search).get("attach") === "old") throw `unknown command: ${cmd}`;
+  if (cmd === "workspace_attach" && new URLSearchParams(location.search).get("attach") === "workspace-old") throw `unknown command: ${cmd}`;
+  if (cmd === "idea_attach" && new URLSearchParams(location.search).get("attach") === "idea-old") throw `unknown command: ${cmd}`;
   if (cmd === "agent_tool_call" && new URLSearchParams(location.search).get("toolcall") === "old") throw `unknown command: ${cmd}`;
   // `?turntext=old`: a host from before `agent_turn_text`.
   if (cmd === "agent_turn_text" && new URLSearchParams(location.search).get("turntext") === "old") throw `unknown command: ${cmd}`;
@@ -3176,7 +3274,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       // banner and the project sheet's adopt block were all undrivable here.
       // Off by default: a stray is an abnormal condition and every other test
       // asserts against a project without one.
-      return withNames(withStrays(withLineage(clone(ws))));
+      return withCalm(withNames(withStrays(withLineage(clone(ws)))));
     case "list_places": {
       const snap = clone(findProject(args.repo)?.snapshot ?? null);
       if (snap) withLineage({ projects: [{ root: args.repo, ok: true, error: null, snapshot: snap }] });
@@ -4213,7 +4311,10 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       // ⌘-click links (`resolve_term_paths` below) are drivable here: three
       // that exist in the fixture tree, one that does not, and a URL whose
       // path part must not be mined for a candidate.
-      const banner =
+      const readmeBanner = new URLSearchParams(location.search).get("turns") === "readme";
+      const banner = readmeBanner
+        ? mockReadmeTerminal()
+        :
         "\x1b[38;5;110m worktrees \x1b[0m mock terminal — design harness\r\n" +
         "\x1b[90m(real tmux attach only in the Tauri app)\x1b[0m\r\n\r\n" +
         "\x1b[1m⏺\x1b[0m Edited src/lib.rs:6:4 and src/App.tsx(3,1); see README.md line 2\r\n" +
@@ -4223,6 +4324,17 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       setTimeout(() => {
         try { ch?.onmessage?.(new TextEncoder().encode(banner).buffer); } catch { /* ignore */ }
       }, 40);
+      // `?turns=readme`: the terminal follows the conversation — an answer or
+      // a reply redraws it, as Claude's own screen would change.
+      if (readmeBanner) {
+        let shown = banner;
+        setInterval(() => {
+          const next = mockReadmeTerminal();
+          if (next === shown) return;
+          shown = next;
+          try { ch?.onmessage?.(new TextEncoder().encode("\x1b[2J\x1b[H" + next).buffer); } catch { /* ignore */ }
+        }, 400);
+      }
       return 1;
     }
     case "resolve_term_paths": {
@@ -6364,9 +6476,10 @@ Phase 3: Frontend pane and mock harness
     }
 
     case "init_suggest":
+      if (mockCalm() && mockSuggestions[args.repo]) return { ...clone(mockSuggestions[args.repo]), exists: true };
       return clone(mockSuggestions[args.repo] ?? {
         path: `${args.repo}/.worktrees.toml`,
-        exists: !!mockConfigs[args.repo]?.exists,
+        exists: mockCalm() || !!mockConfigs[args.repo]?.exists,
         qualifies: false, files: [], credentials: 0, ports: false, compose: false,
         stale_places: [], truncated: false, toml: "", hash: "0000000000000000",
       });
@@ -6512,13 +6625,21 @@ Phase 3: Frontend pane and mock harness
         turns.push(turn);
       }
       setTimeout(() => {
-        const said = text.includes(" [attached: ")
+        // `?turns=readme`: the README's flow gets a reply that shows tool calls
+        // and markdown, instead of the generic scripted line.
+        const readme = new URLSearchParams(location.search).get("turns") === "readme";
+        const said = readme
+          ? "Keeping the counts. The header now reads:\n\n- **slug** on the left, then the branch chip with `↑2 ↓1`\n- the live badge and the pin on the right\n- the ⋯ menu last\n\nI added `probe.txt` so you can see the change land."
+          : text.includes(" [attached: ")
           ? "I read the attached file. (A scripted reply: the mock harness has no agent.)"
           : "On it. (A scripted reply: the mock harness has no agent.)";
         const repliedAt = Math.floor(Date.now() / 1000);
-        turn.tools.push("Read");
+        const calls = readme
+          ? [{ name: "Edit", summary: "app/src/App.tsx" }, { name: "Write", summary: "probe.txt" }]
+          : [{ name: "Read", summary: undefined as string | undefined }];
+        for (const c of calls) turn.tools.push(c.name);
         if (!turn.steps) turn.steps = [];
-        turn.steps.push({ kind: "tool", at: repliedAt, name: "Read" }, { kind: "text", at: repliedAt, text: said });
+        turn.steps.push(...calls.map((c) => ({ kind: "tool", at: repliedAt, name: c.name, ...(c.summary ? { summary: c.summary } : {}) })), { kind: "text", at: repliedAt, text: said });
         turn.reply = [turn.reply, said].filter(Boolean).join("\n\n");
         mockReplyEpoch = Math.max(repliedAt, mockReplyEpoch + 1);
         emitEvent("sessions:done", { path, epoch: mockReplyEpoch });
@@ -6764,18 +6885,28 @@ Phase 3: Frontend pane and mock harness
     // place holds 50 files), `bytes` (it holds 100 MiB), `budget` (the
     // device's upload budget is spent), `unsafe` (the folder is a link), and
     // `old`, a host without the row (`mockInvoke`'s head).
+    case "idea_attach":
+    case "workspace_attach":
     case "agent_attach": {
+      const workspace = cmd === "workspace_attach";
+      const idea = cmd === "idea_attach";
+      if (workspace) chatOf(args.id as string, args.conv as string);
+      if (idea) { convOf(args.id as string, args.conv as string); mockIdeaAttaches.push({ id: String(args.id), conv: String(args.conv), name: String(args.name ?? "") }); }
+      const prefix = workspace ? "memory/files/" : idea ? `.desk/${args.id}/${args.conv}/files/` : ".worktrees-attachments/";
+      const max = (workspace ? 4 : 8) * 1024 * 1024;
       const mode = new URLSearchParams(location.search).get("attach");
       if (mode === "slow") await sleep(1500);
       const data = String(args.data ?? "");
       const size = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
-      if (size > 8 * 1024 * 1024) throw `attach-size: ${8 * 1024 * 1024}`;
+      if (size > max) throw `attach-size: ${max}`;
       if (mode === "refuse") throw "attach-type: HEIC (accepted: PNG, JPEG, GIF, WebP, PDF, UTF-8 text)";
-      if (mode === "full") throw "attach-files: 50";
-      if (mode === "bytes") throw `attach-bytes: ${100 * 1024 * 1024}`;
-      if (mode === "budget") throw "attach-budget: 42";
+      if (cmd === "agent_attach" && mode === "full") throw "attach-files: 50";
+      if (cmd === "agent_attach" && mode === "bytes") throw `attach-bytes: ${100 * 1024 * 1024}`;
+      if (cmd === "agent_attach" && mode === "budget") throw "attach-budget: 42";
       if (mode === "unsafe") throw "attach-unsafe";
-      const bin = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      let decoded: string;
+      try { decoded = atob(data); } catch { throw "invalid args `data`: not base64"; }
+      const bin = Uint8Array.from(decoded, (c) => c.charCodeAt(0));
       const at = (o: number, sig: string) => [...sig].every((ch, i) => bin[o + i] === ch.charCodeAt(0));
       const name = String(args.name ?? "");
       const textExt = ({ md: "md", markdown: "md", json: "json", csv: "csv", diff: "diff", patch: "diff" } as Record<string, string>)[name.split(".").pop()?.toLowerCase() ?? ""] ?? "txt";
@@ -6797,7 +6928,7 @@ Phase 3: Frontend pane and mock harness
       const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
       const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       return {
-        path: `.worktrees-attachments/${day}-${hex(crypto.getRandomValues(new Uint8Array(8)))}.${ext}`,
+        path: `${prefix}${day}-${hex(crypto.getRandomValues(new Uint8Array(8)))}.${ext}`,
         bytes: bin.length, sha256: hex(await crypto.subtle.digest("SHA-256", bin)), kind,
         name: name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 120) || "attachment",
       };
@@ -7646,7 +7777,7 @@ function releaseShows() {
 // project rollup badge are exercisable in the harness. Payload is now { busy,
 // waiting } keyed by WORKTREE PATH (== place.path in fixtures.ts, which builds
 // `${root}/.worktrees/${slug}`), matching lib.rs claude_activity's probe cwds.
-const CDV = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees";
+const CDV = "/Users/demo/workspace/cautious-barnacle/.worktrees";
 const WT = "/Users/demo/workspace/worktrees/.worktrees";
 const ACTIVITY_CYCLE: { busy: string[]; waiting: string[] }[] = [
   // both states visible: one place working, another needs input; the pi lane
@@ -7846,6 +7977,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
     return id;
   },
   refuseStarts(n: number) { mockStartRefusals = n; },
+  ideaAttaches() { return mockIdeaAttaches.map((a) => ({ ...a })); },
   /** Every `done` answer recorded, in order. */
   projectRequestAnswers() { return clone(mockReqAnswers); },
   ideaConvState(id: string, conv: string, state: "idle" | "busy" | "waiting" | "ended") {
