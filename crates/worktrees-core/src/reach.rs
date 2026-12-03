@@ -194,6 +194,12 @@ impl Reach {
     /// What `raw` names, or why it names nothing reachable. The caller has
     /// already tried `raw` as an exact local slug.
     pub fn parse(&self, raw: &str) -> Result<Addr, String> {
+        self.parse_in(&self.registry, raw)
+    }
+
+    /// [`Reach::parse`], resolving names against the registry given now. The
+    /// launch's level and identity stay fixed; membership need not be stale.
+    pub fn parse_in(&self, registry: &Registry, raw: &str) -> Result<Addr, String> {
         let Some((name, slug)) = raw.split_once(':') else {
             return Ok(Addr::Local(raw.to_string()));
         };
@@ -211,17 +217,22 @@ impl Reach {
         if let Some(why) = &self.why_off {
             return Err(format!("{raw} names a place in another project, but {why}"));
         }
-        self.other_project(name).map(|entry| Addr::Foreign { entry, slug: slug.to_string() })
+        self.other_project_in(registry, name).map(|entry| Addr::Foreign { entry, slug: slug.to_string() })
     }
 
     /// Another registered project, by its registry NAME — what `parse` uses,
     /// and what `create_worktree`'s `project` names. Refused while reach is
     /// off, and for an unknown, private or (hand-edited) duplicate name.
     pub fn other_project(&self, name: &str) -> Result<Entry, String> {
+        self.other_project_in(&self.registry, name)
+    }
+
+    /// [`Reach::other_project`] against a registry read after server startup.
+    pub fn other_project_in(&self, registry: &Registry, name: &str) -> Result<Entry, String> {
         if let Some(why) = &self.why_off {
             return Err(format!("'{name}' is another project, but {why}"));
         }
-        let hits: Vec<&Entry> = self.registry.projects.iter().filter(|e| e.name == name).collect();
+        let hits: Vec<&Entry> = registry.projects.iter().filter(|e| e.name == name).collect();
         match hits.as_slice() {
             [] => Err(format!("no registered project is named '{name}' (list_projects lists them)")),
             [e] if e.private => Err(format!("'{name}' is private; its places cannot be reached from other projects")),

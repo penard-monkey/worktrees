@@ -61,7 +61,8 @@ Works in **any** git repo. No config required.
 - **Coordinate agents through MCP.** Agents can inspect places and plans,
   report to another place, wait for work or replies, and show you files.
   Enable mutation tools to create and reopen lanes, re-brief stopped places,
-  and manage their sessions. Cross-project visibility and actions are opt-in.
+  manage their sessions, register projects, and organize named workspaces.
+  Cross-project visibility and actions are opt-in.
 - **Configure Claude for each project.** AI profiles select Claude's rules,
   skills, MCP servers, model, and settings separately from your normal terminal
   setup. Install skills from a local folder or a Git repository, pin Git
