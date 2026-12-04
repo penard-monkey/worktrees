@@ -128,8 +128,12 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
  await page.waitForFunction(()=>document.getElementById('root')?.childElementCount>0);
  // Apply persisted settings before reload: independent switches and migration.
  for(const [claude,codex,place] of [[true,false,'strip'],[false,true,'strip'],[false,false,'strip'],[true,true,'off'],[true,true,'rail']]) {
-  await page.evaluate(s=>sessionStorage.setItem('wt-mock-ui-state',JSON.stringify(s)),{usage_claude:claude,usage_codex:codex,usage_place:place});
-  await page.reload(); await page.bringToFront(); await page.waitForTimeout(350);
+  await page.evaluate(s=>sessionStorage.setItem('wt-mock-ui-state',JSON.stringify(s)),{usage_claude:claude,usage_codex:codex,usage_place:place,density:'compact'});
+  await page.reload(); await page.bringToFront();
+  // Wait for applySettings during App hydration, rather than timing the lazy
+  // App import. A pre-hydration snapshot can count the previous/default mode.
+  await page.waitForFunction(()=>document.documentElement.dataset.density==='compact');
+  await page.waitForTimeout(350);
   const calls=await page.evaluate(()=>window.__planUsageCalls??{});
   assert.equal(!!calls.codex_usage,codex&&place!=='off');assert.equal(!!calls.claude_usage,claude&&place!=='off');
   if(place==='off'||(!claude&&!codex))assert.equal(await page.locator('[data-testid="usage-meter"]').count(),0);
