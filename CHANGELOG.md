@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+- **Open an idea on its own in the main window.** A linked idea’s menu offers Open on its own, with its document, linked workspaces, conversations, related ideas and history. Back and Forward return to it, and unlinked ideas open there too. The Ideas beta controls it; the Ideas window still floats documents as before.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added

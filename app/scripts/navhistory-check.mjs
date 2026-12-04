@@ -196,5 +196,23 @@ eq("…and a change in it", H.label(M("a.md", { at: "c1" }), undefined, () => "J
   eq("a change that is gone is skipped", H.current(H.step(H.goTo(h, 2), -1, (l) => !l.ws?.hist || !!l.ws.hist.at)), M("a.md"));
 }
 
+// Standalone ideas are independent of workspace and place state.
+{
+  const idea = { place: null, idea: { id: "a" } };
+  const conv = { place: null, idea: { id: "a", conv: "c" } };
+  eq("idea strips workspace and dock", H.normalize({ ...idea, ws: { id: "w", tab: "ideas" }, dock: { tab: "terminal" } }), idea);
+  eq("place strips idea", H.normalize({ ...P("x"), idea: { id: "a" } }), P("x"));
+  eq("idea has its own address", H.whereKey(idea), "i|a");
+  eq("conversation shares idea address", H.whereKey(conv), H.whereKey(idea));
+  eq("idea label names the document", H.label(idea, undefined, undefined, undefined, () => "A thought"), "Idea · A thought");
+  let visits = H.record(H.empty(), HOME, 1000);
+  visits = H.record(visits, idea, 2000);
+  visits = H.record(visits, conv, 3000);
+  eq("Back from a conversation to its document", H.current(H.step(visits, -1)), idea);
+  eq("Back from idea to Home", H.current(H.step(H.step(visits, -1), -1)), HOME);
+  eq("Forward restores idea", H.current(H.step(H.step(visits, -1), 1)), conv);
+  eq("gone idea skipped", H.current(H.step(visits, -1, (l) => !l.idea)), HOME);
+}
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log("navhistory-check: all ok");
