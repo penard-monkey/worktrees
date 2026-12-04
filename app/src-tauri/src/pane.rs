@@ -208,6 +208,17 @@ pub fn title_of(key: &str, given: Option<&str>) -> String {
     }
 }
 
+/// A pane window names itself again: an idea renamed while it is out. The
+/// title passes through `title_of`, as at the open, so a place keeps its own.
+pub fn retitle<R: Runtime>(app: &AppHandle<R>, label: &str, title: &str) -> Result<(), String> {
+    if !is_pane(label) {
+        return Err("only a pane window renames itself here".into());
+    }
+    let key = windows().get(label).cloned().ok_or("this window shows nothing")?;
+    let w = app.get_webview_window(label).ok_or("no such window")?;
+    w.set_title(&title_of(&key, Some(title))).map_err(|e| e.to_string())
+}
+
 /// The label of the window that holds `key`, if one does.
 pub fn holder(map: &BTreeMap<String, String>, key: &str) -> Option<String> {
     map.iter().find(|(_, k)| k.as_str() == key).map(|(l, _)| l.clone())
@@ -315,6 +326,8 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str, title: Option<&str>) -> R
     };
     if !placed {
         if let Some(f) = app.get_webview_window(winstate::MAIN).and_then(|m| winstate::frame_of(&m)).and_then(|m| beside(m, &winstate::monitors(&w), open_before)) {
+            // Beside main may hang off a small screen: all of it on the visible area.
+            let f = winstate::fit(f, &winstate::work_areas(&w), MIN, winstate::bar(&w));
             let _ = w.set_position(LogicalPosition::new(f.x, f.y));
             let _ = w.set_size(LogicalSize::new(f.width, f.height));
         }

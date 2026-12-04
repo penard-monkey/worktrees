@@ -42,8 +42,9 @@ type Props = {
   window(id: string): Promise<string | null>;
   arm(e: React.PointerEvent, item: DragItem): void;
   /** Pop the idea out into a window of its own (pane.rs), or bring its window
-   *  forward when it is out. Absent: no pop-out (the beta, a paired host). */
-  popOut?(id: string): void;
+   *  forward when it is out; false when it could not (the open idea is not
+   *  saved). Absent: no pop-out (the beta, a paired host). */
+  popOut?(id: string): Promise<boolean>;
   /** Is the idea out in a window of its own? */
   popped?(id: string): boolean;
 };
@@ -200,7 +201,8 @@ export function IdeasDrawer(props: Props) {
       </> : <>
         <button className="pop-item" onClick={() => { void pick(menu.idea.id!, false); setMenu(null); }}>Open</button>
         {props.popOut && <button className="pop-item" data-testid="drawer-menu-pop-out" title="Open this idea in a window of its own"
-          onClick={() => { props.popOut!(menu.idea.id!); setMenu(null); }}>{props.popped?.(menu.idea.id!) ? "Show its window" : "Pop out"}</button>}
+          // As a pick: the drawer closes once it is out.
+          onClick={() => { const id = menu.idea.id!; setMenu(null); void at.current.popOut?.(id).then((ok) => { if (ok) at.current.close(); else if (mounted.current) setNotice("The open document has text that is not saved. Keep yours or reload it first."); }); }}>{props.popped?.(menu.idea.id!) ? "Show its window" : "Pop out"}</button>}
         <button className="pop-item" data-testid="drawer-menu-rename" onClick={() => { setAsk({ kind: "rename", idea: menu.idea }); setMenu(null); }}>Rename…</button>
         <button className="pop-item" data-testid="drawer-menu-link" onClick={() => setMenu({ ...menu, link: true })}>Link to workspace…</button>
         <button className="pop-item" onClick={() => void act(async () => { if (!(await at.current.ready(menu.idea.id!))) return; const why = await at.current.window(menu.idea.id!); if (why) setNotice(why); setMenu(null); })}>Open in Ideas window</button>

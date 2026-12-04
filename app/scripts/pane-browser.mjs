@@ -301,6 +301,7 @@ async function run(browserType, tag) {
       const first = m.locator("[data-testid=drawer-idea]").first();
       const ideaId = await first.getAttribute("data-idea");
       const ideaRow = () => m.locator(`[data-testid=drawer-idea][data-idea='${ideaId}']`).first();
+      const ideaTitle = (await first.locator(".idraw-title").innerText()).trim();
       await ideaRow().locator("[data-testid=drawer-row-open]").click();
       ok(await until(m, () => !!document.querySelector("[data-testid=idea-view] [data-testid=main-doc]")), `${tag} before: main shows the idea and its document`);
       await drawerOpen();
@@ -309,7 +310,8 @@ async function run(browserType, tag) {
       const [ip] = await Promise.all([ictx.waitForEvent("page"), m.click("[data-testid=drawer-menu-pop-out]")]);
       const ideaKey = `idea:${ideaId}`;
       const pc = await calls(m);
-      ok(pc.some((c) => c.cmd === "pane_open" && c.key === ideaKey) && pc.some((c) => c.cmd === "pane_title" && c.key.length > 0), `${tag} the drawer's Pop out opens a window for the idea, titled`);
+      ok(pc.some((c) => c.cmd === "pane_open" && c.key === ideaKey) && pc.some((c) => c.cmd === "pane_title" && c.key === `${ideaTitle} · Idea`), `${tag} the drawer's Pop out opens a window for the idea, titled "<title> · Idea"`);
+      ok(await until(m, () => !document.querySelector("[data-testid=ideas-drawer]")), `${tag} …and the drawer closes, as a pick does`);
       ok(await until(ip, () => !!document.querySelector("[data-testid=idea-view] [data-testid=main-doc] .cm-content")), `${tag} the window draws the idea and its document`);
       ok(await until(m, () => !!document.querySelector("[data-testid=popped-card]") && !document.querySelector("[data-testid=main-doc]")), `${tag} main: a card, and NO editor of the idea (one owner of the file)`);
       await drawerOpen();
@@ -319,6 +321,14 @@ async function run(browserType, tag) {
       await m.waitForTimeout(300);
       ok((await calls(m)).filter((c) => c.cmd === "pane_focus" && c.key === ideaKey).length === focus0 + 1 && !(await m.$("[data-testid=main-doc]")),
         `${tag} opening it again focuses its window and mounts no second editor`);
+
+      // A rename while it is out: the window's title follows.
+      await ip.evaluate(async (id) => {
+        const t = window.__TAURI_INTERNALS__;
+        const d = await t.invoke("idea_read", { id });
+        await t.invoke("idea_rename", { id, title: "Renamed while out", expectedMtime: d.mtime_ms });
+      }, ideaId);
+      ok(await until(ip, () => window.__mock.paneCalls().some((c) => c.cmd === "pane_retitle" && c.key === "Renamed while out · Idea"), null, 8000), `${tag} a rename while it is out retitles its window`);
 
       // A conversation opens beside the document in the window (#755), not in the Ideas window.
       await ip.getByTestId("idea-conversation-new").click();

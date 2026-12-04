@@ -14,7 +14,7 @@ import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
-import { ideaOfPaneKey, ideaPaneKey, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
+import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
@@ -6452,12 +6452,12 @@ function App() {
   };
   /** Pop idea `id` out. Main's editor of it saves first (`leave`), so the
    *  window opens what is on disk; while it is out main draws a card. */
-  const popOutIdea = async (id: string) => {
+  const popOutIdea = async (id: string): Promise<boolean> => {
     const key = ideaPaneKey(id);
-    if (poppedRef.current.has(key)) { invoke("pane_focus", { key }).catch(fail); return; }
-    if (mainDocApi.current && sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && !(await mainDocApi.current.leave())) return;
-    const title = ideaDocs.find((d) => d.id === id)?.title;
-    invoke<string>("pane_open", { key, ...(title ? { title } : {}) }).catch(fail);
+    if (poppedRef.current.has(key)) { invoke("pane_focus", { key }).catch(fail); return true; }
+    if (mainDocApi.current && sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && !(await mainDocApi.current.leave())) return false;
+    const d = ideaDocs.find((x) => x.id === id);
+    return invoke<string>("pane_open", { key, title: ideaWindowTitle(d?.title ?? "", d?.kind) }).then(() => true, (e) => { fail(e); return false; });
   };
   const popOut = (repo: string, slug: string) => {
     closeCtx();
@@ -10223,7 +10223,7 @@ function App() {
         open={(id, startIn) => showIdea(id, startIn)}
         // Out in a pane window: that window comes forward, never a second editor.
         window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
-        popOut={canPopOut ? (id) => void popOutIdea(id) : undefined}
+        popOut={canPopOut ? popOutIdea : undefined}
         popped={(id) => poppedKeys.has(ideaPaneKey(id))}
         ready={async (id) => !mainDocApi.current || (id !== undefined && mainDocRef.current?.name !== id) || await mainDocApi.current.leave()}
         arm={arm}

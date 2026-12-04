@@ -25,7 +25,7 @@ import type { DocLite } from "../WorkspaceOverview";
 import type { WsList } from "../workspaces";
 import * as Icons from "../icons";
 import { usePaneSettings } from "./usePaneSettings";
-import { ideaPaneKey } from "./keys";
+import { ideaPaneKey, ideaWindowTitle } from "./keys";
 
 type Listing = { ideas: { id: string | null; title: string; kind?: "idea" | "plan"; problem?: string }[] };
 
@@ -57,6 +57,11 @@ export function IdeaWindow({ id }: { id: string }) {
     window.addEventListener("focus", again);
     return () => { un.then((f) => f()).catch(() => {}); window.removeEventListener("focus", again); };
   }, []);
+
+  // Its window title follows a rename (main named it at the open).
+  const idea = rows?.find((d) => d.id === id) ?? null;
+  const title = idea ? ideaWindowTitle(idea.title, idea.kind) : null;
+  useEffect(() => { if (title) invoke("pane_retitle", { title }).catch(() => {}); }, [title]);
 
   // ── the document, and its hold on the window's close ──
   const api = useRef<MainDocApi | null>(null);

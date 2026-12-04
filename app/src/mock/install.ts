@@ -4065,6 +4065,12 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.close(); mockPaneForget(key); return true; }
       return false;
     }
+    case "pane_retitle": {
+      // pane.rs's `retitle`: only a pane window, and it names itself.
+      if (!mockPaneSelf()) throw "only a pane window renames itself here";
+      mockPaneCalls.push({ cmd: "pane_retitle", key: String(args?.title ?? "") });
+      return null;
+    }
     case "pane_hold": {
       const key = mockPaneSelf();
       if (!key) throw "only a pane window holds its close";

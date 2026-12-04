@@ -469,6 +469,51 @@ pub fn frame_of<R: Runtime>(w: &WebviewWindow<R>) -> Option<Frame> {
     current(w).map(|(f, ..)| f)
 }
 
+/// The title bar's height: outer less inner, logical (0 when unknown).
+pub fn bar<R: Runtime>(w: &WebviewWindow<R>) -> f64 {
+    let s = w.scale_factor().unwrap_or(1.0);
+    match (w.outer_size(), w.inner_size()) {
+        (Ok(o), Ok(i)) => (o.to_logical::<f64>(s).height - i.to_logical::<f64>(s).height).max(0.0),
+        _ => 0.0,
+    }
+}
+
+/// Each monitor's VISIBLE area (its work area: without the menu bar and the
+/// Dock), logical, as `(x, y, width, height)`.
+pub fn work_areas<R: Runtime>(w: &WebviewWindow<R>) -> Vec<(f64, f64, f64, f64)> {
+    w.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let s = m.scale_factor();
+            let a = m.work_area();
+            let p = a.position.to_logical::<f64>(s);
+            let z = a.size.to_logical::<f64>(s);
+            (p.x, p.y, z.width, z.height)
+        })
+        .collect()
+}
+
+/// `f` moved and, when it cannot fit, shrunk so that all of it lies in the
+/// visible area of ONE monitor: the one it overlaps most, else the first.
+/// Never below `min` unless the area itself is smaller. A 1200x800 window
+/// placed at y 290 on a 1365x798 screen opened with its lower half off it
+/// (VM drive, 2026-12-03). A frame is the OUTER top-left and the INNER size,
+/// so `bar` (outer height less inner: the title bar) is counted too.
+pub fn fit(f: Frame, areas: &[(f64, f64, f64, f64)], min: (f64, f64), bar: f64) -> Frame {
+    let overlap = |&(ax, ay, aw, ah): &(f64, f64, f64, f64)| {
+        let w = (f.x + f.width).min(ax + aw) - f.x.max(ax);
+        let h = (f.y + f.height + bar).min(ay + ah) - f.y.max(ay);
+        if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+    };
+    let Some(&(ax, ay, aw, ah)) = areas.iter().max_by(|a, b| overlap(a).total_cmp(&overlap(b))) else { return f };
+    let width = f.width.max(min.0).min(aw);
+    let height = f.height.max(min.1).min(ah - bar);
+    let x = f.x.min(ax + aw - width).max(ax);
+    let y = f.y.min(ay + ah - bar - height).max(ay);
+    Frame { x, y, width, height }
+}
+
 pub fn monitors<R: Runtime>(w: &WebviewWindow<R>) -> Vec<(f64, f64, f64, f64)> {
     w.available_monitors()
         .unwrap_or_default()
@@ -589,9 +634,12 @@ pub fn attach_pane<R: Runtime>(w: &WebviewWindow<R>, dir: &Path, restore: bool, 
             let st = o.state;
             if let Some(f) = st.frame {
                 if reachable(&f, &monitors(w)) {
-                    let _ = w.set_position(LogicalPosition::new(f.x, f.y));
+                    // A pane's frame may come from another screen (the last of
+                    // its kind): all of it on the visible area of this one.
                     let (width, height) = clamp_size(&f, min);
-                    let _ = w.set_size(LogicalSize::new(width, height));
+                    let f = fit(Frame { width, height, ..f }, &work_areas(w), min, bar(w));
+                    let _ = w.set_position(LogicalPosition::new(f.x, f.y));
+                    let _ = w.set_size(LogicalSize::new(f.width, f.height));
                     placed = true;
                 }
             }
@@ -738,6 +786,28 @@ mod tests {
     fn a_minimized_window_changes_nothing() {
         let before = WinState { frame: Some(F), maximized: false, fullscreen: true };
         assert_eq!(observe(before, SCREEN, false, false, true), before);
+    }
+
+    #[test]
+    fn a_frame_lands_whole_on_the_visible_area_of_one_monitor() {
+        // The VM: 1365x798, the menu bar above the work area.
+        let vm = [(0.0, 25.0, 1365.0, 773.0)];
+        let f = fit(Frame { x: 160.0, y: 290.0, width: 1200.0, height: 800.0 }, &vm, (640.0, 420.0), 0.0);
+        assert_eq!(f, Frame { x: 160.0, y: 25.0, width: 1200.0, height: 773.0 });
+        // One that fits is left where it is.
+        let ok = Frame { x: 100.0, y: 100.0, width: 800.0, height: 500.0 };
+        assert_eq!(fit(ok, &vm, (640.0, 420.0), 0.0), ok);
+        // Hanging off the right and the bottom: moved in, kept its size.
+        assert_eq!(fit(Frame { x: 900.0, y: 600.0, width: 800.0, height: 500.0 }, &vm, (640.0, 420.0), 0.0), Frame { x: 565.0, y: 298.0, width: 800.0, height: 500.0 });
+        // Above the work area (under the menu bar): moved down.
+        assert_eq!(fit(Frame { x: 0.0, y: 0.0, width: 800.0, height: 500.0 }, &vm, (640.0, 420.0), 0.0).y, 25.0);
+        // Two screens: the one it overlaps most, the second here.
+        let two = [(0.0, 25.0, 1365.0, 773.0), (1365.0, 0.0, 1920.0, 1080.0)];
+        assert_eq!(fit(Frame { x: 1300.0, y: 900.0, width: 1200.0, height: 800.0 }, &two, (640.0, 420.0), 0.0), Frame { x: 1365.0, y: 280.0, width: 1200.0, height: 800.0 });
+        // The title bar counts: inner height is the area less the bar.
+        assert_eq!(fit(Frame { x: 160.0, y: 290.0, width: 1200.0, height: 800.0 }, &vm, (640.0, 420.0), 28.0), Frame { x: 160.0, y: 25.0, width: 1200.0, height: 745.0 });
+        // No monitor known: unchanged.
+        assert_eq!(fit(ok, &[], (640.0, 420.0), 0.0), ok);
     }
 
     #[test]

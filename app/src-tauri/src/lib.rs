@@ -344,6 +344,12 @@ async fn pane_hold(window: tauri::WebviewWindow, why: Option<String>) -> Result<
     pane::hold(window.label(), why.as_deref())
 }
 
+/// A pane window's own title, again (an idea renamed while it is out).
+#[tauri::command]
+async fn pane_retitle(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    pane::retitle(window.app_handle(), window.label(), &title)
+}
+
 /// Dock to main, from a pane window: main selects its selection, runs `act`
 /// if one is given (remove, status, enter, open or switch an agent: the acts
 /// whose dialog is main's), and comes forward; the calling window closes.
@@ -694,6 +700,7 @@ pub fn run() {
             pane_self,
             pane_dock,
             pane_hold,
+            pane_retitle,
             pane_show_in_main,
             window_zoom,
             menu_ideas,

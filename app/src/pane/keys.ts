@@ -28,6 +28,10 @@ export function wsChatOfPaneKey(key: string): { ws: string; conv: string } | nul
 /** An idea's (or a plan's) key: `idea:<id>`. */
 export const ideaPaneKey = (id: string): string => `idea:${id}`;
 
+/** A popped idea's window title, in the shape of a place's `<slug> · <project>`. */
+export const ideaWindowTitle = (title: string, kind?: "idea" | "plan"): string =>
+  `${title.trim() || "Untitled"} · ${kind === "plan" ? "Plan" : "Idea"}`;
+
 /** The idea a key names, or null for any other key. */
 export function ideaOfPaneKey(key: string): string | null {
   return /^idea:([A-Za-z0-9_-]{1,64})$/.exec(key)?.[1] ?? null;
