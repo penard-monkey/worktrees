@@ -36,6 +36,8 @@ export function IdeaView(props: {
   chatPrefs: { dockSide: "left" | "right"; terminalCmd: string; uiRem: number; gen: number };
   quote: Quote | null;
   beforeStart(): Promise<boolean>;
+  /** At the top bar's end: a pane window's own controls (Main window, Dock). */
+  end?: ReactNode;
 }) {
   const [actionAsk, setActionAsk] = useState<{ idea: string; ask: ConversationAsk } | null>(null);
   const actionSeq = useRef(0);
@@ -86,6 +88,7 @@ export function IdeaView(props: {
         <div className="idea-chat-tools">
           <button className="ctrl sm" data-testid="idea-conversation-new" onClick={() => props.startTalk(true)}>+ Conversation</button>
           <button className="ctrl sm" data-testid="ideas-chat-toggle" aria-pressed={!!props.talk} onClick={() => props.talk ? props.closeTalk() : props.startTalk(false)}>{props.talk ? "Hide conversation" : "Conversations"}</button>
+          {props.end}
         </div>
       </header>}
       {props.active && notice && <p className="idraw-notice" role="status">{notice}</p>}

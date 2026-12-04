@@ -1,7 +1,7 @@
 // The host a pane window draws the workbench in (docs/proposals/
 // ideas-in-main-window.md §4.1, §4.2): ONE selection, the top bar, the centre
 // and the full right rail, with no nav and no left rail: a place here, a
-// workspace chat in ChatWindow.tsx (slice C).
+// workspace chat in ChatWindow.tsx (slice C), an idea in IdeaWindow.tsx (D).
 //
 // `WorkbenchProps` is a render contract (app/src/workbench/README.md), so this
 // file is the second host of it, beside App, and supplies each prop for one
@@ -33,8 +33,9 @@ import { placeActivity } from "../wsview";
 import { Workbench } from "../workbench/Workbench";
 import { type AgentSession, type DockPatch, type DockRailItem, type Draft, type Place, type RailTab, type Snapshot, type Surface, type Workspace, closeKey, EMPTY_PLACES, nameOf } from "../workbench/model";
 import * as Icons from "../icons";
-import { placeOfPaneKey, placePaneKey, wsChatOfPaneKey, type PaneAct } from "./keys";
+import { ideaOfPaneKey, placeOfPaneKey, placePaneKey, wsChatOfPaneKey, type PaneAct } from "./keys";
 import { ChatWindow } from "./ChatWindow";
+import { IdeaWindow } from "./IdeaWindow";
 import { usePaneSettings } from "./usePaneSettings";
 import { useEngine } from "../EngineGate";
 import "../tokens.css";
@@ -75,6 +76,8 @@ export function PaneHost() {
   const chat = key ? wsChatOfPaneKey(key) : null;
   if (key === undefined) return null;
   if (chat) return <ChatWindow ws={chat.ws} conv={chat.conv} />;
+  const idea = key ? ideaOfPaneKey(key) : null;
+  if (idea) return <IdeaWindow id={idea} />;
   if (!place) {
     return <div className="pane-lost" role="alert">This window has nothing to show. Close it and pop out again from the main window.</div>;
   }

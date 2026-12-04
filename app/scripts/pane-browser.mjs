@@ -287,6 +287,73 @@ async function run(browserType, tag) {
         `${tag} a removed workspace: the window says it is gone`);
       await cctx.close();
     }
+
+    // ── slice D: an idea pops out ──
+    {
+      const ictx = await browser.newContext();
+      const m = await ictx.newPage();
+      await m.addInitScript((st) => { if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(st)); },
+        { places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: true, restore_last: false, quiet_chrome: false });
+      await m.goto(`${BASE}/?ideas=seed&workspaces=1&folding=0`);
+      await m.locator(".nav .row, .nav [data-testid=ws-name]").first().waitFor();
+      const drawerOpen = async () => { if (!(await m.$("[data-testid=ideas-drawer]"))) await m.getByTestId("ideas-rail").click(); await m.getByTestId("ideas-drawer").waitFor(); };
+      await drawerOpen();
+      const first = m.locator("[data-testid=drawer-idea]").first();
+      const ideaId = await first.getAttribute("data-idea");
+      const ideaRow = () => m.locator(`[data-testid=drawer-idea][data-idea='${ideaId}']`).first();
+      await ideaRow().locator("[data-testid=drawer-row-open]").click();
+      ok(await until(m, () => !!document.querySelector("[data-testid=idea-view] [data-testid=main-doc]")), `${tag} before: main shows the idea and its document`);
+      await drawerOpen();
+      await ideaRow().click({ button: "right" });
+      await m.waitForSelector("[data-testid=drawer-menu-pop-out]");
+      const [ip] = await Promise.all([ictx.waitForEvent("page"), m.click("[data-testid=drawer-menu-pop-out]")]);
+      const ideaKey = `idea:${ideaId}`;
+      const pc = await calls(m);
+      ok(pc.some((c) => c.cmd === "pane_open" && c.key === ideaKey) && pc.some((c) => c.cmd === "pane_title" && c.key.length > 0), `${tag} the drawer's Pop out opens a window for the idea, titled`);
+      ok(await until(ip, () => !!document.querySelector("[data-testid=idea-view] [data-testid=main-doc] .cm-content")), `${tag} the window draws the idea and its document`);
+      ok(await until(m, () => !!document.querySelector("[data-testid=popped-card]") && !document.querySelector("[data-testid=main-doc]")), `${tag} main: a card, and NO editor of the idea (one owner of the file)`);
+      await drawerOpen();
+      ok(await until(m, () => !!document.querySelector("[data-testid=drawer-idea-popped]")), `${tag} …its drawer row marked ⇱`);
+      const focus0 = (await calls(m)).filter((c) => c.cmd === "pane_focus" && c.key === ideaKey).length;
+      await ideaRow().locator("[data-testid=drawer-row-open]").click();
+      await m.waitForTimeout(300);
+      ok((await calls(m)).filter((c) => c.cmd === "pane_focus" && c.key === ideaKey).length === focus0 + 1 && !(await m.$("[data-testid=main-doc]")),
+        `${tag} opening it again focuses its window and mounts no second editor`);
+
+      // A conversation opens beside the document in the window (#755), not in the Ideas window.
+      await ip.getByTestId("idea-conversation-new").click();
+      ok(await until(ip, () => !!document.querySelector("[data-testid=chat-field]") && !!document.querySelector("[data-testid=main-doc]")), `${tag} + Conversation opens beside the document in the window`);
+
+      // pane_hold: text that can be saved nowhere keeps the window open.
+      await ip.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]").catch(() => {});
+      await ip.locator("[data-testid=main-doc] .cm-content").click();
+      await ip.evaluate(() => {
+        // As workspace-rescue-browser.mjs: the disk refuses the idea's writes.
+        const t = window.__TAURI_INTERNALS__, real = t.invoke.bind(t);
+        t.invoke = async (c, a) => { if (window.__fail && c === "idea_write") throw "the disk is full"; return real(c, a); };
+        window.__fail = true;
+      });
+      await ip.keyboard.press("ControlOrMeta+End");
+      await ip.keyboard.type(" STRANDED");
+      ok(await until(ip, () => !!document.querySelector("[data-testid=ideas-error]")), `${tag} a save that cannot land leaves the text stuck`);
+      const holding = await until(ip, () => window.__mock.paneCalls().some((c) => c.cmd === "pane_hold" && c.key.length > 0));
+      ok(holding, `${tag} …and the window holds its close`);
+      if (!holding) throw new Error(`${tag}: no hold, so the rest would close the window under the test`);
+      await m.waitForTimeout(200);
+      const backRefused = await m.evaluate((k) => window.__TAURI_INTERNALS__.invoke("pane_close", { key: k }).then(() => false, () => true), ideaKey);
+      const dockRefused = await ip.evaluate(() => window.__TAURI_INTERNALS__.invoke("pane_dock", { act: null }).then(() => false, () => true));
+      await ip.click("[data-testid=pane-dock]");
+      await ip.waitForTimeout(400);
+      ok(backRefused && dockRefused && !ip.isClosed(), `${tag} while held: Bring it back and Dock are refused, and the window stays`);
+      await ip.evaluate(() => { window.__fail = false; });
+      await ip.keyboard.type("!");
+      ok(await until(ip, () => window.__mock.paneCalls().filter((c) => c.cmd === "pane_hold").at(-1)?.key === "", null, 8000), `${tag} saved again: the hold is let go`);
+      const docked = ip.waitForEvent("close").then(() => true, () => false);
+      await ip.click("[data-testid=pane-dock]");
+      ok(await docked && await until(m, () => /STRANDED!/.test(document.querySelector("[data-testid=main-doc] .cm-content")?.textContent ?? "") && !document.querySelector("[data-testid=popped-card]")),
+        `${tag} Dock to main: the window closes and main opens the idea with the saved text`);
+      await ictx.close();
+    }
   } finally {
     await browser.close();
   }

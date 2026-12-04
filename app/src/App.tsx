@@ -6486,9 +6486,11 @@ function App() {
       if (idea) { void showIdeaRef.current(idea); return; }
       const chat = wsChatOfPaneKey(key);
       if (chat) { chatGo.current.open(chat.ws, chat.conv); return; }
-      // A workspace, from a chat's window: its memory, at a note or a change,
-      // with no chat in the middle (the chat is in that window).
+      // A workspace, from a pane window: its Overview (an idea's facts line),
+      // or its memory at a note or a change (a chat's links), with no chat in
+      // the middle (the chat may be in that window).
       const wsId = key.startsWith("ws:") ? key.slice(3) : null;
+      if (wsId && memory == null && change == null) { void showWsRef.current(wsId, "overview", { chat: null }); return; }
       if (wsId) {
         void showWsRef.current(wsId, "memory", { doc: change ? undefined : memory ?? "MEMORY.md", chat: null }).then((ok) => {
           if (ok && change) setMemAt((m) => ({ ws: wsId, commit: change, n: (m?.n ?? 0) + 1 }));
