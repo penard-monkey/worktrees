@@ -888,10 +888,13 @@ html[data-guides="off"] .kids > .places::after { display: none; }
 .row:hover .row-slot .row-age, .row.sel .row-slot .row-age { visibility: hidden; }
 
 /* Reserve the branch and glyph slots. Revealing details never moves the
-   hovered row, the name, or a lane caret underneath the pointer. */
+   hovered row, the name, or a lane caret underneath the pointer. The age is
+   NOT one of them: it is the row's last-worked time and the nav's sort key,
+   and hiding it left every lane but the selected one without it
+   (rowage-check.mjs). */
 @media (hover: hover) and (pointer: fine) {
   [data-quiet-chrome] .row[data-slug]:not(:is(:hover, :focus-within, .sel)) :is(
-    .row-branch, .row-age, .g-ahead, .g-dirty, .g-more
+    .row-branch, .g-ahead, .g-dirty, .g-more
   ) { visibility: hidden; }
 }
 [data-quiet-chrome] .row[data-slug] .glyphs { gap: var(--s1); }
