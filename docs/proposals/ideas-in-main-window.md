@@ -15,6 +15,21 @@ Revision 2, the same day, after the owner's answers:
   chat, an idea), as a window with the top bar, the centre and the right rail,
   and no left nav or left rail. §4 is rewritten for that.
 
+Revision 3, the same day: the owner decided every open point (§9, each marked
+"decided 2026-12-03"). Step numbers are unchanged; build lanes start from them.
+
+- **D3** yes, many windows. **D9** yes: a pane window does everything main's
+  rail does for its selection. **D11** yes, no pop-out on a paired host.
+  **D12** yes, the workbench lift starts now. **D2** the drawer.
+- **D5 reversed:** a pane window's frame and full-screen state ARE remembered.
+  Only the fact that something was popped out is forgotten (§4.3, §4.10).
+- **D8 reversed:** one beta switch, `beta_ideas`, for all of it (§6).
+- **D10:** two controls, Dock to main and Main window (§4.5).
+- **History:** a pane window's Back and Forward are its own (§4.11).
+- The nav's top header (PLACES, Show all, the attention count, "filter
+  places…") is being removed by another lane. §2's sketches have no such
+  header; the drawer's own search is unaffected.
+
 ## 0. Recommendation
 
 **One workstream in seven steps. Ideas move into the main window behind a
@@ -30,7 +45,7 @@ everything else.**
 | 3 | Conversations in main | Talk an idea through beside its document. #746's bulb rows open here, not in the Ideas window | M | move `app/companion/IdeaChat.tsx`, `acterror.ts`, `ideaquote.ts` to `app/src/ideas/`; `IdeaConv.tsx`, `ideaconvs.ts` |
 | 4 | Plans, relations, the acts between ideas | Relate, Merge, Split, Combine, Make a plan, Link, the plan's panel | M | move `PlanPanel.tsx`, `IdeaRelate.tsx` to `app/src/ideas/`; `plans.ts` |
 | 5 | Lift the workbench out of App | Main draws the same screen through `app/src/workbench/`. Nothing visible changes | **L** | `App.tsx` lines 11127-12253 (the "space": header, terminal, chat, dock, lower slot, reading mode) and the state they read |
-| 6 | The pane window | Right click, Pop out, on a place, a workspace chat or an idea. Many at once. A nav click focuses it. Close forgets. Back to main | M–L | new `app/pane.html`, `app/src/pane/main.tsx`; shim `pane.rs`, `capabilities/pane.json`, `winmenu.rs`, `winstate.rs`, `lib.rs`; `ipc.ts`'s `SHIM_COMMANDS`; `engine-route-check.mjs` |
+| 6 | The pane window | Right click, Pop out, on a place, a workspace chat or an idea. Many at once. A nav click focuses it. Close forgets that it was out; its frame and full screen are kept. Dock to main, Main window. Its own Back and Forward | M–L | new `app/pane.html`, `app/src/pane/main.tsx`; shim `pane.rs`, `capabilities/pane.json`, `winmenu.rs`, `winstate.rs`, `lib.rs`; `ipc.ts`'s `SHIM_COMMANDS`; `engine-route-check.mjs` |
 | 7 | Retire the Ideas window | Ideas and memory files pop out through step 6. `app/companion/` is deleted | M | `app/companion/*`, `vite.companion.config.ts`, `companion.rs`, `companion.json`, 15 check scripts (§5) |
 
 **Order and why.**
@@ -78,7 +93,6 @@ today, and the All ideas list is where every idea is found.
 **A. A nav group** (revision 1's proposal), at the top of the Workspaces view:
 
 ```
- Workspaces │ All projects
  ▾ 💡 Ideas                          0   +
      All ideas (7) ▸
  ▾ ◈ Worktrees                       3   ⋯
@@ -105,12 +119,18 @@ today, and the All ideas list is where every idea is found.
       └──────────────────────────────────┘ └─────────────────────────────
 ```
 
+Neither sketch draws the nav's top header (PLACES, Show all, the attention
+count, "filter places…"): another lane is removing it (decided 2026-12-03).
+The drawer never used it. Its search field is its own, searches ideas only,
+and is unaffected.
+
 ### 2.2 What the drawer is
 
 - **Opens from** the left rail's bulb (`ideas-rail`, `App.tsx:11003`, which
   today opens the Ideas window) and ⌘⇧I. Both toggle it. File → New Idea
   opens it with a new idea's title selected.
-- **Covers** the nav column only: same width, same edge, drawn over it. The
+- **Covers** the nav column only, top to bottom: same width, same edge, drawn
+  over it. The
   main area, the right rail and the dock do not move, so no terminal resizes
   (each distinct grid is a SIGWINCH, AGENTS.md). With the nav hidden
   (`hideNav`), it takes the nav's would-be width.
@@ -146,7 +166,7 @@ today, and the All ideas list is where every idea is found.
 | New idea | The header's + | The drawer's +, ⌘⇧I, File → New Idea |
 | What a real workspace offers that it must not (rename, color, add project, remove, reorder, MCP workspace tools) | Must be kept off a header that looks like one | Nothing looks like a workspace, so nothing to keep off |
 
-**Recommendation: B, the drawer.** The group is empty for the owner today and
+**Recommendation: B, the drawer (decided 2026-12-03).** The group is empty for the owner today and
 would mostly be a doorway to "All ideas" anyway, which is the drawer's own
 content. The drawer keeps the bulb's meaning (Ideas live here), keeps the nav
 about places and workspaces, and adds no fake workspace for MCP or the
@@ -197,22 +217,30 @@ Today the main area shows a place (`sel`, `selected`), a workspace (`wsOpen` →
 ### 4.1 What the window shows
 
 ```
- pane window: "release-order · worktrees"                        ⇲ Back to main
+ pane window: "release-order · worktrees"
  ┌──────────────────────────────────────────────────────────────────────────────┐
- │ ‹ ›  ● release-order  feat/release-order ↑2   [Chat|Terminal]  Share  ⋯      │
+ │ ‹ ›  ● release-order  feat/release-order ↑2   [Chat|Terminal]  Share  ⋯  ◫ ⇲ │
  ├───────────────────────────────────────────────────┬──────────────────────┬──┤
  │                                                   │ Files  ▸ src/…       │▤ │
  │   the centre: Claude's chat, or the terminal      │                      │⎇ │
  │                                                   │  the dock            │▶ │
  │                                                   │                      │  │
  └───────────────────────────────────────────────────┴──────────────────────┴──┘
-   no left rail, no nav
+   no left rail, no nav        ‹ › its own history (§4.11)   ◫ Main window   ⇲ Dock to main
 ```
 
 The same three regions main draws for the selection: top bar, centre, right
 rail with its dock. For a place: the agent's chat or terminal and the place's
 dock. For a workspace chat: the workspace view with the chat open. For an
 idea: §3.2.
+
+**The whole right rail goes with it (D9, decided 2026-12-03).** A pane window
+does everything main's rail does for that selection: Files, Git, PRs, Terminal,
+Docs, Disk for a place, and their acts, Open in editor, Open in terminal and
+Reveal in Finder included. Those go through `onhost.ts` and the client-local
+rows exactly as in main, so `pane.json` carries main's opener rights (open-path
+with its `**` scope, reveal, http(s) open-url) and the shim's client-local
+commands. Nothing in the rail is cut down for a pane window.
 
 ### 4.2 What the window is
 
@@ -237,7 +265,7 @@ Three shapes:
 | Pollers | Only what it mounts | **All of App's**: every `list_workspace` git fan-out, usage, update poll, remote layer. Per window | Only what the selection needs: one project's places, its events |
 | `ui-state.json` | Reads only | **Writes it whole** (`saveSettings`, `settings.ts:1090`). Two writers of one whole-blob file lose each other's changes, the exact trap AGENTS.md records | Reads only. Never calls `saveSettings` (a check holds it) |
 | Menus and keys | Its own (`Scope::Companion`) | App's keydown handler runs per window; every `Scope::Main` item needs a rethink | A `Scope::Pane` for its few items; zoom is `Scope::Focused` already |
-| Capabilities | `companion.json` (narrow) | Main's, unless split | `pane.json`: core, reveal, http(s) open-url, open-path for the dock's "Open in editor"? See D9 |
+| Capabilities | `companion.json` (narrow) | Main's, unless split | `pane.json`: main's opener rights (open-path, reveal, http(s) open-url) and the client-local commands, for the whole rail (D9) |
 | Honest cost | Step 5 plus a doubled bundle and a second vite config forever | Low code, but doubled host load and a settings clobber that no suite would catch | Step 5 plus a thin entry (about 300 lines) and the shim's window code |
 
 **Recommendation: C.** It costs step 5, but so does A, and step 5 is worth
@@ -253,9 +281,12 @@ over `ui-state.json`.
    that chat; an idea pops out its view.
 2. **A nav click on something popped out focuses its window and leaves main
    alone.** The row draws ⇱. Main keeps showing what it showed.
-3. **Close forgets.** Nothing is persisted. The next click opens it in main.
+3. **Close forgets that it was out.** The next click opens it in main, and
+   nothing reopens at launch. What is kept is how the window looked: its
+   frame and full-screen state come back the next time it pops out (D5,
+   decided 2026-12-03, §4.10).
 
-Where that state lives, and how it is forgotten:
+Where the "popped out" state lives, and how it is forgotten:
 
 - The shim keeps a map, in memory only: window label → selection key
   (`place:<repo>/<slug>`, `wschat:<ws>/<conv>`, `idea:<id>`). It is filled
@@ -264,10 +295,10 @@ Where that state lives, and how it is forgotten:
   `engine-route-check.mjs`) on focus and before acting on a nav click, and
   hears a shim event when a window goes. No localStorage key, so a crash
   leaves nothing stale.
-- `window-state.json` gets no slot for pane windows. A new one opens beside
-  main (`companion::beside`, which moves to `pane.rs`), cascading by 24 px for
-  each one already open. This answers D5 for many windows: no frame is
-  remembered.
+- `window-state.json` keeps each pane window's frame, never an `open` flag
+  (§4.10). With no frame to restore, a new one opens beside main
+  (`companion::beside`, which moves to `pane.rs`), cascading by 24 px for each
+  one already open.
 - `companion::reopens_at_launch` and its call (`lib.rs:507`) are deleted in
   step 7. Until then, step 6 does not touch the companion.
 
@@ -276,11 +307,12 @@ Where that state lives, and how it is forgotten:
 | Concern | Rule |
 |---|---|
 | Labels | `pane-<n>`, `n` unique per process (as `term`'s generations are) |
+| How many | As many as wanted, one per selection (D3, decided 2026-12-03) |
 | One per selection | Popping out something already popped out focuses its window |
 | Capability | `capabilities/pane.json` with `"windows": ["pane-*"]`. **Assumed**: tauri 2 matches window globs in a capability's `windows`; to check first in step 6 |
-| winstate | No slot (§4.3). winstate seeds and writes only the labels it knows, so the file is unchanged for older builds (**read**: `winstate.rs:37-39`) |
+| winstate | One entry per selection, keyed by the selection, not the label (`pane-<n>` changes every time); §4.10 |
 | Escape stack | Per page: `useEscape`'s stack is module state, so each window has its own |
-| Zoom | Starts at main's `app_zoom`; ⌘+/⌘− act on the focused window (`Scope::Focused`, `winmenu.rs:107`) and are not kept |
+| Zoom | Starts at main's `app_zoom`; ⌘+/⌘− act on the focused window (`Scope::Focused`, `winmenu.rs:107`). Kept with the frame, as the companion's is (`Other.zoom`) |
 | `place_panels` (dock open, tab, width, agent view) | Read from `ui-state.json` when the window opens; changes stay in the window and are forgotten on close. Never written: only main writes that file |
 | Dock state (open file, shells) | The window's own, in memory |
 | Listen declarations | The window declares only the events its selection needs, and **never a one-shot one** (`app:open-doc`, `worktrees show`), or a `show` could land in a pane window instead of main (`scope::ONE_SHOT`) |
@@ -290,22 +322,28 @@ Where that state lives, and how it is forgotten:
 
 ### 4.5 The way back to main
 
-**Recommendation: one control in the pane window's top bar, "⇲ Back to main",
-that DOCKS**: main selects that thing, then this window closes. Focusing main
-without docking is ⌘` and Window → main, which exist.
+**Two controls (D10, decided 2026-12-03).** Both sit at the right end of the
+pane window's top bar, after `⋯`, and both are also in `⋯` and the Window
+menu.
 
-- Docking is the act people need a button for: it undoes Pop out.
-- "Focus main only" as a button would leave this window behind main, which is
-  what ⌘` and a click on main already do.
+| Control | Where | What it does |
+|---|---|---|
+| ◫ **Main window** | Top bar, right end, first of the two; Window → Main Window; ⌘` cycles as today | Focuses main. Main's selection does not change, and this window stays open |
+| ⇲ **Dock to main** | Top bar, right end, last; `⋯` → Dock to main | Main selects this thing, then this window closes. It undoes Pop out |
+
+- Main window is a client-local shim command (`raise_window`, already in
+  `SHIM_COMMANDS`, brings main forward today, `ipc.ts:166`).
 - A dirty document docks through `leave()`: saved first, or the window stays
-  with its banner.
+  with its banner. Main window never closes anything, so it never waits.
+- Docking does not erase the frame (§4.10): the next Pop out of the same thing
+  comes back where it was.
 
 ### 4.6 What main shows for something popped out
 
 - **Not attached.** Main never attaches the terminal or the dock shells of a
   popped-out place. If main was showing it when it popped out, main shows a
   card in the centre: "release-order is in its own window · Show it · Bring it
-  back". Bring it back docks it (§4.5).
+  back". Show it focuses the pane window; Bring it back docks it (§4.5).
 - **Why not attach twice.** Two reasons, both read in code:
   - An agent terminal is a tmux client per attach (`term.rs:134`). Our
     sessions run `window-size latest` with `aggressive-resize`
@@ -319,7 +357,8 @@ without docking is ⌘` and Window → main, which exist.
 
 ### 4.7 Remote-door windows
 
-**Not in the first cut. Pop out is offered only where `remoteHost() === null`.**
+**No pop-out on a paired host (D11, decided 2026-12-03). Pop out is offered
+only where `remoteHost() === null`.**
 
 - A remote-door window drives a paired host through its own pinned pipe
   (`main.tsx` `remoteBoot`). A pane window opening its own would be a second
@@ -366,6 +405,67 @@ without docking is ⌘` and Window → main, which exist.
   ends anything (tmux sessions and dock shells keep running, **read**:
   `term.rs:335`, "detach, never kill"). It shows in main as before.
 
+### 4.10 Remembering a pane window's frame and full screen
+
+The owner (D5 reversed, decided 2026-12-03): "if we pop out again we should
+remember if we had it as full screen or the position." Forgotten is only that
+it WAS out (§4.3 rule 3).
+
+**The key: per item, falling back to the last-used of its kind.**
+
+| Key | Pop out the same lane again | Pop out a lane never popped before | Two windows open at once |
+|---|---|---|---|
+| Per item (selection key) | Its own frame and full screen | Nothing to restore: opens beside main | Each has its own; no clash |
+| Per kind (place, chat, idea) | The kind's frame, wherever the last lane of that kind was | The same frame | Both claim one frame and stack |
+| Last-used (any kind) | Whatever closed last | The same | Every window claims one frame |
+| **Per item, else last of its kind** (recommended) | Its own | The last frame of its kind: "my lanes go full screen on the big display" holds for new lanes too | Each item its own; a fallback frame already held by an open pane window is cascaded 24 px |
+
+- **What one entry holds:** the `Other` the companion already has (`winstate.rs`):
+  `frame` (recorded only while normal), `maximized`, `fullscreen`, `zoom`. So
+  leaving full screen lands on the frame from before it, the bug this file
+  exists to avoid (its module doc). `open` is always false for a pane entry.
+- **Where:** the shim's `window-state.json`, never `ui-state.json` (the
+  frontend writes that whole). Entries go in the existing `windows` map, keyed
+  `pane:place:<repo>/<slug>`, `pane:wschat:<ws>/<conv>`, `pane:idea:<id>`, and
+  the fallbacks `pane-last:place`, `pane-last:wschat`, `pane-last:idea`.
+  **Read**: an older build parses `windows` into a map of `Other` and writes
+  the whole map back (`StateFile`, `winstate.rs:113-119`), so a downgrade keeps
+  these entries untouched and never reopens them (`was_open` is false).
+- **Label to key:** winstate's slots are by window label today. A pane window's
+  label is `pane-<n>` and changes every time, so `pane.rs` hands winstate the
+  selection key from the shim's map (§4.3) as the slot name. The fallback
+  entry is rewritten from whichever pane window of that kind settles last.
+- **When it is written:** as today, about a second after the window settles,
+  never at close or exit (the module doc says why). So closing, docking, ⌘Q and
+  main's close all keep the last settled state.
+- **When it is restored:** at Pop out, and only when Settings → Restore window
+  is on (on by default, `restore_window`), as main and the companion are.
+  Someone who turned it off asked for the OS's placement.
+- **Full screen** is requested after the window is shown, with the existing
+  check and one retry (`FULLSCREEN_CHECK`). A frame left on a monitor that is
+  gone falls back to beside main (the `GRAB_W`/`GRAB_H` rule).
+- **Growth:** one entry per item ever popped out. Keep the 50 most recently
+  used `pane:` entries; a `used` stamp (seconds) goes beside each, which an
+  older build drops on its next write (harmless: it only orders pruning).
+- **A removed place or idea** leaves its entry until pruning. Nothing reads it.
+
+### 4.11 Back and Forward in a pane window
+
+**The window's own, never main's (decided 2026-12-03).** "Back navigation is
+for that window."
+
+- The pane page keeps its own history (`navHistory.ts` is per page), starting
+  at the selection it popped out with. Moves inside that selection push to it:
+  chat to terminal, a dock tab or file, a workspace view's tab, an idea's
+  conversation.
+- It never reads or writes main's history, and main's Back never lands on
+  something that is out.
+- A link to ANOTHER selection inside the window (a linked workspace in an
+  idea's facts line, a place named in a workspace chat) goes to main: main
+  selects it and comes forward. It is not a step in this window's history.
+- The arrows are drawn as in main and disabled while there is no step; on a
+  fresh pane window both are disabled.
+
 ## 5. What gets deleted and what is kept
 
 | Deleted (step 7) | Kept |
@@ -391,21 +491,37 @@ DOWNGRADE"):
 - No `ui-state.json` key is added or retired; the pane window never writes it.
 - `window-state.json`: the new build leaves the `companion` slot as it found
   it. An older build that finds `open: true` reopens its Ideas window: harmless.
+  The `pane:` and `pane-last:` entries (§4.10) sit in `windows`, which an older
+  build round-trips whole and never opens.
 - localStorage `wt.ideas.show`/`wt.main.doc` stop being written. An older
   build's handoff just finds no ask.
 
 ## 6. The beta flag
 
-**Recommendation, as the owner decided: ideas in main stay behind
-`beta_ideas`.** It is the Ideas feature changing shape, so no second flag.
+**One switch, `beta_ideas`, for all of it (D8 reversed, decided
+2026-12-03).** Ideas in main and general pop-out (lanes, workspace chats,
+ideas) ship under the one existing key. There is no `beta_pop_out`.
 
-**General pop-out is a different feature**, for places and chats, and has
-nothing to do with Ideas. By the one-flag rule (`beta.ts`) it gets its own
-entry: `beta_pop_out`, "Pop out a lane, a chat or an idea into its own
-window." Ideas' Pop out then needs both switches. See D8.
+- **The owner's stated exception to the one-flag rule** (AGENTS.md, "A feature
+  behind a flag gets its OWN flag"). Pop-out for lanes is a different feature
+  from Ideas, and by that rule would have its own switch. The owner chose one
+  switch because the owner expects to drop the beta after this coming release, so a
+  second switch would live for one release only. If the beta outlives that
+  release, revisit.
+- Every pop-out gate asks `ideasBeta()`. When the beta ends, its gates, entry
+  and helper go and the KEY stays in `ui-state.json` (downgrade rule).
+- `beta-check.mjs` needs no new row: one entry, one key, one checkbox.
 
-`beta.ts`'s Ideas words change to: "Adds Ideas: the lightbulb in the rail opens
-them, and ⌘⇧I. …"
+`beta.ts`'s Ideas `what` changes from "Adds the Ideas window (the lightbulb in
+the rail, and ⌘⇧I) and a workspace's plan and ideas in its view. …" to:
+
+> Adds Ideas (the lightbulb in the rail, and ⌘⇧I) and a workspace's plan and
+> ideas in its view, and Pop out: right-click a lane, a workspace chat or an
+> idea to open it in its own window. Still changing. Turning it off hides it
+> and keeps what you wrote.
+
+Turning the switch off while pane windows are open closes them (Dock to main
+for each; a held one stays, §4.9).
 
 ## 7. Remote and paired devices
 
@@ -430,30 +546,27 @@ them, and ⌘⇧I. …"
 | A terminal attached twice fights over size | Read: `window-size latest`, `tmux.rs:774` | Main never attaches a popped-out place (§4.6) |
 | A dock shell attached twice goes silent | Read: one sink, `term.rs:357-370` | Same rule |
 | Capability globs on window labels | Assumed | Check first in step 6; else one label per kind with a counter in the capability list |
+| Full screen restored on a window made on demand | Read: winstate requests it after show and checks once (`FULLSCREEN_CHECK`). Not measured on a pane window, nor with two pane windows going full screen at once | Drive it in `sandbox.sh --app` in step 6: pop out, full screen, close, pop out again |
+| A remembered frame held by an open window | Read: the per-kind fallback can be claimed twice | Cascade 24 px from any open pane window at that origin (§4.10) |
 | Mock answers instantly; windows are not in the mock | AGENTS.md | Drive pop-out, close and dock once in `sandbox.sh --app`, by hand |
 | App.tsx grows | Read: 13,119 lines | New code in `app/src/ideas/`, `app/src/workbench/`, `app/src/pane/` |
 
 ## 9. Decisions for the owner
 
-Decided: D1 yes, D2 top of Workspaces (now: a drawer, below), D4 yes, D6 yes,
-D7 one workstream.
+Every point is decided. Earlier: D1 yes, D4 yes, D6 yes, D7 one workstream.
 
-1. **D2'. Drawer or nav group?** Recommended: **the drawer** from the rail's
-   bulb, over the nav, in both nav views (§2).
-2. **D3. One pane window per selection, many at once?** Recommended: **yes**,
-   one window per popped-out thing, as many as wanted.
-3. **D5. Are pane windows' frames remembered?** Recommended: **no**. Each opens
-   beside main, cascaded. "Close forgets" then covers the frame too.
-4. **D8. Is general pop-out its own beta (`beta_pop_out`)?** Recommended:
-   **yes**, by the one-flag rule. Ideas' Pop out needs both.
-5. **D9. Does a pane window get "Open in editor" and "Open in terminal" (main's
-   open-path and client-local rows)?** Recommended: **yes**, through
-   `onhost.ts` as main does, with `pane.json` carrying exactly those rights.
-6. **D10. Back to main docks, or only focuses main?** Recommended: **it docks**
-   (§4.5); ⌘` focuses.
-7. **D11. Pop out on a remote-door window?** Recommended: **not now** (§4.7).
-8. **D12. The workbench lift (step 5) as its own lane, started now, beside the
-   ideas steps?** Recommended: **yes**. It is the longest step and gates step 6.
+| # | Question | Decision |
+|---|---|---|
+| D2 | Drawer or nav group? | **The drawer**, from the rail's bulb, over the nav, in both nav views (§2). Decided 2026-12-03 (his suggestion) |
+| D3 | One pane window per selection, many at once? | **Yes**, as many as wanted (§4.4). Decided 2026-12-03 |
+| D5 | Are pane windows' frames remembered? | **Yes, reversed**: frame, full screen and zoom, per item, else the last of its kind, in `window-state.json` (§4.10). Only "it was out" is forgotten. Decided 2026-12-03 |
+| D8 | Is pop-out its own beta? | **No, reversed**: one switch, `beta_ideas`, the owner's stated exception to the one-flag rule (§6). Decided 2026-12-03 |
+| D9 | Does a pane window do what main's rail does? | **Yes**: the whole rail for that selection, Open in editor, Open in terminal and Reveal included (§4.1). Decided 2026-12-03 |
+| D10 | Dock or focus main? | **Both**: ◫ Main window focuses main, ⇲ Dock to main docks (§4.5). Decided 2026-12-03 |
+| D11 | Pop out on a paired host? | **No** (§4.7). Decided 2026-12-03 |
+| D12 | Start the workbench lift (step 5) now, beside steps 1-4? | **Yes**. Decided 2026-12-03 |
+| History | Back and Forward in a pane window | **Its own**, never main's (§4.11). Decided 2026-12-03 |
+| Nav header | PLACES, Show all, the attention count, "filter places…" | **Removed by another lane**, not this workstream. The drawer's search is unaffected (§2.1). Decided 2026-12-03 |
 
 ## 10. Suggestions for AGENTS.md (not made here)
 
@@ -467,3 +580,5 @@ D7 one workstream.
 - From §4.9's measurement: a window's close-time flush saves a draft (7 of 7,
   v0.57.0); only a held window, whose text can be saved nowhere, refuses to
   close.
+- Beside the one-flag rule: "Pop-out ships under `beta_ideas` by the owner's
+  decision of 2026-12-03, an exception for one release."
