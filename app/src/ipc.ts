@@ -69,8 +69,36 @@ export function openDoor(d: Door): void {
   door = d;
 }
 
-export function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
-  return door.invoke<T>(cmd, args);
+/** Congestion is a refused request, not a disconnected engine. Keep its
+ * context for the bottom rail without changing the rejection callers receive
+ * (or retrying a mutation). No arguments, paths or message text are retained. */
+export type EngineBusy = { count: number; command: string; outstanding: number; at: number };
+let busy: EngineBusy | null = null;
+let outstanding = 0;
+const busyListeners = new Set<() => void>();
+export const engineBusyState = (): EngineBusy | null => busy;
+export function listenEngineBusy(fn: () => void): () => void {
+  busyListeners.add(fn);
+  return () => { busyListeners.delete(fn); };
+}
+export function clearEngineBusy(): void {
+  busy = null;
+  for (const fn of busyListeners) fn();
+}
+
+export async function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  outstanding++;
+  try {
+    return await door.invoke<T>(cmd, args);
+  } catch (e) {
+    if (e === "busy") {
+      busy = { count: (busy?.count ?? 0) + 1, command: cmd, outstanding, at: Date.now() };
+      for (const fn of busyListeners) fn();
+    }
+    throw e;
+  } finally {
+    outstanding--;
+  }
 }
 
 export function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {

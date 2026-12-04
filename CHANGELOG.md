@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- Engine congestion appears in the bottom rail with the number of refused requests and the latest request, instead of a bare “busy” toast. Hover for the time, outstanding request count and retry explanation; dismiss to clear it.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added
