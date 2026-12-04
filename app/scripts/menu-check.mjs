@@ -50,10 +50,10 @@ if (hFrom < 0 || hTo < 0 || !nav || !navChords) { fail("App.tsx: the keydown han
 const handler = await js(nav[0] + navChords[0] + read(here("../src/zoomkeys.ts")).replace(/^export /gm, "") + app.slice(hFrom, hTo));
 globalThis.Element ??= class {};
 /** Press `i` with the handler's free names recorded; what it called. */
-function drive(i, modal) {
+function drive(i, modal, remote = false) {
   const calls = [];
   const real = {
-    modalOpen: () => modal, onlySettingsOpen: () => false, DEFAULTS: { app_zoom: 1, files_md_zoom: 100 },
+    remoteHost: () => remote ? { name: "paired" } : null, modalOpen: () => modal, onlySettingsOpen: () => false, DEFAULTS: { app_zoom: 1, files_md_zoom: 100 },
     clampZoom: (v) => v, stepZoom: (v, d) => v + d, clampMdZoom: (v) => v, stepMdZoom: (v, d) => v + d,
     findTarget: () => "file", lastSurface: { current: null }, navState: { current: {} }, document: { querySelector: () => null },
     navStepRef: { current: () => calls.push("navStep") }, newWorktreeRef: { current: () => calls.push("newWorktree") },
@@ -85,6 +85,8 @@ for (const i of items.filter((x) => !x.act && x.scope !== "Companion")) {
 // The elements that own the focus items.
 if (!/k === "s"\) \{\s*e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*onSave\(\);/.test(read(here("../src/FilesPane.tsx")))) fail("FilesPane.tsx: ⌘S no longer saves, so File → Save does nothing");
 if (!/k === "g"\)\) \{[\s\S]{0,120}e\.shiftKey\) onPrev\(\); else onNext\(\)/.test(read(here("../src/Find.tsx")))) fail("Find.tsx: ⌘G / ⌘⇧G no longer step, so Edit → Find Next does nothing");
+const ideasChord = items.find((i) => i.id === "ideas");
+if (ideasChord) { const r = drive(ideasChord, false, true); eq(r.calls, [], "Ideas chord does not act on a paired host"); eq(r.prevented, false, "Ideas chord is not taken on a paired host"); }
 // Every chordless item has a hand in its window.
 for (const i of items.filter((x) => x.act)) {
   const src = i.scope === "Companion" ? companion : app;
