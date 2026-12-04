@@ -15,7 +15,7 @@
 //     projects". Turning Ideas on and off again changes none of that.
 //   - Ideas is a beta of its own: off, no lightbulb and ⌘⇧I opens nothing;
 //     ticked in the sheet, both appear at once with no reload; off again, the
-//     Ideas tab `open_companion` opened is closed and both are gone.
+//     Ideas drawer is closed and both are gone.
 //   - Settings: Beta features is not drawn in Beginner, is in Advanced, the
 //     header's search finds it by "beta", and it draws ONE checkbox per beta
 //     feature (beta.ts BETA_FEATURES): "Ideas" and "Group chat"
@@ -40,11 +40,10 @@ const openSheet = async (page) => { await page.click("[data-track=settings]"); a
 const closeSheet = async (page) => { await page.keyboard.press("Escape"); await page.waitForTimeout(150); };
 const setMode = async (page, m) => { await page.click(`[data-testid=settings-mode] [data-mode=${m}]`); await page.waitForTimeout(150); };
 const toGeneral = async (page) => { await page.click(".settings-cat[data-cat=general]"); await page.waitForSelector(".settings-body[data-page=general]"); await page.waitForTimeout(150); };
-/** ⌘⇧I, and whether a popup (the mock's Ideas tab) opened within a beat. */
+/** ⌘⇧I, and whether the Ideas drawer opened within a beat. */
 const chord = async (page) => {
-  const popup = page.waitForEvent("popup", { timeout: 800 }).catch(() => null);
   await page.keyboard.press("Meta+Shift+KeyI");
-  return popup;
+  return page.locator('[data-testid=ideas-drawer]').waitFor({ timeout: 800 }).then(() => true, () => false);
 };
 
 /** Workspaces, whatever any beta says. Leaves the nav on Workspaces. */
@@ -70,7 +69,7 @@ async function workspaces(page, tag, when) {
 
 async function ideasOff(page, tag, when) {
   ok(!(await has(page, "[data-testid=ideas-rail]")), `${tag} ${when}: no lightbulb in the rail`);
-  ok((await chord(page)) === null, `${tag} ${when}: ⌘⇧I opens nothing`);
+  ok((await chord(page)) === false, `${tag} ${when}: ⌘⇧I opens nothing`);
 }
 
 async function run(engine, name) {
@@ -100,7 +99,7 @@ async function run(engine, name) {
   await setMode(page, "advanced");
   ok(await has(page, ".settings-body [data-sec=beta]"), `${tag} Advanced: Beta features is drawn on General`);
   const boxes = await page.$$eval(".settings-body [data-sec=beta] input[type=checkbox]", (b) => b.map((x) => x.closest("label")?.innerText.trim()));
-  ok(JSON.stringify(boxes) === JSON.stringify(["Ideas", "Group chat", "Workspace chats"]), `${tag} …one checkbox per beta feature, Ideas, Group chat and Workspace chats: ${JSON.stringify(boxes)}`);
+  ok(JSON.stringify(boxes) === JSON.stringify(["Ideas", "Group chat", "Workspace chats", "Where you left off"]), `${tag} …one checkbox per beta feature: ${JSON.stringify(boxes)}`);
   ok(!(await page.evaluate(() => document.querySelector(".settings-body [data-sec=beta]")?.innerText.includes("workspaces"))), `${tag} …and it no longer mentions workspaces`);
   await page.fill(".settings-search-input", "beta");
   await page.waitForTimeout(200);
@@ -119,16 +118,16 @@ async function run(engine, name) {
   ok(await has(page, "[data-testid=ideas-rail]"), `${tag} Ideas on: the lightbulb appears at once`);
   await workspaces(page, tag, "Ideas on");
   const ideas = await chord(page);
-  ok(ideas !== null, `${tag} Ideas on: ⌘⇧I opens the Ideas tab`);
+  ok(ideas === true, `${tag} Ideas on: ⌘⇧I opens the Ideas drawer`);
   await page.bringToFront();
 
-  // Ideas OFF again: its tab closes, it goes; workspaces stay.
+  // Ideas OFF again: its drawer closes; workspaces stay.
   await openSheet(page);
   await setMode(page, "advanced");
   await toGeneral(page);
   await page.click("[data-testid=beta-ideas]");
   await page.waitForTimeout(300);
-  ok(ideas === null || ideas.isClosed(), `${tag} Ideas off again: the Ideas tab is closed`);
+  ok(!(await has(page, "[data-testid=ideas-drawer]")), `${tag} Ideas off again: the Ideas drawer is closed`);
   await closeSheet(page);
   await ideasOff(page, tag, "Ideas off again");
   await workspaces(page, tag, "Ideas off again");

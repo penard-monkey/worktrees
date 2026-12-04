@@ -181,7 +181,9 @@ async function memories(page, tag, name) {
 async function theirs(page, tag) {
   const ctx = page.context();
   await main(page);
-  const [w] = await Promise.all([ctx.waitForEvent("page"), page.click("[data-testid=ideas-rail]")]);
+  // Seed a pre-existing companion. The bulb now opens main's drawer; this
+  // case is specifically about a window the person already had open.
+  const [w] = await Promise.all([ctx.waitForEvent("page"), page.evaluate(() => window.__TAURI_INTERNALS__.invoke("open_companion"))]);
   await w.waitForSelector("[data-testid=ideas-rows] li");
   await page.bringToFront();
   await noWindow(page);

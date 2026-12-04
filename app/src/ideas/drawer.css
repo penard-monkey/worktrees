@@ -1,0 +1,28 @@
+.ideas-drawer { position: absolute; top: 0; bottom: 0; z-index: 35; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-tree); color: var(--txt); border-inline: 1px solid var(--line-strong); box-shadow: var(--shadow-float); }
+.ideas-drawer > header { display: flex; align-items: center; gap: var(--s2); padding: var(--s3); flex: none; }
+.ideas-drawer h2 { margin: 0; margin-right: auto; font-size: var(--fs-body); color: var(--txt-hi); }
+.idraw-search { flex: none; min-width: 0; width: calc(100% - 24px); margin: 0 12px 8px; padding: 7px 9px; border: 1px solid var(--line-field); border-radius: 5px; background: var(--bg-field); color: var(--txt-hi); font-size: var(--fs-meta); }
+.idraw-scroll { overflow-y: auto; min-height: 0; flex: 1; padding: 0 8px 12px; }
+.ideas-drawer h3 { margin: 12px 6px 6px; font-size: var(--fs-meta); color: var(--txt-dim); text-transform: uppercase; letter-spacing: .06em; }
+.ideas-drawer ul { list-style: none; padding: 0; margin: 0; }
+.ideas-drawer li { border-radius: 5px; padding: 3px 0; }
+.ideas-drawer li.on, .ideas-drawer li.selected { background: var(--bg-elev); }
+.idraw-row { display: flex; align-items: center; min-width: 0; }
+.idraw-row > .icon-btn { flex: none; margin-right: 3px; }
+.idraw-open { flex: 1; min-width: 0; padding: 7px 5px; border: 0; background: transparent; color: var(--txt-hi); text-align: left; font: inherit; font-size: var(--fs-meta); }
+.idraw-open-in { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.idraw-open-in > .idc-glyph { flex: none; }
+.idraw-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idraw-meta, .idraw-age { flex: none; color: var(--txt-dim); font-size: var(--fs-micro); }
+.idraw-linked { margin: 0 30px 4px 24px; color: var(--txt-dim); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.idraw-empty, .idraw-notice, .idraw-problem { margin: 5px 6px 8px; font-size: var(--fs-meta); color: var(--txt-dim); overflow-wrap: anywhere; }
+.idraw-notice { padding: 8px; color: var(--txt-hi); background: var(--bg-elev); flex: none; }
+.idraw-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.idraw-all { display: block; width: 100%; text-align: left; padding: 10px 6px; background: transparent; color: var(--txt-hi); border: 0; border-top: 1px solid var(--line); font-weight: 600; font-size: var(--fs-meta); }
+.idraw-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 12px; font-size: var(--fs-meta); }
+.idraw-ask { flex: none; padding: 8px 12px; background: var(--bg-panel); font-size: var(--fs-meta); }
+.idraw-ask label { display: flex; flex-direction: column; gap: 5px; }
+.idraw-ask input { min-width: 0; width: 100%; padding: 5px; border: 1px solid var(--line-field); border-radius: 4px; background: var(--bg-field); color: var(--txt-hi); }
+.idraw-ask > div { display: flex; justify-content: flex-end; gap: 5px; margin-top: 6px; }
+.idraw-menu-head { margin: 6px 12px; color: var(--txt-dim); font-size: var(--fs-meta); }
+body.dragging .ideas-drawer { pointer-events: none; opacity: .16; }

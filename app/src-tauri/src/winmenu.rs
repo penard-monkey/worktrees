@@ -39,6 +39,9 @@ enum Scope {
     Companion,
     /// Whichever has focus.
     Focused,
+    /// Main or the Ideas window, whichever has focus; never a pane window
+    /// (New Idea: both have an Ideas pane to make one in, a pane has none).
+    Ideas,
 }
 
 /// A chord as the page's `keydown` would carry it; ⌘ is always held.
@@ -98,7 +101,7 @@ const ITEMS: &[Item] = &[
     chord("new-worktree", "New Worktree…", "Cmd+N", "n", "KeyN"),
     chord("new-terminal", "New Terminal", "Cmd+T", "t", "KeyT"),
     act("add-project", "Add Project…"),
-    act("new-idea", "New Idea").scope(Scope::Companion),
+    act("new-idea", "New Idea").scope(Scope::Ideas),
     chord("open-editor", "Open in Editor", "Cmd+E", "e", "KeyE"),
     chord("save", "Save", "Cmd+S", "s", "KeyS").at_focus(),
     chord("find", "Find…", "Cmd+F", "f", "KeyF"),
@@ -163,6 +166,7 @@ fn live(scope: Scope, focused: Option<&str>) -> bool {
         Scope::Focused => focused.is_some(),
         Scope::Main => focused.is_none() || focused == Some(crate::winstate::MAIN),
         Scope::Companion => focused == Some(crate::companion::LABEL),
+        Scope::Ideas => live(Scope::Main, focused) || live(Scope::Companion, focused),
     }
 }
 
@@ -408,6 +412,17 @@ mod tests {
         }
         let own: Vec<&str> = ITEMS.iter().filter(|i| i.scope == Scope::Focused).map(|i| i.id).collect();
         assert_eq!(own, ["zoom-in", "zoom-out", "zoom-reset"]);
+    }
+
+    /// New Idea is made where there is an Ideas pane: main or the Ideas
+    /// window, whichever is in front; a pane window has none, so it is greyed.
+    #[test]
+    fn new_idea_goes_to_main_or_the_ideas_window_and_never_a_pane() {
+        let ideas = ITEMS.iter().find(|i| i.id == "new-idea").expect("New Idea").scope;
+        assert_eq!(route(ideas, None).as_deref(), Some(crate::winstate::MAIN));
+        assert_eq!(route(ideas, Some(crate::winstate::MAIN)).as_deref(), Some(crate::winstate::MAIN));
+        assert_eq!(route(ideas, Some(crate::companion::LABEL)).as_deref(), Some(crate::companion::LABEL));
+        assert_eq!(route(ideas, Some("pane-3")), None);
     }
 
     #[test]

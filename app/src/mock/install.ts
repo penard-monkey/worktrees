@@ -5118,6 +5118,7 @@ Phase 3: Frontend pane and mock harness
     case "idea_remove": {
       const d = ideaById(args.id as string);
       ideaCas(d, args.expectedMtime ?? args.expected_mtime);
+      ideaKeep(d.id!, d.content);
       mockIdeas.delete(d.file);
       ideasTouched();
       // Its live conversations end with it (`ideasessions::close_all`).
@@ -8021,6 +8022,8 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   paneWindows: () => Object.fromEntries(mockPanes),
   paneClosed: (key: string) => mockPaneForget(key),
   paneDock: (key: string, act: string | null = null) => { mockPaneForget(key); emitEvent("pane:dock", { key, act }); },
+  /** A native menu selection, delivered to this page's menu listener. */
+  menuItem(id: string) { emitEvent("menu:item", { id, chord: null }); },
   ...guestHelpers,
   // ── disk: what happens after a scan the engine keeps ──
   /** Every kept scan, `secs` older. */

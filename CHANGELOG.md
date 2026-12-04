@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- **Ideas has a drawer in the main window.** Open it from the lightbulb or ⌘⇧I to search unlinked ideas or browse All ideas, create or adopt a note, and link it to a workspace by menu or drag. The drawer covers only Places; opening it leaves the main pane and terminals in place.
+
 - **Open an idea on its own in the main window.** A linked idea’s menu offers Open on its own, with its document, linked workspaces, conversations, related ideas and history. Back and Forward return to it, and unlinked ideas open there too. The Ideas beta controls it; the Ideas window still floats documents as before.
 
 ### Changed
