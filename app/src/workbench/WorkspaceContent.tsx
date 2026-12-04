@@ -1,3 +1,6 @@
+import { useState } from "react";
+import type { IdeaTalk } from "../ideas/IdeaChat";
+import type { Quote } from "../ideas/ideaquote";
 import type { WsList } from "../workspaces";
 import type { HandDoc } from "../doc/handoff";
 import { ideaHand } from "../doc/source";
@@ -40,9 +43,14 @@ import { type DiskScope } from "../diskmodel";
 export type WorkspaceContentProps = {
   ideaShown: boolean;
   ideaOpen: string | null;
+  ideaTalk: IdeaTalk | null;
+  setIdeaTalk: React.Dispatch<React.SetStateAction<IdeaTalk | null>>;
+  talk(start: boolean): void;
+  conversationRemoved(id: string, conv: string): void;
+  ideaChatPrefs: { dockSide: "left" | "right"; terminalCmd: string; uiRem: number; gen: number };
   wsList: WsList | null;
   navButtons: React.ReactNode;
-  showIdea: (id: string, startIn?: "edit" | "title") => Promise<boolean>;
+  showIdea: (id: string, startIn?: "edit" | "title", conv?: string) => Promise<boolean>;
   openWsOverview: (id: string) => void;
   setIdeaHistory: React.Dispatch<React.SetStateAction<number>>;
   ideasTick: number;
@@ -134,6 +142,7 @@ export type WorkspaceContentProps = {
 export function WorkspaceContent({
   ideaShown,
   ideaOpen,
+  ideaTalk, setIdeaTalk, talk, conversationRemoved, ideaChatPrefs,
   wsList,
   navButtons,
   showIdea,
@@ -225,6 +234,7 @@ export function WorkspaceContent({
   memUnder,
   setMemUnder,
 }: WorkspaceContentProps) {
+  const [quote, setQuote] = useState<Quote | null>(null);
   return (wsShown || mainDoc || ideaShown) && (
               <WorkspaceFrame
                 shown={(wsShown !== null || ideaShown) && !diskOpen}
@@ -305,9 +315,14 @@ export function WorkspaceContent({
                   <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
                     rename={() => mainDocApi.current?.rename()} open={(id) => void showIdea(id)} workspace={openWsOverview}
                     history={() => setIdeaHistory((n) => n + 1)} tick={ideasTick}
-                    conversation={(id, conv) => void floatHand({ kind: "idea", id, conv }).then((why) => { if (why) fail(why); })}>
+                    conversation={(id, conv) => void showIdea(id, undefined, conv)}
+                    talk={ideaTalk} startTalk={talk} closeTalk={() => setIdeaTalk(null)}
+                    removed={conversationRemoved}
+                    selected={(conv) => setIdeaTalk((t) => t && t.id === ideaOpen && t.n === ideaTalk?.n && t.conv !== conv ? { ...t, conv } : t)}
+                    chatPrefs={ideaChatPrefs} quote={quote} beforeStart={async () => !mainDocApi.current || await mainDocApi.current.leave()}>
                   {mainDoc && <MainDocument
                     target={mainDoc}
+                    quoteEnabled={ideaShown && !!ideaTalk && !diskOpen} quoted={setQuote}
                     startIn={mainDoc.startIn}
                     shown={docShown}
                     rows={ideaDocs}

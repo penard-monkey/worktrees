@@ -54,7 +54,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     ok(await g.locator(`[data-testid=ws-idea-conv-row][data-conv='${C2}']`).count() === 1, `${tag} …and its ended one`);
     ok(await row.getAttribute("data-state") === "running", `${tag} …with its live state`);
     ok(await row.locator("[data-testid=idea-conv-glyph]").count() === 1 && await row.locator(".wsc-dot").count() === 0, `${tag} …drawn with the bulb, not a chat's dot`);
-    ok(/opens in the Ideas window/.test(await row.getAttribute("title") ?? "") && (await row.getAttribute("title") ?? "").includes(`“${ideaTitle}”`), `${tag} …its title names the idea and says where a click goes`);
+    ok(/opens in main/.test(await row.getAttribute("title") ?? "") && (await row.getAttribute("title") ?? "").includes(`“${ideaTitle}”`), `${tag} …its title names the idea and says where a click goes`);
     const order = await g.evaluate((el) => [...el.querySelectorAll("[data-testid=ws-chat-row], [data-testid=ws-idea-conv-row]")].map((r) => r.dataset.testid));
     const firstIdea = order.indexOf("ws-idea-conv-row");
     ok(firstIdea >= 0 && order.slice(firstIdea).every((t) => t === "ws-idea-conv-row"), `${tag} …after the workspace's own chats (${order.join(",")})`);
@@ -100,18 +100,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   ok(await until(page, () => document.querySelectorAll("[data-testid=ws-idea-convs-row]").length === 1), `${tag} …and filters them`);
   await page.locator("[data-testid=ws-chats-filter]").fill("");
 
-  // ── a click opens that exact conversation in the Ideas window ──
-  const popup = ctx.waitForEvent("page");
+  // ── workspace rows open exact conversations in the same main page ──
   await group(page, "Tools").locator(`[data-testid=ws-idea-conv-row][data-conv='${C2}']`).click();
-  const ideas = await popup;
-  ideas.on("pageerror", (e) => errors.push(`ideas: ${e.message}`));
-  ok(await until(ideas, (c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv === c, C2, 8000), `${tag} Tools' row opens the ended conversation in the Ideas window`);
-  ok(await until(ideas, (i) => !!document.querySelector(`[data-idea='${i}'].on, [data-idea='${i}'][aria-current], [data-idea='${i}'][aria-selected=true]`) || document.title.includes("Jellyfin") || !!document.querySelector("[data-testid=ideas-editor]"), JELLY), `${tag} …on its idea`);
+  ok(await until(page, (c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv === c, C2, 8000), `${tag} Tools' row opens the ended conversation in main`);
   await group(page, "Everything").locator(`[data-testid=ws-idea-conv-row][data-conv='${C1}']`).click();
-  const shows = async (c) => { for (const p of ctx.pages()) if (p !== page && await until(p, (c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv === c, c, 4000)) return p; return null; };
-  const again = await shows(C1);
-  ok(!!again, `${tag} Everything's row opens the open one in the Ideas window`);
-  ok(ctx.pages().length === 2, `${tag} …one Ideas window, not a second (${ctx.pages().length} pages)`);
+  const again = page;
+  ok(await until(page, (c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv === c, C1), `${tag} Everything's row opens its exact conversation`);
+  ok(ctx.pages().length === 1, `${tag} no Ideas popup (${ctx.pages().length} pages)`);
 
   // ── attachments (main's #740) work in a conversation opened from a
   //    workspace, and in a merged idea's they go to the OWNING idea ──
@@ -130,7 +125,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   let sent = await again.evaluate(() => window.__mock.ideaAttaches());
   ok(sent.length === 1 && sent[0].id === JELLY && sent[0].conv === C1, `${tag} …to its own idea and conversation (${JSON.stringify(sent)})`);
   await again.evaluate(([from, into]) => window.__TAURI_INTERNALS__.invoke("idea_merge", { from, into }), [JELLY, INTO]);
-  await again.click(`[data-idea='${INTO}'] button.ix-row-main`);
+  await again.getByTestId("ideas-rail").click();
+  await again.getByTestId("drawer-all").click();
+  await again.locator(`[data-scope=all] [data-idea='${INTO}'] [data-testid=drawer-row-open]`).click();
   if (!(await again.locator("[data-testid=idea-chat]").count())) await again.click("[data-testid=ideas-chat-toggle]");
   ok(await until(again, () => !!document.querySelector("[data-testid=idea-chat]")), `${tag} the absorbing idea's panel`);
   if (await again.evaluate((c) => document.querySelector("[data-testid=idea-chat]")?.dataset.conv !== c, C1)) {

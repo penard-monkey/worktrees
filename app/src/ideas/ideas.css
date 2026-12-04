@@ -20,3 +20,17 @@
   .idea-rail { flex-basis: min(180px, 35%); padding: var(--s2); }
   .idea-rail nav button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
+
+.idea-work { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.idea-work.doc-left { flex-direction: row-reverse; }
+.idea-work > .ix-chat { flex: 1 1 0; min-width: 0; min-height: 0; border-inline: 1px solid var(--line); }
+.idea-work.with-chat > .idea-document { flex: 0 0 46%; }
+.idea-chat-tools { display: flex; flex-wrap: wrap; gap: var(--s1); margin-left: auto; }
+@media (max-width: 900px) {
+  .idea-work.with-chat { flex-direction: column; }
+  .idea-room:has(.with-chat) > .idea-rail { display: none; }
+  .idea-work.with-chat > .idea-document { min-height: 180px; }
+  .idea-work > .ix-chat .ix-chat-view { min-height: 160px; }
+}
+
+.idea-conversation-acts { display: flex; flex-wrap: wrap; gap: var(--s1); padding: 0 var(--s2) var(--s3); }

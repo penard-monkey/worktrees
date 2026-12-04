@@ -82,7 +82,7 @@ export function IdeaConvSection(props: { rows: readonly IdeaConvRow[]; needle: s
   if (groups.length === 0) return null;
   return (
     <section aria-label="Idea conversations" data-testid="ws-idea-convs">
-      <div className="wsf-card-name">Idea conversations <span className="idc-head-note">· open in the Ideas window</span></div>
+      <div className="wsf-card-name">Idea conversations <span className="idc-head-note">· open in main</span></div>
       {groups.map((g) => (
         <div key={g.idea} className="idc-group" data-idea={g.idea}>
           <div className="idc-group-name">{g.title}</div>
@@ -94,7 +94,7 @@ export function IdeaConvSection(props: { rows: readonly IdeaConvRow[]; needle: s
                     <IdeaGlyph state={r.state} />
                     <span className="ws-ov-name">{r.title}</span>
                     <span className="ws-ov-detail">{IDEA_STATE_WORDS[r.state]}</span>
-                    <span className="ws-ov-detail idc-open">Open in Ideas ↗</span>
+                    <span className="ws-ov-detail idc-open">Open conversation</span>
                   </span>
                 </button>
               </li>

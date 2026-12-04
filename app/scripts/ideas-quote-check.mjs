@@ -51,7 +51,7 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] },
 });
 try {
-  const { lineRange, quoteOf } = await server.ssrLoadModule("/companion/ideaquote.ts");
+  const { lineRange, quoteOf } = await server.ssrLoadModule("/src/ideas/ideaquote.ts");
   const at = (text, s) => ({ start: text.indexOf(s), end: text.indexOf(s) + s.length });
   const range = (text, s) => { const a = at(text, s); const r = lineRange(text, a.start, a.end); return `${r.from}-${r.to}`; };
   const lf = "---\nid: x\n---\n\n# T\n\n- one\n- two\nlast";
