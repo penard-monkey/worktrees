@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "../ipc";
 import { DocNotice, DocumentPane } from "./DocumentPane";
+import type { DocAct } from "./DocParts";
 import { sameDoc, type DocRows, type DocTarget } from "./source";
 import { useDoc, type Open, type PickRow } from "./useDoc";
 import { quoteOf, type Quote } from "../ideas/ideaquote";
@@ -23,6 +24,8 @@ export type MainDocApi = {
   rename(): void;
   /** A person is editing it: on screen, in Edit. */
   editing(): boolean;
+  selection(): { id: string; start: number; end: number; text: string; document: string } | null;
+  gotoLine(line: number): void;
 };
 
 export function MainDocument(props: {
@@ -55,6 +58,7 @@ export function MainDocument(props: {
   landed?(to: DocTarget, ok: boolean): void;
   lead?: ReactNode;
   title?: string;
+  acts?: readonly DocAct[];
   strips?: ReactNode | ((mode: "edit" | "read") => ReactNode);
   attach?: (files: File[]) => Promise<{ text: string; refused: string[] }>;
   picks?: (query: string, from: string) => PickRow[];
@@ -149,9 +153,19 @@ export function MainDocument(props: {
 
   useEffect(() => {
     const api = props.api;
-    api.current = { rename: () => { if (openRef.current) setRenaming(openRef.current.title); }, leave: () => leave("before you leave it"), edit: () => switchMode("edit", false), editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit" };
+    api.current = {
+      selection: () => {
+        const h = doc.handle.current, sel = h?.selection(), open = openRef.current;
+        return at.current.shown && modeRef.current === "edit" && h && sel && open ? { id: open.id, ...sel, document: h.text() } : null;
+      },
+      gotoLine: doc.gotoLine,
+      rename: () => { if (openRef.current) setRenaming(openRef.current.title); },
+      leave: () => leave("before you leave it"),
+      edit: () => switchMode("edit", false),
+      editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit",
+    };
     return () => { api.current = null; };
-  }, [props.api, leave, switchMode, setRenaming]);
+  }, [props.api, leave, switchMode, setRenaming, doc.gotoLine]);
 
   // Off screen: a save point. A text with nowhere to go waits here.
   useEffect(() => {
@@ -218,7 +232,7 @@ export function MainDocument(props: {
     <section className="ix-doc ix-in-main" data-testid="main-doc" data-doc={wait ? undefined : open?.id} data-wait={wait || undefined} hidden={!props.shown}>
       {notice && <DocNotice text={notice} dismiss={() => setNotice(null)} />}
       {open ? (
-        <DocumentPane doc={doc} follow={props.follow} history={props.history} lead={props.lead} title={props.title} strips={props.strips} attach={props.attach} linkNote={props.linkNote}
+        <DocumentPane doc={doc} acts={props.acts} follow={props.follow} history={props.history} lead={props.lead} title={props.title} strips={props.strips} attach={props.attach} linkNote={props.linkNote}
           float={props.float && { title: asking ? (props.floatAs?.asking ?? "Opening it in the Ideas window…") : props.floatAs?.title ?? "Float: move it to the Ideas window", label: props.floatAs?.label, busy: asking, run: () => void float() }} />
       ) : (
         <header className="ix-head">

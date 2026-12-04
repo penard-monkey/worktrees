@@ -3210,6 +3210,7 @@ function App() {
   // its tab, what `workspace_overview` answered for it, and the ideas folder's
   // documents (for its Link pickers).
   const ideaGone = useRef(new Set<string>());
+  const [ideaActRequest, setIdeaActRequest] = useState<import("./ideas/useIdeaActs").IdeaActRequest | null>(null);
   const [ideasDrawer, setIdeasDrawer] = useState<"list" | "new" | null>(null);
   const [ideaHistory, setIdeaHistory] = useState(0);
   const [ideaTalk, setIdeaTalk] = useState<IdeaTalk | null>(null);
@@ -9920,6 +9921,12 @@ function App() {
                 </div>
               </div>}
         workspace={<WorkspaceContent
+          ideaActions={{
+            request: ideaActRequest, consumed: (n) => setIdeaActRequest(r => r?.n === n ? null : r),
+            api: mainDocApi, defaults: agentDefaults,
+            ask: (a) => { if (ideasOn && remoteHost() === null) askRef.current(JSON.stringify({ ...a, at: Date.now() })); },
+            changed: () => { setIdeasTick(n => n + 1); void invoke<WsList>("workspaces_list").then(setWsList).catch(fail); },
+          }}
           ideaShown={ideaShown}
           ideaOpen={ideaOpen}
           ideaTalk={ideaTalk?.id === ideaOpen ? ideaTalk : null} setIdeaTalk={setIdeaTalk}
@@ -10044,6 +10051,7 @@ function App() {
         style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
+        action={(id, act) => { void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } }); }}
         open={(id, startIn) => showIdea(id, startIn)} window={(id) => floatHand(ideaHand(id))}
         ready={async (id) => !mainDocApi.current || (id !== undefined && mainDocRef.current?.name !== id) || await mainDocApi.current.leave()}
         arm={arm}

@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- **Plan and connect ideas in the main window.** Relate, merge, split or extract a selection, combine ideas, and make a plan. Plans show their sources, projects and work items above the document: link a workspace, review a brief before starting, or link an existing place. The Ideas window shares the same controls.
+
 - **Talk an idea through beside its document in the main window.** Start or resume a conversation, send messages and attachments, answer prompts and quote an editor selection. Workspace conversation rows open the exact chat in main, and Back and Forward remember it. The Ideas window keeps the same chat controls.
 
 - **Ideas has a drawer in the main window.** Open it from the lightbulb or ⌘⇧I to search unlinked ideas or browse All ideas, create or adopt a note, and link it to a workspace by menu or drag. The drawer covers only Places; opening it leaves the main pane and terminals in place.

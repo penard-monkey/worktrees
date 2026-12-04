@@ -6,8 +6,9 @@
 // rules and calls are app/src/plans.ts's; every act ends in one row call the
 // window runs (Companion.tsx's `act`).
 import { useMemo, useState } from "react";
-import { useEscape } from "../src/useEscape";
-import { STATE_WORDS, itemFree, itemPlace, problemLine, workStatus, type Activity, type PlanView, type Snap, type WorkItem } from "../src/plans";
+import { useClampedPopover } from "../doc/DocParts";
+import { useEscape } from "../useEscape";
+import { STATE_WORDS, itemFree, itemPlace, problemLine, workStatus, type Activity, type PlanView, type Snap, type WorkItem } from "../plans";
 
 export type RegProject = { root: string; name: string };
 export type WsOption = { id: string; name: string; plan: string | null; ideas: string[] };
@@ -163,8 +164,8 @@ export function PlanPanel(props: {
                     <li key={w.line} className={`ix-plan-work${props.workHot === w.line ? " ix-drop" : ""}`} data-testid="plan-work" data-drop-work={w.line} data-place={at.kind}>
                       <div className="ix-plan-row">
                         <button className="ix-plan-item" onClick={() => setBrief((b) => (b === w.line ? null : w.line))} aria-expanded={brief === w.line}>
-                          <span className="ix-plan-name">{w.title || "(no title)"}</span>
-                          <span className="ix-plan-detail">{[w.project, w.branch].filter(Boolean).join(" · ")}</span>
+                          <span className="ix-plan-item-inner"><span className="ix-plan-name">{w.title || "(no title)"}</span>
+                          <span className="ix-plan-detail">{[w.project, w.branch].filter(Boolean).join(" · ")}</span></span>
                         </button>
                         <span className={`ix-plan-state ix-plan-at-${at.kind}`} title={w.started ?? undefined}>{workStatus(w, at)}</span>
                         {at.place && at.root && (
@@ -197,13 +198,14 @@ export function PlanPanel(props: {
  *  same-window form of "a project onto a plan"). */
 export function PickProject(props: { rows: RegProject[]; skip: string[]; act(root: string): void; arm(e: React.PointerEvent, root: string): void; close(): void }) {
   const [q, setQ] = useState("");
+  const { ref, pos } = useClampedPopover(window.innerWidth - 316, 120);
   useEscape(props.close, true);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return props.rows.filter((r) => !props.skip.includes(r.root) && (!s || r.name.toLowerCase().includes(s)));
   }, [props.rows, props.skip, q]);
   return (
-    <div className="ix-pop ix-pickproj" role="dialog" aria-label="Add a project to the plan" data-testid="plan-pick-project">
+    <div ref={ref} style={{ ...pos, right: "auto", maxHeight: "calc(100vh - 16px)", overflowY: "auto" }} className="ix-pop ix-pickproj" role="dialog" aria-label="Add a project to the plan" data-testid="plan-pick-project">
       <p className="ix-pop-head">Add a registered project (click, or drag onto Projects)</p>
       <input className="ix-filter" autoFocus placeholder="Filter by name" value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && shown[0]) props.act(shown[0].root); }} />
@@ -237,8 +239,8 @@ export function PickWorkspace(props: { title: string; rows: WsOption[]; status(w
                   <li key={w.id}>
                     <button className="ix-pop-item ix-ws-option" data-testid="plan-pick-ws-row" data-ws={w.id}
                       disabled={!!status} title={w.name} onClick={() => props.act(w.id)}>
-                      <span className="ix-ws-option-name">{w.name}</span>
-                      {status && <span className="ix-ws-option-status">{status}</span>}
+                      <span className="ix-ws-option-inner"><span className="ix-ws-option-name">{w.name}</span>
+                      {status && <span className="ix-ws-option-status">{status}</span>}</span>
                     </button>
                   </li>
                 );
@@ -273,3 +275,5 @@ export function PickWorkspace(props: { title: string; rows: WsOption[]; status(w
     </div>
   );
 }
+
+import "./acts.css";
