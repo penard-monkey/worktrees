@@ -25,6 +25,8 @@ use worktrees_core::sysclock;
 
 // The Ideas companion: a second window, made on demand (Ideas phase 0).
 mod companion;
+// A build that is not an installed release never runs as the real app.
+mod devguard;
 mod engine;
 // Pane windows: a selection popped out of main into a window of its own.
 mod pane;
@@ -481,8 +483,45 @@ fn dev_origin(_app: &tauri::App) -> Option<String> {
 }
 
 
+/// The DEV marker every window of a build that is not an installed release
+/// draws (devmarker.ts): `null` for a release.
+#[tauri::command]
+async fn dev_build() -> Option<devguard::Marker> {
+    devguard::marker()
+}
+
+/// A refused launch (devguard.rs): no window from the config, so no page and
+/// no `engine_connect`; only a native dialog that says why, and the exit when
+/// it is dismissed.
+fn refuse(mut context: tauri::Context<tauri::Wry>, text: String) {
+    context.config_mut().app.windows.clear();
+    let built = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+            let h = app.handle().clone();
+            app.dialog()
+                .message(text)
+                .title("worktrees: not started")
+                .kind(MessageDialogKind::Error)
+                .show(move |_| h.exit(2));
+            Ok(())
+        })
+        .build(context);
+    match built {
+        Ok(app) => app.run(|_, _| {}),
+        Err(e) => applog("error", &format!("refused launch: the dialog could not open: {e}")),
+    }
+    std::process::exit(2);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The live config, read before anything else so the identifier is known
+    // to the log from its first line (the startup line used to land under the
+    // default identifier whatever `--config` said).
+    let context = tauri::generate_context!();
+    let _ = IDENT.set(context.config().identifier.clone());
     // FIRST, and in one call: the log sink, the panic hook, the GUI-bare PATH
     // and locale repairs, core's log, the startup line. The shim is not an
     // engine, but it still logs, can panic, and launches editors and
@@ -490,6 +529,29 @@ pub fn run() {
     // from `engine_connect`, inherits that repaired PATH. `worktrees serve`
     // runs the same preamble (`worktrees_api::host`).
     worktrees_api::host::boot(std::sync::Arc::new(AppLog));
+    // Before any engine or tmux: a build that is not an installed release and
+    // would run as the real app stops here (devguard.rs). The engine is found
+    // or started only by the page's `engine_connect`, and a refused launch
+    // never creates a page.
+    let facts = devguard::Facts::current(ident());
+    match devguard::decide(&facts, APP_IDENT, env!("CARGO_PKG_VERSION")) {
+        devguard::Verdict::Release => devguard::set_marker(None),
+        devguard::Verdict::Dev(m) => {
+            let how = if m.allow_real { format!("as the REAL app, {}=1", devguard::ALLOW_REAL) } else { "isolated".into() };
+            applog(
+                if m.allow_real { "warn" } else { "info" },
+                &format!("dev build {} ({how}): identifier {}, tmux {}", facts.exe.display(), m.ident, m.tmux),
+            );
+            devguard::set_marker(Some(m));
+        }
+        devguard::Verdict::Refuse(why) => {
+            let text = devguard::refusal_text(&facts.exe, &why);
+            applog("error", &format!("refused to start: {}", text.replace('\n', " ")));
+            eprintln!("{text}");
+            refuse(context, text);
+            return;
+        }
+    }
     // The menu bar: tauri's default plus Window → Cycle Through Windows
     // (winmenu.rs). macOS only.
     winmenu::install(tauri::Builder::default())
@@ -574,6 +636,11 @@ pub fn run() {
             // see winstate.rs for why that file is only ever READ here.
             let restore = winstate::enabled_in(&config_dir);
             if let Some(w) = app.get_webview_window(winstate::MAIN) {
+                // A build that is not an installed release says so in its
+                // title bar as well as in the page (devguard.rs).
+                if let Some(m) = devguard::marker() {
+                    let _ = w.set_title(&format!("{} — DEV v{}", app.config().product_name.as_deref().unwrap_or("worktrees"), m.version));
+                }
                 winstate::attach(&w, &config_dir, restore, winstate::MAIN_MIN);
             }
             // The Ideas companion comes back if it was open when the app last
@@ -691,6 +758,7 @@ pub fn run() {
             set_zoom,
             engine_connect,
             raise_window,
+            dev_build,
             open_companion,
             close_companion,
             pane_open,
@@ -737,7 +805,7 @@ pub fn run() {
                 winmenu::focused(window.app_handle(), window.label());
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|handle, event| {
             if let tauri::RunEvent::ExitRequested { api, .. } = &event {
