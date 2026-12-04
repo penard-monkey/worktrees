@@ -28,6 +28,9 @@ mod companion;
 mod engine;
 // Pane windows: a selection popped out of main into a window of its own.
 mod pane;
+// Quitting refused while a pane holds unsaved text: macOS's `terminate:`
+// never reaches `prevent_exit` (quitguard.rs).
+mod quitguard;
 // This window driving ANOTHER host's serve: pairing, the hosts kept, and the
 // pinned pipe the page's protocol runs over (Phase 2 §4.4).
 mod remote;
@@ -532,6 +535,9 @@ pub fn run() {
             // startup line) still land under the default identifier — this is
             // the earliest an app handle exists to ask.
             let _ = IDENT.set(app.config().identifier.clone());
+            // ⌘Q, the Dock's Quit and a logout ask the delegate first; a held
+            // pane window answers no there (quitguard.rs).
+            quitguard::install(app.handle());
             // The config dir serve is told to serve: the app's own, so a
             // sandbox identifier gets a sandbox engine. A failure is logged and
             // falls back to the current directory rather than aborting startup.

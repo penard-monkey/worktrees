@@ -37,10 +37,13 @@ chmod u+w "$D"      # put it back
 6. Press **Dock to main**. The same.
 7. In main, press **Bring it back** on the card. The same, in the pane.
 8. Press ⌘Q. The app does not quit. The held window comes forward with the
-   banner.
+   banner. The Dock's Quit and a logout take the same path; to try it without
+   logging out, run `osascript -e 'tell application id "net.casadelvalle.worktrees" to quit'`,
+   which answers "User canceled". (`app/src-tauri/src/quitguard.rs`: macOS
+   sends `terminate:`, which tauri's own exit hook never hears.)
 9. Close main's window. Main stays, for the same reason.
 10. Run the `chmod u+w` line, press **Try again** on the document. It saves.
-    The red button now closes the window at once.
+    The red button now closes the window at once, and ⌘Q quits.
 
 Each refusal writes `pane: pane-<n> kept open, its text is saved nowhere` to `app.log`.
 
