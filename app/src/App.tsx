@@ -1,9 +1,10 @@
+import { Declared, AgentSession, Place, closeKey, EMPTY_PATHS, EMPTY_PLACES, basename, nameOf, RailTab, DockRailItem, ago, HARNESS_MARK, NEXT_FILES_LAYOUT, ProjectView, Workspace, Surface, DockPatch, Draft } from "./workbench/model";
 import { TerminalTabs } from "./workbench/TerminalTabs";
 import { adaptClaude, adaptCodex, adaptKimi, checking, compactUsage, detailMessage, expired, stateLabel, stripLimits, summaryLimit, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
-import { hasUnreported, unreportedTitle, type UnreportedFinish } from "./lanemark";
+import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Channel, engineState, grantHas, invoke, listen, remoteHost } from "./ipc";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -39,10 +40,7 @@ import { dismissPatch, offersTitle, pendingOffers, type Offer } from "./offers";
 import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
 import { UpdateBubble } from "./UpdateBubble";
 import type { CatId } from "./SettingsSheet";
-import {
-  driftedSlugs, InitBanner, issueCount, ProjectSheet, remedies, reportFailed, StrayBanner,
-  type DoctorReport, type InitSuggestion,
-} from "./ProjectSheet";
+import { driftedSlugs, InitBanner, issueCount, ProjectSheet, remedies, reportFailed, StrayBanner, type DoctorReport, type InitSuggestion } from "./ProjectSheet";
 import type { AgentSetupStatus, UserSkill } from "./AgentSetup";
 import type { CodexMcpStatus } from "./CodexMcpPanel";
 import type { PiMcpStatus } from "./PiMcpPanel";
@@ -51,36 +49,24 @@ import type { GuidanceStatus } from "./GuidancePanel";
 import type { CrossProjectStatus } from "./CrossProjectPanel";
 import { cliSkew, initialPick, pickToWrite, PlanningChoice, type PlanningPick, type PlanningStatus } from "./PlanningPanel";
 import { needsRepair, projectTodos, todoCount, type Remedies } from "./projectTodos";
-import { StatusBody, StatusSheet, type StatusReport } from "./StatusSheet";
+import { StatusBody, StatusSheet } from "./StatusSheet";
 import { installUsage, setSurface, trackChord } from "./usage";
 import { fileInfo } from "./filekind";
-import { fromDevice, instructionLine, instructionTitle, launchedTitle, deviceLabel, type By, type LaunchedBy, type RemoteInstruction } from "./provenance";
-import type { Elsewhere, Lineage, Link } from "./lineage";
+import { fromDevice, instructionLine, instructionTitle, launchedTitle, deviceLabel } from "./provenance";
+
 import { handoffLine, indentOf, laneLines, laneTree, siblingSlot, subtreeOf as laneSubtree, type LaneItem } from "./lanetree";
 import { canStep as canStepNav, empty as emptyHistory, goTo as goToNav, label as labelNav, locKey, prune as pruneNav, reachable as reachableNav, record as recordNav, whereKey, WS_TAB_LABEL, type History as NavHistory, type Loc, type WsTab } from "./navHistory";
 import { agentViewFor, applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, lowerFracFor, lowerRange, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
-import {
-  alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex,
-  predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier,
-  mentionPlan,
-} from "./dnd";
+import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex, predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier, mentionPlan } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
-import {
-  VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey,
-  type NavView, type WsColor, type WsDef, type WsHit, type WsList,
-  EVERYTHING_ELSE_ID, everythingElse,
-} from "./workspaces";
+import { VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey, type NavView, type WsColor, type WsDef, type WsHit, type WsList, EVERYTHING_ELSE_ID, everythingElse } from "./workspaces";
 import { groupChatBeta, ideasBeta, leftOffBeta, workspaceChatsBeta } from "./beta";
 import { reduceReturning, type ReturnEvent, type ReturningState } from "./returning";
 import { wireMenu } from "./menu";
 import { zoomDir } from "./zoomkeys";
 import { publishGroupChat } from "./betaLive";
 import { publishLanes } from "./laneLive";
-import {
-  agentFor, ideaOntoWorkspace, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, mainAsk, MAIN_ASK_KEY, makePlanCall, missingPlaces, newPath, placeOntoItem, planOntoWorkspace, problemLine,
-  setPlanCall, setProjectCall, showRequest, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY,
-  type ItemRef, type Overview, type PlanView, type ProjectSet, type ProjectState, type StartDone, type WorkItem,
-} from "./plans";
+import { agentFor, ideaOntoWorkspace, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, mainAsk, MAIN_ASK_KEY, makePlanCall, missingPlaces, newPath, placeOntoItem, planOntoWorkspace, problemLine, setPlanCall, setProjectCall, showRequest, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY, type ItemRef, type Overview, type PlanView, type ProjectSet, type ProjectState, type StartDone, type WorkItem } from "./plans";
 import { privacyArea, privacyWords } from "./privacypaths";
 import { PickPlace, StartReview } from "./StartWork";
 import { useGone } from "./useGone";
@@ -306,84 +292,6 @@ function LaunchRefusedDialog({ refused, onClose, onForce }: {
     </div>
   </div>;
 }
-
-type Declared = {
-  lifecycle?: string;
-  pinned?: boolean;
-  /// Display name. The slug stays the identity (see store.rs) — this only
-  /// changes what a place is CALLED. Use `nameOf(place)` to render either.
-  title?: string;
-  note?: string;
-  last_opened_epoch?: number;
-  /// When Claude last FINISHED a task here (see store.rs). Opening a session
-  /// never sets it — only work does.
-  last_worked_epoch?: number;
-  /// When the user last SAW this place's afterglow (see store.rs): selected in a
-  /// visible window for a dwell, or entered. Forward-only, and absent falls back
-  /// to `last_opened_epoch` — see `seenEpoch`. A finish newer than this is
-  /// UNREAD and holds tier 1 however old it is.
-  last_seen_epoch?: number;
-  /// The cached "Ask Claude" read of this place (`ai_status_report`, lib.rs).
-  /// Not a known key of `Declared` in Rust — it round-trips through `extra`,
-  /// which is why it shows up here as a plain key on the declared JSON.
-  status_report?: StatusReport | null;
-  /// Server Edition Phase 2 provenance (store.rs, ./provenance): who launched
-  /// the agent through serve, the last instruction file a paired DEVICE wrote
-  /// here, and who set the note and title through serve.
-  launched_by?: LaunchedBy;
-  last_remote_instruction?: RemoteInstruction;
-  note_by?: By;
-  title_by?: By;
-  /// Lane children (store.rs, ./lineage): read through `Place.lineage`, which
-  /// core resolves — never from these links directly.
-  started_by?: Link | Elsewhere;
-  handed_to?: Link;
-  under?: Link;
-} | null;
-
-type AgentSession = { name: string; up: boolean; model?: string | null };
-type Place = {
-  slug: string;
-  path: string;
-  is_main: boolean;
-  registered: boolean;
-  branch: string | null;
-  detached: boolean | null;
-  dirty: boolean | null;
-  dirty_files?: number | null;
-  ahead: number | null;
-  behind: number | null;
-  /// All three are already in the backend's `ls --json` (model.rs) and were
-  /// simply dropped at the TS boundary. The status check reads them, and a row
-  /// that has them can render a commit subject without a second round trip.
-  upstream?: string | null;
-  created_epoch?: number | null;
-  last_commit_subject?: string | null;
-  tmux_session: { name: string; up: boolean };
-  /** `model`: what the live agent last replied with, display-named (`Opus 5.5`,
-   *  or codex's id verbatim); null before its first reply. */
-  agent_sessions?: Record<Harness, AgentSession>;
-  last_commit_epoch?: number | null;
-  claude_session_present: boolean;
-  /// The AI profile the LIVE session was started with, and whether that profile
-  /// has been edited since. Both come from the launch stamp, so a place with no
-  /// stamp simply has no badge.
-  profile_name?: string | null;
-  profile_stale?: boolean;
-  declared: Declared;
-  lifecycle_effective: string;
-  /// Who started this place and where it hangs, resolved by core
-  /// (`lineage::Lineage`). The nav's tree is `lineage.parent` alone.
-  lineage?: Lineage;
-  /// A lane that finished and never reported to the place its reports go to,
-  /// from the engine (`lanefinish`). Display only: see `lanemark.ts`.
-  unreported_finish?: UnreportedFinish;
-};
-/** `unborn`: the repo was `git init`ed but has no commits — it lists fine, yet
- *  no worktree can be created off an unborn branch. The nav offers the first
- *  commit rather than letting `new_place` fail on an invalid object name. */
-/** A worktree git registers outside `.worktrees/` — `model::Stray`. */
-type Stray = { path: string; branch: string | null; slug: string };
 /** `app:open-doc` — a session's `show_doc` / `worktrees show`, validated by the
  *  backend's inbox drain. `line`/`col` are absent from an older CLI's ask. */
 type OpenDocEvent = { repo: string; slug: string; path: string; line?: number | null; col?: number | null };
@@ -396,12 +304,6 @@ function withEntry<T>(rec: Record<string, T>, key: string, v: T | null): Record<
   const { [key]: _gone, ...rest } = rec;
   return rest;
 }
-type Snapshot = { repo: string; prefix: string; places: Place[]; unborn?: boolean; strays?: Stray[] };
-/** `name`/`private` are the registry's (`worktrees projects`): the name an
- *  agent in another project addresses this one by. Optional so a snapshot
- *  from an older backend still type-checks. */
-type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null; name?: string | null; private?: boolean };
-type Workspace = { projects: ProjectView[] };
 /** `needs_confirm` (close only): core stopped because killing this session needs
  *  the user's word, and the string is the session that would die. Not a failure
  *  — a question, so it must never reach the error banner. */
@@ -412,13 +314,6 @@ type CmdResult = { ok: boolean; code: number; output: string; slug?: string | nu
  * the sheet's Health badge), `error` means the last run did not produce a report
  * at all — in which case the other two are the last measurement, not this one. */
 type ProjectHealth = { slugs: Set<string>; issues: number; error: string | null; remedies: Remedies };
-
-// Arm keys for the topbar Close (bare control) and the ctx-menu "Close session"
-// (popover). Namespaced so they never collide with the PROJECT remove arms
-// (`hdr|`, `proj|`) sharing `confirmRm` — removing a worktree is a dialog now
-// (RemoveDialog) and holds no arm at all. The menu's own dismissal clears
-// `closectx|` too, but it is not the only thing that may — see isBareArm.
-const closeKey = (repo: string, slug: string) => `close|${repo}|${slug}`;
 const closeCtxKey = (repo: string, slug: string) => `closectx|${repo}|${slug}`;
 /** Arms that TIME OUT rather than waiting to be dismissed. The header ✕ has no
  *  popover to dismiss it at all. Both close arms are here for a second reason:
@@ -433,14 +328,6 @@ const EXIT_NEEDS_CONFIRM = 4;
 /** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
  *  host, a nearly spent plan window); offer "Launch anyway". */
 const EXIT_LAUNCH_REFUSED = 5;
-/** The "nothing collapsed" answer for a place with no `docs_collapsed` entry,
- *  which is most of them. One frozen array rather than a fresh `[]` per render:
- *  `DocsPane` derives a `Set` from it with `useMemo`, and a new identity every
- *  render would rebuild that set on every keystroke in the filter box. */
-const EMPTY_PATHS: string[] = [];
-/** The same frozen-empty trick for a project whose snapshot has not arrived,
- *  so a lookup against it allocates nothing per render. */
-const EMPTY_PLACES: Place[] = [];
 
 // ⌘1..N nav targets, in the nav's displayed top-to-bottom order. Two entries
 // now — Home and Places — so ⌘3/⌘4 are dead keys rather than shortcuts to the
@@ -518,10 +405,6 @@ function findTarget(s: {
   return dockOk ? "dock" : null;
 }
 
-/** Where a find bar can open. "lower" is the dock's lower slot: inside `.dock`
- *  but a surface of its own, since the upper tab is ALSO on screen. */
-type Surface = "main" | "dock" | "read" | "lower";
-
 const LIVE_TIERS = ["pinned", "active", "idle"] as const;
 const DORMANT_TIERS = ["saved", "closed", "archived", "abandoned"] as const;
 const GROUP_LABEL: Record<string, string> = {
@@ -534,11 +417,6 @@ const SETTABLE = [
   { label: "Archive", value: "archived" },
   { label: "Abandon", value: "abandoned" },
 ];
-const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
-/** What a place is CALLED. The slug remains its identity — the directory, the
- *  tmux session and "Copy path" are all still slug-derived — so anywhere this
- *  is rendered the slug must stay reachable rather than be replaced outright. */
-const nameOf = (p: { slug: string; declared?: Declared }) => p.declared?.title?.trim() || p.slug;
 
 /** Is this keydown's target a field where ⌘← / ⌘→ mean line start / end?
  *  Text inputs, textareas, selects and contenteditable — but NOT xterm's focus
@@ -590,9 +468,6 @@ function NavButtons({ canBack, canForward, backTitle, forwardTitle, onStep, onLi
     </span>
   );
 }
-/** What `updatePanels` may write: a place's panels less `agent_view`, which
- *  has no global and is written by `withAgentView` alone (see PlacePanels). */
-type DockPatch = Partial<Omit<PlacePanels, "agent_view" | "workspace_terminal">>;
 /** Why a link in the memory file `from` goes nowhere, when it does. */
 const memNote = (v: MemoryView | undefined, from: string, href: string): string | null => {
   if (/^#?idea:/.test(href)) return null;
@@ -603,9 +478,6 @@ const memNote = (v: MemoryView | undefined, from: string, href: string): string 
 const EMPTY_WS: WsDef[] = [];
 /** The document the main window has open, and where (a workspace's tab). */
 type MainDoc = DocTarget & { ws: string; tab: "plan" | "ideas" | "memory"; startIn?: "edit" | "title" };
-/** One entry of `DOCK_RAIL` (declared inside App, which owns the icons). */
-type RailTab = Settings["dock_tab"] | WsTab;
-type DockRailItem = { key: RailTab; track: string; icon: React.ReactNode; title: string };
 
 /** The dock's tab buttons. Module scope because it renders in ONE of two hosts
  *  — its own `.rail-right`, or the Places rail when both halves share an edge
@@ -743,15 +615,6 @@ const hasAttention = (p: Place) => !!p.dirty || !!p.ahead || (p.is_main && !!p.b
 // nav icons live in ./icons now — inline SVG, inheriting currentColor per theme
 const FolderIcon = Icons.Folder16;
 const HomeIcon = Icons.Home;
-
-function ago(epoch?: number): string {
-  if (!epoch) return "";
-  const s = Math.floor(Date.now() / 1000) - epoch;
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
 
 // ── afterglow: "Claude finished a task here", decaying ───────────────────────
 // The busy dot vanishing used to be the end of all visibility. These tiers keep
@@ -1408,10 +1271,6 @@ function fuzzyScore(query: string, hay: string): number {
   return 400 - first - gaps * 5; // scattered: below any substring hit
 }
 
-/** One place's unsent prompt (lib.rs `Draft`). `queued` = the session is
- *  mid-turn, so claude will send this text when the turn ends. */
-type Draft = { path: string; text: string; queued: boolean };
-
 /** The one sentence a draft gets, in all three places it is shown. */
 const draftTitle = (d: Draft) =>
   (d.queued ? "queued behind the running turn: " : "unsent: ") + d.text;
@@ -1439,17 +1298,6 @@ function agentsOf(p: Place): NonNullable<Place["agent_sessions"]> {
   return p.agent_sessions ?? Object.fromEntries(HARNESSES.map((h) => [h, h === "claude" ? p.tmux_session
     : { name: `${p.tmux_session.name}~agent~${h}`, up: false }])) as Record<Harness, AgentSession>;
 }
-
-/** The nav row's provider mark: the Claude spark or the OpenAI blossom (Codex),
- *  nothing when no agent is live. The SVG is aria-hidden, so the span carries
- *  the label; `title` is the hover. Sized in `em` by `.g-agent svg`, so it
- *  follows the glyph cluster's font (and `--ui-rem`), not a fixed px. */
-const HARNESS_MARK: Record<Harness, ComponentType<{ size?: number }>> = {
-  claude: Icons.ClaudeMark,
-  codex: Icons.OpenAIMark,
-  pi: Icons.PiMark,
-  kimi: Icons.KimiMark,
-};
 
 /** How a live agent is named on a row: the harness, and for pi the model too —
  *  a pi lane is defined by which model it runs (`pi · qwen3.6-27b`), where
@@ -1632,15 +1480,6 @@ function QuickSwitch({ open, items, more, rank, busyPaths, waitingPaths, draftPa
     </div>
   );
 }
-
-// ── right dock: files + embedded terminal ───────────────────────────────────
-// The Files tab (tree, viewers, split layout) lives in FilesPane.tsx. Both are
-// at MODULE scope — components defined inside App() remount every render.
-
-// Files-tab layout cycle for the dock header button.
-const NEXT_FILES_LAYOUT: Record<Settings["files_layout"], Settings["files_layout"]> = {
-  auto: "stack", stack: "split", split: "auto",
-};
 
 // ── branch combobox ──
 //

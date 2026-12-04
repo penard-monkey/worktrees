@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // BranchCombo's highlight, against the REAL component (sliced out of App.tsx
 // and evaluated under React stubs): after the list shrinks under a highlight
 // (a re-read of the branches, with the field's text unchanged), the row drawn
@@ -11,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { transformWithEsbuild } from "vite";
 
 const APP = process.argv[2] || fileURLToPath(new URL("../src/App.tsx", import.meta.url));
-const src = fs.readFileSync(APP, "utf8");
+const src = appSource(APP);
 const from = src.indexOf("\nfunction BranchCombo({");
 const to = src.indexOf("\n}\n", from);
 if (from < 0 || to < 0) throw new Error("function BranchCombo not found in " + APP);

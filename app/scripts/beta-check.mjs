@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Holds the beta features (app/src/beta.ts) to their rules.
 //
 //  1. One feature, one flag, one checkbox (the owner, 2026-11-14): every
@@ -111,7 +112,7 @@ for (const k of keys) {
 }
 
 // ── 4. App.tsx: Ideas behind `ideasOn`, workspaces behind nothing ──
-const app = read("../src/App.tsx");
+const app = appSource();
 const code = app.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
 ok(/import \{[^}]*\bideasBeta\b[^}]*\} from "\.\/beta";/.test(app) && /const ideasOn = ideasBeta\(settings\);/.test(code), "App.tsx: ideasOn = ideasBeta(settings)");
 

@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Deterministic check that the dock's tab strip restores from SETTLED settings.
 //
 // The settings layout effect AWAITS an invoke. A place entered before it
@@ -22,7 +23,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const SRC = process.argv[2] || fileURLToPath(new URL("../src/App.tsx", import.meta.url));
-const raw = fs.readFileSync(SRC, "utf8");
+const raw = appSource(SRC);
 const tabs = fs.readFileSync(new URL("../src/workbench/TerminalTabs.tsx", import.meta.url), "utf8");
 let failed = 0;
 const ok = (m) => console.log(`ok — ${m}`);

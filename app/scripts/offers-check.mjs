@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Guards the offer registry — what may nudge, and what a dismissal means.
 //
 //   node app/scripts/offers-check.mjs        # exits non-zero on failure
@@ -314,7 +315,7 @@ if (offer) {
 // ── 4. the surface adds no preconditions (the actual v0.25.0 bug) ──────────
 // The release-notes list is the reach; it may be gated on the offers existing
 // and on nothing else — not even on which way the notes were opened.
-const app = read("../src/App.tsx");
+const app = appSource();
 const row = app.match(/\{offers\.length > 0 && \(/);
 if (!row) {
   fail("App.tsx no longer renders the offer list from `offers.length > 0` — "

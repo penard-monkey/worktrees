@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Holds group chat's start design A (docs/proposals/group-chat-start.md §3.1,
 // §4) to its security words, in the real sources:
 //
@@ -101,7 +102,7 @@ for (const f of ["../src/JoinHost.tsx", "../src/HostsPanel.tsx"]) {
 }
 
 // ── 5. entry points ──
-const app = blank(read("../src/App.tsx"));
+const app = blank(appSource());
 for (const [what, re] of [
   ["the header's Share this session…", /\{groupChatOn && shareStart\(sel\.repo, sel\.slug\) && \(\s*<button className="pop-item" data-testid="topbar-share"/],
   ["the place menu's Share this session…", /\{groupChatOn && shareStart\(ctx\.repo, ctxPlace\.slug\) && \(\s*<button className="pop-item" data-testid="ctx-share"/],

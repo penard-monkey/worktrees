@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Guards Settings → Layout: the two sides (`places_side`, `dock_side`), the
 // rev-4 migration that split them, and the merged rail they imply.
 //
@@ -31,7 +32,7 @@ const fail = (m) => { console.error(`FAIL ${m}`); bad++; };
 const ok = (m) => console.log(`ok   ${m}`);
 
 const ts = read("../src/settings.ts");
-const app = read("../src/App.tsx");
+const app = appSource();
 const css = read("../src/App.css");
 
 // ── load the real settings.ts (same inlining as zoom-check.mjs) ──────────────
