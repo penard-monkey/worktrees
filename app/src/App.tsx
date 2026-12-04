@@ -2,8 +2,8 @@ import { adaptClaude, adaptCodex, adaptKimi, checking, compactUsage, detailMessa
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle, type UnreportedFinish } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType } from "react";
-import { Channel, engineState, grantHas, invoke, listen, remoteHost } from "./ipc";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ComponentType } from "react";
+import { Channel, clearEngineBusy, engineBusyState, listenEngineBusy, engineState, grantHas, invoke, listen, remoteHost } from "./ipc";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
@@ -5047,10 +5047,14 @@ function App() {
     // engine banner (EngineGate) already says — and the log it would go to is
     // the engine's. A toast per failed poll would only bury the banner.
     if (engineState().kind !== "up") return;
+    // invoke already recorded the request and congestion count for the rail.
+    // Logging this via invoke would add traffic to the overloaded connection.
+    if (e === "busy") return;
     const m = String(e);
     setErr(m);
     invoke("log_event", { level: "error", msg: m }).catch(() => {});
   }, []);
+  const engineBusy = useSyncExternalStore(listenEngineBusy, engineBusyState);
   // Settings → General → Beta features (beta.ts): the Ideas window and named
   // workspaces. Every surface of either asks THIS, never the settings key.
   const ideasOn = ideasBeta(settings);
@@ -6242,7 +6246,7 @@ function App() {
         if (!result.ok) setErr(result.output || "Could not close the other agent session.");
         else { setActiveProvider(settings.default_provider); void refresh(); }
       })
-      .catch((e) => setErr(String(e)));
+      .catch(fail);
   }, [sel?.repo, sel?.slug, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
   const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
@@ -7693,7 +7697,7 @@ function App() {
       const status = await invoke<{ codex_bin: string | null }>("codex_mcp_status");
       if (status.codex_bin) return true;
       setCodexInstallPrompt(true);
-    } catch (e) { setErr(String(e)); }
+    } catch (e) { fail(e); }
     return false;
   };
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
@@ -13097,8 +13101,16 @@ function App() {
         onDismiss={() => dismissBubble(bubble.key)}
       />
     )}
-    {((settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
+    {(engineBusy || (settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
       <div className="usage-strip">
+        {engineBusy && (
+          <span className="engine-busy" data-testid="engine-busy">
+            <span role="status" title={`The engine was at capacity. Last refused request: ${engineBusy.command} at ${new Date(engineBusy.at).toLocaleTimeString()}. The client had ${engineBusy.outstanding} requests awaiting replies. Refused requests were not automatically retried. This notice stays until dismissed.`}>
+              Engine busy · {engineBusy.count} request{engineBusy.count === 1 ? "" : "s"} refused · {engineBusy.command.replace(/_/g, " ")}
+            </span>
+            <button type="button" className="engine-busy-dismiss" aria-label="Dismiss engine busy notice" onClick={clearEngineBusy}><Icons.X size={12} /></button>
+          </span>
+        )}
         {settings.usage_place === "strip" && usage.info && (
           <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="line" side="up" />
         )}

@@ -2556,6 +2556,10 @@ body.dragging .menu-catch { pointer-events: none; }
 }
 
 /* status bar */
+.engine-busy { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--warn); font-size: var(--fs-meta); }
+.engine-busy > [role="status"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.engine-busy-dismiss { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; padding: 4px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.engine-busy-dismiss:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 1px; }
 /* What is left of the status bar: one row under the terminal, rendered only
    when it is the usage meter's host (the status chip and the remote-access
    notice follow the meter here). The branch switcher moved to the header chip
