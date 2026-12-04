@@ -13,6 +13,65 @@ const openAlone = async (p) => {
   await p.getByTestId("idea-view").waitFor();
 };
 const doc = (p, id) => p.waitForFunction((id) => document.querySelector('[data-testid=main-doc]:not([hidden])')?.dataset.doc === id, id);
+async function historySetup(page) {
+  await page.addInitScript(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: true, beta_workspace_chats: true, restore_last: false })));
+  await page.goto(`${base}/?ideas=seed&workspaces=1&folding=0&memtick=150`);
+  await page.getByTestId("ws-name").first().waitFor();
+  await page.getByTestId("ws-name").filter({ hasText: "Everything" }).first().click();
+  await page.getByTestId("ws-ov-link-idea").click();
+  await page.locator(`[data-testid=ws-ov-idea-pick-row][data-doc='${first}']`).click();
+}
+async function closedIdeaHistoryStaysClosed(page) {
+  await historySetup(page);
+  await page.locator("[data-workspace-panel=ideas]").click();
+  await doc(page, first);
+  await openAlone(page);
+  await page.getByTestId("idea-history").click();
+  await page.getByTestId("ideas-versions").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(700);
+  await page.getByTestId("idea-topbar").getByRole("button", { name: "Everything", exact: true }).click();
+  await page.locator("[data-workspace-panel=ideas]").click();
+  await doc(page, first);
+  await page.waitForTimeout(700);
+  await page.locator('[data-testid=nav-back]:visible').first().click();
+  await page.getByTestId("idea-view").waitFor();
+  await doc(page, first);
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByTestId("ideas-versions").count(), 0, "closed idea History must stay closed after workspace/Back");
+  // A new explicit request must still open it after the old one was consumed.
+  await page.getByTestId("idea-history").click();
+  await page.getByTestId("ideas-versions").waitFor();
+  await page.getByTestId("ideas-versions").getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(700);
+  await page.locator('[data-testid=ws-group] li.row[data-slug]').first().click();
+  await page.waitForTimeout(700);
+  await page.locator('[data-testid=nav-back]:visible').first().click();
+  await page.getByTestId("idea-view").waitFor();
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByTestId("ideas-versions").count(), 0, "closed idea History must stay closed after place/Back");
+}
+async function memoryRequestStaysInMemory(page) {
+  await historySetup(page);
+  const plan = (await call(page, "plan_make", { ideas: [first], draft: "# Plan: History isolation\n\n## Goal\nKeep history requests local.\n" })).id;
+  await page.getByTestId("ws-ov-link-plan").click();
+  await page.locator(`[data-testid=ws-ov-plan-pick-row][data-doc='${plan}']`).click();
+  // Diff sets memAt.n, rather than the document's local History toggle.
+  await page.getByTestId("memory-last-diff").click();
+  await page.getByTestId("memory-history").waitFor();
+  await page.locator("[data-workspace-panel=plan]").click();
+  await doc(page, plan);
+  // Close any already-open panel without clearing the memory request: this is
+  // the Plan's own version panel, not MemoryHistory's close action.
+  if (await page.getByTestId("ideas-versions").count()) await page.getByTestId("ideas-versions").getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator("[data-workspace-panel=ideas]").click();
+  await doc(page, first);
+  await openAlone(page);
+  await page.getByTestId("idea-topbar").getByRole("button", { name: "Everything", exact: true }).click();
+  await page.locator("[data-workspace-panel=plan]").click();
+  await doc(page, plan);
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByTestId("ideas-versions").count(), 0, "memory request must not open Plan History on return");
+}
 let failures = 0;
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
@@ -109,6 +168,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.deepEqual(errors, []);
     console.log(`ok [${name}] linked and unlinked ideas, persistent document, Back/Forward, failed save holds draft`);
   } catch (e) { failures++; console.error(`FAIL [${name}] ${e.stack}`); }
-  finally { await browser.close(); }
+  finally { await page.close(); }
+  for (const test of [closedIdeaHistoryStaysClosed, memoryRequestStaysInMemory]) {
+    const historyPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    historyPage.setDefaultTimeout(7000);
+    try { await test(historyPage); console.log(`ok [${name}] ${test.name}`); }
+    catch (e) { failures++; console.error(`FAIL [${name}] ${test.name}: ${e.stack}`); }
+    finally { await historyPage.close(); }
+  }
+  await browser.close();
 }
 process.exitCode = failures ? 1 : 0;

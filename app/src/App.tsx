@@ -7142,6 +7142,7 @@ function App() {
   const wsTabNow = tabOr(wsTab, tabsOf(wsOpen));
   /** The workspace on screen. `selected`, not `sel`: what the main area draws. */
   const ideaShown = !sel && !wsOpen && ideaOpen !== null && remoteHost() === null && (ideasOn || (docStuck !== null && mainDoc?.tab === "idea"));
+  useEffect(() => { if (!ideaShown) setIdeaHistory(0); }, [ideaShown]);
   const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
   const mainDocRef = useRef(mainDoc);
   mainDocRef.current = mainDoc;
@@ -11866,9 +11867,9 @@ function App() {
                     landed={landedHere}
                     // Whatever the tab, so the flag it reports is never stale;
                     // only Memory's is part of a location (`memHist`).
-                    historyAsk={mainDoc.tab === "idea" ? ideaHistory : memAt?.ws === mainDoc.ws ? memAt.n : 0}
+                    historyAsk={mainDoc.tab === "idea" ? ideaHistory : mainDoc.tab === "memory" && memAt?.ws === mainDoc.ws ? memAt.n : 0}
                     historyShut={memShut}
-                    historyShown={setMemHistOpen}
+                    historyShown={(open) => { setMemHistOpen(open); if (!open) setIdeaHistory(0); }}
                     {...(mainDoc.tab === "memory" ? {
                       // A note is its heading, as the open document has it.
                       title: mainDoc.name.startsWith("notes/") ? undefined : mainDoc.name.slice(mainDoc.name.lastIndexOf("/") + 1),
