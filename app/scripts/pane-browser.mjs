@@ -346,12 +346,16 @@ async function run(browserType, tag) {
       await ip.waitForTimeout(400);
       ok(backRefused && dockRefused && !ip.isClosed(), `${tag} while held: Bring it back and Dock are refused, and the window stays`);
       await ip.evaluate(() => { window.__fail = false; });
-      await ip.keyboard.type("!");
+      await ip.click("[data-testid=ideas-error] button");
       ok(await until(ip, () => window.__mock.paneCalls().filter((c) => c.cmd === "pane_hold").at(-1)?.key === "", null, 8000), `${tag} saved again: the hold is let go`);
+      // Each mock tab keeps its own files, so the saved text is read where it
+      // was written: the window's own disk.
+      const onDisk = await ip.evaluate((id) => window.__TAURI_INTERNALS__.invoke("idea_read", { id }).then((d) => d.content), ideaId);
+      ok(/STRANDED/.test(onDisk), `${tag} …and the text reached the disk`);
       const docked = ip.waitForEvent("close").then(() => true, () => false);
       await ip.click("[data-testid=pane-dock]");
-      ok(await docked && await until(m, () => /STRANDED!/.test(document.querySelector("[data-testid=main-doc] .cm-content")?.textContent ?? "") && !document.querySelector("[data-testid=popped-card]")),
-        `${tag} Dock to main: the window closes and main opens the idea with the saved text`);
+      ok(await docked && await until(m, () => !!document.querySelector("[data-testid=idea-view] [data-testid=main-doc] .cm-content") && !document.querySelector("[data-testid=popped-card]")),
+        `${tag} Dock to main: the window closes and main opens the idea in place of the card`);
       await ictx.close();
     }
   } finally {
