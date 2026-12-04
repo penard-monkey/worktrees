@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Changed
+
+- **The Places sidebar drops its header and filter box.** Home leads straight into the view switch. Sorting and **Show all** live in **Settings → Layout**; the Places drag grip sits beside Home. The attention filter and its workspace-wide count are removed, while each row keeps its own status.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added
