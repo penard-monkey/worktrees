@@ -41,6 +41,8 @@ export function IdeaView(props: {
   chatPrefs: { dockSide: "left" | "right"; terminalCmd: string; uiRem: number; gen: number };
   quote: Quote | null;
   beforeStart(): Promise<boolean>;
+  /** At the top bar's end: a pane window's own controls (Main window, Dock). */
+  end?: ReactNode;
 }) {
   const tools = useIdeaActs({ ...props.actions, id: props.documentId, rows: props.rows, tick: props.tick, open: props.documentOpen, workspace: props.workspace });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -95,6 +97,7 @@ export function IdeaView(props: {
           <button className="ctrl sm" data-testid="idea-conversation-new" onClick={() => props.startTalk(true)}>+ Conversation</button>
           <button className="ctrl sm" data-testid="ideas-chat-toggle" aria-pressed={!!props.talk} onClick={() => props.talk ? props.closeTalk() : props.startTalk(false)}>{props.talk ? "Hide conversation" : "Conversations"}</button>
           <button className="ctrl sm" data-testid="idea-menu-open" aria-label="Idea actions" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom }); }}>⋯</button>
+          {props.end}
         </div>
       </header>}
       {props.active && notice && <p className="idraw-notice" role="status">{notice}</p>}

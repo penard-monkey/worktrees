@@ -9,11 +9,12 @@ import { UsageMeter } from "./workbench/Usage";
 import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
 
 import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
-import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
+import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Channel, engineState, grantHas, invoke, listen, remoteHost } from "./ipc";
+import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
@@ -464,6 +465,22 @@ const navChordDir = (e: KeyboardEvent): -1 | 1 | undefined => {
   if (e.key === "ArrowRight") return 1;
   return undefined;
 };
+
+/** Main's centre while its selection is in a pane window (§4.6). Module scope:
+ *  a component defined inside App would remount every render. */
+function PoppedCard({ name, onShow, onBack }: { name: string; onShow: () => void; onBack: () => void }) {
+  return (
+    <div className="term-empty" data-testid="popped-card">
+      <div className="term-empty-card">
+        <div className="te-title"><b>{name}</b> is in its own window.</div>
+        <div className="popped-acts">
+          <button className="enter-btn" data-testid="popped-show" onClick={onShow}>Show it</button>
+          <button className="ctrl" data-testid="popped-back" onClick={onBack}>Bring it back</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** ‹ › — back / forward through what the panes showed. Module scope: a
  *  component defined inside App would remount every render. The tooltip names
@@ -4892,11 +4909,24 @@ function App() {
     return () => mq.removeEventListener("change", onFlip);
   }, [settings]);
 
+  // ── pane windows (pane.rs, src/pane/): a place popped out of main ──
+  // What is out is the shim's, in memory: label → key. Main mirrors it here
+  // from `pane_windows` and every `pane:changed`; the ref is what the guards
+  // read, so a Dock can clear its key before the window's close is heard.
+  const [popped, setPopped] = useState<Record<string, string>>({});
+  const poppedRef = useRef(new Set<string>());
+  const takePopped = useCallback((m: Record<string, string>) => {
+    poppedRef.current = new Set(Object.values(m));
+    setPopped(m);
+  }, []);
+  const poppedKeys = useMemo(() => new Set(Object.values(popped)), [popped]);
   const selected: Place | null =
     (sel && ws?.projects.find((p) => p.root === sel.repo)?.snapshot?.places.find((pl) => pl.slug === sel.slug)) || null;
   // A snapshot from before `agent_sessions` existed: the place's session is the
   // default harness's, and every other harness is down in its own sidecar.
   const selectedAgents = selected ? agentsOf(selected) : null;
+  /** Main's own selection is out in a pane window: main shows a card. */
+  const selPopped = !!sel && poppedKeys.has(placePaneKey(sel.repo, sel.slug));
   const liveHere = liveAgents(selectedAgents);
   const reconciledLegacyAgents = useRef(new Set<string>());
   useEffect(() => {
@@ -5808,6 +5838,9 @@ function App() {
   const wsTabNow = tabOr(wsTab, tabsOf(wsOpen));
   /** The workspace on screen. `selected`, not `sel`: what the main area draws. */
   const ideaShown = !sel && !wsOpen && ideaOpen !== null && remoteHost() === null && (ideasOn || (docStuck !== null && mainDoc?.tab === "idea"));
+  /** The idea on screen is out in a pane window (§4.6): main draws a card, and
+   *  never its editor, which would be a second owner of the file. */
+  const ideaOut = ideaShown && poppedKeys.has(ideaPaneKey(ideaOpen!));
   useEffect(() => { if (!ideaShown) setIdeaHistory(0); if (!ideaShown || !ideasOn) setIdeaTalk(null); }, [ideaShown, ideasOn]);
   const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
   const mainDocRef = useRef(mainDoc);
@@ -5909,7 +5942,21 @@ function App() {
   /** A workspace's name: its Overview, in the whole room. */
   const openWsOverview = (id: string) => { void showWsRef.current(id, "overview", { chat: null }); };
   /** A chat, in the middle. The documents keep their tab. */
-  const openChat = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  const openChatHere = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  /** The same, unless the chat is out in a pane window: then its window comes
+   *  forward and main is left as it was (§4.3 rule 2). */
+  const openChat = (id: string, conv: string): undefined => {
+    const key = wsChatPaneKey(id, conv);
+    if (!poppedRef.current.has(key)) { openChatHere(id, conv); return; }
+    invoke<boolean>("pane_focus", { key }).then((ok) => {
+      // The map was stale: nothing holds it, so it opens in main after all.
+      if (!ok) { poppedRef.current.delete(key); openChatHere(id, conv); }
+    }).catch(fail);
+  };
+  /** The two for the shim's listeners, which are wired once at mount and
+   *  would otherwise hold that render's `showWs` (stale `viewOn`, `settings`). */
+  const chatGo = useRef({ here: openChatHere, open: openChat });
+  chatGo.current = { here: openChatHere, open: openChat };
   /** Before an act of workspace `id`'s chats or of its memory's history: the
    *  document of it that is open here is in its file. `false`: it cannot be, the act
    *  does not start, and the text is shown with why. */
@@ -6037,6 +6084,14 @@ function App() {
    *  from a workspace, retaining its draft until leave() has saved it. */
   const showIdea = async (id: string, startIn?: "edit" | "title", conv?: string): Promise<boolean> => {
     if (!ideasOn || remoteHost() !== null) return false;
+    // Out in a pane window: its window comes forward, main is left as it was,
+    // and main never opens a second editor of it (§4.3 rule 2).
+    const outKey = ideaPaneKey(id);
+    if (poppedRef.current.has(outKey)) {
+      const ok = await invoke<boolean>("pane_focus", { key: outKey }).catch((e) => { fail(e); return true; });
+      if (ok) return false;
+      poppedRef.current.delete(outKey);
+    }
     const n = ++wsGoSeq.current;
     const from = { sel: selRef.current, ws: wsOpenRef.current, idea: ideaOpenRef.current };
     if (!sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && mainDocApi.current && !(await mainDocApi.current.leave())) return false;
@@ -6370,11 +6425,85 @@ function App() {
   /** The same verb addressed by slug, for callers that have a row element
    *  rather than a `Place` (see `fromRow`). */
   const selectSlug = (repo: string, slug: string) => {
+    // Popped out: its window comes forward and main is left as it was (§4.3).
+    if (focusPopped(repo, slug)) { setMenu(null); closeCtx(); return; }
+    selectHere(repo, slug);
+  };
+  /** Select in main whatever the pane map says: Dock to main's own path. */
+  const selectHere = (repo: string, slug: string) => {
     closeShare();
     setSel({ repo, slug });
     setMenu(null);
     closeCtx();
   };
+
+  // ── pane windows: the acts (state is declared above `selected`) ──
+  /** Pop out is offered with the Ideas beta on (one switch, §6) and never on a
+   *  window that drives a paired host (D11). */
+  const canPopOut = ideasBeta(settings) && remoteHost() === null;
+  /** True when `repo/slug` is out and its window was brought forward. */
+  const focusPopped = (repo: string, slug: string): boolean => {
+    const key = placePaneKey(repo, slug);
+    if (!poppedRef.current.has(key)) return false;
+    invoke<boolean>("pane_focus", { key }).then((ok) => {
+      // The map was stale: nothing holds it, so it opens in main after all.
+      if (!ok) { poppedRef.current.delete(key); selectHere(repo, slug); }
+    }).catch(fail);
+    return true;
+  };
+  /** Pop idea `id` out. Main's editor of it saves first (`leave`), so the
+   *  window opens what is on disk; while it is out main draws a card. */
+  const popOutIdea = async (id: string): Promise<boolean> => {
+    const key = ideaPaneKey(id);
+    if (poppedRef.current.has(key)) { invoke("pane_focus", { key }).catch(fail); return true; }
+    if (mainDocApi.current && sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && !(await mainDocApi.current.leave())) return false;
+    const d = ideaDocs.find((x) => x.id === id);
+    return invoke<string>("pane_open", { key, title: ideaWindowTitle(d?.title ?? "", d?.kind) }).then(() => true, (e) => { fail(e); return false; });
+  };
+  const popOut = (repo: string, slug: string) => {
+    closeCtx();
+    invoke<string>("pane_open", { key: placePaneKey(repo, slug) }).catch(fail);
+  };
+  /** An act a pane window handed back with Dock (its dialog is main's), run
+   *  once main shows the place. */
+  const [paneAct, setPaneAct] = useState<{ repo: string; slug: string; act: PaneAct } | null>(null);
+  useEffect(() => {
+    if (remoteHost() !== null || !("__TAURI_INTERNALS__" in window)) return;
+    invoke<Record<string, string>>("pane_windows").then(takePopped).catch(() => {});
+    const unChanged = listenShim<Record<string, string>>("main", "pane:changed", takePopped);
+    const unDock = listenShim<PaneDock>("main", "pane:dock", ({ key, act }) => {
+      const idea = ideaOfPaneKey(key);
+      if (idea) { poppedRef.current.delete(key); void showIdeaRef.current(idea); return; }
+      const chat = wsChatOfPaneKey(key);
+      if (chat) { poppedRef.current.delete(key); chatGo.current.here(chat.ws, chat.conv); return; }
+      const at = placeOfPaneKey(key);
+      if (!at) return;
+      poppedRef.current.delete(key);
+      selectHere(at.repo, at.slug);
+      if (act && paneActOk(act)) setPaneAct({ ...at, act });
+    });
+    const unShow = listenShim<{ key: string; memory?: string | null; change?: string | null }>("main", "pane:show", ({ key, memory, change }) => {
+      const idea = ideaOfPaneKey(key);
+      if (idea) { void showIdeaRef.current(idea); return; }
+      const chat = wsChatOfPaneKey(key);
+      if (chat) { chatGo.current.open(chat.ws, chat.conv); return; }
+      // A workspace, from a pane window: its Overview (an idea's facts line),
+      // or its memory at a note or a change (a chat's links), with no chat in
+      // the middle (the chat may be in that window).
+      const wsId = key.startsWith("ws:") ? key.slice(3) : null;
+      if (wsId && memory == null && change == null) { void showWsRef.current(wsId, "overview", { chat: null }); return; }
+      if (wsId) {
+        void showWsRef.current(wsId, "memory", { doc: change ? undefined : memory ?? "MEMORY.md", chat: null }).then((ok) => {
+          if (ok && change) setMemAt((m) => ({ ws: wsId, commit: change, n: (m?.n ?? 0) + 1 }));
+        });
+        return;
+      }
+      const at = placeOfPaneKey(key);
+      if (at) selectSlug(at.repo, at.slug);
+    });
+    return () => { for (const u of [unChanged, unDock, unShow]) u.then((f) => f()).catch(() => {}); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takePopped]);
 
   // THE primary verb: inhabit a place — stamp recency, ensure its session, select it.
   // `fresh` skips the AI auto-resume. Explicit opts.fresh (right-click override)
@@ -6395,6 +6524,7 @@ function App() {
     return false;
   };
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
+    if (focusPopped(repo, p.slug)) { setMenu(null); closeCtx(); return; }
     const live = liveAgents(p.agent_sessions);
     const provider = live.length === 1 ? live[0] : settings.default_provider;
     closeShare();
@@ -6464,6 +6594,22 @@ function App() {
     }
     openAgent(provider);
   };
+  // A Dock's act, once main shows the place it names (see `paneAct`).
+  useEffect(() => {
+    if (!paneAct || !selected || sel?.repo !== paneAct.repo || sel.slug !== paneAct.slug) return;
+    const { act } = paneAct;
+    setPaneAct(null);
+    if (act === "enter") enterPlace(paneAct.repo, selected);
+    else if (act === "remove") openRemove(paneAct.repo, paneAct.slug);
+    else if (act === "status") openStatus(paneAct.repo, paneAct.slug);
+    else {
+      const [verb, h] = act.split(":");
+      if (!isHarness(h)) return;
+      if (verb === "open") requestOpenAgent(h);
+      else openSwitch(h);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneAct, selected, sel]);
   const confirmAgentSwitch = (to: Harness, model: string) => {
     if (!agentSwitch) return;
     const pending = agentSwitch;
@@ -7764,7 +7910,7 @@ function App() {
   // the keydown listener stays stable (registered once, no per-render churn).
   // The history step, for the chord handler below (stable effect, live function).
   const navStepRef = useRef<(dir: -1 | 1) => void>(() => {});
-  const keyRef = useRef({ selectedPath: null as string | null, editorCmd: settings.editor_cmd, switchOpen, dockFile: null as string | null, reading: false, settingsOpen: false, filesTabOpen: false, mdPreview: false, mdZoom: DEFAULTS.files_md_zoom, appZoom: DEFAULTS.app_zoom, dockShown: false, dockTab: "files" as Settings["dock_tab"] | null, mainTermUp: false, dockTermUp: false, findOn: null as null | Surface, lowerUp: false, lowerSet: false, dockOpen: false, dockEligible: false, dockFits: true, navPinned: false, ideasOn: false });
+  const keyRef = useRef({ selectedPath: null as string | null, editorCmd: settings.editor_cmd, switchOpen, dockFile: null as string | null, reading: false, settingsOpen: false, filesTabOpen: false, mdPreview: false, mdZoom: DEFAULTS.files_md_zoom, appZoom: DEFAULTS.app_zoom, dockShown: false, dockTab: "files" as Settings["dock_tab"] | null, mainTermUp: false, dockTermUp: false, findOn: null as null | Surface, lowerUp: false, lowerSet: false, dockOpen: false, dockEligible: false, dockFits: true, navPinned: false, ideasOn: false, popped: false });
   const filesTabOpen = eff.dock_open && shownTab === "files";
   keyRef.current = {
     selectedPath: selected?.path ?? null, editorCmd: settings.editor_cmd, switchOpen, dockFile, reading, settingsOpen,
@@ -7779,7 +7925,9 @@ function App() {
     // App zoom is global by nature — one window, one page zoom.
     appZoom: settings.app_zoom,
     // ⌘F: which surfaces can take the bar, and which one already has it.
-    dockShown, dockTab: findDockTab, mainTermUp: !!selected?.tmux_session.up, dockTermUp: !!selected?.tmux_session.up || (wsDock !== null && wsTerminalAvailable), findOn,
+    dockShown, dockTab: findDockTab, mainTermUp: !selPopped && !!selected?.tmux_session.up, dockTermUp: (!selPopped && !!selected?.tmux_session.up) || (wsDock !== null && wsTerminalAvailable), findOn,
+    // Main's selection is in a pane window: no dock or shell of it here (§4.6).
+    popped: selPopped,
     lowerUp: lowerOn, lowerSet: !wsDock && lowerSet,
     // ⌘J's "no room" notice.
     dockOpen: eff.dock_open, dockEligible, dockFits, navPinned: settings.nav_pinned,
@@ -7999,6 +8147,7 @@ function App() {
         // ⌘J — toggle the right dock (Files / Terminal). Meta chord fires past
         // the embedded terminal, like ⌘B.
         e.preventDefault();
+        if (keyRef.current.popped) return;
         toggleDock();
         // Opening a dock the window has no room for changes nothing on
         // screen; the rail's tooltip was the only place that said why, and
@@ -8026,6 +8175,7 @@ function App() {
         e.preventDefault();
         const kr = keyRef.current;
         if (wsDockRef.current && remoteHost() !== null) return;
+        if (kr.popped) return;
         if (kr.dockShown && (kr.dockTab === "terminal" || kr.lowerUp)) setNewTermToken((v) => v + 1);
         else if (kr.lowerSet && !kr.dockShown) {
           // The Terminal lives in the lower slot: bring the column back
@@ -8554,6 +8704,13 @@ function App() {
     // A close's changes are shown where its workspace is shown, as the header does.
     landed: (commit) => { if (wsShown?.id === id && !mainDocApi.current?.editing()) void showChange(id, commit); },
     gone: (conv) => { if (wsShown?.id === id && wsChat[id] === conv) void showWs(id, wsTabNow, { chat: null }); },
+    ...(canPopOut ? {
+      popOut: (conv: string, title: string) => {
+        const name = wsList?.workspaces.find((w) => w.id === id)?.name;
+        invoke<string>("pane_open", { key: wsChatPaneKey(id, conv), title: name ? `${title} · ${name}` : title }).catch(fail);
+      },
+    } : {}),
+    popped: (conv) => poppedKeys.has(wsChatPaneKey(id, conv)),
   });
   /** The chat in the middle of the workspace view, or the start of one. */
   const wsConv = wsShown ? wsChat[wsShown.id] ?? null : null;
@@ -8596,6 +8753,11 @@ function App() {
     : wsStart?.ws === wsShown.id
       ? (wsStart.why === null ? <StartingChat name={wsShown.name} />
         : <RefusedStart why={wsStart.why} busy={wsChats.starting !== null} again={() => { const tidy = wsStart.tidy; setWsStart(null); void startChat(wsShown.id, tidy); }} away={() => setWsStart(null)} />)
+    : wsConv && poppedKeys.has(wsChatPaneKey(wsShown.id, wsConv))
+      // Out in a pane window (§4.6): a card, never a second copy of its turns.
+      ? <PoppedCard name={wsChats.rows(wsShown.id).find((r) => r.chat.id === wsConv)?.chat.title ?? "This chat"}
+          onShow={() => { invoke("pane_focus", { key: wsChatPaneKey(wsShown.id, wsConv) }).catch(fail); }}
+          onBack={() => { invoke("pane_close", { key: wsChatPaneKey(wsShown.id, wsConv) }).catch(fail); }} />
     : wsConv && wsChats.of(wsShown.id)
       ? (
         <WorkspaceChatColumn ws={{ id: wsShown.id, name: wsShown.name }} info={wsChats.of(wsShown.id)!} rows={wsChats.rows(wsShown.id)} conv={wsConv} live={wsChats} ago={ago}
@@ -9023,6 +9185,7 @@ function App() {
               {p.is_main ? "◆ " : ""}
               {p.declared?.pinned && (!p.is_main || settings.quiet_chrome) ? "★ " : ""}
               {nameOf(p)}
+              {poppedKeys.has(placePaneKey(repo, p.slug)) && <span className="row-popped" data-testid="row-popped" title="In its own window" aria-label="in its own window"> ⇱</span>}
             </span>
           )}
           {compact ? <span className="glyphs">{lb?.pill}{agentMark}{!hasDetails && slot}</span> : branch}
@@ -9490,7 +9653,9 @@ function App() {
   ];
   const dockRailItems: DockRailItem[] = wsDock
     ? WS_RAIL.filter((d) => d.key === "terminal" ? wsTerminalAvailable : tabsOf(wsDock).includes(d.key as WsTab))
-    : ideaShown ? [] : DOCK_RAIL.filter((d) => (d.key !== "prs" || prsOn) && (d.key !== "workspace" || placeWsAll.length > 0));
+    // Popped out: its rail is in its own window, and main's would be tabs with
+    // nothing behind them (the dock follows the selection main passes on).
+    : ideaShown || selPopped ? [] : DOCK_RAIL.filter((d) => (d.key !== "prs" || prsOn) && (d.key !== "workspace" || placeWsAll.length > 0));
   const railTab = wsDock ? (wsTerminal ? "terminal" : wsTabNow) : shownTab;
   const workspacePanelTitle = dockRailItems.find((item) => item.key === railTab)?.title;
   const railMarks: Partial<Record<RailTab, "fresh" | "waits">> | undefined = wsDock ? {
@@ -9724,8 +9889,10 @@ function App() {
         recheckTmux={recheckTmux}
         groupChatOn={groupChatOn}
         guestOpen={guestOpen}
-        selected={selected}
-        sel={sel}
+        // Popped out (pane.rs): main draws a card, never its terminal or shells
+        // (§4.6: tmux sizes to the latest client, and a dock shell has one sink).
+        selected={selPopped ? null : selected}
+        sel={selPopped ? null : sel}
         navButtons={navButtons}
         placeWsAll={placeWsAll}
         placeWs={placeWs}
@@ -9762,7 +9929,7 @@ function App() {
         removeSelected={removeSelected}
         workspaceLabel={workspaceLabel}
         wsShown={wsShown}
-        ideaShown={ideaShown}
+        ideaShown={ideaShown && !ideaOut}
         diskOpen={diskOpen}
         wsMenuAt={wsMenuAt}
         wsChatsOn={wsChatsOn}
@@ -9856,7 +10023,15 @@ function App() {
         onDockRailPick={onDockRailPick}
         offers={offers}
         showReleaseNotes={showReleaseNotes}
-        home={              /* Home scrolls in its own box. Without it a briefing taller
+        home={selPopped && selected ? (
+          <PoppedCard name={nameOf(selected)}
+            onShow={() => { invoke("pane_focus", { key: placePaneKey(sel!.repo, sel!.slug) }).catch(fail); }}
+            onBack={() => { invoke("pane_close", { key: placePaneKey(sel!.repo, sel!.slug) }).catch(fail); }} />
+        ) : ideaOut ? (
+          <PoppedCard name={ideaDocs.find((d) => d.id === ideaOpen)?.title || "This idea"}
+            onShow={() => { invoke("pane_focus", { key: ideaPaneKey(ideaOpen!) }).catch(fail); }}
+            onBack={() => { invoke("pane_close", { key: ideaPaneKey(ideaOpen!) }).catch(fail); }} />
+        ) : (              /* Home scrolls in its own box. Without it a briefing taller
                  than the pane overflowed `.main` and was clipped with nothing
                  to scroll (measured: in a 900×420 window the last resume row
                  ended at y 534 and its Enter could not be hit).
@@ -9919,7 +10094,8 @@ function App() {
                     ))}
                   </div>
                 </div>
-              </div>}
+              </div>
+        )}
         workspace={<WorkspaceContent
           ideaActions={{
             request: ideaActRequest, consumed: (n) => setIdeaActRequest(r => r?.n === n ? null : r),
@@ -9927,7 +10103,7 @@ function App() {
             ask: (a) => { if (ideasOn && remoteHost() === null) askRef.current(JSON.stringify({ ...a, at: Date.now() })); },
             changed: () => { setIdeasTick(n => n + 1); void invoke<WsList>("workspaces_list").then(setWsList).catch(fail); },
           }}
-          ideaShown={ideaShown}
+          ideaShown={ideaShown && !ideaOut}
           ideaOpen={ideaOpen}
           ideaTalk={ideaTalk?.id === ideaOpen ? ideaTalk : null} setIdeaTalk={setIdeaTalk}
           conversationRemoved={(id, conv) => {
@@ -9946,7 +10122,7 @@ function App() {
           setIdeaOpen={setIdeaOpen}
           ideaHistory={ideaHistory}
           wsShown={wsShown}
-          mainDoc={mainDoc}
+          mainDoc={ideaOut && mainDoc?.tab === "idea" ? null : mainDoc}
           diskOpen={diskOpen}
           workspaceLabel={workspaceLabel}
           wsTabNow={wsTabNow}
@@ -10052,7 +10228,11 @@ function App() {
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
         action={(id, act) => { void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } }); }}
-        open={(id, startIn) => showIdea(id, startIn)} window={(id) => floatHand(ideaHand(id))}
+        open={(id, startIn) => showIdea(id, startIn)}
+        // Out in a pane window: that window comes forward, never a second editor.
+        window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
+        popOut={canPopOut ? popOutIdea : undefined}
+        popped={(id) => poppedKeys.has(ideaPaneKey(id))}
         ready={async (id) => !mainDocApi.current || (id !== undefined && mainDocRef.current?.name !== id) || await mainDocApi.current.leave()}
         arm={arm}
       />}
@@ -10506,6 +10686,11 @@ function App() {
         <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
           <div className="pop-hint">{ctxPlace.is_main ? "◆ main" : ctxPlace.slug}</div>
           <button className="pop-item" onClick={() => { if (ctxCard.current !== undefined) fromWs(ctx.repo, ctxPlace.slug, ctxCard.current); enterPlace(ctx.repo, ctxPlace); }}>Enter <Icons.ChevronRight size={12} /></button>
+          {canPopOut && (
+            <button className="pop-item" data-testid="ctx-pop-out" data-track="nav.row.pop_out"
+              title="Open this place in a window of its own"
+              onClick={() => popOut(ctx.repo, ctxPlace.slug)}>{poppedKeys.has(placePaneKey(ctx.repo, ctxPlace.slug)) ? "Show its window" : "Pop out"}</button>
+          )}
           <button className="pop-item" data-testid="ctx-rename" data-track="nav.row.rename"
             onClick={() => { const r = ctx.repo, sl = ctxPlace.slug, g = ctxGhost.current; closeCtx(); renamePlace(r, sl, g); }}>Rename…</button>
           {ctxPlace.declared?.title && (

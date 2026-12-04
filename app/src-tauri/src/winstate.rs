@@ -42,6 +42,15 @@
 //!   `applicationShouldTerminate`, so AppKit terminates and the loop ends), and
 //!   closing `main` destroys the companion without one, so either way a
 //!   companion open at quit is reopened at launch — when the setting is on.
+//!
+//! Pane windows (pane.rs, proposal ideas-in-main-window.md §4.10). A pane
+//! window's label (`pane-<n>`) changes every time, so it records under a slot
+//! NAMED for its selection, `pane:<key>`, and mirrors every change into its
+//! kind's fallback, `pane-last:<kind>`, so a thing never popped out before
+//! opens where the last of its kind was. A pane slot never carries `open`
+//! (being out is forgotten on close, §4.3), and a `used` stamp orders pruning
+//! to the `PANE_KEEP` most recent. An older build reads both as plain `Other`
+//! entries and writes them back untouched.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -70,6 +79,12 @@ const SETTLE: Duration = Duration::from_millis(1000);
 const TICK: Duration = Duration::from_millis(250);
 /// How long a fullscreen request gets before it is checked (and retried once).
 const FULLSCREEN_CHECK: Duration = Duration::from_millis(1500);
+/// How many `pane:` slots the file keeps: the most recently used.
+pub const PANE_KEEP: usize = 50;
+/// The prefix of a pane window's item slot.
+pub const PANE_SLOT: &str = "pane:";
+/// How far a fallback frame is moved past one an open pane window holds.
+pub const PANE_CASCADE: f64 = 24.0;
 
 /// A normal (not fullscreen, not maximized) window's frame, in logical points:
 /// outer top-left, inner size — the pair `set_position`/`set_size` take.
@@ -105,6 +120,10 @@ pub struct Other {
     /// size, not a place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<f64>,
+    /// When a pane slot was last used (seconds since the epoch): only orders
+    /// pruning. Absent on every other slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used: Option<u64>,
 }
 
 /// `window-state.json`: `main` at the top level, as it always was, and every
@@ -121,7 +140,7 @@ impl StateFile {
     /// The slot for `label`, as this file has it.
     pub fn slot(&self, label: &str) -> Other {
         if label == MAIN {
-            Other { state: self.main, open: true, zoom: None }
+            Other { state: self.main, open: true, ..Other::default() }
         } else {
             self.windows.get(label).copied().unwrap_or_default()
         }
@@ -169,21 +188,82 @@ pub struct Tracker {
     ready: AtomicBool,
     /// The one writer thread, started by the first attach.
     writer: OnceLock<()>,
+    /// A window that records under a slot other than its label (a pane
+    /// window): label → its names. Every other window's slot is its label.
+    names: Mutex<BTreeMap<String, Names>>,
+}
+
+/// Where a window's state is recorded.
+#[derive(Clone, Debug, PartialEq)]
+struct Names {
+    slot: String,
+    /// A slot every change is mirrored into (a pane kind's `pane-last:`).
+    last: Option<String>,
+    /// Whether `open` is kept (main and the companion; never a pane).
+    open: bool,
 }
 
 impl Tracker {
-    /// The file to write: the seed with every live slot laid over it.
+    /// The file to write: the seed with every live slot laid over it, pane
+    /// slots pruned to the most recent `PANE_KEEP`.
     fn snapshot(&self) -> StateFile {
         let mut f = self.seed.get().cloned().unwrap_or_default();
         for (label, slot) in self.slots.lock().unwrap().iter() {
             f.set(label, slot.state);
         }
+        prune(&mut f.windows, PANE_KEEP);
         f
+    }
+
+    fn names(&self, label: &str) -> Names {
+        self.names.lock().unwrap().get(label).cloned().unwrap_or_else(|| Names { slot: label.to_string(), last: None, open: true })
     }
 
     fn touch(&self) {
         *self.dirty.lock().unwrap() = Some(Instant::now());
     }
+}
+
+/// Keep the `keep` most recently used `pane:` slots; the others go. A slot
+/// with no stamp counts as oldest. Nothing else is touched.
+pub fn prune(windows: &mut BTreeMap<String, Other>, keep: usize) {
+    let mut panes: Vec<(u64, String)> =
+        windows.iter().filter(|(k, _)| k.starts_with(PANE_SLOT)).map(|(k, o)| (o.used.unwrap_or(0), k.clone())).collect();
+    if panes.len() <= keep {
+        return;
+    }
+    panes.sort_by(|a, b| b.cmp(a));
+    for (_, k) in panes.into_iter().skip(keep) {
+        windows.remove(&k);
+    }
+}
+
+/// What a pane window opens with (§4.10): its own slot when it has one, else
+/// its kind's last, moved `PANE_CASCADE` past any frame an open pane window
+/// holds; `None`: nothing saved, so it opens beside main.
+pub fn pane_restore(item: Option<Other>, last: Option<Other>, held: &[Frame]) -> Option<Other> {
+    let has = |o: &Other| o.state != WinState::default();
+    if let Some(o) = item.filter(has) {
+        return Some(o);
+    }
+    let mut o = last.filter(has)?;
+    if let Some(mut f) = o.state.frame {
+        let near = |a: &Frame, b: &Frame| (a.x - b.x).abs() < 1.0 && (a.y - b.y).abs() < 1.0;
+        for _ in 0..64 {
+            if !held.iter().any(|h| near(h, &f)) {
+                break;
+            }
+            f.x += PANE_CASCADE;
+            f.y += PANE_CASCADE;
+        }
+        o.state.frame = Some(f);
+    }
+    // The fallback is a place to open, never another item's zoom or stamp.
+    Some(Other { state: o.state, ..Other::default() })
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Whether a pending change has been still long enough to write.
@@ -286,11 +366,17 @@ fn sample<R: Runtime>(w: &WebviewWindow<R>) {
         return;
     }
     let Some((frame, fs, max, min)) = current(w) else { return };
+    let names = tracker.names(w.label());
     let mut slots = tracker.slots.lock().unwrap();
-    let slot = slots.entry(w.label().to_string()).or_default();
+    let slot = slots.entry(names.slot.clone()).or_default();
     let next = observe(slot.state.state, frame, fs, max, min);
     if next != slot.state.state {
         slot.state.state = next;
+        if let Some(last) = names.last {
+            let at = now_secs();
+            slot.state.used = Some(at);
+            slots.entry(last).or_default().state = Other { state: next, used: Some(at), ..Other::default() };
+        }
         drop(slots);
         tracker.touch();
     }
@@ -300,11 +386,12 @@ fn sample<R: Runtime>(w: &WebviewWindow<R>) {
 /// frame, written like any other change.
 fn mark_open<R: Runtime>(app: &AppHandle<R>, label: &str, open: bool) {
     let tracker = app.state::<Tracker>();
-    if tracker.stopped.load(Ordering::SeqCst) || label == MAIN {
+    let names = tracker.names(label);
+    if tracker.stopped.load(Ordering::SeqCst) || label == MAIN || !names.open {
         return;
     }
     let mut slots = tracker.slots.lock().unwrap();
-    let slot = slots.entry(label.to_string()).or_default();
+    let slot = slots.entry(names.slot).or_default();
     if slot.state.open != open {
         slot.state.open = open;
         drop(slots);
@@ -315,8 +402,9 @@ fn mark_open<R: Runtime>(app: &AppHandle<R>, label: &str, open: bool) {
 /// The zoom the person gave `label`, if they gave it one.
 pub fn zoom<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<f64> {
     let tracker = app.state::<Tracker>();
-    let live = tracker.slots.lock().unwrap().get(label).map(|s| s.state);
-    live.or_else(|| tracker.seed.get().map(|f| f.slot(label))).and_then(|o| o.zoom)
+    let slot = tracker.names(label).slot;
+    let live = tracker.slots.lock().unwrap().get(&slot).map(|s| s.state);
+    live.or_else(|| tracker.seed.get().map(|f| f.slot(&slot))).and_then(|o| o.zoom)
 }
 
 /// Keep the zoom the person gave `label`. Not `main`'s: that is a setting.
@@ -325,8 +413,9 @@ pub fn keep_zoom<R: Runtime>(app: &AppHandle<R>, label: &str, factor: f64) {
     if tracker.stopped.load(Ordering::SeqCst) || label == MAIN {
         return;
     }
+    let names = tracker.names(label);
     let mut slots = tracker.slots.lock().unwrap();
-    let slot = slots.entry(label.to_string()).or_default();
+    let slot = slots.entry(names.slot).or_default();
     if slot.state.zoom != Some(factor) {
         slot.state.zoom = Some(factor);
         drop(slots);
@@ -378,6 +467,51 @@ fn spawn_writer<R: Runtime>(app: AppHandle<R>, dir: PathBuf) {
 /// A window's frame now, as logical units.
 pub fn frame_of<R: Runtime>(w: &WebviewWindow<R>) -> Option<Frame> {
     current(w).map(|(f, ..)| f)
+}
+
+/// The title bar's height: outer less inner, logical (0 when unknown).
+pub fn bar<R: Runtime>(w: &WebviewWindow<R>) -> f64 {
+    let s = w.scale_factor().unwrap_or(1.0);
+    match (w.outer_size(), w.inner_size()) {
+        (Ok(o), Ok(i)) => (o.to_logical::<f64>(s).height - i.to_logical::<f64>(s).height).max(0.0),
+        _ => 0.0,
+    }
+}
+
+/// Each monitor's VISIBLE area (its work area: without the menu bar and the
+/// Dock), logical, as `(x, y, width, height)`.
+pub fn work_areas<R: Runtime>(w: &WebviewWindow<R>) -> Vec<(f64, f64, f64, f64)> {
+    w.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let s = m.scale_factor();
+            let a = m.work_area();
+            let p = a.position.to_logical::<f64>(s);
+            let z = a.size.to_logical::<f64>(s);
+            (p.x, p.y, z.width, z.height)
+        })
+        .collect()
+}
+
+/// `f` moved and, when it cannot fit, shrunk so that all of it lies in the
+/// visible area of ONE monitor: the one it overlaps most, else the first.
+/// Never below `min` unless the area itself is smaller. A 1200x800 window
+/// placed at y 290 on a 1365x798 screen opened with its lower half off it
+/// (VM drive, 2026-12-03). A frame is the OUTER top-left and the INNER size,
+/// so `bar` (outer height less inner: the title bar) is counted too.
+pub fn fit(f: Frame, areas: &[(f64, f64, f64, f64)], min: (f64, f64), bar: f64) -> Frame {
+    let overlap = |&(ax, ay, aw, ah): &(f64, f64, f64, f64)| {
+        let w = (f.x + f.width).min(ax + aw) - f.x.max(ax);
+        let h = (f.y + f.height + bar).min(ay + ah) - f.y.max(ay);
+        if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+    };
+    let Some(&(ax, ay, aw, ah)) = areas.iter().max_by(|a, b| overlap(a).total_cmp(&overlap(b))) else { return f };
+    let width = f.width.max(min.0).min(aw);
+    let height = f.height.max(min.1).min(ah - bar);
+    let x = f.x.min(ax + aw - width).max(ax);
+    let y = f.y.min(ay + ah - bar - height).max(ay);
+    Frame { x, y, width, height }
 }
 
 pub fn monitors<R: Runtime>(w: &WebviewWindow<R>) -> Vec<(f64, f64, f64, f64)> {
@@ -445,7 +579,7 @@ pub fn attach<R: Runtime>(w: &WebviewWindow<R>, dir: &Path, restore: bool, min: 
         // Not restoring (or nothing saved): the window is its plain default
         // frame, so that is what a quit right now should record. The `open`
         // flag is the file's until `mark_open` says otherwise.
-        tracker.slots.lock().unwrap().insert(label.clone(), Slot { state: Other { state: WinState::default(), open: saved.open, zoom: saved.zoom }, pending_fullscreen: false });
+        tracker.slots.lock().unwrap().insert(label.clone(), Slot { state: Other { state: WinState::default(), open: saved.open, zoom: saved.zoom, used: saved.used }, pending_fullscreen: false });
         sample(w);
     }
     mark_open(w.app_handle(), &label, true);
@@ -464,16 +598,100 @@ pub fn attach<R: Runtime>(w: &WebviewWindow<R>, dir: &Path, restore: bool, min: 
     }
 }
 
+/// A pane window (pane.rs): record it under `slot` (`pane:<key>`), mirrored
+/// into `last` (`pane-last:<kind>`), and restore what `pane_restore` picks
+/// when `restore` says so. `held`: the frames other pane windows have now.
+/// True when it was PLACED from a saved frame; false leaves the placing to
+/// the caller (beside main), as does a frame on a monitor that is gone.
+pub fn attach_pane<R: Runtime>(w: &WebviewWindow<R>, dir: &Path, restore: bool, min: (f64, f64), slot: &str, last: &str, held: &[Frame]) -> bool {
+    let label = w.label().to_string();
+    let file = seed(w.app_handle(), dir);
+    let tracker = w.state::<Tracker>();
+    tracker.names.lock().unwrap().insert(label.clone(), Names { slot: slot.to_string(), last: Some(last.to_string()), open: false });
+    let (item, prev) = {
+        let slots = tracker.slots.lock().unwrap();
+        let get = |k: &str| slots.get(k).map(|s| s.state).or_else(|| file.windows.get(k).copied());
+        (get(slot), get(last))
+    };
+    let chosen = pane_restore(item, prev, held);
+    crate::applog(
+        "info",
+        &format!(
+            "window restore ({label} as {slot}): {}, saved: {}",
+            if restore { "on" } else { "off" },
+            match (&chosen, item.is_some_and(|o| o.state != WinState::default())) {
+                (Some(o), true) => describe(&o.state),
+                (Some(o), false) => format!("{} (from {last})", describe(&o.state)),
+                (None, _) => "nothing".into(),
+            }
+        ),
+    );
+    let zoom = item.and_then(|o| o.zoom);
+    let mut placed = false;
+    let mut pending = false;
+    match chosen.filter(|_| restore) {
+        Some(o) => {
+            let st = o.state;
+            if let Some(f) = st.frame {
+                if reachable(&f, &monitors(w)) {
+                    // A pane's frame may come from another screen (the last of
+                    // its kind): all of it on the visible area of this one.
+                    let (width, height) = clamp_size(&f, min);
+                    let f = fit(Frame { width, height, ..f }, &work_areas(w), min, bar(w));
+                    let _ = w.set_position(LogicalPosition::new(f.x, f.y));
+                    let _ = w.set_size(LogicalSize::new(f.width, f.height));
+                    placed = true;
+                }
+            }
+            if st.maximized && !st.fullscreen {
+                let _ = w.maximize();
+            }
+            pending = st.fullscreen;
+            tracker.slots.lock().unwrap().insert(slot.to_string(), Slot { state: Other { state: st, zoom, used: Some(now_secs()), open: false }, pending_fullscreen: pending });
+        }
+        None => {
+            tracker.slots.lock().unwrap().insert(slot.to_string(), Slot { state: Other { zoom, used: Some(now_secs()), ..Other::default() }, pending_fullscreen: false });
+        }
+    }
+    tracker.touch();
+    let win = w.clone();
+    w.on_window_event(move |e| {
+        if let tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) = e {
+            sample(&win);
+        }
+    });
+    let (app, d) = (w.app_handle().clone(), dir.to_path_buf());
+    tracker.writer.get_or_init(move || spawn_writer(app, d));
+    if pending && tracker.ready.load(Ordering::SeqCst) {
+        enter_fullscreen(w.app_handle(), &label);
+    }
+    placed
+}
+
+/// Record where `w` is now, once: after the caller PLACES a window by hand
+/// (pane.rs's beside-main), which is not guaranteed to fire a `Moved` before
+/// the next save (seen: a pane slot saved with `frame=none`).
+pub fn settle<R: Runtime>(w: &WebviewWindow<R>) {
+    sample(w);
+}
+
+/// A pane window is gone: its label is never used again, so its names go.
+/// Its slot stays (that is the point).
+pub fn detach<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    app.state::<Tracker>().names.lock().unwrap().remove(label);
+}
+
 /// The deferred half of a fullscreen restore. Checked after a moment and
 /// retried once, because `set_fullscreen` only QUEUES the request — an `Ok`
 /// here says nothing about whether AppKit acted on it.
 fn enter_fullscreen<R: Runtime>(app: &AppHandle<R>, label: &str) {
     let tracker = app.state::<Tracker>();
+    let slot = tracker.names(label).slot;
     let pending = tracker
         .slots
         .lock()
         .unwrap()
-        .get_mut(label)
+        .get_mut(&slot)
         .map(|s| std::mem::take(&mut s.pending_fullscreen))
         .unwrap_or(false);
     if !pending {
@@ -505,7 +723,16 @@ fn enter_fullscreen<R: Runtime>(app: &AppHandle<R>, label: &str) {
 pub fn ready<R: Runtime>(app: &AppHandle<R>) {
     let tracker = app.state::<Tracker>();
     tracker.ready.store(true, Ordering::SeqCst);
-    let labels: Vec<String> = tracker.slots.lock().unwrap().iter().filter(|(_, s)| s.pending_fullscreen).map(|(l, _)| l.clone()).collect();
+    // Slots are keyed by slot name; a pane window's label is not its slot.
+    let names = tracker.names.lock().unwrap().clone();
+    let labels: Vec<String> = tracker
+        .slots
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, s)| s.pending_fullscreen)
+        .map(|(slot, _)| names.iter().find(|(_, n)| &n.slot == slot).map_or_else(|| slot.clone(), |(l, _)| l.clone()))
+        .collect();
     for label in labels {
         enter_fullscreen(app, &label);
     }
@@ -559,6 +786,28 @@ mod tests {
     fn a_minimized_window_changes_nothing() {
         let before = WinState { frame: Some(F), maximized: false, fullscreen: true };
         assert_eq!(observe(before, SCREEN, false, false, true), before);
+    }
+
+    #[test]
+    fn a_frame_lands_whole_on_the_visible_area_of_one_monitor() {
+        // The VM: 1365x798, the menu bar above the work area.
+        let vm = [(0.0, 25.0, 1365.0, 773.0)];
+        let f = fit(Frame { x: 160.0, y: 290.0, width: 1200.0, height: 800.0 }, &vm, (640.0, 420.0), 0.0);
+        assert_eq!(f, Frame { x: 160.0, y: 25.0, width: 1200.0, height: 773.0 });
+        // One that fits is left where it is.
+        let ok = Frame { x: 100.0, y: 100.0, width: 800.0, height: 500.0 };
+        assert_eq!(fit(ok, &vm, (640.0, 420.0), 0.0), ok);
+        // Hanging off the right and the bottom: moved in, kept its size.
+        assert_eq!(fit(Frame { x: 900.0, y: 600.0, width: 800.0, height: 500.0 }, &vm, (640.0, 420.0), 0.0), Frame { x: 565.0, y: 298.0, width: 800.0, height: 500.0 });
+        // Above the work area (under the menu bar): moved down.
+        assert_eq!(fit(Frame { x: 0.0, y: 0.0, width: 800.0, height: 500.0 }, &vm, (640.0, 420.0), 0.0).y, 25.0);
+        // Two screens: the one it overlaps most, the second here.
+        let two = [(0.0, 25.0, 1365.0, 773.0), (1365.0, 0.0, 1920.0, 1080.0)];
+        assert_eq!(fit(Frame { x: 1300.0, y: 900.0, width: 1200.0, height: 800.0 }, &two, (640.0, 420.0), 0.0), Frame { x: 1365.0, y: 280.0, width: 1200.0, height: 800.0 });
+        // The title bar counts: inner height is the area less the bar.
+        assert_eq!(fit(Frame { x: 160.0, y: 290.0, width: 1200.0, height: 800.0 }, &vm, (640.0, 420.0), 28.0), Frame { x: 160.0, y: 25.0, width: 1200.0, height: 745.0 });
+        // No monitor known: unchanged.
+        assert_eq!(fit(ok, &[], (640.0, 420.0), 0.0), ok);
     }
 
     #[test]
@@ -620,7 +869,7 @@ mod tests {
 
     fn both() -> StateFile {
         let mut windows = BTreeMap::new();
-        windows.insert("companion".to_string(), Other { state: WinState { frame: Some(C), maximized: false, fullscreen: true }, open: true, zoom: None });
+        windows.insert("companion".to_string(), Other { state: WinState { frame: Some(C), maximized: false, fullscreen: true }, open: true, ..Other::default() });
         StateFile { main: WinState { frame: Some(F), maximized: true, fullscreen: false }, windows }
     }
 
@@ -662,7 +911,7 @@ mod tests {
     fn a_main_save_keeps_a_companion_that_was_not_opened() {
         let t = Tracker::default();
         let _ = t.seed.set(both());
-        t.slots.lock().unwrap().insert(MAIN.into(), Slot { state: Other { state: WinState { frame: Some(SCREEN), maximized: false, fullscreen: false }, open: true, zoom: None }, pending_fullscreen: false });
+        t.slots.lock().unwrap().insert(MAIN.into(), Slot { state: Other { state: WinState { frame: Some(SCREEN), maximized: false, fullscreen: false }, open: true, ..Other::default() }, pending_fullscreen: false });
         let snap = t.snapshot();
         assert_eq!(snap.main.frame, Some(SCREEN));
         assert_eq!(snap.windows.get("companion"), both().windows.get("companion"));
@@ -676,11 +925,11 @@ mod tests {
     fn a_reopen_in_the_same_session_restores_the_frame_it_was_closed_at() {
         let seed = both();
         let moved = Frame { x: 40.0, y: 60.0, width: 700.0, height: 500.0 };
-        let left = Other { state: WinState { frame: Some(moved), maximized: false, fullscreen: false }, open: false, zoom: None };
+        let left = Other { state: WinState { frame: Some(moved), maximized: false, fullscreen: false }, open: false, ..Other::default() };
         assert_eq!(restore_from(Some(left), &seed, "companion"), left, "the live slot, not the launch-time file");
-        let fs = Other { state: WinState { frame: Some(moved), maximized: false, fullscreen: true }, open: false, zoom: None };
+        let fs = Other { state: WinState { frame: Some(moved), maximized: false, fullscreen: true }, open: false, ..Other::default() };
         assert_eq!(restore_from(Some(fs), &seed, "companion"), fs, "closed fullscreen: fullscreen again, over its normal frame");
-        let max = Other { state: WinState { frame: Some(moved), maximized: true, fullscreen: false }, open: false, zoom: None };
+        let max = Other { state: WinState { frame: Some(moved), maximized: true, fullscreen: false }, open: false, ..Other::default() };
         assert_eq!(restore_from(Some(max), &seed, "companion"), max, "closed maximised: maximised again");
         // A first run: nothing in the file, but the window was opened and moved.
         assert_eq!(restore_from(Some(left), &StateFile::default(), "companion"), left);
@@ -714,5 +963,69 @@ mod tests {
         assert_eq!(back.slot("companion").zoom, Some(1.25));
         assert!(back.slot("companion").open, "the zoom did not cost the rest of the slot");
         assert_eq!(back.slot(MAIN).zoom, None);
+    }
+
+    fn pane(frame: Frame, fullscreen: bool, zoom: Option<f64>) -> Other {
+        Other { state: WinState { frame: Some(frame), maximized: false, fullscreen }, zoom, used: Some(7), ..Other::default() }
+    }
+
+    /// §4.10: per item, else the last of its kind, else nothing (beside main).
+    #[test]
+    fn a_pane_opens_on_its_own_frame_else_the_last_of_its_kind() {
+        let own = pane(F, true, Some(1.1));
+        let last = pane(C, false, Some(0.9));
+        assert_eq!(pane_restore(Some(own), Some(last), &[]), Some(own), "its own, full screen and zoom with it");
+        assert_eq!(pane_restore(Some(own), Some(last), &[F]), Some(own), "its own frame is never cascaded");
+        let fell = pane_restore(None, Some(last), &[]).unwrap();
+        assert_eq!(fell.state, last.state, "never popped before: the last of its kind");
+        assert_eq!((fell.zoom, fell.used), (None, None), "but not that item's zoom or stamp");
+        assert_eq!(pane_restore(Some(Other::default()), Some(last), &[]).map(|o| o.state), Some(last.state), "an empty own slot is nothing");
+        assert_eq!(pane_restore(None, None, &[]), None);
+        assert_eq!(pane_restore(None, Some(Other::default()), &[]), None);
+    }
+
+    /// Two windows on one fallback frame would stack exactly: the second moves.
+    #[test]
+    fn a_fallback_frame_held_by_an_open_pane_is_cascaded() {
+        let last = pane(C, false, None);
+        let one = Frame { x: C.x + PANE_CASCADE, y: C.y + PANE_CASCADE, ..C };
+        let two = Frame { x: C.x + 2.0 * PANE_CASCADE, y: C.y + 2.0 * PANE_CASCADE, ..C };
+        assert_eq!(pane_restore(None, Some(last), &[C]).unwrap().state.frame, Some(one));
+        assert_eq!(pane_restore(None, Some(last), &[C, one]).unwrap().state.frame, Some(two));
+        assert_eq!(pane_restore(None, Some(last), &[F]).unwrap().state.frame, Some(C), "a frame elsewhere is no clash");
+    }
+
+    /// Growth: the most recent `PANE_KEEP` items, and nothing else is touched.
+    #[test]
+    fn pane_slots_are_pruned_to_the_most_recent() {
+        let mut w = BTreeMap::new();
+        for i in 0..(PANE_KEEP as u64 + 5) {
+            w.insert(format!("pane:place:/r/{i}"), Other { used: Some(1000 + i), ..Other::default() });
+        }
+        w.insert("pane:place:/r/unstamped".into(), Other::default());
+        w.insert("pane-last:place".into(), Other { used: Some(1), ..Other::default() });
+        w.insert("companion".into(), Other { open: true, ..Other::default() });
+        prune(&mut w, PANE_KEEP);
+        let kept: Vec<_> = w.keys().filter(|k| k.starts_with(PANE_SLOT)).collect();
+        assert_eq!(kept.len(), PANE_KEEP);
+        assert!(!w.contains_key("pane:place:/r/0") && !w.contains_key("pane:place:/r/unstamped"), "the oldest go first");
+        assert!(w.contains_key(&format!("pane:place:/r/{}", PANE_KEEP as u64 + 4)));
+        assert!(w.contains_key("pane-last:place") && w.contains_key("companion"), "fallbacks and other windows stay");
+    }
+
+    /// A pane slot reads as an ordinary closed window: an older build keeps it
+    /// and never reopens it; this one writes no `open` for it.
+    #[test]
+    fn a_pane_slot_is_an_ordinary_closed_window_on_disk() {
+        let mut f = StateFile::default();
+        f.set("pane:place:/r/x", pane(F, true, None));
+        let v = serde_json::to_value(&f).unwrap();
+        assert_eq!(v["windows"]["pane:place:/r/x"]["used"], json!(7));
+        assert_eq!(v["windows"]["pane:place:/r/x"]["open"], json!(false));
+        let back: StateFile = serde_json::from_value(v).unwrap();
+        assert!(!back.was_open("pane:place:/r/x"));
+        assert_eq!(back.slot("pane:place:/r/x").state.fullscreen, true);
+        let old: StateFile = serde_json::from_value(json!({ "windows": { "companion": { "frame": null, "open": true } } })).unwrap();
+        assert_eq!(old.slot("companion").used, None, "a file from before has no stamps");
     }
 }

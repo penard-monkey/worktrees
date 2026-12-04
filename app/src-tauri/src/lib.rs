@@ -26,6 +26,8 @@ use worktrees_core::sysclock;
 // The Ideas companion: a second window, made on demand (Ideas phase 0).
 mod companion;
 mod engine;
+// Pane windows: a selection popped out of main into a window of its own.
+mod pane;
 // This window driving ANOTHER host's serve: pairing, the hosts kept, and the
 // pinned pipe the page's protocol runs over (Phase 2 §4.4).
 mod remote;
@@ -295,6 +297,82 @@ async fn close_companion(app: AppHandle) -> Result<(), String> {
     companion::close(&app)
 }
 
+/// Pop a selection out of main (pane.rs): focus the pane window that holds
+/// `key`, else make one. Answers its label. Main's nav menu calls it.
+#[tauri::command]
+async fn pane_open(window: tauri::WebviewWindow, key: String, title: Option<String>) -> Result<String, String> {
+    pane::check(window.label(), pane::Ask::Open, &key)?;
+    pane::open(window.app_handle(), &key, title.as_deref())
+}
+
+/// What is popped out now: pane window label → selection key. Main asks when
+/// it mounts and hears `pane:changed` after that.
+#[tauri::command]
+async fn pane_windows(window: tauri::WebviewWindow) -> Result<std::collections::BTreeMap<String, String>, String> {
+    pane::check(window.label(), pane::Ask::Windows, "")?;
+    Ok(pane::windows())
+}
+
+/// Bring the pane window holding `key` forward. False: none holds it, so the
+/// caller shows it in main.
+#[tauri::command]
+async fn pane_focus(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
+    pane::check(window.label(), pane::Ask::Focus, &key)?;
+    pane::focus_key(window.app_handle(), &key)
+}
+
+/// Close the pane window holding `key`: main's "Bring it back", or a pane
+/// window closing ITSELF once its place is gone. False: none holds it.
+#[tauri::command]
+async fn pane_close(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
+    pane::check(window.label(), pane::Ask::Close, &key)?;
+    pane::close_key(window.app_handle(), &key)
+}
+
+/// The selection key of the CALLING pane window (null in any other window).
+/// The pane page asks it once, at boot.
+#[tauri::command]
+async fn pane_self(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    Ok(pane::key_of(window.label()))
+}
+
+/// A pane window's text can be saved nowhere (`why`: the document's title),
+/// or can again (`null`): while held, its close, Dock, main's Bring it back,
+/// main's close and quitting are refused (pane.rs, §4.9). Client-local.
+#[tauri::command]
+async fn pane_hold(window: tauri::WebviewWindow, why: Option<String>) -> Result<(), String> {
+    pane::hold(window.label(), why.as_deref())
+}
+
+/// A pane window's own title, again (an idea renamed while it is out).
+#[tauri::command]
+async fn pane_retitle(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+    pane::retitle(window.app_handle(), window.label(), &title)
+}
+
+/// Dock to main, from a pane window: main selects its selection, runs `act`
+/// if one is given (remove, status, enter, open or switch an agent: the acts
+/// whose dialog is main's), and comes forward; the calling window closes.
+#[tauri::command]
+async fn pane_dock(window: tauri::WebviewWindow, act: Option<String>) -> Result<(), String> {
+    pane::dock(window.app_handle(), window.label(), act)
+}
+
+/// A link out of a pane window to ANOTHER selection (§4.11): main selects it
+/// (`key`) and comes forward; for a workspace (`ws:<id>`, from a chat's
+/// window) it opens `memory`, a note, or `change`, a commit, there. Only a
+/// pane window may ask.
+#[tauri::command]
+async fn pane_show_in_main(window: tauri::WebviewWindow, key: String, memory: Option<String>, change: Option<String>) -> Result<(), String> {
+    use tauri::Emitter;
+    if !pane::is_pane(window.label()) {
+        return Err("only a pane window shows something in main".into());
+    }
+    let show = pane::show(&key, memory, change)?;
+    window.app_handle().emit_to(winstate::MAIN, pane::SHOW, show).map_err(|e| e.to_string())?;
+    pane::raise_main(window.app_handle())
+}
+
 /// The zoom the person gave the calling window, or null while it has none of
 /// its own (the companion then takes the app's).
 #[tauri::command]
@@ -508,6 +586,17 @@ pub fn run() {
                 let why = if dev_open { "WORKTREES_OPEN_COMPANION" } else { "open when the app last ran" };
                 let _ = companion::open(app.handle(), &config_dir, why);
             }
+            // A debug build pops a selection out at launch on
+            // WORKTREES_OPEN_PANE=<key> (pane.rs), for the same reason: a sandbox
+            // run can show a pane window and its remembered frame (§4.10)
+            // without anyone scripting a click.
+            if cfg!(debug_assertions) {
+                if let Some(key) = std::env::var("WORKTREES_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
+                    if let Err(e) = pane::open(app.handle(), &key, None) {
+                        applog("warn", &format!("pane: WORKTREES_OPEN_PANE: {e}"));
+                    }
+                }
+            }
             // macOS 26 floats a Writing Tools affordance (AppKit's Campo
             // lightweight UI) over any selection, and hovering the one it puts
             // over the webview trips an assertion inside AppKit —
@@ -604,6 +693,15 @@ pub fn run() {
             raise_window,
             open_companion,
             close_companion,
+            pane_open,
+            pane_windows,
+            pane_focus,
+            pane_close,
+            pane_self,
+            pane_dock,
+            pane_hold,
+            pane_retitle,
+            pane_show_in_main,
             window_zoom,
             menu_ideas,
             remote_hosts,
@@ -620,8 +718,20 @@ pub fn run() {
         // Closing `main` quits the app, as it did when it was the only window:
         // the companion goes with it (companion.rs).
         .on_window_event(|window, event| {
+            // A pane whose text can be saved nowhere keeps its window, and
+            // main, whose close would destroy it, stays too (pane.rs, §4.9).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if (window.label() == winstate::MAIN || pane::is_pane(window.label())) && pane::close_requested(window.app_handle(), window.label()) {
+                    api.prevent_close();
+                }
+            }
             if window.label() == winstate::MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
                 companion::main_closed(window.app_handle());
+                pane::main_closed(window.app_handle());
+            }
+            // A pane window gone: its selection is no longer out (pane.rs).
+            if pane::is_pane(window.label()) && matches!(event, tauri::WindowEvent::Destroyed) {
+                pane::destroyed(window.app_handle(), window.label());
             }
             if matches!(event, tauri::WindowEvent::Focused(true)) {
                 winmenu::focused(window.app_handle(), window.label());
@@ -630,6 +740,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|handle, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+                if pane::exit_requested(handle) {
+                    api.prevent_exit();
+                }
+            }
             if matches!(event, tauri::RunEvent::Ready) {
                 winstate::ready(handle);
             }

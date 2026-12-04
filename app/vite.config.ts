@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -27,6 +28,17 @@ export function workspaceVersion(): string {
 export default defineConfig(async () => ({
   plugins: [react(), ...(serve ? [serveDoor()] : [])],
   define: { __WT_VERSION__: JSON.stringify(workspaceVersion()) },
+  // Two pages, one build: the main window and the pane window (pane.html,
+  // src/pane/), which pops a selection out into a window of its own and shares
+  // main's chunks (pane-boundary-check.mjs holds that it ships).
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(fileURLToPath(new URL(".", import.meta.url)), "index.html"),
+        pane: resolve(fileURLToPath(new URL(".", import.meta.url)), "pane.html"),
+      },
+    },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
