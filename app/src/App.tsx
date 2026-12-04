@@ -1,7 +1,9 @@
 import { Declared, AgentSession, Place, closeKey, EMPTY_PATHS, EMPTY_PLACES, basename, nameOf, RailTab, DockRailItem, ago, HARNESS_MARK, NEXT_FILES_LAYOUT, ProjectView, Workspace, Surface, DockPatch, Draft } from "./workbench/model";
 import { TitleEditor, BranchList, BranchCombo, HeaderBranch } from "./workbench/BranchControls";
+import { UsageMeter } from "./workbench/Usage";
+import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
 import { TerminalTabs } from "./workbench/TerminalTabs";
-import { adaptClaude, adaptCodex, adaptKimi, checking, compactUsage, detailMessage, expired, stateLabel, stripLimits, summaryLimit, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
+import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
@@ -1882,59 +1884,6 @@ function TmuxBanner({ onRecheck }: { onRecheck: () => Promise<boolean> }) {
   );
 }
 
-/** Place a floating panel beside its trigger and keep it on screen.
- *
- *  Extracted from UsageMeter the moment the status popover became its second
- *  caller: two copies of this would be two answers to "where does the panel
- *  go", and the half that is easy to leave out of the second copy is the one
- *  that matters — the panel-RESIZE observer. Clamping runs on open, on window
- *  resize AND on a resize of the panel itself, because a panel that grows after
- *  opening (a plan with a fourth bucket, an incident with a long update) keeps
- *  the `top` computed for its old height and pushes its last row off the bottom
- *  edge, unreachable (the CtxMenu lesson, same shape, same fix).
- *
- *  `side` is where the panel goes RELATIVE TO THE TRIGGER, not which edge of
- *  the window it ends up near — "right" and "left" are the two ways a rail tile
- *  can open beside itself, and which one the rail wants flips with
- *  `places_side`. Opening a mirrored rail's panel to the "right" would not just
- *  look wrong: the clamp below would shove it back over the rail it came from,
- *  because there is no window left on that side, so it would land ON the rail. */
-function usePopPos(shown: boolean, side: "up" | "right" | "left") {
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const trigRef = useRef<HTMLButtonElement | null>(null);
-  const popRef = useRef<HTMLDivElement | null>(null);
-
-  useLayoutEffect(() => {
-    if (!shown) { setPos(null); return; }
-    const place = () => {
-      const t = trigRef.current, p = popRef.current;
-      if (!t || !p) return;
-      const tr = t.getBoundingClientRect();
-      // offsetWidth/Height, not getBoundingClientRect: the rect is the PAINTED
-      // box and would be read through any transform the panel is wearing.
-      const pw = p.offsetWidth, ph = p.offsetHeight;
-      const m = 8;
-      const left = side === "right" ? tr.right + m : side === "left" ? tr.left - pw - m : tr.left;
-      // Both beside-sides align with the trigger's top; only "up" stacks above.
-      const top = side === "up" ? tr.top - ph - m : tr.top;
-      setPos({
-        left: Math.max(m, Math.min(left, window.innerWidth - pw - m)),
-        top: Math.max(m, Math.min(top, window.innerHeight - ph - m)),
-      });
-    };
-    place();
-    const ro = new ResizeObserver(place);
-    if (popRef.current) ro.observe(popRef.current);
-    window.addEventListener("resize", place);
-    return () => { ro.disconnect(); window.removeEventListener("resize", place); };
-  }, [shown, side]);
-
-  // Off-screen until the first measurement lands, so the panel is never painted
-  // at 0,0 for a frame on its way to where it belongs.
-  const style = pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 };
-  return { trigRef, popRef, style };
-}
-
 // ── Account plan usage ────────────────────────────────────────────────────
 // Account scope: place changes never select a different meter. Each provider
 // owns its request lifecycle; expected failures stay visible in its own slot.
@@ -1951,22 +1900,6 @@ const SEEN_DWELL_MS = 1000;
 // absolute, so a 15s tick keeps the minute display honest without touching the
 // rate-limited endpoint (polling harder to animate a clock would be absurd).
 const USAGE_TICK_MS = 15_000;
-
-/** Seconds-until-reset → two units, biggest first: "2d 5h", "3h 02m", "42m",
- *  "<1m". Empty once the window has rolled over — a window whose reset is in the
- *  past (the statusline snapshot is often that stale) shows no countdown rather
- *  than a negative one. Minutes are zero-padded so the column can't jitter. */
-function fmtEta(secs: number): string {
-  if (secs <= 0) return "";
-  if (secs < 60) return "<1m";
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ${String(mins % 60).padStart(2, "0")}m`;
-  const days = Math.floor(hours / 24);
-  // "3d 0h" reads as noise — at day scale the zero hour carries nothing
-  return hours % 24 === 0 ? `${days}d` : `${days}d ${hours % 24}h`;
-}
 
 /** Is anyone actually looking at this window?
  *
@@ -2001,11 +1934,6 @@ function useWindowAwake(onVisibility: (visible: boolean) => void = () => {}) {
   }, []);
   return { pageVisible };
 }
-
-/** How long the pointer must rest on the meter before the detail opens. Short
- *  enough to feel like a tooltip, long enough that crossing the strip on the way
- *  somewhere else does not flash a panel. */
-const USAGE_HOVER_MS = 140;
 
 /** Where each harness's plan usage comes from. A harness with none (pi: a
  *  local model has no plan, §6) has no entry and is never polled. */
@@ -2068,201 +1996,10 @@ function useUsage(enabled: boolean, claude: boolean, codex: boolean, kimi: boole
   return { info: info.length ? info : null, nowSec };
 }
 
-function UsageRows({ info, nowSec }: { info: PlanUsage; nowSec: number }) {
-  return <div className="usage">
-    {info.limits.map((l, index) => {
-      const past = expired(info, l, nowSec);
-      const pct = Math.round(l.percent);
-      const eta = l.resets_at ? fmtEta(l.resets_at - nowSec) : "";
-      const bucketHeading = info.provider === "codex" && l.bucket !== "codex" && info.limits[index - 1]?.bucket !== l.bucket;
-      return <Fragment key={l.id}>
-        {bucketHeading && <div className="usage-bucket" title={l.bucketLabel}>{l.bucketLabel}</div>}
-        <div className={"usage-row" + (l.severity === "warning" ? " warn" : l.severity === "over" ? " over" : "")}
-          title={`${l.bucketLabel} ${l.label}${past ? " — awaiting update" : ` — ${pct}% used`}${l.resets_at ? `, resets ${new Date(l.resets_at * 1000).toLocaleString()}` : ""}`}>
-          <span className="usage-label">{l.label}</span>
-          {past ? <span className="usage-awaiting">Awaiting update</span> : <>
-            <span className="usage-bar"><i style={{ width: `${Math.max(0, Math.min(100, l.percent))}%` }} /></span>
-            <span className="usage-pct">{pct}%</span>
-            <span className="usage-eta">{l.resets_at === null ? "Reset unknown" : eta ? `in ${eta}` : ""}</span>
-          </>}
-        </div>
-      </Fragment>;
-    })}
-  </div>;
-}
-
-/** The harness logo before a provider's name in the usage strip and panel —
- *  the nav row's marks and sizes (`.g-agent-*`), not `AgentMark`, whose label
- *  says a session is live. Decorative: the trigger's aria-label names it. */
-function UsageMark({ provider }: { provider: Harness }) {
-  const Mark = HARNESS_MARK[provider];
-  return <span className={"g-agent g-agent-" + provider} aria-hidden="true"><Mark /></span>;
-}
-
-/** The rail tile's tint: the worst severity across every window the strip
- *  would show, so the 32px tile still says "near a limit" without a number. */
-function tileSeverity(info: PlanUsage[], nowSec: number): string {
-  const all = info.flatMap(i => stripLimits(i, nowSec).map(l => l.severity));
-  return all.includes("over") ? "over" : all.includes("warning") ? "warning" : "normal";
-}
-
-function UsageMeter({ info, nowSec, shape, side, status, onError }: {
-  info: PlanUsage[]; nowSec: number; shape: "line" | "tile"; side: "up" | "right" | "left";
-  status?: ClaudeStatusInfo | null; onError?: (e: unknown) => void;
-}) {
-  const [hovering, setHovering] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const armed = useRef<number | null>(null);
-  const shown = hovering || pinned;
-  const { trigRef, popRef, style: popStyle } = usePopPos(shown, side);
-  const close = () => { setPinned(false); setHovering(false); };
-  useEscape(close, pinned);
-  useEffect(() => () => { if (armed.current) window.clearTimeout(armed.current); }, []);
-  useEffect(() => {
-    if (!pinned) return;
-    const onDown = (e: PointerEvent) => {
-      if (trigRef.current?.contains(e.target as Node) || popRef.current?.contains(e.target as Node)) return;
-      setPinned(false); setHovering(false);
-    };
-    window.addEventListener("pointerdown", onDown, true);
-    return () => window.removeEventListener("pointerdown", onDown, true);
-  }, [pinned]);
-  const compact = compactUsage(info);
-  const names = compact.map(i => HARNESS_LABEL[i.provider]).join(" and ") || "Account";
-  const label = compact.map(i => {
-    const l = summaryLimit(i, nowSec);
-    const bucket = l && l.bucketLabel !== HARNESS_LABEL[i.provider] ? `${l.bucketLabel} ` : "";
-    return `${HARNESS_LABEL[i.provider]} ${l ? `${bucket}${l.label} ${Math.round(l.percent)}% used${i.state === "stale" ? ", stale" : ""}` : stateLabel(i)}`;
-  }).join("; ") || "Usage details";
-  return <>
-    <button ref={trigRef} type="button" data-testid="usage-meter" data-track="plan_usage"
-      className={"usage-trig " + shape + (pinned ? " pinned" : "")} aria-label={`${names} plan usage: ${label}`}
-      aria-expanded={shown} title={`${label} · click to keep open`}
-      onPointerEnter={() => { if (armed.current) clearTimeout(armed.current); armed.current = window.setTimeout(() => setHovering(true), USAGE_HOVER_MS); }}
-      onPointerLeave={() => { if (armed.current) clearTimeout(armed.current); setHovering(false); }}
-      onFocus={() => setHovering(true)} onBlur={() => setHovering(false)} onClick={() => setPinned(v => !v)}>
-      <span className={"usage-shape " + shape}>
-        {shape === "tile" ? <span className={"usage-tile-icon " + tileSeverity(compact, nowSec)}><Icons.ChartColumn size={16} /></span> : <>
-          <span className={"usage-minimal" + (!compact.length ? " only" : "")} aria-hidden="true">Usage ▾</span>
-          {compact.map(i => {
-            const limits = stripLimits(i, nowSec);
-            const summary = summaryLimit({ ...i, limits }, nowSec);
-            const worst = summary ?? limits.reduce<typeof limits[number] | undefined>((a, b) => !a || b.percent > a.percent ? b : a, undefined);
-            return <span key={i.provider} className={"usage-provider-summary" + (i.state === "stale" ? " stale" : "")}>
-              <span className="usage-provider-name"><UsageMark provider={i.provider} /><span className="usage-provider-text">{HARNESS_LABEL[i.provider]}</span></span>
-              {limits.map(l => <span key={l.id} className={"usage-window" + (l === worst ? " worst" : "")}>
-                <span className="usage-window-label">{l.bucket !== i.provider ? `${l.bucketLabel} ` : ""}{l.label}</span>
-                <span className={"usage-bar " + l.severity}><i style={{ width: `${Math.max(0, Math.min(100, l.percent))}%` }} /></span>
-                <span className="usage-pct">{Math.round(l.percent)}%</span>
-              </span>)}
-              {(!limits.length || i.state === "stale") && <span className="usage-state">{stateLabel(i)}</span>}
-            </span>;
-          })}
-        </>}
-      </span>
-      {status && <span className="usage-badge" aria-hidden="true" />}
-    </button>
-    {shown && <div ref={popRef} className={"usage-pop" + (pinned ? " pinned" : "")} style={popStyle}
-      aria-label="Plan usage" role="region" tabIndex={pinned ? 0 : undefined}>
-      {status && <div className={"status-band" + (status.severity === "down" ? " down" : "")}>
-        <div className="status-band-head"><span className="status-chip-dot" />Claude service status: {statusLabel(status)}</div>
-        <StatusDetail info={status} onError={onError ?? (() => {})} />
-      </div>}
-      <div className="usage-pop-head"><span>Plan usage</span><span>Account limits · used %</span></div>
-      {info.map(i => i.provider === "codex" && i.state === "missing_cli"
-        ? <p key={i.provider} className="usage-message" data-provider="codex">Codex CLI was not found.</p>
-        : <section className={"usage-provider-detail" + (i.state === "stale" ? " stale" : "")} key={i.provider} data-provider={i.provider}>
-        <div className="usage-provider-head"><strong><UsageMark provider={i.provider} />{HARNESS_LABEL[i.provider]}</strong>
-          <span>{i.state === "stale" ? "Stale" : i.state === "ready" ? "Updated" : stateLabel(i)}
-            {i.fetched_at !== null && <time title={new Date(i.fetched_at * 1000).toLocaleString()}> · {Math.max(0, Math.floor((nowSec - i.fetched_at) / 60))} min ago</time>}
-          </span>
-        </div>
-        {detailMessage(i) && <p className="usage-message">{detailMessage(i)}</p>}
-        <UsageRows info={i} nowSec={nowSec} />
-      </section>)}
-    </div>}
-  </>;
-}
-
-// ── Claude service status (status.claude.com) ───────────────────────────────
-// Backend `claude_status` (lib.rs) answers a severity computed from the two
-// components this app actually depends on — Claude Code and the API — and never
-// from the status page's own six-component verdict. `useClaudeStatus` returns
-// null unless one of those two is unwell, so every host below is written as
-// "render nothing when there is nothing to say": on a normal day this feature
-// does not exist on screen, which is the whole brief.
-//
-// WHERE it lands follows `usage_place`, because that setting already answers
-// "where does Claude's chrome live in this window":
-//
-//   strip / footer → the chip, inline with the usage bars
-//   rail           → a corner dot on the 32px tile (no room for a chip), with
-//                    the detail in the popover the tile ALREADY opens: "the API
-//                    is degraded" and "your weekly is at 38%" are two answers to
-//                    the same question, and they belong on one surface
-//   off            → nothing. The user turned Claude's chrome off; an outage is
-//                    not a licence to turn it back on.
-//
-// The strip is the fallback host when the named one is not on screen — rail
-// mode with no usage data has no tile to badge, and a chip with nowhere to live
-// would just be silence.
-//
-// The one live collision to know about: the tile's chart bars carry plan
-// usage (`.usage-tile-icon`), so at 92% weekly the tile is ALREADY amber. That
-// is why `.usage-badge` is only ever `--danger` red, and why the bars stop at
-// amber even for an over-limit window: on the tile, red means the service and
-// nothing else. Degraded vs. down, and near vs. over, are distinctions the
-// popover makes in words; two colours 4px apart meaning unrelated things are
-// not a distinction anyone can read.
-
-type StatusComponent = { name: string; status: string };
-type StatusIncident = {
-  name: string;
-  status: string;
-  body: string | null;
-  updated_at: number | null;
-  url: string | null;
-};
-export type ClaudeStatusInfo = {
-  source: string;   // live | unavailable
-  fetched_at: number;
-  severity: string; // none | degraded | down
-  components: StatusComponent[];
-  total: number;
-  incident: StatusIncident | null;
-  page_url: string;
-};
-
 // 300s. Longer than the usage meter's 180s on purpose: an incident is minutes
 // old before it is posted, so a tighter poll buys nothing and this is a request
 // nobody asked for. The backend caps real fetches at one per 240s regardless.
 const STATUS_POLL_MS = 300_000;
-
-/** "Claude API (api.anthropic.com)" → "Claude API". The parenthetical is the
- *  hostname, which is the page's disambiguation for a reader who has six
- *  components in front of them; here there are two. */
-function shortName(n: string): string {
-  const i = n.indexOf(" (");
-  return i < 0 ? n : n.slice(0, i);
-}
-
-/** Worst first, so the chip names the component that is most broken. */
-function statusRank(s: string): number {
-  return s === "operational" ? 0 : s === "major_outage" ? 2 : 1;
-}
-
-/** The chip's text: the unwell component, or "Claude" when every watched one
- *  is — naming one of two outages would be a half-truth in the four words the
- *  chip gets. */
-function statusLabel(info: ClaudeStatusInfo): string {
-  const bad = info.components
-    .filter((c) => c.status !== "operational")
-    .sort((a, b) => statusRank(b.status) - statusRank(a.status));
-  const who = bad.length === 0 ? "Claude"
-    : bad.length === info.components.length ? "Claude"
-      : shortName(bad[0].name);
-  return `${who} · ${info.severity === "down" ? "down" : "degraded"}`;
-}
 
 function useClaudeStatus(enabled: boolean, pageVisible: boolean, onError: (e: unknown) => void) {
   const [info, setInfo] = useState<ClaudeStatusInfo | null>(null);
@@ -2294,105 +2031,6 @@ function useClaudeStatus(enabled: boolean, pageVisible: boolean, onError: (e: un
   // actually unwell. An `unavailable` answer (no network, page moved, shape
   // changed) is silence, not a badge that says we cannot tell.
   return info && info.source === "live" && info.severity !== "none" ? info : null;
-}
-
-/** The reading: which components, what the incident says, and the way out to
- *  the page itself. One rendering, two hosts — the chip's popover and the rail
- *  tile's — for the same reason StatusSheet has one body: two copies would
- *  drift the moment one of them grew a row. */
-function StatusDetail({ info, onError }: { info: ClaudeStatusInfo; onError: (e: unknown) => void }) {
-  const inc = info.incident;
-  return (
-    <div className="status-detail">
-      {info.components.map((c) => {
-        const tone = c.status === "operational" ? "ok" : c.status === "major_outage" ? "down" : "deg";
-        return (
-          <div className={"status-row " + tone} key={c.name}>
-            <span className="status-row-dot" />
-            <span className="status-row-name">{shortName(c.name)}</span>
-            {/* Statuspage's own word, underscores opened up: "degraded
-                performance" is what the page says, and a user comparing the two
-                should not have to translate ours back into theirs. */}
-            <span className="status-row-state">{c.status.replace(/_/g, " ")}</span>
-          </div>
-        );
-      })}
-      {inc && (
-        <div className="status-inc">
-          <div className="status-inc-name">{inc.name}</div>
-          {inc.body && <div className="status-inc-body">{inc.body}</div>}
-          <div className="status-inc-when">
-            {inc.status}
-            {inc.updated_at ? ` · updated ${ago(inc.updated_at)} ago` : ""}
-          </div>
-        </div>
-      )}
-      <div className="status-foot">
-        {/* The incident's own shortlink when there is one — it lands on the
-            update you are reading rather than on the page's front door. */}
-        <button className="status-link" onClick={() => openUrl(inc?.url ?? info.page_url).catch(onError)}>
-          status.claude.com <Icons.ExternalLink size={11} />
-        </button>
-        <span className="status-scope">watching {info.components.length} of {info.total}</span>
-      </div>
-    </div>
-  );
-}
-
-/** The chip: the whole indicator for the strip and footer hosts. Click, not
- *  hover — the panel carries a link, so it has to accept the pointer, and a
- *  hover panel you can move into is a hover panel that never closes. */
-function StatusChip({ info, side, onError }: {
-  info: ClaudeStatusInfo;
-  side: "up" | "right";
-  onError: (e: unknown) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const { trigRef, popRef, style } = usePopPos(open, side);
-  // CLAUDE.md: every popover goes through useEscape. A `window` keydown
-  // listener of its own would never hear the key while the terminal has focus.
-  useEscape(() => setOpen(false), open);
-
-  useEffect(() => {
-    if (!open) return;
-    const off = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!trigRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false);
-    };
-    // Capture, so a click that lands on something which stops propagation
-    // still closes this.
-    window.addEventListener("pointerdown", off, true);
-    return () => window.removeEventListener("pointerdown", off, true);
-  }, [open, trigRef, popRef]);
-
-  return (
-    <>
-      <button
-        ref={trigRef}
-        type="button"
-        className={"status-chip" + (info.severity === "down" ? " down" : "")}
-        data-testid="claude-status-chip"
-        aria-expanded={open}
-        title={`Claude service status — ${statusLabel(info)} · click for detail`}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {/* The flex container is this SPAN, never the button. WebKit
-            shrink-wraps a `<button>` that is itself a flex container without
-            counting every child, and the usage meter lost its labels to
-            exactly that — in the real app only, after the harness passed.
-            `.usage-trig` / `.usage-shape` is the shape that survived it. */}
-        <span className="status-chip-inner">
-          <span className="status-chip-dot" />
-          {statusLabel(info)}
-        </span>
-      </button>
-      {open && (
-        <div ref={popRef} className="status-pop" style={style}>
-          <StatusDetail info={info} onError={onError} />
-        </div>
-      )}
-    </>
-  );
 }
 
 // ── sync (courier sync of a project through a mounted hub) ──────────────────
