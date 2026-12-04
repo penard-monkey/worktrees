@@ -84,10 +84,32 @@ async function railActions(p) {
  await p.getByTestId('idea-conv-remove').click();
  await p.waitForFunction((id)=>!window.__mock.ideaConvs('01JC8Z4K3M9QX2T7VB00000901').some(c=>c.id===id),C2);
 }
+async function mirroredTerminal(p) {
+ await boot(p,true,'left');
+ await p.locator(`[data-testid=ws-idea-conv-row][data-conv='${C1}']`).first().click(); await cur(p,C1);
+ const before=await p.getByTestId('main-doc').boundingBox(), chat=await p.getByTestId('idea-chat').boundingBox();
+ assert.ok(before.x+before.width<=chat.x+1,JSON.stringify({before,chat}));
+ await p.getByTestId('idea-conv-terminal').click(); await p.getByTestId('idea-term').waitFor();
+ const term=await p.getByTestId('idea-term').boundingBox(); assert.ok(term.width>250&&term.height>100,JSON.stringify(term));
+ assert.deepEqual(await p.getByTestId('main-doc').boundingBox(),before,'terminal opening does not move the document');
+ await p.getByTestId('idea-term-bar').press('ArrowUp');
+ assert.ok((await p.getByTestId('idea-term').boundingBox()).height>term.height);
+ await p.getByTestId('idea-term-hide').click(); assert.equal(await p.getByTestId('idea-term').count(),0);
+}
+async function removeLast(p) {
+ await boot(p); await alone(p); await p.waitForTimeout(700); await p.getByTestId('idea-conversation-new').click(); await p.getByTestId('chat-field').waitFor();
+ await p.getByTestId('idea-conv-menu').click();
+ await p.getByTestId('idea-conv-remove').click(); await p.getByTestId('idea-conv-remove').click();
+ await p.waitForFunction(()=>!document.querySelector('[data-testid=idea-chat]'));
+ assert.equal((await call(p,'idea_conversations',{id:A})).conversations.length,0);
+ const targets=await p.locator('[data-testid=nav-back]:visible, [data-testid=nav-forward]:visible').evaluateAll(nodes=>nodes.map(n=>n.title));
+ assert.ok(targets.every(t=>!t.includes('a conversation')),JSON.stringify(targets));
+ await p.getByTestId('main-doc').waitFor();
+}
 let failed=0;
 for(const [name,engine] of Object.entries({chromium,webkit})) {
  const browser=await engine.launch();
- for(const fn of [workspaceExact,startAndEdit,startRefused,quoteSelection,railActions]) {
+ for(const fn of [workspaceExact,startAndEdit,startRefused,quoteSelection,railActions,mirroredTerminal,removeLast]) {
   if(process.env.CHAT_CASES&&!process.env.CHAT_CASES.split(',').includes(fn.name))continue;
   const p=await browser.newPage({viewport:{width:1600,height:900}});
   try {await fn(p,name);console.log(`PASS ${name} ${fn.name}`);}catch(e){failed++;console.error(`FAIL ${name} ${fn.name}: ${e.stack}`);}finally{await p.close();}

@@ -46,6 +46,7 @@ export type WorkspaceContentProps = {
   ideaTalk: IdeaTalk | null;
   setIdeaTalk: React.Dispatch<React.SetStateAction<IdeaTalk | null>>;
   talk(start: boolean): void;
+  conversationRemoved(id: string, conv: string): void;
   ideaChatPrefs: { dockSide: "left" | "right"; terminalCmd: string; uiRem: number; gen: number };
   wsList: WsList | null;
   navButtons: React.ReactNode;
@@ -141,7 +142,7 @@ export type WorkspaceContentProps = {
 export function WorkspaceContent({
   ideaShown,
   ideaOpen,
-  ideaTalk, setIdeaTalk, talk, ideaChatPrefs,
+  ideaTalk, setIdeaTalk, talk, conversationRemoved, ideaChatPrefs,
   wsList,
   navButtons,
   showIdea,
@@ -316,6 +317,7 @@ export function WorkspaceContent({
                     history={() => setIdeaHistory((n) => n + 1)} tick={ideasTick}
                     conversation={(id, conv) => void showIdea(id, undefined, conv)}
                     talk={ideaTalk} startTalk={talk} closeTalk={() => setIdeaTalk(null)}
+                    removed={conversationRemoved}
                     selected={(conv) => setIdeaTalk((t) => t && t.id === ideaOpen && t.n === ideaTalk?.n && t.conv !== conv ? { ...t, conv } : t)}
                     chatPrefs={ideaChatPrefs} quote={quote} beforeStart={async () => !mainDocApi.current || await mainDocApi.current.leave()}>
                   {mainDoc && <MainDocument

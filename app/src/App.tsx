@@ -9923,6 +9923,10 @@ function App() {
           ideaShown={ideaShown}
           ideaOpen={ideaOpen}
           ideaTalk={ideaTalk?.id === ideaOpen ? ideaTalk : null} setIdeaTalk={setIdeaTalk}
+          conversationRemoved={(id, conv) => {
+            setIdeaTalk((t) => t?.id === id && t.conv === conv ? null : t);
+            commitHist((h) => pruneNav(h, (l) => l.idea?.id === id && l.idea.conv === conv));
+          }}
           talk={(start) => { if (ideaOpen && ideasOn && remoteHost() === null) setIdeaTalk({ id: ideaOpen, conv: null, n: ++ideaTalkSeq.current, start }); }}
           ideaChatPrefs={{ dockSide: settings.dock_side, terminalCmd: settings.terminal_cmd, uiRem: settings.ui_rem, gen: engineGen }}
           wsList={wsList}

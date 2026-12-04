@@ -5,7 +5,7 @@
  *  where it lives. Never copied, never moved; console only.
  *
  *  `workspace_idea_conversations` says which, per workspace; `ideas:sessions`
- *  (the Ideas window's push) says how each stands now. */
+ *  (the shared push) says how each stands now. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, listen } from "./ipc";
 import { stateOf, type ConvState, type DeskEv } from "./desk";
@@ -16,7 +16,7 @@ export type WsIdeaRec = { idea: string; held: string; title: string; conversatio
 
 /** One row: a conversation of a linked idea, as a workspace lists it. */
 export type IdeaConvRow = {
-  /** The live idea (what the Ideas window opens) and the record that holds
+  /** The live idea (what main opens) and the record that holds
    *  it (an id merged into the idea, or the idea). */
   idea: string;
   owner: string;

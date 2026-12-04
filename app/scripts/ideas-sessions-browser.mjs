@@ -1,5 +1,5 @@
-// Browser gate for the Ideas window's conversations (phase S, app/companion/
-// IdeaChat.tsx), in Chromium AND WebKit (the app is WKWebView; the harness is
+// Browser gate for the shared conversations (src/ideas/IdeaChat.tsx),
+// hosted in main and the Ideas window, in Chromium AND WebKit (the app is WKWebView; the harness is
 // Chrome — AGENTS.md), against the mock.
 //
 //   VITE_MOCK=1 vite --port 1477 --strictPort --force           (in app/)

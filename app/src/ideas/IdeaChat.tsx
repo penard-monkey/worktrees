@@ -76,7 +76,7 @@ export function IdeaChat(props: {
   /** The editor's selection, as a message would quote it; null for none. */
   quote: Quote | null;
   uiRem: number;
-  /** A conversation another window asked for (a workspace's Open in Ideas):
+  /** A conversation the host asked for (a workspace row or history):
    *  selected once the list has it. `n` makes a second ask for the same one
    *  count. */
   want?: { conv: string; n: number } | null;
@@ -89,6 +89,7 @@ export function IdeaChat(props: {
   actionDone?(): void;
   selected?(conv: string): void;
   listed?(conversations: Conv[]): void;
+  removed?(conv: string): void;
 }) {
   const { ideaId, sessions } = props;
   const at = useRef(props); at.current = props;
@@ -175,6 +176,7 @@ export function IdeaChat(props: {
   });
   const remove = () => cur && arm.confirm("remove", () => void act("remove it", async () => {
     await invoke("idea_conversation_remove", { id: ownerOf(cur, ideaId), conv: cur.id });
+    at.current.removed?.(cur.id);
     setSel(null);
   }));
   const rename = (title: string) => {

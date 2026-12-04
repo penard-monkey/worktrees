@@ -1,4 +1,4 @@
-// The Ideas window's error from a conversation act (the owner's report of
+// Both hosts show an error from a conversation act (the owner's report of
 // 2026-12-01, "It looks weird"): a refused New conversation at the live-agent
 // cap must
 //   1. show IN the conversations panel, beside the button that caused it, so

@@ -32,6 +32,7 @@ export function IdeaView(props: {
   startTalk(start: boolean): void;
   closeTalk(): void;
   selected(conv: string): void;
+  removed(id: string, conv: string): void;
   chatPrefs: { dockSide: "left" | "right"; terminalCmd: string; uiRem: number; gen: number };
   quote: Quote | null;
   beforeStart(): Promise<boolean>;
@@ -62,6 +63,7 @@ export function IdeaView(props: {
     return () => { off.then((f) => f()).catch(() => {}); };
   }, [props.active]);
   useEffect(() => { setNotice(null); }, [props.id]);
+  useEffect(() => { if (!props.active || !props.talk) setActionAsk(null); }, [props.active, !!props.talk]);
   const dot = props.id ? ideaDots(sessions).get(props.id) : undefined;
   const idea = props.rows.find((d) => d.id === props.id);
   const here = data?.id === props.id ? data : null;
@@ -92,6 +94,7 @@ export function IdeaView(props: {
           {props.active && props.id && props.talk && <IdeaChat key={props.id} ideaId={props.id} dir={dir} sessions={sessions}
             terminalCmd={props.chatPrefs.terminalCmd} uiRem={props.chatPrefs.uiRem} gen={props.chatPrefs.gen} quote={props.quote}
             want={props.talk.conv ? { conv: props.talk.conv, n: props.talk.n } : null}
+            removed={(conv) => props.id && props.removed(props.id, conv)}
             listed={(conversations) => setData((d) => d?.id === props.id ? { ...d, conversations } : d)}
             actionAsk={actionAsk?.idea === props.id ? actionAsk.ask : null} actionDone={() => setActionAsk(null)} startAsk={props.talk.start ? props.talk.n : 0} selected={props.selected} beforeStart={props.beforeStart} onNotice={setNotice} />}
           <div className={props.active ? "idea-document" : "idea-view-pass"}>{props.children}</div>
