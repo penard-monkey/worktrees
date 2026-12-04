@@ -49,3 +49,11 @@ Supporting components and shared snapshot types live beside Workbench.
 Selectors, test ids, keys and terminal mounting rules are unchanged. Source
 checks use `app/scripts/app-source.mjs` to follow the real imported workbench
 modules rather than silently losing coverage when a body leaves App.tsx.
+
+Main also owns `ideaTalk` (the selected conversation and a serial for explicit
+open/start requests). WorkspaceContent passes it and the chat preferences to
+IdeaView; the shared IdeaChat reports selections and refreshed conversation
+records back through callbacks. History stores the conversation id, never the
+request serial. MainDocument keeps its single editor and offers its selection
+as a quote only while the standalone idea chat is visible. Both hosts reuse
+the same idea chat actions; starting from main saves the document first.

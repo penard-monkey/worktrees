@@ -36,10 +36,10 @@ const reachable = (page, sel) => page.evaluate((sel) => {
   return !!hit && (hit === el || el.contains(hit));
 }, sel);
 
-async function run(engine, name) {
-  const tag = `[${name}]`;
+async function run(engine, name, host) {
+  const tag = `[${name} ${host}]`;
   const browser = await engine.launch();
-  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: host === "main" ? 1600 : 1200, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   // Every row the page asks, from the mock's door.
@@ -56,9 +56,16 @@ async function run(engine, name) {
     };
     const id = setInterval(() => { if (wrap()) clearInterval(id); }, 5);
   });
-  await page.goto(`${BASE}/companion/index.html?ideas=seed&ideareply=250&ideastick=150`);
-  await page.waitForSelector("[data-testid=ideas-rows] li");
-  await page.click(`[data-idea='${JELLY}'] button.ix-row-main`);
+  if (host === "main") {
+    await page.addInitScript(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: true, restore_last: false })));
+    await page.goto(`${BASE}/?ideas=seed&workspaces=1&folding=0&ideareply=250&ideastick=150`);
+    await page.getByTestId("ideas-rail").click();
+    await page.locator(`[data-scope=unlinked] [data-idea='${JELLY}'] [data-testid=drawer-row-open]`).click();
+  } else {
+    await page.goto(`${BASE}/companion/index.html?ideas=seed&ideareply=250&ideastick=150`);
+    await page.waitForSelector("[data-testid=ideas-rows] li");
+    await page.click(`[data-idea='${JELLY}'] button.ix-row-main`);
+  }
   await until(page, () => document.querySelector(".cm-content"));
 
   // ── the panel, empty ──
@@ -171,7 +178,7 @@ async function run(engine, name) {
   ok(await until(page, (id) => window.__mock.ideaConvs(id).length === 1, JELLY), `${tag} the second click removes it`);
 
   // ── every call was an idea row ──
-  const agentRows = [...new Set(calls.filter((c) => c.startsWith("agent_")))];
+  const agentRows = [...new Set(calls.filter((c) => host === "main" ? /^agent_(turns|prompt|send|answer|attach)$/.test(c) : c.startsWith("agent_")))];
   ok(agentRows.length === 0, `${tag} no agent_* row was called (${agentRows.join(", ") || "none"})`);
   const ideaRows = new Set(calls.filter((c) => c.startsWith("idea_")));
   ok(["idea_conversations", "idea_conversation_start", "idea_turns", "idea_prompt", "idea_send", "idea_attach", "idea_answer", "idea_conversation_close", "idea_conversation_resume", "idea_conversation_rename", "idea_conversation_remove"].every((c) => ideaRows.has(c)), `${tag} the panel drives the idea rows (${[...ideaRows].sort().join(", ")})`);
@@ -200,12 +207,11 @@ async function run(engine, name) {
   ok(await until(main, () => !document.querySelector("[data-testid=ideas-rail]")?.dataset.waiting), `${tag} main window: and plain again once it is answered`);
   await main.close();
 
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ideas-sessions-${name}.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ideas-sessions-${host}-${name}.png` });
   ok(errors.length === 0, `${tag} no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   await browser.close();
 }
 
-await run(chromium, "chromium");
-await run(webkit, "webkit");
+for (const [name, engine] of Object.entries({ chromium, webkit })) for (const host of ["main", "companion"]) await run(engine, name, host);
 console.log(failed ? `\nideas-sessions-browser: ${failed} failure(s)` : "\nideas-sessions-browser: all good");
 process.exit(failed ? 1 : 0);

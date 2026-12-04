@@ -1,7 +1,7 @@
 /** A workspace's linked ideas' conversations (docs/proposals/ideas-and-workspaces.md,
  *  slice 1): the owner's "reference" decision of 2026-12-01. A conversation
  *  about an idea shows in EVERY workspace that links the idea, beside the
- *  workspace's own chats, with its live state, and opens in the Ideas window,
+ *  workspace's own chats, with its live state, and opens in main,
  *  where it lives. Never copied, never moved; console only.
  *
  *  `workspace_idea_conversations` says which, per workspace; `ideas:sessions`
@@ -65,7 +65,7 @@ export const ideaConvMatches = (r: IdeaConvRow, q: string): boolean =>
 export const IDEA_STATE_WORDS: Record<ConvState, string> = { running: "open", busy: "working", waiting: "waiting on you", ended: "ended" };
 /** A row's tooltip: what it is, how it stands, and where a click takes it. */
 export const ideaConvTitle = (r: IdeaConvRow): string =>
-  `${r.title} — a conversation about the idea “${r.ideaTitle}” · ${IDEA_STATE_WORDS[r.state]} · opens in the Ideas window`;
+  `${r.title} — a conversation about the idea “${r.ideaTitle}” · ${IDEA_STATE_WORDS[r.state]} · opens in main`;
 
 /** Counted with a workspace's chats wherever a count stands beside its list:
  *  the header's "N chats live", the nav card's "N live", the Chats tab's
