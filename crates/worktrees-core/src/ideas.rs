@@ -2066,6 +2066,31 @@ mod tests {
         fs::write(root.join(name), text).unwrap();
     }
 
+    /// The VM drive's way to a failed save (step 6, slice E): an ideas folder
+    /// the user cannot write. A save makes a temp file BESIDE the idea and
+    /// renames it over (`fsx::write_atomic`), so the folder's permission is
+    /// what refuses, in words; the file's own would not (a rename replaces a
+    /// read-only file). A save that wrote in place would break the recipe.
+    #[test]
+    fn a_save_into_a_folder_the_user_cannot_write_fails_in_words() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root writes anywhere: nothing to prove
+        }
+        let t = Tmp::new("rofolder");
+        let root = t.root();
+        let d = create_at(&root, "Held").unwrap();
+        let id = d.idea.id.clone().unwrap();
+        let more = format!("{}more\n", d.content);
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = write_at(&root, &id, &more, None);
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        let err = refused.expect_err("a read-only folder must refuse the save");
+        assert!(err.contains("Permission denied"), "{err}");
+        assert_eq!(read_at(&root, &id).unwrap().content, d.content, "nothing landed");
+        write_at(&root, &id, &more, None).expect("writable again: it saves");
+    }
+
     #[test]
     fn a_read_or_a_listing_never_creates_the_folder() {
         let t = Tmp::new("noread");

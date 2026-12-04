@@ -67,6 +67,8 @@ export function MainDocument(props: {
   historyShut?: number;
   /** Whether History is open, on every change: Back and Forward step to it. */
   historyShown?(open: boolean): void;
+  /** ⌘F on the document (DocumentPane's `find`). */
+  find?: { open: boolean; token: number; close(): void };
   quoteEnabled?: boolean;
   quoted?(quote: Quote | null): void;
   /** History, when it is not the document's own versions. */
@@ -218,7 +220,7 @@ export function MainDocument(props: {
     <section className="ix-doc ix-in-main" data-testid="main-doc" data-doc={wait ? undefined : open?.id} data-wait={wait || undefined} hidden={!props.shown}>
       {notice && <DocNotice text={notice} dismiss={() => setNotice(null)} />}
       {open ? (
-        <DocumentPane doc={doc} follow={props.follow} history={props.history} lead={props.lead} title={props.title} strips={props.strips} attach={props.attach} linkNote={props.linkNote}
+        <DocumentPane doc={doc} follow={props.follow} find={props.find} history={props.history} lead={props.lead} title={props.title} strips={props.strips} attach={props.attach} linkNote={props.linkNote}
           float={props.float && { title: asking ? (props.floatAs?.asking ?? "Opening it in the Ideas window…") : props.floatAs?.title ?? "Float: move it to the Ideas window", label: props.floatAs?.label, busy: asking, run: () => void float() }} />
       ) : (
         <header className="ix-head">

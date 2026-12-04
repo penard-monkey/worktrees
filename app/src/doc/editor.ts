@@ -305,6 +305,25 @@ export function mountEditor(parent: HTMLElement, hooks: EditorHooks): DocEditor 
       }
       v.focus();
     },
+    find(query, caseSensitive, max) {
+      // The editor's own positions (a line break is one), never `text()`'s:
+      // what is found is handed straight back to `reveal`.
+      const out: { from: number; to: number }[] = [];
+      if (!query) return { hits: out, capped: false };
+      const hay = caseSensitive ? v.state.doc.toString() : v.state.doc.toString().toLowerCase();
+      const needle = caseSensitive ? query : query.toLowerCase();
+      for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
+        if (out.length === max) return { hits: out, capped: true };
+        out.push({ from: at, to: at + needle.length });
+      }
+      return { hits: out, capped: false };
+    },
+    reveal(from, to) {
+      const end = v.state.doc.length;
+      if (from > end || to > end) return;
+      // Selected and shown, and the keyboard left where it is (the find field).
+      v.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+    },
     gotoLine(n) {
       const l = v.state.doc.line(Math.max(1, Math.min(n, v.state.doc.lines)));
       v.dispatch({ selection: { anchor: l.from, head: l.to }, scrollIntoView: true });

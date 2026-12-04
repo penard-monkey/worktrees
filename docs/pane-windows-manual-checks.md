@@ -1,0 +1,86 @@
+---
+title: "Pane windows: manual verification checklist"
+---
+
+# Pane windows: manual verification checklist
+
+Pop-out windows (`docs/proposals/ideas-in-main-window.md` step 6) are a shim
+feature. The red close button, ⌘W, ⌘Q, the menu bar and a real serve restart
+reach no browser test: `app/scripts/pane-browser.mjs` drives the mock, where a
+pane is a tab. This list is what only the real app can show. Run it in a VM or
+a sandbox app (`app/scripts/sandbox.sh --app`), never in the app you work in.
+
+Turn on Settings → General → Beta features → Ideas first. Pop-out is part of it.
+
+## 1. A held window (pane_hold)
+
+A popped idea holds its window while its text can be saved nowhere. To get
+there you need a save that fails. Make the ideas folder read-only. A save
+writes a temp file beside the idea and renames it over, so the FOLDER's
+permission refuses it. The file's own permission would not: a rename replaces
+a read-only file. `ideas::tests::a_save_into_a_folder_the_user_cannot_write_fails_in_words`
+keeps that true.
+
+```sh
+D="${WORKTREES_IDEAS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/worktrees/ideas}"
+chmod u-w "$D"      # every save now fails
+# ... drive the checks below ...
+chmod u+w "$D"      # put it back
+```
+
+1. Pop an idea out (Ideas drawer → right click → Pop out).
+2. Run the `chmod u-w` line, then type a word in the popped idea.
+3. The document says `Not saved: …Permission denied…`.
+4. Press the red close button. The window stays, comes forward, and shows
+   the banner "… has text that is saved nowhere, so this window stays open".
+5. Press ⌘W. The same.
+6. Press **Dock to main**. The same.
+7. In main, press **Bring it back** on the card. The same, in the pane.
+8. Press ⌘Q. The app does not quit. The held window comes forward with the
+   banner.
+9. Close main's window. Main stays, for the same reason.
+10. Run the `chmod u+w` line, press **Try again** on the document. It saves.
+    The red button now closes the window at once.
+
+Each refusal writes `pane: pane-<n> kept open, its text is saved nowhere` to `app.log`.
+
+## 2. A workspace chat in its own window
+
+It needs a workspace chat to exist, and starting one starts Claude. So the
+machine's Claude must be signed in. There is no seam for this, on purpose: a
+chat that never started has no conversation to show.
+
+1. Start a chat in a workspace: the **+** (New chat) beside its name in the nav.
+2. Right click its row → Pop out. The window shows the workspace's top bar,
+   the chat, and a right rail with the Terminal only. (The full rail waits
+   for slice G.)
+3. Click the row in main's nav. Its window comes forward. Main is unchanged.
+4. In the chat, open a memory link. Main shows the workspace's memory.
+5. **Dock to main**. The window closes and main opens the chat.
+
+## 3. Serve restarts with a pane open
+
+A pane window never starts serve. It waits for main's, then catches up.
+
+```sh
+pgrep -fl "worktrees serve"    # the app's serve
+kill <that pid>
+```
+
+1. With a lane popped out, run the two lines above.
+2. Main reconnects (it starts a new serve: the app owns it).
+3. The pane reconnects without starting a second serve, and its terminal
+   attaches again. `pgrep -fl "worktrees serve"` shows ONE serve.
+4. Do not do this three times inside a minute: the app treats that as a
+   crash loop and stops restarting (`app/src/reconnect.ts`).
+
+## 4. Find (⌘F) in a pane
+
+1. In a popped lane, click its terminal, press ⌘F. The find bar opens on the
+   terminal. Escape in the field closes it.
+2. Open Files in the pane's rail, open a file, click it, press ⌘F. The bar
+   opens on the file.
+3. In a popped idea, press ⌘F. The bar opens on the document. In Edit it
+   selects each match in the editor. In Read it marks them on the page.
+4. Edit → Find… in the menu bar does the same as ⌘F in every one of these.
+   In the Ideas window it is greyed.

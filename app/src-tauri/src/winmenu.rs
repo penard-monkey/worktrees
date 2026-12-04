@@ -42,6 +42,9 @@ enum Scope {
     /// Main or the Ideas window, whichever has focus; never a pane window
     /// (New Idea: both have an Ideas pane to make one in, a pane has none).
     Ideas,
+    /// Main or a pane window, whichever has focus; never the Ideas window
+    /// (Find: a pane draws main's find bars, the Ideas window has none).
+    Find,
 }
 
 /// A chord as the page's `keydown` would carry it; ⌘ is always held.
@@ -104,9 +107,9 @@ const ITEMS: &[Item] = &[
     act("new-idea", "New Idea").scope(Scope::Ideas),
     chord("open-editor", "Open in Editor", "Cmd+E", "e", "KeyE"),
     chord("save", "Save", "Cmd+S", "s", "KeyS").at_focus(),
-    chord("find", "Find…", "Cmd+F", "f", "KeyF"),
-    chord("find-next", "Find Next", "Cmd+G", "g", "KeyG").at_focus(),
-    chord("find-prev", "Find Previous", "Cmd+Shift+G", "g", "KeyG").with(true, false).at_focus(),
+    chord("find", "Find…", "Cmd+F", "f", "KeyF").scope(Scope::Find),
+    chord("find-next", "Find Next", "Cmd+G", "g", "KeyG").at_focus().scope(Scope::Find),
+    chord("find-prev", "Find Previous", "Cmd+Shift+G", "g", "KeyG").with(true, false).at_focus().scope(Scope::Find),
     chord("zoom-in", "Zoom In", "Cmd+NumpadAdd", "+", "Equal").scope(Scope::Focused),
     chord("zoom-out", "Zoom Out", "Cmd+-", "-", "Minus").scope(Scope::Focused),
     chord("zoom-reset", "Actual Size", "Cmd+0", "0", "Digit0").scope(Scope::Focused),
@@ -167,6 +170,7 @@ fn live(scope: Scope, focused: Option<&str>) -> bool {
         Scope::Main => focused.is_none() || focused == Some(crate::winstate::MAIN),
         Scope::Companion => focused == Some(crate::companion::LABEL),
         Scope::Ideas => live(Scope::Main, focused) || live(Scope::Companion, focused),
+        Scope::Find => live(Scope::Main, focused) || focused.is_some_and(crate::pane::is_pane),
     }
 }
 
@@ -405,17 +409,28 @@ mod tests {
             for i in ITEMS {
                 let to = route(i.scope, Some(f));
                 match i.scope {
-                    Scope::Focused => assert_eq!(to.as_deref(), Some(f), "{} goes to the pane", i.id),
+                    Scope::Focused | Scope::Find => assert_eq!(to.as_deref(), Some(f), "{} goes to the pane", i.id),
                     _ => assert_eq!(to, None, "{} must not act from a pane", i.id),
                 }
             }
         }
-        let own: Vec<&str> = ITEMS.iter().filter(|i| i.scope == Scope::Focused).map(|i| i.id).collect();
-        assert_eq!(own, ["zoom-in", "zoom-out", "zoom-reset"]);
+        let own: Vec<&str> = ITEMS.iter().filter(|i| matches!(i.scope, Scope::Focused | Scope::Find)).map(|i| i.id).collect();
+        assert_eq!(own, ["find", "find-next", "find-prev", "zoom-in", "zoom-out", "zoom-reset"]);
     }
 
     /// New Idea is made where there is an Ideas pane: main or the Ideas
     /// window, whichever is in front; a pane window has none, so it is greyed.
+    #[test]
+    fn find_goes_to_main_or_a_pane_window_and_never_the_ideas_window() {
+        for id in ["find", "find-next", "find-prev"] {
+            let find = ITEMS.iter().find(|i| i.id == id).expect(id).scope;
+            assert_eq!(route(find, None).as_deref(), Some(crate::winstate::MAIN), "{id}");
+            assert_eq!(route(find, Some(crate::winstate::MAIN)).as_deref(), Some(crate::winstate::MAIN), "{id}");
+            assert_eq!(route(find, Some("pane-3")).as_deref(), Some("pane-3"), "{id}");
+            assert_eq!(route(find, Some(crate::companion::LABEL)), None, "{id}");
+        }
+    }
+
     #[test]
     fn new_idea_goes_to_main_or_the_ideas_window_and_never_a_pane() {
         let ideas = ITEMS.iter().find(|i| i.id == "new-idea").expect("New Idea").scope;
