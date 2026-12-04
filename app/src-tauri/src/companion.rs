@@ -45,7 +45,7 @@ pub fn stays(url: &Url, dev: Option<&Url>) -> bool {
 
 /// A URL the window refused: a web page opens in the browser, as the page's
 /// own links do; anything else is only logged.
-fn outside<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+pub(crate) fn outside<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     crate::applog("info", &format!("companion: refused to navigate to a {} URL", url.scheme()));
     if !matches!(url.scheme(), "http" | "https") {
         return;

@@ -105,6 +105,16 @@ export function listenMenu(label: string, handler: (m: MenuChosen) => void): Pro
   return tauriListen<MenuChosen>("menu:item", (e) => handler(e.payload), { target: { kind: "WebviewWindow", label } });
 }
 
+/** Hear an event the SHIM sends to this window alone (pane.rs's
+ *  `pane:changed`, `pane:dock`, `pane:show`, sent to main): like the menu bar,
+ *  never the engine's, and targeted, so a window never hears another's. A
+ *  browser page has no shim and never hears one; the harness's mock answers
+ *  through `tauriListen` like the app. */
+export function listenShim<T>(label: string, event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+  if (!("__TAURI_INTERNALS__" in window)) return Promise.resolve(() => {});
+  return tauriListen<T>(event, (e) => handler(e.payload), { target: { kind: "WebviewWindow", label } });
+}
+
 // ── does this window run on the host ────────────────────────────────────────
 
 /** Why this window cannot act on its engine's paths, or null when it can.
@@ -167,7 +177,11 @@ export const CLIENT_LOCAL: readonly string[] = [
  *  `open_companion` opens (or raises) the Ideas companion window, and
  *  `close_companion` closes it when the Ideas beta is turned off;
  *  `window_zoom` is the calling window's own kept zoom and `menu_ideas` puts
- *  the Ideas beta's items in the menu bar. The
+ *  the Ideas beta's items in the menu bar. The `pane_*` ones are pane
+ *  windows' (src-tauri/src/pane.rs): pop a selection out, which window holds
+ *  what, focus one, close one from main, a pane window's own key, Dock to main,
+ *  and a link out of
+ *  a pane window shown in main. The
  *  `remote_*` ones are the remote door's (src-tauri/src/remote.rs): the hosts
  *  this machine is paired with, pairing, the choice of engine, following a
  *  host that moved (its address code), the pinned pipe to a paired host
@@ -177,6 +191,15 @@ export const SHIM_COMMANDS: readonly string[] = [
   "raise_window",
   "open_companion",
   "close_companion",
+  "pane_open",
+  "pane_windows",
+  "pane_focus",
+  "pane_close",
+  "pane_self",
+  "pane_dock",
+  "pane_hold",
+  "pane_retitle",
+  "pane_show_in_main",
   "window_zoom",
   "menu_ideas",
   "remote_hosts",
