@@ -9,7 +9,7 @@
 //!
 //! What is popped out lives HERE, in memory only (§4.3): a map from the window
 //! label (`pane-<n>`, unique per process) to the selection key it shows
-//! (`place:<repo>/<slug>`, `wschat:<ws>/<conv>`). It is filled when a window is built
+//! (`place:<repo>/<slug>`, `wschat:<ws>/<conv>`, `idea:<id>`). It is filled when a window is built
 //! and emptied on `Destroyed`, so closing a pane window forgets that it was out
 //! and a crash leaves nothing stale. Main hears every change as `pane:changed`
 //! (sent to main alone) and asks `pane_windows` when it mounts.
@@ -51,6 +51,13 @@ pub const SHOW: &str = "pane:show";
 /// label → key. A `static`, not Tauri state: the shim manages only the window
 /// tracker, the Engine and the remote door (api-boundary-check.mjs).
 static PANES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// label → the title of the document whose text can be saved nowhere (§4.9,
+/// `pane_hold`). Only these closes are refused; every other is immediate.
+static HELD: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// The event a held window hears when a close was refused, so it says why.
+pub const HELD_EV: &str = "pane:held";
+/// The longest hold reason kept (a document's title).
+const HOLD_MAX: usize = 160;
 /// The next label's number. Never reused within a process, so a late event
 /// from a closed window can never be taken for a new one's.
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -64,6 +71,8 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub enum Key<'a> {
     Place { repo: &'a str, slug: &'a str },
     WsChat { ws: &'a str, conv: &'a str },
+    /// An idea (or a plan), `idea:<id>`.
+    Idea { id: &'a str },
     /// A workspace's own view, `ws:<id>`: never popped out, only shown in
     /// main from a chat's window (its memory, a change, §4.11).
     Ws { id: &'a str },
@@ -93,14 +102,17 @@ pub fn parse_key(key: &str) -> Result<Key<'_>, String> {
             _ => Err("not a workspace chat key".into()),
         };
     }
+    if let Some(id) = key.strip_prefix("idea:") {
+        return if id_ok(id) { Ok(Key::Idea { id }) } else { Err("not an idea key".into()) };
+    }
     if let Some(id) = key.strip_prefix("ws:") {
         return if id_ok(id) { Ok(Key::Ws { id }) } else { Err("not a workspace key".into()) };
     }
-    Err("only a place or a workspace chat can pop out here".into())
+    Err("only a place, a workspace chat or an idea can pop out here".into())
 }
 
-/// A key a window may pop out: a place or a workspace chat, not a workspace's
-/// own view.
+/// A key a window may pop out: a place, a workspace chat or an idea, not a
+/// workspace's own view.
 pub fn poppable(key: &str) -> Result<(), String> {
     match parse_key(key)? {
         Key::Ws { .. } => Err("a workspace's view does not pop out".into()),
@@ -191,6 +203,7 @@ pub fn title_of(key: &str, given: Option<&str>) -> String {
             format!("{slug} · {project}")
         }
         Ok(Key::WsChat { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Workspace chat".into()),
+        Ok(Key::Idea { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Idea".into()),
         Ok(Key::Ws { .. }) | Err(_) => "worktrees".into(),
     }
 }
@@ -319,8 +332,64 @@ pub fn beside(main: Frame, monitors: &[(f64, f64, f64, f64)], open_before: usize
     Some(Frame { x: f.x + step, y: f.y + step, ..f })
 }
 
+/// A pane window holds itself (`why`: the document's title) while its text can
+/// be saved nowhere, and lets go (`None`) when it can again (§4.9). Only a
+/// pane window holds, and only itself.
+pub fn hold(label: &str, why: Option<&str>) -> Result<(), String> {
+    if !is_pane(label) {
+        return Err("only a pane window holds its close".into());
+    }
+    let mut h = HELD.lock().unwrap();
+    match why {
+        Some(w) => {
+            let w: String = w.chars().filter(|c| !c.is_control()).take(HOLD_MAX).collect();
+            h.insert(label.to_string(), if w.trim().is_empty() { "A document".into() } else { w.trim().to_string() });
+        }
+        None => {
+            h.remove(label);
+        }
+    }
+    Ok(())
+}
+
+/// The first held window among `labels`, if any: what refuses a close.
+pub fn held_among<'a>(held: &BTreeMap<String, String>, mut labels: impl Iterator<Item = &'a str>) -> Option<(String, String)> {
+    labels.find_map(|l| held.get(l).map(|w| (l.to_string(), w.clone())))
+}
+
+/// The held window brought forward and told that a close was refused.
+fn refuse<R: Runtime>(app: &AppHandle<R>, label: &str, why: &str) -> String {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = focus(&w);
+    }
+    let _ = app.emit_to(label, HELD_EV, why);
+    crate::applog("info", &format!("pane: {label} kept open, its text is saved nowhere"));
+    format!("“{why}” has text that is saved nowhere. Copy it or save it first.")
+}
+
+/// A close was asked of window `label` (its red button, ⌘W, or main's):
+/// `true` when it must be refused. A pane refuses while IT is held; main
+/// refuses while ANY pane is, because closing main destroys them all.
+pub fn close_requested<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    let held = HELD.lock().unwrap().clone();
+    let found = if label == winstate::MAIN { held_among(&held, held.keys().map(String::as_str)) } else { held_among(&held, std::iter::once(label)) };
+    match found {
+        Some((l, why)) => {
+            refuse(app, &l, &why);
+            true
+        }
+        None => false,
+    }
+}
+
+/// The app is asked to quit: refused while any pane is held.
+pub fn exit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
+    close_requested(app, winstate::MAIN)
+}
+
 /// A pane window is gone: forget that its selection was out (§4.3 rule 3).
 pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    HELD.lock().unwrap().remove(label);
     winstate::detach(app, label);
     if PANES.lock().unwrap().remove(label).is_some() {
         crate::applog("info", &format!("pane: closed {label}"));
@@ -352,6 +421,9 @@ pub struct Docked {
 /// window closes.
 pub fn dock<R: Runtime>(app: &AppHandle<R>, label: &str, act: Option<String>) -> Result<(), String> {
     let key = key_of(label).ok_or("not a pane window")?;
+    if let Some(why) = HELD.lock().unwrap().get(label).cloned() {
+        return Err(refuse(app, label, &why));
+    }
     if let Some(a) = act.as_deref() {
         if !act_ok(a) {
             return Err(format!("not an act main runs: {a}"));
@@ -370,6 +442,11 @@ pub fn dock<R: Runtime>(app: &AppHandle<R>, label: &str, act: Option<String>) ->
 /// `pane:changed` its `Destroyed` sends. False: none holds it.
 pub fn close_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, String> {
     let label = holder(&PANES.lock().unwrap(), key);
+    if let Some(l) = label.as_deref() {
+        if let Some(why) = HELD.lock().unwrap().get(l).cloned() {
+            return Err(refuse(app, l, &why));
+        }
+    }
     match label.and_then(|l| app.get_webview_window(&l)) {
         Some(w) => w.close().map(|()| true).map_err(|e| e.to_string()),
         None => Ok(false),
@@ -396,10 +473,13 @@ mod tests {
         assert_eq!(parse_key("place:/r/(main)").unwrap(), Key::Place { repo: "/r", slug: "(main)" });
         assert_eq!(parse_key("wschat:01JWS/01JCONV").unwrap(), Key::WsChat { ws: "01JWS", conv: "01JCONV" });
         assert_eq!(parse_key("ws:01JWS").unwrap(), Key::Ws { id: "01JWS" });
+        assert_eq!(parse_key("idea:01JIDEA").unwrap(), Key::Idea { id: "01JIDEA" });
+        assert!(poppable("idea:01JIDEA").is_ok());
+        assert!(parse_key("idea:").is_err() && parse_key("idea:a/b").is_err() && parse_key("idea:../x").is_err());
         assert!(poppable("place:/r/x").is_ok() && poppable("wschat:w/c").is_ok());
         assert!(poppable("ws:w").is_err(), "a workspace's view never pops out");
         assert!(parse_key("ws:").is_err() && parse_key("ws:a/b").is_err());
-        for bad in ["", "place:", "place:/r/", "place:relative/x", "idea:01J", "wschat:w", "wschat:/c", "wschat:w/", "wschat:w/c/d", "wschat:w/c d", "wschat:../c",
+        for bad in ["", "place:", "place:/r/", "place:relative/x", "wschat:w", "wschat:/c", "wschat:w/", "wschat:w/c/d", "wschat:w/c d", "wschat:../c",
             "place:/r/x\n", "place:/r/\u{7}x"] {
             assert!(parse_key(bad).is_err(), "{bad:?}");
         }
@@ -422,6 +502,21 @@ mod tests {
     }
 
     #[test]
+    fn only_a_pane_holds_and_a_hold_names_what_refuses_a_close() {
+        assert!(hold("main", Some("x")).is_err() && hold("ideas", Some("x")).is_err() && hold("pane-", Some("x")).is_err());
+        hold("pane-901", Some("  Voice chat\u{7} ")).unwrap();
+        hold("pane-902", Some(" ")).unwrap();
+        let held = HELD.lock().unwrap().clone();
+        assert_eq!(held.get("pane-901").map(String::as_str), Some("Voice chat"));
+        assert_eq!(held.get("pane-902").map(String::as_str), Some("A document"));
+        assert_eq!(held_among(&held, ["pane-1", "pane-901"].into_iter()), Some(("pane-901".into(), "Voice chat".into())));
+        assert_eq!(held_among(&held, ["pane-1", "pane-2"].into_iter()), None, "an unheld pane closes at once");
+        hold("pane-901", None).unwrap();
+        hold("pane-902", None).unwrap();
+        assert_eq!(held_among(&HELD.lock().unwrap(), ["pane-901", "pane-902"].into_iter()), None, "let go, it closes");
+    }
+
+    #[test]
     fn a_title_is_the_slug_and_its_project() {
         assert_eq!(title_of("place:/Users/me/worktrees/release-order", Some("ignored")), "release-order · worktrees");
         assert_eq!(title_of("nonsense", Some("x")), "worktrees");
@@ -429,6 +524,8 @@ mod tests {
         assert_eq!(title_of("wschat:w/c", Some("  Release order · Q4\u{7}\n ")), "Release order · Q4");
         assert_eq!(title_of("wschat:w/c", Some(" \n")), "Workspace chat");
         assert_eq!(title_of("wschat:w/c", None), "Workspace chat");
+        assert_eq!(title_of("idea:i", Some(" Voice chat ")), "Voice chat");
+        assert_eq!(title_of("idea:i", None), "Idea");
         assert_eq!(title_of("wschat:w/c", Some(&"a".repeat(500))).len(), TITLE_MAX);
     }
 

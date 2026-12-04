@@ -14,7 +14,7 @@ import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
-import { placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
+import { ideaOfPaneKey, ideaPaneKey, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
@@ -5834,6 +5834,9 @@ function App() {
   const wsTabNow = tabOr(wsTab, tabsOf(wsOpen));
   /** The workspace on screen. `selected`, not `sel`: what the main area draws. */
   const ideaShown = !sel && !wsOpen && ideaOpen !== null && remoteHost() === null && (ideasOn || (docStuck !== null && mainDoc?.tab === "idea"));
+  /** The idea on screen is out in a pane window (§4.6): main draws a card, and
+   *  never its editor, which would be a second owner of the file. */
+  const ideaOut = ideaShown && poppedKeys.has(ideaPaneKey(ideaOpen!));
   useEffect(() => { if (!ideaShown) setIdeaHistory(0); }, [ideaShown]);
   const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
   const mainDocRef = useRef(mainDoc);
@@ -6077,6 +6080,14 @@ function App() {
    *  from a workspace, retaining its draft until leave() has saved it. */
   const showIdea = async (id: string, startIn?: "edit" | "title"): Promise<boolean> => {
     if (!ideasOn || remoteHost() !== null) return false;
+    // Out in a pane window: its window comes forward, main is left as it was,
+    // and main never opens a second editor of it (§4.3 rule 2).
+    const outKey = ideaPaneKey(id);
+    if (poppedRef.current.has(outKey)) {
+      const ok = await invoke<boolean>("pane_focus", { key: outKey }).catch((e) => { fail(e); return true; });
+      if (ok) return false;
+      poppedRef.current.delete(outKey);
+    }
     const n = ++wsGoSeq.current;
     const from = { sel: selRef.current, ws: wsOpenRef.current, idea: ideaOpenRef.current };
     if (!sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && mainDocApi.current && !(await mainDocApi.current.leave())) return false;
@@ -6439,6 +6450,15 @@ function App() {
     }).catch(fail);
     return true;
   };
+  /** Pop idea `id` out. Main's editor of it saves first (`leave`), so the
+   *  window opens what is on disk; while it is out main draws a card. */
+  const popOutIdea = async (id: string) => {
+    const key = ideaPaneKey(id);
+    if (poppedRef.current.has(key)) { invoke("pane_focus", { key }).catch(fail); return; }
+    if (mainDocApi.current && sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && !(await mainDocApi.current.leave())) return;
+    const title = ideaDocs.find((d) => d.id === id)?.title;
+    invoke<string>("pane_open", { key, ...(title ? { title } : {}) }).catch(fail);
+  };
   const popOut = (repo: string, slug: string) => {
     closeCtx();
     invoke<string>("pane_open", { key: placePaneKey(repo, slug) }).catch(fail);
@@ -6451,6 +6471,8 @@ function App() {
     invoke<Record<string, string>>("pane_windows").then(takePopped).catch(() => {});
     const unChanged = listenShim<Record<string, string>>("main", "pane:changed", takePopped);
     const unDock = listenShim<PaneDock>("main", "pane:dock", ({ key, act }) => {
+      const idea = ideaOfPaneKey(key);
+      if (idea) { poppedRef.current.delete(key); void showIdeaRef.current(idea); return; }
       const chat = wsChatOfPaneKey(key);
       if (chat) { poppedRef.current.delete(key); chatGo.current.here(chat.ws, chat.conv); return; }
       const at = placeOfPaneKey(key);
@@ -6460,6 +6482,8 @@ function App() {
       if (act && paneActOk(act)) setPaneAct({ ...at, act });
     });
     const unShow = listenShim<{ key: string; memory?: string | null; change?: string | null }>("main", "pane:show", ({ key, memory, change }) => {
+      const idea = ideaOfPaneKey(key);
+      if (idea) { void showIdeaRef.current(idea); return; }
       const chat = wsChatOfPaneKey(key);
       if (chat) { chatGo.current.open(chat.ws, chat.conv); return; }
       // A workspace, from a chat's window: its memory, at a note or a change,
@@ -9902,7 +9926,7 @@ function App() {
         removeSelected={removeSelected}
         workspaceLabel={workspaceLabel}
         wsShown={wsShown}
-        ideaShown={ideaShown}
+        ideaShown={ideaShown && !ideaOut}
         diskOpen={diskOpen}
         wsMenuAt={wsMenuAt}
         wsChatsOn={wsChatsOn}
@@ -10000,6 +10024,10 @@ function App() {
           <PoppedCard name={nameOf(selected)}
             onShow={() => { invoke("pane_focus", { key: placePaneKey(sel!.repo, sel!.slug) }).catch(fail); }}
             onBack={() => { invoke("pane_close", { key: placePaneKey(sel!.repo, sel!.slug) }).catch(fail); }} />
+        ) : ideaOut ? (
+          <PoppedCard name={ideaDocs.find((d) => d.id === ideaOpen)?.title || "This idea"}
+            onShow={() => { invoke("pane_focus", { key: ideaPaneKey(ideaOpen!) }).catch(fail); }}
+            onBack={() => { invoke("pane_close", { key: ideaPaneKey(ideaOpen!) }).catch(fail); }} />
         ) : (              /* Home scrolls in its own box. Without it a briefing taller
                  than the pane overflowed `.main` and was clipped with nothing
                  to scroll (measured: in a 900×420 window the last resume row
@@ -10066,7 +10094,7 @@ function App() {
               </div>
         )}
         workspace={<WorkspaceContent
-          ideaShown={ideaShown}
+          ideaShown={ideaShown && !ideaOut}
           ideaOpen={ideaOpen}
           wsList={wsList}
           navButtons={navButtons}
@@ -10078,7 +10106,7 @@ function App() {
           setIdeaOpen={setIdeaOpen}
           ideaHistory={ideaHistory}
           wsShown={wsShown}
-          mainDoc={mainDoc}
+          mainDoc={ideaOut && mainDoc?.tab === "idea" ? null : mainDoc}
           diskOpen={diskOpen}
           workspaceLabel={workspaceLabel}
           wsTabNow={wsTabNow}
@@ -10183,7 +10211,11 @@ function App() {
         style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
-        open={(id, startIn) => showIdea(id, startIn)} window={(id) => floatHand(ideaHand(id))}
+        open={(id, startIn) => showIdea(id, startIn)}
+        // Out in a pane window: that window comes forward, never a second editor.
+        window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
+        popOut={canPopOut ? (id) => void popOutIdea(id) : undefined}
+        popped={(id) => poppedKeys.has(ideaPaneKey(id))}
         ready={async (id) => !mainDocApi.current || (id !== undefined && mainDocRef.current?.name !== id) || await mainDocApi.current.leave()}
         arm={arm}
       />}

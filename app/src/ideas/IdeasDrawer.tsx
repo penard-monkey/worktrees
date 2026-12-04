@@ -41,6 +41,11 @@ type Props = {
   open(id: string, startIn?: "edit" | "title"): Promise<boolean>;
   window(id: string): Promise<string | null>;
   arm(e: React.PointerEvent, item: DragItem): void;
+  /** Pop the idea out into a window of its own (pane.rs), or bring its window
+   *  forward when it is out. Absent: no pop-out (the beta, a paired host). */
+  popOut?(id: string): void;
+  /** Is the idea out in a window of its own? */
+  popped?(id: string): boolean;
 };
 
 /** A named action field inside the drawer; it owns Escape above the drawer. */
@@ -150,7 +155,7 @@ export function IdeasDrawer(props: Props) {
             if (e.metaKey || e.ctrlKey || e.shiftKey) setSelected((cur) => nextSelection(cur, i.id!, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey }, items.flatMap((x) => x.id && !x.problem ? [x.id] : []), cur[cur.length - 1] ?? props.openId));
             else { setSelected([]); void pick(i.id!, e.altKey); }
           }}>
-          <span className="idraw-open-in"><IdeaGlyph state={dots.get(i.id) ?? "ended"} /><span className="idraw-title">{i.title || "Untitled"}</span>{i.kind === "plan" && <span className="idraw-meta">plan</span>}<span className="idraw-age">{age(i.mtime_ms)}</span></span>
+          <span className="idraw-open-in"><IdeaGlyph state={dots.get(i.id) ?? "ended"} /><span className="idraw-title">{i.title || "Untitled"}</span>{i.id && props.popped?.(i.id) && <span className="row-popped" data-testid="drawer-idea-popped" title="In its own window" aria-label="in its own window">⇱</span>}{i.kind === "plan" && <span className="idraw-meta">plan</span>}<span className="idraw-age">{age(i.mtime_ms)}</span></span>
         </button> : <div className="idraw-open"><span className="idraw-open-in"><span className="idraw-title">{i.title || i.file}</span><span className="idraw-age">{age(i.mtime_ms)}</span></span></div>}
         {i.id && !i.problem && <button className="icon-btn" data-testid="drawer-row-menu" title="Idea menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menuAt(i, r.right, r.bottom); }}>⋯</button>}
       </div>
@@ -194,6 +199,8 @@ export function IdeasDrawer(props: Props) {
         })}
       </> : <>
         <button className="pop-item" onClick={() => { void pick(menu.idea.id!, false); setMenu(null); }}>Open</button>
+        {props.popOut && <button className="pop-item" data-testid="drawer-menu-pop-out" title="Open this idea in a window of its own"
+          onClick={() => { props.popOut!(menu.idea.id!); setMenu(null); }}>{props.popped?.(menu.idea.id!) ? "Show its window" : "Pop out"}</button>}
         <button className="pop-item" data-testid="drawer-menu-rename" onClick={() => { setAsk({ kind: "rename", idea: menu.idea }); setMenu(null); }}>Rename…</button>
         <button className="pop-item" data-testid="drawer-menu-link" onClick={() => setMenu({ ...menu, link: true })}>Link to workspace…</button>
         <button className="pop-item" onClick={() => void act(async () => { if (!(await at.current.ready(menu.idea.id!))) return; const why = await at.current.window(menu.idea.id!); if (why) setNotice(why); setMenu(null); })}>Open in Ideas window</button>

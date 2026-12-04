@@ -25,6 +25,14 @@ export function wsChatOfPaneKey(key: string): { ws: string; conv: string } | nul
   return m ? { ws: m[1], conv: m[2] } : null;
 }
 
+/** An idea's (or a plan's) key: `idea:<id>`. */
+export const ideaPaneKey = (id: string): string => `idea:${id}`;
+
+/** The idea a key names, or null for any other key. */
+export function ideaOfPaneKey(key: string): string | null {
+  return /^idea:([A-Za-z0-9_-]{1,64})$/.exec(key)?.[1] ?? null;
+}
+
 /** What a pane window asks main to do after Dock to main, for the acts whose
  *  dialog lives in main (remove, switch agent, status check, enter). */
 export type PaneAct = "enter" | "remove" | "status" | `open:${string}` | `switch:${string}`;

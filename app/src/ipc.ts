@@ -197,6 +197,7 @@ export const SHIM_COMMANDS: readonly string[] = [
   "pane_close",
   "pane_self",
   "pane_dock",
+  "pane_hold",
   "pane_show_in_main",
   "window_zoom",
   "menu_ideas",

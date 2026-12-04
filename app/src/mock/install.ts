@@ -590,17 +590,23 @@ let mockCompanionTab: Window | null = null;
 const mockPanes = new Map<string, string>();
 const mockPaneTabs = new Map<string, Window | null>();
 const mockPaneCalls: { cmd: string; key?: string }[] = [];
+/** pane.rs's HELD: key → the document's title, kept in the MAIN tab (the shim
+ *  stands for it) from each pane tab's `pane_hold`, and the pane tab's own. */
+const mockPaneHolds = new Map<string, string>();
+let mockSelfHeld: string | null = null;
 let mockPaneSeq = 0;
 const MOCK_PANE_KEY = /^#pane=(.*)$/;
 const mockPaneBus: BroadcastChannel | null = typeof BroadcastChannel === "function" ? new BroadcastChannel("wt-mock-pane") : null;
 function mockPaneChanged() { emitEvent("pane:changed", Object.fromEntries(mockPanes)); }
 function mockPaneForget(key: string) {
+  mockPaneHolds.delete(key);
   for (const [l, k] of mockPanes) if (k === key) { mockPanes.delete(l); mockPaneTabs.delete(l); }
   mockPaneChanged();
 }
 mockPaneBus?.addEventListener("message", (e: MessageEvent) => {
-  const m = e.data as { dock?: string; act?: string | null; closed?: string; show?: { key: string; memory: string | null; change: string | null } };
+  const m = e.data as { dock?: string; act?: string | null; closed?: string; show?: { key: string; memory: string | null; change: string | null }; hold?: { key: string; why: string | null } };
   if (location.pathname.startsWith("/pane")) return;
+  if (m.hold) { if (m.hold.why === null) mockPaneHolds.delete(m.hold.key); else mockPaneHolds.set(m.hold.key, m.hold.why); return; }
   if (m.dock) { mockPaneForget(m.dock); emitEvent("pane:dock", { key: m.dock, act: m.act ?? null }); }
   else if (m.closed) mockPaneForget(m.closed);
   else if (m.show) emitEvent("pane:show", m.show);
@@ -4022,8 +4028,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const key = String(args?.key ?? "");
       if (mockPaneSelf() !== null) throw "only the main window asks this";
       mockPaneCalls.push({ cmd: "pane_open", key });
-      // pane.rs's `poppable`: a place or a workspace chat, never a workspace's view.
-      if (!key.startsWith("place:") && !/^wschat:[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}$/.test(key)) throw new Error("only a place or a workspace chat can pop out here");
+      // pane.rs's `poppable`: a place, a workspace chat or an idea, never a workspace's view.
+      if (!key.startsWith("place:") && !/^(wschat:[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}|idea:[A-Za-z0-9_-]{1,64})$/.test(key)) throw new Error("only a place, a workspace chat or an idea can pop out here");
       if (args?.title != null) mockPaneCalls.push({ cmd: "pane_title", key: String(args.title) });
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return l; }
       const label = `pane-${++mockPaneSeq}`;
@@ -4050,12 +4056,23 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const self = mockPaneSelf();
       if (self !== null) {
         if (self !== key) throw "a pane window closes only itself";
+        if (mockSelfHeld !== null) throw `“${mockSelfHeld}” has text that is saved nowhere. Copy it or save it first.`;
         window.close();
         return true;
       }
       mockPaneCalls.push({ cmd: "pane_close", key });
+      if (mockPaneHolds.has(key)) throw `“${mockPaneHolds.get(key)}” has text that is saved nowhere. Copy it or save it first.`;
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.close(); mockPaneForget(key); return true; }
       return false;
+    }
+    case "pane_hold": {
+      const key = mockPaneSelf();
+      if (!key) throw "only a pane window holds its close";
+      const why = args?.why == null ? null : String(args.why).trim() || "A document";
+      mockSelfHeld = why;
+      mockPaneCalls.push({ cmd: "pane_hold", key: why ?? "" });
+      mockPaneBus?.postMessage({ hold: { key, why } });
+      return null;
     }
     case "pane_self":
       return mockPaneSelf();
@@ -4064,6 +4081,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (!key) throw new Error("not a pane window");
       const act = args?.act == null ? null : String(args.act);
       if (act !== null && !/^(enter|remove|status|(open|switch):[a-z]{1,16})$/.test(act)) throw new Error(`not an act main runs: ${act}`);
+      if (mockSelfHeld !== null) throw `“${mockSelfHeld}” has text that is saved nowhere. Copy it or save it first.`;
       mockPaneBus?.postMessage({ dock: key, act });
       window.setTimeout(() => window.close(), 0);
       return null;

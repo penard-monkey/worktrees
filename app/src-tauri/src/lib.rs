@@ -336,6 +336,14 @@ async fn pane_self(window: tauri::WebviewWindow) -> Result<Option<String>, Strin
     Ok(pane::key_of(window.label()))
 }
 
+/// A pane window's text can be saved nowhere (`why`: the document's title),
+/// or can again (`null`): while held, its close, Dock, main's Bring it back,
+/// main's close and quitting are refused (pane.rs, §4.9). Client-local.
+#[tauri::command]
+async fn pane_hold(window: tauri::WebviewWindow, why: Option<String>) -> Result<(), String> {
+    pane::hold(window.label(), why.as_deref())
+}
+
 /// Dock to main, from a pane window: main selects its selection, runs `act`
 /// if one is given (remove, status, enter, open or switch an agent: the acts
 /// whose dialog is main's), and comes forward; the calling window closes.
@@ -685,6 +693,7 @@ pub fn run() {
             pane_close,
             pane_self,
             pane_dock,
+            pane_hold,
             pane_show_in_main,
             window_zoom,
             menu_ideas,
@@ -702,6 +711,13 @@ pub fn run() {
         // Closing `main` quits the app, as it did when it was the only window:
         // the companion goes with it (companion.rs).
         .on_window_event(|window, event| {
+            // A pane whose text can be saved nowhere keeps its window, and
+            // main, whose close would destroy it, stays too (pane.rs, §4.9).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if (window.label() == winstate::MAIN || pane::is_pane(window.label())) && pane::close_requested(window.app_handle(), window.label()) {
+                    api.prevent_close();
+                }
+            }
             if window.label() == winstate::MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
                 companion::main_closed(window.app_handle());
                 pane::main_closed(window.app_handle());
@@ -717,6 +733,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|handle, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+                if pane::exit_requested(handle) {
+                    api.prevent_exit();
+                }
+            }
             if matches!(event, tauri::RunEvent::Ready) {
                 winstate::ready(handle);
             }
