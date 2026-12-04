@@ -8316,7 +8316,8 @@ function App() {
     restoredOnce.current = true; // launch moment passed — one-shot even with the
     // toggle off, so enabling it later can't yank the selection mid-session
     if (!settings.restore_last) return;
-    if (sel) return; // user already clicked — don't override their choice
+    // A workspace or idea picked before the first snapshot is also a choice.
+    if (sel || wsOpenRef.current || ideaOpenRef.current) return;
     // The workspace view it was quit on, once the workspaces are here.
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
