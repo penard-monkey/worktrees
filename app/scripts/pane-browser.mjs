@@ -15,7 +15,8 @@
 //     terminal or chat mounted for it (§4.6), and the row a ⇱.
 //   - A nav click on it asks `pane_focus` and leaves main's selection alone.
 //   - The pane window draws the place's top bar, centre and right rail, no
-//     nav and no left rail, with Main window and Dock to main.
+//     nav and no left rail, with Main window and Dock to main, and no
+//     Back or Forward until it has a history of its own.
 //   - Dock to main: main selects it, the card and the mark go, the tab closes.
 //     An act whose dialog is main's (Remove worktree…) docks and opens there.
 //   - Close forgets: the next click opens it in main.
@@ -86,7 +87,7 @@ async function run(browserType, tag) {
     ok(await pane.evaluate(() => !!document.querySelector(".rail-right") && !document.querySelector("nav.rail:not(.rail-right)") && !document.querySelector(".nav")), `${tag} …with the right rail, and no nav or left rail`);
     ok(await until(pane, () => !!document.querySelector(".agent-term")), `${tag} …and the agent's terminal in its centre`);
     ok(await pane.evaluate(() => !!document.querySelector("[data-testid=pane-main]") && !!document.querySelector("[data-testid=pane-dock]")), `${tag} …and Main window and Dock to main`);
-    ok(await pane.evaluate(() => document.querySelector("[data-testid=nav-back]")?.disabled === true), `${tag} its Back is its own, and has no step yet`);
+    ok(await pane.evaluate(() => !document.querySelector("[data-testid=nav-back], [data-testid=nav-forward]")), `${tag} …and no Back or Forward: it has no history of its own (§4.5)`);
     // The rail works in the window: Files opens the dock.
     const stored = () => pane.evaluate(() => sessionStorage.getItem("wt-mock-ui-state"));
     const seeded = await stored();

@@ -569,6 +569,17 @@ pub fn run() {
                 let why = if dev_open { "WORKTREES_OPEN_COMPANION" } else { "open when the app last ran" };
                 let _ = companion::open(app.handle(), &config_dir, why);
             }
+            // A debug build pops a selection out at launch on
+            // WORKTREES_OPEN_PANE=<key> (pane.rs), for the same reason: a sandbox
+            // run can show a pane window and its remembered frame (§4.10)
+            // without anyone scripting a click.
+            if cfg!(debug_assertions) {
+                if let Some(key) = std::env::var("WORKTREES_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
+                    if let Err(e) = pane::open(app.handle(), &key) {
+                        applog("warn", &format!("pane: WORKTREES_OPEN_PANE: {e}"));
+                    }
+                }
+            }
             // macOS 26 floats a Writing Tools affordance (AppKit's Campo
             // lightweight UI) over any selection, and hovering the one it puts
             // over the webview trips an assertion inside AppKit —

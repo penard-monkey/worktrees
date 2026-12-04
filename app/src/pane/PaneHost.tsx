@@ -25,7 +25,7 @@ import { copyToClipboard } from "../clipboard";
 import { HARNESSES, liveHarness, type Harness } from "../harness";
 import { useProjectPrs, prsShown, TAB_MAX_AGE_S } from "../prs";
 import {
-  applySettings, applyZoom, clampDock, DEFAULTS, fitLayout, lowerFits, panelsFor, placeKey, readSettings,
+  applySettings, clampDock, DEFAULTS, fitLayout, lowerFits, panelsFor, placeKey, readSettings,
   railsWidth, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings,
 } from "../settings";
 import { placeActivity } from "../wsview";
@@ -33,6 +33,8 @@ import { Workbench } from "../workbench/Workbench";
 import { type AgentSession, type DockPatch, type DockRailItem, type Draft, type Place, type RailTab, type Snapshot, type Surface, type Workspace, closeKey, EMPTY_PLACES, nameOf } from "../workbench/model";
 import * as Icons from "../icons";
 import { placeOfPaneKey, placePaneKey, type PaneAct } from "./keys";
+import { WindowZoom } from "../../companion/zoom";
+import { wireMenu } from "../menu";
 import "../tokens.css";
 import "../App.css";
 import "./pane.css";
@@ -90,17 +92,35 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [settingsReady, setSettingsReady] = useState(false);
   const [hydratedTick, setHydratedTick] = useState(0);
+  // This window's own size (⌘+ / ⌘− / ⌘0, View → Zoom), kept by the shim
+  // under this selection's slot (winstate.rs), as the Ideas window's is.
+  const zoom = useMemo(() => new WindowZoom(), []);
   useEffect(() => {
     let live = true;
-    readSettings().then(({ settings: s }) => {
+    Promise.all([readSettings(), zoom.load()]).then(([{ settings: s }]) => {
       if (!live) return;
       setSettings(s);
       applySettings(s);
-      applyZoom(s.app_zoom);
+      zoom.inherit(s.app_zoom);
       setSettingsReady(true);
       setHydratedTick((v) => v + 1);
     });
     return () => { live = false; };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { zoom.key(e); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoom]);
+  // The menu bar: only the zoom items reach a pane window (winmenu.rs, a
+  // `Focused` scope); every item of main's is greyed while it is in front.
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let un: (() => void) | null = null, gone = false;
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
+      if (!gone) un = wireMenu(getCurrentWindow().label, () => {});
+    });
+    return () => { gone = true; un?.(); };
   }, []);
   const updateSettings = useCallback((patch: Partial<Settings> | ((prev: Settings) => Partial<Settings>)) => {
     setSettings((prev) => {
@@ -361,12 +381,9 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
     });
   };
 
-  const navButtons = (
-    <span className="navhist" role="group" aria-label="Navigation history">
-      <button className="icon-btn" data-testid="nav-back" disabled title="Back" aria-label="Back"><Icons.ChevronLeft size={15} /></button>
-      <button className="icon-btn" data-testid="nav-forward" disabled title="Forward" aria-label="Forward"><Icons.ChevronRight size={15} /></button>
-    </span>
-  );
+  // No Back/Forward: a pane window has no history of its own yet, and it
+  // never drives main's (§4.5). Draw none rather than two dead buttons.
+  const navButtons = <></>;
   const paneEnd = (
     <span className="pane-ctl" role="group" aria-label="This window">
       <button className="icon-btn" data-testid="pane-main" title="Main window" aria-label="Main window"

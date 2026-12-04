@@ -71,6 +71,16 @@ pub fn parse_key(key: &str) -> Result<(&str, &str), String> {
     Ok((repo, slug))
 }
 
+/// The `window-state.json` slot a selection's pane window records under.
+pub fn slot_of(key: &str) -> String {
+    format!("{}{key}", winstate::PANE_SLOT)
+}
+
+/// Its kind's fallback slot: `pane-last:place`, `pane-last:wschat`, ….
+pub fn last_of(key: &str) -> String {
+    format!("pane-last:{}", key.split_once(':').map_or(key, |(k, _)| k))
+}
+
 /// The window's title for a key: `<slug> · <project folder>`.
 pub fn title_of(key: &str) -> String {
     match parse_key(key) {
@@ -174,11 +184,25 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<String, String>
         }
     };
     crate::applog("info", &format!("pane: opened {label}"));
-    // Beside main, cascaded past the ones already open. Its own remembered
-    // frame is a later slice (§4.10).
-    if let Some(f) = app.get_webview_window(winstate::MAIN).and_then(|m| winstate::frame_of(&m)).and_then(|m| beside(m, &winstate::monitors(&w), open_before)) {
-        let _ = w.set_position(LogicalPosition::new(f.x, f.y));
-        let _ = w.set_size(LogicalSize::new(f.width, f.height));
+    // Its own frame and full screen, else the last of its kind (§4.10), when
+    // Restore window is on; with nothing to restore, beside main, cascaded past
+    // the ones already open.
+    let placed = match app.path().app_config_dir() {
+        Ok(dir) => {
+            let held: Vec<Frame> = windows().keys().filter(|l| **l != label).filter_map(|l| app.get_webview_window(l)).filter_map(|o| winstate::frame_of(&o)).collect();
+            winstate::attach_pane(&w, &dir, winstate::enabled_in(&dir), MIN, &slot_of(key), &last_of(key), &held)
+        }
+        Err(e) => {
+            crate::applog("warn", &format!("pane: no config dir, frame not kept: {e}"));
+            false
+        }
+    };
+    if !placed {
+        if let Some(f) = app.get_webview_window(winstate::MAIN).and_then(|m| winstate::frame_of(&m)).and_then(|m| beside(m, &winstate::monitors(&w), open_before)) {
+            let _ = w.set_position(LogicalPosition::new(f.x, f.y));
+            let _ = w.set_size(LogicalSize::new(f.width, f.height));
+        }
+        winstate::settle(&w);
     }
     changed(app);
     Ok(label)
@@ -194,6 +218,7 @@ pub fn beside(main: Frame, monitors: &[(f64, f64, f64, f64)], open_before: usize
 
 /// A pane window is gone: forget that its selection was out (§4.3 rule 3).
 pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    winstate::detach(app, label);
     if PANES.lock().unwrap().remove(label).is_some() {
         crate::applog("info", &format!("pane: closed {label}"));
         changed(app);
@@ -312,5 +337,13 @@ mod tests {
         let a = beside(main, &mons, 0).unwrap();
         let b = beside(main, &mons, 1).unwrap();
         assert_eq!((b.x - a.x, b.y - a.y), (CASCADE, CASCADE));
+    }
+
+    #[test]
+    fn a_pane_records_under_its_selection_and_its_kind() {
+        assert_eq!(slot_of("place:/r/x"), "pane:place:/r/x");
+        assert_eq!(last_of("place:/r/x"), "pane-last:place");
+        assert_eq!(last_of("wschat:w/c"), "pane-last:wschat");
+        assert_eq!(last_of("idea:01J"), "pane-last:idea");
     }
 }
