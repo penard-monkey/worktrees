@@ -98,7 +98,7 @@ const ITEMS: &[Item] = &[
     chord("new-worktree", "New Worktree…", "Cmd+N", "n", "KeyN"),
     chord("new-terminal", "New Terminal", "Cmd+T", "t", "KeyT"),
     act("add-project", "Add Project…"),
-    act("new-idea", "New Idea").scope(Scope::Companion),
+    act("new-idea", "New Idea").scope(Scope::Focused),
     chord("open-editor", "Open in Editor", "Cmd+E", "e", "KeyE"),
     chord("save", "Save", "Cmd+S", "s", "KeyS").at_focus(),
     chord("find", "Find…", "Cmd+F", "f", "KeyF"),

@@ -142,7 +142,8 @@ ok(gated('data-testid="ideas-rail"'), "the rail's lightbulb renders only with Id
 const chord = code.match(/if \([^\n]*e\.code === "KeyI"\)\) \{/)?.[0] ?? "";
 ok(/^if \(keyRef\.current\.ideasOn && /.test(chord), "⌘⇧I is taken only with Ideas on");
 ok(/keyRef\.current = \{[\s\S]*?\bideasOn\b[\s\S]*?\};/.test(code), "…and keyRef carries ideasOn");
-ok((code.match(/openIdeas\(\)|onClick=\{openIdeas\}/g) ?? []).length === 2 && (code.match(/invoke\("open_companion"\)/g) ?? []).length === 2, "the Ideas window is opened by the chord and the rail, and by floatDoc");
+ok((code.match(/openIdeas\(\)|onClick=\{openIdeas\}/g) ?? []).length === 2 && /setIdeasDrawer\(\(v\) => v \? null : "list"\)/.test(code) && /ideasOn && remoteHost\(\) === null && ideasDrawer && <IdeasDrawer/.test(code), "the bulb and chord toggle the console-only Ideas drawer under its beta");
+ok((code.match(/invoke\("open_companion"\)/g) ?? []).length === 1, "Float retains the companion door");
 // The third: Float, on a document open in the main area, opens it in the
 // Ideas window, and returns first with Ideas off.
 ok(/if \(!ideasOn \|\| !doc\) return Promise\.resolve\([^;]*;\s*return ask\(windowEnv\(\), FLOAT, doc, \(\) => invoke\("open_companion"\)/.test(code) && /float=\{ideasOn \? \(to\) => floatDoc/.test(code), "…and floatDoc opens nothing with Ideas off, for a memory file too");

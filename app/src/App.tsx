@@ -92,6 +92,7 @@ import { memoryLink } from "./doc/memorypath";
 import { chatReference, mcpWords, needsYouKeys, needsYouWords, pickFor, type ChatPick, type ChatRow } from "./wschats";
 import { chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
+import { IdeasDrawer } from "./ideas/IdeasDrawer";
 import { type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
 import { remoteHostLabel, remoteWebUrl } from "./remote";
@@ -3208,6 +3209,7 @@ function App() {
   // its tab, what `workspace_overview` answered for it, and the ideas folder's
   // documents (for its Link pickers).
   const ideaGone = useRef(new Set<string>());
+  const [ideasDrawer, setIdeasDrawer] = useState<"list" | "new" | null>(null);
   const [ideaHistory, setIdeaHistory] = useState(0);
   const [ideaOpen, setIdeaOpen] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState<string | null>(null);
@@ -3760,12 +3762,11 @@ function App() {
   useEffect(() => {
     if (settingsReady) invoke("menu_ideas", { on: ideasOn }).catch((e) => invoke("log_event", { level: "warn", msg: `menu: ${String(e)}` }).catch(() => {}));
   }, [settingsReady, ideasOn]);
-  // The Ideas companion window (the rail's lightbulb, ⌘⇧I). A shim command,
-  // so it works while the engine is down too — which is why its failure is
-  // shown here rather than through `fail`, which stays quiet then.
+  // Ideas occupy the nav's overlay; its grid track never changes.
   const openIdeas = useCallback(() => {
-    invoke("open_companion").catch((e) => setErr(`Could not open the Ideas window: ${String(e)}`));
+    if (remoteHost() === null) setIdeasDrawer((v) => v ? null : "list");
   }, []);
+  useEffect(() => { if (!ideasOn || remoteHost() !== null) setIdeasDrawer(null); }, [ideasOn]);
   // The engine came back (a Reconnect: `gen` counts connections, 1 is the
   // first). What it knows may have moved on while this page could not hear it —
   // a new serve, places opened elsewhere — so re-pull as `places:changed` would.
@@ -7902,7 +7903,7 @@ function App() {
       // guarded, so above the meta-only gate like ⌘⇧T. `e.code` too, so a
       // layout whose I key types another letter still has it.
       // Beta (beta.ts): off, the chord is not taken at all, as before Ideas.
-      if (keyRef.current.ideasOn && e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && !e.repeat && (e.key.toLowerCase() === "i" || e.code === "KeyI")) {
+      if (keyRef.current.ideasOn && remoteHost() === null && e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && !e.repeat && (e.key.toLowerCase() === "i" || e.code === "KeyI")) {
         e.preventDefault();
         openIdeas();
         return;
@@ -8099,6 +8100,7 @@ function App() {
   menuActRef.current = (id) => {
     if (modalOpen()) return;
     if (id === "add-project") void addProject();
+    else if (id === "new-idea" && ideasOn && remoteHost() === null) setIdeasDrawer("new");
     else if (id === "updates") openSettings({ cat: "updates" });
     else if (id === "release-notes") void showReleaseNotes();
     else if (id === "documentation") {
@@ -9628,11 +9630,9 @@ function App() {
           <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="tile" side={mirrored ? "left" : "right"}
             status={statusOnTile} onError={fail} />
         )}
-        {/* The Ideas companion: a window of its own (Ideas phase 0). The
-            rail is the one strip every layout shows, and this sits with the
-            app-wide actions rather than with Places. */}
-        {ideasOn && <button className={"rail-icon" + (ideaWaiting ? " rail-waiting" : "")} data-waiting={ideaWaiting || undefined}
-          title={ideaWaiting ? "Ideas — a conversation is waiting on you (⌘⇧I)" : "Ideas — open the Ideas window (⌘⇧I)"} data-testid="ideas-rail" onClick={openIdeas}><Icons.Lightbulb size={17} /></button>}
+        {/* Ideas overlay the nav; the rail remains available in every layout. */}
+        {ideasOn && remoteHost() === null && <button className={"rail-icon" + (ideaWaiting ? " rail-waiting" : "") + (ideasDrawer ? " active" : "")} aria-expanded={ideasDrawer !== null} data-waiting={ideaWaiting || undefined}
+          title={ideaWaiting ? "Ideas — a conversation is waiting on you (⌘⇧I)" : "Ideas — toggle the drawer (⌘⇧I)"} data-testid="ideas-rail" onClick={openIdeas}><Icons.Lightbulb size={17} /></button>}
         <button className="rail-icon" title="add project" data-testid="add-menu-rail" onClick={openAddMenu}><Icons.FolderPlus size={17} /></button>
         {/* The host's idle sleep (KeepAwake.tsx); nothing where the host has no
             way to hold it. */}
@@ -10032,6 +10032,15 @@ function App() {
                 onError={fail}
               />}
       />
+
+      {ideasOn && remoteHost() === null && ideasDrawer && <IdeasDrawer
+        style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
+        workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
+        create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
+        open={(id, startIn) => showIdea(id, startIn)} window={(id) => floatHand(ideaHand(id))}
+        ready={async (id) => !mainDocApi.current || (id !== undefined && mainDocRef.current?.name !== id) || await mainDocApi.current.leave()}
+        arm={arm}
+      />}
 
       {arrange && <ArrangeOverlay grip={arrange.grip} geo={arrange.geo} hover={arrange.hover} current={(d) => isCurrent(d, settings)} />}
       {moveMenu && (

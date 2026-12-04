@@ -5026,6 +5026,7 @@ Phase 3: Frontend pane and mock harness
     case "idea_remove": {
       const d = ideaById(args.id as string);
       ideaCas(d, args.expectedMtime ?? args.expected_mtime);
+      ideaKeep(d.id!, d.content);
       mockIdeas.delete(d.file);
       ideasTouched();
       // Its live conversations end with it (`ideasessions::close_all`).
@@ -7925,6 +7926,8 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   send: (title: string, body: string) => { mockNotified.push({ title, body }); },
 };
 (window as any).__mock = {
+  /** A native menu selection, delivered to this page's menu listener. */
+  menuItem(id: string) { emitEvent("menu:item", { id, chord: null }); },
   ...guestHelpers,
   // ── disk: what happens after a scan the engine keeps ──
   /** Every kept scan, `secs` older. */
