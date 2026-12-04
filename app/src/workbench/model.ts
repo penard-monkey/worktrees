@@ -157,4 +157,4 @@ export type DockPatch = Partial<Omit<PlacePanels, "agent_view" | "workspace_term
 
 export type Draft = { path: string; text: string; queued: boolean };
 
-export type MainDoc = DocTarget & { ws: string; tab: "plan" | "ideas" | "memory"; startIn?: "edit" | "title" };
+export type MainDoc = DocTarget & ({ ws: string; tab: "plan" | "ideas" | "memory" } | { ws: null; tab: "idea" }) & { startIn?: "edit" | "title" };

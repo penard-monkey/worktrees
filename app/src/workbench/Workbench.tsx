@@ -101,6 +101,7 @@ export type WorkbenchProps = {
   removeSelected: () => void;
   workspaceLabel: { id: string; name: string; color: "blue" | "purple" | "green" | "amber" | "orange" | "red" | "teal" | "gray" | null; counts: string; } | null;
   wsShown: WsDef | null;
+  ideaShown: boolean;
   diskOpen: DiskScope | null;
   wsMenuAt: (e: React.MouseEvent, id: string) => void;
   wsChatsOn: boolean;
@@ -243,6 +244,7 @@ export function Workbench({
   removeSelected,
   workspaceLabel,
   wsShown,
+  ideaShown,
   diskOpen,
   wsMenuAt,
   wsChatsOn,
@@ -871,7 +873,7 @@ export function Workbench({
                   </footer>
                 )}
               </>
-            ) : wsShown ? null : (
+            ) : wsShown || ideaShown ? null : (
               home
             )}
             {workspace}

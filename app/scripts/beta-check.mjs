@@ -156,8 +156,8 @@ for (const [b, frame, tabs, chips] of [
   [{ ideas: false, chats: true }, true, "overview,memory,chats", "memory"],
   [{ ideas: true, chats: true }, true, "overview,memory,plan,ideas,chats", "memory,plan,ideas"],
 ]) ok(V.wsFrameOn(b) === frame && V.wsTabs(b).join() === tabs && V.docChips(b).join() === chips, `Ideas ${b.ideas ? "on" : "off"}, chats ${b.chats ? "on" : "off"}: the view ${frame ? `has ${tabs}` : "is not drawn"}, a place's dock ${chips || "nothing"}`);
-ok(/const tabsOn = wsTabs\(\{ ideas: ideasOn, chats: wsChatsOn \}\);[\s\S]{0,400}?const docRescue = docStuck !== null && mainDoc \? \{ ws: mainDoc\.ws, tab: mainDoc\.tab \} : null;\s*const viewOn = frameOn \|\| docRescue !== null;\s*const tabsOf = \(id: string \| null\) => \(id \? tabsWith\(tabsOn, id, docRescue\) : tabsOn\);\s*const wsTabNow = tabOr\(wsTab, tabsOf\(wsOpen\)\);/.test(code) && /tabsOf\(wsDock\)\.includes\(d\.key as WsTab\)/.test(code) && /tab=\{wsTabNow\}/.test(code), "its tabs are those, and a tab that is not drawn is never the one shown");
-ok(/const wsShown = viewOn && !\(selected && sel\) && wsOpen \? wsById\(wsOpen\) : null;/.test(code) && /shown=\{wsShown !== null(?: && !diskOpen)?\}/.test(code), "the view is shown with either on, and with both off only for a text that is not saved (Disk over it hides it, kept mounted)");
+ok(/const tabsOn = wsTabs\(\{ ideas: ideasOn, chats: wsChatsOn \}\);[\s\S]{0,400}?const docRescue = docStuck !== null && mainDoc\?\.ws \? \{ ws: mainDoc\.ws, tab: mainDoc\.tab \} : null;\s*const viewOn = frameOn \|\| docRescue !== null;\s*const tabsOf = \(id: string \| null\) => \(id \? tabsWith\(tabsOn, id, docRescue\) : tabsOn\);\s*const wsTabNow = tabOr\(wsTab, tabsOf\(wsOpen\)\);/.test(code) && /tabsOf\(wsDock\)\.includes\(d\.key as WsTab\)/.test(code) && /tab=\{wsTabNow\}/.test(code), "its tabs are those, and a tab that is not drawn is never the one shown");
+ok(/const wsShown = !ideaShown && viewOn && !\(selected && sel\) && wsOpen \? wsById\(wsOpen\) : null;/.test(code) && /shown=\{\(wsShown !== null \|\| ideaShown\) && !diskOpen\}/.test(code), "the view is shown with either on, and with both off only for a text that is not saved (Disk over it hides it, kept mounted)");
 ok(/const showWs = async \([\s\S]{0,320}?\{\s*if \(!viewOn \|\| id === EVERYTHING_ELSE_ID\) return false;/.test(code) && /const openWsOverview = \(id: string\) => \{ void showWsRef\.current\(id, "overview", \{ chat: null \}\); \};/.test(code), "showWs opens nothing with both off, nor for Everything Else, and the overview goes through it");
 ok(/onOpen=\{frameOn \? \(\) => openWsOverview\(w\.id\) : docRescue\?\.ws === w\.id \? \(\) => void showWs\(w\.id, docRescue\.tab, \{ doc: mainDoc\?\.name \}\) : undefined\}/.test(code) && /onClick=\{onOpen \?\? onToggle\}/.test(code), "with both off a workspace's name folds its card, as before phase 4");
 ok(gatedFrame('data-testid="ws-overview-open"'), "a workspace menu's Overview renders only with the view on");
@@ -180,22 +180,24 @@ ok(/const tabs = docChips\(\{ ideas: ideasOn, chats: wsChatsOn \}\);\s*const tab
 // A document opens in the view's tabs. The pane may stay mounted behind the
 // gate (a text that could not be saved waits in it), so what is held is that it
 // SHOWS and OPENS nothing.
-ok(/const openDocHere = \(id: string, startIn\?: "edit"(?: \| "title")?\) => \{\s*if \(!ideasOn \|\| !wsOpen\) return;/.test(code), "openDocHere opens nothing with Ideas off");
-ok(/const docShown = wsShown !== null && mainDoc !== null && wsShown\.id === mainDoc\.ws && wsTabNow === mainDoc\.tab && !\(memFile && memFile\.kind !== "text"\);/.test(code) && /<MainDocument\s[\s\S]{0,160}?shown=\{docShown\}/.test(code), "a document in the main area is shown only on its own tab, which its beta draws");
+ok(/const openDocHere = \(id: string, startIn\?: "edit"(?: \| "title")?\) => \{\s*if \(!ideasOn\) return;/.test(code), "openDocHere opens nothing with Ideas off");
+ok(/const docShown = \(ideaShown && mainDoc\?\.tab === "idea"\) \|\| wsShown !== null && mainDoc !== null && wsShown\.id === mainDoc\.ws && wsTabNow === mainDoc\.tab && !\(memFile && memFile\.kind !== "text"\);/.test(code) && /<MainDocument\s[\s\S]{0,160}?shown=\{docShown\}/.test(code), "a document in the main area is shown only on its own tab, which its beta draws");
 ok(/const docBeta = !mainDoc \|\| \(mainDoc\.source === ideaSource \? ideasOn : wsChatsOn\);/.test(code) && /if \(!docBeta \|\| !docWs\) void leaveMainDoc\(\);/.test(code), "…and is closed, once saved, when ITS beta goes off (Ideas' documents, or a memory's files)");
 ok(/const wsMem = useWsMemory\(wsChatsOn && !!wsList,/.test(code) && /memory=\{!wsChatsOn \? null/.test(code), "workspace_memory is asked for, and the Overview's memory drawn, only with workspace chats on");
 ok(/if \(to\.source === ideaSource\) \{\s*if \(!ideasOn\)/.test(code), "an idea: link in a memory file opens nothing with Ideas off");
-ok((code.match(/<MainDocument\b/g) ?? []).length === 1 && (code.match(/setMainDoc\(\{/g) ?? []).length === 1, "…drawn in one place, and opened by showWs alone");
+ok((code.match(/<MainDocument\b/g) ?? []).length === 1 && (code.match(/setMainDoc\(\{/g) ?? []).length === 2, "…drawn in one place, and opened by showWs or showIdea");
 ok((code.match(/<WorkspaceFrame\b/g) ?? []).length === 1 && (code.match(/<WorkspaceOverview\b/g) ?? []).length === 1, "the view is drawn in one place");
 // One parent for the document's life: the frame is mounted while a document is
 // open, whatever is shown, and the pane is the last child of its one slot.
-ok(/return \(wsShown \|\| mainDoc\) && \(\s*<WorkspaceFrame\b/.test(code), "the frame stays mounted while a document is open, whatever is shown");
+ok(/return \(wsShown \|\| mainDoc \|\| ideaShown\) && \(\s*<WorkspaceFrame\b/.test(code), "the frame stays mounted while a document is open, whatever is shown");
 {
   const frame = read("../src/WorkspaceFrame.tsx");
   ok((frame.match(/\{props\.doc\}/g) ?? []).length === 1 && /\{props\.doc\}\s*<\/>\s*,\s*slot\s*,/.test(frame) && /<section className="wsf"[^>]*hidden=\{!props\.shown\}>/.test(frame) && !/key=\{(props\.)?ws/.test(frame),
     "…and the document's section has one parent there, hidden and never keyed to a workspace or a tab");
 }
 ok(/if \(was === true && !ideasOn\) \{\s*invoke\("close_companion"\)/.test(code), "turning Ideas off closes the Ideas window (close_companion)");
+ok(/const ideaShown = !sel && !wsOpen && ideaOpen !== null && remoteHost\(\) === null && \(ideasOn \|\| \(docStuck !== null && mainDoc\?\.tab === "idea"\)\);/.test(code), "standalone idea is console only, under Ideas beta, with the unsaved rescue");
+ok(/const showIdea = async [\s\S]*?if \(!ideasOn \|\| remoteHost\(\) !== null\) return false;/.test(code), "standalone idea opens only with Ideas on and at the console");
 // Workspaces: out of the beta (2026-11-14).
 ok(ungated("<NavViewSwitch"), "the Workspaces | All projects switch is behind no beta");
 ok(ungated('testId="ctx-ws-add"') && ungated('data-testid="ctx-ws-remove"'), "a project's Add to workspace and Remove from workspace are behind no beta");
@@ -206,7 +208,7 @@ const eff = code.slice(wsStart, code.indexOf("}, [wsRegKey]);", wsStart) + "}, [
 ok(/invoke<WsList>\("workspaces_list"\)/.test(eff) && /\}, \[wsRegKey\]\);/.test(eff) && !/ideasOn|frameOn|wsChatsOn/.test(eff), "workspaces_list is fetched with no beta in its way (its effect keys on the registry alone)");
 // The overview's own read (Ideas) keys on the list, so a changed plan is read
 // again; it never writes it. That one effect apart, no line ties the two.
-const ovEff = code.match(/useEffect\(\(\) => \{\s*if \(!ideasOn \|\| !wsFor\) \{ setWsOv\(null\); return; \}[\s\S]*?\}, \[ideasOn, wsFor, wsList, ideasTick\]\);/)?.[0] ?? "";
+const ovEff = code.match(/useEffect\(\(\) => \{\s*if \(!ideasOn \|\| remoteHost\(\) !== null \|\| \(!wsFor && !ideaOpen\)\) \{ setWsOv\(null\); return; \}[\s\S]*?\}, \[ideasOn, wsFor, ideaOpen, wsList, ideasTick\]\);/)?.[0] ?? "";
 ok(/"workspace_overview"/.test(ovEff) && !/setWsList|workspaces_list/.test(ovEff), "the overview's effect reads workspace_overview and leaves the workspace list alone");
 ok(!/ideasOn[^\n;]*\bwsList\b|\bwsList\b[^\n;]*ideasOn/.test(code.replace(ovEff, "")), "no line ties the workspace list to ideasOn");
 // The words from before "All projects" existed are gone.

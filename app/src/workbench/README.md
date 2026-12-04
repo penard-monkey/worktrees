@@ -1,8 +1,8 @@
 # Workbench host contract
 
-`Workbench` is a module-scope component for the selected place or workspace
-chat. It renders the top bar, agent terminal/chat, dock, lower shell slot,
-reading overlay and the separate right rail. It has no nav, left rail, Home
+`Workbench` is a module-scope component for the selected place, workspace
+chat or standalone idea. It renders the top bar, agent terminal/chat, dock,
+lower shell slot, reading overlay and the separate right rail. It has no nav, left rail, Home
 implementation, workspace list, selection store or navigation history.
 
 `WorkbenchProps` is the exact typed contract. A host supplies:
@@ -21,9 +21,17 @@ implementation, workspace list, selection store or navigation history.
 - Optional surrounding content as `home`, `diskView` and `workspace` nodes.
   Main supplies its existing Home/Disk views and `WorkspaceContent`, which
   renders the shared WorkspaceFrame and document/memory panels from explicit
-  props. A host that
+  props, including the IdeaView wrapper in its one document slot. A host that
   has none supplies null. WorkspaceFrame already owns the workspace's centre;
   its portal target is supplied through `setWorkspaceDockBody` as before.
+- Idea selection is host-owned: `ideaShown` tells Workbench to suppress Home.
+  WorkspaceContent receives `ideaShown`, `ideaOpen`, `ideaHistory`, `ideasTick`,
+  `wsList`, `navButtons`, `showIdea`, `openWsOverview`, `floatHand`,
+  `setIdeaOpen` and `setIdeaHistory`. These retain main's IdeaView actions and
+  document/history lifecycle. App owns `ideaOpen`/`ideaShown`/`showIdea`, the
+  idea history reset, beta/console gates and navigation history; it passes an
+  empty dock rail for an idea. WorkspaceContent never installs another ideas
+  listener or selection store.
 - The installed engine door/context (`ipc.ts` and `EngineGate`), shared by
   TerminalPane, ChatPane and the supporting controls. The host boots/provides
   that door. Workbench never starts serve or installs another global poll.

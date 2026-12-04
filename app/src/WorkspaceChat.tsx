@@ -168,8 +168,6 @@ function useRowMenu() {
 export function NavChats(props: {
   rows: readonly ChatRow[];
   total: number;
-  /** The nav's filter, lower case; "" for none. */
-  q: string;
   /** The chat on screen. */
   on: string | null;
   starting: boolean;
@@ -194,12 +192,11 @@ export function NavChats(props: {
    *  kept for the Chats tab. */
   extra?: { node: React.ReactNode; shown: number; live: number; rest: boolean };
 }) {
-  const { rows, rest } = navRows(props.rows, props.q);
+  const { rows, rest } = navRows(props.rows);
   const menu = useRowMenu();
   const mrow = menu.m && props.rows.find((r) => r.chat.id === menu.m!.conv);
   const extraLive = props.extra?.live ?? 0;
   const live = props.rows.filter((r) => r.live).length + extraLive;
-  if (props.q && rows.length === 0 && !props.extra?.shown) return null;
   return (
     <div className="wsc-nav" data-testid="ws-chats">
       <div className="wsc-nav-h">

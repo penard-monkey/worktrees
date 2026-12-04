@@ -54,10 +54,8 @@ export function ideaConvRows(ideas: readonly WsIdeaRec[], ev: DeskEv | null): Id
  *  CLOSED_SHOWN, for the same reason). */
 export const IDEA_CLOSED_SHOWN = 3;
 /** What the nav's Chats card and the overview's Chats card list: every live
- *  one, then three ended; with a filter, every one whose idea or title
- *  matches. `rest`: there are more. */
-export function ideaNavRows(rows: readonly IdeaConvRow[], q = ""): { rows: IdeaConvRow[]; rest: boolean } {
-  if (q) return { rows: rows.filter((r) => ideaConvMatches(r, q)), rest: false };
+ *  one, then three ended. `rest`: there are more. */
+export function ideaNavRows(rows: readonly IdeaConvRow[]): { rows: IdeaConvRow[]; rest: boolean } {
   const open = rows.filter((r) => r.live), ended = rows.filter((r) => !r.live);
   return { rows: [...open, ...ended.slice(0, IDEA_CLOSED_SHOWN)], rest: ended.length > IDEA_CLOSED_SHOWN };
 }

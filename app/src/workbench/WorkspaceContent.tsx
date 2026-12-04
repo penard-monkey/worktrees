@@ -1,3 +1,7 @@
+import type { WsList } from "../workspaces";
+import type { HandDoc } from "../doc/handoff";
+import { ideaHand } from "../doc/source";
+import { IdeaView } from "../ideas/IdeaView";
 import type { MainDoc } from "./model";
 import { type Workspace } from "../workbench/model";
 
@@ -34,6 +38,18 @@ import { sameDoc, type DocTarget } from "../doc/source";
 import { type DiskScope } from "../diskmodel";
 
 export type WorkspaceContentProps = {
+  ideaShown: boolean;
+  ideaOpen: string | null;
+  wsList: WsList | null;
+  navButtons: React.ReactNode;
+  showIdea: (id: string, startIn?: "edit" | "title") => Promise<boolean>;
+  openWsOverview: (id: string) => void;
+  setIdeaHistory: React.Dispatch<React.SetStateAction<number>>;
+  ideasTick: number;
+  floatHand: (doc: HandDoc | null) => Promise<string | null>;
+  setIdeaOpen: React.Dispatch<React.SetStateAction<string | null>>;
+  ideaHistory: number;
+
   wsShown: WsDef | null;
   mainDoc: MainDoc | null;
   diskOpen: DiskScope | null;
@@ -116,6 +132,18 @@ export type WorkspaceContentProps = {
   setMemUnder: React.Dispatch<React.SetStateAction<{ ws: string; name: string; before: string; after: string; } | null>>;
 };
 export function WorkspaceContent({
+  ideaShown,
+  ideaOpen,
+  wsList,
+  navButtons,
+  showIdea,
+  openWsOverview,
+  setIdeaHistory,
+  ideasTick,
+  floatHand,
+  setIdeaOpen,
+  ideaHistory,
+
   wsShown,
   mainDoc,
   diskOpen,
@@ -197,9 +225,9 @@ export function WorkspaceContent({
   memUnder,
   setMemUnder,
 }: WorkspaceContentProps) {
-  return (wsShown || mainDoc) && (
+  return (wsShown || mainDoc || ideaShown) && (
               <WorkspaceFrame
-                shown={wsShown !== null && !diskOpen}
+                shown={(wsShown !== null || ideaShown) && !diskOpen}
                 ws={workspaceLabel}
                 tab={wsTabNow}
                 dock={wsDock && dockShown && !wsTerminal ? workspaceDockBody : null}
@@ -223,12 +251,12 @@ export function WorkspaceContent({
                     ideasOn={ideasOn}
                     chatsOn={wsChatsOn}
                     attention={attentionOf({
-                      unsaved: docStuck !== null && mainDoc ? { title: docStuck, elsewhere: mainDoc.ws === wsShown.id ? null : wsById(mainDoc.ws)?.name ?? null } : null,
+                      unsaved: docStuck !== null && mainDoc ? { title: docStuck, elsewhere: mainDoc.ws === wsShown.id ? null : (mainDoc.ws ? wsById(mainDoc.ws)?.name : null) ?? null } : null,
                       problems: ovHere?.plan?.live ? ovHere.problems.map(problemLine) : [],
                       planError: ovHere?.plan && !ovHere.plan.live ? ovHere.plan.error ?? "it is gone" : null,
                       chats: wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.state === "waiting" || x.state === "fold-failed").map((x) => ({ conv: x.chat.id, title: x.chat.title, failed: x.state === "fold-failed" })) : [],
                     })}
-                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); else void showWs(wsShown.id, "plan"); }}
+                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) { if (mainDoc.tab === "idea") void showIdea(mainDoc.name); else void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); } else void showWs(wsShown.id, "plan"); }}
                     showTab={(t) => void showWs(wsShown.id, t)}
                     memory={!wsChatsOn ? null : wsMem.error(wsShown.id) ? <MemoryUnread why={wsMem.error(wsShown.id)!} retry={() => void wsMem.refresh(wsShown.id)} />
                       : !memView ? <p className="ws-ov-none">Reading…</p>
@@ -273,8 +301,12 @@ export function WorkspaceContent({
                 openTitle={ideaDocs.find((d) => d.id === wsPick[wsShown?.id ?? ""])?.title ?? null}
                 docShown={docShown}
                 openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
-                doc={mainDoc && (
-                  <MainDocument
+                doc={(mainDoc || ideaOpen) && (
+                  <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
+                    rename={() => mainDocApi.current?.rename()} open={(id) => void showIdea(id)} workspace={openWsOverview}
+                    history={() => setIdeaHistory((n) => n + 1)} tick={ideasTick}
+                    conversation={(id, conv) => void floatHand({ kind: "idea", id, conv }).then((why) => { if (why) fail(why); })}>
+                  {mainDoc && <MainDocument
                     target={mainDoc}
                     startIn={mainDoc.startIn}
                     shown={docShown}
@@ -282,26 +314,32 @@ export function WorkspaceContent({
                     api={mainDocApi}
                     opened={(to) => {
                       setMainDoc((d) => (d && !sameDoc(d, to) ? { ...d, ...to } : d));
+                      if (mainDoc.tab === "idea") setIdeaOpen(to.name);
                       if (mainDoc.tab === "ideas") setWsPick((p) => ({ ...p, [mainDoc.ws]: to.name }));
                     }}
                     refused={(to) => {
                       const was = docBefore.current;
                       if (!was || !sameDoc(was, to)) { setMainDoc((d) => d && { ...d, ...to }); return; }
                       setMainDoc(was);
-                      if (wsShown) { setWsOpen(was.ws); setWsTab(was.tab); }
+                      if (wsShown || ideaShown) {
+                        setWsOpen(was.ws);
+                        setIdeaOpen(was.tab === "idea" ? was.name : null);
+                        if (was.tab !== "idea") setWsTab(was.tab);
+                      }
                     }}
                     follow={followDoc}
                     stuck={setDocStuck}
-                    waits={(title) => { docWaits.current = `“${title}” has text that is not saved. It is still open in its workspace.`; setNotice(docWaits.current); }}
-                    closed={() => setMainDoc(null)}
+                    waits={(title) => { docWaits.current = `“${title}” has text that is not saved. It is still open in its ${mainDoc.ws === null ? "idea view" : "workspace"}.`; setNotice(docWaits.current); }}
+                    closed={() => { setMainDoc(null); if (mainDoc.tab === "idea") setIdeaOpen(null); }}
                     // Floating is the Ideas window's, and that is Ideas' own beta.
-                    float={ideasOn ? (to) => floatDoc(to, wsById(mainDoc.ws) ?? null) : undefined}
+                    float={ideasOn ? (to) => floatDoc(to, (mainDoc.ws ? wsById(mainDoc.ws) : null) ?? null) : undefined}
                     floated={(to, title) => { setMainDoc((d) => (sameDoc(d, to) ? null : d)); setFloated({ ...to, title }); }}
                     landed={landedHere}
                     // Whatever the tab, so the flag it reports is never stale;
                     // only Memory's is part of a location (`memHist`).
+                    historyAsk={mainDoc.tab === "idea" ? ideaHistory : mainDoc.tab === "memory" && memAt?.ws === mainDoc.ws ? memAt.n : 0}
                     historyShut={memShut}
-                    historyShown={setMemHistOpen}
+                    historyShown={(open) => { setMemHistOpen(open); if (!open) setIdeaHistory(0); }}
                     {...(mainDoc.tab === "memory" ? {
                       // A note is its heading, as the open document has it.
                       title: mainDoc.name.startsWith("notes/") ? undefined : mainDoc.name.slice(mainDoc.name.lastIndexOf("/") + 1),
@@ -315,7 +353,6 @@ export function WorkspaceContent({
                         </>
                       ),
                       linkNote: memLinkNote,
-                      historyAsk: memAt?.ws === mainDoc.ws ? memAt.n : 0,
                       history: (close: () => void) => (
                         <MemoryHistory ready={() => docSaved(mainDoc.ws)} view={memView} chat={(c) => chatNavName(mainDoc.ws, c)} key={`${mainDoc.ws}|${mainDoc.name}|${memAt?.ws === mainDoc.ws ? memAt.n : 0}`} ws={mainDoc.ws} path={mainDoc.name} at={memAt?.ws === mainDoc.ws ? memAt.commit : null} tick={wsMem.tick(mainDoc.ws)}
                           open={(path) => { close(); setMemAt(null); openMemory(mainDoc.ws, path); }} close={() => { close(); setMemAt(null); }}
@@ -332,7 +369,13 @@ export function WorkspaceContent({
                       picks: (query: string, from: string) => memoryPicks(query, from, wsMem.of(mainDoc.ws), ideasOn ? (wsById(mainDoc.ws)?.ideas ?? []).flatMap((id) => { const d = ideaDocs.find((x) => x.id === id); return d ? [d] : []; }) : [], linkTo),
                       changedUnder: (name: string, before: string, after: string) => setMemUnder({ ws: mainDoc.ws, name, before, after }),
                     } : {})}
-                  />
+                  />}
+                  {ideaShown && !mainDoc && <div className="wsf-floated" data-testid="idea-floated">
+                    <p>{floated?.title || "This idea"} is in the Ideas window.</p>
+                    <button className="ctrl sm" onClick={() => ideaOpen && void floatHand(ideaHand(ideaOpen))}>Show the window</button>
+                    <button className="ctrl sm" onClick={() => ideaOpen && void showIdea(ideaOpen)}>Open it here</button>
+                  </div>}
+                  </IdeaView>
                 )}
               />
             );

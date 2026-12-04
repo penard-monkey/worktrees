@@ -40,7 +40,7 @@ const a = at("const frontHere =");
 const b = at("const navKey =", a);
 if (a < 0 || b < 0) { console.log("not ok — App.tsx: `const frontHere =` … `const navKey =` markers are gone"); process.exit(1); }
 const LOC = lines.slice(a, b).join("\n");
-const ENV1 = ["sel", "selected", "eff", "dockShown", "dockFile", "dockAt", "termFront", "settings", "placeKey", "navSeenFront", "shownTab", "lowerOn", "wsShown", "wsTabNow", "wsTerminal", "tabDoc", "wsChat", "diskOpen", "diskPath", "docsPick", "docShown", "mainDoc", "memHistOpen", "memHistAt", "memPath"];
+const ENV1 = ["ideaShown", "ideaOpen", "sel", "selected", "eff", "dockShown", "dockFile", "dockAt", "termFront", "settings", "placeKey", "navSeenFront", "shownTab", "lowerOn", "wsShown", "wsTabNow", "wsTerminal", "tabDoc", "wsChat", "diskOpen", "diskPath", "docsPick", "docShown", "mainDoc", "memHistOpen", "memHistAt", "memPath"];
 const { build: buildLoc } = await load(`
 export function build(env: any) {
   const { ${ENV1.join(", ")} } = env;
@@ -53,7 +53,7 @@ const P1 = { repo: "/r", slug: "p1" };
 const navLoc = (o) => buildLoc({
   sel: P1, selected: {}, dockFile: null, dockAt: null, settings: {}, placeKey, termFront: null,
   navSeenFront: { current: {} },
-  wsShown: null, wsTabNow: "overview", wsTerminal: false, tabDoc: () => null, wsChat: {},
+  ideaShown: false, ideaOpen: null, wsShown: null, wsTabNow: "overview", wsTerminal: false, tabDoc: () => null, wsChat: {},
   diskOpen: null, diskPath: null,
   docsPick: {}, docShown: false, mainDoc: null, memHistOpen: false, memHistAt: null, memPath: () => "MEMORY.md",
   ...o,
@@ -88,6 +88,8 @@ eq("dock open on Terminal with the session down (no tabs) is a location without 
 eq("dock closed on Files is a location",
   navLoc({ open: false, tab: "files" })?.dock, { tab: "files" });
 eq("Home", navLoc({ sel: null, open: false, tab: "files" }), { place: null });
+eq("standalone idea is a location", navLoc({ sel: null, open: false, tab: "files", ideaShown: true, ideaOpen: "i1" }), { place: null, idea: { id: "i1" } });
+eq("hidden idea is not a location", navLoc({ sel: null, open: false, tab: "files", ideaShown: false, ideaOpen: "i1" }), { place: null });
 // The workspace view: its tab, and on Ideas the idea it shows.
 const W = { id: "w1" };
 const doc = (tab) => ({ ideas: { name: "i1" }, plan: { name: "p1" } })[tab] ?? null;
