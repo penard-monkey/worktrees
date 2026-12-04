@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Group chat's *Use these* (docs/proposals/group-chat.md §5) and the thread's
 // text rule (§4), as thread.ts mirrors them. Run from the repo root:
 //   node app/scripts/usethese-check.mjs
@@ -174,7 +175,7 @@ ok(/if \(asksForNote\(note, askNote\) && !noteOk\.current\) \{\s*setAsking\(true
 ok(/onNeverAsk\(\)/.test(panel) && /Don’t ask again|Don't ask again/.test(panel), "the ask carries Don't ask again, kept by the caller");
 const settings = read("../src/settings.ts");
 ok(/use_these_ask_note: true,/.test(settings) && /if \(s\.use_these_ask_note !== false\) s\.use_these_ask_note = true;/.test(settings), "settings keep use_these_ask_note, asking by default");
-ok(/askNote=\{settings\.use_these_ask_note\} onNeverAsk=\{\(\) => updateSettings\(\{ use_these_ask_note: false \}\)\}/.test(read("../src/App.tsx")), "App hands the setting to the lane's thread, and Don't ask again writes it");
+ok(/askNote=\{settings\.use_these_ask_note\} onNeverAsk=\{\(\) => updateSettings\(\{ use_these_ask_note: false \}\)\}/.test(appSource()), "App hands the setting to the lane's thread, and Don't ask again writes it");
 ok(/checked=\{settings\.use_these_ask_note\}/.test(read("../src/pages/remote.tsx")), "Settings → Remote → Guests can turn the ask back on");
 
 // ── 7. no text substitution ──

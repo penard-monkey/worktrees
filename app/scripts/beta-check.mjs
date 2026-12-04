@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Holds the beta features (app/src/beta.ts) to their rules.
 //
 //  1. One feature, one flag, one checkbox (the owner, 2026-11-14): every
@@ -111,7 +112,7 @@ for (const k of keys) {
 }
 
 // ── 4. App.tsx: Ideas behind `ideasOn`, workspaces behind nothing ──
-const app = read("../src/App.tsx");
+const app = appSource();
 const code = app.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
 ok(/import \{[^}]*\bideasBeta\b[^}]*\} from "\.\/beta";/.test(app) && /const ideasOn = ideasBeta\(settings\);/.test(code), "App.tsx: ideasOn = ideasBeta(settings)");
 
@@ -189,7 +190,7 @@ ok((code.match(/<MainDocument\b/g) ?? []).length === 1 && (code.match(/setMainDo
 ok((code.match(/<WorkspaceFrame\b/g) ?? []).length === 1 && (code.match(/<WorkspaceOverview\b/g) ?? []).length === 1, "the view is drawn in one place");
 // One parent for the document's life: the frame is mounted while a document is
 // open, whatever is shown, and the pane is the last child of its one slot.
-ok(/\{\(wsShown \|\| mainDoc \|\| ideaShown\) && \(\s*<WorkspaceFrame\b/.test(code), "the frame stays mounted while a document is open, whatever is shown");
+ok(/return \(wsShown \|\| mainDoc \|\| ideaShown\) && \(\s*<WorkspaceFrame\b/.test(code), "the frame stays mounted while a document is open, whatever is shown");
 {
   const frame = read("../src/WorkspaceFrame.tsx");
   ok((frame.match(/\{props\.doc\}/g) ?? []).length === 1 && /\{props\.doc\}\s*<\/>\s*,\s*slot\s*,/.test(frame) && /<section className="wsf"[^>]*hidden=\{!props\.shown\}>/.test(frame) && !/key=\{(props\.)?ws/.test(frame),

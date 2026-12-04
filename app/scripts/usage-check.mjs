@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Guards the one rule the usage metrics rest on: nothing a person typed, and
 // nothing that names their work, may become an event.
 //
@@ -123,7 +124,7 @@ const SITES = [
   ["../src/ProfilesPanel.tsx", "title={p.dir ?? undefined}", "profiles.pick", "this title is the profile's config directory"],
 ];
 for (const [file, needle, track, why] of SITES) {
-  const lines = read(file).split("\n");
+  const lines = (file === "../src/App.tsx" ? appSource() : read(file)).split("\n");
   const i = lines.findIndex((l) => l.includes(needle));
   if (i < 0) {
     fail(`${file}: cannot find \`${needle}\` — moved or rewritten; re-check that ${why}, then update this probe`);
@@ -214,7 +215,7 @@ const TSX = fs
   .sort();
 const offenders = [];
 for (const f of TSX) {
-  const src = read(`../src/${f}`);
+  const src = f === "App.tsx" ? appSource() : read(`../src/${f}`);
   for (const t of openingTags(src)) {
     // only things a click can key off a title: `keyForTarget` reads a title
     // from `button, [role=button]` and from nothing else, so an <input> or a
@@ -297,7 +298,7 @@ if (tcFrom < 0 || tcTo < 0 || tcTo < tcFrom) {
 // nowhere else. tsc is happy either way: both branches of the ternary are
 // legal strings. The feature works perfectly while the measurement lies.
 {
-  const APP = read("../src/App.tsx");
+  const APP = appSource();
   const U = read("../src/usage.ts");
   // The rail is the source of truth for which tabs exist.
   const railStart = APP.indexOf("const DOCK_RAIL = [");

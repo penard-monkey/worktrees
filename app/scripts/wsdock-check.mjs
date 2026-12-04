@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Workspace shell scope and compatibility with saved Terminal-only dock settings.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -33,7 +34,7 @@ eq("wsdock.ts's WORKSPACE_SCOPE is term.rs's", W.WORKSPACE_SCOPE, rust[0]);
 check(!W.WORKSPACE_SCOPE.startsWith("/"), "…and no absolute path, so no project's repo can be it");
 
 // ── 3. App.tsx wires it ────────────────────────────────────────────────────
-const app = fs.readFileSync(at("../src/App.tsx"), "utf8");
+const app = appSource();
 const strip = app.match(/<TerminalTabs key=\{wsDockKey\(wsDock\)\}[\s\S]*?\/>/);
 check(!!strip, "App.tsx renders a TerminalTabs keyed on the workspace's dock key");
 if (strip) {
