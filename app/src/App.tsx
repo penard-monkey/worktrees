@@ -1,3 +1,5 @@
+import type { MainDoc } from "./workbench/model";
+import { WorkspaceContent } from "./workbench/WorkspaceContent";
 import { type Workspace, type ProjectView, type Surface, type DockPatch, type Draft } from "./workbench/model";
 import { Workbench } from "./workbench/Workbench";
 import { Declared, AgentSession, Place, closeKey, EMPTY_PLACES, basename, nameOf, RailTab, DockRailItem, ago, HARNESS_MARK } from "./workbench/model";
@@ -70,27 +72,27 @@ import { wireMenu } from "./menu";
 import { zoomDir } from "./zoomkeys";
 import { publishGroupChat } from "./betaLive";
 import { publishLanes } from "./laneLive";
-import { agentFor, ideaOntoWorkspace, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, mainAsk, MAIN_ASK_KEY, makePlanCall, missingPlaces, newPath, placeOntoItem, planOntoWorkspace, problemLine, setPlanCall, setProjectCall, showRequest, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY, type ItemRef, type Overview, type PlanView, type ProjectSet, type ProjectState, type StartDone, type WorkItem } from "./plans";
+import { agentFor, ideaOntoWorkspace, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, mainAsk, MAIN_ASK_KEY, makePlanCall, missingPlaces, newPath, placeOntoItem, planOntoWorkspace, setPlanCall, setProjectCall, showRequest, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY, type ItemRef, type Overview, type PlanView, type ProjectSet, type ProjectState, type StartDone, type WorkItem } from "./plans";
 import { privacyArea, privacyWords } from "./privacypaths";
 import { PickPlace, StartReview } from "./StartWork";
 import { useGone } from "./useGone";
-import { NoMemory, WorkspaceOverview, type DocLite, type WsParts } from "./WorkspaceOverview";
-import { WorkspaceFrame } from "./WorkspaceFrame";
-import { ChatDot, ChatLines, ChatsTab, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
-import { IdeaConvLines, IdeaConvSection, NavIdeaConvs } from "./IdeaConv";
-import { ProjectRequestsCard, useProjectRequests, type ProjReq } from "./ProjectRequests";
-import { ideaConvMatches, ideaNavRows, liveIdeaConvs, useIdeaConvs, type IdeaConvRow } from "./ideaconvs";
+import { type DocLite, type WsParts } from "./WorkspaceOverview";
+
+import { ChatDot, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
+import { NavIdeaConvs } from "./IdeaConv";
+import { useProjectRequests, type ProjReq } from "./ProjectRequests";
+import { ideaNavRows, liveIdeaConvs, useIdeaConvs, type IdeaConvRow } from "./ideaconvs";
 import { PickPlaceWs, WorkspaceDock, type DockDoc } from "./WorkspaceDock";
 import { useWsChats } from "./useWsChats";
-import { keepFiles, MemoryCard, MemoryFiles, MemoryHistory, MemoryPreview, MemoryStrips, MemoryUnread } from "./WorkspaceMemory";
+
 import { useWsMemory } from "./useWsMemory";
-import { fileOf, longIndex, memoryPicks, nameAt, sizeWords, trailStart, trailStep, trailTo, type Trail } from "./wsmemory";
+import { fileOf, nameAt, trailStart, trailStep, trailTo, type Trail } from "./wsmemory";
 import { memoryDocs, type MemoryView } from "./doc/memory";
-import { linkTo, memoryLink } from "./doc/memorypath";
-import { chatReference, mcpWords, navRows, needsYouKeys, needsYouWords, pickFor, tidyBar, type ChatPick, type ChatRow } from "./wschats";
-import { attentionOf, chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
+import { memoryLink } from "./doc/memorypath";
+import { chatReference, mcpWords, needsYouKeys, needsYouWords, pickFor, type ChatPick, type ChatRow } from "./wschats";
+import { chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
-import { MainDocument, type MainDocApi } from "./doc/MainDocument";
+import { type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
 import { remoteHostLabel, remoteWebUrl } from "./remote";
 
@@ -499,7 +501,6 @@ const memNote = (v: MemoryView | undefined, from: string, href: string): string 
 };
 const EMPTY_WS: WsDef[] = [];
 /** The document the main window has open, and where (a workspace's tab). */
-type MainDoc = DocTarget & { ws: string; tab: "plan" | "ideas" | "memory"; startIn?: "edit" | "title" };
 
 /** Drag to arrange: the drop zones, painted over the window while a grip is
  *  held. NOTHING moves until the drop — no live reflow, so no pane is resized
@@ -9976,145 +9977,88 @@ function App() {
                   </div>
                 </div>
               </div>}
-        workspace={(wsShown || mainDoc) && (
-              <WorkspaceFrame
-                shown={wsShown !== null && !diskOpen}
-                ws={workspaceLabel}
-                tab={wsTabNow}
-                dock={wsDock && dockShown && !wsTerminal ? workspaceDockBody : null}
-                middle={wsMiddle}
-                firstChat={() => { if (wsShown) void startChat(wsShown.id); }}
-                chatsTab={wsShown && wsChatsOn && ((wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length) > 0 && (
-                  <ChatsTab note={(path) => openMemory(wsShown.id, path)} rows={wsChats.rows(wsShown.id)} on={wsChat[wsShown.id] ?? null} starting={wsStart?.why === null} ago={ago}
-                    open={(conv) => openChat(wsShown.id, conv)} start={() => void startChat(wsShown.id)} acts={chatActsHost(wsShown.id)} more={chatMore(wsShown.id, "ws-chats-new-more")}
-                    ideas={ideaConvs.rows(wsShown.id).length === 0 ? undefined : {
-                      count: ideaConvs.rows(wsShown.id).length,
-                      matches: (n) => ideaConvs.rows(wsShown.id).filter((r) => !n || ideaConvMatches(r, n)).length,
-                      node: (n) => <IdeaConvSection rows={ideaConvs.rows(wsShown.id)} needle={n} open={openIdeaConv} />,
-                    }} />
-                )}
-                parts={wsParts}
-                overview={wsShown && (
-                  <WorkspaceOverview
-                    key={wsShown.id}
-                    dock={!wsMiddle && wsTabNow === "overview" && dockShown && !wsTerminal ? workspaceDockBody : null}
-                    {...wsParts}
-                    ideasOn={ideasOn}
-                    chatsOn={wsChatsOn}
-                    attention={attentionOf({
-                      unsaved: docStuck !== null && mainDoc ? { title: docStuck, elsewhere: mainDoc.ws === wsShown.id ? null : wsById(mainDoc.ws)?.name ?? null } : null,
-                      problems: ovHere?.plan?.live ? ovHere.problems.map(problemLine) : [],
-                      planError: ovHere?.plan && !ovHere.plan.live ? ovHere.plan.error ?? "it is gone" : null,
-                      chats: wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.state === "waiting" || x.state === "fold-failed").map((x) => ({ conv: x.chat.id, title: x.chat.title, failed: x.state === "fold-failed" })) : [],
-                    })}
-                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); else void showWs(wsShown.id, "plan"); }}
-                    showTab={(t) => void showWs(wsShown.id, t)}
-                    memory={!wsChatsOn ? null : wsMem.error(wsShown.id) ? <MemoryUnread why={wsMem.error(wsShown.id)!} retry={() => void wsMem.refresh(wsShown.id)} />
-                      : !memView ? <p className="ws-ov-none">Reading…</p>
-                      : !memView.made ? <NoMemory make={() => void makeMemory(wsShown.id)} busy={memBusy} />
-                      : (
-                        <MemoryCard ready={() => docSaved(wsShown.id)} ws={wsShown.id} chat={(c) => chatNavName(wsShown.id, c)} view={memView} ago={ago} open={(path) => openMemory(wsShown.id, path)} diff={(commit) => void showChange(wsShown.id, commit)}
-                          follow={(href) => { const to = memoryDocs(wsShown.id).target("MEMORY.md", href); if (to) followDoc(to); }}
-                          changed={() => void wsMem.refresh(wsShown.id)} />
-                      )}
-                    memorySide={memView?.made && memView.index ? `${memView.index.path} · ${sizeWords(memView.index.size)} · ${memView.count} files` : null}
-                    chats={wsChatsOn ? <>
-                      <ChatLines rows={navRows(wsChats.rows(wsShown.id)).rows} ago={ago} open={(conv) => openChat(wsShown.id, conv)} />
-                      <IdeaConvLines rows={ideaNavRows(ideaConvs.rows(wsShown.id)).rows} ago={ago} open={openIdeaConv} />
-                    </> : null}
-                    chatCount={(wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length}
-                    requests={wsChatsOn ? <ProjectRequestsCard rows={projReqs.rows} wsName={wsShown.name} chatName={(c) => chatNavName(wsShown.id, c) ?? "A chat"}
-                      busy={reqBusy} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
-                    newChat={() => void startChat(wsShown.id)}
-                    projects={wsShown.projects.map((p) => {
-                      const places = (ws?.projects.find((v) => v.root === p.root)?.snapshot?.places ?? []);
-                      return { root: p.root, name: basename(p.root), registered: p.registered, places: places.length,
-                        working: places.filter((x) => activityOf(x) === "busy").length, waiting: places.filter((x) => activityOf(x) === "waiting").length };
-                    })}
-                    takeOut={(root) => wsRemoveProject(wsShown.id, root)}
-                    addProject={(e) => wsMenuAt(e, wsShown.id)}
-                  />
-                )}
-                has={wsShown ? (wsTabNow === "plan" ? !!wsShown.plan : wsTabNow === "memory" ? madeHere : anyIdea) : false}
-                memory={{
-                  files: wsShown && memView?.made && !wsMem.error(wsShown.id) ? <MemoryFiles ws={wsShown.id} made={(path) => void (async () => { await wsMem.refresh(wsShown.id); void showWsRef.current(wsShown.id, "memory", { doc: path, startIn: "edit" }); })()} view={memView} on={memPath(wsShown.id)} ago={ago} open={(path) => openMemory(wsShown.id, path)} /> : null,
-                  instead: !wsShown ? null
-                    : wsMem.error(wsShown.id) ? <MemoryUnread why={wsMem.error(wsShown.id)!} retry={() => void wsMem.refresh(wsShown.id)} />
-                    : memView && !memView.made ? <NoMemory newChat={() => void startChat(wsShown.id)} make={() => void makeMemory(wsShown.id)} busy={memBusy} />
-                    : memFile && memFile.kind !== "text" ? <MemoryPreview ws={wsShown.id} file={memFile} tick={wsMem.tick(wsShown.id)} reveal={memView ? () => { revealOnHost(`${memView.dir}/${memFile.path}`).catch((e) => fail(e)); } : null} /> : null,
-                }}
-                floated={floated && wsShown && sameDoc(floated, tabDoc(wsShown.id, wsTabNow)) ? {
-                  title: floated.title,
-                  show: () => void floatDoc(floated, wsShown).then((why) => { if (why !== null) setNotice(why); }),
-                  here: () => void showWs(wsShown.id, wsTabNow, { here: true }),
-                } : null}
-                openId={wsShown ? tabDoc(wsShown.id, wsTabNow)?.name ?? null : null}
-                openTitle={ideaDocs.find((d) => d.id === wsPick[wsShown?.id ?? ""])?.title ?? null}
-                docShown={docShown}
-                openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
-                doc={mainDoc && (
-                  <MainDocument
-                    target={mainDoc}
-                    startIn={mainDoc.startIn}
-                    shown={docShown}
-                    rows={ideaDocs}
-                    api={mainDocApi}
-                    opened={(to) => {
-                      setMainDoc((d) => (d && !sameDoc(d, to) ? { ...d, ...to } : d));
-                      if (mainDoc.tab === "ideas") setWsPick((p) => ({ ...p, [mainDoc.ws]: to.name }));
-                    }}
-                    refused={(to) => {
-                      const was = docBefore.current;
-                      if (!was || !sameDoc(was, to)) { setMainDoc((d) => d && { ...d, ...to }); return; }
-                      setMainDoc(was);
-                      if (wsShown) { setWsOpen(was.ws); setWsTab(was.tab); }
-                    }}
-                    follow={followDoc}
-                    stuck={setDocStuck}
-                    waits={(title) => { docWaits.current = `“${title}” has text that is not saved. It is still open in its workspace.`; setNotice(docWaits.current); }}
-                    closed={() => setMainDoc(null)}
-                    // Floating is the Ideas window's, and that is Ideas' own beta.
-                    float={ideasOn ? (to) => floatDoc(to, wsById(mainDoc.ws) ?? null) : undefined}
-                    floated={(to, title) => { setMainDoc((d) => (sameDoc(d, to) ? null : d)); setFloated({ ...to, title }); }}
-                    landed={landedHere}
-                    // Whatever the tab, so the flag it reports is never stale;
-                    // only Memory's is part of a location (`memHist`).
-                    historyShut={memShut}
-                    historyShown={setMemHistOpen}
-                    {...(mainDoc.tab === "memory" ? {
-                      // A note is its heading, as the open document has it.
-                      title: mainDoc.name.startsWith("notes/") ? undefined : mainDoc.name.slice(mainDoc.name.lastIndexOf("/") + 1),
-                      lead: (
-                        <>
-                          <span className="wsm-trail" role="group" aria-label="Files read">
-                            <button className="icon-btn" data-testid="memory-back" title="Back to the file before" disabled={!trailStep(wsTrail[mainDoc.ws] ?? trailStart(), -1)} onClick={() => stepTrail(mainDoc.ws, -1)}><Icons.ChevronLeft size={13} /></button>
-                            <button className="icon-btn" data-testid="memory-forward" title="Forward" disabled={!trailStep(wsTrail[mainDoc.ws] ?? trailStart(), 1)} onClick={() => stepTrail(mainDoc.ws, 1)}><Icons.ChevronRight size={13} /></button>
-                          </span>
-                          {mainDoc.name.includes("/") && <span className="wsm-crumb">{mainDoc.name.slice(0, mainDoc.name.lastIndexOf("/")).replace(/\//g, " ▸ ")} ▸</span>}
-                        </>
-                      ),
-                      linkNote: memLinkNote,
-                      historyAsk: memAt?.ws === mainDoc.ws ? memAt.n : 0,
-                      history: (close: () => void) => (
-                        <MemoryHistory ready={() => docSaved(mainDoc.ws)} view={memView} chat={(c) => chatNavName(mainDoc.ws, c)} key={`${mainDoc.ws}|${mainDoc.name}|${memAt?.ws === mainDoc.ws ? memAt.n : 0}`} ws={mainDoc.ws} path={mainDoc.name} at={memAt?.ws === mainDoc.ws ? memAt.commit : null} tick={wsMem.tick(mainDoc.ws)}
-                          open={(path) => { close(); setMemAt(null); openMemory(mainDoc.ws, path); }} close={() => { close(); setMemAt(null); }}
-                          shown={setMemHistAt} gone={(c) => setMemGone((g) => new Set([...g, c]))} />
-                      ),
-                      strips: (mode: "edit" | "read") => (
-                        <MemoryStrips failing={memView?.commit_error ?? null} mode={mode} long={mainDoc.name === "MEMORY.md" && memView ? longIndex(memView) : null}
-                          live={wsChats.rows(mainDoc.ws).filter((x) => x.live).map((x) => x.chat.title)}
-                          tidy={wsChatsOn && mainDoc.name === "MEMORY.md" ? { ...tidyBar(wsChats.rows(mainDoc.ws), wsChats.sessions), busy: wsStart?.ws === mainDoc.ws && wsStart.why === null, run: () => void startChat(mainDoc.ws, true), show: (conv: string) => openChat(mainDoc.ws, conv) } : null}
-                          heard={memHeard.has(`${mainDoc.ws}|${mainDoc.name}`)} hear={() => setMemHeard((h) => new Set([...h, `${mainDoc.ws}|${mainDoc.name}`]))}
-                          under={memUnder?.ws === mainDoc.ws && memUnder.name === mainDoc.name ? memUnder : null} seen={() => setMemUnder(null)} />
-                      ),
-                      attach: (files: File[]) => keepFiles(mainDoc.ws, mainDoc.name, files),
-                      picks: (query: string, from: string) => memoryPicks(query, from, wsMem.of(mainDoc.ws), ideasOn ? (wsById(mainDoc.ws)?.ideas ?? []).flatMap((id) => { const d = ideaDocs.find((x) => x.id === id); return d ? [d] : []; }) : [], linkTo),
-                      changedUnder: (name: string, before: string, after: string) => setMemUnder({ ws: mainDoc.ws, name, before, after }),
-                    } : {})}
-                  />
-                )}
-              />
-            )}
+        workspace={<WorkspaceContent
+          wsShown={wsShown}
+          mainDoc={mainDoc}
+          diskOpen={diskOpen}
+          workspaceLabel={workspaceLabel}
+          wsTabNow={wsTabNow}
+          wsDock={wsDock}
+          dockShown={dockShown}
+          wsTerminal={wsTerminal}
+          workspaceDockBody={workspaceDockBody}
+          wsMiddle={wsMiddle}
+          startChat={startChat}
+          wsChatsOn={wsChatsOn}
+          wsChats={wsChats}
+          ideaConvs={ideaConvs}
+          openMemory={openMemory}
+          wsChat={wsChat}
+          wsStart={wsStart}
+          openChat={openChat}
+          chatActsHost={chatActsHost}
+          chatMore={chatMore}
+          openIdeaConv={openIdeaConv}
+          wsParts={wsParts}
+          ideasOn={ideasOn}
+          docStuck={docStuck}
+          wsById={wsById}
+          ovHere={ovHere}
+          showWs={showWs}
+          wsMem={wsMem}
+          memView={memView}
+          makeMemory={makeMemory}
+          memBusy={memBusy}
+          docSaved={docSaved}
+          chatNavName={chatNavName}
+          showChange={showChange}
+          followDoc={followDoc}
+          projReqs={projReqs}
+          reqBusy={reqBusy}
+          reviewRequest={reviewRequest}
+          declineRequest={declineRequest}
+          addRequestMember={addRequestMember}
+          ws={ws}
+          activityOf={activityOf}
+          wsRemoveProject={wsRemoveProject}
+          wsMenuAt={wsMenuAt}
+          madeHere={madeHere}
+          anyIdea={anyIdea}
+          showWsRef={showWsRef}
+          memPath={memPath}
+          memFile={memFile}
+          fail={fail}
+          floated={floated}
+          tabDoc={tabDoc}
+          floatDoc={floatDoc}
+          setNotice={setNotice}
+          ideaDocs={ideaDocs}
+          wsPick={wsPick}
+          docShown={docShown}
+          mainDocApi={mainDocApi}
+          setMainDoc={setMainDoc}
+          setWsPick={setWsPick}
+          docBefore={docBefore}
+          setWsOpen={setWsOpen}
+          setWsTab={setWsTab}
+          setDocStuck={setDocStuck}
+          docWaits={docWaits}
+          setFloated={setFloated}
+          landedHere={landedHere}
+          memShut={memShut}
+          setMemHistOpen={setMemHistOpen}
+          wsTrail={wsTrail}
+          stepTrail={stepTrail}
+          memLinkNote={memLinkNote}
+          memAt={memAt}
+          setMemAt={setMemAt}
+          setMemHistAt={setMemHistAt}
+          setMemGone={setMemGone}
+          memHeard={memHeard}
+          setMemHeard={setMemHeard}
+          memUnder={memUnder}
+          setMemUnder={setMemUnder}
+        />}
         diskView={diskOpen && <DiskView
                 key={JSON.stringify(diskOpen)}
                 scope={diskOpen}

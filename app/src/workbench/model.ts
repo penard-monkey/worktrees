@@ -1,3 +1,4 @@
+import type { DocTarget } from "../doc/source";
 import { type Harness } from "../harness";
 import { type UnreportedFinish } from "../lanemark";
 import { type ComponentType } from "react";
@@ -155,3 +156,5 @@ export type Surface = "main" | "dock" | "read" | "lower";
 export type DockPatch = Partial<Omit<PlacePanels, "agent_view" | "workspace_terminal">>;
 
 export type Draft = { path: string; text: string; queued: boolean };
+
+export type MainDoc = DocTarget & { ws: string; tab: "plan" | "ideas" | "memory"; startIn?: "edit" | "title" };

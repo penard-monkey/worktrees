@@ -189,7 +189,7 @@ ok((code.match(/<MainDocument\b/g) ?? []).length === 1 && (code.match(/setMainDo
 ok((code.match(/<WorkspaceFrame\b/g) ?? []).length === 1 && (code.match(/<WorkspaceOverview\b/g) ?? []).length === 1, "the view is drawn in one place");
 // One parent for the document's life: the frame is mounted while a document is
 // open, whatever is shown, and the pane is the last child of its one slot.
-ok(/\{\(wsShown \|\| mainDoc\) && \(\s*<WorkspaceFrame\b/.test(code), "the frame stays mounted while a document is open, whatever is shown");
+ok(/return \(wsShown \|\| mainDoc\) && \(\s*<WorkspaceFrame\b/.test(code), "the frame stays mounted while a document is open, whatever is shown");
 {
   const frame = read("../src/WorkspaceFrame.tsx");
   ok((frame.match(/\{props\.doc\}/g) ?? []).length === 1 && /\{props\.doc\}\s*<\/>\s*,\s*slot\s*,/.test(frame) && /<section className="wsf"[^>]*hidden=\{!props\.shown\}>/.test(frame) && !/key=\{(props\.)?ws/.test(frame),

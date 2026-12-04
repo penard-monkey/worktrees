@@ -19,7 +19,9 @@ implementation, workspace list, selection store or navigation history.
   persists these. A future read-only settings host must supply local-state or
   no-op callbacks; this module never imports `saveSettings` or `loadSettings`.
 - Optional surrounding content as `home`, `diskView` and `workspace` nodes.
-  Main supplies its existing Home/Disk/workspace-document views. A host that
+  Main supplies its existing Home/Disk views and `WorkspaceContent`, which
+  renders the shared WorkspaceFrame and document/memory panels from explicit
+  props. A host that
   has none supplies null. WorkspaceFrame already owns the workspace's centre;
   its portal target is supplied through `setWorkspaceDockBody` as before.
 - The installed engine door/context (`ipc.ts` and `EngineGate`), shared by
