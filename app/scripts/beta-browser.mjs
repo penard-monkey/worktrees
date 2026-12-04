@@ -99,7 +99,7 @@ async function run(engine, name) {
   await setMode(page, "advanced");
   ok(await has(page, ".settings-body [data-sec=beta]"), `${tag} Advanced: Beta features is drawn on General`);
   const boxes = await page.$$eval(".settings-body [data-sec=beta] input[type=checkbox]", (b) => b.map((x) => x.closest("label")?.innerText.trim()));
-  ok(JSON.stringify(boxes) === JSON.stringify(["Ideas", "Group chat", "Workspace chats"]), `${tag} …one checkbox per beta feature, Ideas, Group chat and Workspace chats: ${JSON.stringify(boxes)}`);
+  ok(JSON.stringify(boxes) === JSON.stringify(["Ideas", "Group chat", "Workspace chats", "Where you left off"]), `${tag} …one checkbox per beta feature: ${JSON.stringify(boxes)}`);
   ok(!(await page.evaluate(() => document.querySelector(".settings-body [data-sec=beta]")?.innerText.includes("workspaces"))), `${tag} …and it no longer mentions workspaces`);
   await page.fill(".settings-search-input", "beta");
   await page.waitForTimeout(200);
@@ -121,7 +121,7 @@ async function run(engine, name) {
   ok(ideas === true, `${tag} Ideas on: ⌘⇧I opens the Ideas drawer`);
   await page.bringToFront();
 
-  // Ideas OFF again: its tab closes, it goes; workspaces stay.
+  // Ideas OFF again: its drawer closes; workspaces stay.
   await openSheet(page);
   await setMode(page, "advanced");
   await toGeneral(page);
