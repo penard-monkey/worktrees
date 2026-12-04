@@ -349,7 +349,10 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
       if (d < r[0] - 1e-9 || d > r[1] + 1e-9) fail(`a stored ${stored} is drawn at ${d.toFixed(3)} in a ${h}px column, outside ${r.map((x) => x.toFixed(3)).join("..")}`);
     }
   }
-  const split = app.slice(app.indexOf("const onLowerSplit"), app.indexOf("// ── row ──"));
+  const splitFrom = app.indexOf("const onLowerSplit");
+  const splitTo = app.indexOf("\n  };", splitFrom);
+  if (splitFrom < 0 || splitTo < 0) throw new Error("lower-slot splitter body moved");
+  const split = app.slice(splitFrom, splitTo + 6);
   if (!/const range = lowerRange\(r\.height\);/.test(split) || /clampLowerFrac\(/.test(split)) fail("the splitter is clamped to the global range, not the column's (`lowerRange`) — a release at the window minimum can hide the slot");
   else if (!bad) ok("the splitter can only release onto splits the column holds; a stored split is drawn in range");
 

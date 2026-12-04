@@ -1,9 +1,11 @@
-import { Declared, AgentSession, Place, closeKey, EMPTY_PATHS, EMPTY_PLACES, basename, nameOf, RailTab, DockRailItem, ago, HARNESS_MARK, NEXT_FILES_LAYOUT, ProjectView, Workspace, Surface, DockPatch, Draft } from "./workbench/model";
-import { TitleEditor, BranchList, BranchCombo, HeaderBranch } from "./workbench/BranchControls";
+import { type Workspace, type ProjectView, type Surface, type DockPatch, type Draft } from "./workbench/model";
+import { Workbench } from "./workbench/Workbench";
+import { Declared, AgentSession, Place, closeKey, EMPTY_PLACES, basename, nameOf, RailTab, DockRailItem, ago, HARNESS_MARK } from "./workbench/model";
+import { DockRailGroup, OffersRailButton } from "./workbench/Chrome";
+import { BranchList, BranchCombo } from "./workbench/BranchControls";
 import { UsageMeter } from "./workbench/Usage";
 import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
-import { DockRailGroup, WorkspaceDockTerminal, OffersRailButton, TmuxBanner } from "./workbench/Chrome";
-import { TerminalTabs } from "./workbench/TerminalTabs";
+
 import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle } from "./lanemark";
@@ -26,16 +28,15 @@ import { isRenameKey, laneChange, namedChange } from "./rowname";
 import { batchJobs, bytes, changedSincePush, chosenIds, connectedHubs, defaultPushHubs, holders, newestHub, projectNames, type HubDash, type SyncItem, type SyncJob } from "./hubs";
 import { destAt, destinations, GRIP_LABEL, isCurrent, resetPatch, undoOf, zoneOf, type Dest, type Geometry, type Grip, type LayoutPatch } from "./arrange";
 import { cloneSource, dirNameProblem, isCloneError, type CloneProgress } from "./clone";
-import { setTermScrollback, TerminalPane } from "./TerminalPane";
+import { setTermScrollback } from "./TerminalPane";
 import { newNotifier, onDone, onVisibility, onWaitingSnapshot, type NotifyMode } from "./notify";
 import { notify } from "./notifyhost";
-import { AgentViewSwitch, ChatPane } from "./ChatPane";
-import { LaneShareBar, LaneThread, openShareDialog, ShareDialogHost, useShareStart } from "./LaneShare";
+
+import { openShareDialog, ShareDialogHost, useShareStart } from "./LaneShare";
 import { JoinDialog } from "./JoinHost";
 import { insertReference } from "./chat";
-import { DocsPane } from "./DocsPane";
-import { PlanPane } from "./PlanPane";
-import { FilesPane, FileView, type DockAt } from "./FilesPane";
+
+import { type DockAt } from "./FilesPane";
 import { FeedbackRailButton } from "./FeedbackSection";
 import { KeepAwakeRailButton } from "./KeepAwake";
 import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
@@ -51,16 +52,15 @@ import type { PiMcpStatus } from "./PiMcpPanel";
 import type { KimiMcpStatus, KimiStatus } from "./KimiPanel";
 import type { GuidanceStatus } from "./GuidancePanel";
 import type { CrossProjectStatus } from "./CrossProjectPanel";
-import { cliSkew, initialPick, pickToWrite, PlanningChoice, type PlanningPick, type PlanningStatus } from "./PlanningPanel";
+import { initialPick, pickToWrite, PlanningChoice, type PlanningPick, type PlanningStatus } from "./PlanningPanel";
 import { needsRepair, projectTodos, todoCount, type Remedies } from "./projectTodos";
-import { StatusBody, StatusSheet } from "./StatusSheet";
+import { StatusSheet } from "./StatusSheet";
 import { installUsage, setSurface, trackChord } from "./usage";
 import { fileInfo } from "./filekind";
-import { fromDevice, instructionLine, instructionTitle, launchedTitle, deviceLabel } from "./provenance";
 
-import { handoffLine, indentOf, laneLines, laneTree, siblingSlot, subtreeOf as laneSubtree, type LaneItem } from "./lanetree";
+import { handoffLine, indentOf, laneTree, siblingSlot, subtreeOf as laneSubtree, type LaneItem } from "./lanetree";
 import { canStep as canStepNav, empty as emptyHistory, goTo as goToNav, label as labelNav, locKey, prune as pruneNav, reachable as reachableNav, record as recordNav, whereKey, WS_TAB_LABEL, type History as NavHistory, type Loc, type WsTab } from "./navHistory";
-import { agentViewFor, applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, lowerFracFor, lowerRange, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
+import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
 import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex, predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier, mentionPlan } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
 import { VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey, type NavView, type WsColor, type WsDef, type WsHit, type WsList, EVERYTHING_ELSE_ID, everythingElse } from "./workspaces";
@@ -75,7 +75,7 @@ import { privacyArea, privacyWords } from "./privacypaths";
 import { PickPlace, StartReview } from "./StartWork";
 import { useGone } from "./useGone";
 import { NoMemory, WorkspaceOverview, type DocLite, type WsParts } from "./WorkspaceOverview";
-import { WorkspaceFrame, WorkspaceTopBar } from "./WorkspaceFrame";
+import { WorkspaceFrame } from "./WorkspaceFrame";
 import { ChatDot, ChatLines, ChatsTab, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
 import { IdeaConvLines, IdeaConvSection, NavIdeaConvs } from "./IdeaConv";
 import { ProjectRequestsCard, useProjectRequests, type ProjReq } from "./ProjectRequests";
@@ -92,12 +92,12 @@ import { attentionOf, chatActivity, placeActivity, docChips, LAST_VIEW_KEY, last
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
 import { MainDocument, type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
-import { remoteHostLabel, remoteTitle, remoteWebUrl } from "./remote";
-import { PrsPane } from "./PrsPane";
-import { ageOf, prOfPlace, prsShown, prSummary, TAB_MAX_AGE_S, useProjectPrs } from "./prs";
+import { remoteHostLabel, remoteWebUrl } from "./remote";
+
+import { prsShown, TAB_MAX_AGE_S, useProjectPrs } from "./prs";
 import { setSettingsOpener, useDeviceList } from "./remoteStore";
 import { GuestToasts, GuestUnder, SharedWithMe } from "./GuestNav";
-import { GuestSpace } from "./GuestSession";
+
 import { closeShare, useGuests } from "./guest";
 import { DiskView, useDisk } from "./DiskView";
 import { gb, ownTotal, type DiskScope } from "./diskmodel";
@@ -296,6 +296,12 @@ function LaunchRefusedDialog({ refused, onClose, onForce }: {
     </div>
   </div>;
 }
+
+/** `unborn`: the repo was `git init`ed but has no commits — it lists fine, yet
+ *  no worktree can be created off an unborn branch. The nav offers the first
+ *  commit rather than letting `new_place` fail on an invalid object name. */
+/** A worktree git registers outside `.worktrees/` — `model::Stray`. */
+
 /** `app:open-doc` — a session's `show_doc` / `worktrees show`, validated by the
  *  backend's inbox drain. `line`/`col` are absent from an older CLI's ask. */
 type OpenDocEvent = { repo: string; slug: string; path: string; line?: number | null; col?: number | null };
@@ -308,6 +314,11 @@ function withEntry<T>(rec: Record<string, T>, key: string, v: T | null): Record<
   const { [key]: _gone, ...rest } = rec;
   return rest;
 }
+
+/** `name`/`private` are the registry's (`worktrees projects`): the name an
+ *  agent in another project addresses this one by. Optional so a snapshot
+ *  from an older backend still type-checks. */
+
 /** `needs_confirm` (close only): core stopped because killing this session needs
  *  the user's word, and the string is the session that would die. Not a failure
  *  — a question, so it must never reach the error banner. */
@@ -318,6 +329,7 @@ type CmdResult = { ok: boolean; code: number; output: string; slug?: string | nu
  * the sheet's Health badge), `error` means the last run did not produce a report
  * at all — in which case the other two are the last measurement, not this one. */
 type ProjectHealth = { slugs: Set<string>; issues: number; error: string | null; remedies: Remedies };
+
 const closeCtxKey = (repo: string, slug: string) => `closectx|${repo}|${slug}`;
 /** Arms that TIME OUT rather than waiting to be dismissed. The header ✕ has no
  *  popover to dismiss it at all. Both close arms are here for a second reason:
@@ -409,6 +421,9 @@ function findTarget(s: {
   return dockOk ? "dock" : null;
 }
 
+/** Where a find bar can open. "lower" is the dock's lower slot: inside `.dock`
+ *  but a surface of its own, since the upper tab is ALSO on screen. */
+
 const LIVE_TIERS = ["pinned", "active", "idle"] as const;
 const DORMANT_TIERS = ["saved", "closed", "archived", "abandoned"] as const;
 const GROUP_LABEL: Record<string, string> = {
@@ -472,6 +487,9 @@ function NavButtons({ canBack, canForward, backTitle, forwardTitle, onStep, onLi
     </span>
   );
 }
+/** What `updatePanels` may write: a place's panels less `agent_view`, which
+ *  has no global and is written by `withAgentView` alone (see PlacePanels). */
+
 /** Why a link in the memory file `from` goes nowhere, when it does. */
 const memNote = (v: MemoryView | undefined, from: string, href: string): string | null => {
   if (/^#?idea:/.test(href)) return null;
@@ -1137,6 +1155,9 @@ function fuzzyScore(query: string, hay: string): number {
   }
   return 400 - first - gaps * 5; // scattered: below any substring hit
 }
+
+/** One place's unsent prompt (lib.rs `Draft`). `queued` = the session is
+ *  mid-turn, so claude will send this text when the turn ends. */
 
 /** The one sentence a draft gets, in all three places it is shown. */
 const draftTitle = (d: Draft) =>
@@ -3544,7 +3565,6 @@ function App() {
   // The file the Plan tab is showing, reported UP by `PlanPane` so the dock
   // header's "open" button can hand it to the Files tab. Null while the tab is
   // not mounted (the pane clears it on unmount) or the place has no plan.
-  const [planPath, setPlanPath] = useState<string | null>(null);
   // ⌘⇧T bumps this → the dock's Terminal tab adds a shell (if mounted/visible).
   const [newTermToken, setNewTermToken] = useState(0);
   // ⌘F — which surface owns the find bar. Exactly ONE at a time app-wide: the
@@ -4914,7 +4934,6 @@ function App() {
   const mainSession = mainOfSel && mainHarness
     ? mainOfSel.agent_sessions?.[mainHarness].name ?? mainOfSel.tmux_session.name
     : null;
-  const [askingMain, setAskingMain] = useState(false);
   // The status chip's host, declared HERE and not up with `statusOnTile`,
   // because the footer renders under `selected && sel` — and `selected` is a
   // LOOKUP into the workspace, so it is null for the seconds between a restored
@@ -8835,35 +8854,6 @@ function App() {
   };
   const resetLayout = () => commitLayout(resetPatch(DEFAULTS), "Layout reset to Classic", { banner: false });
 
-  // ── lower-slot splitter: a GUIDE line follows the pointer and the split is
-  //    written once, on release. Live writes would refit the shell per pause
-  //    (the 80ms settle coalesces a steady drag, not a hesitant one), and every
-  //    distinct grid is a SIGWINCH and a reprinted prompt. ──
-  const [lowerGuide, setLowerGuide] = useState<number | null>(null);
-  const onLowerSplit = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const dock = (e.currentTarget as HTMLElement).closest(".dock");
-    if (!dock) return;
-    const r = dock.getBoundingClientRect();
-    // Clamped to what THIS column can hold (`lowerRange`), so a release can
-    // never turn the slot into a tab — there is no control to bring it back.
-    const range = lowerRange(r.height);
-    if (!range) return;
-    const fracAt = (y: number) => Math.min(range[1], Math.max(range[0], (r.bottom - y) / r.height));
-    const guideAt = (y: number) => setLowerGuide(Math.round(r.height * (1 - fracAt(y))));
-    guideAt(e.clientY);
-    const move = (ev: MouseEvent) => guideAt(ev.clientY);
-    const up = (ev: MouseEvent) => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      setLowerGuide(null);
-      const frac = Math.round(fracAt(ev.clientY) * 100) / 100;
-      if (frac !== settings.dock_lower_frac) updateSettings({ dock_lower_frac: frac });
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-  };
-
   // ── row ──
   // A function that draws a row, NOT a component: as one defined inside App() it
   // was a new type every render, so each render replaced every row's element, and
@@ -9785,525 +9775,144 @@ function App() {
           sat outside it as a sibling, which is precisely what made Files and
           Terminal read as app furniture pointed at a place rather than as parts
           of it. */}
-      <div className="space" style={{ order: ord.space }}>
-        {/* tmux missing is an APP-level condition, not a per-place one, so it
-            stays above the space header rather than under it. */}
-        {!tmuxOk && <TmuxBanner onRecheck={recheckTmux} />}
-        {/* A share open as a guest covers the workbench rather than replacing
-            it: the terminals underneath keep their size, so tmux sees no
-            resize, and they are as they were when the share closes. */}
-        {groupChatOn && guestOpen && <div className="guest-overlay"><GuestSpace /></div>}
-
-        {selected && sel && (
-          <>
-            <header className="topbar place-topbar">
-              {navButtons}
-              <div className="identity">
-                {/* Which workspace: where its card was clicked, and the way back. */}
-                {placeWsAll.length > 0 && (
-                  <span className="wsd-crumb" data-ws-color={placeWs ? wsColorOf(placeWs) ?? undefined : undefined}>
-                    <button className="wsf-name" data-testid="place-ws" data-track="topbar.workspace"
-                      title={placeWs ? `Back to ${placeWs.name}` : "This project is in several workspaces"}
-                      onClick={(e) => { if (placeWs) backToWs(placeWs.id); else { const r = e.currentTarget.getBoundingClientRect(); setPlaceWsPick({ x: r.left, y: r.bottom + 4 }); } }}>
-                      <span className="wsd-crumb-in"><Icons.Layers size={13} /><span className="wsf-name-t">{placeWs ? placeWs.name : `${placeWsAll.length} workspaces ▾`}</span></span>
-                    </button>
-                    <span className="topbar-proj-sep" aria-hidden="true">▸</span>
-                  </span>
-                )}
-                {/* Which project this place belongs to — the same name the nav's
-                    project header shows (`basename(root)`). `(main)` named after
-                    its own project would read "x / ◆ x", so it says it once.
-                    Display only: the separator is a real text node (a `::before`
-                    on an ellipsising span dangles) and sits OUTSIDE the name so
-                    the name can ellipsise without taking it along. */}
-                {!(selected.is_main && nameOf(selected) === basename(sel.repo)) && (
-                  <span className="topbar-proj" title={sel.repo} data-track="topbar.project">
-                    <span className="topbar-proj-name">{basename(sel.repo)}</span>
-                    <span className="topbar-proj-sep" aria-hidden="true">/</span>
-                  </span>
-                )}
-                {renaming ? (
-                  <TitleEditor
-                    key={sel.repo + "|" + sel.slug}
-                    initial={selected.declared?.title ?? ""}
-                    slug={selected.slug}
-                    onCommit={(v) => setTitle(sel.repo, sel.slug, v)}
-                    onCancel={() => setRenaming(false)}
-                  />
-                ) : (
-                  <>
-                    <b
-                      className="slug"
-                      data-track="topbar.name"
-                      title={selected.declared?.title ? "Double-click to rename" : "Double-click to name this place"}
-                      onDoubleClick={() => setRenaming(true)}
-                    >
-                      {selected.is_main ? "◆ " : ""}{nameOf(selected)}
-                    </b>
-                    {/* renamed: the slug still names the directory and the tmux
-                        session, so it stays on screen rather than being replaced
-                        — and when the branch chip is suppressed (see
-                        `showBranch`: the branch equals the slug) it stands for
-                        the branch too, which is what its title then says. */}
-                    {selected.declared?.title?.trim() ? (
-                      <span
-                        className="slug-alias"
-                        title={
-                          showBranch
-                            ? "worktree directory and tmux session name"
-                            : "worktree directory, tmux session and branch"
-                        }
-                      >
-                        {selected.slug}
-                      </span>
-                    ) : null}
-                  </>
-                )}
-                {/* On a worktree the chip IS the switcher now. `showBranch` is
-                    false whenever the branch equals the slug — the common case,
-                    and one that would have left most places with nothing to
-                    click — so the button stays and collapses to its icon there,
-                    with the name beside it standing for the branch. `(main)`
-                    keeps a plain chip: switching the branch under the main
-                    checkout is not something this row should offer. */}
-                {selected.is_main
-                  ? showBranch && <span className="branch">{selected.branch}</span>
-                  : (
-                    <HeaderBranch
-                      key={"branch|" + sel.repo + "|" + sel.slug}
-                      repo={sel.repo}
-                      slug={sel.slug}
-                      branch={selected.branch}
-                      showText={showBranch}
-                      onSwitch={doSwitch}
-                      onError={fail}
-                    />
-                  )}
-                {/* The place on its remote, one click from the branch it names.
-                    Rendered only once the base is KNOWN for this repo (see
-                    `remoteBase`): a repo with no origin gets no link at all,
-                    not a link that apologises. Which page is remote.ts's rule
-                    — the branch's tree when it is on origin, the repo home
-                    otherwise — and the tooltip says which, as the URL. */}
-                {(() => {
-                  const base = remoteBase[sel.repo];
-                  if (!base) return null;
-                  const url = remoteWebUrl(base, selected);
-                  return (
-                    <button className="icon-btn remote-link" data-track="topbar.remote" data-testid="topbar-remote"
-                      title={`Open ${remoteTitle(url)}`}
-                      onClick={() => openUrl(url).catch(fail)}>
-                      <Icons.ExternalLink size={13} />
-                    </button>
-                  );
-                })()}
-                {/* This branch's PR — by the place's LOCAL branch, never its
-                    upstream (prs.ts / core `pr_for`). Hue in the DOT only; the
-                    words stay --txt-hi/--txt-dim, the status-chip contrast rule.
-                    Goes with the other badges in the squeeze. A merged PR stays
-                    here until the place is removed: a squash-merge is invisible
-                    to git, and this is the one place that says it landed. */}
-                {!fit.tight && (() => {
-                  const pr = prOfPlace(prs.reply, sel.slug);
-                  if (!pr || !prsOn) return null;
-                  return (
-                    <button className="pr-chip" data-track="topbar.pr" data-testid="topbar-pr"
-                      title={`${prSummary(pr)} — open on GitHub`}
-                      onClick={() => openUrl(pr.url).catch(fail)}>
-                      <span className={"pr-dot " + pr.tone} aria-hidden="true" />
-                      <span className="pr-chip-num">#{pr.number}</span>
-                      <span className="pr-chip-label">{pr.label}</span>
-                    </button>
-                  );
-                })()}
-                {/* squeezed window: the badges go, not the name — every fact
-                    here is also in the nav row.
-                    No "live" badge here: the controls carry one already (it
-                    doubles as the Close affordance), and the header said it
-                    twice, a hand's width apart.
-                    ↓ is main-only, for the same reason as the nav glyphs: on a
-                    worktree "the base moved" is not news. `is_main && behind`
-                    also decides whether the badge renders at all, so a clean
-                    worktree whose base advanced shows nothing rather than "↑0".
-                    The lifecycle chip only speaks when it disagrees with the
-                    dot — "active" beside a live session is a label for a fact
-                    already on screen. */}
-                {!fit.tight && (
-                  <span className="status-cluster">
-                    {selected.dirty && <span className="s dirty">● {selected.dirty_files ?? ""}</span>}
-                    {(!!selected.ahead || (selected.is_main && !!selected.behind)) && (
-                      <span className="s ab" title="vs the base branch">
-                        {selected.ahead ? `↑${selected.ahead}` : ""}
-                        {selected.ahead && selected.is_main && selected.behind ? " " : ""}
-                        {selected.is_main && selected.behind ? `↓${selected.behind}` : ""}
-                      </span>
-                    )}
-                    {selected.lifecycle_effective !== "active" && (
-                      <span className={"life " + selected.lifecycle_effective}>{selected.lifecycle_effective}</span>
-                    )}
-                    {/* Its line (lane-children §8): who started it, where it was
-                        moved, where its reports go, how many lanes it started.
-                        One row here, every line in the tooltip; a click goes to
-                        the starter when it is a place of this project. */}
-                    {(() => {
-                      const here = ws?.projects.find((v) => v.root === sel.repo)?.snapshot?.places ?? [];
-                      const lines = laneLines(selected.lineage, (slug) => {
-                        const p = here.find((x) => x.slug === slug);
-                        return !!p && !p.tmux_session.up;
-                      }, (at) => new Date(at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }), (addr) => {
-                        // `workspace:<ws>/<chat>`: its title, when this window has its list.
-                        const m = /^workspace:([^/]+)\/(.+)$/.exec(addr);
-                        return m ? wsChats.of(m[1])?.chats.find((c) => c.id === m[2])?.title ?? null : null;
-                      });
-                      if (!lines.length) return null;
-                      const st = selected.lineage?.starter;
-                      const to = st && "place" in st && !st.project && !st.chat && !st.removed ? here.find((x) => x.slug === st.place) ?? null : null;
-                      return to ? (
-                        <button type="button" className="s lane-line link" data-testid="lane-line" title={lines.join("\n")}
-                          onClick={() => selectPlace(sel.repo, to)}>↳ {lines.join(" · ")}</button>
-                      ) : <span className="s lane-line" data-testid="lane-line" title={lines.join("\n")}>↳ {lines.join(" · ")}</span>;
-                    })()}
-                    {/* §7.3: an instruction file a paired device wrote here,
-                        marked out of band — never inside the file. */}
-                    {fromDevice(selected.declared?.last_remote_instruction) && (
-                      <span className="s remote-edit" data-testid="remote-instruction"
-                        title={instructionTitle(selected.declared!.last_remote_instruction!)}>
-                        <span className="remote-dot" aria-hidden="true" />
-                        {instructionLine(selected.declared!.last_remote_instruction!)}
-                      </span>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              <div className="controls">
-                {/* the dock toggle moved to the right rail — it lives next to
-                    the thing it opens, and no longer collides with the Places ▤ */}
-                {selected.tmux_session.up ? (
-                  <>
-                    <span className="live-badge" title="session live"><span className="status-dot on" /> live</span>
-                    {/* Which profile this LIVE session is actually running, and
-                        whether it has drifted from the profile as edited since.
-                        Deliberately says "rules/model/MCP": skills are symlinked
-                        and reach a running session already, so claiming the badge
-                        covers them would be a lie. */}
-                    {selected.profile_name || selected.profile_stale ? (
-                      <span
-                        className={"live-badge profile-badge" + (selected.profile_stale ? " stale" : "")}
-                        title={
-                          !selected.profile_stale
-                            ? `AI profile: ${selected.profile_name}`
-                            : selected.profile_name
-                              ? `This session started with an older version of “${selected.profile_name}”. Restart it to apply your rules/model/MCP edits (skill edits already apply).`
-                              // Started before a profile was bound to this repo:
-                              // the backend flags it stale with no name, and the
-                              // badge used to render nothing at all for it.
-                              : "This session started before a profile was bound to this repo. Restart it to apply that profile."
-                        }
-                      >
-                        {selected.profile_name ?? "unprofiled"}
-                        {selected.profile_stale ? " · restart to apply" : ""}
-                      </span>
-                    ) : null}
-                    {/* §7.5: this live agent was launched from a paired device. */}
-                    {fromDevice(selected.declared?.launched_by) && (
-                      <span className="live-badge device-badge" data-testid="launched-by"
-                        title={launchedTitle(selected.declared!.launched_by!)}>
-                        from {deviceLabel(selected.declared!.launched_by!)}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <button className="enter-btn with-icon" onClick={() => enterPlace(sel.repo, selected)}>Enter <Icons.ChevronRight size={13} /></button>
-                )}
-                {!settings.quiet_chrome && <button className={"icon-btn" + (selected.declared?.pinned ? " on" : "")} data-track="place.pin" title={selected.declared?.pinned ? "unpin" : "pin"}
-                  onClick={() => togglePin(sel.repo, selected)}>
-                  <Icons.Pin filled={!!selected.declared?.pinned} />
-                </button>}
-
-                {/* Show all restores the original header menu. The row menu
-                    holds these actions in both modes. */}
-                {!settings.quiet_chrome && <div className="menu-wrap">
-                  <button className="ctrl icon-only" title="more actions" onClick={() => (menu === "more" ? closeMenu() : (setConfirmRm(null), setMenu("more")))}><Icons.Ellipsis /></button>
-                  {menu === "more" && (
-                    <div className="popover right">
-                      {groupChatOn && shareStart(sel.repo, sel.slug) && (
-                        <button className="pop-item" data-testid="topbar-share" onClick={() => { closeMenu(); openShareDialog(sel.repo, sel.slug); }}>
-                          Share this session…
-                        </button>
-                      )}
-                      {selected.tmux_session.up && (
-                        confirmRm === closeKey(sel.repo, sel.slug) ? (
-                          <button className="pop-item danger armed"
-                            data-track="place.close.confirm"
-                            title={`${closeSess} was adopted, not opened under this repo's name — killing it takes the WHOLE session, every window and pane in it`}
-                            onClick={() => closeFromMenu(sel.repo, sel.slug, true)}>Kill {closeSess} — whole session?</button>
-                        ) : (
-                          <button className="pop-item" title="end the tmux session — the worktree stays"
-                            onClick={() => closeFromMenu(sel.repo, sel.slug, false)}>Close session</button>
-                        )
-                      )}
-                      {liveHere.length === 1 && (
-                        <button className="pop-item" data-testid="topbar-switch-agent" onClick={() => {
-                          closeMenu();
-                          openSwitch(liveHere[0]);
-                        }}>
-                          Switch agent…
-                        </button>
-                      )}
-                      {/* Live sessions only. A session-less place shows the same
-                          check inline in the main window (it is all that is
-                          there), so the item would open a sheet over a copy of
-                          itself. */}
-                      {selected.tmux_session.up && (
-                        <button className="pop-item" data-testid="topbar-status"
-                          onClick={() => openStatus(sel.repo, sel.slug)}>Status check…</button>
-                      )}
-                      <button className="pop-item" onClick={() => { closeMenu(); setRenaming(true); }}>
-                        {selected.declared?.title ? "Rename…" : "Name this place…"}
-                      </button>
-                      {selected.declared?.title && (
-                        <button className="pop-item" onClick={() => { closeMenu(); setTitle(sel.repo, sel.slug, ""); }}>
-                          Clear name (show <code>{selected.slug}</code>)
-                        </button>
-                      )}
-                      <button className="pop-item" onClick={() => copyText(selected.path)}>Copy path</button>
-                      {!selected.is_main && (
-                        <button className="pop-item danger" data-testid="topbar-remove" onClick={removeSelected}>
-                          Remove worktree…
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>}
-              </div>
-            </header>
-          </>
-        )}
-
-        {/* ── space body: terminal and dock, side by side under the header ──
-            `position: relative` lives here now (it used to be on `.main`) so it
-            anchors the reading overlay — which therefore reaches across the
-            dock for free, instead of needing a negative inline offset. */}
-        {workspaceLabel && wsShown && !diskOpen && (
-          <WorkspaceTopBar ws={workspaceLabel} navButtons={navButtons} onMenu={(e) => wsMenuAt(e, wsShown.id)}
-            newChat={wsChatsOn && (wsChats.of(wsShown.id)?.chats.length ?? 0) > 0 ? {
-              busy: wsStart?.ws === wsShown.id && wsStart.why === null,
-              run: () => void startChat(wsShown.id), more: chatMore(wsShown.id, "ws-frame-new-chat-more"),
-            } : null} />
-        )}
-        <div className="space-body" ref={spaceRef}>
-          <main className="main">
-            {diskOpen ? (
-              <DiskView
-                key={JSON.stringify(diskOpen)}
-                scope={diskOpen}
-                path={diskPath}
-                pick={setDiskPath}
-                // No topbar over Home or a workspace view: Disk carries ‹ › itself.
-                navButtons={selected && sel ? null : navButtons}
-                projects={(ws?.projects ?? []).filter((p) => p.ok && p.snapshot).map((p) => ({
-                  root: p.root, name: p.name ?? basename(p.root),
-                  places: p.snapshot!.places.map((x) => ({ slug: x.slug, path: x.path, last_commit_epoch: x.last_commit_epoch })),
-                }))}
-                workspaces={wsList ? wsList.workspaces.map((w) => ({ id: w.id, name: w.name, projects: w.projects.map((x) => ({ root: x.root })) })) : null}
-                byWorkspace={navView === "workspaces"}
-                busy={busyPaths}
-                disk={disk}
-                open={openDisk}
-                close={closeDisk}
-                onError={fail}
-              />
-            ) : selected && sel ? (
-              <>
-                {liveHere.length === 0 && !selected.tmux_session.up && (
-                  <div className="agent-actions" aria-label="Agents in this place">
-                    {HARNESSES.map((provider) => (
-                      <button key={provider} className="ctrl sm" onClick={() => requestOpenAgent(provider)}>
-                        Open {HARNESS_LABEL[provider]}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {liveHere.length > 0 ? (
-                  <div className="agent-grid">
-                    {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => {
-                      const viewKey = sel.repo + "|" + sel.slug;
-                      const chatOn = settingsReady && settings.chat_view && agentViewFor(settings, viewKey, provider) === "chat";
-                      return (
-                      <div className="agent-cell" key={provider} onFocusCapture={() => setActiveProvider(provider)}>
-                        <div className="agent-label">
-                          {/* Only beside an open reference column: with it closed there
-                              is nothing to be left or right of, and a drop would move
-                              something nobody can see. */}
-                          {dockShown && <button {...gripProps("agent")}><Icons.GripVertical size={12} /></button>}
-                          <span className="agent-name">
-                            {HARNESS_LABEL[provider]}
-                            {selectedAgents?.[provider].model && (
-                              <span className="agent-model" title="the model this session last replied with">
-                                {selectedAgents[provider].model}
-                              </span>
-                            )}
-                          </span>
-                          {settingsReady && settings.chat_view && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
-                        </div>
-                        {groupChatOn && <LaneShareBar repo={sel.repo} slug={sel.slug} harness={provider} up={!!selectedAgents?.[provider].up} />}
-                        <div className="agent-row">
-                        {/* The terminal stays mounted under the chat — hidden and
-                            inert, at its own size — so no resize reaches the pty
-                            and the way back keeps its scrollback. */}
-                        <div className={"agent-body" + (chatOn ? " chatting" : "")}>
-                          <div className="agent-term" inert={chatOn || undefined}>
-                            <TerminalPane key={selectedAgents![provider].name + ":" + engineGen} provider={provider} session={selectedAgents![provider].name}
-                              termVersion={termVersion} focusToken={termFocus} focusEnabled={provider === planProvider && !chatOn}
-                              root={selected.path} onOpenPath={openPathFromTerm} onError={fail}
-                              findOpen={findOn === "main" && !chatOn} findToken={findToken} onFindClose={closeFind} />
-                          </div>
-                          {chatOn && (
-                            <ChatPane key={viewKey} repo={sel.repo} slug={sel.slug} path={selected.path}
-                              provider={provider} session={selectedAgents![provider].name}
-                              activity={busyPaths.has(selected.path) ? "busy"
-                                : (waitingBy ? !!waitingBy[provider]?.has(selected.path) : waitingPaths.has(selected.path)) ? "waiting" : ""}
-                              doneAt={donePaths.get(selected.path) ?? 0}
-                              paneDraft={draftPaths.get(selected.path) ?? null}
-                              uiRem={settings.ui_rem}
-                              onTerminal={() => setChatView(viewKey, provider, false)}
-                              onOpenPath={(path, at) => openPathFromTerm(path, at.line, at.col)}
-                              reloadToken={placesToken} onError={fail} />
-                          )}
-                        </div>
-                        {groupChatOn && <LaneThread repo={sel.repo} slug={sel.slug} session={selectedAgents![provider].name} up={!!selectedAgents?.[provider].up}
-                          askNote={settings.use_these_ask_note} onNeverAsk={() => updateSettings({ use_these_ask_note: false })} />}
-                        </div>
-                      </div>
-                      );
-                    })}
-                  </div>
-                ) : selected.tmux_session.up ? (
-                  /* A session with no agent in it: the launch stopped in the
-                     shell before the agent ran (an rc file's question, such as
-                     oh-my-zsh's update prompt, 2026-11-26). The snapshot's
-                     agent rows count agent panes only, so this used to fall
-                     through to "No live session" with no terminal, and nothing
-                     the user typed could reach the question. */
-                  <div className="agent-grid">
-                    <div className="agent-cell" data-testid="place-no-agent">
-                      <p className="agent-stalled" role="status">
-                        <b>The agent did not start here.</b> Its terminal is below. The shell may be waiting on a question, such as an update prompt. Answer it there.
-                      </p>
-                      <div className="agent-row">
-                        <div className="agent-body">
-                          <div className="agent-term">
-                            <TerminalPane key={selected.tmux_session.name + ":" + engineGen} session={selected.tmux_session.name}
-                              termVersion={termVersion} focusToken={termFocus}
-                              root={selected.path} onOpenPath={openPathFromTerm} onError={fail}
-                              findOpen={findOn === "main"} findToken={findToken} onFindClose={closeFind} />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  /* No session, so nothing is competing for this space — and the
-                     one question a place with no session raises is whether it is
-                     still worth having. So the whole status check lives here,
-                     under the Enter hero, rather than behind a menu item: this
-                     IS the check, so the menu item that would open a second copy
-                     of it drops out (the topbar ⋯, and the nav/Home right-click
-                     menu — the latter only for THIS place, since that menu also
-                     opens over places whose check is nowhere on screen). Places
-                     WITH a session keep the sheet, which is right when the
-                     terminal owns the window. */
-                  /* `term-empty-scroll` is the modifier that turns `.term-empty`
-                     into a scroller. The base class is shared with the dock's
-                     two shell empty-states, where the card must stay small and
-                     centred on both axes — so the scrolling belongs to this
-                     instance, not to the class. */
-                  <div className="term-empty term-empty-scroll">
-                    {/* Keyed by place: switching selection remounts the body, so
-                        its per-place state (report, the read it fetched) can
-                        never be carried over onto a different worktree. Same
-                        trick as the StatusSheet's key below. */}
-                    <div className="term-status" key={sel.repo + "|" + sel.slug}>
-                      <div className="term-empty-card">
-                        <div className="te-title">No live session for <b>{selected.slug}</b></div>
-                        <button className="enter-btn big with-icon" onClick={() => enterPlace(sel.repo, selected)}>Enter <Icons.ChevronRight size={13} /> to start</button>
-                      </div>
-                      {/* ONE StatusBody on screen at a time, and the sheet wins
-                          while it is open. `statusSheet` is tied to neither the
-                          selection nor session liveness, so it can be up over
-                          this host — the sheet's own place lost its session
-                          under it, or it was opened from another place's
-                          right-click menu — and two mounted bodies mean every
-                          `status-*` testid twice (the harness selects on them),
-                          two concurrent place_health fan-outs and two Ask
-                          Claude buttons for one place. Suppressing THIS one is
-                          the cheap half: it is behind a scrim and unreadable
-                          anyway, it remounts from `healthCache` the instant the
-                          sheet closes, and an "Ask Claude" it had in flight is
-                          not lost — `ai_status_report` writes the read to the
-                          store, so the next sweep returns it as `declared`. */}
-                      {!statusSheet && <StatusBody
-                        repo={sel.repo}
-                        slug={sel.slug}
-                        // The hero above is Enter; the act-on-it row drops its own.
-                        hideEnter
-                        onEnter={() => enterPlace(sel.repo, selected)}
-                        // ⚠ set_lifecycle, never patchDeclared: `lifecycle_effective`
-                        // is reconciled server-side, so an optimistic patch here would
-                        // show a label the backend may not agree with. Same rule as the
-                        // sheet below and the ctx menu.
-                        onLifecycle={(label) => {
-                          mutate(invoke("set_lifecycle", { repo: sel.repo, slug: sel.slug, label }));
-                        }}
-                        onRemove={() => openRemove(sel.repo, sel.slug)}
-                        onCopy={copyText}
-                        declared={selected.declared ?? null}
-                        // patchDeclared FIRST, refresh second — the ordering is
-                        // load-bearing for the same reason it is at the sheet's render
-                        // site below: the patch is what stops a `list_workspace` sweep
-                        // that was already in flight when the backend wrote the store
-                        // from landing afterwards with pre-write declared state and
-                        // blanking the report for a poll.
-                        onReport={(r) => {
-                          patchDeclared(sel.repo, sel.slug, { status_report: r });
-                          refresh();
-                        }}
-                      />}
-                    </div>
-                  </div>
-                )}
-
-                {/* What is left of the status bar. The branch switcher moved
-                    into the header chip (where it is reachable from Home-less
-                    places and from every usage placement), and the tmux facts
-                    were deleted outright — "up" is the nav dot, "pane0 claude"
-                    is the agent dot, and the session name is the prefix plus the
-                    slug already in the header. So the row exists only when it
-                    is the usage meter's host: the meter, when there is usage to
-                    show, and the status chip and the remote-access notice, which
-                    follow the meter here (`statusChipHost`, `remoteNoticeHost`).
-                    The chip and the notice share the far end (`.bar-end`), the
-                    notice last: the chip comes and goes with Claude's health,
-                    and the notice stays put while remote access is on. */}
-                {((settings.usage_place === "footer" && usage.info) || statusChipHost === "footer" || remoteNoticeHost === "footer") && (
-                  <footer className="statusbar">
-                    {settings.usage_place === "footer" && usage.info && (
-                      <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="line" side="up" />
-                    )}
-                    {((statusChipHost === "footer" && claudeStatus) || remoteNoticeHost === "footer") && (
-                      <span className="bar-end">
-                        {statusChipHost === "footer" && claudeStatus && (
-                          <StatusChip info={claudeStatus} side="up" onError={fail} />
-                        )}
-                        {remoteNoticeHost === "footer" && remoteNotice && <RemoteNotice st={remoteNotice} />}
-                      </span>
-                    )}
-                  </footer>
-                )}
-              </>
-            ) : wsShown ? null : (
-              /* Home scrolls in its own box. Without it a briefing taller
+      <Workbench
+        ord={ord}
+        tmuxOk={tmuxOk}
+        recheckTmux={recheckTmux}
+        groupChatOn={groupChatOn}
+        guestOpen={guestOpen}
+        selected={selected}
+        sel={sel}
+        navButtons={navButtons}
+        placeWsAll={placeWsAll}
+        placeWs={placeWs}
+        backToWs={backToWs}
+        setPlaceWsPick={setPlaceWsPick}
+        renaming={renaming}
+        setTitle={setTitle}
+        setRenaming={setRenaming}
+        showBranch={showBranch}
+        doSwitch={doSwitch}
+        fail={fail}
+        remoteBase={remoteBase}
+        fit={fit}
+        prs={prs}
+        prsOn={prsOn}
+        ws={ws}
+        wsChats={wsChats}
+        selectPlace={selectPlace}
+        enterPlace={enterPlace}
+        settings={settings}
+        togglePin={togglePin}
+        menu={menu}
+        closeMenu={closeMenu}
+        setConfirmRm={setConfirmRm}
+        setMenu={setMenu}
+        shareStart={shareStart}
+        confirmRm={confirmRm}
+        closeSess={closeSess}
+        closeFromMenu={closeFromMenu}
+        liveHere={liveHere}
+        openSwitch={openSwitch}
+        openStatus={openStatus}
+        copyText={copyText}
+        removeSelected={removeSelected}
+        workspaceLabel={workspaceLabel}
+        wsShown={wsShown}
+        diskOpen={diskOpen}
+        wsMenuAt={wsMenuAt}
+        wsChatsOn={wsChatsOn}
+        wsStart={wsStart}
+        startChat={startChat}
+        chatMore={chatMore}
+        spaceRef={spaceRef}
+        requestOpenAgent={requestOpenAgent}
+        planProvider={planProvider}
+        selectedAgents={selectedAgents}
+        settingsReady={settingsReady}
+        setActiveProvider={setActiveProvider}
+        dockShown={dockShown}
+        gripProps={gripProps}
+        setChatView={setChatView}
+        engineGen={engineGen}
+        termVersion={termVersion}
+        termFocus={termFocus}
+        openPathFromTerm={openPathFromTerm}
+        findOn={findOn}
+        findToken={findToken}
+        closeFind={closeFind}
+        busyPaths={busyPaths}
+        waitingBy={waitingBy}
+        waitingPaths={waitingPaths}
+        donePaths={donePaths}
+        draftPaths={draftPaths}
+        placesToken={placesToken}
+        updateSettings={updateSettings}
+        statusSheet={statusSheet}
+        mutate={mutate}
+        openRemove={openRemove}
+        patchDeclared={patchDeclared}
+        refresh={refresh}
+        usage={usage}
+        statusChipHost={statusChipHost}
+        remoteNoticeHost={remoteNoticeHost}
+        claudeStatus={claudeStatus}
+        remoteNotice={remoteNotice}
+        wsDock={wsDock}
+        workspacePanelTitle={workspacePanelTitle}
+        railTab={railTab}
+        dockLeft={dockLeft}
+        onDockResize={onDockResize}
+        DOCK_RAIL={DOCK_RAIL}
+        shownTab={shownTab}
+        reloadFiles={reloadFiles}
+        openDockFile={openDockFile}
+        updatePanels={updatePanels}
+        mainOfSel={mainOfSel}
+        mainSession={mainSession}
+        mainHarness={mainHarness}
+        setNotice={setNotice}
+        selectSlug={selectSlug}
+        dockWorkspace={dockWorkspace}
+        workedAt={workedAt}
+        pageVisible={pageVisible}
+        activityOf={activityOf}
+        eff={eff}
+        planning={planning}
+        docsBaseline={docsBaseline}
+        setDocsCollapsed={setDocsCollapsed}
+        pickDoc={pickDoc}
+        docsPick={docsPick}
+        docsKnown={docsKnown}
+        dockFile={dockFile}
+        revealToken={revealToken}
+        dockAt={dockAt}
+        clearDockAt={clearDockAt}
+        editIn={editIn}
+        setReading={setReading}
+        newTermToken={newTermToken}
+        hydratedTick={hydratedTick}
+        renameTermTab={renameTermTab}
+        setTermTabs={setTermTabs}
+        setTermTab={setTermTab}
+        navShellGoto={navShellGoto}
+        onTermFront={onTermFront}
+        lowerOn={lowerOn}
+        spaceH={spaceH}
+        lowerFocus={lowerFocus}
+        setWorkspaceDockBody={setWorkspaceDockBody}
+        wsTerminal={wsTerminal}
+        wsTerminalAvailable={wsTerminalAvailable}
+        reading={reading}
+        merged={merged}
+        dockRailItems={dockRailItems}
+        dockLower={dockLower}
+        dockWhy={dockWhy}
+        railMarks={railMarks}
+        onDockRailPick={onDockRailPick}
+        offers={offers}
+        showReleaseNotes={showReleaseNotes}
+        home={              /* Home scrolls in its own box. Without it a briefing taller
                  than the pane overflowed `.main` and was clipped with nothing
                  to scroll (measured: in a 900×420 window the last resume row
                  ended at y 534 and its Enter could not be hit).
@@ -10366,9 +9975,8 @@ function App() {
                     ))}
                   </div>
                 </div>
-              </div>
-            )}
-            {(wsShown || mainDoc) && (
+              </div>}
+        workspace={(wsShown || mainDoc) && (
               <WorkspaceFrame
                 shown={wsShown !== null && !diskOpen}
                 ws={workspaceLabel}
@@ -10507,423 +10115,26 @@ function App() {
                 )}
               />
             )}
-          </main>
-
-          {/* ── right dock: Files (browse + edit) / Terminal (embedded shell) ──
-              A flex sibling of `main` inside the space body — no longer a grid
-              column of its own. That is what puts it under the space header
-              instead of beside it.
-
-              And it is why `dock_side` reaches it with an `order` of its own
-              rather than through `shell` above: that array orders the GRID's
-              children, and the dock is not one of them. `.reading` is
-              `position: absolute; inset: 0` against `.space-body`, so it keeps
-              covering terminal and dock together either way round. */}
-          {(wsDock || (dockShown && selected && sel)) && (
-            <aside className={wsDock ? "dock ws-dock wsf" : "dock"} id={wsDock ? "workspace-dock" : undefined}
-              aria-label={wsDock ? workspacePanelTitle : undefined} data-ws-color={wsDock ? workspaceLabel?.color ?? undefined : undefined}
-              data-testid={wsDock ? "ws-dock" : undefined} data-panel={wsDock ? railTab : undefined}
-              hidden={!dockShown} style={{ order: dockLeft ? -1 : 0, flex: `0 0 ${fit.dockW}px` }}>
-              <div className="dock-resizer" onMouseDown={onDockResize} />
-              {selected && sel && <>
-              <div className="dock-tabs">
-                <button {...gripProps("reference")}><Icons.GripVertical size={13} /></button>
-                <span className="dock-title">{DOCK_RAIL.find((d) => d.key === shownTab)?.title ?? "Files"}</span>
-                <span className="dock-spacer" />
-                {shownTab === "files" && (
-                  <>
-                    <button
-                      className="ctrl sm icon-only"
-                      aria-label="Refresh the file tree"
-                      title="Re-list files from disk"
-                      onClick={reloadFiles}
-                    >
-                      ↻
-                    </button>
-                    <button
-                      className={"ctrl sm icon-only" + (settings.files_show_ignored ? " on" : "")}
-                      aria-label={`Gitignored files: ${settings.files_show_ignored ? "shown" : "hidden"}. Click to toggle.`}
-                      aria-pressed={settings.files_show_ignored}
-                      data-track="files.ignored"
-                      title={settings.files_show_ignored
-                        ? "Hide gitignored files"
-                        : "Show gitignored files (build output, working notes)"}
-                      onClick={() => updateSettings({ files_show_ignored: !settings.files_show_ignored })}
-                    >
-                      {/* Filled when nothing is being withheld. The `on` class alone
-                          is a tint, and a tint is not enough to notice that a tree
-                          IS hiding entries — which is the state that misleads. */}
-                      {settings.files_show_ignored ? "◉" : "◌"}
-                    </button>
-                    {/* Beside show-ignored because they are the same kind of
-                        control — both decide what the listing WITHHOLDS — and
-                        both say so with a filled/hollow glyph rather than a
-                        tint, because a tree that is hiding entries looks
-                        identical to a tree that has none.
-                        Their POLARITY is deliberately opposite, though: this one
-                        fills when the filter is ON, show-ignored fills when it
-                        is withholding NOTHING. Each glyph is filled in the state
-                        its own label describes — "changed files only" is a thing
-                        you switch on, "gitignored files shown" is a thing you
-                        switch off — and filling both on "withholding" would make
-                        this one read as inactive exactly when it is doing most. */}
-                    <button
-                      className={"ctrl sm icon-only" + (settings.files_changed_only ? " on" : "")}
-                      aria-label={`Changed files only: ${settings.files_changed_only ? "on" : "off"}. Click to toggle.`}
-                      aria-pressed={settings.files_changed_only}
-                      data-track="files.changed"
-                      title={settings.files_changed_only
-                        ? "Show every file again"
-                        : "Show only what this branch changed"}
-                      onClick={() => updateSettings({ files_changed_only: !settings.files_changed_only })}
-                    >
-                      {settings.files_changed_only ? "◆" : "◇"}
-                    </button>
-                    <button
-                      className="ctrl sm icon-only"
-                      aria-label={`Files layout: ${settings.files_layout}. Click to cycle.`}
-                      data-track="files.layout"
-                      title={`Layout: ${settings.files_layout} — click to cycle (auto → stacked → side by side)`}
-                      onClick={() => updateSettings({ files_layout: NEXT_FILES_LAYOUT[settings.files_layout] })}
-                    >
-                      {settings.files_layout === "auto" ? "A" : settings.files_layout === "stack" ? "▤" : "▥"}
-                    </button>
-                  </>
-                )}
-                {shownTab === "docs" && (
-                  <button
-                    className="ctrl sm icon-only"
-                    aria-label="Refresh the documentation index"
-                    title="Re-walk this place for documents"
-                    data-track="docs.refresh"
-                    onClick={reloadFiles}
-                  >
-                    ↻
-                  </button>
-                )}
-                {shownTab === "prs" && prs.reply?.state === "ok" && (
-                  <button
-                    className="ctrl sm prs-refresh"
-                    aria-label="Refresh pull requests"
-                    title={prs.reply.fetched_at
-                      ? `Fetched ${new Date(prs.reply.fetched_at).toLocaleTimeString()} — click to refresh`
-                      : "Refresh"}
-                    data-track="dock.prs.refresh"
-                    onClick={() => prs.refresh(0)}
-                  >
-                    ↻ {prs.reply.fetched_at ? ageOf(new Date(prs.reply.fetched_at).toISOString()) : ""}
-                  </button>
-                )}
-                {shownTab === "plan" && (
-                  <>
-                    {planPath && (
-                      <button
-                        className="ctrl sm icon-only"
-                        aria-label="Open the plan in the Files tab"
-                        title="Open this file in the Files tab"
-                        data-track="dock.plan.open"
-                        onClick={() => { openDockFile(planPath); updatePanels({ dock_tab: "files", dock_open: true }); }}
-                      >
-                        {/* The Files tab's own rail icon: it says WHERE this goes. */}
-                        <Icons.Folder size={13} />
-                      </button>
-                    )}
-                    {planPath && mainOfSel && (
-                      <button
-                        className="ctrl sm"
-                        data-track="dock.plan.ask_main"
-                        disabled={!mainSession || askingMain}
-                        title={mainSession && mainHarness
-                          ? `Put a fixed prompt at (main)'s ${HARNESS_LABEL[mainHarness]} prompt asking it to review this place's progress and update its brief and plan. Switches to (main); nothing is sent until you press Enter there.`
-                          : mainOfSel.tmux_session.up
-                            ? "(main)'s session is up but no agent is running in it — start an agent session in (main) first"
-                            : "(main) has no session — open it first"}
-                        onClick={() => {
-                          if (!mainSession || askingMain) return;
-                          setAskingMain(true);
-                          const repo = sel.repo;
-                          invoke("plan_ask_main", { root: selected.path, session: mainSession, provider: mainHarness })
-                            .then(() => {
-                              setNotice("Prompt pasted into (main) — press Enter there to send it.");
-                              selectSlug(repo, mainOfSel.slug);
-                            })
-                            .catch(fail)
-                            .finally(() => setAskingMain(false));
-                        }}
-                      >
-                        Ask (main)
-                      </button>
-                    )}
-                    <button
-                      className="ctrl sm icon-only"
-                      aria-label="Refresh the plan"
-                      title="Re-read this place's plan"
-                      data-track="dock.plan.refresh"
-                      onClick={reloadFiles}
-                    >
-                      ↻
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="dock-body">
-                {shownTab === "workspace" ? dockWorkspace() : shownTab === "prs" ? (
-                  // Keyed on the project: the list is the project's, the same
-                  // from any of its places, so a place switch keeps its open
-                  // groups.
-                  prs.reply && prsOn && settings.pull_requests ? (
-                    <PrsPane
-                      key={sel.repo}
-                      reply={prs.reply}
-                      slug={sel.slug}
-                      placeName={(slug) => {
-                        const pl = (ws?.projects.find((pv) => pv.root === sel.repo)?.snapshot?.places ?? EMPTY_PLACES).find((x) => x.slug === slug);
-                        return pl ? nameOf(pl) : slug;
-                      }}
-                      onSelectPlace={(slug) => selectSlug(sel.repo, slug)}
-                      onError={fail}
-                    />
-                  ) : (
-                    // only until the effect beside `prsGone` moves this place
-                    // to Files, or the first answer for this project lands
-                    <div className="prs-empty" data-testid="prs-empty" data-state="none" />
-                  )
-                ) : shownTab === "plan" ? (
-                  // Keyed on the place like DocsPane: a switch remounts, so no
-                  // previous place's plan can paint under the new place's name.
-                  <PlanPane
-                    key={sel.repo + "|" + sel.slug}
-                    root={selected.path}
-                    repo={sel.repo}
-                    slug={sel.slug}
-                    place={selected}
-                    agentSession={selectedAgents?.[planProvider].up ? selectedAgents[planProvider].name : null}
-                    agentProvider={planProvider}
-                    workedEpoch={workedAt(selected)}
-                    reloadToken={placesToken}
-                    pageVisible={pageVisible}
-                    activity={activityOf(selected)}
-                    draft={draftPaths.get(selected.path)?.text}
-                    mdZoom={eff.files_md_zoom}
-                    onOpen={(p, at) => { openDockFile(p, at); updatePanels({ dock_tab: "files", dock_open: true }); }}
-                    onPlanPath={setPlanPath}
-                    cliSkew={cliSkew(planning)}
-                    onError={fail}
-                  />
-                ) : shownTab === "docs" ? (
-                  // Keyed on the place: the index, the filter and the selection
-                  // are all per place, and remounting is cheaper than five
-                  // reset effects that each have to remember to exist.
-                  <DocsPane
-                    key={sel.repo + "|" + sel.slug}
-                    root={selected.path}
-                    repo={sel.repo}
-                    slug={sel.slug}
-                    place={selected}
-                    reloadToken={placesToken}
-                    pageVisible={pageVisible}
-                    seenEpoch={docsBaseline(selected)}
-                    // The tree's collapsed directories, per place. Its own
-                    // record rather than a `place_panels` field — a set of
-                    // directory paths from one worktree means nothing in
-                    // another, and `panelsFor` would make it a seed (the note
-                    // on `docs_collapsed` in settings.ts has the long version).
-                    collapsed={(settings.docs_collapsed ?? {})[placeKey(sel.repo, sel.slug)] ?? EMPTY_PATHS}
-                    onCollapsed={(paths) => setDocsCollapsed(sel.repo, sel.slug, paths)}
-                    // Phase 1's Read action: the file goes to the Files tab's
-                    // renderer, which has done markdown since v0.8.0. The dock
-                    // is controlled from here (`dockFile`), so this needs no
-                    // new plumbing — it sets the same state a tree row does.
-                    // Choosing a document is a step of its own: the list's
-                    // entry is amended to name it (Back comes back to it
-                    // chosen), then the file opens in Files, a new entry.
-                    onOpen={(p) => { pickDoc(sel.repo, sel.slug, p); openDockFile(p); updatePanels({ dock_tab: "files", dock_open: true }); }}
-                    sel={docsPick[placeKey(sel.repo, sel.slug)] ?? null}
-                    onIndex={(paths) => { docsKnown.current[placeKey(sel.repo, sel.slug)] = new Set(paths); }}
-                    onError={fail}
-                    findOpen={findOn === "dock"}
-                    findToken={findToken}
-                    onFindClose={closeFind}
-                  />
-                ) : shownTab === "files" ? (
-                  <FilesPane
-                    root={selected.path}
-                    openPath={dockFile}
-                    revealToken={revealToken}
-                    at={dockAt}
-                    onAtClear={clearDockAt}
-                    dockW={fit.dockW}
-                    layout={settings.files_layout}
-                    splitPct={settings.files_split_pct}
-                    stackPct={settings.files_stack_pct}
-                    onSplitPct={(v, o) => updateSettings(o === "split" ? { files_split_pct: v } : { files_stack_pct: v })}
-                    showIgnored={settings.files_show_ignored}
-                    changedOnly={settings.files_changed_only}
-                    reloadToken={placesToken}
-                    onOpen={openDockFile}
-                    onOpenEditor={editIn}
-                    onError={fail}
-                    wrap={settings.files_wrap}
-                    onWrap={(v) => updateSettings({ files_wrap: v })}
-                    mdSource={settings.files_md_source}
-                    onMdSource={(v) => updateSettings({ files_md_source: v })}
-                    mdZoom={eff.files_md_zoom}
-                    onMdZoom={(v) => updatePanels({ files_md_zoom: v })}
-                    diff={eff.files_diff}
-                    onDiff={(v) => updatePanels({ files_diff: v })}
-                    diffBase={settings.files_diff_base}
-                    onDiffBase={(v) => updateSettings({ files_diff_base: v })}
-                    expanded={false}
-                    onExpand={(v) => setReading(v)}
-                    findOpen={findOn === "dock"}
-                    findToken={findToken}
-                    onFindClose={closeFind}
-                  />
-                ) : (
-                  <TerminalTabs key={sel.repo + "|" + sel.slug}
-                    repo={sel.repo} slug={sel.slug} sessionUp={selected.tmux_session.up}
-                    termVersion={termVersion} focusToken={termFocus} addToken={newTermToken}
-                    hydratedTick={hydratedTick}
-                    names={(settings.term_tab_names ?? {})[sel.repo + "|" + sel.slug] ?? {}}
-                    onRename={(index, name) => renameTermTab(sel.repo, sel.slug, index, name)}
-                    tabs={(settings.term_tabs ?? {})[sel.repo + "|" + sel.slug] ?? []}
-                    onTabs={(ids) => setTermTabs(sel.repo, sel.slug, ids)}
-                    activeTab={(settings.term_tab_active ?? {})[sel.repo + "|" + sel.slug] ?? null}
-                    onActiveTab={(index) => setTermTab(sel.repo, sel.slug, index)}
-                    goto={navShellGoto}
-                    onFront={onTermFront}
-                    onError={fail}
-                    root={selected.path} onOpenPath={openPathFromTerm}
-                    findOpen={findOn === "dock"} findToken={findToken} onFindClose={closeFind} />
-                )}
-              </div>
-
-              {/* ── the lower slot: the SAME shells as the Terminal tab (same
-                  repo/slug, same backend sessions and rings), never a second
-                  instance — a pty has one size, and two xterms on one shell
-                  would SIGWINCH each other. Moving the Terminal between tab and
-                  slot is an unmount + mount, i.e. one ring replay: what a tab
-                  click has always cost. The agent's box is untouched by any of
-                  it; the splitter resizes the SHELL, once, on release. */}
-              {lowerOn && (
-                <>
-                  <div className="dock-lower-split" role="separator" aria-orientation="horizontal"
-                    aria-label="Resize the terminal below the panel" onMouseDown={onLowerSplit} />
-                  {lowerGuide !== null && <div className="dock-lower-guide" style={{ top: lowerGuide }} />}
-                  <div className="dock-lower" style={{ flexBasis: `${lowerFracFor(spaceH, settings.dock_lower_frac) * 100}%` }}>
-                    {/* Over the strip's empty right end rather than a row of
-                        its own: the slot is already short. */}
-                    <button {...gripProps("terminal")}><Icons.GripVertical size={12} /></button>
-                      <TerminalTabs key={sel.repo + "|" + sel.slug}
-                        repo={sel.repo} slug={sel.slug} sessionUp={selected.tmux_session.up}
-                        termVersion={termVersion} focusToken={termFocus + lowerFocus} addToken={newTermToken}
-                        hydratedTick={hydratedTick}
-                        names={(settings.term_tab_names ?? {})[sel.repo + "|" + sel.slug] ?? {}}
-                        onRename={(index, name) => renameTermTab(sel.repo, sel.slug, index, name)}
-                        tabs={(settings.term_tabs ?? {})[sel.repo + "|" + sel.slug] ?? []}
-                        onTabs={(ids) => setTermTabs(sel.repo, sel.slug, ids)}
-                        activeTab={(settings.term_tab_active ?? {})[sel.repo + "|" + sel.slug] ?? null}
-                        onActiveTab={(index) => setTermTab(sel.repo, sel.slug, index)}
-                        goto={navShellGoto}
-                        onFront={onTermFront}
-                        onError={fail}
-                        root={selected.path} onOpenPath={openPathFromTerm}
-                        findOpen={findOn === "lower"} findToken={findToken} onFindClose={closeFind} />
-                  </div>
-                </>
-              )}
-              </>}
-              {wsDock && <>
-              <div className="dock-tabs">
-                <span className="dock-title">{workspacePanelTitle}</span>
-                <span className="dock-spacer" />
-                <button className="icon-btn" data-testid="ws-dock-close" data-track="workspace.dock.close"
-                  title="Close panel (⌘J)" aria-label="Close panel" onClick={() => {
-                    updatePanels({ dock_open: false });
-                    document.querySelector<HTMLButtonElement>(`[data-workspace-panel="${railTab}"]`)?.focus();
-                  }}><Icons.X size={14} /></button>
-              </div>
-              <div className="dock-body ws-dock-content" ref={setWorkspaceDockBody} hidden={wsTerminal} />
-              {wsTerminalAvailable && <WorkspaceDockTerminal key={wsDock} shown={dockShown && wsTerminal}>
-                <TerminalTabs key={wsDockKey(wsDock)}
-                  repo={WORKSPACE_SCOPE} slug={wsDock} sessionUp
-                  termVersion={termVersion} focusToken={termFocus} addToken={newTermToken}
-                  hydratedTick={hydratedTick}
-                  names={(settings.term_tab_names ?? {})[wsDockKey(wsDock)] ?? {}}
-                  onRename={(index, name) => renameTermTab(WORKSPACE_SCOPE, wsDock, index, name)}
-                  tabs={(settings.term_tabs ?? {})[wsDockKey(wsDock)] ?? []}
-                  onTabs={(ids) => setTermTabs(WORKSPACE_SCOPE, wsDock, ids)}
-                  activeTab={(settings.term_tab_active ?? {})[wsDockKey(wsDock)] ?? null}
-                  onActiveTab={(index) => setTermTab(WORKSPACE_SCOPE, wsDock, index)}
-                  onFront={onTermFront}
-                  onError={fail}
-                  root=""
-                  findOpen={wsTerminal && findOn === "dock"} findToken={findToken} onFindClose={closeFind} />
-              </WorkspaceDockTerminal>}
-              </>}
-            </aside>
-          )}
-
-          {/* ── reading mode (⌘⇧E): the dock's open file over the whole space
-              body. The terminal stays MOUNTED underneath (hidden, not
-              unmounted) — unmounting would drop the xterm and its scrollback;
-              TerminalPane refits when it is revealed again.
-              It reaches across the dock because it is anchored to
-              `.space-body`, which is exactly as wide as terminal + dock. The
-              old negative-right offset compensated for an overlay trapped
-              inside `main`; there is nothing left to compensate for. */}
-          {reading && dockFile && selected && (
-            <div className="reading" role="dialog" aria-label="File reader">
-              <FileView
-                key={dockFile}
-                path={dockFile}
-                root={selected.path}
-                at={dockAt}
-                onAtClear={clearDockAt}
-                reloadToken={placesToken}
-                onOpen={openDockFile}
-                onOpenEditor={editIn}
+        diskView={diskOpen && <DiskView
+                key={JSON.stringify(diskOpen)}
+                scope={diskOpen}
+                path={diskPath}
+                pick={setDiskPath}
+                // No topbar over Home or a workspace view: Disk carries ‹ › itself.
+                navButtons={selected && sel ? null : navButtons}
+                projects={(ws?.projects ?? []).filter((p) => p.ok && p.snapshot).map((p) => ({
+                  root: p.root, name: p.name ?? basename(p.root),
+                  places: p.snapshot!.places.map((x) => ({ slug: x.slug, path: x.path, last_commit_epoch: x.last_commit_epoch })),
+                }))}
+                workspaces={wsList ? wsList.workspaces.map((w) => ({ id: w.id, name: w.name, projects: w.projects.map((x) => ({ root: x.root })) })) : null}
+                byWorkspace={navView === "workspaces"}
+                busy={busyPaths}
+                disk={disk}
+                open={openDisk}
+                close={closeDisk}
                 onError={fail}
-                wrap={settings.files_wrap}
-                onWrap={(v) => updateSettings({ files_wrap: v })}
-                mdSource={settings.files_md_source}
-                onMdSource={(v) => updateSettings({ files_md_source: v })}
-                mdZoom={eff.files_md_zoom}
-                onMdZoom={(v) => updatePanels({ files_md_zoom: v })}
-                diff={eff.files_diff}
-                onDiff={(v) => updatePanels({ files_diff: v })}
-                diffBase={settings.files_diff_base}
-                onDiffBase={(v) => updateSettings({ files_diff_base: v })}
-                expanded
-                onExpand={(v) => setReading(v)}
-                findOpen={findOn === "read"}
-                findToken={findToken}
-                onFindClose={closeFind}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── the dock's rail: mirrors the Places one. Permanent while the two
-          halves sit on opposite edges, so the dock always has a visible
-          affordance; the active icon collapses the dock. Disabled with no
-          place selected — Files/Terminal both need a worktree. On the SAME
-          edge it is not rendered: its buttons are in `.rail` above. */}
-      {!merged && (
-        <nav className="rail rail-right" style={{ order: ord.railRight }}>
-          <DockRailGroup items={dockRailItems} shown={dockShown} tab={railTab} lower={dockLower} why={dockWhy} marks={railMarks}
-            prsView={prs.reply?.view} onPick={onDockRailPick} />
-          {/* Offers at the foot of the dock rail, because that end is empty in
-              every layout. Gated on the offers and nothing else. */}
-          {offers.length > 0 && (
-            <>
-              <div className="rail-spacer" />
-              <OffersRailButton count={offers.length} onOpen={showReleaseNotes} />
-            </>
-          )}
-        </nav>
-      )}
+              />}
+      />
 
       {arrange && <ArrangeOverlay grip={arrange.grip} geo={arrange.geo} hover={arrange.hover} current={(d) => isCurrent(d, settings)} />}
       {moveMenu && (
