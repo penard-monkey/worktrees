@@ -9,3 +9,6 @@
 .pane-banner.err { border-bottom-color: var(--danger); }
 .pane-banner > span { flex: 1; }
 .pane-lost { padding: var(--s6); color: var(--txt-dim); }
+/* The place went away while popped out: no workbench, no terminal. */
+.pane-gone { margin: auto; max-width: 28rem; padding: var(--s6); text-align: center; color: var(--txt-hi); }
+.pane-gone-why { color: var(--txt-dim); margin-bottom: var(--s4); }

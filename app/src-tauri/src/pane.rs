@@ -71,6 +71,34 @@ pub fn parse_key(key: &str) -> Result<(&str, &str), String> {
     Ok((repo, slug))
 }
 
+/// What a window asks of the pane map (lib.rs's `pane_*` commands).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    Open,
+    Focus,
+    Windows,
+    /// Close the window holding a key.
+    Close,
+}
+
+/// May `caller` ask it? Opening, focusing and reading the map are main's:
+/// a pane window has no nav to pop out from or focus with. A pane window may
+/// close ITSELF (its place went away, PaneHost's Close), and no other.
+/// `own`: the key the caller's window holds, when it is a pane window.
+pub fn may(caller: &str, ask: Ask, key: &str, own: Option<&str>) -> bool {
+    caller == winstate::MAIN || (ask == Ask::Close && is_pane(caller) && own == Some(key))
+}
+
+/// `may` for the calling window, as an error a command can return.
+pub fn check(caller: &str, ask: Ask, key: &str) -> Result<(), String> {
+    let own = PANES.lock().unwrap().get(caller).cloned();
+    if may(caller, ask, key, own.as_deref()) {
+        Ok(())
+    } else {
+        Err(format!("{caller} may not ask {ask:?} of the pane windows"))
+    }
+}
+
 /// The `window-state.json` slot a selection's pane window records under.
 pub fn slot_of(key: &str) -> String {
     format!("{}{key}", winstate::PANE_SLOT)
@@ -345,5 +373,21 @@ mod tests {
         assert_eq!(last_of("place:/r/x"), "pane-last:place");
         assert_eq!(last_of("wschat:w/c"), "pane-last:wschat");
         assert_eq!(last_of("idea:01J"), "pane-last:idea");
+    }
+
+    #[test]
+    fn only_main_opens_focuses_and_reads_and_a_pane_closes_only_itself() {
+        let k = "place:/r/x";
+        for ask in [Ask::Open, Ask::Focus, Ask::Windows, Ask::Close] {
+            assert!(may("main", ask, k, None), "main may {ask:?}");
+            assert!(!may("companion", ask, k, None), "the companion may not {ask:?}");
+        }
+        for ask in [Ask::Open, Ask::Focus, Ask::Windows] {
+            assert!(!may("pane-1", ask, k, Some(k)), "a pane may not {ask:?}");
+        }
+        assert!(may("pane-1", Ask::Close, k, Some(k)), "a pane closes itself");
+        assert!(!may("pane-1", Ask::Close, "place:/r/y", Some(k)), "and no other");
+        assert!(!may("pane-1", Ask::Close, k, None), "nor one it does not hold");
+        assert!(!may("pane-x", Ask::Close, k, Some(k)), "nor a window that is not a pane");
     }
 }

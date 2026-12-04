@@ -159,20 +159,27 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
   // ── the snapshot: this one project ──
   const [ws, setWs] = useState<Workspace | null>(null);
   const [placesToken, setPlacesToken] = useState(0);
+  /** The place went away while popped out: removed (CLI, MCP, main), or its
+   *  project unregistered or moved (a moved folder is a new key). The window
+   *  then says so and offers Close, and attaches nothing. */
+  const [gone, setGone] = useState<null | "place" | "project">(null);
   const lastSnap = useRef("");
   const refresh = useCallback(async () => {
     try {
       const snap = await invoke<Snapshot | null>("list_places", { repo });
+      setGone(!snap ? "project" : snap.places.some((p) => p.slug === slug) ? null : "place");
       const w: Workspace = { projects: [{ root: repo, ok: !!snap, error: snap ? null : "not a registered project", snapshot: snap }] };
       const s = JSON.stringify(w);
       if (s === lastSnap.current) return;
       lastSnap.current = s;
       setWs(w);
     } catch (e) {
+      // serve's resolver refuses a project the registry no longer has.
+      if (/not a registered project/i.test(String(e))) { setGone("project"); return false; }
       fail(e);
       return false;
     }
-  }, [repo, fail]);
+  }, [repo, slug, fail]);
   useEffect(() => {
     void refresh();
     const un = listen("places:changed", () => { void refresh(); setPlacesToken((v) => v + 1); });
@@ -404,6 +411,21 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
   useEffect(() => {
     if (selected) document.title = `${nameOf(selected)} · ${repo.replace(/\/+$/, "").split("/").pop()}`;
   }, [selected, repo]);
+
+  if (gone) {
+    const closeSelf = () => { invoke("pane_close", { key: placePaneKey(repo, slug) }).catch(fail); };
+    return (
+      <div className="appwrap pane-window" data-testid="pane-window">
+        <div className="pane-gone" data-testid="pane-gone" role="alert">
+          <p><b>{slug}</b> is gone.</p>
+          <p className="pane-gone-why">{gone === "place"
+            ? "It was removed from its project."
+            : "Its project was removed, or its folder was moved or renamed."}</p>
+          <button className="enter-btn" data-testid="pane-gone-close" onClick={closeSelf}>Close</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="appwrap pane-window" data-testid="pane-window">

@@ -391,6 +391,25 @@ mod tests {
     }
 
     /// An item is in the menu exactly once, or it is a beta item with a place.
+    /// A pane window in front (pane.rs): only the window's own items reach it
+    /// (zoom), and NO item of main's acts: each is greyed and routes nowhere,
+    /// so ⌘N, ⌘T, ⌘K, ⌘B, ⌘J, ⌘1, ⌘2, ⌘[, ⌘], Find and Save from a pane never
+    /// act on main's selection. (⌘W is AppKit's own Close Window: the key window.)
+    #[test]
+    fn a_pane_in_front_gets_its_own_items_and_none_of_mains() {
+        for f in ["pane-1", "pane-42"] {
+            for i in ITEMS {
+                let to = route(i.scope, Some(f));
+                match i.scope {
+                    Scope::Focused => assert_eq!(to.as_deref(), Some(f), "{} goes to the pane", i.id),
+                    _ => assert_eq!(to, None, "{} must not act from a pane", i.id),
+                }
+            }
+        }
+        let own: Vec<&str> = ITEMS.iter().filter(|i| i.scope == Scope::Focused).map(|i| i.id).collect();
+        assert_eq!(own, ["zoom-in", "zoom-out", "zoom-reset"]);
+    }
+
     #[test]
     fn every_item_is_laid_out_once_and_every_accelerator_is_its_own() {
         let laid: Vec<&str> = LAYOUT.iter().flat_map(|(_, _, ids)| ids.iter().copied()).filter(|i| *i != "-" && *i != CYCLE).collect();

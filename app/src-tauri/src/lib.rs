@@ -300,31 +300,32 @@ async fn close_companion(app: AppHandle) -> Result<(), String> {
 /// Pop a selection out of main (pane.rs): focus the pane window that holds
 /// `key`, else make one. Answers its label. Main's nav menu calls it.
 #[tauri::command]
-async fn pane_open(app: AppHandle, key: String) -> Result<String, String> {
-    pane::open(&app, &key)
+async fn pane_open(window: tauri::WebviewWindow, key: String) -> Result<String, String> {
+    pane::check(window.label(), pane::Ask::Open, &key)?;
+    pane::open(window.app_handle(), &key)
 }
 
 /// What is popped out now: pane window label → selection key. Main asks when
 /// it mounts and hears `pane:changed` after that.
 #[tauri::command]
-async fn pane_windows() -> Result<std::collections::BTreeMap<String, String>, String> {
+async fn pane_windows(window: tauri::WebviewWindow) -> Result<std::collections::BTreeMap<String, String>, String> {
+    pane::check(window.label(), pane::Ask::Windows, "")?;
     Ok(pane::windows())
 }
 
 /// Bring the pane window holding `key` forward. False: none holds it, so the
 /// caller shows it in main.
 #[tauri::command]
-async fn pane_focus(app: AppHandle, key: String) -> Result<bool, String> {
-    pane::focus_key(&app, &key)
+async fn pane_focus(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
+    pane::check(window.label(), pane::Ask::Focus, &key)?;
+    pane::focus_key(window.app_handle(), &key)
 }
 
-/// Close the pane window holding `key`: main's "Bring it back". False: none
-/// holds it. Only main asks.
+/// Close the pane window holding `key`: main's "Bring it back", or a pane
+/// window closing ITSELF once its place is gone. False: none holds it.
 #[tauri::command]
 async fn pane_close(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
-    if window.label() != winstate::MAIN {
-        return Err("only the main window brings a selection back".into());
-    }
+    pane::check(window.label(), pane::Ask::Close, &key)?;
     pane::close_key(window.app_handle(), &key)
 }
 

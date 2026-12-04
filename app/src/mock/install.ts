@@ -4020,6 +4020,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     // page's query and the key in the hash. The map is the main tab's.
     case "pane_open": {
       const key = String(args?.key ?? "");
+      if (mockPaneSelf() !== null) throw "only the main window asks this";
       mockPaneCalls.push({ cmd: "pane_open", key });
       if (!key.startsWith("place:")) throw new Error("only a place can pop out here");
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return l; }
@@ -4032,15 +4033,24 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return label;
     }
     case "pane_windows":
+      if (mockPaneSelf() !== null) throw "only the main window asks this";
       return Object.fromEntries(mockPanes);
     case "pane_focus": {
       const key = String(args?.key ?? "");
+      if (mockPaneSelf() !== null) throw "only the main window asks this";
       mockPaneCalls.push({ cmd: "pane_focus", key });
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return true; }
       return false;
     }
     case "pane_close": {
       const key = String(args?.key ?? "");
+      // A pane window may close itself, and only itself (pane.rs).
+      const self = mockPaneSelf();
+      if (self !== null) {
+        if (self !== key) throw "a pane window closes only itself";
+        window.close();
+        return true;
+      }
       mockPaneCalls.push({ cmd: "pane_close", key });
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.close(); mockPaneForget(key); return true; }
       return false;

@@ -155,6 +155,64 @@ async function run(browserType, tag) {
     await page.click("[data-testid=popped-back]");
     ok(await closed4 && await until(page, () => !document.querySelector("[data-testid=popped-card]") && !!document.querySelector(".agent-term")), `${tag} Bring it back closes the window and main attaches it`);
 
+    // ── review of c86fca45 ──
+    const popOut = async (slug) => {
+      await row(page, slug).click({ button: "right" });
+      const next = ctx.waitForEvent("page");
+      await page.click("[data-testid=ctx-pop-out]");
+      const p = await next;
+      await until(p, () => !!document.querySelector("[data-testid=pane-window]"), null, 8000);
+      return p;
+    };
+    const focusCalls = async () => (await calls(page)).filter((c) => c.cmd === "pane_focus").length;
+
+    // 1. A history walk lands on the row and shows the card; it never throws
+    //    focus into the pane window. Only a click or Enter does that.
+    await row(page, A).click();
+    await page.waitForTimeout(800); // past navHistory's COALESCE_MS (600): two entries
+    await row(page, B).click();
+    await until(page, (s) => document.querySelector(".row.sel")?.getAttribute("data-slug") === s, B);
+    await page.waitForTimeout(800);
+    const walked = await popOut(A);
+    const f0 = await focusCalls();
+    await page.click("[data-testid=nav-back]");
+    ok(await until(page, (s) => document.querySelector(".row.sel")?.getAttribute("data-slug") === s, A), `${tag} Back walks onto the popped place's row`);
+    ok(await until(page, () => !!document.querySelector("[data-testid=popped-card]")) && await focusCalls() === f0, `${tag} …shows main's card, and does not focus its window`);
+
+    // 5. Main while its selection is out: no top bar, no dock tabs, and ⌘T /
+    //    ⌘J open no dock or shell of it.
+    ok(await page.evaluate(() => !document.querySelector(".place-topbar") && document.querySelectorAll(".rail-right [data-dock-tab]").length === 0), `${tag} main draws no top bar and no dock tabs for a popped selection`);
+    await page.locator("[data-testid=popped-card]").click({ position: { x: 4, y: 4 } });
+    const mainStored = () => page.evaluate(() => sessionStorage.getItem("wt-mock-ui-state"));
+    const beforeKeys = await mainStored();
+    await page.keyboard.press("Meta+t");
+    await page.keyboard.press("Meta+j");
+    await page.waitForTimeout(500); // past the 250 ms save debounce
+    ok(await page.evaluate(() => !document.querySelector("aside.dock:not([hidden])") && !document.querySelector(".agent-term, .xterm")), `${tag} …and ⌘T / ⌘J open no dock or shell of it`);
+    ok(await mainStored() === beforeKeys, `${tag} …nor change the popped place's dock behind the window's back`);
+
+    // 4. A pane window may not pop out, focus or read the map; it may close
+    //    only itself.
+    const refused = await walked.evaluate(async (k) => {
+      const t = window.__TAURI_INTERNALS__;
+      const no = (p) => p.then(() => false, () => true);
+      return [await no(t.invoke("pane_open", { key: k })), await no(t.invoke("pane_focus", { key: k })), await no(t.invoke("pane_windows", {})), await no(t.invoke("pane_close", { key: "place:/elsewhere/x" }))];
+    }, key);
+    ok(refused.every(Boolean), `${tag} a pane window may not open, focus, read the map or close another (${refused})`);
+
+    // 3. Its place goes away: the window says so, attaches nothing, and Close
+    //    closes it; main's map drops it.
+    const repo = key.slice("place:".length, key.lastIndexOf("/"));
+    await walked.evaluate(([r, s]) => window.__mock.diskRemovePlace(s, r), [repo, A]);
+    ok(await until(walked, () => !!document.querySelector("[data-testid=pane-gone]") && !document.querySelector(".agent-term")), `${tag} a removed place: the window says it is gone and attaches nothing`);
+    const goneClosed = walked.waitForEvent("close").then(() => true, () => false);
+    await walked.click("[data-testid=pane-gone-close]");
+    ok(await goneClosed && await until(page, () => !document.querySelector("[data-testid=row-popped]") && !document.querySelector("[data-testid=popped-card]")), `${tag} …Close closes it, and main forgets it was out`);
+    const proj = await popOut(A);
+    await proj.evaluate(async (r) => { await window.__TAURI_INTERNALS__.invoke("remove_project", { root: r }); window.__mock.diskRemovePlace("-", r); }, repo);
+    ok(await until(proj, () => /project was removed/.test(document.querySelector("[data-testid=pane-gone]")?.textContent ?? "")), `${tag} an unregistered project: the window says so too`);
+    await proj.close();
+
     await ctx.close();
   } finally {
     await browser.close();

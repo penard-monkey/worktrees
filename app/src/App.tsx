@@ -7855,7 +7855,7 @@ function App() {
   // the keydown listener stays stable (registered once, no per-render churn).
   // The history step, for the chord handler below (stable effect, live function).
   const navStepRef = useRef<(dir: -1 | 1) => void>(() => {});
-  const keyRef = useRef({ selectedPath: null as string | null, editorCmd: settings.editor_cmd, switchOpen, dockFile: null as string | null, reading: false, settingsOpen: false, filesTabOpen: false, mdPreview: false, mdZoom: DEFAULTS.files_md_zoom, appZoom: DEFAULTS.app_zoom, dockShown: false, dockTab: "files" as Settings["dock_tab"] | null, mainTermUp: false, dockTermUp: false, findOn: null as null | Surface, lowerUp: false, lowerSet: false, dockOpen: false, dockEligible: false, dockFits: true, navPinned: false, ideasOn: false });
+  const keyRef = useRef({ selectedPath: null as string | null, editorCmd: settings.editor_cmd, switchOpen, dockFile: null as string | null, reading: false, settingsOpen: false, filesTabOpen: false, mdPreview: false, mdZoom: DEFAULTS.files_md_zoom, appZoom: DEFAULTS.app_zoom, dockShown: false, dockTab: "files" as Settings["dock_tab"] | null, mainTermUp: false, dockTermUp: false, findOn: null as null | Surface, lowerUp: false, lowerSet: false, dockOpen: false, dockEligible: false, dockFits: true, navPinned: false, ideasOn: false, popped: false });
   const filesTabOpen = eff.dock_open && shownTab === "files";
   keyRef.current = {
     selectedPath: selected?.path ?? null, editorCmd: settings.editor_cmd, switchOpen, dockFile, reading, settingsOpen,
@@ -7870,7 +7870,9 @@ function App() {
     // App zoom is global by nature — one window, one page zoom.
     appZoom: settings.app_zoom,
     // ⌘F: which surfaces can take the bar, and which one already has it.
-    dockShown, dockTab: findDockTab, mainTermUp: !!selected?.tmux_session.up, dockTermUp: !!selected?.tmux_session.up || (wsDock !== null && wsTerminalAvailable), findOn,
+    dockShown, dockTab: findDockTab, mainTermUp: !selPopped && !!selected?.tmux_session.up, dockTermUp: (!selPopped && !!selected?.tmux_session.up) || (wsDock !== null && wsTerminalAvailable), findOn,
+    // Main's selection is in a pane window: no dock or shell of it here (§4.6).
+    popped: selPopped,
     lowerUp: lowerOn, lowerSet: !wsDock && lowerSet,
     // ⌘J's "no room" notice.
     dockOpen: eff.dock_open, dockEligible, dockFits, navPinned: settings.nav_pinned,
@@ -8090,6 +8092,7 @@ function App() {
         // ⌘J — toggle the right dock (Files / Terminal). Meta chord fires past
         // the embedded terminal, like ⌘B.
         e.preventDefault();
+        if (keyRef.current.popped) return;
         toggleDock();
         // Opening a dock the window has no room for changes nothing on
         // screen; the rail's tooltip was the only place that said why, and
@@ -8117,6 +8120,7 @@ function App() {
         e.preventDefault();
         const kr = keyRef.current;
         if (wsDockRef.current && remoteHost() !== null) return;
+        if (kr.popped) return;
         if (kr.dockShown && (kr.dockTab === "terminal" || kr.lowerUp)) setNewTermToken((v) => v + 1);
         else if (kr.lowerSet && !kr.dockShown) {
           // The Terminal lives in the lower slot: bring the column back
@@ -9581,7 +9585,9 @@ function App() {
   ];
   const dockRailItems: DockRailItem[] = wsDock
     ? WS_RAIL.filter((d) => d.key === "terminal" ? wsTerminalAvailable : tabsOf(wsDock).includes(d.key as WsTab))
-    : ideaShown ? [] : DOCK_RAIL.filter((d) => (d.key !== "prs" || prsOn) && (d.key !== "workspace" || placeWsAll.length > 0));
+    // Popped out: its rail is in its own window, and main's would be tabs with
+    // nothing behind them (the dock follows the selection main passes on).
+    : ideaShown || selPopped ? [] : DOCK_RAIL.filter((d) => (d.key !== "prs" || prsOn) && (d.key !== "workspace" || placeWsAll.length > 0));
   const railTab = wsDock ? (wsTerminal ? "terminal" : wsTabNow) : shownTab;
   const workspacePanelTitle = dockRailItems.find((item) => item.key === railTab)?.title;
   const railMarks: Partial<Record<RailTab, "fresh" | "waits">> | undefined = wsDock ? {
