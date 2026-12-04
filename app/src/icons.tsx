@@ -85,6 +85,23 @@ export const PanelRightClose = (p: IconProps) => (
     <path d="m8 9 3 3-3 3" />
   </Svg>
 );
+/** A pane window's "Main window": bring the main window forward. Lucide app-window. */
+export const AppWindow = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="M10 4v4" />
+    <path d="M2 8h20" />
+    <path d="M6 4v4" />
+  </Svg>
+);
+/** A pane window's "Dock to main": put it back in the main window. Lucide square-arrow-down-left. */
+export const DockToMain = (p: IconProps) => (
+  <Svg {...p}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="m16 8-8 8" />
+    <path d="M16 16H8V8" />
+  </Svg>
+);
 export const PanelRightOpen = (p: IconProps) => (
   <Svg {...p}>
     <rect width="18" height="18" x="3" y="3" rx="2" />

@@ -4397,3 +4397,9 @@ html[data-guides="off"] .lane-rails { display: none; }
 .status-cluster .lane-line.link:hover { color: var(--txt-hi); }
 /* A nav row renamed in place (RowNameField): row-sized, not header-sized. */
 .row .row-name-input { max-width: none; width: 100%; box-sizing: border-box; font-size: var(--fs-row); font-weight: var(--fw-med); }
+
+/* ── pane windows (pane.rs): a place popped out of main ── */
+/* The nav row's mark: dim, a glyph beside the name, not a status. */
+.row-popped { color: var(--txt-dim); }
+/* The card main shows while its selection is out. */
+.popped-acts { display: flex; gap: var(--s2); justify-content: center; margin-top: var(--s3); }

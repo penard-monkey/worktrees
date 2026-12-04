@@ -66,6 +66,9 @@ export type WorkbenchProps = {
   selected: Place | null;
   sel: { repo: string; slug: string; } | null;
   navButtons: React.JSX.Element;
+  /** A pane window's own controls (Main window, Dock to main), at the right
+   *  end of the place's top bar, after ⋯. Main passes none. */
+  paneEnd?: React.ReactNode;
   placeWsAll: WsDef[];
   placeWs: WsDef | null;
   backToWs: (id: string) => void;
@@ -209,6 +212,7 @@ export function Workbench({
   selected,
   sel,
   navButtons,
+  paneEnd,
   placeWsAll,
   placeWs,
   backToWs,
@@ -665,6 +669,7 @@ export function Workbench({
                     </div>
                   )}
                 </div>}
+                {paneEnd}
               </div>
             </header>
           </>

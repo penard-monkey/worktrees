@@ -9,11 +9,12 @@ import { UsageMeter } from "./workbench/Usage";
 import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
 
 import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
-import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, liveHarness, type Harness } from "./harness";
+import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Channel, engineState, grantHas, invoke, listen, remoteHost } from "./ipc";
+import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { placeOfPaneKey, placePaneKey, paneActOk, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
@@ -462,6 +463,22 @@ const navChordDir = (e: KeyboardEvent): -1 | 1 | undefined => {
   if (e.key === "ArrowRight") return 1;
   return undefined;
 };
+
+/** Main's centre while its selection is in a pane window (§4.6). Module scope:
+ *  a component defined inside App would remount every render. */
+function PoppedCard({ name, onShow, onBack }: { name: string; onShow: () => void; onBack: () => void }) {
+  return (
+    <div className="term-empty" data-testid="popped-card">
+      <div className="term-empty-card">
+        <div className="te-title"><b>{name}</b> is in its own window.</div>
+        <div className="popped-acts">
+          <button className="enter-btn" data-testid="popped-show" onClick={onShow}>Show it</button>
+          <button className="ctrl" data-testid="popped-back" onClick={onBack}>Bring it back</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** ‹ › — back / forward through what the panes showed. Module scope: a
  *  component defined inside App would remount every render. The tooltip names
@@ -4887,11 +4904,24 @@ function App() {
     return () => mq.removeEventListener("change", onFlip);
   }, [settings]);
 
+  // ── pane windows (pane.rs, src/pane/): a place popped out of main ──
+  // What is out is the shim's, in memory: label → key. Main mirrors it here
+  // from `pane_windows` and every `pane:changed`; the ref is what the guards
+  // read, so a Dock can clear its key before the window's close is heard.
+  const [popped, setPopped] = useState<Record<string, string>>({});
+  const poppedRef = useRef(new Set<string>());
+  const takePopped = useCallback((m: Record<string, string>) => {
+    poppedRef.current = new Set(Object.values(m));
+    setPopped(m);
+  }, []);
+  const poppedKeys = useMemo(() => new Set(Object.values(popped)), [popped]);
   const selected: Place | null =
     (sel && ws?.projects.find((p) => p.root === sel.repo)?.snapshot?.places.find((pl) => pl.slug === sel.slug)) || null;
   // A snapshot from before `agent_sessions` existed: the place's session is the
   // default harness's, and every other harness is down in its own sidecar.
   const selectedAgents = selected ? agentsOf(selected) : null;
+  /** Main's own selection is out in a pane window: main shows a card. */
+  const selPopped = !!sel && poppedKeys.has(placePaneKey(sel.repo, sel.slug));
   const liveHere = liveAgents(selectedAgents);
   const reconciledLegacyAgents = useRef(new Set<string>());
   useEffect(() => {
@@ -6368,11 +6398,57 @@ function App() {
   /** The same verb addressed by slug, for callers that have a row element
    *  rather than a `Place` (see `fromRow`). */
   const selectSlug = (repo: string, slug: string) => {
+    // Popped out: its window comes forward and main is left as it was (§4.3).
+    if (focusPopped(repo, slug)) { setMenu(null); closeCtx(); return; }
+    selectHere(repo, slug);
+  };
+  /** Select in main whatever the pane map says: Dock to main's own path. */
+  const selectHere = (repo: string, slug: string) => {
     closeShare();
     setSel({ repo, slug });
     setMenu(null);
     closeCtx();
   };
+
+  // ── pane windows: the acts (state is declared above `selected`) ──
+  /** Pop out is offered with the Ideas beta on (one switch, §6) and never on a
+   *  window that drives a paired host (D11). */
+  const canPopOut = ideasBeta(settings) && remoteHost() === null;
+  /** True when `repo/slug` is out and its window was brought forward. */
+  const focusPopped = (repo: string, slug: string): boolean => {
+    const key = placePaneKey(repo, slug);
+    if (!poppedRef.current.has(key)) return false;
+    invoke<boolean>("pane_focus", { key }).then((ok) => {
+      // The map was stale: nothing holds it, so it opens in main after all.
+      if (!ok) { poppedRef.current.delete(key); selectHere(repo, slug); }
+    }).catch(fail);
+    return true;
+  };
+  const popOut = (repo: string, slug: string) => {
+    closeCtx();
+    invoke<string>("pane_open", { key: placePaneKey(repo, slug) }).catch(fail);
+  };
+  /** An act a pane window handed back with Dock (its dialog is main's), run
+   *  once main shows the place. */
+  const [paneAct, setPaneAct] = useState<{ repo: string; slug: string; act: PaneAct } | null>(null);
+  useEffect(() => {
+    if (remoteHost() !== null || !("__TAURI_INTERNALS__" in window)) return;
+    invoke<Record<string, string>>("pane_windows").then(takePopped).catch(() => {});
+    const unChanged = listenShim<Record<string, string>>("main", "pane:changed", takePopped);
+    const unDock = listenShim<PaneDock>("main", "pane:dock", ({ key, act }) => {
+      const at = placeOfPaneKey(key);
+      if (!at) return;
+      poppedRef.current.delete(key);
+      selectHere(at.repo, at.slug);
+      if (act && paneActOk(act)) setPaneAct({ ...at, act });
+    });
+    const unShow = listenShim<string>("main", "pane:show", (key) => {
+      const at = placeOfPaneKey(key);
+      if (at) selectSlug(at.repo, at.slug);
+    });
+    return () => { for (const u of [unChanged, unDock, unShow]) u.then((f) => f()).catch(() => {}); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takePopped]);
 
   // THE primary verb: inhabit a place — stamp recency, ensure its session, select it.
   // `fresh` skips the AI auto-resume. Explicit opts.fresh (right-click override)
@@ -6393,6 +6469,7 @@ function App() {
     return false;
   };
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
+    if (focusPopped(repo, p.slug)) { setMenu(null); closeCtx(); return; }
     const live = liveAgents(p.agent_sessions);
     const provider = live.length === 1 ? live[0] : settings.default_provider;
     closeShare();
@@ -6462,6 +6539,22 @@ function App() {
     }
     openAgent(provider);
   };
+  // A Dock's act, once main shows the place it names (see `paneAct`).
+  useEffect(() => {
+    if (!paneAct || !selected || sel?.repo !== paneAct.repo || sel.slug !== paneAct.slug) return;
+    const { act } = paneAct;
+    setPaneAct(null);
+    if (act === "enter") enterPlace(paneAct.repo, selected);
+    else if (act === "remove") openRemove(paneAct.repo, paneAct.slug);
+    else if (act === "status") openStatus(paneAct.repo, paneAct.slug);
+    else {
+      const [verb, h] = act.split(":");
+      if (!isHarness(h)) return;
+      if (verb === "open") requestOpenAgent(h);
+      else openSwitch(h);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneAct, selected, sel]);
   const confirmAgentSwitch = (to: Harness, model: string) => {
     if (!agentSwitch) return;
     const pending = agentSwitch;
@@ -9020,6 +9113,7 @@ function App() {
               {p.is_main ? "◆ " : ""}
               {p.declared?.pinned && (!p.is_main || settings.quiet_chrome) ? "★ " : ""}
               {nameOf(p)}
+              {poppedKeys.has(placePaneKey(repo, p.slug)) && <span className="row-popped" data-testid="row-popped" title="In its own window" aria-label="in its own window"> ⇱</span>}
             </span>
           )}
           {compact ? <span className="glyphs">{lb?.pill}{agentMark}{!hasDetails && slot}</span> : branch}
@@ -9723,8 +9817,10 @@ function App() {
         recheckTmux={recheckTmux}
         groupChatOn={groupChatOn}
         guestOpen={guestOpen}
-        selected={selected}
-        sel={sel}
+        // Popped out (pane.rs): main draws a card, never its terminal or shells
+        // (§4.6: tmux sizes to the latest client, and a dock shell has one sink).
+        selected={selPopped ? null : selected}
+        sel={selPopped ? null : sel}
         navButtons={navButtons}
         placeWsAll={placeWsAll}
         placeWs={placeWs}
@@ -9855,7 +9951,11 @@ function App() {
         onDockRailPick={onDockRailPick}
         offers={offers}
         showReleaseNotes={showReleaseNotes}
-        home={              /* Home scrolls in its own box. Without it a briefing taller
+        home={selPopped && selected ? (
+          <PoppedCard name={nameOf(selected)}
+            onShow={() => { invoke("pane_focus", { key: placePaneKey(sel!.repo, sel!.slug) }).catch(fail); }}
+            onBack={() => { invoke("pane_close", { key: placePaneKey(sel!.repo, sel!.slug) }).catch(fail); }} />
+        ) : (              /* Home scrolls in its own box. Without it a briefing taller
                  than the pane overflowed `.main` and was clipped with nothing
                  to scroll (measured: in a 900×420 window the last resume row
                  ended at y 534 and its Enter could not be hit).
@@ -9918,7 +10018,8 @@ function App() {
                     ))}
                   </div>
                 </div>
-              </div>}
+              </div>
+        )}
         workspace={<WorkspaceContent
           ideaShown={ideaShown}
           ideaOpen={ideaOpen}
@@ -10482,6 +10583,11 @@ function App() {
         <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
           <div className="pop-hint">{ctxPlace.is_main ? "◆ main" : ctxPlace.slug}</div>
           <button className="pop-item" onClick={() => { if (ctxCard.current !== undefined) fromWs(ctx.repo, ctxPlace.slug, ctxCard.current); enterPlace(ctx.repo, ctxPlace); }}>Enter <Icons.ChevronRight size={12} /></button>
+          {canPopOut && (
+            <button className="pop-item" data-testid="ctx-pop-out" data-track="nav.row.pop_out"
+              title="Open this place in a window of its own"
+              onClick={() => popOut(ctx.repo, ctxPlace.slug)}>{poppedKeys.has(placePaneKey(ctx.repo, ctxPlace.slug)) ? "Show its window" : "Pop out"}</button>
+          )}
           <button className="pop-item" data-testid="ctx-rename" data-track="nav.row.rename"
             onClick={() => { const r = ctx.repo, sl = ctxPlace.slug, g = ctxGhost.current; closeCtx(); renamePlace(r, sl, g); }}>Rename…</button>
           {ctxPlace.declared?.title && (

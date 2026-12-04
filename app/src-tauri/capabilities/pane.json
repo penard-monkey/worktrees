@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pane",
+  "description": "Capability for pane windows (pane.rs): a lane, a workspace chat or an idea popped out of main. A pane window's rail does everything main's does for its selection (proposal D9), so it carries main's opener rights: opener:default (reveal, and http, https, mailto and tel links) and open-path with the ** scope (tauri.conf.json's requireLiteralLeadingDot makes it cover .worktrees/). Nothing else of main's: no dialog, updater, process or notification, which only main uses. It reaches serve through engine_connect and its own socket and never starts serve. The windows entry is a glob, which tauri 2.11's authority resolves as a glob::Pattern.",
+  "windows": [
+    "pane-*"
+  ],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    }
+  ]
+}

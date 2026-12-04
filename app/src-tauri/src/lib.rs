@@ -26,6 +26,8 @@ use worktrees_core::sysclock;
 // The Ideas companion: a second window, made on demand (Ideas phase 0).
 mod companion;
 mod engine;
+// Pane windows: a selection popped out of main into a window of its own.
+mod pane;
 // This window driving ANOTHER host's serve: pairing, the hosts kept, and the
 // pinned pipe the page's protocol runs over (Phase 2 §4.4).
 mod remote;
@@ -293,6 +295,65 @@ async fn open_companion(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn close_companion(app: AppHandle) -> Result<(), String> {
     companion::close(&app)
+}
+
+/// Pop a selection out of main (pane.rs): focus the pane window that holds
+/// `key`, else make one. Answers its label. Main's nav menu calls it.
+#[tauri::command]
+async fn pane_open(app: AppHandle, key: String) -> Result<String, String> {
+    pane::open(&app, &key)
+}
+
+/// What is popped out now: pane window label → selection key. Main asks when
+/// it mounts and hears `pane:changed` after that.
+#[tauri::command]
+async fn pane_windows() -> Result<std::collections::BTreeMap<String, String>, String> {
+    Ok(pane::windows())
+}
+
+/// Bring the pane window holding `key` forward. False: none holds it, so the
+/// caller shows it in main.
+#[tauri::command]
+async fn pane_focus(app: AppHandle, key: String) -> Result<bool, String> {
+    pane::focus_key(&app, &key)
+}
+
+/// Close the pane window holding `key`: main's "Bring it back". False: none
+/// holds it. Only main asks.
+#[tauri::command]
+async fn pane_close(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
+    if window.label() != winstate::MAIN {
+        return Err("only the main window brings a selection back".into());
+    }
+    pane::close_key(window.app_handle(), &key)
+}
+
+/// The selection key of the CALLING pane window (null in any other window).
+/// The pane page asks it once, at boot.
+#[tauri::command]
+async fn pane_self(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    Ok(pane::key_of(window.label()))
+}
+
+/// Dock to main, from a pane window: main selects its selection, runs `act`
+/// if one is given (remove, status, enter, open or switch an agent: the acts
+/// whose dialog is main's), and comes forward; the calling window closes.
+#[tauri::command]
+async fn pane_dock(window: tauri::WebviewWindow, act: Option<String>) -> Result<(), String> {
+    pane::dock(window.app_handle(), window.label(), act)
+}
+
+/// A link out of a pane window to ANOTHER selection (§4.11): main selects it
+/// (`key`) and comes forward. Only a pane window may ask.
+#[tauri::command]
+async fn pane_show_in_main(window: tauri::WebviewWindow, key: String) -> Result<(), String> {
+    use tauri::Emitter;
+    if !pane::is_pane(window.label()) {
+        return Err("only a pane window shows something in main".into());
+    }
+    pane::parse_key(&key)?;
+    window.app_handle().emit_to(winstate::MAIN, pane::SHOW, &key).map_err(|e| e.to_string())?;
+    pane::raise_main(window.app_handle())
 }
 
 /// The zoom the person gave the calling window, or null while it has none of
@@ -604,6 +665,13 @@ pub fn run() {
             raise_window,
             open_companion,
             close_companion,
+            pane_open,
+            pane_windows,
+            pane_focus,
+            pane_close,
+            pane_self,
+            pane_dock,
+            pane_show_in_main,
             window_zoom,
             menu_ideas,
             remote_hosts,
@@ -622,6 +690,11 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == winstate::MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
                 companion::main_closed(window.app_handle());
+                pane::main_closed(window.app_handle());
+            }
+            // A pane window gone: its selection is no longer out (pane.rs).
+            if pane::is_pane(window.label()) && matches!(event, tauri::WindowEvent::Destroyed) {
+                pane::destroyed(window.app_handle(), window.label());
             }
             if matches!(event, tauri::WindowEvent::Focused(true)) {
                 winmenu::focused(window.app_handle(), window.label());

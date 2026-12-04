@@ -1,0 +1,316 @@
+//! Pane windows: a lane, a workspace chat or an idea popped out of `main` into
+//! a window of its own (docs/proposals/ideas-in-main-window.md §4, step 6).
+//!
+//! Each is a second entry of main's own build, `app/pane.html`
+//! (`app/src/pane/main.tsx`), which hosts the same workbench main draws for
+//! ONE selection, with no nav and no left rail. Like the Ideas companion it is
+//! one more loopback client of serve that never starts it (`neverStart`), and
+//! it reads `ui-state.json` but never writes it: `main` owns that file whole.
+//!
+//! What is popped out lives HERE, in memory only (§4.3): a map from the window
+//! label (`pane-<n>`, unique per process) to the selection key it shows
+//! (`place:<repo>/<slug>` in this slice). It is filled when a window is built
+//! and emptied on `Destroyed`, so closing a pane window forgets that it was out
+//! and a crash leaves nothing stale. Main hears every change as `pane:changed`
+//! (sent to main alone) and asks `pane_windows` when it mounts.
+//!
+//! Its rights are `capabilities/pane.json` (`"windows": ["pane-*"]`, a glob:
+//! tauri 2.11's authority resolves each entry as a `glob::Pattern`).
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+
+use crate::winstate::{self, Frame};
+
+/// Every pane window's label starts with this, and `pane.json` names it.
+pub const PREFIX: &str = "pane-";
+/// The page, relative to the frontend's root, as `companion.rs`'s.
+const PAGE: &str = "pane.html";
+/// The default frame and the floor. Wider than the companion's: a lane's
+/// centre and its dock side by side.
+const SIZE: (f64, f64) = (1200.0, 800.0);
+const MIN: (f64, f64) = (640.0, 420.0);
+/// How far each further window with no frame of its own is moved, so two
+/// opened in a row do not sit exactly on each other (§4.3).
+const CASCADE: f64 = 24.0;
+/// The longest key taken: a repo path and a slug, with room to spare.
+const KEY_MAX: usize = 2048;
+
+/// The event main hears for any change to the map (the map itself).
+pub const CHANGED: &str = "pane:changed";
+/// The event main hears for Dock to main (`Docked`), then selects it.
+pub const DOCK: &str = "pane:dock";
+/// The event main hears when a pane window asks main to show ANOTHER selection
+/// (a link out of the window, §4.11): main selects it and comes forward.
+pub const SHOW: &str = "pane:show";
+
+/// label → key. A `static`, not Tauri state: the shim manages only the window
+/// tracker, the Engine and the remote door (api-boundary-check.mjs).
+static PANES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// The next label's number. Never reused within a process, so a late event
+/// from a closed window can never be taken for a new one's.
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+/// What a key names, or why it is refused. Only a place in this slice
+/// (`place:<repo>/<slug>`: the repo is an absolute path, the slug the last
+/// segment). The page builds the key; the shim never trusts it further than
+/// this, and uses it only as a map key and a window title.
+pub fn parse_key(key: &str) -> Result<(&str, &str), String> {
+    if key.len() > KEY_MAX || key.chars().any(char::is_control) {
+        return Err("not a pane key".into());
+    }
+    let rest = key.strip_prefix("place:").ok_or("only a place can pop out here")?;
+    let (repo, slug) = rest.rsplit_once('/').ok_or("not a place key")?;
+    if !repo.starts_with('/') || slug.is_empty() {
+        return Err("not a place key".into());
+    }
+    Ok((repo, slug))
+}
+
+/// The window's title for a key: `<slug> · <project folder>`.
+pub fn title_of(key: &str) -> String {
+    match parse_key(key) {
+        Ok((repo, slug)) => {
+            let project = repo.trim_end_matches('/').rsplit('/').next().unwrap_or(repo);
+            format!("{slug} · {project}")
+        }
+        Err(_) => "worktrees".into(),
+    }
+}
+
+/// The label of the window that holds `key`, if one does.
+pub fn holder(map: &BTreeMap<String, String>, key: &str) -> Option<String> {
+    map.iter().find(|(_, k)| k.as_str() == key).map(|(l, _)| l.clone())
+}
+
+/// Is `label` a pane window's?
+pub fn is_pane(label: &str) -> bool {
+    label.strip_prefix(PREFIX).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The map as it is now: label → key.
+pub fn windows() -> BTreeMap<String, String> {
+    PANES.lock().unwrap().clone()
+}
+
+/// The key the window `label` shows, if it is a pane window.
+pub fn key_of(label: &str) -> Option<String> {
+    PANES.lock().unwrap().get(label).cloned()
+}
+
+fn changed<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit_to(winstate::MAIN, CHANGED, windows());
+}
+
+fn focus<R: Runtime>(w: &tauri::WebviewWindow<R>) -> Result<(), String> {
+    let _ = w.unminimize();
+    let _ = w.show();
+    w.set_focus().map_err(|e| e.to_string())
+}
+
+/// Bring the window holding `key` forward. False: none holds it.
+pub fn focus_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, String> {
+    let label = holder(&PANES.lock().unwrap(), key);
+    match label.and_then(|l| app.get_webview_window(&l)) {
+        Some(w) => focus(&w).map(|()| true),
+        None => Ok(false),
+    }
+}
+
+/// Bring main forward, as `raise_window` does.
+pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let w = app.get_webview_window(winstate::MAIN).ok_or("no main window")?;
+    focus(&w)
+}
+
+/// Pop `key` out: focus the window that already holds it (one per selection,
+/// §4.4), else build one. Answers the window's label.
+pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<String, String> {
+    parse_key(key)?;
+    if let Some(l) = holder(&PANES.lock().unwrap(), key) {
+        if let Some(w) = app.get_webview_window(&l) {
+            focus(&w)?;
+            return Ok(l);
+        }
+    }
+    let label = format!("{PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    // In the map BEFORE the page loads, so its first `pane_self` finds it.
+    let open_before = {
+        let mut m = PANES.lock().unwrap();
+        let n = m.len();
+        m.insert(label.clone(), key.to_string());
+        n
+    };
+    let dev = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
+    let (nav, popup) = (app.clone(), app.clone());
+    let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(PAGE.into()))
+        .title(title_of(key))
+        .inner_size(SIZE.0, SIZE.1)
+        .min_inner_size(MIN.0, MIN.1)
+        // As tauri.conf.json sets for `main`: the page owns drag and drop.
+        .disable_drag_drop_handler()
+        .on_navigation(move |url| {
+            let here = crate::companion::stays(url, dev.as_ref());
+            if !here {
+                crate::companion::outside(&nav, url);
+            }
+            here
+        })
+        .on_new_window(move |url, _| {
+            crate::companion::outside(&popup, &url);
+            NewWindowResponse::Deny
+        })
+        .build();
+    let w = match built {
+        Ok(w) => w,
+        Err(e) => {
+            PANES.lock().unwrap().remove(&label);
+            crate::applog("error", &format!("pane: could not open {label}: {e}"));
+            return Err(e.to_string());
+        }
+    };
+    crate::applog("info", &format!("pane: opened {label}"));
+    // Beside main, cascaded past the ones already open. Its own remembered
+    // frame is a later slice (§4.10).
+    if let Some(f) = app.get_webview_window(winstate::MAIN).and_then(|m| winstate::frame_of(&m)).and_then(|m| beside(m, &winstate::monitors(&w), open_before)) {
+        let _ = w.set_position(LogicalPosition::new(f.x, f.y));
+        let _ = w.set_size(LogicalSize::new(f.width, f.height));
+    }
+    changed(app);
+    Ok(label)
+}
+
+/// The companion's placement beside main (its size, until frames are kept), moved
+/// `CASCADE` px down and right for each pane window already open.
+pub fn beside(main: Frame, monitors: &[(f64, f64, f64, f64)], open_before: usize) -> Option<Frame> {
+    let f = crate::companion::beside(main, monitors)?;
+    let step = CASCADE * open_before as f64;
+    Some(Frame { x: f.x + step, y: f.y + step, ..f })
+}
+
+/// A pane window is gone: forget that its selection was out (§4.3 rule 3).
+pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if PANES.lock().unwrap().remove(label).is_some() {
+        crate::applog("info", &format!("pane: closed {label}"));
+        changed(app);
+    }
+}
+
+/// Is `act` one main may be asked to run after a Dock: an act whose dialog
+/// lives in main (`app/src/pane/keys.ts`'s `paneActOk`, the same shape).
+pub fn act_ok(act: &str) -> bool {
+    match act {
+        "enter" | "remove" | "status" => true,
+        _ => act
+            .strip_prefix("open:")
+            .or_else(|| act.strip_prefix("switch:"))
+            .is_some_and(|h| (1..=16).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_lowercase())),
+    }
+}
+
+/// What main hears on Dock: the key, and the act if one rides along.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Docked {
+    pub key: String,
+    pub act: Option<String>,
+}
+
+/// Dock to main (§4.5): main selects this window's selection, runs `act` if
+/// one is given (an act whose dialog is main's), comes forward, and this
+/// window closes.
+pub fn dock<R: Runtime>(app: &AppHandle<R>, label: &str, act: Option<String>) -> Result<(), String> {
+    let key = key_of(label).ok_or("not a pane window")?;
+    if let Some(a) = act.as_deref() {
+        if !act_ok(a) {
+            return Err(format!("not an act main runs: {a}"));
+        }
+    }
+    app.emit_to(winstate::MAIN, DOCK, Docked { key, act }).map_err(|e| e.to_string())?;
+    let _ = raise_main(app);
+    if let Some(w) = app.get_webview_window(label) {
+        w.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Close the window holding `key`, from main ("Bring it back" on main's card,
+/// §4.6): main already shows the selection, so nothing is emitted but the
+/// `pane:changed` its `Destroyed` sends. False: none holds it.
+pub fn close_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, String> {
+    let label = holder(&PANES.lock().unwrap(), key);
+    match label.and_then(|l| app.get_webview_window(&l)) {
+        Some(w) => w.close().map(|()| true).map_err(|e| e.to_string()),
+        None => Ok(false),
+    }
+}
+
+/// `main` is gone: every pane window goes with it, so the app quits as it
+/// always has when its window closes.
+pub fn main_closed<R: Runtime>(app: &AppHandle<R>) {
+    for label in windows().into_keys() {
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.destroy();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_names_one_place_and_nothing_else() {
+        assert_eq!(parse_key("place:/Users/me/repo/feat-x").unwrap(), ("/Users/me/repo", "feat-x"));
+        assert_eq!(parse_key("place:/r/(main)").unwrap(), ("/r", "(main)"));
+        for bad in ["", "place:", "place:/r/", "place:relative/x", "idea:01J", "wschat:w/c", "place:/r/x\n", "place:/r/\u{7}x"] {
+            assert!(parse_key(bad).is_err(), "{bad:?}");
+        }
+        assert!(parse_key(&format!("place:/{}/x", "a".repeat(KEY_MAX))).is_err(), "too long");
+    }
+
+    #[test]
+    fn a_title_is_the_slug_and_its_project() {
+        assert_eq!(title_of("place:/Users/me/worktrees/release-order"), "release-order · worktrees");
+        assert_eq!(title_of("nonsense"), "worktrees");
+    }
+
+    #[test]
+    fn only_mains_own_acts_ride_a_dock() {
+        for a in ["enter", "remove", "status", "open:claude", "switch:pi", "open:codex"] {
+            assert!(act_ok(a), "{a}");
+        }
+        for a in ["", "close", "open:", "open:Claude", "switch:a-b", "open:claude;rm", "remove ", &format!("open:{}", "a".repeat(17))] {
+            assert!(!act_ok(a), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn labels_are_pane_and_a_number() {
+        assert!(is_pane("pane-1") && is_pane("pane-42"));
+        for l in ["main", "companion", "pane-", "pane-x", "panes-1", "pane-1a"] {
+            assert!(!is_pane(l), "{l}");
+        }
+    }
+
+    #[test]
+    fn one_window_holds_a_selection() {
+        let mut m = BTreeMap::new();
+        m.insert("pane-1".to_string(), "place:/r/a".to_string());
+        m.insert("pane-2".to_string(), "place:/r/b".to_string());
+        assert_eq!(holder(&m, "place:/r/b").as_deref(), Some("pane-2"));
+        assert_eq!(holder(&m, "place:/r/c"), None);
+    }
+
+    #[test]
+    fn each_further_window_is_cascaded() {
+        let mons = [(0.0, 0.0, 3840.0, 2160.0)];
+        let main = Frame { x: 100.0, y: 80.0, width: 1200.0, height: 800.0 };
+        let a = beside(main, &mons, 0).unwrap();
+        let b = beside(main, &mons, 1).unwrap();
+        assert_eq!((b.x - a.x, b.y - a.y), (CASCADE, CASCADE));
+    }
+}

@@ -582,6 +582,38 @@ let mockStartRefusals = 0;
 const mockIdeaAttaches: { id: string; conv: string; name: string }[] = [];
 /** The tab `open_companion` opened, for `close_companion`. */
 let mockCompanionTab: Window | null = null;
+/** Pane windows (pane.rs), as tabs: label → key, and every `pane_open` and
+ *  `pane_focus` the page asked (`__mock.paneCalls()`). The map lives in the
+ *  MAIN tab, as the shim's lives in the shim; a pane tab tells it about Dock
+ *  and its own close over a BroadcastChannel, which the shim's events stand
+ *  for. `__mock.paneClosed(key)` forgets one as its window's close would. */
+const mockPanes = new Map<string, string>();
+const mockPaneTabs = new Map<string, Window | null>();
+const mockPaneCalls: { cmd: string; key?: string }[] = [];
+let mockPaneSeq = 0;
+const MOCK_PANE_KEY = /^#pane=(.*)$/;
+const mockPaneBus: BroadcastChannel | null = typeof BroadcastChannel === "function" ? new BroadcastChannel("wt-mock-pane") : null;
+function mockPaneChanged() { emitEvent("pane:changed", Object.fromEntries(mockPanes)); }
+function mockPaneForget(key: string) {
+  for (const [l, k] of mockPanes) if (k === key) { mockPanes.delete(l); mockPaneTabs.delete(l); }
+  mockPaneChanged();
+}
+mockPaneBus?.addEventListener("message", (e: MessageEvent) => {
+  const m = e.data as { dock?: string; act?: string | null; closed?: string; show?: string };
+  if (location.pathname.startsWith("/pane")) return;
+  if (m.dock) { mockPaneForget(m.dock); emitEvent("pane:dock", { key: m.dock, act: m.act ?? null }); }
+  else if (m.closed) mockPaneForget(m.closed);
+  else if (m.show) emitEvent("pane:show", m.show);
+});
+/** The pane tab's own key, from its URL (the shim's map in the app). */
+function mockPaneSelf(): string | null {
+  const m = MOCK_PANE_KEY.exec(location.hash);
+  return location.pathname.startsWith("/pane") && m ? decodeURIComponent(m[1]) : null;
+}
+if (mockPaneSelf()) {
+  const key = mockPaneSelf()!;
+  window.addEventListener("pagehide", () => mockPaneBus?.postMessage({ closed: key }));
+}
 const mockWsSeed = (): MockWsDef[] => {
   if (new URLSearchParams(location.search).get("workspaces") !== "1") return [];
   const roots = ws.projects.map((p) => p.root);
@@ -3984,6 +4016,51 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       mockCompanionTab?.close();
       mockCompanionTab = null;
       return null;
+    // Pane windows (pane.rs): tabs on the same dev server, carrying this
+    // page's query and the key in the hash. The map is the main tab's.
+    case "pane_open": {
+      const key = String(args?.key ?? "");
+      mockPaneCalls.push({ cmd: "pane_open", key });
+      if (!key.startsWith("place:")) throw new Error("only a place can pop out here");
+      for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return l; }
+      const label = `pane-${++mockPaneSeq}`;
+      mockPanes.set(label, key);
+      // `?panetabs=0`: record only, open nothing (a check that drives main alone).
+      const tab = mockQuery.get("panetabs") === "0" ? null : window.open(`/pane.html${location.search}#pane=${encodeURIComponent(key)}`, `worktrees-${label}`);
+      mockPaneTabs.set(label, tab);
+      mockPaneChanged();
+      return label;
+    }
+    case "pane_windows":
+      return Object.fromEntries(mockPanes);
+    case "pane_focus": {
+      const key = String(args?.key ?? "");
+      mockPaneCalls.push({ cmd: "pane_focus", key });
+      for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return true; }
+      return false;
+    }
+    case "pane_close": {
+      const key = String(args?.key ?? "");
+      mockPaneCalls.push({ cmd: "pane_close", key });
+      for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.close(); mockPaneForget(key); return true; }
+      return false;
+    }
+    case "pane_self":
+      return mockPaneSelf();
+    case "pane_dock": {
+      const key = mockPaneSelf();
+      if (!key) throw new Error("not a pane window");
+      const act = args?.act == null ? null : String(args.act);
+      if (act !== null && !/^(enter|remove|status|(open|switch):[a-z]{1,16})$/.test(act)) throw new Error(`not an act main runs: ${act}`);
+      mockPaneBus?.postMessage({ dock: key, act });
+      window.setTimeout(() => window.close(), 0);
+      return null;
+    }
+    case "pane_show_in_main": {
+      if (!mockPaneSelf()) throw new Error("only a pane window shows something in main");
+      mockPaneBus?.postMessage({ show: String(args?.key ?? "") });
+      return null;
+    }
     case "engine_connect":
       throw new Error("the mock harness has no engine: it answers every command itself");
 
@@ -7925,6 +8002,10 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   send: (title: string, body: string) => { mockNotified.push({ title, body }); },
 };
 (window as any).__mock = {
+  paneCalls: () => mockPaneCalls.slice(),
+  paneWindows: () => Object.fromEntries(mockPanes),
+  paneClosed: (key: string) => mockPaneForget(key),
+  paneDock: (key: string, act: string | null = null) => { mockPaneForget(key); emitEvent("pane:dock", { key, act }); },
   ...guestHelpers,
   // ── disk: what happens after a scan the engine keeps ──
   /** Every kept scan, `secs` older. */

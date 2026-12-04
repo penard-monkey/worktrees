@@ -1,0 +1,11 @@
+/* A pane window (pane/PaneHost.tsx): main's sheet, plus the window's own two
+   controls and its banner. */
+.pane-ctl { display: inline-flex; gap: var(--s1); margin-left: var(--s2); padding-left: var(--s2); border-left: 1px solid var(--line); }
+.pane-banner {
+  display: flex; align-items: center; gap: var(--s2);
+  padding: var(--s1) var(--s3); background: var(--bg-panel); color: var(--txt-hi);
+  border-bottom: 1px solid var(--line); font-size: var(--fs-meta);
+}
+.pane-banner.err { border-bottom-color: var(--danger); }
+.pane-banner > span { flex: 1; }
+.pane-lost { padding: var(--s6); color: var(--txt-dim); }
