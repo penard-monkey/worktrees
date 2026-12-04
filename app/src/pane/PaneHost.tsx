@@ -35,6 +35,7 @@ import * as Icons from "../icons";
 import { placeOfPaneKey, placePaneKey, type PaneAct } from "./keys";
 import { WindowZoom } from "../../companion/zoom";
 import { wireMenu } from "../menu";
+import { useEngine } from "../EngineGate";
 import "../tokens.css";
 import "../App.css";
 import "./pane.css";
@@ -185,6 +186,16 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
     const un = listen("places:changed", () => { void refresh(); setPlacesToken((v) => v + 1); });
     return () => { un.then((f) => f()).catch(() => {}); };
   }, [refresh]);
+  // A new serve (main restarted it, or this window reconnected): catch up
+  // once per connection, as main does; the terminals re-attach on their own
+  // through the `gen` they carry in their keys (EngineGate.tsx).
+  const engineGen = useEngine().gen;
+  const caughtUp = useRef(engineGen);
+  useEffect(() => {
+    if (engineGen === caughtUp.current) return;
+    caughtUp.current = engineGen;
+    if (engineGen > 1) { void refresh(); setPlacesToken((v) => v + 1); }
+  }, [engineGen, refresh]);
   const mutate = useCallback(async (p: Promise<unknown>) => {
     try { await p; } catch (e) { fail(e); }
     await refresh();
