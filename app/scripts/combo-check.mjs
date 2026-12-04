@@ -1,18 +1,23 @@
-import { appSource } from "./app-source.mjs";
-// BranchCombo's highlight, against the REAL component (sliced out of App.tsx
+// BranchCombo's highlight, against the REAL component (in BranchControls.tsx
 // and evaluated under React stubs): after the list shrinks under a highlight
 // (a re-read of the branches, with the field's text unchanged), the row drawn
 // as highlighted, the row a screen reader is told about and the row Enter
 // commits are ONE row, and it exists.
 //
 // Run from the repo root, as CI does:
-//   node app/scripts/combo-check.mjs [App.tsx]     exits non-zero on failure
+//   node app/scripts/combo-check.mjs [BranchControls.tsx | src-directory | legacy-inline-App.tsx]
+// An explicit file is read alone, including old inline App copies outside the
+// source tree. A directory selects its own workbench/BranchControls.tsx.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { transformWithEsbuild } from "vite";
 
-const APP = process.argv[2] || fileURLToPath(new URL("../src/App.tsx", import.meta.url));
-const src = appSource(APP);
+const INPUT = process.argv[2];
+const APP = INPUT
+  ? fs.statSync(INPUT).isDirectory() ? join(INPUT, "workbench", "BranchControls.tsx") : INPUT
+  : fileURLToPath(new URL("../src/workbench/BranchControls.tsx", import.meta.url));
+const src = fs.readFileSync(APP, "utf8").replace(/\bexport (?=(?:function|const|type)\b)/g, "");
 const from = src.indexOf("\nfunction BranchCombo({");
 const to = src.indexOf("\n}\n", from);
 if (from < 0 || to < 0) throw new Error("function BranchCombo not found in " + APP);

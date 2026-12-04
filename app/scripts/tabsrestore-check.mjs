@@ -18,13 +18,18 @@ import { appSource } from "./app-source.mjs";
 // through a slow-settings restart (app/scripts has no browser). Reproduced that
 // way while fixing it; pinned this way so it stays fixed.
 //
-//   node tabsrestore-check.mjs [path/to/App.tsx]   exits non-zero on failure
+//   node tabsrestore-check.mjs [path/to/src-directory | legacy-inline-App.tsx]
+// A source directory includes App.tsx and its workbench/ modules. An explicit
+// file is checked alone (the pre-extraction, inline App format); no supplied
+// copy ever borrows TerminalTabs from the current checkout.
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const SRC = process.argv[2] || fileURLToPath(new URL("../src/App.tsx", import.meta.url));
-const raw = appSource(SRC);
-const tabs = fs.readFileSync(new URL("../src/workbench/TerminalTabs.tsx", import.meta.url), "utf8");
+const SRC = process.argv[2];
+const raw = !SRC ? appSource()
+  : fs.statSync(SRC).isDirectory() ? appSource(join(SRC, "App.tsx"))
+  : fs.readFileSync(SRC, "utf8");
+const tabs = raw;
 let failed = 0;
 const ok = (m) => console.log(`ok — ${m}`);
 const fail = (m) => { failed++; console.log(`not ok — ${m}`); };

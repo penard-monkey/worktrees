@@ -324,15 +324,20 @@ if (!row) {
 // …and so is the FEED. Pinning only the render leaves the same bug one line
 // away: `offers={[]}` or `offers={sel ? offers : []}` on the modal passes a
 // check that looks at the render alone (verified — it did).
-const feed = app.match(/offers=\{([^}]*)\}/);
-if (!feed) {
-  fail("App.tsx no longer passes an `offers=` prop to WhatsNewModal");
-} else if (feed[1].trim() !== "offers") {
-  fail(`WhatsNewModal is fed \`offers={${feed[1].trim()}}\` — every pending offer, in every view. `
-     + "The manual view once got `[]`, and since taking an offer closes the notes, one \"Set up…\" "
-     + "left the rest unreachable until the next release. A screen or project gate here is the "
-     + "v0.25.0 bug moved one line up.");
-} else ok("the modal is fed every pending offer, manual view included");
+const modals = [...app.matchAll(/<WhatsNewModal\b[\s\S]*?\/>/g)];
+if (modals.length !== 1) {
+  fail(`expected one WhatsNewModal element, found ${modals.length}`);
+} else {
+  const feeds = [...modals[0][0].matchAll(/\boffers=\{([^}]*)\}/g)];
+  if (feeds.length !== 1) {
+    fail(`expected one offers= prop on WhatsNewModal, found ${feeds.length}`);
+  } else if (feeds[0][1].trim() !== "offers") {
+    fail(`WhatsNewModal is fed \`offers={${feeds[0][1].trim()}}\` — every pending offer, in every view. `
+       + "The manual view once got `[]`, and since taking an offer closes the notes, one \"Set up…\" "
+       + "left the rest unreachable until the next release. A screen or project gate here is the "
+       + "v0.25.0 bug moved one line up.");
+  } else ok("the modal is fed every pending offer, manual view included");
+}
 // …and the modal must not re-add that condition INSIDE itself: `manual` may
 // retitle the header and nothing else.
 {
