@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // chat-announce-check — what the chat tells a screen reader (VoiceOver), and
 // when. The iOS app announces an agent's new replies politely ("1 new
 // message", worktrees-ios `src/screens/ViewSession.tsx`); the desktop chat
@@ -287,7 +288,7 @@ check(C.ANNOUNCE_MS >= 1000 && C.ANNOUNCE_MS <= 2000, `the window is about 1–2
     "ChatPane decides with hear(), told whether the window is visible, and hears the window hide and come back");
   check(/promptKeyOf\(prompt\)/.test(pane), "the card scrolls to a prompt by the same key the announcement uses (promptKeyOf)");
   // The Terminal view: the chat, and so its region, is not mounted.
-  const app = fs.readFileSync(here("../src/App.tsx"), "utf8");
+  const app = appSource();
   check(/chatOn && \(\s*<ChatPane /.test(app), "App mounts ChatPane (and its region) only while Chat is shown");
 }
 

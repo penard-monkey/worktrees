@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Deterministic check that the dock's tab strip restores from SETTLED settings.
 //
 // The settings layout effect AWAITS an invoke. A place entered before it
@@ -17,12 +18,18 @@
 // through a slow-settings restart (app/scripts has no browser). Reproduced that
 // way while fixing it; pinned this way so it stays fixed.
 //
-//   node tabsrestore-check.mjs [path/to/App.tsx]   exits non-zero on failure
+//   node tabsrestore-check.mjs [path/to/src-directory | legacy-inline-App.tsx]
+// A source directory includes App.tsx and its workbench/ modules. An explicit
+// file is checked alone (the pre-extraction, inline App format); no supplied
+// copy ever borrows TerminalTabs from the current checkout.
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const SRC = process.argv[2] || fileURLToPath(new URL("../src/App.tsx", import.meta.url));
-const raw = fs.readFileSync(SRC, "utf8");
+const SRC = process.argv[2];
+const raw = !SRC ? appSource()
+  : fs.statSync(SRC).isDirectory() ? appSource(join(SRC, "App.tsx"))
+  : fs.readFileSync(SRC, "utf8");
+const tabs = raw;
 let failed = 0;
 const ok = (m) => console.log(`ok — ${m}`);
 const fail = (m) => { failed++; console.log(`not ok — ${m}`); };
@@ -35,11 +42,11 @@ check(/<TerminalTabs[\s\S]{0,800}?hydratedTick=\{hydratedTick\}/.test(raw),
 // 2. Its restore effect depends on it. Find the effect by the invoke it makes —
 //    `list_shell_sessions` appears exactly once — then read the dep array that
 //    closes it.
-const at = raw.indexOf('invoke<{ index: number; dead: boolean }[]>("list_shell_sessions"');
+const at = tabs.indexOf('invoke<{ index: number; dead: boolean }[]>("list_shell_sessions"');
 if (at < 0) {
   fail("the tab-strip restore was not found (has list_shell_sessions moved?)");
 } else {
-  const deps = /\}, \[([^\]]*)\]\);/.exec(raw.slice(at));
+  const deps = /\}, \[([^\]]*)\]\);/.exec(tabs.slice(at));
   if (!deps) fail("no dependency array closes the restore effect");
   else {
     const list = deps[1].split(",").map((d) => d.trim()).filter(Boolean);
