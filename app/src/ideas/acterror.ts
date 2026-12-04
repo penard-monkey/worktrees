@@ -1,4 +1,4 @@
-// A conversation act's refusal, as the Ideas window's conversations panel shows
+// A conversation act's refusal, as the shared conversations panel shows
 // it (the owner's report of 2026-12-01): one short line first, the engine's own
 // words behind Details. The engine's message is never rewritten; this only
 // picks what to say first. Pure, so a check can hold it.

@@ -7,17 +7,21 @@
 // comes from the `ideas:sessions` push (by session name); the list row
 // (`idea_conversations`) carries its record: title, start, the history copy
 // it started from. An ended conversation reads read-only, with Resume.
-import { STATE_WORDS, stateOf, type ConvState, type Expect } from "../src/desk";
+import { STATE_WORDS, stateOf, type ConvState, type Expect } from "../desk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasMore, shortError } from "./acterror";
-import { ChatPane, type ComposerQuote } from "../src/ChatPane";
-import { ideaChatKey } from "../src/chat";
-import { invoke } from "../src/ipc";
-import { revealOnHost } from "../src/onhost";
-import { IdeaTerminalPane } from "../src/TerminalPane";
-import { useArmed } from "../src/useArmed";
-import { useEscape } from "../src/useEscape";
+import { ChatPane, type ComposerQuote } from "../ChatPane";
+import { ideaChatKey } from "../chat";
+import { invoke } from "../ipc";
+import { revealOnHost } from "../onhost";
+import { IdeaTerminalPane } from "../TerminalPane";
+import { useArmed } from "../useArmed";
+import { useEscape } from "../useEscape";
 import type { Quote } from "./ideaquote";
+import "./chat.css";
+
+export type ConversationAsk = { conv: string; act: "resume" | "rename" | "remove"; n: number };
+export type IdeaTalk = { id: string; conv: string | null; n: number; start: boolean };
 
 /** `ideas:sessions`' payload (`worktrees_api::watch::IdeaSessions`). */
 export type IdeaSessionsEv = { live: string[]; busy: string[]; waiting: string[]; idea_of: Record<string, string> };
@@ -72,13 +76,24 @@ export function IdeaChat(props: {
   /** The editor's selection, as a message would quote it; null for none. */
   quote: Quote | null;
   uiRem: number;
-  /** A conversation another window asked for (a workspace's Open in Ideas):
+  /** A conversation the host asked for (a workspace row or history):
    *  selected once the list has it. `n` makes a second ask for the same one
    *  count. */
   want?: { conv: string; n: number } | null;
   onNotice(msg: string): void;
+  /** Main saves the document before the conversation snapshots it. */
+  beforeStart?(): Promise<boolean>;
+  /** A top-bar request, attempted once even under StrictMode. */
+  startAsk?: number;
+  actionAsk?: ConversationAsk | null;
+  actionDone?(): void;
+  selected?(conv: string): void;
+  listed?(conversations: Conv[]): void;
+  removed?(conv: string): void;
 }) {
   const { ideaId, sessions } = props;
+  const at = useRef(props); at.current = props;
+  const acting = useRef(false);
   const [convs, setConvs] = useState<Conv[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
@@ -101,7 +116,8 @@ export function IdeaChat(props: {
     try {
       const r = await invoke<{ conversations: Conv[] }>("idea_conversations", { id: ideaId });
       setConvs(r.conversations);
-      setSel((s) => (s && r.conversations.some((c) => c.id === s) ? s : r.conversations[0]?.id ?? null));
+      at.current.listed?.(r.conversations);
+      setSel((s) => (s && r.conversations.some((c) => c.id === s) ? s : r.conversations.find((c) => c.id === at.current.want?.conv)?.id ?? r.conversations[0]?.id ?? null));
     } catch (e) {
       props.onNotice(`Could not list this idea's conversations: ${errText(e)}`);
       setConvs([]);
@@ -136,16 +152,19 @@ export function IdeaChat(props: {
   const state = cur ? stateOf(cur, sessions, expect) : "ended";
 
   const act = async (what: string, run: () => Promise<unknown>) => {
-    setBusy(true);
+    if (acting.current) return;
+    acting.current = true; setBusy(true);
     // The same act succeeding clears its refusal; another act's stays.
     try { await run(); setErr((x) => (x?.what === what ? null : x)); } catch (e) { setErr({ what, text: errText(e) }); }
-    finally { setBusy(false); void refresh(); }
+    finally { acting.current = false; setBusy(false); void refresh(); }
   };
   const start = () => act("start a conversation", async () => {
     setMenu(false);
+    if (at.current.beforeStart && !(await at.current.beforeStart())) throw new Error("Save or reload the open idea first.");
     const r = await invoke<{ conversation: Conv }>("idea_conversation_start", { id: ideaId });
     setExpect({ conv: r.conversation.id, live: true });
     setSel(r.conversation.id);
+    at.current.selected?.(r.conversation.id);
   });
   const resume = () => cur && act("resume it", async () => {
     await invoke("idea_conversation_resume", { id: ownerOf(cur, ideaId), conv: cur.id });
@@ -157,6 +176,7 @@ export function IdeaChat(props: {
   });
   const remove = () => cur && arm.confirm("remove", () => void act("remove it", async () => {
     await invoke("idea_conversation_remove", { id: ownerOf(cur, ideaId), conv: cur.id });
+    at.current.removed?.(cur.id);
     setSel(null);
   }));
   const rename = (title: string) => {
@@ -186,6 +206,32 @@ export function IdeaChat(props: {
     if (!cur || !props.dir) return;
     revealOnHost(`${props.dir}/${cur.started_from}`).catch((e) => props.onNotice(`Could not show it: ${errText(e)}`));
   };
+
+  const acted = useRef(0);
+  useEffect(() => {
+    const a = props.actionAsk;
+    if (!a || acted.current === a.n || cur?.id !== a.conv) return;
+    acted.current = a.n;
+    at.current.actionDone?.();
+    if (a.act === "resume") { setMenu(false); void resume(); }
+    else if (a.act === "rename") { setMenu(false); setRenaming(cur.title); }
+    else { arm.disarm(); setMenu(true); }
+    // Rail controls use the very same actions as this panel's buttons.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.actionAsk?.n, cur?.id]);
+  const asked = useRef(0);
+  useEffect(() => {
+    const n = props.startAsk ?? 0;
+    if (!n || asked.current === n) return;
+    asked.current = n; void start();
+    // A top-bar request, not a list refresh, starts one conversation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.startAsk]);
+  useEffect(() => {
+    // An old panel may still be painting while an external history request
+    // selects another conversation. It must not overwrite that newer request.
+    if (cur && !busy && !acting.current && (!at.current.want?.conv || at.current.want.conv === cur.id)) at.current.selected?.(cur.id);
+  }, [cur?.id, busy, props.want?.conv]);
 
   if (convs === null) return <aside className="ix-side ix-chat" data-testid="idea-chat"><p className="ix-quiet">Loading conversations…</p></aside>;
 
@@ -224,7 +270,7 @@ export function IdeaChat(props: {
             const s = stateOf(c, sessions, expect);
             return (
               <button key={c.id} role="menuitem" className={`ix-chat-row${c.id === sel ? " on" : ""}`} data-conv={c.id} data-state={s}
-                onClick={() => { setSel(c.id); setMenu(false); arm.disarm(); }}>
+                onClick={() => { setSel(c.id); at.current.selected?.(c.id); setMenu(false); arm.disarm(); }}>
                 <span className="ix-chat-row-in">
                   <span className={`ix-dot ix-dot-${s}`} aria-hidden="true" />
                   <span className="ix-row-title">{c.title}</span>

@@ -94,6 +94,7 @@ import { chatReference, mcpWords, needsYouKeys, needsYouWords, pickFor, type Cha
 import { chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
 import { IdeasDrawer } from "./ideas/IdeasDrawer";
+import type { IdeaTalk } from "./ideas/IdeaChat";
 import { type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
 import { remoteHostLabel, remoteWebUrl } from "./remote";
@@ -3228,6 +3229,8 @@ function App() {
   const ideaGone = useRef(new Set<string>());
   const [ideasDrawer, setIdeasDrawer] = useState<"list" | "new" | null>(null);
   const [ideaHistory, setIdeaHistory] = useState(0);
+  const [ideaTalk, setIdeaTalk] = useState<IdeaTalk | null>(null);
+  const ideaTalkSeq = useRef(0);
   const [ideaOpen, setIdeaOpen] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState<string | null>(null);
   const [wsOv, setWsOv] = useState<{ id: string; ov: Overview | null; error: string | null } | null>(null);
@@ -5837,7 +5840,7 @@ function App() {
   /** The idea on screen is out in a pane window (§4.6): main draws a card, and
    *  never its editor, which would be a second owner of the file. */
   const ideaOut = ideaShown && poppedKeys.has(ideaPaneKey(ideaOpen!));
-  useEffect(() => { if (!ideaShown) setIdeaHistory(0); }, [ideaShown]);
+  useEffect(() => { if (!ideaShown) setIdeaHistory(0); if (!ideaShown || !ideasOn) setIdeaTalk(null); }, [ideaShown, ideasOn]);
   const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
   const mainDocRef = useRef(mainDoc);
   mainDocRef.current = mainDoc;
@@ -6078,7 +6081,7 @@ function App() {
   };
   /** An idea is its own selection. A single document host survives the move
    *  from a workspace, retaining its draft until leave() has saved it. */
-  const showIdea = async (id: string, startIn?: "edit" | "title"): Promise<boolean> => {
+  const showIdea = async (id: string, startIn?: "edit" | "title", conv?: string): Promise<boolean> => {
     if (!ideasOn || remoteHost() !== null) return false;
     // Out in a pane window: its window comes forward, main is left as it was,
     // and main never opens a second editor of it (§4.3 rule 2).
@@ -6096,6 +6099,7 @@ function App() {
     setSel(null);
     setWsOpen(null);
     setIdeaOpen(id);
+    setIdeaTalk(conv ? { id, conv, n: ++ideaTalkSeq.current, start: false } : null);
     if (!navApplying.current) closeDisk();
     docBefore.current = mainDocRef.current;
     setMainDoc({ source: ideaSource, name: id, ws: null, tab: "idea", startIn });
@@ -6147,12 +6151,8 @@ function App() {
   }, [ideasOn]);
   const floatDoc = useCallback((to: DocTarget, ws: { id: string; name: string } | null): Promise<string | null> =>
     floatHand(to.source === ideaSource ? ideaHand(to.name) : ws ? { kind: "memory", ws: ws.id, name: ws.name, path: to.name } : null), [floatHand]);
-  /** A workspace's row for an idea's conversation: that exact conversation, in
-   *  the Ideas window's chat (the hand-off's `conv`). */
-  const openIdeaConv = (r: IdeaConvRow) => {
-    void floatHand({ kind: "idea", id: r.idea, conv: r.conv })
-      .then((why) => { if (why) fail(`Could not open the conversation in the Ideas window: ${why}`); });
-  };
+  /** A workspace bulb opens that exact conversation beside its idea in main. */
+  const openIdeaConv = (r: IdeaConvRow) => { void showIdea(r.idea, undefined, r.conv); };
   /** …and back: the Ideas window's Dock. Answered once the document is open. */
   const docking = useRef<{ a: Ask; to: DocTarget } | null>(null);
   const landedHere = (to: DocTarget, ok: boolean) => {
@@ -8395,7 +8395,7 @@ function App() {
   const wsLoc: Loc["ws"] = !sel && wsShown ? { id: wsShown.id, tab: wsTabNow, ...(wsTerminal ? { terminal: true as const } : {}), ...(wsTabNow === "ideas" ? { doc: tabDoc(wsShown.id, "ideas")?.name } : wsTabNow === "memory" ? { doc: memPath(wsShown.id) } : {}), ...(wsChat[wsShown.id] ? { chat: wsChat[wsShown.id]! } : {}), ...(memHist ? { hist: memHist } : {}) } : undefined;
   // Disk over all of it: its scope, and what is picked in a place's treemap.
   const diskLoc: Loc["disk"] = diskOpen ? { scope: diskOpen, ...(diskPath ? { path: diskPath } : {}) } : undefined;
-  const navLoc: Loc | null = !sel ? { place: null, ...(ideaShown ? { idea: { id: ideaOpen! } } : {}), ...(wsLoc ? { ws: wsLoc } : {}), ...(diskLoc ? { disk: diskLoc } : {}) } : !selected ? null : stripUp && frontHere === undefined ? null : {
+  const navLoc: Loc | null = !sel ? { place: null, ...(ideaShown ? { idea: { id: ideaOpen!, ...(ideaTalk?.id === ideaOpen && ideaTalk.conv ? { conv: ideaTalk.conv } : {}) } } : {}), ...(wsLoc ? { ws: wsLoc } : {}), ...(diskLoc ? { disk: diskLoc } : {}) } : !selected ? null : stripUp && frontHere === undefined ? null : {
     ...(diskLoc ? { disk: diskLoc } : {}),
     place: { repo: sel.repo, slug: sel.slug },
     dock: {
@@ -8522,7 +8522,7 @@ function App() {
     const samePlace = loc.place ? cur?.repo === loc.place.repo && cur?.slug === loc.place.slug : !cur;
     // A new object for the SAME place would re-run every effect keyed on `sel`.
     if (loc.idea) {
-      void showIdeaRef.current(loc.idea.id);
+      void showIdeaRef.current(loc.idea.id, undefined, loc.idea.conv);
     } else if (loc.ws) {
       const w = loc.ws;
       const from = navLocRef.current?.ws;
@@ -10096,6 +10096,13 @@ function App() {
         workspace={<WorkspaceContent
           ideaShown={ideaShown && !ideaOut}
           ideaOpen={ideaOpen}
+          ideaTalk={ideaTalk?.id === ideaOpen ? ideaTalk : null} setIdeaTalk={setIdeaTalk}
+          conversationRemoved={(id, conv) => {
+            setIdeaTalk((t) => t?.id === id && t.conv === conv ? null : t);
+            commitHist((h) => pruneNav(h, (l) => l.idea?.id === id && l.idea.conv === conv));
+          }}
+          talk={(start) => { if (ideaOpen && ideasOn && remoteHost() === null) setIdeaTalk({ id: ideaOpen, conv: null, n: ++ideaTalkSeq.current, start }); }}
+          ideaChatPrefs={{ dockSide: settings.dock_side, terminalCmd: settings.terminal_cmd, uiRem: settings.ui_rem, gen: engineGen }}
           wsList={wsList}
           navButtons={navButtons}
           showIdea={showIdea}
