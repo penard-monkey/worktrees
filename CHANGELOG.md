@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every lane in Places shows its age again.** Since 0.56.0 a lane's last-worked time (`1d`, `2h`) showed only on the selected or hovered row, in Workspaces and All projects alike; it is back on every row, as it is for workspace chats. The branch and git counts still wait for hover.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added
