@@ -66,6 +66,12 @@ export type ChatActsHost = {
   landed(commit: string): void;
   /** Chat `conv` was deleted. */
   gone(conv: string): void;
+  /** Pop chat `conv` out into a window of its own (pane.rs), or bring its
+   *  window forward when it is out. Absent: no pop-out here (the beta is
+   *  off, a paired host, or this IS a pane window). */
+  popOut?(conv: string, title: string): void;
+  /** Is chat `conv` out in a window of its own? */
+  popped?(conv: string): boolean;
 };
 
 /** Another chat of the workspace whose fold runs: the engine folds one at a time. */
@@ -142,6 +148,8 @@ function ChatRowMenu({ x, y, host, row, rows, onClose, onRename }: { x: number; 
   return (
     <CtxMenu x={x} y={y} onClose={() => { acts.arm.disarm(); onClose(); }}>
       <div className="pop-head wsc-menu-h" title={row.chat.title}>{row.chat.title}</div>
+      {host.popOut && <button className="pop-item" data-testid="ws-chat-row-pop-out" data-track="workspace.chat.row.pop_out" title="Open this chat in a window of its own"
+        onClick={() => { acts.arm.disarm(); onClose(); host.popOut!(row.chat.id, row.chat.title); }}><span className="wsc-act-in"><span>{host.popped?.(row.chat.id) ? "Show its window" : "Pop out"}</span></span></button>}
       {onRename && <button className="pop-item" data-testid="ws-chat-row-rename" data-act="rename" data-track="workspace.chat.row.rename" onClick={() => { acts.arm.disarm(); onClose(); onRename(); }}><span className="wsc-act-in"><span>Rename…</span></span></button>}
       {acts.items.map((a) => <ActItem key={a.act} a={a} acts={acts} busy={acts.busy} row={row} close={onClose} />)}
     </CtxMenu>
@@ -227,6 +235,7 @@ export function NavChats(props: {
             <span className="wsc-row-in">
               <ChatBubble state={r.state} />
               <span className="wsc-title">{r.chat.title}</span>
+              {props.acts?.popped?.(r.chat.id) && <span className="row-popped" data-testid="ws-chat-row-popped" title="In its own window" aria-label="in its own window">⇱</span>}
               {r.unread > 0 && <span className="wsc-unread" data-testid="ws-chat-unread" title={unreadWords(r.unread)} aria-label={unreadWords(r.unread)}>{r.unread}</span>}
               <span className={"wsc-age" + (age.strong ? " strong" : "")}>{age.text}</span>
             </span>
@@ -644,6 +653,7 @@ export function ChatsTab(props: { note(path: string): void; rows: readonly ChatR
                   <span className="wsc-line-in">
                     <ChatDot state={r.state} />
                     <span className="ws-ov-name">{r.chat.title}</span>
+                    {props.acts?.popped?.(r.chat.id) && <span className="row-popped" data-testid="ws-chats-row-popped" title="In its own window" aria-label="in its own window">⇱</span>}
                     <span className="ws-ov-detail">{stateWords(r)}</span>
                     {r.chat.model && <span className="ws-ov-detail" data-testid="ws-chats-on">{onWords(r.chat)}</span>}
                   </span>

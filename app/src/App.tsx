@@ -14,7 +14,7 @@ import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
-import { placeOfPaneKey, placePaneKey, paneActOk, type PaneAct, type PaneDock } from "./pane/keys";
+import { placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { RemoteNotice, useEngine, useRemoteNotice } from "./EngineGate";
@@ -5934,7 +5934,21 @@ function App() {
   /** A workspace's name: its Overview, in the whole room. */
   const openWsOverview = (id: string) => { void showWsRef.current(id, "overview", { chat: null }); };
   /** A chat, in the middle. The documents keep their tab. */
-  const openChat = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  const openChatHere = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  /** The same, unless the chat is out in a pane window: then its window comes
+   *  forward and main is left as it was (§4.3 rule 2). */
+  const openChat = (id: string, conv: string): undefined => {
+    const key = wsChatPaneKey(id, conv);
+    if (!poppedRef.current.has(key)) { openChatHere(id, conv); return; }
+    invoke<boolean>("pane_focus", { key }).then((ok) => {
+      // The map was stale: nothing holds it, so it opens in main after all.
+      if (!ok) { poppedRef.current.delete(key); openChatHere(id, conv); }
+    }).catch(fail);
+  };
+  /** The two for the shim's listeners, which are wired once at mount and
+   *  would otherwise hold that render's `showWs` (stale `viewOn`, `settings`). */
+  const chatGo = useRef({ here: openChatHere, open: openChat });
+  chatGo.current = { here: openChatHere, open: openChat };
   /** Before an act of workspace `id`'s chats or of its memory's history: the
    *  document of it that is open here is in its file. `false`: it cannot be, the act
    *  does not start, and the text is shown with why. */
@@ -6436,13 +6450,26 @@ function App() {
     invoke<Record<string, string>>("pane_windows").then(takePopped).catch(() => {});
     const unChanged = listenShim<Record<string, string>>("main", "pane:changed", takePopped);
     const unDock = listenShim<PaneDock>("main", "pane:dock", ({ key, act }) => {
+      const chat = wsChatOfPaneKey(key);
+      if (chat) { poppedRef.current.delete(key); chatGo.current.here(chat.ws, chat.conv); return; }
       const at = placeOfPaneKey(key);
       if (!at) return;
       poppedRef.current.delete(key);
       selectHere(at.repo, at.slug);
       if (act && paneActOk(act)) setPaneAct({ ...at, act });
     });
-    const unShow = listenShim<string>("main", "pane:show", (key) => {
+    const unShow = listenShim<{ key: string; memory?: string | null; change?: string | null }>("main", "pane:show", ({ key, memory, change }) => {
+      const chat = wsChatOfPaneKey(key);
+      if (chat) { chatGo.current.open(chat.ws, chat.conv); return; }
+      // A workspace, from a chat's window: its memory, at a note or a change,
+      // with no chat in the middle (the chat is in that window).
+      const wsId = key.startsWith("ws:") ? key.slice(3) : null;
+      if (wsId) {
+        void showWsRef.current(wsId, "memory", { doc: change ? undefined : memory ?? "MEMORY.md", chat: null }).then((ok) => {
+          if (ok && change) setMemAt((m) => ({ ws: wsId, commit: change, n: (m?.n ?? 0) + 1 }));
+        });
+        return;
+      }
       const at = placeOfPaneKey(key);
       if (at) selectSlug(at.repo, at.slug);
     });
@@ -8648,6 +8675,13 @@ function App() {
     // A close's changes are shown where its workspace is shown, as the header does.
     landed: (commit) => { if (wsShown?.id === id && !mainDocApi.current?.editing()) void showChange(id, commit); },
     gone: (conv) => { if (wsShown?.id === id && wsChat[id] === conv) void showWs(id, wsTabNow, { chat: null }); },
+    ...(canPopOut ? {
+      popOut: (conv: string, title: string) => {
+        const name = wsList?.workspaces.find((w) => w.id === id)?.name;
+        invoke<string>("pane_open", { key: wsChatPaneKey(id, conv), title: name ? `${title} · ${name}` : title }).catch(fail);
+      },
+    } : {}),
+    popped: (conv) => poppedKeys.has(wsChatPaneKey(id, conv)),
   });
   /** The chat in the middle of the workspace view, or the start of one. */
   const wsConv = wsShown ? wsChat[wsShown.id] ?? null : null;
@@ -8690,6 +8724,11 @@ function App() {
     : wsStart?.ws === wsShown.id
       ? (wsStart.why === null ? <StartingChat name={wsShown.name} />
         : <RefusedStart why={wsStart.why} busy={wsChats.starting !== null} again={() => { const tidy = wsStart.tidy; setWsStart(null); void startChat(wsShown.id, tidy); }} away={() => setWsStart(null)} />)
+    : wsConv && poppedKeys.has(wsChatPaneKey(wsShown.id, wsConv))
+      // Out in a pane window (§4.6): a card, never a second copy of its turns.
+      ? <PoppedCard name={wsChats.rows(wsShown.id).find((r) => r.chat.id === wsConv)?.chat.title ?? "This chat"}
+          onShow={() => { invoke("pane_focus", { key: wsChatPaneKey(wsShown.id, wsConv) }).catch(fail); }}
+          onBack={() => { invoke("pane_close", { key: wsChatPaneKey(wsShown.id, wsConv) }).catch(fail); }} />
     : wsConv && wsChats.of(wsShown.id)
       ? (
         <WorkspaceChatColumn ws={{ id: wsShown.id, name: wsShown.name }} info={wsChats.of(wsShown.id)!} rows={wsChats.rows(wsShown.id)} conv={wsConv} live={wsChats} ago={ago}

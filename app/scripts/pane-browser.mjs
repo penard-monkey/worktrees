@@ -214,6 +214,79 @@ async function run(browserType, tag) {
     await proj.close();
 
     await ctx.close();
+
+    // ── slice C: a workspace chat pops out ──
+    {
+      const wsBoot = async (c, beta) => {
+        const p = await c.newPage();
+        await p.addInitScript((st) => { if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(st)); },
+          { places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: beta, beta_workspace_chats: true, chat_view: false, chat_default_v1: true, quiet_chrome: false });
+        await p.goto(`${BASE}/?workspaces=1`);
+        await p.waitForSelector("[data-testid=ws-chat-row]");
+        return p;
+      };
+      const chatRow = (p) => p.locator("[data-testid=ws-chat-row]", { hasText: "Release order" }).first();
+      const offCtx = await browser.newContext();
+      const off = await wsBoot(offCtx, false);
+      await chatRow(off).click({ button: "right" });
+      await until(off, () => !!document.querySelector(".ctxmenu"), null, 3000);
+      ok(!(await off.$("[data-testid=ws-chat-row-pop-out]")), `${tag} beta off: no Pop out in a chat's menu`);
+      await offCtx.close();
+
+      const cctx = await browser.newContext();
+      const main = await wsBoot(cctx, true);
+      await chatRow(main).click();
+      ok(await until(main, () => /Which ships first\?/.test(document.querySelector("[data-testid=ws-mid]")?.textContent ?? "")), `${tag} before: main shows the chat in its middle`);
+      await chatRow(main).click({ button: "right" });
+      await main.waitForSelector("[data-testid=ws-chat-row-pop-out]");
+      const [pane] = await Promise.all([cctx.waitForEvent("page"), main.click("[data-testid=ws-chat-row-pop-out]")]);
+      const opened = (await calls(main)).filter((c) => c.cmd === "pane_open" || c.cmd === "pane_title");
+      const chatKey = opened.find((c) => c.cmd === "pane_open")?.key ?? "";
+      ok(/^wschat:[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(chatKey), `${tag} Pop out opens a window for the chat (${chatKey})`);
+      ok(opened.some((c) => c.cmd === "pane_title" && c.key === "Release order · Everything"), `${tag} …titled with the chat and its workspace`);
+      ok(await until(pane, () => document.querySelector("[data-testid=ws-frame-name]")?.textContent === "Everything"
+        && /Which ships first\?/.test(document.querySelector("[data-testid=ws-mid]")?.textContent ?? "")), `${tag} the window draws the workspace's bar and that chat's turns`);
+      ok(await pane.evaluate(() => !document.querySelector(".nav, .rail-left")), `${tag} …with no nav and no left rail`);
+      ok(await until(main, () => !!document.querySelector("[data-testid=ws-mid] [data-testid=popped-card]") && !/Which ships first/.test(document.querySelector("[data-testid=ws-mid]")?.textContent ?? "")
+        && !!document.querySelector("[data-testid=ws-chat-row-popped]")), `${tag} main: a card in the chat's place, and the row marked ⇱`);
+      const focusBefore = (await calls(main)).filter((c) => c.cmd === "pane_focus").length;
+      await main.locator("[data-testid=ws-chat-row]", { hasText: "First look" }).first().click();
+      await until(main, () => /What is in this workspace\?/.test(document.querySelector("[data-testid=ws-mid]")?.textContent ?? ""));
+      await chatRow(main).click();
+      await main.waitForTimeout(300);
+      ok((await calls(main)).filter((c) => c.cmd === "pane_focus" && c.key === chatKey).length === focusBefore + 1
+        && await main.evaluate(() => /What is in this workspace/.test(document.querySelector("[data-testid=ws-mid]")?.textContent ?? "")),
+        `${tag} a click on the popped chat's row focuses its window and leaves main as it was`);
+
+      // The right rail: the workspace's Terminal.
+      await pane.click("[data-testid=pane-chat-terminal]");
+      ok(await until(pane, () => !!document.querySelector("[data-testid=ws-dock][data-panel=terminal]")), `${tag} the window's rail opens the workspace's Terminal`);
+
+      // Links out go to main (§4.11): a workspace's memory, never beside the chat.
+      const wsId = chatKey.slice("wschat:".length).split("/")[0];
+      const linkRefused = await pane.evaluate(async (k) => window.__TAURI_INTERNALS__.invoke("pane_show_in_main", { key: k, memory: "MEMORY.md" }).then(() => false, () => true), chatKey);
+      ok(linkRefused, `${tag} a note rides only a workspace key`);
+      await pane.evaluate(async (w) => window.__TAURI_INTERNALS__.invoke("pane_show_in_main", { key: `ws:${w}`, memory: "MEMORY.md" }), wsId);
+      ok(await until(main, () => !!document.querySelector("[data-testid=memory-files]") && !document.querySelector("[data-testid=ws-mid]")), `${tag} a memory link from the window opens the memory in main, with no chat in the middle`);
+
+      // Dock to main: the window closes, main shows the chat.
+      const docked = pane.waitForEvent("close").then(() => true, () => false);
+      await pane.click("[data-testid=pane-dock]");
+      ok(await docked && await until(main, () => /Which ships first\?/.test(document.querySelector("[data-testid=ws-mid]")?.textContent ?? "")
+        && !document.querySelector("[data-testid=ws-chat-row-popped]")), `${tag} Dock to main: the window closes and main shows the chat`);
+
+      // Its workspace goes away while it is out: the window says so.
+      await chatRow(main).click({ button: "right" });
+      await main.waitForSelector("[data-testid=ws-chat-row-pop-out]");
+      const [again] = await Promise.all([cctx.waitForEvent("page"), main.click("[data-testid=ws-chat-row-pop-out]")]);
+      await until(again, () => !!document.querySelector("[data-testid=pane-chat]"));
+      if (SHOTS) await again.screenshot({ path: `${SHOTS}/pane-chat-${tag}.png` });
+      if (SHOTS) await main.screenshot({ path: `${SHOTS}/main-chat-card-${tag}.png` });
+      await again.evaluate(async (w) => { await window.__TAURI_INTERNALS__.invoke("workspace_remove", { id: w }); window.dispatchEvent(new Event("focus")); }, wsId);
+      ok(await until(again, () => /workspace was removed/.test(document.querySelector("[data-testid=pane-gone]")?.textContent ?? "") && !document.querySelector("[data-testid=pane-chat]")),
+        `${tag} a removed workspace: the window says it is gone`);
+      await cctx.close();
+    }
   } finally {
     await browser.close();
   }

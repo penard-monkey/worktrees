@@ -9,7 +9,7 @@
 //!
 //! What is popped out lives HERE, in memory only (§4.3): a map from the window
 //! label (`pane-<n>`, unique per process) to the selection key it shows
-//! (`place:<repo>/<slug>` in this slice). It is filled when a window is built
+//! (`place:<repo>/<slug>`, `wschat:<ws>/<conv>`). It is filled when a window is built
 //! and emptied on `Destroyed`, so closing a pane window forgets that it was out
 //! and a crash leaves nothing stale. Main hears every change as `pane:changed`
 //! (sent to main alone) and asks `pane_windows` when it mounts.
@@ -55,21 +55,92 @@ static PANES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 /// from a closed window can never be taken for a new one's.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// What a key names, or why it is refused. Only a place in this slice
-/// (`place:<repo>/<slug>`: the repo is an absolute path, the slug the last
-/// segment). The page builds the key; the shim never trusts it further than
-/// this, and uses it only as a map key and a window title.
-pub fn parse_key(key: &str) -> Result<(&str, &str), String> {
+/// What a key names (§4.3): a place, `place:<repo>/<slug>` (the repo an
+/// absolute path, the slug its last segment), or a workspace chat,
+/// `wschat:<ws>/<conv>` (two ids). The page builds the key; the shim never
+/// trusts it further than this, and uses it only as a map key and, for a
+/// place, a window title.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Key<'a> {
+    Place { repo: &'a str, slug: &'a str },
+    WsChat { ws: &'a str, conv: &'a str },
+    /// A workspace's own view, `ws:<id>`: never popped out, only shown in
+    /// main from a chat's window (its memory, a change, §4.11).
+    Ws { id: &'a str },
+}
+
+/// An id inside a key: what the engine's ids are made of (ULIDs, and a
+/// workspace's), with room to spare. Never a `/`, so the split is exact.
+fn id_ok(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// What `key` names, or why it is refused.
+pub fn parse_key(key: &str) -> Result<Key<'_>, String> {
     if key.len() > KEY_MAX || key.chars().any(char::is_control) {
         return Err("not a pane key".into());
     }
-    let rest = key.strip_prefix("place:").ok_or("only a place can pop out here")?;
-    let (repo, slug) = rest.rsplit_once('/').ok_or("not a place key")?;
-    if !repo.starts_with('/') || slug.is_empty() {
-        return Err("not a place key".into());
+    if let Some(rest) = key.strip_prefix("place:") {
+        let (repo, slug) = rest.rsplit_once('/').ok_or("not a place key")?;
+        if !repo.starts_with('/') || slug.is_empty() {
+            return Err("not a place key".into());
+        }
+        return Ok(Key::Place { repo, slug });
     }
-    Ok((repo, slug))
+    if let Some(rest) = key.strip_prefix("wschat:") {
+        return match rest.split_once('/') {
+            Some((ws, conv)) if id_ok(ws) && id_ok(conv) => Ok(Key::WsChat { ws, conv }),
+            _ => Err("not a workspace chat key".into()),
+        };
+    }
+    if let Some(id) = key.strip_prefix("ws:") {
+        return if id_ok(id) { Ok(Key::Ws { id }) } else { Err("not a workspace key".into()) };
+    }
+    Err("only a place or a workspace chat can pop out here".into())
 }
+
+/// A key a window may pop out: a place or a workspace chat, not a workspace's
+/// own view.
+pub fn poppable(key: &str) -> Result<(), String> {
+    match parse_key(key)? {
+        Key::Ws { .. } => Err("a workspace's view does not pop out".into()),
+        _ => Ok(()),
+    }
+}
+
+/// What a pane window asks main to show (`pane:show`, §4.11): a selection,
+/// and for a workspace, the memory note or the change to open in it.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Show {
+    pub key: String,
+    pub memory: Option<String>,
+    pub change: Option<String>,
+}
+
+/// `Show`, checked: the key parses; a note and a change only beside a
+/// workspace key; the note a relative path inside the memory folder (no
+/// `..`, no control character), the change a commit id.
+pub fn show(key: &str, memory: Option<String>, change: Option<String>) -> Result<Show, String> {
+    let ws = matches!(parse_key(key)?, Key::Ws { .. });
+    if (memory.is_some() || change.is_some()) && !ws {
+        return Err("only a workspace opens a note or a change".into());
+    }
+    if let Some(m) = memory.as_deref() {
+        let ok = (1..=512).contains(&m.len()) && !m.starts_with('/') && !m.chars().any(char::is_control) && m.split('/').all(|c| !c.is_empty() && c != "..");
+        if !ok {
+            return Err(format!("not a memory note: {m:?}"));
+        }
+    }
+    if let Some(c) = change.as_deref() {
+        if !((4..=64).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return Err(format!("not a commit: {c:?}"));
+        }
+    }
+    Ok(Show { key: key.to_string(), memory, change })
+}
+
+/// The longest window title main may give (a chat's title and its workspace).
+const TITLE_MAX: usize = 160;
 
 /// What a window asks of the pane map (lib.rs's `pane_*` commands).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,14 +180,18 @@ pub fn last_of(key: &str) -> String {
     format!("pane-last:{}", key.split_once(':').map_or(key, |(k, _)| k))
 }
 
-/// The window's title for a key: `<slug> · <project folder>`.
-pub fn title_of(key: &str) -> String {
+/// The window's title for a key. A place's is `<slug> · <project folder>`,
+/// from the key. Only main knows a chat's title, so it passes one (`given`),
+/// taken as text: control characters dropped, trimmed, cut to `TITLE_MAX`.
+pub fn title_of(key: &str, given: Option<&str>) -> String {
+    let given = given.map(|t| t.chars().filter(|c| !c.is_control()).take(TITLE_MAX).collect::<String>().trim().to_string());
     match parse_key(key) {
-        Ok((repo, slug)) => {
+        Ok(Key::Place { repo, slug }) => {
             let project = repo.trim_end_matches('/').rsplit('/').next().unwrap_or(repo);
             format!("{slug} · {project}")
         }
-        Err(_) => "worktrees".into(),
+        Ok(Key::WsChat { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Workspace chat".into()),
+        Ok(Key::Ws { .. }) | Err(_) => "worktrees".into(),
     }
 }
 
@@ -167,8 +242,8 @@ pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 /// Pop `key` out: focus the window that already holds it (one per selection,
 /// §4.4), else build one. Answers the window's label.
-pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<String, String> {
-    parse_key(key)?;
+pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str, title: Option<&str>) -> Result<String, String> {
+    poppable(key)?;
     if let Some(l) = holder(&PANES.lock().unwrap(), key) {
         if let Some(w) = app.get_webview_window(&l) {
             focus(&w)?;
@@ -186,7 +261,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<String, String>
     let dev = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
     let (nav, popup) = (app.clone(), app.clone());
     let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(PAGE.into()))
-        .title(title_of(key))
+        .title(title_of(key, title))
         .inner_size(SIZE.0, SIZE.1)
         .min_inner_size(MIN.0, MIN.1)
         // As tauri.conf.json sets for `main`: the page owns drag and drop.
@@ -317,18 +392,44 @@ mod tests {
 
     #[test]
     fn a_key_names_one_place_and_nothing_else() {
-        assert_eq!(parse_key("place:/Users/me/repo/feat-x").unwrap(), ("/Users/me/repo", "feat-x"));
-        assert_eq!(parse_key("place:/r/(main)").unwrap(), ("/r", "(main)"));
-        for bad in ["", "place:", "place:/r/", "place:relative/x", "idea:01J", "wschat:w/c", "place:/r/x\n", "place:/r/\u{7}x"] {
+        assert_eq!(parse_key("place:/Users/me/repo/feat-x").unwrap(), Key::Place { repo: "/Users/me/repo", slug: "feat-x" });
+        assert_eq!(parse_key("place:/r/(main)").unwrap(), Key::Place { repo: "/r", slug: "(main)" });
+        assert_eq!(parse_key("wschat:01JWS/01JCONV").unwrap(), Key::WsChat { ws: "01JWS", conv: "01JCONV" });
+        assert_eq!(parse_key("ws:01JWS").unwrap(), Key::Ws { id: "01JWS" });
+        assert!(poppable("place:/r/x").is_ok() && poppable("wschat:w/c").is_ok());
+        assert!(poppable("ws:w").is_err(), "a workspace's view never pops out");
+        assert!(parse_key("ws:").is_err() && parse_key("ws:a/b").is_err());
+        for bad in ["", "place:", "place:/r/", "place:relative/x", "idea:01J", "wschat:w", "wschat:/c", "wschat:w/", "wschat:w/c/d", "wschat:w/c d", "wschat:../c",
+            "place:/r/x\n", "place:/r/\u{7}x"] {
             assert!(parse_key(bad).is_err(), "{bad:?}");
         }
         assert!(parse_key(&format!("place:/{}/x", "a".repeat(KEY_MAX))).is_err(), "too long");
     }
 
     #[test]
+    fn a_link_out_names_a_note_or_a_change_only_for_a_workspace() {
+        assert_eq!(show("ws:w", Some("notes/a.md".into()), None).unwrap().memory.as_deref(), Some("notes/a.md"));
+        assert_eq!(show("ws:w", None, Some("abc123".into())).unwrap().change.as_deref(), Some("abc123"));
+        assert!(show("place:/r/x", None, None).is_ok() && show("wschat:w/c", None, None).is_ok());
+        assert!(show("place:/r/x", Some("MEMORY.md".into()), None).is_err(), "a note needs a workspace");
+        assert!(show("wschat:w/c", None, Some("abc1".into())).is_err(), "a change needs a workspace");
+        for bad in ["", "/etc/passwd", "../x.md", "notes/../../x", "notes//x", "a\nb"] {
+            assert!(show("ws:w", Some(bad.into()), None).is_err(), "{bad:?}");
+        }
+        for bad in ["", "abc", "xyz123", "abc1234;rm", &"a".repeat(65)] {
+            assert!(show("ws:w", None, Some(bad.into())).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn a_title_is_the_slug_and_its_project() {
-        assert_eq!(title_of("place:/Users/me/worktrees/release-order"), "release-order · worktrees");
-        assert_eq!(title_of("nonsense"), "worktrees");
+        assert_eq!(title_of("place:/Users/me/worktrees/release-order", Some("ignored")), "release-order · worktrees");
+        assert_eq!(title_of("nonsense", Some("x")), "worktrees");
+        // A chat's title is main's, taken as text.
+        assert_eq!(title_of("wschat:w/c", Some("  Release order · Q4\u{7}\n ")), "Release order · Q4");
+        assert_eq!(title_of("wschat:w/c", Some(" \n")), "Workspace chat");
+        assert_eq!(title_of("wschat:w/c", None), "Workspace chat");
+        assert_eq!(title_of("wschat:w/c", Some(&"a".repeat(500))).len(), TITLE_MAX);
     }
 
     #[test]

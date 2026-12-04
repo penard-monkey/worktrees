@@ -15,6 +15,16 @@ export function placeOfPaneKey(key: string): { repo: string; slug: string } | nu
   return { repo: rest.slice(0, i), slug: rest.slice(i + 1) };
 }
 
+/** A workspace chat's key: `wschat:<ws>/<conv>`, two ids with no `/`. */
+export const wsChatPaneKey = (ws: string, conv: string): string => `wschat:${ws}/${conv}`;
+
+/** The workspace chat a key names, or null for any other key. The same ids
+ *  pane.rs's `parse_key` takes. */
+export function wsChatOfPaneKey(key: string): { ws: string; conv: string } | null {
+  const m = /^wschat:([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})$/.exec(key);
+  return m ? { ws: m[1], conv: m[2] } : null;
+}
+
 /** What a pane window asks main to do after Dock to main, for the acts whose
  *  dialog lives in main (remove, switch agent, status check, enter). */
 export type PaneAct = "enter" | "remove" | "status" | `open:${string}` | `switch:${string}`;

@@ -1,6 +1,7 @@
 // The host a pane window draws the workbench in (docs/proposals/
 // ideas-in-main-window.md §4.1, §4.2): ONE selection, the top bar, the centre
-// and the full right rail, with no nav and no left rail. Slice A: a place.
+// and the full right rail, with no nav and no left rail: a place here, a
+// workspace chat in ChatWindow.tsx (slice C).
 //
 // `WorkbenchProps` is a render contract (app/src/workbench/README.md), so this
 // file is the second host of it, beside App, and supplies each prop for one
@@ -25,16 +26,16 @@ import { copyToClipboard } from "../clipboard";
 import { HARNESSES, liveHarness, type Harness } from "../harness";
 import { useProjectPrs, prsShown, TAB_MAX_AGE_S } from "../prs";
 import {
-  applySettings, clampDock, DEFAULTS, fitLayout, lowerFits, panelsFor, placeKey, readSettings,
+  applySettings, clampDock, fitLayout, lowerFits, panelsFor, placeKey,
   railsWidth, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings,
 } from "../settings";
 import { placeActivity } from "../wsview";
 import { Workbench } from "../workbench/Workbench";
 import { type AgentSession, type DockPatch, type DockRailItem, type Draft, type Place, type RailTab, type Snapshot, type Surface, type Workspace, closeKey, EMPTY_PLACES, nameOf } from "../workbench/model";
 import * as Icons from "../icons";
-import { placeOfPaneKey, placePaneKey, type PaneAct } from "./keys";
-import { WindowZoom } from "../../companion/zoom";
-import { wireMenu } from "../menu";
+import { placeOfPaneKey, placePaneKey, wsChatOfPaneKey, type PaneAct } from "./keys";
+import { ChatWindow } from "./ChatWindow";
+import { usePaneSettings } from "./usePaneSettings";
 import { useEngine } from "../EngineGate";
 import "../tokens.css";
 import "../App.css";
@@ -71,7 +72,9 @@ function usePaneKey(): string | null | undefined {
 export function PaneHost() {
   const key = usePaneKey();
   const place = key ? placeOfPaneKey(key) : null;
+  const chat = key ? wsChatOfPaneKey(key) : null;
   if (key === undefined) return null;
+  if (chat) return <ChatWindow ws={chat.ws} conv={chat.conv} />;
   if (!place) {
     return <div className="pane-lost" role="alert">This window has nothing to show. Close it and pop out again from the main window.</div>;
   }
@@ -89,47 +92,7 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
     invoke("log_event", { level: "error", msg: `pane: ${m}` }).catch(() => {});
   }, []);
 
-  // ── settings: read once, never written ──
-  const [settings, setSettings] = useState<Settings>(DEFAULTS);
-  const [settingsReady, setSettingsReady] = useState(false);
-  const [hydratedTick, setHydratedTick] = useState(0);
-  // This window's own size (⌘+ / ⌘− / ⌘0, View → Zoom), kept by the shim
-  // under this selection's slot (winstate.rs), as the Ideas window's is.
-  const zoom = useMemo(() => new WindowZoom(), []);
-  useEffect(() => {
-    let live = true;
-    Promise.all([readSettings(), zoom.load()]).then(([{ settings: s }]) => {
-      if (!live) return;
-      setSettings(s);
-      applySettings(s);
-      zoom.inherit(s.app_zoom);
-      setSettingsReady(true);
-      setHydratedTick((v) => v + 1);
-    });
-    return () => { live = false; };
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { zoom.key(e); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [zoom]);
-  // The menu bar: only the zoom items reach a pane window (winmenu.rs, a
-  // `Focused` scope); every item of main's is greyed while it is in front.
-  useEffect(() => {
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    let un: (() => void) | null = null, gone = false;
-    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
-      if (!gone) un = wireMenu(getCurrentWindow().label, () => {});
-    });
-    return () => { gone = true; un?.(); };
-  }, []);
-  const updateSettings = useCallback((patch: Partial<Settings> | ((prev: Settings) => Partial<Settings>)) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) };
-      applySettings(next);
-      return next;
-    });
-  }, []);
+  const { settings, setSettings, settingsReady, hydratedTick, updateSettings } = usePaneSettings();
   /** App's `updatePanels` for a place, on the window's own copy: the same seed
    *  rules (`files_md_zoom`, `files_diff` are carried only when stored). */
   const updatePanels = useCallback((patch: DockPatch | ((cur: PlacePanels) => DockPatch)) => {

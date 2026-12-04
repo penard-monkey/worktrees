@@ -300,9 +300,9 @@ async fn close_companion(app: AppHandle) -> Result<(), String> {
 /// Pop a selection out of main (pane.rs): focus the pane window that holds
 /// `key`, else make one. Answers its label. Main's nav menu calls it.
 #[tauri::command]
-async fn pane_open(window: tauri::WebviewWindow, key: String) -> Result<String, String> {
+async fn pane_open(window: tauri::WebviewWindow, key: String, title: Option<String>) -> Result<String, String> {
     pane::check(window.label(), pane::Ask::Open, &key)?;
-    pane::open(window.app_handle(), &key)
+    pane::open(window.app_handle(), &key, title.as_deref())
 }
 
 /// What is popped out now: pane window label → selection key. Main asks when
@@ -345,15 +345,17 @@ async fn pane_dock(window: tauri::WebviewWindow, act: Option<String>) -> Result<
 }
 
 /// A link out of a pane window to ANOTHER selection (§4.11): main selects it
-/// (`key`) and comes forward. Only a pane window may ask.
+/// (`key`) and comes forward; for a workspace (`ws:<id>`, from a chat's
+/// window) it opens `memory`, a note, or `change`, a commit, there. Only a
+/// pane window may ask.
 #[tauri::command]
-async fn pane_show_in_main(window: tauri::WebviewWindow, key: String) -> Result<(), String> {
+async fn pane_show_in_main(window: tauri::WebviewWindow, key: String, memory: Option<String>, change: Option<String>) -> Result<(), String> {
     use tauri::Emitter;
     if !pane::is_pane(window.label()) {
         return Err("only a pane window shows something in main".into());
     }
-    pane::parse_key(&key)?;
-    window.app_handle().emit_to(winstate::MAIN, pane::SHOW, &key).map_err(|e| e.to_string())?;
+    let show = pane::show(&key, memory, change)?;
+    window.app_handle().emit_to(winstate::MAIN, pane::SHOW, show).map_err(|e| e.to_string())?;
     pane::raise_main(window.app_handle())
 }
 
@@ -576,7 +578,7 @@ pub fn run() {
             // without anyone scripting a click.
             if cfg!(debug_assertions) {
                 if let Some(key) = std::env::var("WORKTREES_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
-                    if let Err(e) = pane::open(app.handle(), &key) {
+                    if let Err(e) = pane::open(app.handle(), &key, None) {
                         applog("warn", &format!("pane: WORKTREES_OPEN_PANE: {e}"));
                     }
                 }

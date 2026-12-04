@@ -599,7 +599,7 @@ function mockPaneForget(key: string) {
   mockPaneChanged();
 }
 mockPaneBus?.addEventListener("message", (e: MessageEvent) => {
-  const m = e.data as { dock?: string; act?: string | null; closed?: string; show?: string };
+  const m = e.data as { dock?: string; act?: string | null; closed?: string; show?: { key: string; memory: string | null; change: string | null } };
   if (location.pathname.startsWith("/pane")) return;
   if (m.dock) { mockPaneForget(m.dock); emitEvent("pane:dock", { key: m.dock, act: m.act ?? null }); }
   else if (m.closed) mockPaneForget(m.closed);
@@ -4022,7 +4022,9 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const key = String(args?.key ?? "");
       if (mockPaneSelf() !== null) throw "only the main window asks this";
       mockPaneCalls.push({ cmd: "pane_open", key });
-      if (!key.startsWith("place:")) throw new Error("only a place can pop out here");
+      // pane.rs's `poppable`: a place or a workspace chat, never a workspace's view.
+      if (!key.startsWith("place:") && !/^wschat:[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}$/.test(key)) throw new Error("only a place or a workspace chat can pop out here");
+      if (args?.title != null) mockPaneCalls.push({ cmd: "pane_title", key: String(args.title) });
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return l; }
       const label = `pane-${++mockPaneSeq}`;
       mockPanes.set(label, key);
@@ -4068,7 +4070,10 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     }
     case "pane_show_in_main": {
       if (!mockPaneSelf()) throw new Error("only a pane window shows something in main");
-      mockPaneBus?.postMessage({ show: String(args?.key ?? "") });
+      // pane.rs's `show`: a note or a change only beside a workspace key.
+      const key = String(args?.key ?? ""), memory = args?.memory == null ? null : String(args.memory), change = args?.change == null ? null : String(args.change);
+      if ((memory !== null || change !== null) && !key.startsWith("ws:")) throw new Error("only a workspace opens a note or a change");
+      mockPaneBus?.postMessage({ show: { key, memory, change } });
       return null;
     }
     case "engine_connect":
