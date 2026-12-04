@@ -5,7 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
 - **Open an idea on its own in the main window.** A linked idea’s menu offers Open on its own, with its document, linked workspaces, conversations, related ideas and history. Back and Forward return to it, and unlinked ideas open there too. The Ideas beta controls it; the Ideas window still floats documents as before.
+
+### Changed
+
+- **The Places sidebar drops its header and filter box.** Home leads straight into the view switch. Sorting and **Show all** live in **Settings → Layout**; the Places drag grip sits beside Home. The attention filter and its workspace-wide count are removed, while each row keeps its own status.
+
+### Fixed
+
+- **Every lane in Places shows its age again.** Since 0.56.0 a lane's last-worked time (`1d`, `2h`) showed only on the selected or hovered row, in Workspaces and All projects alike; it is back on every row, as it is for workspace chats. The branch and git counts still wait for hover.
 
 ## [0.57.0] - 2026-12-03
 

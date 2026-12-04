@@ -138,6 +138,36 @@ export function LayoutPage() {
       </section>
     </Sec>
 
+    <Sec id="place-sort">
+      <section className="setting">
+        <label>Sort places</label>
+        <div className="seg seg-plain">
+          {([
+            ["recent", "Activity"],
+            ["alpha", "A–Z"],
+            ["manual", "Manual"],
+          ] as const).map(([mode, label]) => (
+            <button key={mode} data-testid={`sort-mode-${mode}`} className={settings.sort_mode === mode ? "on" : ""}
+              onClick={() => onChange({ sort_mode: mode, sort_dir: mode === "alpha" ? "asc" : "desc" })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="hint">Manual keeps your drag order. Activity and A–Z order each group for you.</div>
+      </section>
+      <section className="setting">
+        <label>Sort direction</label>
+        <div className="seg seg-plain">
+          {(["asc", "desc"] as const).map((dir) => (
+            <button key={dir} data-testid={`sort-dir-${dir}`} className={settings.sort_dir === dir ? "on" : ""}
+              disabled={settings.sort_mode === "manual"} onClick={() => onChange({ sort_dir: dir })}>
+              {dir === "asc" ? "↑ Ascending" : "↓ Descending"}
+            </button>
+          ))}
+        </div>
+      </section>
+    </Sec>
+
     <Sec id="nav-width">
       <section className="setting">
         <label>Nav width <span className="val">{settings.nav_width}px</span></label>
@@ -170,7 +200,7 @@ export function LayoutPage() {
             </label>
           ))}
         </div>
-        <div className="hint">Pinned and (main) always show. Sort order lives in the nav header.</div>
+        <div className="hint">Pinned and (main) always show. Sort order lives above.</div>
       </section>
     </Sec>
 

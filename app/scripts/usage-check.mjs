@@ -98,7 +98,7 @@ function el({ track, testid, title, tag = "button", parent = null }) {
   return self;
 }
 eq(keyForTarget(el({ track: "nav.row", testid: "row", title: "my-project — my-slug" })), "nav.row", "data-track wins");
-eq(keyForTarget(el({ testid: "attn-filter", title: "attention — dirty" })), "attn-filter", "data-testid beats title");
+eq(keyForTarget(el({ testid: "nav-view-workspaces", title: "Workspaces" })), "nav-view-workspaces", "data-testid beats title");
 eq(keyForTarget(el({ testid: "sync-mini|/Users/me/workspace/thing" })), null, "an interpolated data-testid is not a key");
 eq(keyForTarget(el({ title: "Places — pinned; click to unpin (⌘B)" })), "places", "title, on a button");
 eq(keyForTarget(el({ title: "Places — pinned", tag: "span" })), null, "a title on a non-control is not a key");

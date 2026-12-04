@@ -733,12 +733,6 @@ function ArrangeOverlay({ grip, geo, hover, current }: {
 }
 
 const bucketOf = (p: Place) => (p.declared?.pinned ? "pinned" : p.lifecycle_effective);
-/** Worth a look. `behind` counts only for `(main)`, where the base ref IS
- *  origin/main and ↓ means "pull" — on a worktree it only says the base moved
- *  under you, which is not something the worktree did wrong and not something
- *  the attention filter should collect. `dirty` and `ahead` are work that
- *  exists nowhere else yet; those are the signals. */
-const hasAttention = (p: Place) => !!p.dirty || !!p.ahead || (p.is_main && !!p.behind);
 
 // nav icons live in ./icons now — inline SVG, inheriting currentColor per theme
 const FolderIcon = Icons.Folder16;
@@ -4462,14 +4456,10 @@ function App() {
   const [sel, setSel] = useState<{ repo: string; slug: string } | null>(null);
   // A share open as a guest (group chat §7) stands in for a place.
   const guestOpen = useGuests().open !== null;
-  const [filter, setFilter] = useState("");
   // The sidebar's TRANSIENT half: is the unpinned overlay on screen right now.
   // Never persisted — a reveal is a peek, and an app that reopened holding one
   // would be showing a panel nobody asked for.
   const [navRevealed, setNavRevealed] = useState(false);
-  // Attention as a FILTER rather than a lens: transient too, because it is a
-  // question you ask ("what needs me?"), not a mode you live in.
-  const [attnOnly, setAttnOnly] = useState(false);
   const [newFor, setNewFor] = useState<string | null>(null);
   /** The dialog was opened by ⌘N with no current project, so it carries a picker. */
   const [newChoose, setNewChoose] = useState(false);
@@ -4646,8 +4636,6 @@ function App() {
     } else setTermFocus((v) => v + 1);
   }, []);
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
-  const [sortOpen, setSortOpen] = useState(false);
-  useEscape(() => setSortOpen(false), sortOpen);
   // ── nav drag & drop (see navdrag.ts for the gesture, dnd.ts for the rules) ──
   const navScrollRef = useRef<HTMLDivElement | null>(null);
   /** A row that has just been moved by a drag, lit for a moment. It is the only
@@ -4776,7 +4764,6 @@ function App() {
   const cliMissing = !!(upd?.latest && !upd.cli_version);
   const appStale = !!(upd?.latest && vnewer(upd.latest, upd.app_version));
   const updateAvail = cliStale || cliMissing || appStale || !!upd?.harnesses?.some((h) => h.update_available);
-  const searchRef = useRef<HTMLInputElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
 
   // ── per-place panel state ────────────────────────────────────────────────
@@ -7704,8 +7691,8 @@ function App() {
   // be no terminal to hand the keyboard to, and selection alone should not steal
   // focus from the nav you are arrowing through.
   const selectPlace = (repo: string, p: Place) => selectSlug(repo, p.slug);
-  /** The same verb addressed by slug — the nav filter's Enter has a row element,
-   *  not a `Place` (see `enterFirstMatch`). */
+  /** The same verb addressed by slug, for callers that have a row element
+   *  rather than a `Place` (see `fromRow`). */
   const selectSlug = (repo: string, slug: string) => {
     closeShare();
     setSel({ repo, slug });
@@ -8377,7 +8364,7 @@ function App() {
   const laneItems = (repo: string, tier: Tier): LaneItem<Place>[] => {
     const all = (ws?.projects.find((v) => v.root === repo)?.snapshot?.places ?? []).filter((p) => !p.is_main);
     return laneTree({
-      rows: all.filter((p) => visiblePlace(p) && bucketOf(p) === tier),
+      rows: all.filter((p) => bucketOf(p) === tier),
       all,
       slug: (p) => p.slug,
       parent: (p) => p.lineage?.parent,
@@ -8386,12 +8373,9 @@ function App() {
       order: (sibs, latest) => sortPlaces(repo, sibs, latest),
       at: activityAt,
       folded: (slug) => !!settings.lane_folded?.[`${repo}|${slug}`],
-      filtering: laneFiltering,
+      filtering: false,
     });
   };
-  /** A typed filter (or the attention filter) shows a match with its starters
-   *  as context and ignores folds, without writing them (§5.6). */
-  const laneFiltering = !!filter.trim() || attnOnly;
   /** Adoption from the menu (lane-children §8): where a lane is DRAWN, never
    *  who started it or where its reports go. `under`: a slug, `"(main)"` for
    *  the top level, null for back under its starter. Serve's
@@ -8954,17 +8938,17 @@ function App() {
    *  single "is the pointer in the region" boolean that a diagonal exit breaks. */
   const navOver = useRef({ rail: false, nav: false });
   const navHideTimer = useRef<number | null>(null);
-  /** Where the keyboard was before ⌘B/⌘2 took it into the filter, so hiding
+  /** Where the keyboard was before ⌘B/⌘2 took it into Places, so hiding
    *  hands it back instead of dropping it on <body>. */
   const navReturn = useRef<HTMLElement | null>(null);
-  /** Focus the filter on the NEXT render that actually shows the overlay — a
-   *  hidden nav is `display: none`, and focusing inside one silently fails. */
+  /** Focus Home on the NEXT render that actually shows the overlay — a hidden
+   *  nav is `display: none`, and focusing inside one silently fails. */
   const navFocusPending = useRef(false);
 
   /** Conditions under which the leave timer must not fire. Read at FIRE time,
    *  not when the timer is armed: a menu can open while the timer is running.
    *  `.menu-catch` is the one query that covers every menu in the app at once
-   *  (CtxMenu renders it, and so do the sort and topbar popovers). */
+   *  (CtxMenu and the other popovers render it). */
   const navSticky = () =>
     navState.current.initAsk ||
     !!document.querySelector(".menu-catch") ||
@@ -9004,11 +8988,11 @@ function App() {
     navHideTimer.current = window.setTimeout(tick, NAV_HIDE_MS);
   }, [clearNavHide, hideNav]);
 
-  /** Show the overlay. `focus` is the keyboard path (⌘B / ⌘2), which also takes
-   *  the filter — hovering must NOT, or the pointer would steal the terminal's
+  /** Show the overlay. `focus` is the keyboard path (⌘B / ⌘2), which also
+   *  focuses Home — hovering must NOT, or the pointer would steal the terminal's
    *  keyboard every time it crossed the rail. */
   const revealNav = useCallback((focus: boolean) => {
-    if (navState.current.pinned) { if (focus) searchRef.current?.focus(); return; }
+    if (navState.current.pinned) { if (focus) navRef.current?.querySelector<HTMLElement>(".home-item")?.focus(); return; }
     clearNavHide();
     if (focus && !navState.current.revealed) {
       const el = document.activeElement;
@@ -9038,7 +9022,7 @@ function App() {
   }, [armNavHide, clearNavHide]);
 
   /** ⌘B, and the whole story it tells: pinned → unpin (peel it off the layout),
-   *  hidden → reveal with the filter focused, revealed → pin. So ⌘B ⌘B from
+   *  hidden → reveal with Home focused, revealed → pin. So ⌘B ⌘B from
    *  nothing pins, and ⌘B Esc is a peek. */
   const navChord = useCallback(() => {
     const st = navState.current;
@@ -9050,7 +9034,7 @@ function App() {
   useEffect(() => {
     if (!navFocusPending.current || !navRevealed) return;
     navFocusPending.current = false;
-    searchRef.current?.focus();
+    navRef.current?.querySelector<HTMLElement>(".home-item")?.focus();
   }, [navRevealed]);
   // Pinning from anywhere (the Settings segmented control included) retires the
   // overlay — there is nothing to overlay once the panel owns a column.
@@ -9098,7 +9082,7 @@ function App() {
   }, [updatePanels]);
   // ⌘2 — Places. Always REVEALS and never toggles: a chord aimed at a view
   // that closed it instead is the one behaviour a keyboard user cannot undo
-  // without looking. Pinned, there is nothing to reveal, so it takes the filter.
+  // without looking. Pinned, there is nothing to reveal, so it focuses Home.
   const focusPlaces = useCallback(() => { revealNav(true); }, [revealNav]);
   // ⌘-digit / ⌘E read live state (selection, editor cmd) — hold it in a ref so
   // the keydown listener stays stable (registered once, no per-render churn).
@@ -9450,35 +9434,6 @@ function App() {
   };
   useEffect(() => wireMenu("main", (id) => menuActRef.current(id)), []);
 
-  const q = filter.trim().toLowerCase();
-  const matchPlace = (p: Place) =>
-    !q ||
-    p.slug.toLowerCase().includes(q) ||
-    // a renamed place has to be findable by the name on screen — and still by
-    // its slug, which is what the directory and the tmux session are called
-    (p.declared?.title ?? "").toLowerCase().includes(q) ||
-    (p.branch ?? "").toLowerCase().includes(q) ||
-    (p.declared?.note ?? "").toLowerCase().includes(q);
-  // The text filter and the attention filter COMPOSE, as one predicate applied
-  // exactly where `matchPlace` was. Nothing else has to learn about attention:
-  // the empty-group hiding the text filter already does (`buckets[g]?.length`
-  // in ProjectNode) then covers both for free.
-  const visiblePlace = (p: Place) => matchPlace(p) && (!attnOnly || hasAttention(p));
-
-  /** Enter in the filter: select the FIRST row the tree is showing. Read off the
-   *  DOM rather than recomputed — the rendered order already accounts for the
-   *  sort mode, collapsed projects, collapsed tier groups and hidden tiers, and
-   *  a second implementation of that ordering would be a mirror that drifts.
-   *  SELECT only, never enter: it is the keyboard's version of a row click. */
-  const enterFirstMatch = () => {
-    // A filtered list may lead with a workspace's chat whose title matches.
-    const row = navScrollRef.current?.querySelector<HTMLElement>(`li.row[data-slug]:not(.pending)${q ? ", [data-testid=ws-chat-row]" : ""}`);
-    if (row?.dataset.chat) { row.click(); return; }
-    const repo = row?.closest<HTMLElement>("[data-project-root]")?.dataset.projectRoot;
-    if (repo && row?.dataset.slug) { fromRow(row, repo, row.dataset.slug); selectSlug(repo, row.dataset.slug); }
-    hideNav();
-  };
-
   // workspace-wide stats for the Briefing cockpit
   const allPlaces = useMemo(
     () => (ws?.projects ?? []).flatMap((pv) => (pv.snapshot?.places ?? []).map((p) => ({ pv, p }))),
@@ -9694,8 +9649,8 @@ function App() {
     const ap = navApplying.current;
     if (ap) {
       if (ap.key === navKey) { endApplying(); return; }
-      // A selection history did not ask for — ⌘K, ⌘1, Enter in the filter, an
-      // agent's show_doc — is a visit of your own, not the apply landing: hand
+      // A selection history did not ask for — ⌘K, ⌘1, an agent's show_doc —
+      // is a visit of your own, not the apply landing: hand
       // control back and record it. (A pointer press already does this.)
       if (whereKey(navLoc) === ap.where) return;
       endApplying();
@@ -10271,8 +10226,7 @@ function App() {
         data-testid={`lane-caret|${it.slug}`}
         data-track="nav.row.lanes"
         aria-expanded={!it.collapsed}
-        disabled={laneFiltering}
-        title={laneFiltering ? "the filter shows every lane" : it.collapsed ? "show its lanes" : "fold its lanes"}
+        title={it.collapsed ? "show its lanes" : "fold its lanes"}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); toggleLane(repo, it.slug); }}
       >{it.collapsed ? <Icons.ChevronRight size={11} /> : <Icons.ChevronDown size={11} />}</button>
@@ -10299,9 +10253,8 @@ function App() {
     return { style, caret, rails, level, pill };
   };
 
-  /** A starter drawn in a tier it is not in (§5.4), or hidden by the filter
-   *  and shown as context (§5.6). Not counted, not dragged, not a drop slot
-   *  (no `data-slug`); a click selects the real place. */
+  /** A starter drawn in a tier it is not in (§5.4). Not counted, not dragged,
+   *  not a drop slot (no `data-slug`); a click selects the real place. */
   const ghostRow = (repo: string, it: LaneItem<Place>, here: Tier) => {
     const p = it.place;
     const b = laneBits(repo, it)!;
@@ -10468,13 +10421,11 @@ function App() {
     ) : null;
     const strayCount = pv.ok ? pv.snapshot?.strays?.length ?? 0 : 0;
     const strayNotice = strayCount > 0 ? <StrayBanner count={strayCount} onOpen={() => setProjSheet(pv.root)} /> : null;
-    const places = (pv.snapshot?.places ?? []).filter(visiblePlace);
+    const places = (pv.snapshot?.places ?? []);
     const main = places.find((p) => p.is_main) ?? null;
-    // In-flight creates for this project. Checked against the UNFILTERED
-    // snapshot: `new` on a branch that already has a worktree reuses that one,
-    // and a ghost beside the row it is about to become reads as a duplicate.
-    // The nav filter is deliberately not applied — this row is the answer to a
-    // click the user just made, so it shows even if the text filter excludes it.
+    // In-flight creates for this project. Checked against the full snapshot:
+    // `new` on a branch that already has a worktree reuses that one, and a
+    // ghost beside the row it is about to become reads as a duplicate.
     const ghosts = pendingNew.filter(
       (g) => g.repo === pv.root && !(pv.snapshot?.places ?? []).some((p) => p.slug === g.label),
     );
@@ -10713,10 +10664,10 @@ function App() {
         )}
         {list.map((w) => {
           const open = !settings.ws_collapsed?.[w.id];
-          const places = w.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []).filter(visiblePlace));
+          const places = w.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []));
           const chats = wsChatsOn ? wsChats.rows(w.id) : [];
           const iconvs = ideaConvs.rows(w.id);
-          const iconvNav = ideaNavRows(iconvs, q);
+          const iconvNav = ideaNavRows(iconvs);
           const rollup = rollupOf([
             ...places.map((p) => ({ a: activityOf(p) as string, done: doneOf(p) === 1 })),
             ...chats.map((r) => ({ a: chatActivity(r.state), done: false })),
@@ -10758,7 +10709,6 @@ function App() {
                           node: <NavIdeaConvs rows={iconvNav.rows} ago={ago} open={(r) => { openIdeaConv(r); setMenu(null); closeCtx(); hideNav(); }} />,
                           shown: iconvNav.rows.length, live: liveIdeaConvs(iconvs), rest: iconvNav.rest,
                         }}
-                        q={q}
                         on={!guestOpen && wsShown?.id === w.id ? wsChat[w.id] ?? null : null}
                         starting={wsStart?.ws === w.id && wsStart.why === null}
                         error={wsChats.error(w.id)}
@@ -10826,7 +10776,7 @@ function App() {
           // (`eeHidden`); these projects are in All projects.
           if (!ee || eeHidden) return null;
           const open = !settings.ws_collapsed?.[ee.id];
-          const places = ee.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []).filter(visiblePlace));
+          const places = ee.projects.flatMap((p) => (pvOf(p.root)?.snapshot?.places ?? []));
           const rollup = rollupOf(places, activityOf, (p) => doneOf(p) === 1);
           return (
             <div className="ws-group ee" data-ee data-testid="ee-group">
@@ -10856,12 +10806,6 @@ function App() {
       </>
     );
   };
-
-  // The attention COUNT is over every place in the workspace, deliberately not
-  // over the text-filtered ones: the badge answers "what needs me?", and a
-  // number that shrank because you were typing a name would be answering a
-  // different question with the same glyph.
-  const attentionCount = useMemo(() => allPlaces.filter(({ p }) => hasAttention(p)).length, [allPlaces]);
 
   // The rail IS the tab list — three-way ternaries elsewhere read their labels
   // back out of it rather than restating them.
@@ -11056,8 +11000,8 @@ function App() {
 
       {/* ── the sidebar ──
           ONE element, three visual states: a pinned grid column, `hidden`
-          (display:none but STILL MOUNTED, so form drafts, scroll position and
-          the filter draft survive), and `overlay` — absolutely positioned over
+          (display:none but STILL MOUNTED, so form drafts and scroll position
+          survive), and `overlay` — absolutely positioned over
           the terminal. The overlay is the reason this is not three components:
           revealing it must not resize the pty, and a panel that only sometimes
           owns a track can't be a column without doing exactly that. */}
@@ -11073,54 +11017,12 @@ function App() {
         onPointerEnter={() => navPointer("nav", true)}
         onPointerLeave={() => navPointer("nav", false)}
       >
-        <button className={"home-item" + (sel || guestOpen || wsShown || ideaShown || diskOpen ? "" : " on")} onClick={() => { closeShare(); setSel(null); setWsOpen(null); setIdeaOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); hideNav(); }}>
-          <HomeIcon /> Home
-        </button>
-        <div className="nav-head">
+        <div className="nav-home">
           <button {...gripProps("places")} className="grip quiet-tool"><Icons.GripVertical size={13} /></button>
-          <span className="nav-title">PLACES</span>
-          <button type="button" className="icon-btn nav-show-all" aria-pressed={!settings.quiet_chrome}
-            data-track="nav.show_all" onClick={() => updateSettings({ quiet_chrome: !settings.quiet_chrome })}>
-            Show all
+          <button className={"home-item" + (sel || guestOpen || wsShown || ideaShown || diskOpen ? "" : " on")} onClick={() => { closeShare(); setSel(null); setWsOpen(null); setIdeaOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); hideNav(); }}>
+            <HomeIcon /> Home
           </button>
-          {/* Attention is a FILTER here, not a lens of its own: the count is the
-              whole answer most of the time, and the rows it would list are the
-              rows already on screen. The count is over the WHOLE workspace. */}
-          <button
-            className={"icon-btn attn" + (attnOnly ? " on" : "") + (attentionCount ? "" : " dim")}
-            title="attention — dirty / unpushed / unpulled main / broken"
-            data-testid="attn-filter"
-            onClick={() => setAttnOnly((v) => !v)}
-          >
-            <Icons.TriangleAlert size={13} />{attentionCount}
-          </button>
-          <div className="menu-wrap">
-            <button className={"icon-btn quiet-tool" + (settings.sort_mode !== "recent" ? " on" : "")} title="sort places"
-              aria-expanded={sortOpen} onClick={() => setSortOpen(!sortOpen)}><Icons.ArrowUpDown /></button>
-            {sortOpen && (
-              <div className="popover sortpop">
-                <div className="pop-hint">sort places</div>
-                {([["recent", "Activity"], ["alpha", "A–Z"], ["manual", "Manual (drag rows)"]] as const).map(([m, label]) => (
-                  <button key={m} className="pop-item"
-                    onClick={() => updateSettings({ sort_mode: m, sort_dir: m === "alpha" ? "asc" : "desc" })}>
-                    <span className="check">{settings.sort_mode === m && <Icons.Check size={12} />}</span>{label}
-                  </button>
-                ))}
-                <div className="ctx-sep" />
-                <button className="pop-item" disabled={settings.sort_mode === "manual"}
-                  onClick={() => updateSettings({ sort_dir: settings.sort_dir === "desc" ? "asc" : "desc" })}>
-                  <span className="check" />{settings.sort_dir === "desc" ? "↓ descending" : "↑ ascending"}
-                </button>
-              </div>
-            )}
-          </div>
-          <button className="icon-btn quiet-tool" title="focus search" onClick={() => searchRef.current?.focus()}><Icons.Search /></button>
         </div>
-        <input
-          ref={searchRef} className="search" placeholder="filter places…" value={filter}
-          onChange={(e) => setFilter(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); enterFirstMatch(); } }}
-        />
         {initAsk && (
           <InitRepoPrompt dir={initAsk} into={initInto ? wsById(initInto)?.name : null} onInit={initRepo} onCancel={() => setInitAsk(null)} />
         )}
@@ -11136,14 +11038,12 @@ function App() {
         <div className="nav-scroll" ref={navScrollRef}>
           {navView === "workspaces" ? workspacesNav() : <>
           {ws && ws.projects.length === 0 && <div className="empty small">No projects yet.<br />Add one from the rail.</div>}
-          {attnOnly && attentionCount === 0
-            ? <div className="empty small">Nothing needs attention.</div>
-            : ws?.projects.map((pv) => (
-                <Fragment key={pv.root}>
-                  {projGapAt(pv.root) && <div className="drop-gap proj" />}
-                  {ProjectNode({ pv })}
-                </Fragment>
-              ))}
+          {ws?.projects.map((pv) => (
+            <Fragment key={pv.root}>
+              {projGapAt(pv.root) && <div className="drop-gap proj" />}
+              {ProjectNode({ pv })}
+            </Fragment>
+          ))}
           {projGapAt(null) && <div className="drop-gap proj" />}
           {groupChatOn && <SharedWithMe localNames={localNames} />}
           </>}
@@ -11154,7 +11054,7 @@ function App() {
             it takes its row out of the SCROLLER and never off the usage rows. */}
         {!fit.navShown && (
           <div className="nav-hint">
-            <kbd>type</kbd> to filter · <kbd>↵</kbd> first match · <kbd>esc</kbd> hide · <kbd>⌘B</kbd> pin
+            <kbd>esc</kbd> hide · <kbd>⌘B</kbd> pin
           </div>
         )}
         {/* The Claude plan bars and the "+ Add project" footer BOTH used to end
@@ -12431,8 +12331,6 @@ function App() {
             : drag.target.token ? "→ reference in this session" : `→ types “${drag.target.label}” here`}</span>}
         </div>
       )}
-
-      {sortOpen && <div className="menu-catch" onClick={() => setSortOpen(false)} />}
 
       {/* Per-project sheet (right-click a project → Project settings…). Keyed by
           root so switching projects remounts it with fresh state; `open` gates

@@ -8,7 +8,7 @@
 //     IDEAS_MOCK_URL=http://localhost:1466 node app/scripts/workspace-chats-browser.mjs
 //
 // What it holds: the rows in the card, in their order, with their words and
-// dots; the card's and the switch's amber over working lanes; the filter and ⌘K;
+// dots; the card's and the switch's amber over working lanes; ⌘K;
 // a chat in the middle with the documents beside it, its draft its own; a prompt
 // answered there; Chat | Terminal; Close, ended, Resume, Delete; a start, its
 // name from the first message, a refusal said in the chat's side; the Chats tab;
@@ -78,16 +78,6 @@ async function nav(page, tag, name) {
   ok(await until(page, () => /could not be read: not a workspace id: x\./.test(document.querySelector("[data-testid=ws-chats-error]")?.textContent ?? "")), `${tag} chats that could not be read say why`);
   await page.evaluate(([w, c]) => { window.__badChats = false; window.__mock.wsFold(w, c, null); }, [ws, rel]);
   await until(page, () => !document.querySelector("[data-testid=ws-chats-error]"));
-
-  // ── the filter ──
-  const box = page.locator(".nav-filter input, input[placeholder^='filter places']").first();
-  await box.fill("storage");
-  ok(await until(page, () => [...document.querySelectorAll("[data-testid=ws-chat-row]")].map((r) => r.querySelector(".wsc-title").textContent).join() === "Storage layout"), `${tag} the filter matches chat titles, and hides the rest`);
-  await box.press("Enter");
-  ok(await colOf(page, "Storage layout"), `${tag} Enter lands on the chat`);
-  await box.fill("zzz-nothing");
-  ok(await until(page, () => !document.querySelector("[data-testid=ws-chats]")), `${tag} no match, no group`);
-  await box.fill("");
 
   // ── ⌘K ──
   await page.keyboard.press("Meta+k");
