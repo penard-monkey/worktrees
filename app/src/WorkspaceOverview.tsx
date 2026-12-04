@@ -29,6 +29,7 @@ export type WsParts = {
   /** Ideas this workspace does not link yet. */
   linkable: DocLite[];
   openDoc(id: string): void;
+  openAlone?(id: string): void;
   setPlan(plan: string | null): void;
   /** A plan from the linked ideas, made this workspace's. `null`: none linked. */
   makePlan: (() => void) | null;

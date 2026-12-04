@@ -3,6 +3,7 @@ import * as Icons from "./icons";
 import type { WsTab } from "./navHistory";
 import { LinkIdea, NoChats, NoPlan, PlanProblems, PlanProjects, WorkList, type WsParts } from "./WorkspaceOverview";
 import { createPortal } from "react-dom";
+import { CtxMenu } from "./CtxMenu";
 import { useTier } from "./doc/useTier";
 
 const ROOM = [900] as const;
@@ -38,6 +39,7 @@ function PlanSide(props: WsParts) {
 function IdeasSide(props: WsParts & { openId: string | null; openTitle: string | null }) {
   const { ov } = props;
   const ids = ov?.ideas ?? [];
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const extra = props.openId && ov && !ids.some((i) => i.live === props.openId || i.id === props.openId) ? props.openId : null;
   return (
     <>
@@ -51,6 +53,7 @@ function IdeasSide(props: WsParts & { openId: string | null; openTitle: string |
                   onPointerDown={(e) => props.arm(e, { id: i.live!, title: i.title ?? "", kind: "idea" })}
                   onClick={() => props.openDoc(i.live!)}>{i.title || "Untitled"}{i.merged && <span className="ws-ov-merged" title="This id was merged into it">merged</span>}</button>
               : <span className="ws-ov-gone">an idea that is gone</span>}
+            {i.live && props.openAlone && <button className="wsf-link" data-testid="ws-idea-menu" title="Idea menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ id: i.live!, x: r.right, y: r.bottom }); }}>⋯</button>}
             <button className="ws-ov-x" title="Unlink it (the idea stays)" data-testid="ws-ov-idea-unlink" onClick={() => props.unlinkIdea(i.id)}>×</button>
           </li>
         ))}
@@ -61,6 +64,9 @@ function IdeasSide(props: WsParts & { openId: string | null; openTitle: string |
           </li>
         )}
       </ul>
+      {menu && createPortal(<CtxMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+        <button className="pop-item" data-testid="ws-idea-open-alone" onClick={() => { props.openAlone?.(menu.id); setMenu(null); }}>Open on its own</button>
+      </CtxMenu>, document.body)}
       <div className="ws-ov-line"><LinkIdea {...props} /></div>
     </>
   );

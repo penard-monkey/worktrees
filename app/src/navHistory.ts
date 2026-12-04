@@ -31,6 +31,7 @@ export type DiskAt = { scope: DiskScope; path?: string };
 export type Loc = {
   place: { repo: string; slug: string } | null;
   ws?: { id: string; tab: WsTab; terminal?: true; doc?: string; chat?: string; hist?: { at?: string } };
+  idea?: { id: string; conv?: string };
   agent?: string;
   dock?: { tab: DockTab; file?: { path: string; line?: number; col?: number }; doc?: string; shell?: number };
   /** Disk, drawn over what the rest of the location shows. That rest stays a
@@ -64,6 +65,7 @@ export const normalize = (l: Loc): Loc => {
   return l.disk ? { ...out, disk: diskAt(l.disk) } : out;
 };
 const under = (l: Loc): Loc => {
+  if (!l.place && l.idea) return { place: null, idea: { id: l.idea.id, ...(l.idea.conv ? { conv: l.idea.conv } : {}) } };
   if (!l.place) return l.ws ? { place: null, ws: { id: l.ws.id, tab: l.ws.tab, ...(l.ws.terminal ? { terminal: true as const } : {}), ...((l.ws.tab === "ideas" || l.ws.tab === "memory") && l.ws.doc ? { doc: l.ws.doc } : {}), ...(l.ws.chat ? { chat: l.ws.chat } : {}), ...(l.ws.tab === "memory" && l.ws.hist ? { hist: l.ws.hist.at ? { at: l.ws.hist.at } : {} } : {}) } } : { place: null };
   const out: Loc = { place: { repo: l.place.repo, slug: l.place.slug } };
   if (l.agent) out.agent = l.agent;
@@ -85,7 +87,7 @@ export const locKey = (l: Loc): string => JSON.stringify(normalize(l));
 
 /** WHERE a location is, whatever it shows there: the place, the workspace, or
  *  Home. What history waits to see land when it puts one back. */
-export const whereKey = (l: Loc): string => (l.place ? `p|${l.place.repo}|${l.place.slug}` : l.ws ? `w|${l.ws.id}` : "home")
+export const whereKey = (l: Loc): string => (l.place ? `p|${l.place.repo}|${l.place.slug}` : l.idea ? `i|${l.idea.id}` : l.ws ? `w|${l.ws.id}` : "home")
   + (l.disk ? `|disk|${JSON.stringify(diskScope(l.disk.scope))}` : "");
 
 export const current = (h: History): Loc | null => h.entries[h.index] ?? null;
@@ -175,7 +177,7 @@ export const WS_TAB_LABEL: Record<WsTab, string> = { overview: "Overview", memor
 /** One line for a tooltip or the history menu. `nameOf` turns a place into
  *  what the nav calls it (a title, `(main)`); the slug otherwise. `wsName` is
  *  a workspace's name, `chatName` one of its chats'. */
-export const label = (l: Loc, nameOf?: (repo: string, slug: string) => string, wsName?: (id: string) => string | null, chatName?: (id: string, conv: string) => string | null): string => {
+export const label = (l: Loc, nameOf?: (repo: string, slug: string) => string, wsName?: (id: string) => string | null, chatName?: (id: string, conv: string) => string | null, ideaName?: (id: string) => string | null): string => {
   if (l.disk) {
     const s = l.disk.scope;
     const what = s.kind === "place" ? nameOf?.(s.repo, s.slug) ?? s.slug
@@ -184,6 +186,7 @@ export const label = (l: Loc, nameOf?: (repo: string, slug: string) => string, w
     return ["Disk", what, l.disk.path ? base(l.disk.path) : null].filter(Boolean).join(" · ");
   }
   if (!l.place) {
+    if (l.idea) return `Idea · ${ideaName?.(l.idea.id) ?? l.idea.id}${l.idea.conv ? " · a conversation" : ""}`;
     if (!l.ws) return "Home";
     const chat = l.ws.chat ? chatName?.(l.ws.id, l.ws.chat) ?? "a chat" : null;
     const hist = l.ws.hist ? (l.ws.hist.at ? "A change in History" : "History") : null;

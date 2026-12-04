@@ -19,6 +19,7 @@ export type MainDocApi = {
   leave(): Promise<boolean>;
   /** Show the open one in Edit. */
   edit(): void;
+  rename(): void;
   /** A person is editing it: on screen, in Edit. */
   editing(): boolean;
 };
@@ -86,7 +87,7 @@ export function MainDocument(props: {
     follow: (to) => at.current.follow(to),
   });
   const refusedNow = useRef(false);
-  const { open, openDoc, session, closeOpen, save, current, switchMode, editTitle } = doc;
+  const { open, openDoc, session, closeOpen, save, current, switchMode, editTitle, setRenaming } = doc;
   const leaveDoc = doc.leave;
   const leave = useCallback(async (before: string) => {
     const ok = await leaveDoc(before);
@@ -127,9 +128,9 @@ export function MainDocument(props: {
 
   useEffect(() => {
     const api = props.api;
-    api.current = { leave: () => leave("before you leave it"), edit: () => switchMode("edit", false), editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit" };
+    api.current = { rename: () => { if (openRef.current) setRenaming(openRef.current.title); }, leave: () => leave("before you leave it"), edit: () => switchMode("edit", false), editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit" };
     return () => { api.current = null; };
-  }, [props.api, leave, switchMode]);
+  }, [props.api, leave, switchMode, setRenaming]);
 
   // Off screen: a save point. A text with nowhere to go waits here.
   useEffect(() => {

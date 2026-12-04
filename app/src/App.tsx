@@ -99,6 +99,7 @@ import { linkTo, memoryLink } from "./doc/memorypath";
 import { chatReference, mcpWords, navRows, needsYouKeys, needsYouWords, pickFor, tidyBar, type ChatPick, type ChatRow } from "./wschats";
 import { attentionOf, chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
+import { IdeaView } from "./ideas/IdeaView";
 import { MainDocument, type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
 import { remoteHostLabel, remoteTitle, remoteWebUrl } from "./remote";
@@ -601,7 +602,7 @@ const memNote = (v: MemoryView | undefined, from: string, href: string): string 
 };
 const EMPTY_WS: WsDef[] = [];
 /** The document the main window has open, and where (a workspace's tab). */
-type MainDoc = DocTarget & { ws: string; tab: "plan" | "ideas" | "memory"; startIn?: "edit" | "title" };
+type MainDoc = DocTarget & ({ ws: string; tab: "plan" | "ideas" | "memory" } | { ws: null; tab: "idea" }) & { startIn?: "edit" | "title" };
 /** One entry of `DOCK_RAIL` (declared inside App, which owns the icons). */
 type RailTab = Settings["dock_tab"] | WsTab;
 type DockRailItem = { key: RailTab; track: string; icon: React.ReactNode; title: string };
@@ -4530,6 +4531,9 @@ function App() {
   // The workspace whose view the main area shows while no place is selected,
   // its tab, what `workspace_overview` answered for it, and the ideas folder's
   // documents (for its Link pickers).
+  const ideaGone = useRef(new Set<string>());
+  const [ideaHistory, setIdeaHistory] = useState(0);
+  const [ideaOpen, setIdeaOpen] = useState<string | null>(null);
   const [wsOpen, setWsOpen] = useState<string | null>(null);
   const [wsOv, setWsOv] = useState<{ id: string; ov: Overview | null; error: string | null } | null>(null);
   const [ideaDocs, setIdeaDocs] = useState<DocLite[]>([]);
@@ -7119,12 +7123,14 @@ function App() {
   const tabsOn = wsTabs({ ideas: ideasOn, chats: wsChatsOn });
   // A text that can be saved nowhere keeps its workspace's view and its own tab,
   // whatever the betas say, until it is.
-  const docRescue = docStuck !== null && mainDoc ? { ws: mainDoc.ws, tab: mainDoc.tab } : null;
+  const docRescue = docStuck !== null && mainDoc?.ws ? { ws: mainDoc.ws, tab: mainDoc.tab } : null;
   const viewOn = frameOn || docRescue !== null;
   const tabsOf = (id: string | null) => (id ? tabsWith(tabsOn, id, docRescue) : tabsOn);
   const wsTabNow = tabOr(wsTab, tabsOf(wsOpen));
   /** The workspace on screen. `selected`, not `sel`: what the main area draws. */
-  const wsShown = viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
+  const ideaShown = !sel && !wsOpen && ideaOpen !== null && remoteHost() === null && (ideasOn || (docStuck !== null && mainDoc?.tab === "idea"));
+  useEffect(() => { if (!ideaShown) setIdeaHistory(0); }, [ideaShown]);
+  const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
   const mainDocRef = useRef(mainDoc);
   mainDocRef.current = mainDoc;
   /** The document a tab of a workspace shows: its plan, or the idea picked (the
@@ -7158,6 +7164,8 @@ function App() {
    *  banner says why. Another workspace, like a place, is never refused: the
    *  document waits where it is (and is gone to when the tab needs the pane). */
   const wsGoSeq = useRef(0);
+  const ideaOpenRef = useRef(ideaOpen);
+  ideaOpenRef.current = ideaOpen;
   const wsOpenRef = useRef(wsOpen);
   wsOpenRef.current = wsOpen;
   const showWs = async (id: string, tab: WsTab, o: { doc?: string; startIn?: "edit" | "title"; here?: boolean; chat?: string | null; dock?: "keep" | "panel" | "terminal" } = {}): Promise<boolean> => {
@@ -7168,11 +7176,11 @@ function App() {
     const cur = mainDocRef.current;
     const stays = cur && cur.ws === id && cur.tab === to && (want ? sameDoc(cur, want) : to !== "memory");
     if (cur && !stays && mainDocApi.current) {
-      const from = { sel: selRef.current, ws: wsOpenRef.current };
+      const from = { sel: selRef.current, ws: wsOpenRef.current, idea: ideaOpenRef.current };
       const ok = await mainDocApi.current.leave();
       // A save may take a while, and a newer click wins: another tab, a place, Home.
-      if (n !== wsGoSeq.current || from.sel !== selRef.current || from.ws !== wsOpenRef.current) return false;
-      if (!ok && !wsById(cur.ws)) {
+      if (n !== wsGoSeq.current || from.sel !== selRef.current || from.ws !== wsOpenRef.current || from.idea !== ideaOpenRef.current) return false;
+      if (!ok && cur.ws !== null && !wsById(cur.ws)) {
         // Its workspace was removed elsewhere: it is shown, with its banner, here.
         const here: MainDoc = { ...cur, ws: id, tab: "ideas" };
         setMainDoc(here);
@@ -7186,12 +7194,14 @@ function App() {
         closeShare();
         setSel(null);
         setWsOpen(cur.ws);
-        setWsTab(cur.tab);
+        if (cur.tab !== "idea") setWsTab(cur.tab);
+        else setIdeaOpen(cur.name);
         return false;
       }
     }
     closeShare();
     setSel(null);
+    setIdeaOpen(null);
     setWsOpen(id);
     setWsTab(to);
     const dock = o.dock ?? (o.chat === undefined ? "panel" : "keep");
@@ -7228,7 +7238,7 @@ function App() {
     const cur = mainDocRef.current;
     if (!cur || cur.ws !== id || !mainDocApi.current || await mainDocApi.current.leave()) return true;
     const now = mainDocRef.current;
-    if (now) void showWsRef.current(now.ws, now.tab);
+    if (now?.ws) void showWsRef.current(now.ws, now.tab);
     setNotice("Not done: a document of this workspace has text that is not saved. Keep yours or reload it first.");
     return false;
   };
@@ -7257,7 +7267,7 @@ function App() {
     setWsStart(null);
     setWsChat((c) => ({ ...c, [id]: got.conv }));
   };
-  useEffect(() => { if (sel) setWsOpen(null); }, [sel]);
+  useEffect(() => { if (sel) { setWsOpen(null); setIdeaOpen(null); } }, [sel]);
   // Disk is drawn OVER what is selected and never changes it, so closing it
   // (✕, Escape) is back where you were. A place or a workspace view picked
   // while it is up takes the panes instead — unless history is putting an
@@ -7307,7 +7317,7 @@ function App() {
   // Its beta is off, or its workspace is gone: it is closed, once it is saved.
   // Ideas' documents are Ideas' beta, a memory's files workspace chats'.
   const docBeta = !mainDoc || (mainDoc.source === ideaSource ? ideasOn : wsChatsOn);
-  const docWs = !mainDoc || !wsList || !!wsById(mainDoc.ws);
+  const docWs = !mainDoc || mainDoc.ws === null || !wsList || !!wsById(mainDoc.ws);
   useEffect(() => { if (!docBeta || !docWs) void leaveMainDoc(); }, [docBeta, docWs, docStuck]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The workspace whose plan and ideas are on screen: in its view, or in a
    *  place's dock. */
@@ -7315,21 +7325,25 @@ function App() {
   // What the plan and the ideas say: read again on every list change and every
   // change in the ideas folder (`ideas:changed`). Ideas' own rows, its beta.
   useEffect(() => {
-    if (!ideasOn || !wsFor) return;
-    const un = listen("ideas:changed", () => setIdeasTick((n) => n + 1));
+    if (!ideasOn || (!wsFor && !ideaOpen)) return;
+    const un = listen<{ removed?: string[]; changed?: { id: string }[] }>("ideas:changed", (e) => {
+      for (const id of e.payload?.removed ?? []) ideaGone.current.add(id);
+      for (const d of e.payload?.changed ?? []) ideaGone.current.delete(d.id);
+      setIdeasTick((n) => n + 1);
+    });
     return () => { un.then((f) => f()).catch(() => {}); };
-  }, [ideasOn, wsFor]);
+  }, [ideasOn, wsFor, ideaOpen]);
   useEffect(() => {
-    if (!ideasOn || !wsFor) { setWsOv(null); return; }
+    if (!ideasOn || remoteHost() !== null || (!wsFor && !ideaOpen)) { setWsOv(null); return; }
     let alive = true;
-    invoke<Overview>("workspace_overview", { id: wsFor })
+    if (wsFor) invoke<Overview>("workspace_overview", { id: wsFor })
       .then((ov) => { if (alive) setWsOv({ id: wsFor, ov, error: null }); })
       .catch((e) => { if (alive) setWsOv({ id: wsFor, ov: null, error: String(e) }); });
     invoke<{ ideas: { id: string | null; title: string; kind?: "idea" | "plan"; problem?: string }[] }>("ideas_list")
       .then((l) => { if (alive) setIdeaDocs(l.ideas.filter((d) => d.id && !d.problem).map((d) => ({ id: d.id!, title: d.title, kind: d.kind === "plan" ? "plan" : "idea" }))); })
       .catch(() => { if (alive) setIdeaDocs([]); });
     return () => { alive = false; };
-  }, [ideasOn, wsFor, wsList, ideasTick]);
+  }, [ideasOn, wsFor, ideaOpen, wsList, ideasTick]);
   /** Open a plan or an idea in the workspace shown: its own plan on the Plan
    *  tab, anything else on Ideas (linked there or not). */
   /** ‹ › in a memory file: the files read there, one step. */
@@ -7340,14 +7354,35 @@ function App() {
     setWsTrail((t) => ({ ...t, [id]: next }));
     void showWs(id, "memory", { doc: next.paths[next.at] });
   };
+  /** An idea is its own selection. A single document host survives the move
+   *  from a workspace, retaining its draft until leave() has saved it. */
+  const showIdea = async (id: string, startIn?: "edit" | "title"): Promise<boolean> => {
+    if (!ideasOn || remoteHost() !== null) return false;
+    const n = ++wsGoSeq.current;
+    const from = { sel: selRef.current, ws: wsOpenRef.current, idea: ideaOpenRef.current };
+    if (!sameDoc(mainDocRef.current, { source: ideaSource, name: id }) && mainDocApi.current && !(await mainDocApi.current.leave())) return false;
+    if (n !== wsGoSeq.current || from.sel !== selRef.current || from.ws !== wsOpenRef.current || from.idea !== ideaOpenRef.current) return false;
+    closeShare();
+    setSel(null);
+    setWsOpen(null);
+    setIdeaOpen(id);
+    if (!navApplying.current) closeDisk();
+    docBefore.current = mainDocRef.current;
+    setMainDoc({ source: ideaSource, name: id, ws: null, tab: "idea", startIn });
+    return true;
+  };
+  const showIdeaRef = useRef(showIdea);
+  showIdeaRef.current = showIdea;
+  useEffect(() => { if (!ideasOn && docStuck === null) setIdeaOpen(null); }, [ideasOn, docStuck]);
   const openDocHere = (id: string, startIn?: "edit" | "title") => {
-    if (!ideasOn || !wsOpen) return;
+    if (!ideasOn) return;
+    if (!wsOpen) { void showIdea(id, startIn); return; }
     if (id === tabDoc(wsOpen, "plan")?.name || id === wsById(wsOpen)?.plan) void showWs(wsOpen, "plan", { startIn });
     else void showWs(wsOpen, "ideas", { doc: id, startIn });
   };
   // A memory file that is not a text has its preview in the pane's place.
   const memFile = wsShown && wsTabNow === "memory" ? fileOf(wsMem.of(wsShown.id), memPath(wsShown.id)) : null;
-  const docShown = wsShown !== null && mainDoc !== null && wsShown.id === mainDoc.ws && wsTabNow === mainDoc.tab && !(memFile && memFile.kind !== "text");
+  const docShown = (ideaShown && mainDoc?.tab === "idea") || wsShown !== null && mainDoc !== null && wsShown.id === mainDoc.ws && wsTabNow === mainDoc.tab && !(memFile && memFile.kind !== "text");
   /** Follow a link from a document: to where its source says. */
   const followDoc = (to: DocTarget) => {
     if (to.source === ideaSource) {
@@ -9361,7 +9396,7 @@ function App() {
         e.preventDefault();
         // ⌘1 deliberately leaves the sidebar alone: Home is a destination in the
         // main pane, and a chord that also moved a panel would be two acts.
-        if (target === "home") { setSel(null); setWsOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); }
+        if (target === "home") { setSel(null); setWsOpen(null); setIdeaOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); }
         else focusPlaces();
       } else if (e.metaKey && k === "e") {
         // ⌘E — open the selected place in the editor (no-op when nothing selected).
@@ -9536,7 +9571,7 @@ function App() {
   const wsLoc: Loc["ws"] = !sel && wsShown ? { id: wsShown.id, tab: wsTabNow, ...(wsTerminal ? { terminal: true as const } : {}), ...(wsTabNow === "ideas" ? { doc: tabDoc(wsShown.id, "ideas")?.name } : wsTabNow === "memory" ? { doc: memPath(wsShown.id) } : {}), ...(wsChat[wsShown.id] ? { chat: wsChat[wsShown.id]! } : {}), ...(memHist ? { hist: memHist } : {}) } : undefined;
   // Disk over all of it: its scope, and what is picked in a place's treemap.
   const diskLoc: Loc["disk"] = diskOpen ? { scope: diskOpen, ...(diskPath ? { path: diskPath } : {}) } : undefined;
-  const navLoc: Loc | null = !sel ? { place: null, ...(wsLoc ? { ws: wsLoc } : {}), ...(diskLoc ? { disk: diskLoc } : {}) } : !selected ? null : stripUp && frontHere === undefined ? null : {
+  const navLoc: Loc | null = !sel ? { place: null, ...(ideaShown ? { idea: { id: ideaOpen! } } : {}), ...(wsLoc ? { ws: wsLoc } : {}), ...(diskLoc ? { disk: diskLoc } : {}) } : !selected ? null : stripUp && frontHere === undefined ? null : {
     ...(diskLoc ? { disk: diskLoc } : {}),
     place: { repo: sel.repo, slug: sel.slug },
     dock: {
@@ -9580,8 +9615,10 @@ function App() {
     const known = doc && l.place ? docsKnown.current[placeKey(l.place.repo, l.place.slug)] : undefined;
     return !known || known.has(doc!);
   };
+  const ideaAliveRef = useRef((_id: string): boolean => false);
+  ideaAliveRef.current = (id) => ideasOn && remoteHost() === null && !ideaGone.current.has(id);
   const navAlive = useCallback((l: Loc) => (!l.place
-    ? !l.ws || wsAliveRef.current(l.ws)
+    ? l.idea ? ideaAliveRef.current(l.idea.id) : !l.ws || wsAliveRef.current(l.ws)
     : !!wsNavRef.current?.projects.find((p) => p.root === l.place!.repo)?.snapshot?.places.some((pl) => pl.slug === l.place!.slug) && docsAliveRef.current(l))
     && (!l.disk || diskAliveRef.current(l.disk.scope)), []);
   /** History is putting a location back. Observations are ignored until the
@@ -9634,8 +9671,9 @@ function App() {
     // Back to another tab of the workspace on screen is a change of tab: its
     // document is left first, and one that cannot be saved stays, with nothing
     // moved in the history either.
-    if (loc.ws && loc.ws.id === navLocRef.current?.ws?.id && mainDocApi.current) {
+    if ((loc.idea || navLocRef.current?.idea || (loc.ws && loc.ws.id === navLocRef.current?.ws?.id)) && mainDocApi.current) {
       const from = navLocRef.current;
+      if (!from) return;
       void mainDocApi.current.leave().then((ok) => { if (ok && navLocRef.current && whereKey(navLocRef.current) === whereKey(from)) navApply(i, loc); });
     } else navApply(i, loc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -9659,7 +9697,9 @@ function App() {
     const cur = selRef.current;
     const samePlace = loc.place ? cur?.repo === loc.place.repo && cur?.slug === loc.place.slug : !cur;
     // A new object for the SAME place would re-run every effect keyed on `sel`.
-    if (loc.ws) {
+    if (loc.idea) {
+      void showIdeaRef.current(loc.idea.id);
+    } else if (loc.ws) {
       const w = loc.ws;
       const from = navLocRef.current?.ws;
       const samePanel = from?.id === w.id && from.tab === w.tab && from.terminal === w.terminal;
@@ -9674,7 +9714,7 @@ function App() {
       });
     } else {
       if (!samePlace) setSel(loc.place ? { repo: loc.place.repo, slug: loc.place.slug } : null);
-      if (!loc.place) setWsOpen(null);
+      if (!loc.place) { setWsOpen(null); setIdeaOpen(null); }
     }
     // Disk is in the entry or it is not: put back as it was, picked path and all.
     setDiskOpen(loc.disk?.scope ?? null);
@@ -9789,7 +9829,7 @@ function App() {
   const navTitle = (dir: -1 | 1) => {
     const [i] = reachableNav(hist, dir, navAlive);
     if (i === undefined) return dir < 0 ? "Back" : "Forward";
-    return `${dir < 0 ? "Back" : "Forward"} to ${labelNav(hist.entries[i], navName, wsNavName, chatNavName)} (${dir < 0 ? "⌘[" : "⌘]"})`;
+    return `${dir < 0 ? "Back" : "Forward"} to ${labelNav(hist.entries[i], navName, wsNavName, chatNavName, (id) => ideaDocs.find((d) => d.id === id)?.title ?? null)} (${dir < 0 ? "⌘[" : "⌘]"})`;
   };
   // Right-click on ‹ / ›: up to NAV_MENU_MAX entries that way, nearest first.
   // Disabled buttons fire no contextmenu in WebKit, and an empty list is not
@@ -9815,6 +9855,7 @@ function App() {
       ...docChips({ ideas: ideasOn, chats: wsChatsOn }).map((t) => ({ key: `${w.id}|${t}`, name: WS_TAB_LABEL[t], where: w.name, what: "document", dot: <span className="status-dot" />, go: () => void showWs(w.id, t) })),
       ...(wsChatsOn ? wsChats.rows(w.id) : []).map((x: ChatRow) => ({ key: x.chat.id, name: x.chat.title, where: w.name, what: "chat", dot: <ChatDot state={x.state} />, go: () => openChat(w.id, x.chat.id) })),
     ]);
+    if (ideasOn && remoteHost() === null) more.push(...ideaDocs.map((d) => ({ key: `idea|${d.id}`, name: d.title || "Untitled", where: "Ideas", what: d.kind, dot: <Icons.WorkspaceIdeas size={13} />, go: () => void showIdea(d.id) })));
     if (!sel || !selected) return more;
     const { repo, slug } = sel;
     const add = (key: string, name: string, go: () => void) => more.push({
@@ -9903,6 +9944,7 @@ function App() {
     freePlans: ideaDocs.filter((d) => d.kind === "plan" && !(wsList?.workspaces ?? []).some((w) => w.plan === d.id)),
     linkable: ideaDocs.filter((d) => d.kind === "idea" && !(wsShown?.ideas ?? []).includes(d.id)),
     openDoc: (id) => openDocHere(id),
+    openAlone: ideasOn && remoteHost() === null ? (id) => void showIdea(id) : undefined,
     setPlan: (plan) => void wsCall(setPlanCall(wsHere, plan)),
     makePlan: ovHere?.ideas.some((i) => i.live) ? () => void makePlanHere(wsHere) : null,
     linkIdea: (id) => void wsCall(linkIdeaCall(wsHere, id)),
@@ -10800,7 +10842,7 @@ function App() {
   ];
   const dockRailItems: DockRailItem[] = wsDock
     ? WS_RAIL.filter((d) => d.key === "terminal" ? wsTerminalAvailable : tabsOf(wsDock).includes(d.key as WsTab))
-    : DOCK_RAIL.filter((d) => (d.key !== "prs" || prsOn) && (d.key !== "workspace" || placeWsAll.length > 0));
+    : ideaShown ? [] : DOCK_RAIL.filter((d) => (d.key !== "prs" || prsOn) && (d.key !== "workspace" || placeWsAll.length > 0));
   const railTab = wsDock ? (wsTerminal ? "terminal" : wsTabNow) : shownTab;
   const workspacePanelTitle = dockRailItems.find((item) => item.key === railTab)?.title;
   const railMarks: Partial<Record<RailTab, "fresh" | "waits">> | undefined = wsDock ? {
@@ -10977,7 +11019,7 @@ function App() {
       >
         <div className="nav-home">
           <button {...gripProps("places")} className="grip quiet-tool"><Icons.GripVertical size={13} /></button>
-          <button className={"home-item" + (sel || guestOpen || wsShown || diskOpen ? "" : " on")} onClick={() => { closeShare(); setSel(null); setWsOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); hideNav(); }}>
+          <button className={"home-item" + (sel || guestOpen || wsShown || ideaShown || diskOpen ? "" : " on")} onClick={() => { closeShare(); setSel(null); setWsOpen(null); setIdeaOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); hideNav(); }}>
             <HomeIcon /> Home
           </button>
         </div>
@@ -11547,7 +11589,7 @@ function App() {
                   </footer>
                 )}
               </>
-            ) : wsShown ? null : (
+            ) : wsShown || ideaShown ? null : (
               /* Home scrolls in its own box. Without it a briefing taller
                  than the pane overflowed `.main` and was clipped with nothing
                  to scroll (measured: in a 900×420 window the last resume row
@@ -11613,9 +11655,9 @@ function App() {
                 </div>
               </div>
             )}
-            {(wsShown || mainDoc) && (
+            {(wsShown || mainDoc || ideaShown) && (
               <WorkspaceFrame
-                shown={wsShown !== null && !diskOpen}
+                shown={(wsShown !== null || ideaShown) && !diskOpen}
                 ws={workspaceLabel}
                 tab={wsTabNow}
                 dock={wsDock && dockShown && !wsTerminal ? workspaceDockBody : null}
@@ -11639,12 +11681,12 @@ function App() {
                     ideasOn={ideasOn}
                     chatsOn={wsChatsOn}
                     attention={attentionOf({
-                      unsaved: docStuck !== null && mainDoc ? { title: docStuck, elsewhere: mainDoc.ws === wsShown.id ? null : wsById(mainDoc.ws)?.name ?? null } : null,
+                      unsaved: docStuck !== null && mainDoc ? { title: docStuck, elsewhere: mainDoc.ws === wsShown.id ? null : (mainDoc.ws ? wsById(mainDoc.ws)?.name : null) ?? null } : null,
                       problems: ovHere?.plan?.live ? ovHere.problems.map(problemLine) : [],
                       planError: ovHere?.plan && !ovHere.plan.live ? ovHere.plan.error ?? "it is gone" : null,
                       chats: wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.state === "waiting" || x.state === "fold-failed").map((x) => ({ conv: x.chat.id, title: x.chat.title, failed: x.state === "fold-failed" })) : [],
                     })}
-                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); else void showWs(wsShown.id, "plan"); }}
+                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) { if (mainDoc.tab === "idea") void showIdea(mainDoc.name); else void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); } else void showWs(wsShown.id, "plan"); }}
                     showTab={(t) => void showWs(wsShown.id, t)}
                     memory={!wsChatsOn ? null : wsMem.error(wsShown.id) ? <MemoryUnread why={wsMem.error(wsShown.id)!} retry={() => void wsMem.refresh(wsShown.id)} />
                       : !memView ? <p className="ws-ov-none">Reading…</p>
@@ -11689,8 +11731,12 @@ function App() {
                 openTitle={ideaDocs.find((d) => d.id === wsPick[wsShown?.id ?? ""])?.title ?? null}
                 docShown={docShown}
                 openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
-                doc={mainDoc && (
-                  <MainDocument
+                doc={(mainDoc || ideaOpen) && (
+                  <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
+                    rename={() => mainDocApi.current?.rename()} open={(id) => void showIdea(id)} workspace={openWsOverview}
+                    history={() => setIdeaHistory((n) => n + 1)} tick={ideasTick}
+                    conversation={(id, conv) => void floatHand({ kind: "idea", id, conv }).then((why) => { if (why) fail(why); })}>
+                  {mainDoc && <MainDocument
                     target={mainDoc}
                     startIn={mainDoc.startIn}
                     shown={docShown}
@@ -11698,26 +11744,32 @@ function App() {
                     api={mainDocApi}
                     opened={(to) => {
                       setMainDoc((d) => (d && !sameDoc(d, to) ? { ...d, ...to } : d));
+                      if (mainDoc.tab === "idea") setIdeaOpen(to.name);
                       if (mainDoc.tab === "ideas") setWsPick((p) => ({ ...p, [mainDoc.ws]: to.name }));
                     }}
                     refused={(to) => {
                       const was = docBefore.current;
                       if (!was || !sameDoc(was, to)) { setMainDoc((d) => d && { ...d, ...to }); return; }
                       setMainDoc(was);
-                      if (wsShown) { setWsOpen(was.ws); setWsTab(was.tab); }
+                      if (wsShown || ideaShown) {
+                        setWsOpen(was.ws);
+                        setIdeaOpen(was.tab === "idea" ? was.name : null);
+                        if (was.tab !== "idea") setWsTab(was.tab);
+                      }
                     }}
                     follow={followDoc}
                     stuck={setDocStuck}
-                    waits={(title) => { docWaits.current = `“${title}” has text that is not saved. It is still open in its workspace.`; setNotice(docWaits.current); }}
-                    closed={() => setMainDoc(null)}
+                    waits={(title) => { docWaits.current = `“${title}” has text that is not saved. It is still open in its ${mainDoc.ws === null ? "idea view" : "workspace"}.`; setNotice(docWaits.current); }}
+                    closed={() => { setMainDoc(null); if (mainDoc.tab === "idea") setIdeaOpen(null); }}
                     // Floating is the Ideas window's, and that is Ideas' own beta.
-                    float={ideasOn ? (to) => floatDoc(to, wsById(mainDoc.ws) ?? null) : undefined}
+                    float={ideasOn ? (to) => floatDoc(to, (mainDoc.ws ? wsById(mainDoc.ws) : null) ?? null) : undefined}
                     floated={(to, title) => { setMainDoc((d) => (sameDoc(d, to) ? null : d)); setFloated({ ...to, title }); }}
                     landed={landedHere}
                     // Whatever the tab, so the flag it reports is never stale;
                     // only Memory's is part of a location (`memHist`).
+                    historyAsk={mainDoc.tab === "idea" ? ideaHistory : mainDoc.tab === "memory" && memAt?.ws === mainDoc.ws ? memAt.n : 0}
                     historyShut={memShut}
-                    historyShown={setMemHistOpen}
+                    historyShown={(open) => { setMemHistOpen(open); if (!open) setIdeaHistory(0); }}
                     {...(mainDoc.tab === "memory" ? {
                       // A note is its heading, as the open document has it.
                       title: mainDoc.name.startsWith("notes/") ? undefined : mainDoc.name.slice(mainDoc.name.lastIndexOf("/") + 1),
@@ -11731,7 +11783,6 @@ function App() {
                         </>
                       ),
                       linkNote: memLinkNote,
-                      historyAsk: memAt?.ws === mainDoc.ws ? memAt.n : 0,
                       history: (close: () => void) => (
                         <MemoryHistory ready={() => docSaved(mainDoc.ws)} view={memView} chat={(c) => chatNavName(mainDoc.ws, c)} key={`${mainDoc.ws}|${mainDoc.name}|${memAt?.ws === mainDoc.ws ? memAt.n : 0}`} ws={mainDoc.ws} path={mainDoc.name} at={memAt?.ws === mainDoc.ws ? memAt.commit : null} tick={wsMem.tick(mainDoc.ws)}
                           open={(path) => { close(); setMemAt(null); openMemory(mainDoc.ws, path); }} close={() => { close(); setMemAt(null); }}
@@ -11748,7 +11799,13 @@ function App() {
                       picks: (query: string, from: string) => memoryPicks(query, from, wsMem.of(mainDoc.ws), ideasOn ? (wsById(mainDoc.ws)?.ideas ?? []).flatMap((id) => { const d = ideaDocs.find((x) => x.id === id); return d ? [d] : []; }) : [], linkTo),
                       changedUnder: (name: string, before: string, after: string) => setMemUnder({ ws: mainDoc.ws, name, before, after }),
                     } : {})}
-                  />
+                  />}
+                  {ideaShown && !mainDoc && <div className="wsf-floated" data-testid="idea-floated">
+                    <p>{floated?.title || "This idea"} is in the Ideas window.</p>
+                    <button className="ctrl sm" onClick={() => ideaOpen && void floatHand(ideaHand(ideaOpen))}>Show the window</button>
+                    <button className="ctrl sm" onClick={() => ideaOpen && void showIdea(ideaOpen)}>Open it here</button>
+                  </div>}
+                  </IdeaView>
                 )}
               />
             )}
@@ -12609,7 +12666,7 @@ function App() {
           {reachableNav(hist, navMenu.dir, navAlive).slice(0, NAV_MENU_MAX).map((i) => (
             <button key={i} className="pop-item" data-testid="nav-menu-item"
               onClick={() => { setNavMenu(null); navGo(i); }}>
-              {labelNav(hist.entries[i], navName, wsNavName, chatNavName)}
+              {labelNav(hist.entries[i], navName, wsNavName, chatNavName, (id) => ideaDocs.find((d) => d.id === id)?.title ?? null)}
             </button>
           ))}
         </CtxMenu>
