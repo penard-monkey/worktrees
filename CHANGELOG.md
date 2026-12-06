@@ -23,6 +23,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
+- **A test build of the app can no longer act as your real app.** A build that is not an installed release (a debug build, or an unbundled `target/release/app`, under `tauri dev` or opened by hand) now refuses to start when it would use the real app's identifier or a tmux server that holds your real sessions: the default one, or any server it inherits by being started from inside a tmux session. It stops before it reaches any engine or tmux, says why in a dialog and in `app.log`, and names the two ways out: `app/scripts/sandbox.sh --app`, or `WORKTREES_DEV_ALLOW_REAL=1` for a developer who means it. Every window of such a build shows a **DEV** marker with its version, identifier and tmux server, and the main window's title says DEV too. Installed apps, including one the in-app updater relaunches, start as before with no marker. `sandbox.sh` (and `--app`) now gives the sandbox its own tmux server, and prints the `tmux -S` line to inspect it; its `--clean` only ever touches that server. `make dev-app` now runs the app through the sandbox.
+
 - **Every lane in Places shows its age again.** Since 0.56.0 a lane's last-worked time (`1d`, `2h`) showed only on the selected or hovered row, in Workspaces and All projects alike; it is back on every row, as it is for workspace chats. The branch and git counts still wait for hover.
 
 ## [0.57.0] - 2026-12-03

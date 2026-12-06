@@ -504,6 +504,11 @@ nvm use                      # or any node >= the version in .nvmrc
 worktrees run --slot gate -- make dev-app
 ```
 
+`make dev-app` runs the app in the sandbox (`app/scripts/sandbox.sh --app`):
+its own identifier, settings and tmux server, so it cannot touch your real
+sessions. A build that is not an installed release refuses to start as the
+real app.
+
 Run **`corepack pnpm`, from `app/`** — not a bare `pnpm`, and not
 `pnpm --dir app` from the root. From the root, corepack fixes its version from
 the current directory's `package.json` before pnpm reads the flag, and the root
