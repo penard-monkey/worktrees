@@ -5,6 +5,26 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Ideas in main: what the reviews left open (#771).**
+  - A hidden or covered window whose 5 s beat runs late past 15 s is taken
+    for dead (`doc/holders.ts`, `STALE_MS`): its list is dropped and an act
+    runs without asking it. Its unsaved text then meets the act as a
+    conflict, whose "Keep mine" writes the act away. Main knows which ideas
+    are popped out (`poppedRef`), so a stale list for a window that still
+    exists could refuse instead; or republish on `visibilitychange`/`focus`.
+  - The cross-window save, the shared Undo and the hidden window's timers
+    were driven only in the mock (Chromium and WebKit pages in one context),
+    never between real app windows. Drive them on the Parallels VM.
+  - The launch restore's second step leaving an open idea alone
+    (`App.tsx`, `ideaOpenRef` in the wsRestore guard) has no test: a mock
+    knob delaying `workspaces_list` passed with the fix reverted.
+  - Nits: a merge whose landing is a workspace's Ideas tab can open a second
+    editor of an idea that is popped out (`showWs` has no popped-out guard);
+    an act that throws after writing skips `adopt`; the act's own idea is not
+    drained in other windows; the carried notice can show late or nowhere.
+  - The `*-browser.mjs` suites are in no gate (they need a mock and
+    Playwright): a policy call.
+  _From: [2026-12-06 ideas-main-window](docs/sessions/2026-12-06-ideas-main-window/summary.md)_
 - **Pane windows: what the review left open (#767).**
   - N4: a second close of main while it is still ENTERING full screen after a
     reopen takes whichever branch `is_fullscreen()` answers mid-transition;
