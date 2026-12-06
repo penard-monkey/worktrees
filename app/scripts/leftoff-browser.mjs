@@ -39,7 +39,9 @@ const geometry = p => p.evaluate(sel => {
   const box = document.querySelector(sel), r = box.getBoundingClientRect();
   const controls = [...box.querySelectorAll('button')].map(el => { const b = el.getBoundingClientRect(); return { hit: el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)), width:b.width, height:b.height }; });
   const overflow = [box, ...box.querySelectorAll('.lop-row,.lop-row-body')].filter(e => e.scrollWidth > e.clientWidth + 1).length;
-  return { rect: {x:r.x,y:r.y,width:r.width,height:r.height}, controls, overflow, contained: r.x>=0 && r.y>=0 && r.right<=innerWidth && r.bottom<=innerHeight, documentOverflow: document.documentElement.scrollWidth > innerWidth };
+  // The head's close and the actions stay in view however short the window: only the rows scroll.
+  const kept = [...box.querySelectorAll('.lop-head button,.lop-actions button')].every(el => { const b = el.getBoundingClientRect(); return b.top >= r.top && b.bottom <= r.bottom; });
+  return { rect: {x:r.x,y:r.y,width:r.width,height:r.height}, controls, overflow, kept, contained: r.x>=0 && r.y>=0 && r.right<=innerWidth && r.bottom<=innerHeight, documentOverflow: document.documentElement.scrollWidth > innerWidth };
 }, panel);
 for (const [engine, type] of Object.entries({chromium, webkit})) {
   const browser = await type.launch({headless:true});
@@ -60,7 +62,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       assert(await p.evaluate(() => document.activeElement === window.__lopFocus), 'opening preserves terminal focus');
       assert.equal(await p.locator(panel+' .lop-row').count(),5);
       const g = await geometry(p);
-      assert(g.contained && !g.overflow && !g.documentOverflow && g.controls.every(c=>c.hit),JSON.stringify(g));
+      assert(g.contained && !g.overflow && !g.documentOverflow && g.kept && g.controls.every(c=>c.hit),JSON.stringify(g));
       console.log(engine,width,'terminal focus and selection preserved; hit test / overflow',JSON.stringify(g));
       if (shots) await p.screenshot({path:`${shots}/leftoff-${engine}-${width}.png`});
       await p.locator(panel+' .lop-row').first().click();
@@ -118,7 +120,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
     await composerPage.setViewportSize({width:900,height:420});
     await composerPage.waitForTimeout(100);
     const short = await geometry(composerPage);
-    assert(short.contained && !short.overflow, JSON.stringify(short));
+    assert(short.contained && !short.overflow && short.kept, JSON.stringify(short));
     console.log(engine, 'composer draft/focus preserved; short-window panel contained', JSON.stringify(short.rect));
     await composerPage.close();
     // The update bubble shares the corner (found in the real app on a VM,
@@ -133,9 +135,14 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
         return { overlap: !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top), panelBottom: a.bottom, bubbleTop: b.top };
       }, panel);
       const bg = await geometry(bp);
-      assert(!clash.overlap && bg.contained && bg.controls.every(c => c.hit), JSON.stringify({ clash, bg }));
+      assert(!clash.overlap && bg.contained && bg.kept && bg.controls.every(c => c.hit), JSON.stringify({ clash, bg }));
       console.log(engine, mirror ? 'mirrored' : 'left', 'panel clears the update bubble', JSON.stringify(clash));
       if (shots) await bp.screenshot({ path: `${shots}/leftoff-${engine}-with-bubble${mirror ? '-mirrored' : ''}.png` });
+      // The VM's window: short, with the bubble taking the corner's lower part.
+      await bp.setViewportSize({ width: 1280, height: 560 }); await bp.waitForTimeout(200);
+      const sb = await geometry(bp);
+      assert(sb.contained && sb.kept && sb.controls.filter(c => c.height < 40).every(c => c.hit), JSON.stringify(sb));
+      console.log(engine, mirror ? 'mirrored' : 'left', 'short window with bubble keeps the actions', JSON.stringify(sb.rect));
       await bp.close();
     }
     for(const [on,mode] of [[false,''],[true,'empty'],[true,'old']]) {
