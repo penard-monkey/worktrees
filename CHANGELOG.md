@@ -33,6 +33,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - Engine congestion appears in the bottom rail with the number of refused requests and the latest request, instead of a bare “busy” toast. Hover for the time, outstanding request count and retry explanation; dismiss to clear it.
 
+- **A request the engine is too busy to take is no longer lost.** It waits and is sent again as soon as the engine has room, for up to 15 seconds, and the bottom rail says how many wait ("Engine busy · waiting to send 3"). Only one that still cannot be sent after 15 seconds is reported as refused. Keys typed into a terminal keep their order, and a repeated background refresh waits as one request.
+
 ## [0.57.0] - 2026-12-03
 
 ### Added

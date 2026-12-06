@@ -69,36 +69,355 @@ export function openDoor(d: Door): void {
   door = d;
 }
 
-/** Congestion is a refused request, not a disconnected engine. Keep its
- * context for the bottom rail without changing the rejection callers receive
- * (or retrying a mutation). No arguments, paths or message text are retained. */
-export type EngineBusy = { count: number; command: string; outstanding: number; at: number };
+// ── congestion: a request refused `busy` waits and is sent again ────────────
+//
+// serve refuses a request with exactly `busy` at ADMISSION, before dispatch:
+// past the connection's in-flight cap (budget.rs `admit_at`) or with its
+// stream's lane full (conn.rs `lanes.run` hands the job back unrun). The body
+// never ran, so sending it again cannot do the act twice. So `invoke` HOLDS
+// such a request and sends it again once a reply has come back (the
+// connection has room) and a backoff has passed (BUSY_FLOOR_MS, doubling to
+// BUSY_CEIL_MS, so it never spins), until BUSY_DEADLINE_MS after its first
+// refusal; only then does the caller get the `busy` it got before. Only
+// `busy`: `rate` and `start-budget: <s>` are a device's quotas, with their
+// own words, and reject at once as ever.
+//
+// - A STREAM (a terminal's or a dock shell's writes, resizes, wheel, close:
+//   serve's `dispatch::lane`) has ONE request in flight at a time, always, and
+//   the rest wait in order behind it. A refusal can only be retried in order
+//   if nothing behind it was already sent: serve admits frames as they come,
+//   so a keystroke sent while the one before it was being refused could be
+//   admitted first. Writes waiting together go as one (their bytes joined in
+//   order), so held-down keys over a slow link do not fall behind.
+// - A held READ (READ_ROWS, minus JOIN_NEVER) is joined by an identical one
+//   (same command and arguments): a poll whose next tick comes while its last
+//   ask is held gets the held ask's answer, not a second request.
+// - A held request belongs to the connection it was refused on. When the
+//   engine is lost or reconnects (engine state not `up`, or a new `gen`), it
+//   rejects with the engine's reason, as an in-flight one does, and is never
+//   sent on the new connection by this code.
+// - The bottom rail (`engineBusyState`) counts what is waiting and what was
+//   refused past the deadline, by command name. Never arguments.
+
+export const BUSY_FLOOR_MS = 100;
+export const BUSY_CEIL_MS = 1_600;
+export const BUSY_DEADLINE_MS = 15_000;
+
+/** serve's rows whose capability is `read` (dispatch.rs, `[read, …]`). Held
+ *  both ways by engine-route-check.mjs. */
+export const READ_ROWS: readonly string[] = [
+  "list_places", "list_workspace", "project_sessions", "settings_info", "get_settings", "place_reference",
+  "cross_project_status", "digest", "planning_status", "planning_suggested", "quota_settings", "slots_settings",
+  "limits_settings", "policy_preset_status", "list_branches", "get_fetch_interval", "get_keep_awake", "list_drafts",
+  "disk_usage", "disk_place_tree", "claude_usage", "codex_usage", "kimi_usage", "claude_status", "check_update",
+  "harness_sessions", "list_releases", "get_ai_config", "project_config_read", "doctor", "place_health",
+  "ai_status_report", "sync_status", "sync_preview", "init_suggest", "agent_setup_status", "agent_user_skills",
+  "get_codex_permissions", "get_kimi_permissions", "agent_guidance_status", "agent_guidance_diff", "agent_models",
+  "pi_status", "pi_hosts", "kimi_status", "kimi_version", "codex_status", "remote_url", "project_prs", "tmux_check",
+  "log_info", "get_changelog", "list_dir", "changed_files", "file_diff", "read_file", "file_readable",
+  "privacy_denial", "resolve_term_paths", "resolve_doc_paths", "list_docs", "place_plan", "open_docs_viewer",
+  "read_file_base64", "read_place_image", "list_shell_sessions", "agent_prompt", "agent_turns", "agent_tool_call",
+  "agent_turn_text", "agent_call_image", "agent_commands", "get_term_history_opts", "ui_usage", "new_profile_id",
+  "skills_list", "workspaces_list",
+];
+/** Read rows whose answer is not the same for two identical asks:
+ *  `new_profile_id` mints an id per call, and `open_docs_viewer` opens a
+ *  viewer per call. Never joined. */
+export const JOIN_NEVER: readonly string[] = ["new_profile_id", "open_docs_viewer"];
+/** serve's `Stream` rows (dispatch.rs). Held both ways by engine-route-check. */
+export const STREAM_ROWS: readonly string[] = [
+  "shell_open", "shell_write", "shell_resize", "shell_detach",
+  "term_open", "term_write", "term_wheel", "term_resize", "term_close",
+];
+
+/** The stream a request belongs to, as serve's `dispatch::lane` keys it, or
+ *  null. `term_open` makes an attach and has no lane yet. */
+export function streamOf(cmd: string, args?: InvokeArgs): string | null {
+  if (!STREAM_ROWS.includes(cmd) || cmd === "term_open") return null;
+  const a = args ?? {};
+  if (cmd.startsWith("term_")) return `term:${String(a.id)}`;
+  return `shell:${String(a.repo)}:${String(a.slug)}:${String(a.index)}`;
+}
+
+/** Congestion as the bottom rail shows it: how many requests wait to be sent
+ *  again, how many were refused for good (past the deadline) and the last such
+ *  command. Command names only — no arguments, paths or message text. */
+export type EngineBusy = { waiting: number; count: number; command: string | null; outstanding: number; at: number };
+
+/** The hold's clock: the page's by default, a check's virtual one in tests. */
+export type BusyClock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(id: unknown): void };
+let busyClock: BusyClock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+};
+export function setBusyClock(c: BusyClock): void {
+  busyClock = c;
+}
+
+type Waiter = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
+type Held = {
+  cmd: string;
+  args: InvokeArgs | undefined;
+  join: string | null;
+  waiters: Waiter[];
+  gen: number;
+  deadline: number;
+  backoff: number;
+  due: boolean;
+  /** Sent again and not answered yet. A read asked now is not joined to it:
+   *  its answer may be from before a change the asker just made. */
+  sent: boolean;
+  timer: unknown;
+  /** Send it again (the closure that sent it first). */
+  go: () => void;
+};
+
 let busy: EngineBusy | null = null;
 let outstanding = 0;
+/** Replies that came back while something was held: each is one slot the
+ *  connection gave back, and lets ONE due request go. Paced this way, the
+ *  held requests do not all go at once on the same tick and mostly be
+ *  refused again (measured: 400 at once against loopback's 64 took 6.6 s
+ *  in lockstep). Zero whenever nothing is held, so no burst is saved up. */
+let credit = 0;
+let refused = { count: 0, command: null as string | null, at: 0 };
+const held: Held[] = [];
 const busyListeners = new Set<() => void>();
+
+function publishBusy(): void {
+  const waiting = held.length;
+  const next = waiting === 0 && refused.count === 0
+    ? null
+    : { waiting, count: refused.count, command: refused.command, outstanding, at: refused.at };
+  const same = busy && next && busy.waiting === next.waiting && busy.count === next.count && busy.command === next.command;
+  if (same || (busy === null && next === null)) return;
+  busy = next;
+  for (const fn of [...busyListeners]) fn();
+}
+
+/** The rail's words for `b`: its line and its hover. Command names only. */
+export function engineBusyText(b: EngineBusy, time: (at: number) => string): { line: string; title: string } {
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const secs = Math.round(BUSY_DEADLINE_MS / 1000);
+  const parts = ["Engine busy"];
+  if (b.waiting > 0) parts.push(`waiting to send ${b.waiting}`);
+  if (b.count > 0) parts.push(`${n(b.count, "request", "requests")} refused`);
+  if (b.waiting === 0 && b.command) parts.push(b.command.replace(/_/g, " "));
+  const title: string[] = [];
+  if (b.waiting > 0) title.push(`The engine is at capacity. ${n(b.waiting, "request waits", "requests wait")} to be sent again as replies come back; each is given up after ${secs} s.`);
+  if (b.count > 0) title.push(`${n(b.count, "request was", "requests were")} given up after waiting ${secs} s. Last: ${b.command ?? "?"} at ${time(b.at)}. The client had ${b.outstanding} requests awaiting replies. Dismiss to clear.`);
+  return { line: parts.join(" · "), title: title.join(" ") };
+}
 export const engineBusyState = (): EngineBusy | null => busy;
 export function listenEngineBusy(fn: () => void): () => void {
   busyListeners.add(fn);
   return () => { busyListeners.delete(fn); };
 }
+/** Dismiss the refusals. What still waits keeps showing until it is sent. */
 export function clearEngineBusy(): void {
-  busy = null;
-  for (const fn of busyListeners) fn();
+  refused = { count: 0, command: null, at: 0 };
+  publishBusy();
 }
 
-export async function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+const joinKey = (cmd: string, args?: InvokeArgs): string | null => {
+  if (!READ_ROWS.includes(cmd) || JOIN_NEVER.includes(cmd)) return null;
+  try {
+    return `${cmd}\n${JSON.stringify(args ?? null)}`;
+  } catch {
+    return null;
+  }
+};
+
+function unhold(h: Held): void {
+  const i = held.indexOf(h);
+  if (i >= 0) held.splice(i, 1);
+  if (!held.length) credit = 0;
+  if (h.timer !== null) busyClock.clearTimeout(h.timer);
+  h.timer = null;
+}
+
+/** Send once, as `door` answers; a reply that is not `busy` is room. */
+async function sendOnce<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   outstanding++;
+  let room = true;
   try {
     return await door.invoke<T>(cmd, args);
   } catch (e) {
-    if (e === "busy") {
-      busy = { count: (busy?.count ?? 0) + 1, command: cmd, outstanding, at: Date.now() };
-      for (const fn of busyListeners) fn();
-    }
+    if (e === "busy") room = false;
     throw e;
   } finally {
     outstanding--;
+    if (room) {
+      if (held.length) credit++;
+      wakeHeld();
+    }
   }
+}
+
+/** Send, holding a `busy` refusal until it is answered otherwise or its
+ *  deadline passes. */
+function sendHolding<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  const join = joinKey(cmd, args);
+  if (join !== null) {
+    const twin = held.find((h) => h.join === join && !h.sent);
+    if (twin) return new Promise<T>((resolve, reject) => twin.waiters.push({ resolve: resolve as (v: unknown) => void, reject }));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const waiter: Waiter = { resolve: resolve as (v: unknown) => void, reject };
+    let h: Held | null = null;
+    const go = () => {
+      sendOnce<T>(cmd, args).then(
+        (v) => { if (h) unhold(h); publishBusy(); for (const w of h ? h.waiters : [waiter]) w.resolve(v); },
+        (e) => {
+          const now = busyClock.now();
+          if (e === "busy" && h === null && join !== null) {
+            // Refused while an identical read is already held: ride on it.
+            const twin = held.find((x) => x.join === join && !x.sent);
+            if (twin) {
+              twin.waiters.push(waiter);
+              return;
+            }
+          }
+          if (e === "busy" && h === null) {
+            h = { cmd, args, join, waiters: [waiter], gen: engine.gen, deadline: now + BUSY_DEADLINE_MS, backoff: BUSY_FLOOR_MS, due: false, sent: false, timer: null, go };
+          }
+          if (e !== "busy" || h === null || now >= h.deadline || engine.kind !== "up" || engine.gen !== h.gen) {
+            if (h) unhold(h);
+            if (e === "busy") refused = { count: refused.count + 1, command: cmd, at: busyClock.now() };
+            publishBusy();
+            for (const w of h ? h.waiters : [waiter]) w.reject(e);
+            return;
+          }
+          const cur = h;
+          cur.due = false;
+          cur.sent = false;
+          if (!held.includes(cur)) held.push(cur);
+          const wait = Math.min(cur.backoff, cur.deadline - now);
+          cur.backoff = Math.min(cur.backoff * 2, BUSY_CEIL_MS);
+          const expire = () => {
+            cur.timer = null;
+            unhold(cur);
+            refused = { count: refused.count + 1, command: cmd, at: busyClock.now() };
+            publishBusy();
+            for (const w of cur.waiters) w.reject("busy");
+          };
+          cur.timer = busyClock.setTimeout(() => {
+            cur.timer = null;
+            if (busyClock.now() >= cur.deadline) return expire();
+            cur.due = true;
+            wakeHeld();
+            // No room yet: it goes at the next reply, or after BUSY_CEIL_MS in any
+            // case (the slot it needs may be one this connection does not hold:
+            // a device's other connections, its attaches), or fails at its
+            // deadline, whichever is first.
+            if (cur.due) {
+              const left = cur.deadline - busyClock.now();
+              cur.timer = busyClock.setTimeout(() => {
+                cur.timer = null;
+                if (busyClock.now() >= cur.deadline) return expire();
+                if (!cur.due) return;
+                cur.due = false;
+                cur.sent = true;
+                cur.go();
+              }, Math.min(BUSY_CEIL_MS, left));
+            }
+          }, wait);
+          publishBusy();
+        },
+      );
+    };
+    go();
+  });
+}
+
+/** Send held requests whose backoff has passed, in hold order: one for each
+ *  reply that came back (`credit`), or one when nothing at all is in flight. */
+function wakeHeld(): void {
+  if (!held.length) credit = 0;
+  for (const h of [...held]) {
+    if (!h.due) continue;
+    if (credit > 0) credit--;
+    else if (outstanding > 0) break;
+    h.due = false;
+    h.sent = true;
+    if (h.timer !== null) busyClock.clearTimeout(h.timer);
+    h.timer = null;
+    // Still counted as waiting until its answer: unheld on the outcome.
+    h.go();
+  }
+}
+
+/** The engine went down or reconnected: what waits for the old connection
+ *  rejects as an in-flight request does, with the engine's reason. */
+function dropHeld(): void {
+  const lost = held.filter((h) => engine.kind !== "up" || engine.gen !== h.gen);
+  if (!lost.length) return;
+  const why = "reason" in engine && engine.reason ? engine.reason : "the engine connection was lost while this request waited to be sent";
+  for (const h of lost) {
+    unhold(h);
+    for (const w of h.waiters) w.reject(why);
+  }
+  publishBusy();
+}
+
+// One request in flight per stream; what waits behind it goes in order, and
+// writes waiting together go as one.
+type Queued = { cmd: string; args: InvokeArgs | undefined; waiters: Waiter[] };
+const streams = new Map<string, { busy: boolean; queue: Queued[] }>();
+const WRITES: readonly string[] = ["term_write", "shell_write"];
+/** The stream rows that end a stream: always sent, even after a hole. */
+const ENDS_STREAM: readonly string[] = ["term_close", "shell_detach"];
+/** Writes are joined only up to this many bytes, far under serve's message
+ *  limit (ipcws refuses a frame over it), so held pastes never make one. */
+const JOIN_BYTES = 256 * 1024;
+
+function pump(key: string): void {
+  const s = streams.get(key);
+  if (!s || s.busy) return;
+  const q = s.queue.shift();
+  if (!q) {
+    streams.delete(key);
+    return;
+  }
+  if (WRITES.includes(q.cmd) && Array.isArray(q.args?.data)) {
+    while (s.queue[0]?.cmd === q.cmd && Array.isArray(s.queue[0].args?.data)
+      && (q.args!.data as unknown[]).length + (s.queue[0].args!.data as unknown[]).length <= JOIN_BYTES) {
+      const n = s.queue.shift()!;
+      q.args = { ...q.args, data: [...(q.args!.data as unknown[]), ...(n.args!.data as unknown[])] };
+      q.waiters.push(...n.waiters);
+    }
+  }
+  s.busy = true;
+  sendHolding(q.cmd, q.args).then(
+    (v) => { for (const w of q.waiters) w.resolve(v); },
+    (e) => {
+      for (const w of q.waiters) w.reject(e);
+      // Given up as busy: what waited behind it goes too, so a shell never gets
+      // the keys after a hole (`echo a` + lost middle + `b⏎` is another command).
+      // A close or detach stays and is sent: it ends the stream, and dropping
+      // it would leave the attach on serve until the connection closes.
+      if (e === "busy") {
+        const keep = s.queue.filter((n) => ENDS_STREAM.includes(n.cmd));
+        for (const n of s.queue) if (!keep.includes(n)) for (const w of n.waiters) w.reject("busy");
+        s.queue.splice(0, s.queue.length, ...keep);
+      }
+    },
+  ).finally(() => {
+    s.busy = false;
+    pump(key);
+  });
+}
+
+export function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  const key = streamOf(cmd, args);
+  if (key === null) return sendHolding<T>(cmd, args);
+  return new Promise<T>((resolve, reject) => {
+    let s = streams.get(key);
+    if (!s) streams.set(key, (s = { busy: false, queue: [] }));
+    s.queue.push({ cmd, args, waiters: [{ resolve: resolve as (v: unknown) => void, reject }] });
+    pump(key);
+  });
 }
 
 export function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
@@ -274,6 +593,7 @@ const engineSubs = new Set<() => void>();
 
 function setEngine(s: EngineState) {
   engine = s;
+  dropHeld();
   for (const f of [...engineSubs]) f();
 }
 
