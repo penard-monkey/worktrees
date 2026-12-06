@@ -42,8 +42,8 @@ chmod u+w "$D"      # put it back
    which answers "User canceled". (`app/src-tauri/src/quitguard.rs`: macOS
    sends `terminate:`, which tauri's own exit hook never hears.)
    Press ⌘Q again within five seconds. A native dialog asks "Quit and lose
-   the unsaved text in “…”?". Cancel (the default, Return) keeps the app
-   open and the window held. Quit quits, and `app.log` says
+   the unsaved text in “…”?". Cancel (or Escape) keeps the app open and
+   the window held. Return does nothing, so no key quits by accident. Quit quits, and `app.log` says
    `quit guard: quit anyway, the unsaved text in “…” is lost`. This is the
    way out when the held page cannot draw its banner (a hung page). If even
    that fails, ⌥⌘Esc (Force Quit) ends the app; the text is lost.

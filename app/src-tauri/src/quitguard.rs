@@ -85,7 +85,8 @@ fn answer(app: &AppHandle<Wry>) -> usize {
 }
 
 /// The native question (NSAlert, run modally: AppKit's own way to answer a
-/// terminate). True: quit. Cancel is the default button, so Return keeps the text.
+/// terminate). True: quit. AppKit gives the button titled Cancel the Escape
+/// key and so no Return default (measured in the VM): no key quits by accident.
 #[cfg(target_os = "macos")]
 fn ask_to_lose(title: &str) -> bool {
     use objc2::rc::Retained;
