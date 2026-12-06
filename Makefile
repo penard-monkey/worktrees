@@ -41,13 +41,28 @@ install-copy: build
 # Development loop for the desktop app: builds the app crate and serves the
 # frontend on 1420 with hot reload. NOT an install — see install-app for that.
 # It runs in the SANDBOX (app/scripts/sandbox.sh --app): its own identifier,
-# config and tmux server. A build that is not an installed release refuses to
-# start as the real app (src-tauri/src/devguard.rs), so a plain `tauri dev`
-# here would build for minutes and then stop at the refusal; that is the
-# 2026-12-03 incident, a dev build closing every real session. sandbox.sh
-# runs `tauri dev` the way this target used to (corepack's pnpm, from app/).
-# `cd app && corepack pnpm`, never `pnpm --dir app`. Two separate reasons, and
-# fixing only one leaves the target broken for somebody.
+# config and tmux server, on a scratch repo of its own (add your projects inside
+# the app), and it builds the branch's release CLI first. A build that is not an
+# installed release refuses to start as the real app
+# (src-tauri/src/devguard.rs), so a plain `tauri dev` here would build for
+# minutes and then stop at the refusal: the 2026-12-03 incident was a dev build
+# on the default tmux server closing every real session.
+#
+# How tauri is started, and why, lives in sandbox.sh now: its own
+# node_modules/.bin/tauri from app/, with `beforeDevCommand` overridden to
+# `corepack pnpm dev`, because tauri.conf.json's is a bare `pnpm`, which
+# `nvm use` can take off PATH (nvm installs pnpm per node version, and the
+# version .nvmrc pins ships only `corepack node npm npx`). install-app below
+# has the same two problems in its own recipe; its comment says why.
+dev-app:
+	@command -v node >/dev/null || { echo "node not found on PATH — run: nvm use"; exit 1; }
+	@want=$$(cat $(CURDIR)/.nvmrc); have=$$(node -v | tr -d v); \
+	  [ "$$(printf '%s\n%s\n' "$$want" "$$have" | sort -V | head -1)" = "$$want" ] || \
+	  { echo "node $$have is older than .nvmrc ($$want) — run: nvm use"; exit 1; }
+	app/scripts/sandbox.sh --app
+
+# install-app: `cd app && corepack pnpm`, never `pnpm --dir app`. Two separate
+# reasons, and fixing only one leaves the target broken for somebody.
 #
 # CD, not --dir: a bare `pnpm` is a COREPACK SHIM, and corepack picks the
 # version from the cwd's package.json BEFORE pnpm ever reads the flag. There is
@@ -66,22 +81,16 @@ install-copy: build
 # version's bin further down $PATH and finds pnpm anyway, which hides it.
 #
 # And tauri runs its OWN `beforeDevCommand`/`beforeBuildCommand` from
-# tauri.conf.json, both of which say a bare `pnpm` — so fixing only this
+# tauri.conf.json, both of which say a bare `pnpm` — so fixing only the
 # recipe gets you one line further and then the same "command not found" from
-# inside tauri. They are overridden per target below rather than in
-# tauri.conf.json, because release.yml builds through that file and CI, where
-# pnpm IS on PATH, is correct as written.
+# inside tauri. They are overridden per target (here, and in sandbox.sh for
+# dev-app) rather than in tauri.conf.json, because release.yml builds through
+# that file and CI, where pnpm IS on PATH, is correct as written.
 #
 # CI is immune to all of it: it installs the pinned pnpm directly
 # (`package_json_file: app/package.json`), which is why these stayed broken
 # locally while every CI run was green.
-dev-app:
-	@command -v node >/dev/null || { echo "node not found on PATH — run: nvm use"; exit 1; }
-	@want=$$(cat $(CURDIR)/.nvmrc); have=$$(node -v | tr -d v); \
-	  [ "$$(printf '%s\n%s\n' "$$want" "$$have" | sort -V | head -1)" = "$$want" ] || \
-	  { echo "node $$have is older than .nvmrc ($$want) — run: nvm use"; exit 1; }
-	app/scripts/sandbox.sh --app
-
+#
 # Build the Tauri desktop app + install it: macOS → /Applications/worktrees.app
 # (ad-hoc signed as a complete bundle, but not quarantined); Linux → the AppImage
 # at ~/Applications/worktrees.AppImage (install.sh --with-app also writes a
@@ -93,7 +102,7 @@ install-app:
 	@[ -n "$(APPDIR)" ] || { echo "APPDIR is empty"; exit 1; }
 	@# Two different version errors can kill this AFTER you have waited for
 	@# cargo, so both are checked up front. The node one is below; the pnpm one
-	@# is structural and is why the recipe cd's into app/ (see dev-app above).
+	@# is structural and is why the recipe cd's into app/ (see above).
 	@command -v node >/dev/null || { echo "node not found on PATH — run: nvm use"; exit 1; }
 	@want=$$(cat $(CURDIR)/.nvmrc); have=$$(node -v | tr -d v); \
 	  [ "$$(printf '%s\n%s\n' "$$want" "$$have" | sort -V | head -1)" = "$$want" ] || \

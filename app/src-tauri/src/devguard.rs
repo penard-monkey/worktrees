@@ -173,11 +173,14 @@ pub fn is_installed_bundle(exe: &Path, appdir: Option<&Path>, debug: bool) -> bo
     if debug {
         return false;
     }
-    let exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    let resolved = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
     if cfg!(target_os = "macos") {
-        is_mac_bundle(&exe)
+        // Either spelling: a link TO the executable resolves into its bundle,
+        // and a `worktrees.app` that is itself a link to a folder not named
+        // `*.app` has the shape only as written.
+        is_mac_bundle(exe) || is_mac_bundle(&resolved)
     } else {
-        is_linux_install(&exe, appdir)
+        is_linux_install(&resolved, appdir)
     }
 }
 
@@ -412,6 +415,17 @@ mod tests {
         std::fs::write(&exe, "").unwrap();
         std::os::unix::fs::symlink(&exe, d.join("wt-app")).unwrap();
         assert!(is_installed_bundle(&d.join("wt-app"), None, false));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_bundle_that_is_a_link_to_a_plain_folder_is_still_installed() {
+        let d = scratch("appislink");
+        std::fs::create_dir_all(d.join("store/Contents/MacOS")).unwrap();
+        std::fs::write(d.join("store/Contents/MacOS/app"), "").unwrap();
+        std::os::unix::fs::symlink(d.join("store"), d.join("worktrees.app")).unwrap();
+        assert!(is_installed_bundle(&d.join("worktrees.app/Contents/MacOS/app"), None, false));
         let _ = std::fs::remove_dir_all(&d);
     }
 
