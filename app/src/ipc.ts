@@ -165,6 +165,9 @@ type Held = {
   deadline: number;
   backoff: number;
   due: boolean;
+  /** Sent again and not answered yet. A read asked now is not joined to it:
+   *  its answer may be from before a change the asker just made. */
+  sent: boolean;
   timer: unknown;
   /** Send it again (the closure that sent it first). */
   go: () => void;
@@ -178,7 +181,7 @@ let outstanding = 0;
  *  refused again (measured: 400 at once against loopback's 64 took 6.6 s
  *  in lockstep). Zero whenever nothing is held, so no burst is saved up. */
 let credit = 0;
-let refused = { count: 0, command: null as string | null };
+let refused = { count: 0, command: null as string | null, at: 0 };
 const held: Held[] = [];
 const busyListeners = new Set<() => void>();
 
@@ -186,7 +189,7 @@ function publishBusy(): void {
   const waiting = held.length;
   const next = waiting === 0 && refused.count === 0
     ? null
-    : { waiting, count: refused.count, command: refused.command, outstanding, at: busyClock.now() };
+    : { waiting, count: refused.count, command: refused.command, outstanding, at: refused.at };
   const same = busy && next && busy.waiting === next.waiting && busy.count === next.count && busy.command === next.command;
   if (same || (busy === null && next === null)) return;
   busy = next;
@@ -213,7 +216,7 @@ export function listenEngineBusy(fn: () => void): () => void {
 }
 /** Dismiss the refusals. What still waits keeps showing until it is sent. */
 export function clearEngineBusy(): void {
-  refused = { count: 0, command: null };
+  refused = { count: 0, command: null, at: 0 };
   publishBusy();
 }
 
@@ -257,7 +260,7 @@ async function sendOnce<T>(cmd: string, args?: InvokeArgs): Promise<T> {
 function sendHolding<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   const join = joinKey(cmd, args);
   if (join !== null) {
-    const twin = held.find((h) => h.join === join);
+    const twin = held.find((h) => h.join === join && !h.sent);
     if (twin) return new Promise<T>((resolve, reject) => twin.waiters.push({ resolve: resolve as (v: unknown) => void, reject }));
   }
   return new Promise<T>((resolve, reject) => {
@@ -270,31 +273,32 @@ function sendHolding<T>(cmd: string, args?: InvokeArgs): Promise<T> {
           const now = busyClock.now();
           if (e === "busy" && h === null && join !== null) {
             // Refused while an identical read is already held: ride on it.
-            const twin = held.find((x) => x.join === join);
+            const twin = held.find((x) => x.join === join && !x.sent);
             if (twin) {
               twin.waiters.push(waiter);
               return;
             }
           }
           if (e === "busy" && h === null) {
-            h = { cmd, args, join, waiters: [waiter], gen: engine.gen, deadline: now + BUSY_DEADLINE_MS, backoff: BUSY_FLOOR_MS, due: false, timer: null, go };
+            h = { cmd, args, join, waiters: [waiter], gen: engine.gen, deadline: now + BUSY_DEADLINE_MS, backoff: BUSY_FLOOR_MS, due: false, sent: false, timer: null, go };
           }
           if (e !== "busy" || h === null || now >= h.deadline || engine.kind !== "up" || engine.gen !== h.gen) {
             if (h) unhold(h);
-            if (e === "busy") refused = { count: refused.count + 1, command: cmd };
+            if (e === "busy") refused = { count: refused.count + 1, command: cmd, at: busyClock.now() };
             publishBusy();
             for (const w of h ? h.waiters : [waiter]) w.reject(e);
             return;
           }
           const cur = h;
           cur.due = false;
+          cur.sent = false;
           if (!held.includes(cur)) held.push(cur);
           const wait = Math.min(cur.backoff, cur.deadline - now);
           cur.backoff = Math.min(cur.backoff * 2, BUSY_CEIL_MS);
           const expire = () => {
             cur.timer = null;
             unhold(cur);
-            refused = { count: refused.count + 1, command: cmd };
+            refused = { count: refused.count + 1, command: cmd, at: busyClock.now() };
             publishBusy();
             for (const w of cur.waiters) w.reject("busy");
           };
@@ -303,8 +307,21 @@ function sendHolding<T>(cmd: string, args?: InvokeArgs): Promise<T> {
             if (busyClock.now() >= cur.deadline) return expire();
             cur.due = true;
             wakeHeld();
-            // No room yet: it goes at the next reply, or fails at its deadline.
-            if (cur.due) cur.timer = busyClock.setTimeout(expire, cur.deadline - busyClock.now());
+            // No room yet: it goes at the next reply, or after BUSY_CEIL_MS in any
+            // case (the slot it needs may be one this connection does not hold:
+            // a device's other connections, its attaches), or fails at its
+            // deadline, whichever is first.
+            if (cur.due) {
+              const left = cur.deadline - busyClock.now();
+              cur.timer = busyClock.setTimeout(() => {
+                cur.timer = null;
+                if (busyClock.now() >= cur.deadline) return expire();
+                if (!cur.due) return;
+                cur.due = false;
+                cur.sent = true;
+                cur.go();
+              }, Math.min(BUSY_CEIL_MS, left));
+            }
           }, wait);
           publishBusy();
         },
@@ -323,6 +340,7 @@ function wakeHeld(): void {
     if (credit > 0) credit--;
     else if (outstanding > 0) break;
     h.due = false;
+    h.sent = true;
     if (h.timer !== null) busyClock.clearTimeout(h.timer);
     h.timer = null;
     // Still counted as waiting until its answer: unheld on the outcome.
@@ -371,7 +389,12 @@ function pump(key: string): void {
   s.busy = true;
   sendHolding(q.cmd, q.args).then(
     (v) => { for (const w of q.waiters) w.resolve(v); },
-    (e) => { for (const w of q.waiters) w.reject(e); },
+    (e) => {
+      for (const w of q.waiters) w.reject(e);
+      // Given up as busy: what waited behind it goes too, so a shell never gets
+      // the keys after a hole (`echo a` + lost middle + `b⏎` is another command).
+      if (e === "busy") for (const n of s.queue.splice(0)) for (const w of n.waiters) w.reject("busy");
+    },
   ).finally(() => {
     s.busy = false;
     pump(key);

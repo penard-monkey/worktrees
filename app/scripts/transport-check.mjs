@@ -1300,6 +1300,89 @@ async function loadIpc() {
   const ks = [await ka, await kb, await kc, await other7, await plain];
   check(ks.every((x) => "ok" in x), "(busy f) every caller is answered");
 
+  // (h) a read asked while its held twin is already sent again is NOT joined:
+  // the twin's answer may be from before a change the asker just made.
+  const h1 = settle(ipc.invoke("list_places", { repo: "/h" }));
+  last("list_places").reject("busy");
+  await ticks();
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("list_places") === 2, "(busy h) the held read is sent again");
+  const h2 = settle(ipc.invoke("list_places", { repo: "/h" }));
+  await ticks();
+  check(count("list_places") === 3, "(busy h) an identical read asked while that resend is in flight goes on its own");
+  sent.filter((x) => x.cmd === "list_places")[1].resolve("before");
+  last("list_places").resolve("after");
+  check((await h1).ok === "before" && (await h2).ok === "after", "(busy h) each gets the answer to its own ask");
+
+  // (i) no credit and a slow request outstanding: the held one still goes
+  // after the ceiling, long before its deadline.
+  const slow = ipc.invoke("clone_project", { id: "slow" });
+  await ticks();
+  const i1 = settle(ipc.invoke("set_pin", { repo: "/i", slug: "s", on: true }));
+  last("set_pin").reject("busy");
+  await ticks();
+  const pins = count("set_pin");
+  vc.advance(ipc.BUSY_FLOOR_MS); // due: no reply, no room
+  await ticks();
+  vc.advance(ipc.BUSY_CEIL_MS - 1);
+  await ticks();
+  check(count("set_pin") === pins, "(busy i) not before the floor plus the ceiling while the slow request holds the only reply");
+  vc.advance(1);
+  await ticks();
+  check(count("set_pin") === pins + 1, "(busy i) …then it is tried anyway, not left to its deadline");
+  last("set_pin").resolve("ok");
+  check((await i1).ok === "ok", "(busy i) and answered");
+  last("clone_project").resolve("done");
+  await slow;
+
+  // (j) a resize between two writes is a boundary: the writes are not joined
+  // across it, and the three go in typed order.
+  const w = (id, d) => settle(ipc.invoke("term_write", { id, data: [...d].map((c) => c.charCodeAt(0)) }));
+  const j1 = w(9, "a");
+  await ticks();
+  const j2 = w(9, "b"), j3 = settle(ipc.invoke("term_resize", { id: 9, cols: 80, rows: 24 })), j4 = w(9, "c");
+  await ticks();
+  const on9 = () => sent.filter((x) => x.args?.id === 9);
+  on9().at(-1).resolve(null);
+  await ticks();
+  check(on9().length === 2 && on9()[1].cmd === "term_write" && same(on9()[1].args.data, [98]), "(busy j) the write before a resize goes alone");
+  on9().at(-1).resolve(null);
+  await ticks();
+  check(on9()[2]?.cmd === "term_resize", "(busy j) then the resize");
+  on9().at(-1).resolve(null);
+  await ticks();
+  check(on9()[3]?.cmd === "term_write" && same(on9()[3].args.data, [99]), "(busy j) then the write after it");
+  on9().at(-1).resolve(null);
+  check([await j1, await j2, await j3, await j4].every((x) => "ok" in x), "(busy j) all answered");
+
+  // (l) a non-busy error on the in-flight stream request: the queue goes on.
+  const l1 = w(10, "x");
+  await ticks();
+  const l2 = w(10, "y");
+  await ticks();
+  sent.filter((x) => x.args?.id === 10).at(-1).reject("no such terminal");
+  await ticks();
+  const on10 = sent.filter((x) => x.args?.id === 10);
+  check((await l1).err === "no such terminal" && on10.length === 2 && same(on10[1].args.data, [121]), "(busy l) another error ends that request only; the next one is sent");
+  on10[1].resolve(null);
+  check("ok" in (await l2), "(busy l) and answered");
+
+  // (m) a stream request given up as busy gives up what waited behind it.
+  const m1 = ipc.invoke("term_write", { id: 11, data: [49] }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  await ticks();
+  const m2 = ipc.invoke("term_write", { id: 11, data: [50] }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  for (let t = 0; t <= ipc.BUSY_DEADLINE_MS + ipc.BUSY_CEIL_MS; t += 100) {
+    for (const x of sent.filter((x) => x.args?.id === 11 && !x.done)) { x.done = true; x.reject("busy"); }
+    await ticks();
+    vc.advance(100);
+  }
+  await ticks();
+  const mr = [(await settle(m1)).ok ?? {}, (await settle(m2)).ok ?? {}];
+  check(mr[0].err === "busy" && mr[1].err === "busy" && !sent.some((x) => x.args?.id === 11 && same(x.args.data, [50])),
+    "(busy m) the key behind a write given up as busy is not sent after the hole");
+  ipc.clearEngineBusy();
+
   // (g) a lost connection rejects what is held; a reconnect never resends it.
   const socks = [];
   const dialled = [];
@@ -1324,6 +1407,26 @@ async function loadIpc() {
   vc.advance(ipc.BUSY_DEADLINE_MS);
   await ticks();
   check(socks.length === 2 && !dialled.some((c) => c.s === socks[1] && c.cmd === "agent_send"), "(busy g) the new connection is never sent the held request");
+
+  // (k) stream requests queued behind an in-flight write are rejected with the
+  // engine and never typed into the shell over the next connection.
+  await ticks();
+  const k1 = settle(ipc.invoke("shell_write", { repo: "/r", slug: "s", index: 0, data: [1] }));
+  await ticks();
+  const k2 = settle(ipc.invoke("shell_write", { repo: "/r", slug: "s", index: 0, data: [2] }));
+  const k3 = settle(ipc.invoke("shell_resize", { repo: "/r", slug: "s", index: 0, cols: 80, rows: 24 }));
+  await ticks();
+  check(dialled.filter((c) => c.s === socks[1] && c.cmd.startsWith("shell_")).length === 1, "(busy k) one shell request in flight, two queued");
+  // The socket's own close rejects what it holds in flight, as ipcws does.
+  for (const c of dialled.filter((c) => c.s === socks[1])) c.reject("serve went away again");
+  socks[1].lost("serve went away again");
+  await ticks();
+  const kr = [await k1, await k2, await k3];
+  check(kr.every((x) => "err" in x), `(busy k) the queued shell requests are rejected with the engine (${JSON.stringify(kr)})`);
+  for (let i = 0; i < 20 && socks.length < 3; i++) { vc.advance(1000); await ticks(); }
+  vc.advance(ipc.BUSY_DEADLINE_MS);
+  await ticks();
+  check(socks.length === 3 && !dialled.some((c) => c.s === socks[2] && c.cmd.startsWith("shell_")), "(busy k) nothing queued is sent on the new connection");
 }
 
 // The engine door: the shipped app's (with Tauri as its local half) and the dev
