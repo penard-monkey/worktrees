@@ -3,9 +3,9 @@
 // Combine's and Split's asks and the related ideas of the open idea. The rules are ideasrelate.ts's; every act
 // ends in one row call the window runs (`Companion.tsx`'s `act`).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useEscape } from "../src/useEscape";
-import { place } from "../src/doc/DocParts";
-import { CHOICES, HOW, pickerMatches, relatedShown, type Choice, type Row } from "../src/doc/ideasrelate";
+import { useEscape } from "../useEscape";
+import { useClampedPopover } from "../doc/DocParts";
+import { CHOICES, HOW, pickerMatches, relatedShown, type Choice, type Row } from "../doc/ideasrelate";
 
 export type Relation = { id: string; title: string; how: string; via?: string };
 
@@ -13,13 +13,14 @@ export type Relation = { id: string; title: string; how: string; via?: string };
  *  this. Escape or a click outside chooses nothing. */
 export function DropChooser(props: { x: number; y: number; from: string; onto: string; choose(c: Choice | null): void }) {
   const first = useRef<HTMLButtonElement>(null);
+  const { ref, pos } = useClampedPopover(props.x, props.y);
   useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
   useEscape(() => props.choose(null), true);
   const words: Record<Choice, string> = { relate: "Relate", merge: "Merge into this" };
   return (
     <>
       <div className="ix-catch" onPointerDown={() => props.choose(null)} />
-      <div className="ix-pop" role="menu" data-testid="ideas-chooser" style={place(props.x, props.y)}>
+      <div className="ix-pop" role="menu" data-testid="ideas-chooser" ref={ref} style={pos}>
         <p className="ix-pop-head">“{props.from}” onto “{props.onto}”</p>
         {CHOICES.map((c, i) => (
           <button key={c} ref={i === 0 ? first : undefined} role="menuitem" className="ix-pop-item" data-testid={`ideas-choose-${c}`} onClick={() => props.choose(c)}>
@@ -131,3 +132,5 @@ export function RelatedStrip(props: { rels: Relation[]; open(id: string): void }
     </div>
   );
 }
+
+import "./acts.css";
