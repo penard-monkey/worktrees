@@ -428,6 +428,7 @@
 /* The files a sent message named, under its text, inside the bubble. */
 .chat-sent-files { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .chat-bubble-pending .chat-sent-files { margin-top: 4px; }
+.chat-sent-file.has-thumb { flex-direction: column; align-items: flex-start; }
 .chat-sent-file {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0;
   padding: 1px 6px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent) 12%, var(--bg-input));

@@ -33,7 +33,7 @@ import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands
 import { HARNESS_LABEL, isHarness, type Harness } from "./harness";
 import * as Icons from "./icons";
 import { Markdown } from "./markdown";
-import { ImageView } from "./ImageView";
+import { ImageView, type PlaceRef } from "./ImageView";
 import { chatImageSrc, readImagePath } from "./imgsrc";
 import { chatImageNode } from "./chatImageNode";
 import { useDocPathLinks } from "./useDocPathLinks";
@@ -636,7 +636,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
           <div className="chat-bubble chat-bubble-user" role="group"
             aria-label={`You${it.at ? `, ${clockOf(it.at)}` : ""}`} data-testid="chat-user">
             <Markdown src={sent.text} onLink={props.onLink} renderImage={renderImage} />
-            {sent.paths.length > 0 && <SentFiles paths={sent.paths} />}
+            {sent.paths.length > 0 && <SentFiles paths={sent.paths} place={!props.target.ws && !props.target.idea ? { repo: props.target.repo, slug: props.target.slug } : undefined} />}
             {it.cut && <Shortened id={it.turnId} what="message" target={props.target} full={props.full} fullOff={props.fullOff} />}
             {it.midTurn && <p className="chat-bubble-note chat-midturn-caption">Sent while {agent} was working</p>}
           </div>
@@ -686,7 +686,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
         <li className="chat-row chat-row-user">
           <div className="chat-bubble chat-bubble-user chat-bubble-pending" data-testid="chat-pending">
             <p>{sent.text}</p>
-            {sent.paths.length > 0 && <SentFiles paths={sent.paths} />}
+            {sent.paths.length > 0 && <SentFiles paths={sent.paths} place={!props.target.ws && !props.target.idea ? { repo: props.target.repo, slug: props.target.slug } : undefined} />}
           </div>
           <p className="chat-status">{it.caughtUp ? "Delivered · check the terminal" : it.p.queued ? `Queued behind ${agent}’s running turn` : `Delivered · waiting for ${agent}`}</p>
         </li>
@@ -720,11 +720,14 @@ const KIND_WORD = { image: "Image", pdf: "PDF", text: "Text file" } as const;
 
 /** The files a sent message named, under its text: the host's names, which
  *  are all the transcript has. The full path is the title. */
-function SentFiles(props: { paths: string[] }) {
+function SentFiles(props: { paths: string[]; place?: PlaceRef }) {
   return (
     <ul className="chat-sent-files" aria-label={props.paths.length === 1 ? "1 attached file" : `${props.paths.length} attached files`} data-testid="chat-sent-files">
       {props.paths.map((p) => (
-        <li key={p} className="chat-sent-file" title={p}>
+        <li key={p} className={"chat-sent-file" + (props.place && attachedKind(p) === "image" ? " has-thumb" : "")} title={p}>
+          {/* A place chat's own upload is the place's file, so it is shown by the one image row
+              (`read_place_image`) and opens the enlarged view, where Mark up is. */}
+          {props.place && attachedKind(p) === "image" && <ImageView path={p} place={props.place} inline thumb enlarge alt={p.split("/").pop()} errPrefix="" />}
           {attachedKind(p) === "image" ? <Icons.Image size={12} className="chat-file-kind" /> : <Icons.FileText size={12} className="chat-file-kind" />}
           <span className="sr-only">{KIND_WORD[attachedKind(p)]}: </span>{p.split("/").pop()}
         </li>

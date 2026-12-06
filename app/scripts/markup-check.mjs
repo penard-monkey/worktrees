@@ -182,6 +182,8 @@ check(/touch-action:\s*none/.test(srcs["MarkupEditor.css"]), "the stage declares
 check(/onPointerDown/.test(srcs["MarkupEditor.tsx"]) && !/onMouse|onTouch/.test(srcs["MarkupEditor.tsx"]), "one pointer-events path for mouse, touch and pen");
 check(/penDown/.test(srcs["MarkupEditor.tsx"]) && /pointerType === "touch" && penDown/.test(srcs["MarkupEditor.tsx"]), "palm rejection: touch is ignored while a pen is down");
 check(/guest|readOnly/i.test(read("src/ChatPane.tsx").match(/const markupOn[^\n]*/)?.[0] ?? ""), "the chat offers markup on a place's own chat only (not a guest's, not a desk chat's)");
+check(/place=\{!props\.target\.ws && !props\.target\.idea \?/.test(read("src/ChatPane.tsx")), "sent-file thumbnails are a place chat's only (a workspace or idea chat's files are not the place's)");
+check(/canMark = !!markup && \(!viaCall \|\| markup\.canMarkCall\)/.test(read("src/ImagePicture.tsx")), "a device is not offered Mark up on a picture read through agent_call_image");
 check(!/MarkupContext/.test(read("src/GuestImage.tsx")) && !/MarkupContext/.test(read("src/FilesPane.tsx")), "a guest's image and the Files pane never provide the editor");
 
 console.log(failed ? `\nmarkup-check: ${failed} FAILED` : "\nmarkup-check: all ok");

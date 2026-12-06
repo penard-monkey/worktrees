@@ -274,7 +274,15 @@ async function drive(browserType, name) {
       const up = await page.evaluate(() => { const u = window.__mock.attachUploads.at(-1); return { name: u.name, n: window.__mock.attachUploads.length }; });
       check(up.name === "wide-preview-markup.png", "one upload, the marked PNG");
       await page.screenshot({ path: path.join(shots, `${name}-sent-pins.png`) });
-      // undo takes a pin and its note together
+      // slice 3: the sent PNG is a thumbnail in the bubble, and marking it up again works
+      const th = page.locator('[data-testid="chat-user"]').last().locator('[data-testid="chat-img-thumb"]');
+      await th.waitFor({ timeout: 8000 }).catch(async (e) => { console.log(await page.evaluate(() => document.querySelector('[data-testid="chat-sent-files"]')?.outerHTML.slice(0, 900))); throw e; });
+      check(await th.locator("img").evaluate((i) => i.complete && i.naturalWidth === 2048), "the sent PNG shows as a thumbnail in the bubble (read back through the place's image row)");
+      await th.locator("button").first().click();
+      await page.locator('[data-testid="img-markup"]').click();
+      await page.locator('[data-testid="markup"]').waitFor({ timeout: 5000 });
+      check(true, "the thumbnail opens the enlarged view, which has Mark up: a marked image can be marked again");
+      await page.keyboard.press("Escape");
     }
     // ── 6: a Codex place, a draft, a waiting prompt ─────────────────────────
     // (pi and kimi have no transcript reader, so no chat of theirs shows a picture:
