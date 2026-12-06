@@ -27,7 +27,8 @@ for (const kind of ['unchanged', 'empty', 'old host', 'error']) await test(kind 
   r.c.enable(true); await r.c.returned(123456); assert(r.state().mode === 'none' && r.shown() === 0 && r.logs.length === 1, 'quiet rejection');
 });
 await test('open converts milliseconds, caps at five, preserves selection and marks only shown', async () => {
-  const r = rig(); r.c.enable(true); await r.c.returned(123456); assert(r.calls[0].since === 123 && r.calls[0].limit === 5 && r.state().page.rows.length === 5 && r.selection() === 'original' && r.shown() === 1, 'open contract');
+  // Seven rows in one answer: only the slice can bring it down to five.
+  const r = rig(() => ({ ...answer(), rows: Array.from({ length: 7 }, (_, i) => row(i)) })); r.c.enable(true); await r.c.returned(123456); assert(r.calls[0].since === 123 && r.calls[0].limit === 5 && r.state().page.rows.length === 5 && r.selection() === 'original' && r.shown() === 1, 'open contract');
 });
 await test('next advances highlight and selects; row picks leave the panel open', async () => {
   const r = rig(); r.c.enable(true); await r.c.returned(1); r.c.next(); assert(r.state().highlight === 0 && r.selection() === 'lane-0', 'first next'); r.c.next(); assert(r.state().highlight === 1 && r.selection() === 'lane-1', 'second next'); r.c.pick(4); r.c.next(); assert(r.state().highlight === 0 && r.state().mode === 'open', 'wrap');
@@ -45,6 +46,21 @@ await test('icon expires next local day or when reopened list is empty', async (
 await test('late replies cannot resurrect a disabled panel or undo a shrink', async () => {
   let resolve; const r = rig(() => new Promise(r => { resolve = r; })); r.c.enable(true); const pending = r.c.returned(1); r.c.enable(false); resolve(answer()); await pending; assert(r.state().mode === 'none' && !r.shown(), 'disabled late reply');
   let finish; let slow = false; const s = rig(() => slow ? new Promise(r => { finish = r; }) : answer()); s.c.enable(true); await s.c.returned(1); slow = true; const more = s.c.more(); s.c.shrink(); finish(answer(5)); await more; assert(s.state().mode === 'shrunk' && !s.state().busy && s.state().offset === 0, 'late page cannot undo shrink');
+});
+await test('an empty LATER page keeps the rows and says it is everything', async () => {
+  // Six rows when page one was read; the sixth stopped qualifying before What else.
+  const r = rig(args => (args.offset ?? 0) === 0 ? { ...answer(), total: 6 } : { ...answer(), rows: [], total: 5 });
+  r.c.enable(true); await r.c.returned(1); await r.c.more();
+  assert(r.state().mode === 'open' && r.state().page.rows.length === 5 && r.state().page.rows[0].slug === 'lane-0' && r.state().exhausted && !r.state().busy, 'later empty page closed the panel');
+  await r.c.more(); assert(r.calls.at(-1).offset === 0 && r.state().mode === 'open', 'first page again after an empty later page');
+});
+await test('a return reports how it settled, so a failure can be retried', async () => {
+  for (const [kind, want] of [['open', 'opened'], ['unchanged', 'quiet'], ['empty', 'quiet'], ['error', 'error']]) {
+    const r = rig(() => { if (kind === 'error') throw new Error('socket'); return { ...answer(), changed: kind !== 'unchanged', rows: kind === 'empty' ? [] : answer().rows }; });
+    r.c.enable(true); const got = await r.c.returned(1); assert(got === want, `${kind}: ${got}`);
+  }
+  let resolve; const late = rig(() => new Promise(r => { resolve = r; })); late.c.enable(true); const p = late.c.returned(1); late.c.enable(false); resolve(answer());
+  assert(await p === 'stale', 'a fenced reply is stale');
 });
 if (bad) process.exit(1);
 console.log('\nleftoff-check: all ok');

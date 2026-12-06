@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke } from './ipc';
 import { useEscape } from './useEscape';
 import { createLeftOff, emptyLeftOff, leftOutText, localDay, type Digest, type DigestArgs, type DigestRow, type LeftOffState } from './leftoff';
@@ -18,16 +18,30 @@ export function LeftOffRow({ row, highlighted = false, onPick }: { row: DigestRo
   </button>;
 }
 
-export function useLeftOff(on: boolean, returned: { since: number } | null, shown: () => void, select: (repo: string, slug: string) => void) {
+/** A return whose digest failed (a socket mid-reconnect at launch) is asked
+ *  once more after this long, and then let go until the next return. */
+const RETURN_RETRY_MS = 15_000;
+
+export function useLeftOff(on: boolean, returned: { since: number } | null, shown: () => void, select: (repo: string, slug: string) => void, settled: () => void) {
   const [state, setState] = useState<LeftOffState>(emptyLeftOff);
-  const callbacks = useRef({ shown, select });
-  callbacks.current = { shown, select };
+  const callbacks = useRef({ shown, select, settled });
+  callbacks.current = { shown, select, settled };
   const [controller] = useState(() => createLeftOff({
     day: localDay, fetch: fetchDigest, log: logDigest, change: setState,
     shown: () => callbacks.current.shown(), select: row => callbacks.current.select(row.repo, row.slug),
   }));
   useEffect(() => { controller.enable(on); return () => controller.dispose(); }, [controller, on]);
-  useEffect(() => { if (on && returned) void controller.returned(returned.since); }, [controller, on, returned]);
+  useEffect(() => {
+    if (!on || !returned) return;
+    let gone = false, timer = 0;
+    const done = (how: string) => { if (!gone && how !== 'stale') callbacks.current.settled(); };
+    void controller.returned(returned.since).then(how => {
+      if (gone) return;
+      if (how !== 'error') { done(how); return; }
+      timer = window.setTimeout(() => { if (!gone) void controller.returned(returned.since).then(done); }, RETURN_RETRY_MS);
+    });
+    return () => { gone = true; window.clearTimeout(timer); };
+  }, [controller, on, returned]);
   useEffect(() => {
     if (!on || !state.day) return;
     // Calendar midnight, including 23/25-hour DST days. A late timer after sleep
@@ -81,11 +95,15 @@ export function LeftOffPanel({ state, controller, anchor, side, avoidBubble = fa
   </section>;
 }
 
-/** Mounted only under the beta gate and only while Home is shown. No since:
- *  Home is the current ranked list, independent of the return announcement. */
-export function LeftOffHome({ select }: { select: (repo: string, slug: string) => void }) {
+/** Home's section. With `on` false it is exactly `children` (the resume list)
+ *  and asks nothing. On, it asks the digest (no since: the current ranked
+ *  list) and keeps `children` until the answer has rows, so a pending read,
+ *  an error, a host from before the row or an empty answer all leave Home as
+ *  it was. */
+export function LeftOffHome({ on, select, children }: { on: boolean; select: (repo: string, slug: string) => void; children: ReactNode }) {
   const [page, setPage] = useState<Digest | null>(null);
   useEffect(() => {
+    if (!on) { setPage(null); return; }
     let gone = false;
     fetchDigest({ limit: 5 }).then(page => {
       if (gone) return;
@@ -93,8 +111,8 @@ export function LeftOffHome({ select }: { select: (repo: string, slug: string) =
       else logDigest('empty Home digest');
     }).catch(e => { if (!gone) logDigest(`Home: ${String(e)}`); });
     return () => { gone = true; };
-  }, []);
-  if (!page) return null;
+  }, [on]);
+  if (!on || !page) return <>{children}</>;
   const leftOut = leftOutText(page.left_out);
   return <section className="lop-home" aria-label="Where you left off" data-testid="left-off-home">
     <div className="resume-h">WHERE YOU LEFT OFF</div>

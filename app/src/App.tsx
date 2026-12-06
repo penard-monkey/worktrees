@@ -3683,7 +3683,9 @@ function App() {
   }, []);
   // bumps on places:changed → the dock's file viewer re-reads from disk when clean.
   const [placesToken, setPlacesToken] = useState(0);
-  const leftOffOn = leftOffBeta(settings);
+  // The digest is the host console's alone (the row refuses a paired device),
+  // so a window driving a paired host has no panel and keeps Home's resume list.
+  const leftOffOn = leftOffBeta(settings) && remoteHost() === null;
   returnEventRef.current = (event) => {
     if (!settingsReady || !leftOffOn) return;
     const now = Date.now();
@@ -6450,7 +6452,7 @@ function App() {
     setSettings(next);
     saveSettings(next);
     setLeftOffReturn(null);
-  }, selectSlug);
+  }, selectSlug, () => setLeftOffReturn(null));
 
   // ── pane windows: the acts (state is declared above `selected`) ──
   /** Pop out is offered with the Ideas beta on (one switch, §6) and never on a
@@ -10088,7 +10090,9 @@ function App() {
                     <span className="chip"><span className="dot" style={{ background: "var(--ok)" }} /> {stats.live} live</span>
                     <span className="chip"><span className="dot" style={{ background: "var(--dirty)" }} /> {stats.dirty} dirty</span>
                   </div>
-                  {leftOffOn ? <LeftOffHome select={selectSlug} /> : <>
+                  {/* With the switch off this is the resume list and nothing is asked;
+                      on, the list stays until the digest has rows to show. */}
+                  <LeftOffHome on={leftOffOn} select={selectSlug}>
                   <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
                   <div className="resume">
                     {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
@@ -10110,7 +10114,7 @@ function App() {
                       </div>
                     ))}
                   </div>
-                  </>}
+                  </LeftOffHome>
                 </div>
               </div>
         )}

@@ -4424,7 +4424,7 @@ html[data-guides="off"] .lane-rails { display: none; }
 .lop-dot.waiting { background: var(--warn); }
 .lop-dot.finished { background: var(--done); }
 .lop-dot.pr { background: var(--accent); }
-.lop-dot.draft { background: var(--ai); }
+.lop-dot.draft { background: var(--hue-teal); } /* not --ai: --done IS --ai, and finished has it */
 .lop-dot.at-risk { background: var(--danger); }
 .lop-title { font-weight: 600; }
 .lop-line { font-size: var(--fs-meta); color: var(--txt-dim); }

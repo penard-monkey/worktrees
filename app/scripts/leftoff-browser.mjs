@@ -149,6 +149,10 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       const p=await boot(browser,1280,{on,mode});await p.waitForTimeout(400);
       assert.equal(await p.locator(panel).count(),0);
       assert.equal(await p.locator('[data-testid=left-off-rail]').count(),0);
+      // Home keeps its resume list whatever the digest said (and asks nothing when off).
+      await p.locator('.home-item').click(); await p.waitForSelector('.resume'); await p.waitForTimeout(300);
+      assert.equal(await p.locator('[data-testid=left-off-home]').count(),0);
+      assert((await p.locator('.resume-h').first().innerText()).includes('RESUME WHERE YOU LEFT OFF'));
       if(!on) assert.equal(await p.evaluate(()=>window.__lopCalls.length),0);
       else assert((await p.evaluate(()=>window.__lopLogs.length))>0);
       console.log(engine,'quiet gate',on,mode||'off','passed');await p.close();

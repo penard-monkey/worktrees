@@ -24,27 +24,39 @@ export function createLeftOff(env: {
   const set = (next: LeftOffState) => { state = next; env.change(state); };
   const clear = () => { generation++; set(emptyLeftOff()); };
   const expire = () => { if (state.day && state.day !== env.day()) clear(); };
-  async function load(offset: number, since?: number, returning = false) {
+  /** How a load settled: `stale` when a later act fenced it off, `error` when
+   *  the host could not answer (the caller may retry a return), `quiet` when
+   *  there was nothing to show. */
+  async function load(offset: number, since?: number, returning = false): Promise<'opened' | 'kept' | 'quiet' | 'error' | 'stale'> {
     expire();
-    if (!enabled) return;
+    if (!enabled) return 'stale';
     const ticket = ++generation, day = env.day();
     set({ ...state, busy: true });
     try {
       const page = await env.fetch({ limit: 5, offset, ...(since === undefined ? {} : { since }) });
-      if (ticket !== generation || !enabled || env.day() !== day) return;
+      if (ticket !== generation || !enabled || env.day() !== day) return 'stale';
+      // A later page can come back empty when a row stopped qualifying after
+      // page one was read: the list is not empty, the rows on screen stay.
+      if (!page.rows.length && offset > 0 && state.page) {
+        env.log('empty later page');
+        set({ ...state, exhausted: true, busy: false });
+        return 'kept';
+      }
       if (!page.rows.length || (returning && !page.changed)) {
         env.log(!page.rows.length ? 'empty digest' : 'unchanged digest');
         clear();
-        return;
+        return 'quiet';
       }
       set({ mode: 'open', page: { ...page, rows: page.rows.slice(0, 5) }, offset, highlight: -1,
         exhausted: offset + page.rows.length >= page.total, busy: false, day });
       if (returning) env.shown();
+      return 'opened';
     } catch (error) {
-      if (ticket !== generation || !enabled) return;
+      if (ticket !== generation || !enabled) return 'stale';
       env.log(String(error));
       // No error UI. A failed page read leaves the previous page available.
       set({ ...state, busy: false });
+      return 'error';
     } finally {
       if (ticket === generation && state.busy) set({ ...state, busy: false });
     }
@@ -59,7 +71,7 @@ export function createLeftOff(env: {
     enable(on: boolean) { enabled = on; if (!on) clear(); },
     returned(sinceMs: number) { return load(0, Math.floor(sinceMs / 1000), true); },
     reopen() { return load(0); },
-    more() { if (!state.busy) return load(state.exhausted ? 0 : state.offset + (state.page?.rows.length ?? 0)); },
+    more() { return state.busy ? Promise.resolve('stale' as const) : load(state.exhausted ? 0 : state.offset + (state.page?.rows.length ?? 0)); },
     shrink() { if (state.mode === 'open') { generation++; set({ ...state, mode: 'shrunk', busy: false }); } },
     next() { if (state.page?.rows.length) pick((state.highlight + 1) % state.page.rows.length); },
     pick, expire,
