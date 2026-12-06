@@ -118,4 +118,11 @@ The owner's rule (2026-12-06): pop-outs keep the app open.
 6. Close main with NO pane open: the app quits, as always.
 7. With main hidden, ⌘Q quits (a held pane still refuses it, section 1).
 
+8. With main hidden and a lane out, kill serve by pid (section 3's lines).
+   Main, still hidden, restarts it at once (`reconnect.ts`'s `panesOut`: a
+   main hidden by its close owns the engine while a pane is out); the pane's
+   banner shows Reconnecting with **Main window** beside Reconnect now, then
+   goes. `pgrep -fl "worktrees serve"` shows ONE new serve. Space kills a
+   minute apart: three starts inside a minute stop the retries.
+
 On Linux there is no Dock icon: a pane's **Main window** brings main back.

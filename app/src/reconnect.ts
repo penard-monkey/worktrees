@@ -30,7 +30,11 @@
 // - One try in flight, ever. A retry that falls due while the window is
 //   hidden waits for it to be seen: nobody is looking, a crash loop would
 //   spend its budget unseen, and a serve that is not coming back would be
-//   polled (and logged) all night.
+//   polled (and logged) all night. EXCEPT while a pane window is out
+//   (`panesOut`): main hidden because pop-outs are open (closing main hides
+//   it, pane.rs) is still the one window that owns restarts, and the panes,
+//   which never start serve, are being looked at. It then retries as if seen,
+//   under the same backoff and crash-loop rule.
 //
 // Pure: the clock, the random source, the window's visibility and the one
 // connector are injected, and reconnect-check.mjs drives it on a virtual
@@ -91,6 +95,9 @@ export type RetryEnv = {
   random: () => number;
   /** Is the window being seen? `document.visibilityState !== "hidden"`. */
   visible: () => boolean;
+  /** Is a pane window out (main's own map, `pane_windows`)? Then a hidden
+   *  window retries as if seen. Absent: never. */
+  panesOut?: () => boolean;
 };
 
 /** Who may start a serve. `neverStart`: never, on any try — every try is a
@@ -105,7 +112,8 @@ export type Retrier = {
   lost(reason: string): void;
   /** Reconnect now: cancel the timer and try at once, allowed to start. */
   now(): Promise<void>;
-  /** The window's visibility changed: a retry that fell due runs now. */
+  /** The window's visibility, or whether a pane window is out, changed: a
+   *  retry that fell due runs now. */
   visibility(): void;
 };
 
@@ -116,6 +124,8 @@ export function retrier(
   policy: RetryPolicy = {},
 ): Retrier {
   const neverStart = policy.neverStart === true;
+  /** Does a due retry run now: the window is seen, or a pane window is out. */
+  const watched = () => env.visible() || env.panesOut?.() === true;
   /** The last serve reached: the app's? null before the first. */
   let owned: boolean | null = null;
   /** When each start this page asked for was reported, oldest first. */
@@ -158,7 +168,7 @@ export function retrier(
     const at = env.now() + ms;
     timer = env.setTimeout(() => {
       timer = null;
-      if (env.visible()) void run(false);
+      if (watched()) void run(false);
       else {
         due = true;
         report({ kind: "hidden", reason, notOurs });
@@ -253,7 +263,7 @@ export function retrier(
     lost,
     now: () => (up ? Promise.resolve() : run(true)),
     visibility() {
-      if (due && !flight && env.visible()) void run(false);
+      if (due && !flight && watched()) void run(false);
     },
   };
 }
