@@ -22,6 +22,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Changed
 
 - **The Places sidebar drops its header and filter box.** Home leads straight into the view switch. Sorting and **Show all** live in **Settings → Layout**; the Places drag grip sits beside Home. The attention filter and its workspace-wide count are removed, while each row keeps its own status.
+- **One Update for the CLI and the app.** Settings → Updates offers a single **Update to x.y.z** that brings both to the same release, and says in words what each is, for example "CLI 0.56.0, app 0.57.0: Update brings both to 0.58.0." A mismatch alone is enough: a half that is already current stays, and the other is brought to it. The app is downloaded and verified first, then the CLI is installed, then the app is replaced and relaunched, so a failed download or a failed CLI install changes nothing; if only the last step fails, the page says which half moved and Update offers the app alone. A CLI linked into a clone (`make install`) is left to that clone, a missing CLI is installed, and a development build or a window driving a paired host offers no Update and says where each is updated. "Install another version" runs in the same order.
 
 ### Fixed
 

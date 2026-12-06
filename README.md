@@ -175,7 +175,8 @@ curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v0.29.0/ins
 
 For tags after v0.29.0 the tagged script installs its own release on its own,
 so `…/vX.Y.Z/install.sh | bash` is enough. The app can also install any
-release, including an older one, from Settings → Updates.
+release, including an older one, from Settings → Updates, where one Update
+brings the app and the CLI to the same release.
 
 The installer fetches the prebuilt binary for your platform (macOS/Linux,
 x86_64/arm64); with no match, or `WORKTREES_INSTALL_FROM_SOURCE=1`, it builds

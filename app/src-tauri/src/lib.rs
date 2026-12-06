@@ -160,17 +160,46 @@ async fn open_terminal(cmd: String, session: String) -> Result<(), String> {
 /// pointed at that release's own manifest and its comparator accepts only that
 /// version, so the signature check is the stock one and nothing else can land.
 /// The caller relaunches.
+///
+/// `step` splits it for Settings → Updates' one Update (CLI and app at one
+/// tag): `"download"` fetches and VERIFIES the bundle and keeps it in memory,
+/// changing nothing on disk; `"install"` swaps in the bundle a download of the
+/// same tag kept. The page downloads first, runs the CLI's installer, and only
+/// then installs, so a failed download or a failed CLI install leaves both
+/// halves as they were (`oneupdate.ts`). No `step` does both at once.
 #[tauri::command]
-async fn install_app_version(app: AppHandle, tag: String) -> Result<String, String> {
+async fn install_app_version(app: AppHandle, tag: String, step: Option<String>) -> Result<String, String> {
     use tauri_plugin_updater::UpdaterExt;
+    // What a `"download"` kept: the tag, the update, its verified bytes.
+    static STAGED: std::sync::Mutex<Option<(String, tauri_plugin_updater::Update, Vec<u8>)>> = std::sync::Mutex::new(None);
     if !valid_tag(&tag) {
         return Err(format!("suspicious tag '{tag}'"));
+    }
+    let step = step.as_deref().unwrap_or("both");
+    if step == "install" {
+        let staged = STAGED.lock().map_err(|e| e.to_string())?.take();
+        let Some((kept, up, bytes)) = staged.filter(|(t, _, _)| *t == tag) else {
+            return Err(format!("no downloaded app {tag} to install: download it first"));
+        };
+        applog("info", &format!("install_app_version: {} → {kept} (install)", env!("CARGO_PKG_VERSION")));
+        up.install(&bytes).map_err(|e| {
+            applog("error", &format!("install_app_version {tag} (install): {e}"));
+            format!("{tag}: {e}")
+        })?;
+        return Ok(up.version);
+    }
+    if step != "download" && step != "both" {
+        return Err(format!("unknown step '{step}'"));
     }
     let want = tag[1..].to_string();
     if want == env!("CARGO_PKG_VERSION") {
         return Err(format!("already running {tag}"));
     }
-    if !list_published_releases()?.iter().any(|r| r.tag == tag) {
+    // The latest tag needs no list: it is what the redirect names, as
+    // `update_cli` decides. Any other must be a published release.
+    if worktrees_api::ops::latest_release_tag().as_deref() != Some(tag.as_str())
+        && !list_published_releases()?.iter().any(|r| r.tag == tag)
+    {
         return Err(format!("{tag} is not a published release"));
     }
     let url = tauri::Url::parse(&format!("https://github.com/{REPO_SLUG}/releases/download/{tag}/latest.json"))
@@ -188,12 +217,46 @@ async fn install_app_version(app: AppHandle, tag: String) -> Result<String, Stri
         .await
         .map_err(|e| format!("{tag}: {e}"))?
         .ok_or_else(|| format!("{tag}'s manifest does not describe version {want}"))?;
+    if step == "download" {
+        applog("info", &format!("install_app_version: downloading {tag}"));
+        let bytes = up.download(|_, _| {}, || {}).await.map_err(|e| {
+            applog("error", &format!("install_app_version {tag} (download): {e}"));
+            format!("{tag}: {e}")
+        })?;
+        let version = up.version.clone();
+        *STAGED.lock().map_err(|e| e.to_string())? = Some((tag, up, bytes));
+        return Ok(version);
+    }
     applog("info", &format!("install_app_version: {} → {tag}", env!("CARGO_PKG_VERSION")));
     up.download_and_install(|_, _| {}, || {}).await.map_err(|e| {
         applog("error", &format!("install_app_version {tag}: {e}"));
         format!("{tag}: {e}")
     })?;
     Ok(up.version)
+}
+
+/// What this app is, for Settings → Updates' one Update: its own version (a
+/// window driving a paired host is told the HOST's by `check_update`), how
+/// it was installed — the updater replaces a macOS bundle, an AppImage file
+/// or a .deb (through pkexec), and nothing else — and whether it is a build
+/// that is not an installed release (devguard.rs), which never updates itself.
+#[derive(serde::Serialize)]
+struct AppBuild {
+    version: &'static str,
+    install: &'static str,
+    dev: bool,
+}
+
+#[tauri::command]
+async fn app_build() -> AppBuild {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+    let install = match bundle_type() {
+        Some(BundleType::App) => "macos",
+        Some(BundleType::AppImage) => "appimage",
+        Some(BundleType::Deb) => "deb",
+        _ => "other",
+    };
+    AppBuild { version: env!("CARGO_PKG_VERSION"), install, dev: devguard::marker().is_some() }
 }
 
 /// The CALLING window's zoom — WKWebView's `setPageZoom`, driven by ⌘+ / ⌘− / ⌘0.
@@ -759,6 +822,7 @@ pub fn run() {
             engine_connect,
             raise_window,
             dev_build,
+            app_build,
             open_companion,
             close_companion,
             pane_open,
