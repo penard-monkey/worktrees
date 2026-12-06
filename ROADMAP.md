@@ -5,6 +5,32 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Before the next tag: show a real Linux AppImage and .deb start as a
+  release.** devguard's Linux rule (`/usr/bin/worktrees-app`, or
+  `$APPDIR/usr/bin/worktrees-app` with both paths resolved) is unit-tested
+  only. A false refusal would reach every Linux user on update. Launch each
+  once (Linux VM or Docker) and confirm app.log has no `refused to start`, or
+  add that assertion to the release dry run.
+  _From: [2026-12-06 dev-build-isolation](docs/sessions/2026-12-06-dev-build-isolation/summary.md)_
+- **What devguard does not reach (review of #758).**
+  - An isolated app ADOPTS a live serve for its identifier with that serve's
+    environment (`engine.rs` ~543/704). A sandbox-identifier serve started on
+    the real tmux server drives real sessions under a DEV marker naming the
+    private socket. Have serve report its socket and refuse a mismatch.
+  - A `.app` left under `target/*/bundle/` has an installed bundle's shape and
+    runs unmarked with the real identifier.
+  - The Linux rule is an exact path: a repackaged .deb (Nix, AUR, `/opt`,
+    `/usr/local`) or an extracted AppImage run without AppRun is refused, with
+    no user-facing remedy.
+  - `sandbox.sh --clean` no longer reaches `sbx-*` sessions an older sandbox
+    left on the real server; say so, they are the user's to remove.
+  - Only the main window's title says DEV; pop-out panes and Ideas do not.
+  - Nits: `resolved_dir` folds `..` before resolving links; a real
+    `TMUX_TMPDIR` the user's shell exports, outside tmux, passes as isolated;
+    devguard-check's `host::boot` assertion does not follow its callees; the
+    empty-slug check's scratch `git commit` inherits `commit.gpgsign` (add
+    `-c commit.gpgsign=false`).
+  _From: [2026-12-06 dev-build-isolation](docs/sessions/2026-12-06-dev-build-isolation/summary.md)_
 - **Voice dictation: the own-voice run, and three things the bake-off left
   open.** Voice may not leave its beta until the owner has run
   `scripts/spike/voice-bakeoff` on his own recordings (the summary has the

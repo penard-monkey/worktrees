@@ -25,6 +25,7 @@ import type { DocLite } from "../WorkspaceOverview";
 import type { WsList } from "../workspaces";
 import * as Icons from "../icons";
 import { usePaneSettings } from "./usePaneSettings";
+import { MAIN_ASK_KEY } from "../plans";
 import { ideaPaneKey, ideaWindowTitle } from "./keys";
 
 type Listing = { ideas: { id: string | null; title: string; kind?: "idea" | "plan"; problem?: string }[] };
@@ -124,6 +125,10 @@ export function IdeaWindow({ id }: { id: string }) {
       )}
       <div className="pane-idea-body">
         <IdeaView active id={id} rows={rows ?? []} workspaces={list?.workspaces ?? []} navButtons={<></>} end={end}
+          documentId={id} documentOpen={(other) => { if (other !== id) showInMain(ideaPaneKey(other)); }}
+          actions={{ api, defaults: { provider: settings.default_provider, models: settings.default_models }, changed: () => setTick(n => n + 1),
+            ask: (a) => { try { window.localStorage.setItem(MAIN_ASK_KEY, JSON.stringify({ ...a, at: Date.now() })); invoke("raise_window").catch(fail); } catch (e) { fail(e); } },
+          }}
           rename={() => api.current?.rename()}
           open={(other) => { if (other !== id) showInMain(ideaPaneKey(other)); }}
           workspace={(ws) => showInMain(`ws:${ws}`)}
@@ -138,7 +143,7 @@ export function IdeaWindow({ id }: { id: string }) {
           removed={(idea, conv) => setTalk((t) => t?.id === idea && t.conv === conv ? null : t)}
           chatPrefs={{ dockSide: settings.dock_side, terminalCmd: settings.terminal_cmd, uiRem: settings.ui_rem, gen }}
           quote={quote} beforeStart={async () => !api.current || await api.current.leave()}>
-          <MainDocument target={target} shown rows={rows ?? []} api={api}
+          {(tools) => <MainDocument acts={tools.acts} strips={tools.strips} target={target} shown rows={rows ?? []} api={api}
             quoteEnabled={!!talk} quoted={setQuote}
             // A merged id landed on another idea: that one is main's to show.
             opened={(to) => { if (to.name !== id) showInMain(ideaPaneKey(to.name)); }}
@@ -148,7 +153,7 @@ export function IdeaWindow({ id }: { id: string }) {
             waits={() => {}}
             closed={() => { invoke("pane_close", { key: ideaPaneKey(id) }).catch(fail); }}
             historyAsk={history}
-            historyShown={(open) => { if (!open) setHistory(0); }} />
+            historyShown={(open) => { if (!open) setHistory(0); }} />}
         </IdeaView>
       </div>
     </div>

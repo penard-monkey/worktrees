@@ -148,6 +148,9 @@ async function run(engine, name, host) {
       }, type);
     }
     await field.fill("Read these notes.");
+    // FileReader/preparation may outlive the chooser and paste/drop events.
+    // Enter while preparation disables Send intentionally submits nothing.
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-chip"]').length === 3 && document.querySelector('[data-testid="chat-send"]')?.disabled === false);
     await field.press("Enter");
     await chips.waitFor({ timeout: 6000 });
     sentPaths = await chips.locator("li").evaluateAll((nodes) => nodes.map((n) => n.title));

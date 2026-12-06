@@ -4001,6 +4001,15 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     // not on an engine (main.tsx) — and says so if something ever calls it.
     case "raise_window":
       return null;
+    // The DEV marker (devmarker.ts): a release answers null. `?devmarker` draws
+    // a sandbox's, `?devmarker=real` one run with WORKTREES_DEV_ALLOW_REAL=1.
+    case "dev_build": {
+      const dm = new URLSearchParams(location.search).get("devmarker");
+      if (dm === null) return null;
+      return dm === "real"
+        ? { version: "0.57.0", ident: "net.casadelvalle.worktrees", tmux: "/tmp/tmux-501/default", allow_real: true }
+        : { version: "0.57.0", ident: "net.casadelvalle.worktrees.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
+    }
     // A browser tab has no menu bar, and no zoom of its own the shim kept.
     case "menu_ideas":
     case "window_zoom":
