@@ -163,14 +163,28 @@ export function MainDocument(props: {
         return at.current.shown && modeRef.current === "edit" && h && sel && open ? { id: open.id, ...sel, document: h.text() } : null;
       },
       gotoLine: doc.gotoLine,
-      adopt: (d) => { const o = openRef.current; if (o && o.id === d.id && o.source === target.source) doc.begin(d); },
+      // An act's answer for the open document: into the SAME session, so the
+      // editor keeps its caret, selection, undo and focus (replaced only where
+      // the text differs), as the Ideas window does for its own acts.
+      adopt: (d) => {
+        const o = openRef.current, s = doc.session.current;
+        if (!o || o.id !== d.id || o.source !== target.source) return;
+        if (s && s.id === d.id) { s.adopt(d.content, d.mtime_ms, d.rev, { file: d.file, title: d.title }); doc.bump(); } else { doc.begin(d); return; }
+        // The act's dialog has closed and taken the keyboard with it: back to
+        // the editor, where it was. Focus that went somewhere else stays there.
+        requestAnimationFrame(() => {
+          const a = document.activeElement;
+          const h = doc.handle.current;
+          if ((!a || a === document.body) && at.current.shown && modeRef.current === "edit" && h && h.key === openRef.current?.key) h.focus();
+        });
+      },
       rename: () => { if (openRef.current) setRenaming(openRef.current.title); },
       leave: () => leave("before you leave it"),
       edit: () => switchMode("edit", false),
       editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit",
     };
     return () => { api.current = null; };
-  }, [props.api, leave, switchMode, setRenaming, doc.gotoLine, doc.begin, target.source]);
+  }, [props.api, leave, switchMode, setRenaming, doc.gotoLine, doc.begin, doc.session, doc.bump, target.source]);
 
   // Off screen: a save point. A text with nowhere to go waits here.
   useEffect(() => {

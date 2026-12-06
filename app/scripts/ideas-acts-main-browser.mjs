@@ -144,6 +144,24 @@ async function combine(p) {
  assert.equal((await call(p,'idea_read',{id:A})).content,a.content,'A is back as it was');
  assert.equal((await call(p,'idea_read',{id:other})).content,b.content,'B is back as it was');
 }
+const cmState=(p)=>p.evaluate(()=>{const el=document.querySelector('[data-testid=main-doc] .cm-content'),sel=getSelection();
+ const inside=!!el&&el.contains(document.activeElement)&&!!sel&&sel.rangeCount>0&&el.contains(sel.anchorNode);
+ return {focus:!!el&&el.contains(document.activeElement),sel:inside?sel.toString():null,text:el?.textContent??''};});
+async function relateKeeps(p) {
+ // An act that leaves the text as it was keeps the editor: caret, selection, undo, focus (review of 3e15e502, should-fix 1).
+ await boot(p); const cm=p.locator('[data-testid=main-doc] .cm-content'); await cm.click();
+ await p.keyboard.press('Meta+End'); await p.keyboard.type(' kept'); await p.keyboard.press('Shift+ArrowLeft'); await p.keyboard.press('Shift+ArrowLeft');
+ await p.waitForTimeout(1500); const before=await cmState(p); assert.equal(before.sel,'pt','a selection to keep');
+ const rel=await call(p,'idea_related',{id:A}); await action(p,'ideas-relate');
+ const target=(await p.getByTestId('ideas-pick-row').evaluateAll(ns=>ns.map(n=>n.dataset.idea))).find(id=>!rel.some(r=>r.id===id));
+ await p.locator(`[data-testid=ideas-pick-row][data-idea='${target}']`).click();
+ await p.locator(`[data-testid=ideas-related-chip][data-idea='${target}']`).waitFor(); await p.waitForTimeout(300);
+ const after=await cmState(p);
+ assert.ok(after.focus,'the editor has the keyboard again');
+ assert.equal(after.sel,'pt','the selection survives a Relate');
+ await p.keyboard.press('Meta+z'); await p.waitForTimeout(100);
+ assert.ok(!(await cmState(p)).text.includes(' kept'),'its undo history survives: Undo takes back what was typed before the act');
+}
 async function adoptNow(p) {
  // The poll is slow here (5 s): the act's own answer must reach the editor (finding 1).
  await boot(p,'&ideastick=5000'); const cm=p.locator('[data-testid=main-doc] .cm-content'); await cm.click();
@@ -155,7 +173,7 @@ async function adoptNow(p) {
  await p.waitForTimeout(5500);
  const d=await call(p,'idea_read',{id:A});
  assert.ok(/\[Adopted at once\]\(idea:/.test(d.content)&&d.content.includes('typed right after'),`the link and the typing are both on disk (${ms} ms to show)`);
- assert.equal(await p.locator('[data-testid=doc-conflict], .doc-banner.conflict').count(),0,'no conflict');
+ assert.equal(await p.getByTestId('ideas-conflict').count(),0,'no conflict');
 }
 async function drainPane(p) {
  // The other idea of a Merge is open in a pane window with text not saved (finding 2).
@@ -172,6 +190,24 @@ async function drainPane(p) {
  for(const t0=Date.now();await live(p,A);await p.waitForTimeout(100)) assert.ok(Date.now()-t0<8000,'the merge ran once the pane answered');
  const wb=(await call(w,'idea_read',{id:b})).content; assert.ok(wb.includes('typed in the pane'),'the pane saved its text before the merge ran '+JSON.stringify({tail:wb.slice(-60),ed:(await cm.textContent()).slice(-60),readA:await call(p,'idea_read',{id:A}).then(d=>[d.id,d.merged??null],e=>String(e)),notice:await p.locator('[data-testid=idea-act-notice]').allTextContents(),undo:await p.getByTestId('ideas-undo').count(),mainDoc:await p.getByTestId('main-doc').getAttribute('data-doc').catch(()=>null),ls:await p.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('wt.ideas.dra')).map(([k,v])=>k.slice(0,22)+' '+v.slice(0,100)))}));
  await w.getByTestId('ideas-undo').waitFor({timeout:6000}); // …and offers the merge's Undo where B is open
+}
+async function companionDrain(p) {
+ // The Ideas window's own Merge saves the other idea where it is open first (review of 3e15e502, should-fix 3).
+ await boot(p); await p.evaluate(()=>window.__mock.ideaFailWrites('Read-only disk'));
+ const cm=p.locator('[data-testid=main-doc] .cm-content'); await cm.click(); await p.keyboard.press('Meta+End'); await p.keyboard.type(' typed in main');
+ // A page this context may open (one made by browser.newPage cannot open another): the Ideas window.
+ const [c]=await Promise.all([p.waitForEvent('popup'),p.evaluate(u=>{window.open(u,'_blank');},`${base}/companion/index.html?ideas=seed`)]);
+ c.setDefaultTimeout(4000); await c.waitForSelector('[data-testid=ideas-rows] li');
+ const b=(await others(c))[0]; await c.click(`[data-idea='${b}'] button.ix-row-main`); await c.locator('.cm-content').waitFor();
+ const merge=async()=>{ await c.locator('[data-testid=ideas-doc] .ix-head button',{hasText:'Merge into…'}).click();
+  await c.locator(`[data-testid=ideas-pick-row][data-idea='${A}']`).click(); await c.getByTestId('ideas-pick-confirm').click(); };
+ await merge();
+ await c.waitForFunction(()=>/is open with text that is not saved/.test(document.querySelector('[data-testid=ideas-notice]')?.textContent??''),null,{timeout:8000});
+ assert.equal(await live(c,b),true,'nothing merged while main could not save');
+ await p.evaluate(()=>window.__mock.ideaFailWrites(null));
+ await merge();
+ for(const t0=Date.now();await live(c,b);await c.waitForTimeout(100)) assert.ok(Date.now()-t0<8000,'the merge ran once main answered');
+ assert.ok((await call(p,'idea_read',{id:A})).content.includes('typed in main'),'main saved its text before the merge ran');
 }
 async function undoFromPane(p) {
  // A Merge done in a pane window: Undo is offered where the survivor is (finding 4).
@@ -266,7 +302,7 @@ async function drawerAction(p,name) {
 let failures=0;
 for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
  const browser=await engine.launch({headless:true});
- for(const [label,test] of Object.entries({relate,plan,mergeUndo,undoAfterEdit,undoSourceBack,splitCopy,splitMove,adoptNow,link,work,combine,failedSave,staleSplit,drawerAction,drainPane,undoFromPane,mergePopped,startError,undoRecordNav,drawerPopped,paneBetaOff}).filter(([label])=>!process.env.IDEAS_CASE || process.env.IDEAS_CASE.split(",").includes(label))) {
+ for(const [label,test] of Object.entries({relate,plan,mergeUndo,undoAfterEdit,undoSourceBack,splitCopy,splitMove,adoptNow,link,work,combine,failedSave,staleSplit,drawerAction,relateKeeps,drainPane,companionDrain,undoFromPane,mergePopped,startError,undoRecordNav,drawerPopped,paneBetaOff}).filter(([label])=>!process.env.IDEAS_CASE || process.env.IDEAS_CASE.split(",").includes(label))) {
   const page=await browser.newPage({viewport:{width:1400,height:900}});
   try{await test(page,name);console.log(`PASS ${name} ${label}`)}catch(e){failures++;console.log(`FAIL ${name} ${label}: ${e.message}`)}finally{await page.close()}
  }

@@ -136,11 +136,11 @@ export function useDoc(o: DocOptions) {
       // the document before is on screen until React commits this one, and
       // until the editor has been fetched there is none.
       text: () => (handle.current?.key === key ? handle.current.text() : mine.text),
-      replace: (c) => {
+      replace: (c, keep) => {
         const before = handle.current?.key === key ? handle.current.text() : mine.text;
         // Reload theirs is the person's own act, on a conflict.
         if (session.current?.current.kind !== "conflict" && before !== c) cb.current.changedUnder?.(before, c);
-        mine.text = c; if (handle.current?.key === key) handle.current.replace(c); setReadBody(c);
+        mine.text = c; if (handle.current?.key === key) handle.current.replace(c, keep); setReadBody(c);
       },
       onState: (st) => {
         setSave(st);

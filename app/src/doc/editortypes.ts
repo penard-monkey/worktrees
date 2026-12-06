@@ -25,8 +25,10 @@ export type DocEditor = {
   open(text: string): void;
   /** The text exactly as a save sends it. */
   text(): string;
-  /** Replace the whole text under the cursor (a reload). */
-  replace(content: string): void;
+  /** Replace the whole text under the cursor (a reload). `keep`: an act's
+   *  answer for the same document: only what differs changes, outside the
+   *  undo history, so the selection and the history carry over it. */
+  replace(content: string, keep?: boolean): void;
   focus(): void;
   /** The selection as offsets into `text()` (UTF-16, what a JS string
    *  counts), and its text; `null` when nothing is selected. */
