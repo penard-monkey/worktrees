@@ -26,6 +26,11 @@
 #   Isolated XDG dirs, so profiles and the skill store are the branch's own.
 #   For --app, a distinct bundle identifier and product name, so the sandbox app
 #   gets its own config dir and its own name in the window title.
+#   Its OWN tmux server: TMUX is unset and TMUX_TMPDIR points at a short private
+#   dir, so nothing the sandbox (or its --clean) does can reach the server your
+#   real sessions live on. A prefix alone did not: on 2026-12-03 an unsandboxed
+#   build on the default server had every lane's real session closed in it.
+#   The app itself refuses to start unisolated (src-tauri/src/devguard.rs).
 #
 # Your real ~/.claude is deliberately NOT isolated: testing an AI profile means
 # checking that your global CLAUDE.md still loads under it, which is the one
@@ -37,9 +42,18 @@ ROOT_DIR="$(cd "$APP_DIR/.." && pwd)"
 BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
 # tmux prefixes are [a-z0-9_-]; keep it short so session names stay readable.
 SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-12 | sed 's/-*$//')"
-PREFIX="sbx-${SLUG:-branch}"
+# Never empty (a branch whose first 12 characters are all symbols): every path
+# below ends in it, and an empty one is the parent, so TMUX_DIR became /tmp
+# itself and --clean's rm took every branch's sandbox.
+SLUG="${SLUG:-branch}"
+PREFIX="sbx-$SLUG"
 SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
 BIN="$ROOT_DIR/target/release/worktrees"
+# The sandbox's own tmux server. Short on purpose: macOS refuses a socket path
+# over 104 bytes, measured AFTER /tmp resolves to /private/tmp, and tmux adds
+# `tmux-<uid>/default` under it.
+TMUX_DIR="/tmp/wt-sbx-$(id -u)/$SLUG"
+SOCK="$TMUX_DIR/tmux-$(id -u)/default"
 
 MODE=cli REPO_OVERRIDE=""
 while [ $# -gt 0 ]; do
@@ -52,8 +66,10 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$MODE" = clean ]; then
-  for s in $(tmux ls -F '#{session_name}' 2>/dev/null | grep "^$PREFIX-" || true); do
-    tmux kill-session -t "$s" 2>/dev/null || true
+  # Only ever the sandbox's own server, named by its socket: never the one a
+  # bare `tmux` reaches, which is the user's.
+  for s in $(env -u TMUX tmux -S "$SOCK" ls -F '#{session_name}' 2>/dev/null | grep "^$PREFIX-" || true); do
+    env -u TMUX tmux -S "$SOCK" kill-session -t "=$s" 2>/dev/null || true
   done
   rm -rf "$SBX"
   echo "sandbox for '$BRANCH' removed ($SBX)" >&2
@@ -81,6 +97,9 @@ else
 fi
 
 export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" WORKTREES_PREFIX="$PREFIX"
+mkdir -p "$TMUX_DIR" && chmod 700 "$(dirname "$TMUX_DIR")" "$TMUX_DIR"
+unset TMUX
+export TMUX_TMPDIR="$TMUX_DIR"
 
 if [ "$MODE" = app ]; then
   # A serve already running on the sandbox identifier's config dir is one the
@@ -129,7 +148,8 @@ if [ "$MODE" = app ]; then
   export WORKTREES_SERVE_BIN
   echo "→ launching the app against the sandbox" >&2
   echo "   window title / dock name: 'worktrees (sbx $SLUG)'" >&2
-  echo "   tmux sessions:            $PREFIX-<slug>" >&2
+  echo "   tmux sessions:            $PREFIX-<slug>, on the sandbox's own server" >&2
+  echo "   inspect it:               env -u TMUX tmux -S $SOCK ls" >&2
   echo "   engine:                   $WORKTREES_SERVE_BIN serve (its log: ~/.cache/worktrees/serve.log)" >&2
   if "$BIN" agent-hook --version >/dev/null 2>&1; then
     echo "   prompt hook:              $("$BIN" agent-hook --version | head -1) (Claudes launched from now on)" >&2
@@ -145,8 +165,8 @@ if [ "$MODE" = app ]; then
   echo "   installed app before continuing." >&2
   echo >&2
   cd "$APP_DIR"
-  # `beforeDevCommand` overridden as `make dev-app` does: tauri.conf.json's is a
-  # bare `pnpm`, which `nvm use` takes off PATH (AGENTS.md).
+  # `beforeDevCommand` overridden: tauri.conf.json's is a bare `pnpm`, which
+  # `nvm use` takes off PATH (AGENTS.md). `make dev-app` runs this script.
   exec ./node_modules/.bin/tauri dev --config \
     '{"identifier":"net.casadelvalle.worktrees.sbx","productName":"worktrees (sbx '"$SLUG"')","build":{"beforeDevCommand":"corepack pnpm dev"}}'
 fi
@@ -156,6 +176,8 @@ cat <<EOF
 export XDG_CONFIG_HOME="$XDG_CONFIG_HOME"
 export XDG_DATA_HOME="$XDG_DATA_HOME"
 export WORKTREES_PREFIX="$PREFIX"
+unset TMUX
+export TMUX_TMPDIR="$TMUX_DIR"
 export PATH="$(dirname "$BIN"):\$PATH"
 cd "$REPO"
 EOF
@@ -166,10 +188,10 @@ EOF
   echo "  repo      $REPO"
   echo "  profiles  $XDG_CONFIG_HOME/worktrees/profiles.json"
   echo "  binary    $BIN  ($("$BIN" --version 2>/dev/null || echo '?'))"
-  echo "  sessions  $PREFIX-<slug>     ← yours keep their own prefix"
+  echo "  sessions  $PREFIX-<slug>, on the sandbox's own tmux server"
   echo
-  echo "  tmux ls | grep $PREFIX     # this sandbox"
-  echo "  tmux ls | grep -v sbx-     # yours, untouched"
+  echo "  env -u TMUX tmux -S $SOCK ls     # this sandbox"
+  echo "  your own server is untouched: this shell's TMUX is unset, TMUX_TMPDIR is the sandbox's"
   echo
   echo "tear down:  $0 --clean"
 } >&2

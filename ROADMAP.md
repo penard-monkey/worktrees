@@ -5,6 +5,91 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Where you left off: what the review left open (#760).**
+  - The row keys (repo + slug) are asserted by no CI check;
+    `leftoff-wiring-check.mjs` could read them from `LeftOffPanel.tsx`.
+  - The return event's own gate in `App.tsx` (where `leftOffReturn` is set)
+    is not read by the wiring check. The hook's gate keeps the digest call
+    out, but `leftOffReturn` could be set with the switch off.
+  - No case for a day change during a fetch (`leftoff.ts`'s generation
+    fence) or for a failed reopen staying shrunk.
+  - A `stale` return never calls `settled`, so `leftOffReturn` stays set
+    until the next return or a beta toggle. Harmless today: nothing
+    re-fires on it.
+  - The beta checkbox shows in a window driving a paired host, where
+    `leftOffOn` is always false and it does nothing.
+  - In nord the draft dot (`--hue-teal`, `#8fbcbb`) and the PR dot
+    (`--accent`, `#88c0d0`) read alike; the row's words tell them apart.
+  - A row's age is baked at `generated`: an open panel or Home says
+    "4 min ago" for hours, and Home fetches once per mount.
+  - A panel click calls `selectSlug` and skips the nav's `fromRow`.
+  - The rail icon does not toggle: a second click refetches page 0.
+  - The highlight wash (`--bg-elev` on `--bg-panel`) is thin in tokyo-night
+    and tokyo-day; the border carries it.
+  - The focus-scoped Escape was never driven in the real app. Measure
+    whether Tab reaches the panel's buttons in WKWebView with and without
+    full keyboard navigation.
+  _From: [2026-12-06 left-off-panel](docs/sessions/2026-12-06-left-off-panel/summary.md)_
+- **The Parallels VM `macOS-guest` carries the left-off test state.** The
+  lo-demo places are removed, gc-lane's `last_seen_epoch` is altered and the
+  80d70689 build is installed. Snapshot `pre-left-off` (taken before)
+  restores it; delete the snapshot once nobody needs it.
+  _From: [2026-12-06 left-off-panel](docs/sessions/2026-12-06-left-off-panel/summary.md)_
+- **Markdown tables in the system WKWebView.** The fix for crushed table
+  columns (#761) was measured in Playwright Chromium and WebKit, which agree on
+  every number, but not in the app's WKWebView. Next time the app runs in the
+  VM, open a chat reply with a table (the mock's `?turns=table` shape) and
+  confirm the Name column holds whole words and a too-wide table scrolls.
+  _From: [2026-12-06 chat-table-wrap](docs/sessions/2026-12-06-chat-table-wrap/summary.md)_
+- **Remote typing on slow links: a serve-side alternative to client-serial
+  streams, only if it becomes a complaint.** Since #762 the client keeps ONE
+  request in flight per terminal stream, so a key typed while the last write
+  is unanswered waits for it: +100 ms median, +200 ms p95 on a 200 ms round
+  trip (measured), nothing on loopback or LAN. The alternative: a request with
+  a lane (`dispatch::lane`) takes no `in_flight` slot, and each stream's
+  requests carry a `seq` that serve refuses out of order. The client could
+  then pipeline again without ever reordering. It is a wire change (a `PROTO`
+  question, the remote door and iOS too), and lifting the cap needs another
+  bound on how many bodies a device can queue.
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **Busy hold nits left from the #762 review** (`app/src/ipc.ts`). (5) Credit
+  is earned by replies that free no serve slot (client-local and shim rows,
+  `notGranted` refusals, the remote door's settings rows): pacing only. (6) A
+  joined read inherits its twin's deadline, so one asked late in a hold can be
+  refused soon after. (9) `held` has no size cap: under a persistent `busy`,
+  every non-read call is held for 15 s (bounded by call rate).
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **The test VM `macOS-guest` holds this work's leftovers.** A snapshot
+  `pre-busy-retry` (taken before installing the branch build), and the branch
+  build at `~/worktrees-busy-retry.app` beside the installed 0.57.0 release.
+  Delete both once a release with #762 is installed there.
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **Before the next tag: show a real Linux AppImage and .deb start as a
+  release.** devguard's Linux rule (`/usr/bin/worktrees-app`, or
+  `$APPDIR/usr/bin/worktrees-app` with both paths resolved) is unit-tested
+  only. A false refusal would reach every Linux user on update. Launch each
+  once (Linux VM or Docker) and confirm app.log has no `refused to start`, or
+  add that assertion to the release dry run.
+  _From: [2026-12-06 dev-build-isolation](docs/sessions/2026-12-06-dev-build-isolation/summary.md)_
+- **What devguard does not reach (review of #758).**
+  - An isolated app ADOPTS a live serve for its identifier with that serve's
+    environment (`engine.rs` ~543/704). A sandbox-identifier serve started on
+    the real tmux server drives real sessions under a DEV marker naming the
+    private socket. Have serve report its socket and refuse a mismatch.
+  - A `.app` left under `target/*/bundle/` has an installed bundle's shape and
+    runs unmarked with the real identifier.
+  - The Linux rule is an exact path: a repackaged .deb (Nix, AUR, `/opt`,
+    `/usr/local`) or an extracted AppImage run without AppRun is refused, with
+    no user-facing remedy.
+  - `sandbox.sh --clean` no longer reaches `sbx-*` sessions an older sandbox
+    left on the real server; say so, they are the user's to remove.
+  - Only the main window's title says DEV; pop-out panes and Ideas do not.
+  - Nits: `resolved_dir` folds `..` before resolving links; a real
+    `TMUX_TMPDIR` the user's shell exports, outside tmux, passes as isolated;
+    devguard-check's `host::boot` assertion does not follow its callees; the
+    empty-slug check's scratch `git commit` inherits `commit.gpgsign` (add
+    `-c commit.gpgsign=false`).
+  _From: [2026-12-06 dev-build-isolation](docs/sessions/2026-12-06-dev-build-isolation/summary.md)_
 - **Voice dictation: the own-voice run, and three things the bake-off left
   open.** Voice may not leave its beta until the owner has run
   `scripts/spike/voice-bakeoff` on his own recordings (the summary has the

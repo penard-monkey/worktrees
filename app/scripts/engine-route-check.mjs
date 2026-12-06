@@ -188,6 +188,27 @@ if (LOCAL && SHIM && rows.length && HANDLERS.length) {
       if (missing.length) fail(`${name} misses rows dispatch.rs gives that exposure: ${missing.join(", ")} — a remote window asks and is refused`);
     }
   }
+  // The busy hold (ipc.ts) joins identical held READS and keeps one request
+  // in flight per STREAM, keyed as serve's `dispatch::lane` keys it: both
+  // mirrors both ways, and the key's shape against lane()'s.
+  const readRows = all.filter(([, , r]) => /^\s*\[read\b/.test(r)).map(([n]) => n);
+  const streamRows = all.filter(([, e]) => e === "Stream").map(([n]) => n);
+  for (const [name, mirror, rust] of [["READ_ROWS", tsList("READ_ROWS"), readRows], ["STREAM_ROWS", tsList("STREAM_ROWS"), streamRows]]) {
+    if (!mirror?.length || !rust.length) fail(`${name}: ${mirror?.length ?? 0} in ipc.ts, ${rust.length} in dispatch.rs — this check would pass on nothing`);
+    else if (sameSet(mirror, rust)) ok(`ipc.ts ${name} is dispatch.rs's, both ways (${mirror.length})`);
+    else fail(`${name} differs from dispatch.rs: extra ${minus(mirror, rust).join(", ") || "none"}; missing ${minus(rust, mirror).join(", ") || "none"}`);
+  }
+  const lane = /pub fn lane\(cmd: &str, args: &Args\) -> Option<String> \{([\s\S]*?)\n\}/.exec(dispatch)?.[1] ?? "";
+  const rustLane = /if cmd == "term_open" \{\s*return None;\s*\}\s*return Some\(format!\("term:\{\}", args\.raw\("id"\)\)\);/.test(lane)
+    && /if cmd\.starts_with\("shell_"\) \{\s*return Some\(format!\("shell:\{\}:\{\}:\{\}", args\.raw\("repo"\), args\.raw\("slug"\), args\.raw\("index"\)\)\);/.test(lane);
+  const tsLane = /if \(!STREAM_ROWS\.includes\(cmd\) \|\| cmd === "term_open"\) return null;[\s\S]*?if \(cmd\.startsWith\("term_"\)\) return `term:\$\{String\(a\.id\)\}`;\s*return `shell:\$\{String\(a\.repo\)\}:\$\{String\(a\.slug\)\}:\$\{String\(a\.index\)\}`;/.test(ipc);
+  if (!rustLane) fail("dispatch.rs lane() no longer keys term_* by id (term_open none) and shell_* by repo:slug:index — re-check ipc.ts streamOf");
+  else if (!tsLane) fail("ipc.ts streamOf does not key streams as dispatch.rs lane() does");
+  else ok("ipc.ts streamOf keys a stream as dispatch.rs lane() does (term:<id>, shell:<repo>:<slug>:<index>, term_open none)");
+  const never = tsList("JOIN_NEVER") ?? [];
+  if (!never.length || minus(never, readRows).length) fail(`JOIN_NEVER must name read rows: ${minus(never, readRows).join(", ") || "(empty)"}`);
+  else ok(`JOIN_NEVER names read rows only (${never.join(", ")})`);
+
   if (!/export function notGranted\(cmd: string\): string \| null \{\s*if \(!remoteName\) return null;\s*if \(CONSOLE_ROWS\.includes\(cmd\)\)[^\n]*\n\s*if \(ADMIN_ROWS\.includes\(cmd\) && !grantHas\("admin"\)\)/.test(ipc))
     fail("notGranted does not refuse exactly CONSOLE_ROWS, and ADMIN_ROWS without admin, and only in a remote window");
   else ok("notGranted refuses CONSOLE_ROWS, and ADMIN_ROWS when the device lacks admin — only in a remote window");

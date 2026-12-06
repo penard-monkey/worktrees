@@ -1569,7 +1569,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   review and harness checks and were then found by running the real app; all
   three lived in timing the harness cannot express. Before releasing anything
   touching refresh, optimistic UI or per-place state, run it for real:
-  `app/scripts/sandbox.sh --app` (isolated identifier + tmux prefix, so it
+  `app/scripts/sandbox.sh --app` (isolated identifier + its own tmux server, so it
   cannot collide with your installed app — and NOTE bare `sandbox.sh` is the
   CLI sandbox meant to be `eval`'d, it does not launch the app). Two tools now
   cover the shapes already hit: `?slowlist=<ms>` makes the mock's
@@ -2261,12 +2261,19 @@ wait loop on it never ended and a sandbox app ran for two hours.
   dir. And a Claude in auto mode (the user's settings reach it, HOME being
   shared) decides before any PermissionRequest: no prompt, no hook. An e2e
   of a prompt switches it to manual first (shift+tab).
-- **Give a sandbox drive its own tmux server, and mind the socket path.** The
-  sandbox app and the serve it starts inherit `$TMUX`, so they talk to the
-  user's real server unless it is unset. `env -u TMUX TMUX_TMPDIR=<dir>` on
-  the `sandbox.sh --app` launch moves the app, serve and the CLI onto a
-  private one, and every probe then names it with `tmux -S <dir>/tmux-<uid>/
-  default`. The dir must be SHORT: a Unix socket path over 104 bytes on macOS
+- **A sandbox drive already has its own tmux server; probe it, never yours.**
+  `sandbox.sh` (CLI and `--app`) unsets `TMUX` and sets
+  `TMUX_TMPDIR=/tmp/wt-sbx-<uid>/<slug>`, overwriting whatever the caller
+  passed. The app, its serve and the CLI all live on that server, and the
+  script prints the line to inspect it: `env -u TMUX tmux -S
+  /tmp/wt-sbx-<uid>/<slug>/tmux-<uid>/default ls`. `make dev-app` runs the
+  same script. A build that is not an installed release refuses to start with
+  the real identifier, with an inherited `$TMUX` (any server), or with no
+  private `TMUX_TMPDIR` (`/tmp` however it is spelled)
+  (`app/src-tauri/src/devguard.rs`). The override is
+  `WORKTREES_DEV_ALLOW_REAL=1`. A hand-rolled drive that skips sandbox.sh
+  needs `env -u TMUX TMUX_TMPDIR=<short dir>` and its own identifier, or it
+  refuses. The dir must be SHORT: a Unix socket path over 104 bytes on macOS
   fails with "File name too long", which a scratchpad path under
   `/private/tmp/claude-…/<session>/scratchpad` is. `/tmp/claude-<uid>/<x>`
   works. And `kill <app pid>` is a CRASH as far as the app is concerned: tao
