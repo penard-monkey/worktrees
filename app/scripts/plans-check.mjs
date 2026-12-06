@@ -293,9 +293,8 @@ check(/take\(windowEnv\(\), FLOAT\)/.test(comp) && /take\(windowEnv\(\), DOCK\)/
 const ideaActs = fs.readFileSync(process.env.MAIN_IDEA_ACTS_SRC ?? here("../src/ideas/useIdeaActs.tsx"), "utf8");
 check(!/from ["'][^"']*App["']/.test(ideaActs) && !/saveSettings|loadSettings/.test(ideaActs), "shared idea actions have no App import or settings ownership");
 check(/remoteHost\(\) === null/.test(ideaActs), "shared idea actions refuse a paired host");
-for (const builder of ["makePlanCall", "addIdeasCall", "removeIdeaCall", "addProjectCall", "fromPlanCall", "setPlanCall", "linkIdeaCall", "unlinkIdeaCall", "startCall", "linkPlaceCall"]) {
-  check(new RegExp(`\\b${builder}\\(`).test(ideaActs), `main's idea host uses ${builder}`);
-}
+// Which builder each act calls is not matched here (a match passes with the
+// call in dead code, review of #757): ideas-acts-main-browser.mjs drives them.
 
 console.log(failed ? `\nplans-check: ${failed} failure(s)` : "\nplans-check: all ok");
 process.exit(failed ? 1 : 0);

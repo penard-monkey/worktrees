@@ -23,6 +23,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
+- **Acts between ideas no longer leave a stale document or lose text open elsewhere** (Ideas beta). After a Split, a Start, a linked place or a plan edit, the main window and an idea's own window show the new text at once instead of a few seconds later, so typing straight away no longer meets a conflict that undoes the act. A Merge, a Combine or an Undo first saves the other idea wherever it is open, in this window or another, and stops with that window's reason if it cannot be saved. Undo no longer writes over an idea you restored from History since, and a Merge or Combine done in an idea's own window can be undone where the result opens. The search and title fields of the idea dialogs are styled in the main window and idea windows, **Relate…** and **Merge into…** in the drawer open in the window an idea is popped out to, and an idea window offers no acts once the Ideas beta is off. A failed Start says why in its dialog.
 - **Every lane in Places shows its age again.** Since 0.56.0 a lane's last-worked time (`1d`, `2h`) showed only on the selected or hovered row, in Workspaces and All projects alike; it is back on every row, as it is for workspace chats. The branch and git counts still wait for hover.
 
 ## [0.57.0] - 2026-12-03

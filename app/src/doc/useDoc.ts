@@ -9,6 +9,7 @@ import type { EditorHandle, EditorHooks } from "./editortypes";
 import { Session, type Changed, type SaveState } from "./ideasave";
 import { ideaLink, mergedNote, pickerMatches, versionWhen } from "./ideasrelate";
 import { type Doc, type DocRows, type DocSource, type DocTarget, type Version } from "./source";
+import { ideaHolders } from "./holders";
 
 export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
 
@@ -388,6 +389,26 @@ export function useDoc(o: DocOptions) {
       window.removeEventListener("beforeunload", flush);
     };
   }, []);
+
+  // An idea open here is saved first when an act elsewhere writes it
+  // (holders.ts): a Merge into it, a Combine with it, an Undo.
+  const holding = useRef<{ changed(): void } | null>(null);
+  useEffect(() => {
+    if (source.noun !== "idea") return;
+    const reg = ideaHolders()?.register({
+      id: () => (openRef.current?.source === source ? openRef.current.id : null),
+      drain: async () => {
+        const s = session.current;
+        if (!s) return null;
+        if (await s.drain()) return null;
+        const cur = openRef.current, stuck = s.held() || s.current.kind === "error";
+        return `“${cur?.title || "Untitled"}” is open with text that is not saved${stuck ? ": keep yours or reload it there" : ""}. Save it, then try again.`;
+      },
+    });
+    holding.current = reg ?? null;
+    return () => { reg?.off(); holding.current = null; };
+  }, [source]);
+  useEffect(() => { holding.current?.changed(); }, [open?.id]);
 
   const say = useCallback((msg: string) => cb.current.notice(msg), []);
   return {

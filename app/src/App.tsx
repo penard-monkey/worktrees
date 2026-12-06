@@ -94,6 +94,7 @@ import { chatReference, mcpWords, needsYouKeys, needsYouWords, pickFor, type Cha
 import { chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
 import { IdeasDrawer } from "./ideas/IdeasDrawer";
+import { ACT_ASK_KEY } from "./ideas/actrules";
 import type { IdeaTalk } from "./ideas/IdeaChat";
 import { type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
@@ -8328,7 +8329,7 @@ function App() {
   useEffect(() => {
     if (!wsRestore || !wsList) return;
     setWsRestore(null);
-    if (sel || wsOpen) return; // something was clicked meanwhile
+    if (sel || wsOpen || ideaOpenRef.current) return; // something was clicked meanwhile
     navAmend.current = true;
     if (wsById(wsRestore.id)) void showWsRef.current(wsRestore.id, wsRestore.tab, { doc: wsRestore.doc, chat: wsRestore.chat ?? null });
     else if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
@@ -10228,7 +10229,14 @@ function App() {
         style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
-        action={(id, act) => { void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } }); }}
+        action={(id, act) => {
+          // Out in a pane window: that window opens the picker, and comes forward.
+          if (poppedRef.current.has(ideaPaneKey(id))) {
+            try { window.localStorage.setItem(ACT_ASK_KEY, JSON.stringify({ id, act, n: Date.now() })); } catch (e) { fail(e); return; }
+            invoke("pane_focus", { key: ideaPaneKey(id) }).catch(fail); setIdeasDrawer(null); return;
+          }
+          void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } });
+        }}
         open={(id, startIn) => showIdea(id, startIn)}
         // Out in a pane window: that window comes forward, never a second editor.
         window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
