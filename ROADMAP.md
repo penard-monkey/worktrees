@@ -41,6 +41,29 @@ this repo's settings in `.claude/close-out.md`).
   VM, open a chat reply with a table (the mock's `?turns=table` shape) and
   confirm the Name column holds whole words and a too-wide table scrolls.
   _From: [2026-12-06 chat-table-wrap](docs/sessions/2026-12-06-chat-table-wrap/summary.md)_
+- **Remote typing on slow links: a serve-side alternative to client-serial
+  streams, only if it becomes a complaint.** Since #762 the client keeps ONE
+  request in flight per terminal stream, so a key typed while the last write
+  is unanswered waits for it: +100 ms median, +200 ms p95 on a 200 ms round
+  trip (measured), nothing on loopback or LAN. The alternative: a request with
+  a lane (`dispatch::lane`) takes no `in_flight` slot, and each stream's
+  requests carry a `seq` that serve refuses out of order. The client could
+  then pipeline again without ever reordering. It is a wire change (a `PROTO`
+  question, the remote door and iOS too), and lifting the cap needs another
+  bound on how many bodies a device can queue.
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **Busy hold nits left from the #762 review** (`app/src/ipc.ts`). (5) Credit
+  is earned by replies that free no serve slot (client-local and shim rows,
+  `notGranted` refusals, the remote door's settings rows): pacing only. (6) A
+  joined read inherits its twin's deadline, so one asked late in a hold can be
+  refused soon after. (9) `held` has no size cap: under a persistent `busy`,
+  every non-read call is held for 15 s (bounded by call rate).
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **The test VM `macOS-guest` holds this work's leftovers.** A snapshot
+  `pre-busy-retry` (taken before installing the branch build), and the branch
+  build at `~/worktrees-busy-retry.app` beside the installed 0.57.0 release.
+  Delete both once a release with #762 is installed there.
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
 - **Before the next tag: show a real Linux AppImage and .deb start as a
   release.** devguard's Linux rule (`/usr/bin/worktrees-app`, or
   `$APPDIR/usr/bin/worktrees-app` with both paths resolved) is unit-tested
