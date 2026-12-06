@@ -42,7 +42,11 @@ ROOT_DIR="$(cd "$APP_DIR/.." && pwd)"
 BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
 # tmux prefixes are [a-z0-9_-]; keep it short so session names stay readable.
 SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-12 | sed 's/-*$//')"
-PREFIX="sbx-${SLUG:-branch}"
+# Never empty (a branch whose first 12 characters are all symbols): every path
+# below ends in it, and an empty one is the parent, so TMUX_DIR became /tmp
+# itself and --clean's rm took every branch's sandbox.
+SLUG="${SLUG:-branch}"
+PREFIX="sbx-$SLUG"
 SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
 BIN="$ROOT_DIR/target/release/worktrees"
 # The sandbox's own tmux server. Short on purpose: macOS refuses a socket path
@@ -161,8 +165,8 @@ if [ "$MODE" = app ]; then
   echo "   installed app before continuing." >&2
   echo >&2
   cd "$APP_DIR"
-  # `beforeDevCommand` overridden as `make dev-app` does: tauri.conf.json's is a
-  # bare `pnpm`, which `nvm use` takes off PATH (AGENTS.md).
+  # `beforeDevCommand` overridden: tauri.conf.json's is a bare `pnpm`, which
+  # `nvm use` takes off PATH (AGENTS.md). `make dev-app` runs this script.
   exec ./node_modules/.bin/tauri dev --config \
     '{"identifier":"net.casadelvalle.worktrees.sbx","productName":"worktrees (sbx '"$SLUG"')","build":{"beforeDevCommand":"corepack pnpm dev"}}'
 fi

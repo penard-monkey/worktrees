@@ -40,6 +40,12 @@ install-copy: build
 
 # Development loop for the desktop app: builds the app crate and serves the
 # frontend on 1420 with hot reload. NOT an install — see install-app for that.
+# It runs in the SANDBOX (app/scripts/sandbox.sh --app): its own identifier,
+# config and tmux server. A build that is not an installed release refuses to
+# start as the real app (src-tauri/src/devguard.rs), so a plain `tauri dev`
+# here would build for minutes and then stop at the refusal; that is the
+# 2026-12-03 incident, a dev build closing every real session. sandbox.sh
+# runs `tauri dev` the way this target used to (corepack's pnpm, from app/).
 # `cd app && corepack pnpm`, never `pnpm --dir app`. Two separate reasons, and
 # fixing only one leaves the target broken for somebody.
 #
@@ -74,8 +80,7 @@ dev-app:
 	@want=$$(cat $(CURDIR)/.nvmrc); have=$$(node -v | tr -d v); \
 	  [ "$$(printf '%s\n%s\n' "$$want" "$$have" | sort -V | head -1)" = "$$want" ] || \
 	  { echo "node $$have is older than .nvmrc ($$want) — run: nvm use"; exit 1; }
-	cd app && corepack pnpm tauri dev \
-	  --config '{"build":{"beforeDevCommand":"corepack pnpm dev"}}'
+	app/scripts/sandbox.sh --app
 
 # Build the Tauri desktop app + install it: macOS → /Applications/worktrees.app
 # (ad-hoc signed as a complete bundle, but not quarantined); Linux → the AppImage
