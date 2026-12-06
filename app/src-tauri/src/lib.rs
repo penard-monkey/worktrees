@@ -327,7 +327,7 @@ async fn pane_focus(window: tauri::WebviewWindow, key: String) -> Result<bool, S
 #[tauri::command]
 async fn pane_close(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
     pane::check(window.label(), pane::Ask::Close, &key)?;
-    pane::close_key(window.app_handle(), &key)
+    pane::close_key(window.app_handle(), window.label(), &key)
 }
 
 /// The selection key of the CALLING pane window (null in any other window).

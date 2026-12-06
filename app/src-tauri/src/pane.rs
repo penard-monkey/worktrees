@@ -277,7 +277,13 @@ pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     // raises main and then closes the pane, and that Destroyed can arrive
     // before the focus does, which would read as the last window gone.
     MAIN_HIDDEN.store(false, Ordering::SeqCst);
-    focus(&w)
+    let r = focus(&w);
+    if r.is_err() && !w.is_visible().unwrap_or(true) {
+        // The show failed and main is still off screen: keep saying so, or
+        // the last pane closing would leave an app with no window.
+        MAIN_HIDDEN.store(true, Ordering::SeqCst);
+    }
+    r
 }
 
 // ── closing main while pop-outs are open (owner, 2026-12-06) ────────────────
@@ -297,9 +303,26 @@ pub fn main_close_hides(panes_open: usize) -> bool {
     panes_open > 0
 }
 
-/// After a window went: is it the last one, so the app quits?
-pub fn last_window_gone(main_hidden: bool, panes_left: usize, companion_open: bool) -> bool {
-    main_hidden && panes_left == 0 && !companion_open
+/// After a window went: is it the last one, so the app quits? `main_visible`
+/// is the window's own answer: `MAIN_HIDDEN` is a copy of that fact, and a
+/// main on screen is never "gone", whatever the copy says (Dock to main's
+/// queued show landing after main's own close hid it).
+pub fn last_window_gone(main_hidden: bool, main_visible: bool, panes_left: usize, companion_open: bool) -> bool {
+    main_hidden && !main_visible && panes_left == 0 && !companion_open
+}
+
+/// Does a Dock click show main? When it is hidden by the flag OR by fact (a
+/// show that failed left the flag cleared and main off screen).
+pub fn reopen_shows_main(main_hidden: bool, main_visible: bool) -> bool {
+    main_hidden || !main_visible
+}
+
+/// Does a `pane_close` from `caller` show main before the close? A pane
+/// closing ITSELF (its chat or idea removed elsewhere) does: nobody closed a
+/// window, so it must not be the last window going while main is hidden. The
+/// app quits only when a person closes the last window.
+pub fn self_close_shows_main(caller: &str) -> bool {
+    is_pane(caller)
 }
 
 /// Main's close was asked and not refused: hide it instead when pop-outs are
@@ -323,8 +346,9 @@ pub fn close_main_hides<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// else open, the app quits (through its usual exit, so serve is stopped).
 pub fn window_gone<R: Runtime>(app: &AppHandle<R>) {
     let hidden = MAIN_HIDDEN.load(Ordering::SeqCst);
+    let visible = main_visible(app);
     let companion = app.get_webview_window(crate::companion::LABEL).is_some();
-    if last_window_gone(hidden, windows().len(), companion) {
+    if last_window_gone(hidden, visible, windows().len(), companion) {
         crate::applog("info", "pane: the last window closed with main hidden, quitting");
         app.exit(0);
     }
@@ -333,9 +357,17 @@ pub fn window_gone<R: Runtime>(app: &AppHandle<R>) {
 /// The Dock icon was clicked (macOS reopen): a hidden main comes back.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
-    if MAIN_HIDDEN.load(Ordering::SeqCst) {
+    if reopen_shows_main(MAIN_HIDDEN.load(Ordering::SeqCst), main_visible(app)) {
         let _ = raise_main(app);
     }
+}
+
+/// Is main on screen, by the window's own account? A minimized main counts
+/// (it is in the Dock, not gone); no main counts as not on screen.
+fn main_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(winstate::MAIN)
+        .map(|w| w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false))
+        .unwrap_or(false)
 }
 
 /// Pop `key` out: focus the window that already holds it (one per selection,
@@ -569,16 +601,22 @@ pub fn dock<R: Runtime>(app: &AppHandle<R>, label: &str, act: Option<String>) ->
 }
 
 /// Close the window holding `key`, from main ("Bring it back" on main's card,
-/// §4.6): main already shows the selection, so nothing is emitted but the
-/// `pane:changed` its `Destroyed` sends. False: none holds it.
-pub fn close_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, String> {
+/// §4.6), or a pane closing itself (`caller`, then main is shown first:
+/// `self_close_shows_main`). Nothing is emitted but the `pane:changed` its
+/// `Destroyed` sends. False: none holds it.
+pub fn close_key<R: Runtime>(app: &AppHandle<R>, caller: &str, key: &str) -> Result<bool, String> {
     let label = holder(&PANES.lock().unwrap(), key);
     if let Some(l) = label.as_deref() {
         if let Some(why) = HELD.lock().unwrap().get(l).cloned() {
             return Err(refuse(app, l, &why));
         }
     }
-    match label.and_then(|l| app.get_webview_window(&l)) {
+    let w = label.and_then(|l| app.get_webview_window(&l));
+    if w.is_some() && self_close_shows_main(caller) {
+        // Before the close, so the pane's Destroyed finds main on screen.
+        let _ = raise_main(app);
+    }
+    match w {
         Some(w) => w.close().map(|()| true).map_err(|e| e.to_string()),
         None => Ok(false),
     }
@@ -654,10 +692,24 @@ mod tests {
     fn pop_outs_keep_the_app_open_and_the_last_window_quits_it() {
         assert!(!main_close_hides(0), "no pop-out: main closes, the app quits as always");
         assert!(main_close_hides(1) && main_close_hides(3), "a pop-out open: main hides");
-        assert!(last_window_gone(true, 0, false), "main hidden, the last pane closed: quit");
-        assert!(!last_window_gone(true, 1, false), "another pane is still open");
-        assert!(!last_window_gone(true, 0, true), "the Ideas window is still open");
-        assert!(!last_window_gone(false, 0, false), "main is showing: a pane closing never quits");
+        assert!(last_window_gone(true, false, 0, false), "main hidden, the last pane closed: quit");
+        assert!(!last_window_gone(true, false, 1, false), "another pane is still open");
+        assert!(!last_window_gone(true, false, 0, true), "the Ideas window is still open");
+        assert!(!last_window_gone(false, false, 0, false), "main is showing: a pane closing never quits");
+        // The flag is a copy of a fact the window holds; the window wins
+        // (a Dock to main's queued show that landed after main's own close).
+        assert!(!last_window_gone(true, true, 0, false), "the flag says hidden, main is on screen: no quit");
+        assert!(reopen_shows_main(true, false) && reopen_shows_main(false, false), "the Dock icon shows main hidden by flag or by fact");
+        assert!(!reopen_shows_main(false, true), "a main on screen: the Dock icon does nothing of ours");
+    }
+
+    #[test]
+    fn a_pane_closing_itself_shows_main_first() {
+        // A popped chat or idea removed elsewhere closes its own window with no
+        // click: that must not be the last window going, so main comes back.
+        assert!(self_close_shows_main("pane-1"), "a pane closing itself shows main");
+        assert!(!self_close_shows_main(winstate::MAIN), "main's Bring it back closes the pane and main is already there");
+        assert!(!self_close_shows_main("companion"));
     }
 
     /// A hold that lands after its window is gone (pane_hold is async,
