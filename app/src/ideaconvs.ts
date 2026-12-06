@@ -1,11 +1,11 @@
 /** A workspace's linked ideas' conversations (docs/proposals/ideas-and-workspaces.md,
  *  slice 1): the owner's "reference" decision of 2026-12-01. A conversation
  *  about an idea shows in EVERY workspace that links the idea, beside the
- *  workspace's own chats, with its live state, and opens in the Ideas window,
+ *  workspace's own chats, with its live state, and opens in main,
  *  where it lives. Never copied, never moved; console only.
  *
  *  `workspace_idea_conversations` says which, per workspace; `ideas:sessions`
- *  (the Ideas window's push) says how each stands now. */
+ *  (the shared push) says how each stands now. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, listen } from "./ipc";
 import { stateOf, type ConvState, type DeskEv } from "./desk";
@@ -16,7 +16,7 @@ export type WsIdeaRec = { idea: string; held: string; title: string; conversatio
 
 /** One row: a conversation of a linked idea, as a workspace lists it. */
 export type IdeaConvRow = {
-  /** The live idea (what the Ideas window opens) and the record that holds
+  /** The live idea (what main opens) and the record that holds
    *  it (an id merged into the idea, or the idea). */
   idea: string;
   owner: string;
@@ -54,10 +54,8 @@ export function ideaConvRows(ideas: readonly WsIdeaRec[], ev: DeskEv | null): Id
  *  CLOSED_SHOWN, for the same reason). */
 export const IDEA_CLOSED_SHOWN = 3;
 /** What the nav's Chats card and the overview's Chats card list: every live
- *  one, then three ended; with a filter, every one whose idea or title
- *  matches. `rest`: there are more. */
-export function ideaNavRows(rows: readonly IdeaConvRow[], q = ""): { rows: IdeaConvRow[]; rest: boolean } {
-  if (q) return { rows: rows.filter((r) => ideaConvMatches(r, q)), rest: false };
+ *  one, then three ended. `rest`: there are more. */
+export function ideaNavRows(rows: readonly IdeaConvRow[]): { rows: IdeaConvRow[]; rest: boolean } {
   const open = rows.filter((r) => r.live), ended = rows.filter((r) => !r.live);
   return { rows: [...open, ...ended.slice(0, IDEA_CLOSED_SHOWN)], rest: ended.length > IDEA_CLOSED_SHOWN };
 }
@@ -67,7 +65,7 @@ export const ideaConvMatches = (r: IdeaConvRow, q: string): boolean =>
 export const IDEA_STATE_WORDS: Record<ConvState, string> = { running: "open", busy: "working", waiting: "waiting on you", ended: "ended" };
 /** A row's tooltip: what it is, how it stands, and where a click takes it. */
 export const ideaConvTitle = (r: IdeaConvRow): string =>
-  `${r.title} — a conversation about the idea “${r.ideaTitle}” · ${IDEA_STATE_WORDS[r.state]} · opens in the Ideas window`;
+  `${r.title} — a conversation about the idea “${r.ideaTitle}” · ${IDEA_STATE_WORDS[r.state]} · opens in main`;
 
 /** Counted with a workspace's chats wherever a count stands beside its list:
  *  the header's "N chats live", the nav card's "N live", the Chats tab's

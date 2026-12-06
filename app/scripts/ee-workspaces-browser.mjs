@@ -17,7 +17,6 @@
 //   - off: taking a project out of its last workspace says where it went;
 //   - off: a selected place in a hidden project: no row is lit, nothing
 //     breaks, the place still shows, Back and Forward still move;
-//   - off: the filter's Enter selects the first row the view shows;
 //   - with no named workspace: on, the group as today; off, an EMPTY view
 //     (the owner's choice) with its line, New workspace and All projects,
 //     and the All projects mark when a place there waits.
@@ -144,17 +143,6 @@ async function run(engine, name) {
     await page.waitForTimeout(200);
     const all = await view(page);
     ok(all.roots.includes(page.freed) && all.roots.length >= 3 && all.mark === null, `${tag} All projects lists every project (${all.roots.length}), the freed one too, and drops the mark while it shows`);
-    // the filter's Enter in Workspaces: the first row the view shows
-    await page.click("[data-testid=nav-view-workspaces]");
-    await page.waitForTimeout(200);
-    const first = await page.$eval(".nav-scroll li.row[data-slug]", (r) => r.dataset.slug);
-    await page.fill("input.search", "");
-    await page.focus("input.search");
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(250);
-    // (a project two workspaces hold lights its row in both)
-    ok(await page.$eval(".nav-scroll li.row[data-slug]", (r) => r.classList.contains("sel")), `${tag} the filter's Enter selects the first row the view shows (${first})`);
-
     // a selected place in a hidden project
     await page.click("[data-testid=nav-view-projects]");
     await page.waitForTimeout(150);

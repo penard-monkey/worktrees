@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Checks the Files tree's "reveal the open file" — the path rules in
 // app/src/filekind.ts, and the wiring in FilesPane.tsx / App.tsx that makes
 // every way into the viewer reach the tree.
@@ -62,7 +63,7 @@ if (has("revealsThrough")) {
 const fpPath = process.argv[2] ?? fileURLToPath(new URL("../src/FilesPane.tsx", import.meta.url));
 const appPath = process.argv[3] ?? fileURLToPath(new URL("../src/App.tsx", import.meta.url));
 const fp = fs.readFileSync(fpPath, "utf8");
-const app = fs.readFileSync(appPath, "utf8");
+const app = appSource(appPath);
 const between = (txt, a, b) => {
   const i = txt.indexOf(a);
   if (i < 0) return "";

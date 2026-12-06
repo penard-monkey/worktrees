@@ -5,7 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **Talk an idea through beside its document in the main window.** Start or resume a conversation, send messages and attachments, answer prompts and quote an editor selection. Workspace conversation rows open the exact chat in main, and Back and Forward remember it. The Ideas window keeps the same chat controls.
+
+- **Ideas has a drawer in the main window.** Open it from the lightbulb or ⌘⇧I to search unlinked ideas or browse All ideas, create or adopt a note, and link it to a workspace by menu or drag. The drawer covers only Places; opening it leaves the main pane and terminals in place.
+
+- **Open an idea on its own in the main window.** A linked idea’s menu offers Open on its own, with its document, linked workspaces, conversations, related ideas and history. Back and Forward return to it, and unlinked ideas open there too. The Ideas beta controls it; the Ideas window still floats documents as before.
+
+- **Pop a lane, a workspace chat or an idea out into its own window.** Right click it and choose **Pop out**. You can have many windows out at once. Main shows a card in its place, and clicking it in the sidebar brings its window forward. **Dock to main** puts it back, and **Main window** brings main forward. Each window remembers its own frame and full screen. An idea with unsaved text keeps its window open until it is saved. A popped workspace chat shows the chat and the workspace Terminal only for now. Part of the Ideas beta, and not on a paired host.
+
+### Changed
+
+- **The Places sidebar drops its header and filter box.** Home leads straight into the view switch. Sorting and **Show all** live in **Settings → Layout**; the Places drag grip sits beside Home. The attention filter and its workspace-wide count are removed, while each row keeps its own status.
+
 ### Fixed
+
+- **Every lane in Places shows its age again.** Since 0.56.0 a lane's last-worked time (`1d`, `2h`) showed only on the selected or hovered row, in Workspaces and All projects alike; it is back on every row, as it is for workspace chats. The branch and git counts still wait for hover.
 
 - Engine congestion appears in the bottom rail with the number of refused requests and the latest request, instead of a bare “busy” toast. Hover for the time, outstanding request count and retry explanation; dismiss to clear it.
 

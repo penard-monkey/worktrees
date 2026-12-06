@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Guards where the notice that remote access is on lives (§4.1), and what it
 // says.
 //
@@ -91,7 +92,7 @@ eq("RemoteNotice's words are remoteNoticeWords(st), nothing added", /<span class
 eq("RemoteNotice still opens Settings → Remote access", /onClick=\{\(\) => openRemoteSettings\("remote"\)\}/.test(notice), true);
 
 // ── 3. App.tsx: the host rule, evaluated ───────────────────────────────────
-const app = src("App.tsx");
+const app = appSource();
 eq("remoteNotice is useRemoteNotice()'s", /const remoteNotice = useRemoteNotice\(\);/.test(app), true);
 const SCOPE = ["settings", "usage", "selected", "claudeStatus", "statusOnTile", "statusChipHost", "remoteNotice", "remoteNoticeHost", "engineBusy"];
 /** An expression from App.tsx, as a function of SCOPE; `fallback` if absent.

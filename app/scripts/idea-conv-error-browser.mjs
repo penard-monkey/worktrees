@@ -1,4 +1,4 @@
-// The Ideas window's error from a conversation act (the owner's report of
+// Both hosts show an error from a conversation act (the owner's report of
 // 2026-12-01, "It looks weird"): a refused New conversation at the live-agent
 // cap must
 //   1. show IN the conversations panel, beside the button that caused it, so
@@ -33,13 +33,20 @@ const ERR = "[data-testid=idea-chat] [data-testid=idea-conv-error]";
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
-  for (const width of [720, 1400]) {
-    const tag = `[${name} ${width}px]`;
+  for (const host of ["main", "companion"]) for (const width of [720, 1400]) {
+    const tag = `[${name} ${host} ${width}px]`;
     const page = await browser.newPage({ viewport: { width, height: 820 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(`${BASE}/companion/index.html?ideas=seed&ideareply=100`);
-    await page.click(`[data-idea='${JELLY}'] button.ix-row-main`);
+    if (host === "main") {
+      await page.addInitScript(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, nav_pinned: false, nav_view: "workspaces", beta_ideas: true, restore_last: false })));
+      await page.goto(`${BASE}/?ideas=seed&workspaces=1&folding=0&ideareply=100`);
+      await page.getByTestId("ideas-rail").click();
+      await page.locator(`[data-scope=unlinked] [data-idea='${JELLY}'] [data-testid=drawer-row-open]`).click();
+    } else {
+      await page.goto(`${BASE}/companion/index.html?ideas=seed&ideareply=100`);
+      await page.click(`[data-idea='${JELLY}'] button.ix-row-main`);
+    }
     await page.click("[data-testid=ideas-chat-toggle]");
     await page.waitForSelector("[data-testid=idea-conv-first]");
     await page.evaluate(() => window.__mock.refuseStarts(2));
@@ -69,7 +76,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       return { inside, over: e.scrollWidth - e.clientWidth };
     }, ERR);
     ok(fit.inside && fit.over <= 0, `${tag} …wrapped inside the panel (overflow ${fit.over}px)`);
-    if (SHOTS) await page.locator("[data-testid=idea-chat]").screenshot({ path: `${SHOTS}/idea-conv-error-${name}-${width}.png` });
+    if (SHOTS) await page.locator("[data-testid=idea-chat]").screenshot({ path: `${SHOTS}/idea-conv-error-${host}-${name}-${width}.png` });
     // Dismiss.
     await page.click(`${ERR} [data-testid=idea-conv-error-dismiss]`);
     ok(await until(page, (s) => !document.querySelector(s), ERR), `${tag} Dismiss takes it away`);
@@ -87,7 +94,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.click("[data-testid=idea-conv-new]");
     ok(await until(page, (s) => !!document.querySelector(s), ERR), `${tag} a refused New conversation from the menu shows too`);
     if (width < 1000) await page.click("[data-testid=ideas-chat-toggle]").catch(() => {});
-    await page.click(`[data-idea='${GPU}'] button.ix-row-main`);
+    if (host === "main") {
+      await page.getByTestId("ideas-rail").click();
+      await page.locator(`[data-scope=unlinked] [data-idea='${GPU}'] [data-testid=drawer-row-open]`).click();
+      await page.getByTestId("ideas-chat-toggle").click();
+    } else await page.click(`[data-idea='${GPU}'] button.ix-row-main`);
     if (!(await page.locator("[data-testid=idea-chat]").count())) await page.click("[data-testid=ideas-chat-toggle]");
     ok(await until(page, () => !!document.querySelector("[data-testid=idea-chat]")), `${tag} another idea's panel`);
     ok(await until(page, (s) => !document.querySelector(s), ERR), `${tag} …switching idea cleared the error`);

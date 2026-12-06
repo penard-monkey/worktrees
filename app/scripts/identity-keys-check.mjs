@@ -1,14 +1,12 @@
+import { appSource } from "./app-source.mjs";
 // The place header's `.identity` row holds TitleEditor and HeaderBranch as
 // siblings. Two siblings with the SAME `key` make React warn and mishandle the
 // reconcile: after a rename commits, the `<input class="title-input">` is never
 // unmounted and a stale editor sits beside the name. Pure source check — slices
 // the real header out of App.tsx and fails on a repeated key among the
 // identity row's direct children.
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
 
-const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "App.tsx"), "utf8");
+const src = appSource();
 const start = src.indexOf('<div className="identity">');
 if (start < 0) { console.error("FAIL: <div className=\"identity\"> not found"); process.exit(1); }
 const end = src.indexOf("</header>", start);

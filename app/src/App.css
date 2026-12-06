@@ -184,10 +184,16 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
   border-right: 1px solid var(--line-strong);
   box-shadow: var(--shadow-float);
 }
-/* Home — a top-level destination above the tree (deselect = go home) */
+/* Home — a top-level destination above the tree (deselect = go home). The
+   Places grip shares its row now that the old header is gone. */
+.nav-home {
+  display: flex; align-items: center; gap: var(--s1);
+  margin: var(--s2) var(--s2) 0;
+}
 .home-item {
+  flex: 1; min-width: 0;
   display: flex; align-items: center; gap: var(--s2);
-  margin: var(--s2) var(--s2) 0; padding: var(--s2) var(--s2);
+  padding: var(--s2);
   background: transparent; border: 0; border-radius: var(--r-md);
   color: var(--txt); font-size: var(--fs-label); font-weight: var(--fw-med);
   text-align: left; transition: color var(--dur-fast), background var(--dur-fast);
@@ -195,12 +201,6 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
 .home-item:hover { background: var(--bg-elev); color: var(--txt-hi); }
 .home-item.on { background: var(--bg-elev); color: var(--accent); }
 
-.nav-head {
-  display: flex; align-items: center; gap: var(--s2);
-  padding: var(--s3) var(--s3) var(--s2);
-}
-.nav-title { flex: 1; font-size: var(--fs-meta); letter-spacing: 0.08em; color: var(--txt-dim); font-weight: var(--fw-bold); }
-.nav[data-narrow] .nav-head { gap: var(--s1); padding-inline: var(--s2); }
 .icon-btn {
   background: transparent; border: 0; color: var(--txt-dim);
   border-radius: var(--r-sm); padding: 2px 6px; font-size: var(--fs-label);
@@ -208,16 +208,6 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
 }
 .icon-btn:hover { color: var(--txt-hi); background: var(--bg-elev); }
 .icon-btn.on { color: var(--pin); }
-.nav-show-all { white-space: nowrap; font-size: var(--fs-meta); }
-.nav-show-all[aria-pressed="true"] { color: var(--txt-hi); background: var(--bg-elev); }
-/* The Places header's attention filter: glyph + count on one line. `dim` is
-   "nothing to look at" — still clickable, so the control never disappears out
-   from under the eye that learned where it lives. */
-.icon-btn.attn {
-  gap: 3px; font-size: var(--fs-meta); font-variant-numeric: tabular-nums;
-}
-.icon-btn.attn.on { color: var(--warn); background: var(--bg-elev); }
-.icon-btn.attn.dim { opacity: 0.45; }
 
 /* The overlay's one-line legend. `flex: none` keeps it out of `.nav-scroll`'s
    flexible row, so it can never push the usage rows off the bottom. */
@@ -235,14 +225,6 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
   background: var(--bg-input); border: 1px solid var(--line);
   font-family: var(--term-family); font-size: var(--fs-micro); color: var(--txt-dim);
 }
-
-.search {
-  margin: 0 var(--s3) var(--s2); padding: var(--s2) var(--s3);
-  background: var(--bg-field); color: var(--txt);
-  border: 1px solid var(--line-field); border-radius: var(--r-md); font-size: var(--fs-label);
-  outline: none;
-}
-.search:focus { border-color: var(--line-strong); }
 
 .err {
   margin: 0 var(--s3) var(--s2); padding: var(--s2) var(--s3);
@@ -621,7 +603,7 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
 /* Keep each tool in the tab order and reserve its slot. Focus reveals before
    activation, while the parent remains the pointer target between reveals. */
 @media (hover: hover) and (pointer: fine) {
-  [data-quiet-chrome] :is(.nav-head, .project-h):not(:is(:hover, :focus-within))
+  [data-quiet-chrome] :is(.nav-home, .project-h):not(:is(:hover, :focus-within))
   .quiet-tool:not(:is(.armed, [aria-expanded="true"])) {
     opacity: 0; pointer-events: none;
   }
@@ -906,10 +888,13 @@ html[data-guides="off"] .kids > .places::after { display: none; }
 .row:hover .row-slot .row-age, .row.sel .row-slot .row-age { visibility: hidden; }
 
 /* Reserve the branch and glyph slots. Revealing details never moves the
-   hovered row, the name, or a lane caret underneath the pointer. */
+   hovered row, the name, or a lane caret underneath the pointer. The age is
+   NOT one of them: it is the row's last-worked time and the nav's sort key,
+   and hiding it left every lane but the selected one without it
+   (rowage-check.mjs). */
 @media (hover: hover) and (pointer: fine) {
   [data-quiet-chrome] .row[data-slug]:not(:is(:hover, :focus-within, .sel)) :is(
-    .row-branch, .row-age, .g-ahead, .g-dirty, .g-more
+    .row-branch, .g-ahead, .g-dirty, .g-more
   ) { visibility: hidden; }
 }
 [data-quiet-chrome] .row[data-slug] .glyphs { gap: var(--s1); }
@@ -1379,8 +1364,7 @@ html[data-guides="off"] .kids > .places::after { display: none; }
 .manual-head .sub { color: var(--txt-dim); font-size: var(--fs-label); }
 .manual-row .update-log { margin-top: var(--s1); user-select: text; }
 
-/* sort popover + manual-drag affordances + tier toggles + what's-new */
-.sortpop { min-width: 180px; }
+/* manual-drag affordances + tier toggles + what's-new */
 .icon-btn.on { color: var(--accent); }
 .pop-item:disabled { opacity: 0.45; }
 
@@ -4334,7 +4318,6 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .setting input[type="number"]:focus,
 .setting select:focus,
 .setting textarea:focus,
-.search:focus,
 .newform input:focus,
 .switchto:focus,
 .docs-q:focus,
@@ -4348,7 +4331,6 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .setting input[type="number"]::placeholder,
 .setting select::placeholder,
 .setting textarea::placeholder,
-.search::placeholder,
 .newform input::placeholder,
 .switchto::placeholder,
 .docs-q::placeholder,
@@ -4360,7 +4342,6 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .setting input[type="number"]:disabled,
 .setting select:disabled,
 .setting textarea:disabled,
-.search:disabled,
 .newform input:disabled,
 .switchto:disabled,
 .docs-q:disabled,
@@ -4420,3 +4401,9 @@ html[data-guides="off"] .lane-rails { display: none; }
 .status-cluster .lane-line.link:hover { color: var(--txt-hi); }
 /* A nav row renamed in place (RowNameField): row-sized, not header-sized. */
 .row .row-name-input { max-width: none; width: 100%; box-sizing: border-box; font-size: var(--fs-row); font-weight: var(--fw-med); }
+
+/* ── pane windows (pane.rs): a place popped out of main ── */
+/* The nav row's mark: dim, a glyph beside the name, not a status. */
+.row-popped { color: var(--txt-dim); }
+/* The card main shows while its selection is out. */
+.popped-acts { display: flex; gap: var(--s2); justify-content: center; margin-top: var(--s3); }

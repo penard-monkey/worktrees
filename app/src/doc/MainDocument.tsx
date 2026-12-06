@@ -13,12 +13,14 @@ import { invoke } from "../ipc";
 import { DocNotice, DocumentPane } from "./DocumentPane";
 import { sameDoc, type DocRows, type DocTarget } from "./source";
 import { useDoc, type Open, type PickRow } from "./useDoc";
+import { quoteOf, type Quote } from "../ideas/ideaquote";
 
 export type MainDocApi = {
   /** Save and say whether it may be left: false while its text is nowhere else. */
   leave(): Promise<boolean>;
   /** Show the open one in Edit. */
   edit(): void;
+  rename(): void;
   /** A person is editing it: on screen, in Edit. */
   editing(): boolean;
 };
@@ -65,6 +67,8 @@ export function MainDocument(props: {
   historyShut?: number;
   /** Whether History is open, on every change: Back and Forward step to it. */
   historyShown?(open: boolean): void;
+  quoteEnabled?: boolean;
+  quoted?(quote: Quote | null): void;
   /** History, when it is not the document's own versions. */
   history?: (close: () => void) => ReactNode;
 }) {
@@ -84,9 +88,27 @@ export function MainDocument(props: {
     picks: props.picks,
     changedUnder: (before, after) => { const t = openRef.current; if (t) at.current.changedUnder?.(t.id, before, after); },
     follow: (to) => at.current.follow(to),
+    selectionMoved: () => readQuote(true),
+    replaced: () => readQuote(false),
+    began: () => { window.clearTimeout(quoteTimer.current); at.current.quoted?.(null); },
   });
+  const quoteTimer = useRef<number | undefined>(undefined);
+  const readQuote = (auto: boolean, wait = 120) => {
+    window.clearTimeout(quoteTimer.current);
+    if (!at.current.quoteEnabled || doc.mode !== "edit" || !doc.handle.current?.selection()) { at.current.quoted?.(null); return; }
+    quoteTimer.current = window.setTimeout(() => {
+      const h = doc.handle.current, sel = h?.selection(), open = openRef.current;
+      at.current.quoted?.(h && sel && open ? quoteOf(open.title, h.text(), sel, auto) : null);
+    }, wait);
+  };
+  useEffect(() => {
+    readQuote(true, 0);
+    return () => window.clearTimeout(quoteTimer.current);
+    // The panel, document and mode determine whether a selection is a quote.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.quoteEnabled, doc.open?.key, doc.mode]);
   const refusedNow = useRef(false);
-  const { open, openDoc, session, closeOpen, save, current, switchMode, editTitle } = doc;
+  const { open, openDoc, session, closeOpen, save, current, switchMode, editTitle, setRenaming } = doc;
   const leaveDoc = doc.leave;
   const leave = useCallback(async (before: string) => {
     const ok = await leaveDoc(before);
@@ -127,9 +149,9 @@ export function MainDocument(props: {
 
   useEffect(() => {
     const api = props.api;
-    api.current = { leave: () => leave("before you leave it"), edit: () => switchMode("edit", false), editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit" };
+    api.current = { rename: () => { if (openRef.current) setRenaming(openRef.current.title); }, leave: () => leave("before you leave it"), edit: () => switchMode("edit", false), editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit" };
     return () => { api.current = null; };
-  }, [props.api, leave, switchMode]);
+  }, [props.api, leave, switchMode, setRenaming]);
 
   // Off screen: a save point. A text with nowhere to go waits here.
   useEffect(() => {
