@@ -13,7 +13,7 @@ import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Har
 import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { Channel, clearEngineBusy, engineBusyState, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -11068,10 +11068,10 @@ function App() {
         {engineBusy && (
           <span className="engine-busy" data-testid="engine-busy">
             <span className="engine-busy-dot" aria-hidden="true" />
-            <span role="status" title={`The engine was at capacity. Last refused request: ${engineBusy.command} at ${new Date(engineBusy.at).toLocaleTimeString()}. The client had ${engineBusy.outstanding} requests awaiting replies. Refused requests were not automatically retried. This notice stays until dismissed.`}>
-              Engine busy · {engineBusy.count} request{engineBusy.count === 1 ? "" : "s"} refused · {engineBusy.command.replace(/_/g, " ")}
+            <span role="status" title={engineBusyText(engineBusy, (at) => new Date(at).toLocaleTimeString()).title}>
+              {engineBusyText(engineBusy, (at) => new Date(at).toLocaleTimeString()).line}
             </span>
-            <button type="button" className="engine-busy-dismiss" aria-label="Dismiss engine busy notice" onClick={clearEngineBusy}><Icons.X size={12} /></button>
+            {engineBusy.count > 0 && <button type="button" className="engine-busy-dismiss" aria-label="Dismiss engine busy notice" onClick={clearEngineBusy}><Icons.X size={12} /></button>}
           </span>
         )}
         {settings.usage_place === "strip" && usage.info && (

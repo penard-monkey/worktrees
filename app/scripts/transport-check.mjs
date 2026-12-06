@@ -1085,9 +1085,10 @@ const unimported = (src) => src.split("\n").filter((l) => !/^\s*import\s/.test(l
 async function loadIpc() {
   const machine = unimported(read(SRC.reconnect)).replace(/^export (function|const|type) /gm, "$1 ");
   const js = (await transformWithEsbuild(
-    // A fresh module per load (the comment changes the data: URL): each caller
-    // gets its own door and its own stubs.
-    `// ${Math.random()}\nconst { tauriInvoke, tauriListen, TauriChannel } = globalThis.__ipcStubs;\n${machine}\n${unimported(ipcSrc)}`,
+    // A fresh module per load (the statement changes the data: URL; esbuild
+    // strips a comment, and every load then shared ONE module and its state):
+    // each caller gets its own door, its own stubs and its own held requests.
+    `const __fresh = ${JSON.stringify(String(Math.random()))};\nconst { tauriInvoke, tauriListen, TauriChannel } = globalThis.__ipcStubs;\n${machine}\n${unimported(ipcSrc)}`,
     "ipc.ts", { loader: "ts", format: "esm" })).code;
   return load(SRC.ipc, js);
 }
@@ -1114,43 +1115,215 @@ async function loadIpc() {
   check(ipc.engineState().kind === "up" && ipc.engineState().gen === 0, "with no engine door, the engine reads up at gen 0 — the mock and plain Tauri are never gated");
 }
 
-// Busy replies retain their contract, but carry request context to the rail.
+// A request refused `busy` is held and sent again (ipc.ts, the one door):
+// serve refuses `busy` only at admission, so a resend cannot do an act twice.
+// All on a virtual clock; every await raced by `settle`.
 {
   const ipc = await loadIpc();
-  const waiting = [];
-  let updates = 0;
-  const un = ipc.listenEngineBusy(() => updates++);
+  const vc = clock();
+  ipc.setBusyClock(vc);
+  const sent = [];
   ipc.openDoor({
-    invoke: (cmd) => new Promise((resolve, reject) => waiting.push({ cmd, resolve, reject })),
+    invoke: (cmd, args) => new Promise((resolve, reject) => sent.push({ cmd, args, resolve, reject })),
     listen: async () => () => {}, channel: () => ({}),
   });
-  const first = settle(ipc.invoke("list_workspace"));
-  const mutation = settle(ipc.invoke("agent_send", { text: "private message" }));
-  waiting[0].reject("busy");
-  check((await first).err === "busy", "busy is still the caller's unchanged rejection");
-  check(ipc.engineBusyState().command === "list_workspace" && ipc.engineBusyState().outstanding === 2,
-    "busy records which request failed and the client outstanding count");
-  waiting[1].reject("busy");
-  check((await mutation).err === "busy" && waiting.length === 2, "a refused mutation is never retried");
-  check(ipc.engineBusyState().count === 2 && ipc.engineBusyState().command === "agent_send" && updates === 2,
-    "each refusal updates the rail, including user actions");
-  check(!JSON.stringify(ipc.engineBusyState()).includes("private message"), "busy context never retains arguments");
-  const success = ipc.invoke("list_workspace");
-  waiting[2].resolve("ok");
-  await success;
-  check(ipc.engineBusyState().count === 2, "an unrelated successful read does not hide a refused action");
-  ipc.clearEngineBusy();
-  check(ipc.engineBusyState() === null && updates === 3, "dismiss clears the rail and notifies subscribers");
+  const last = (cmd) => [...sent].reverse().find((s) => s.cmd === cmd);
+  const count = (cmd) => sent.filter((s) => s.cmd === cmd).length;
+
+  // (a) held, then sent again once a reply has come back and the floor passed.
+  let updates = 0;
+  const un = ipc.listenEngineBusy(() => updates++);
+  const other = ipc.invoke("get_settings");
+  const p = settle(ipc.invoke("agent_send", { repo: "/r", slug: "s", text: "private message" }));
+  last("agent_send").reject("busy");
+  await ticks();
+  check(ipc.engineBusyState()?.waiting === 1 && ipc.engineBusyState()?.count === 0, "(busy a) a refused request is held, and the rail counts it as waiting");
+  check(!JSON.stringify(ipc.engineBusyState()).includes("private message") && !JSON.stringify(ipc.engineBusyState()).includes("/r"),
+    "(busy a) nothing about a held request's arguments reaches the busy state");
+  check(/waiting to send 1/.test(ipc.engineBusyText(ipc.engineBusyState(), () => "t").line), "(busy a) the rail says it is waiting to send");
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("agent_send") === 1, "(busy a) the floor passed but nothing came back: not sent again yet (the connection has no room)");
+  last("get_settings").resolve("s");
+  await other;
+  await ticks();
+  check(count("agent_send") === 2 && same(last("agent_send").args, { repo: "/r", slug: "s", text: "private message" }),
+    "(busy a) a reply came back: the held request is sent again, unchanged");
+  last("agent_send").resolve("sent");
+  const r = await p;
+  check(r.ok === "sent" && ipc.engineBusyState() === null, "(busy a) its answer reaches the caller, and the rail clears on its own");
+  check(updates >= 2, "(busy a) the rail heard each change");
   un();
-  const other = { kind: "other error" };
-  const failed = settle(ipc.invoke("clone_project"));
-  waiting[3].reject(other);
-  check((await failed).err === other && ipc.engineBusyState() === null, "other errors retain identity and never become busy");
-  const again = settle(ipc.invoke("doctor"));
-  waiting[4].reject("busy");
-  await again;
-  check(ipc.engineBusyState().count === 1 && ipc.engineBusyState().outstanding === 1 && updates === 3,
-    "a new notice starts at one, settled calls release their count, and unsubscribe works");
+
+  // (b) nothing else in flight: the backoff alone lets it go, and it grows.
+  const q = settle(ipc.invoke("set_pin", { repo: "/r", slug: "s", on: true }));
+  last("set_pin").reject("busy");
+  await ticks();
+  vc.advance(ipc.BUSY_FLOOR_MS - 1);
+  await ticks();
+  check(count("set_pin") === 1, "(busy b) never sooner than the floor");
+  vc.advance(1);
+  await ticks();
+  check(count("set_pin") === 2, "(busy b) with nothing in flight, the floor alone sends it again");
+  last("set_pin").reject("busy");
+  await ticks();
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("set_pin") === 2, "(busy b) the second wait is longer than the first (backoff grows)");
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("set_pin") === 3, "(busy b) …and then it goes");
+  last("set_pin").resolve("ok");
+  check((await q).ok === "ok", "(busy b) answered");
+
+  // (c) the deadline: refused every time, the caller gets `busy` at last.
+  // Captured, not raced: the loop below outlasts settle's real-time bound.
+  const d = ipc.invoke("create_place", { repo: "/r", branch: "b" }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  let tries = 0;
+  for (let t = 0; t <= ipc.BUSY_DEADLINE_MS + ipc.BUSY_CEIL_MS && tries < 100; t += 50) {
+    const s = last("create_place");
+    if (s && !s.done) { s.done = true; s.reject("busy"); tries++; }
+    await ticks();
+    vc.advance(50);
+    await ticks();
+  }
+  const dr = (await settle(d)).ok ?? {};
+  check(dr.err === "busy", `(busy c) past the deadline the caller gets the same \`busy\` as before (${JSON.stringify(dr)})`);
+  check(tries > 3 && tries < 40, `(busy c) it was tried again on the backoff, not spun (${tries} tries in ${ipc.BUSY_DEADLINE_MS} ms)`);
+  check(ipc.engineBusyState()?.count === 1 && ipc.engineBusyState()?.waiting === 0 && ipc.engineBusyState()?.command === "create_place",
+    "(busy c) only a request whose deadline passed is reported as refused");
+  check(/1 request refused · create place/.test(ipc.engineBusyText(ipc.engineBusyState(), () => "t").line), "(busy c) the rail names the refused command");
+  ipc.clearEngineBusy();
+  check(ipc.engineBusyState() === null, "(busy c) dismiss clears the refusal");
+
+  // (d) `rate` and `start-budget: <s>` are not congestion: rejected at once.
+  for (const word of ["rate", "start-budget: 30", { kind: "other" }]) {
+    const n = count("open_place");
+    const x = settle(ipc.invoke("open_place", { repo: "/r", slug: "s" }));
+    last("open_place").reject(word);
+    await ticks();
+    vc.advance(ipc.BUSY_CEIL_MS);
+    await ticks();
+    check((await x).err === word && count("open_place") === n + 1 && ipc.engineBusyState() === null,
+      `(busy d) ${JSON.stringify(word)} is the caller's at once, never sent again, and not counted`);
+  }
+
+  // (e) a held poll and its next tick are ONE request.
+  const w1 = settle(ipc.invoke("list_workspace"));
+  last("list_workspace").reject("busy");
+  await ticks();
+  const w2 = settle(ipc.invoke("list_workspace"));
+  await ticks();
+  check(count("list_workspace") === 1, "(busy e) the next tick of a held poll joins it: no second request");
+  const n1 = settle(ipc.invoke("new_profile_id"));
+  last("new_profile_id").reject("busy");
+  await ticks();
+  const n2 = settle(ipc.invoke("new_profile_id"));
+  await ticks();
+  check(count("new_profile_id") === 2, "(busy e) a read that mints per call is never joined");
+  last("new_profile_id").resolve("id2"); // the room both held requests wait for
+  await ticks();
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("list_workspace") === 2, "(busy e) the held poll goes once");
+  last("list_workspace").resolve("ws");
+  check((await w1).ok === "ws" && (await w2).ok === "ws", "(busy e) both callers get its one answer");
+  check(count("new_profile_id") === 3, "(busy e) the held mint goes on its own");
+  last("new_profile_id").resolve("id1");
+  check((await n1).ok === "id1" && (await n2).ok === "id2", "(busy e) each mint got its own answer");
+
+  // (e2) identical reads refused together are held as ONE.
+  const r1 = settle(ipc.invoke("place_plan", { repo: "/r", slug: "s" }));
+  const r2 = settle(ipc.invoke("place_plan", { repo: "/r", slug: "s" }));
+  await ticks();
+  for (const s of sent.filter((s) => s.cmd === "place_plan")) s.reject("busy");
+  await ticks();
+  check(ipc.engineBusyState()?.waiting === 1, "(busy e2) two identical reads refused together wait as one");
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("place_plan") === 3, "(busy e2) …and go again as one request");
+  last("place_plan").resolve("plan");
+  check((await r1).ok === "plan" && (await r2).ok === "plan", "(busy e2) both callers get its answer");
+
+  // (e3) one held request goes per reply that comes back: no herd.
+  const herd = ["a", "b", "c"].map((x) => settle(ipc.invoke("set_note", { repo: "/r", slug: x, note: "n" })));
+  const keep = ipc.invoke("get_settings");
+  await ticks();
+  for (const s of sent.filter((s) => s.cmd === "set_note")) s.reject("busy");
+  await ticks();
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  check(count("set_note") === 3, `(busy e3) three held, one still in flight, no reply yet: none goes (${count("set_note")})`);
+  last("get_settings").resolve("s");
+  await keep;
+  await ticks();
+  check(count("set_note") === 4, "(busy e3) one reply came back: exactly one held request goes");
+  for (let i = 0; i < 3; i++) { last("set_note").resolve("ok"); await ticks(); }
+  check(count("set_note") === 6 && (await Promise.all(herd)).every((x) => x.ok === "ok"), "(busy e3) each answer lets the next one go, in order, until all are answered");
+
+  // (f) a stream keeps its order across a retry; others are not blocked.
+  const k = (data) => settle(ipc.invoke("term_write", { id: 7, data: [...data].map((c) => c.charCodeAt(0)) }));
+  const ka = k("a");
+  const kb = k("b"), kc = k("c");
+  const other7 = settle(ipc.invoke("term_write", { id: 8, data: [120] }));
+  const plain = settle(ipc.invoke("get_settings"));
+  await ticks();
+  const writes = (id) => sent.filter((s) => s.cmd === "term_write" && s.args.id === id);
+  check(writes(7).length === 1, "(busy f) one request in flight per stream: the next keys wait behind it");
+  check(writes(8).length === 1 && count("get_settings") >= 2, "(busy f) another stream and stream-less requests are not blocked by it");
+  writes(7)[0].reject("busy");
+  writes(8)[0].resolve(null);
+  last("get_settings").resolve("s");
+  await ticks();
+  vc.advance(ipc.BUSY_FLOOR_MS);
+  await ticks();
+  const w7 = writes(7);
+  check(w7.length === 2 && same(w7[1].args.data, [97]), "(busy f) the refused key goes again first, before anything behind it");
+  w7[1].resolve(null);
+  await ticks();
+  const w7b = writes(7);
+  check(w7b.length === 3 && same(w7b[2].args.data, [98, 99]), "(busy f) the keys that waited go next, in order, as one write");
+  w7b[2].resolve(null);
+  const big = Array.from({ length: 200 * 1024 }, () => 65);
+  const kd = k("d");
+  await ticks();
+  const ke = settle(ipc.invoke("term_write", { id: 7, data: big }));
+  const kf = settle(ipc.invoke("term_write", { id: 7, data: big }));
+  await ticks();
+  writes(7).at(-1).resolve(null);
+  await ticks();
+  check(same(writes(7).at(-1).args.data.length, 200 * 1024), "(busy f) joined writes stop at JOIN_BYTES: a large one goes on its own");
+  writes(7).at(-1).resolve(null);
+  await ticks();
+  writes(7).at(-1).resolve(null);
+  check([await kd, await ke, await kf].every((x) => "ok" in x) && writes(7).length === 6, "(busy f) …and the next one after it");
+  const ks = [await ka, await kb, await kc, await other7, await plain];
+  check(ks.every((x) => "ok" in x), "(busy f) every caller is answered");
+
+  // (g) a lost connection rejects what is held; a reconnect never resends it.
+  const socks = [];
+  const dialled = [];
+  const door = ipc.engineDoor(null, async ({ onLost }) => {
+    const s = { lost: onLost, ready: Promise.resolve(), declare() {}, listen: async () => () => {}, channel: () => ({}),
+      invoke: (cmd, args) => new Promise((resolve, reject) => dialled.push({ cmd, args, resolve, reject, s })) };
+    socks.push(s);
+    return { sock: s, owned: true, started: false };
+  }, { now: vc.now, setTimeout: vc.setTimeout, clearTimeout: vc.clearTimeout, random: () => 0, visible: () => true });
+  ipc.openDoor(door);
+  await settle(door.connect());
+  const g = settle(ipc.invoke("agent_send", { repo: "/r", slug: "s", text: "x" }));
+  dialled.at(-1).reject("busy");
+  await ticks();
+  check(ipc.engineBusyState()?.waiting === 1, "(busy g) held on the live connection");
+  socks[0].lost("serve went away");
+  await ticks();
+  const gr = await g;
+  check(gr.err === "serve went away", `(busy g) a lost engine rejects a held request with the engine's reason (${JSON.stringify(gr)})`);
+  check(ipc.engineBusyState() === null, "(busy g) and it no longer counts as waiting");
+  for (let i = 0; i < 20 && socks.length < 2; i++) { vc.advance(1000); await ticks(); }
+  vc.advance(ipc.BUSY_DEADLINE_MS);
+  await ticks();
+  check(socks.length === 2 && !dialled.some((c) => c.s === socks[1] && c.cmd === "agent_send"), "(busy g) the new connection is never sent the held request");
 }
 
 // The engine door: the shipped app's (with Tauri as its local half) and the dev
@@ -1620,7 +1793,7 @@ ${body}
     const cleanups = effects.map((cb) => cb()).filter((c) => typeof c === "function");
     await ticks();
     const open = h.requests().find((r) => r[K.cmd] === "shell_open");
-    if (!open) { fail("TerminalPane's shellTransport never sent shell_open over the socket"); return; }
+    if (!open) { fail(`TerminalPane's shellTransport never sent shell_open over the socket (sent: ${h.requests().map((r) => r[K.cmd]).join(",")})`); return; }
     const c = chanId(open[K.args].onBytes);
     const RING = `~/x » vim notes.md\r\n${QUERY}\r\n~/x » `;
     if (liveFirst) h.chan(c, K.firstSeq + 1, b64(QUERY));
