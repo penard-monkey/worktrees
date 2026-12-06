@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-06
+
 ### Added
 
 - **Where you left off (beta).** After more than six hours away, a corner panel shows up to five places that changed, once a day. Pick a place, use **Next**, or ask **What else** for the next page. Its close button shrinks it to the rail. Escape shrinks it only while keyboard focus is inside the panel (Tab to it); anywhere else, Escape stays with your terminal or the dialog in front. Reopen it from the rail for a fresh list that day. Home shows the same digest and keeps its resume list when there is nothing to show. The panel never takes the selection or the keyboard. Turn it on in Settings → General → Beta features.
@@ -17,7 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **Open an idea on its own in the main window.** A linked idea’s menu offers Open on its own, with its document, linked workspaces, conversations, related ideas and history. Back and Forward return to it, and unlinked ideas open there too. The Ideas beta controls it; the Ideas window still floats documents as before.
 
-- **Pop a lane, a workspace chat or an idea out into its own window.** Right click it and choose **Pop out**. You can have many windows out at once. Main shows a card in its place, and clicking it in the sidebar brings its window forward. **Dock to main** puts it back, and **Main window** brings main forward. Each window remembers its own frame and full screen. An idea with unsaved text keeps its window open until it is saved. ⌘Q then brings that window forward instead of quitting, and a second ⌘Q within five seconds asks whether to quit and lose the text. Closing main while a window is out hides main instead of closing the windows; the Dock icon or **Main window** brings it back, and the app quits when its last window closes. A popped workspace chat shows the chat and the workspace Terminal only for now. Part of the Ideas beta, and not on a paired host.
+- **Pop a lane, a workspace chat or an idea out into its own window.** Right click it and choose **Pop out**. You can have many windows out at once. Main shows a card in its place, and clicking it in the sidebar brings its window forward. **Dock to main** puts it back, and **Main window** brings main forward. Each window remembers its own frame and full screen. An idea with unsaved text keeps its window open until it is saved. ⌘Q then brings that window forward instead of quitting, and a second ⌘Q within five seconds asks whether to quit and lose the text. Closing main while a window is out hides main instead of closing the windows; the Dock icon or **Main window** brings it back, and the app quits when its last window closes. ⌘F finds in a popped-out lane and in a document, as in main. A popped workspace chat shows the chat and the workspace Terminal only for now. Part of the Ideas beta, and not on a paired host.
 
 ### Changed
 
@@ -33,9 +35,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **A markdown table no longer crushes its short column.** A table in a chat reply (and in every other place markdown is shown) could squeeze a column of short words to two letters a line, "Na / me", "He / ca / to / n", beside columns of prose. A column is now never narrower than its longest word, and a table that cannot fit scrolls sideways inside its own box. Long links and code in ordinary text still wrap.
 
-- Engine congestion appears in the bottom rail with the number of refused requests and the latest request, instead of a bare “busy” toast. Hover for the time, outstanding request count and retry explanation; dismiss to clear it.
-
-- **A request the engine is too busy to take is no longer lost.** It waits and is sent again as soon as the engine has room, for up to 15 seconds, and the bottom rail says how many wait ("Engine busy · waiting to send 3"). Only one that still cannot be sent after 15 seconds is reported as refused. Keys typed into a terminal keep their order, and a repeated background refresh waits as one request.
+- **A request the engine is too busy to take is no longer lost, and congestion shows in the bottom rail instead of a bare “busy” toast.** It waits and is sent again as soon as the engine has room, for up to 15 seconds, and the bottom rail says how many wait ("Engine busy · waiting to send 3"). Only one that still cannot be sent after 15 seconds is reported as refused. Keys typed into a terminal keep their order, and a repeated background refresh waits as one request.
 
 ## [0.57.0] - 2026-12-03
 
