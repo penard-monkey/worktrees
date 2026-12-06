@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
-- **Where you left off (beta).** After more than six hours away, a corner panel shows up to five places that changed, once a day. Pick a place, use **Next**, or ask **What else** for the next page. Its close button shrinks it to the rail, and so does Escape while you are in the panel; anywhere else, Escape stays with your terminal or the dialog in front. Reopen it from the rail for a fresh list that day. Home shows the same digest and keeps its resume list when there is nothing to show. The panel never takes the selection or the keyboard. Turn it on in Settings → General → Beta features.
+- **Where you left off (beta).** After more than six hours away, a corner panel shows up to five places that changed, once a day. Pick a place, use **Next**, or ask **What else** for the next page. Its close button shrinks it to the rail. Escape shrinks it only while keyboard focus is inside the panel (Tab to it); anywhere else, Escape stays with your terminal or the dialog in front. Reopen it from the rail for a fresh list that day. Home shows the same digest and keeps its resume list when there is nothing to show. The panel never takes the selection or the keyboard. Turn it on in Settings → General → Beta features.
 
 - **Talk an idea through beside its document in the main window.** Start or resume a conversation, send messages and attachments, answer prompts and quote an editor selection. Workspace conversation rows open the exact chat in main, and Back and Forward remember it. The Ideas window keeps the same chat controls.
 

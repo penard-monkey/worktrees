@@ -67,6 +67,20 @@ export function LeftOffPanel({ state, controller, anchor, side, avoidBubble = fa
   // while focused, it is the top entry exactly then. The close button always works.
   const [focusIn, setFocusIn] = useState(false);
   useEscape(controller.shrink, focusIn);
+  const boxRef = useRef<HTMLElement | null>(null);
+  // Focus can leave with no blur: WebKit fires no focusout when the focused
+  // element is removed (a row replaced by What else), so after every render the
+  // panel checks it still holds focus, and while it believes so, focus landing
+  // anywhere else (the terminal, a composer) gives Escape back at once.
+  useEffect(() => {
+    if (focusIn && !boxRef.current?.contains(document.activeElement)) setFocusIn(false);
+  });
+  useEffect(() => {
+    if (!focusIn) return;
+    const away = (e: FocusEvent) => { if (!boxRef.current?.contains(e.target as Node | null)) setFocusIn(false); };
+    document.addEventListener('focusin', away, true);
+    return () => document.removeEventListener('focusin', away, true);
+  }, [focusIn]);
   useLayoutEffect(() => {
     if (!anchor) return;
     const bubble = avoidBubble ? document.querySelector<HTMLElement>('[data-testid=update-bubble]') : null;
@@ -91,11 +105,11 @@ export function LeftOffPanel({ state, controller, anchor, side, avoidBubble = fa
   const page = state.page;
   if (!page) return null;
   const leftOut = leftOutText(page.left_out);
-  return <section className="lop-panel" aria-label="Where you left off" data-testid="left-off-panel"
+  return <section ref={boxRef} className="lop-panel" aria-label="Where you left off" data-testid="left-off-panel"
     onFocus={() => setFocusIn(true)}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false); }}
     style={position ? { [side]: position.x, bottom: position.bottom, maxHeight: `calc(100vh - ${position.bottom + 8}px)` } : { visibility: 'hidden' }}>
-    <div className="lop-head"><h2>Where you left off</h2><button className="icon-btn" aria-label="Shrink where you left off" title="Shrink to the rail (Esc)" onClick={controller.shrink}><Icons.X size={14} /></button></div>
+    <div className="lop-head"><h2>Where you left off</h2><button className="icon-btn" aria-label="Shrink where you left off" title="Shrink to the rail" onClick={controller.shrink}><Icons.X size={14} /></button></div>
     <div className="lop-rows">{page.rows.map((row, i) => <LeftOffRow key={JSON.stringify([row.repo, row.slug])} row={row} highlighted={state.highlight === i} onPick={() => controller.pick(i)} />)}</div>
     {leftOut && <p className="lop-note">{leftOut}</p>}
     {state.exhausted && <p className="lop-note">That’s everything for now.</p>}

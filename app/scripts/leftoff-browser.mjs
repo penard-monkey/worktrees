@@ -155,6 +155,27 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       console.log(engine, mirror ? 'mirrored' : 'left', 'short window with bubble keeps the actions', JSON.stringify(sb.rect));
       await bp.close();
     }
+    // Focus must not stick to the panel. WebKit (the app's engine) fires no
+    // focusout when the focused element is REMOVED (measured: Chromium does), so
+    // a focused row replaced by What else left the panel believing it held focus,
+    // and a later Escape from the terminal shrank it (review of 0ff42cc6). The
+    // click is dispatched so it moves no focus, as a click in WKWebView does not.
+    {
+      const fp = await boot(browser, 1280);
+      await fp.waitForSelector(panel);
+      await fp.locator('li.row[data-slug="(main)"]').first().click();
+      await fp.locator('.xterm-helper-textarea').first().waitFor({state:'attached'});
+      await fp.locator(panel+' .lop-row').first().focus();
+      await fp.locator(panel).getByRole('button',{name:'What else',exact:true}).dispatchEvent('click');
+      await fp.waitForFunction(sel=>document.querySelectorAll(sel+' .lop-row').length===2,panel);
+      await fp.waitForTimeout(100);
+      await fp.locator('.xterm-helper-textarea').first().focus();
+      await fp.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+      await fp.waitForTimeout(200);
+      assert(await fp.locator(panel).count() === 1, 'after the focused row was replaced, Escape from the terminal must not shrink the panel');
+      console.log(engine, 'focus does not stick to the panel when its focused row is replaced');
+      await fp.close();
+    }
     // Settings opened over a fresh panel: Escape closes Settings, the panel stays.
     {
       // The panel opens late (its digest held) on top of a Settings already up:

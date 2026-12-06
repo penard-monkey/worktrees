@@ -149,13 +149,25 @@ if (M) {
   const state = { mode: "open", page: page(2), offset: 0, highlight: -1, exhausted: false, busy: false, day: "d" };
   const ph = M.host(), props = { state, controller, anchor: null, side: "left" };
   const panelRender = () => { globalThis.__escape = []; return M.render(ph, M.LeftOffPanel, props); };
+  // A one-element DOM: the section holds focus while document.activeElement is `inside`.
+  const inside = { id: "inside" }, outside = { id: "outside" };
+  const box = { contains: (n) => n === inside };
+  globalThis.document = { activeElement: outside, addEventListener() {}, removeEventListener() {} };
   let tree = panelRender();
+  if (tree.props.ref) tree.props.ref.current = box;
   check(globalThis.__escape.length === 0, "the open panel leaves Escape alone while focus is outside it");
-  tree.props.onFocus?.({ currentTarget: { contains: () => true }, target: {} }); tree = panelRender();
+  globalThis.document.activeElement = inside;
+  tree.props.onFocus?.({ currentTarget: box, target: inside }); tree = panelRender();
   globalThis.__escape.at(-1)?.();
   check(globalThis.__escape.length === 1 && shrunk === 1, "with focus inside, the panel's shrink is on the Escape stack");
-  tree.props.onBlur?.({ currentTarget: { contains: () => false }, relatedTarget: null }); tree = panelRender();
+  tree.props.onBlur?.({ currentTarget: box, relatedTarget: outside }); globalThis.document.activeElement = outside; tree = panelRender();
   check(globalThis.__escape.length === 0, "focus leaving the panel gives Escape back");
+  // Focus lost with NO blur (WebKit, when the focused row is removed): the next
+  // render must notice that the panel no longer holds it.
+  globalThis.document.activeElement = inside;
+  tree.props.onFocus?.({ currentTarget: box, target: inside }); tree = panelRender();
+  globalThis.document.activeElement = outside; tree = panelRender(); tree = panelRender();
+  check(globalThis.__escape.length === 0, "focus lost with no blur (a removed row) gives Escape back");
 }
 
 // ── 2. App.tsx, read ─────────────────────────────────────────────────────────
