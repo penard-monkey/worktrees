@@ -11069,7 +11069,7 @@ function App() {
         also carries the status chip and the remote-access notice wherever the
         footer does not (`statusChipHost`, `remoteNoticeHost`). Nothing to
         carry, no row — an empty 26px band would be worse than no band. */}
-    {leftOffOn && leftOff.state.mode === "open" && <LeftOffPanel state={leftOff.state} controller={leftOff.controller} anchor={leftOffAnchor} side={mirrored ? "right" : "left"} />}
+    {leftOffOn && leftOff.state.mode === "open" && <LeftOffPanel state={leftOff.state} controller={leftOff.controller} anchor={leftOffAnchor} side={mirrored ? "right" : "left"} avoidBubble={!!bubble && !settingsOpen} />}
     {bubble && !settingsOpen && (
       <UpdateBubble
         items={bubble.items} releaseTag={bubble.releaseTag} appVersion={upd?.app_version} cliVersion={upd?.cli_version}

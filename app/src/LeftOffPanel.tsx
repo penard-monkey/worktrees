@@ -39,24 +39,35 @@ export function useLeftOff(on: boolean, returned: { since: number } | null, show
   return { state, controller };
 }
 
-export function LeftOffPanel({ state, controller, anchor, side }: {
+export function LeftOffPanel({ state, controller, anchor, side, avoidBubble = false }: {
   state: LeftOffState; controller: ReturnType<typeof createLeftOff>; anchor: HTMLElement | null; side: 'left' | 'right';
+  /** The update bubble is up. It shares this corner (both grow up from the
+   *  rail), so the panel sits above it rather than under it. */
+  avoidBubble?: boolean;
 }) {
   const [position, setPosition] = useState<{ x: number; bottom: number } | null>(null);
   useEscape(controller.shrink);
   useLayoutEffect(() => {
     if (!anchor) return;
+    const bubble = avoidBubble ? document.querySelector<HTMLElement>('[data-testid=update-bubble]') : null;
     const place = () => {
       const r = anchor.getBoundingClientRect();
-      setPosition({ x: side === 'left' ? r.right + 10 : window.innerWidth - r.left + 10,
-        bottom: Math.max(8, window.innerHeight - r.bottom) });
+      let bottom = Math.max(8, window.innerHeight - r.bottom);
+      // Until the bubble has placed itself it is hidden and its box means nothing.
+      if (bubble?.isConnected && bubble.style.visibility !== 'hidden') {
+        bottom = Math.max(bottom, window.innerHeight - bubble.getBoundingClientRect().top + 8);
+      }
+      setPosition({ x: side === 'left' ? r.right + 10 : window.innerWidth - r.left + 10, bottom });
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(anchor.parentElement ?? anchor);
+    // Its first notification comes after the bubble's own layout effect has
+    // placed it, and again whenever its text changes its height.
+    if (bubble) observer.observe(bubble);
     window.addEventListener('resize', place);
     return () => { observer.disconnect(); window.removeEventListener('resize', place); };
-  }, [anchor, side]);
+  }, [anchor, side, avoidBubble]);
   const page = state.page;
   if (!page) return null;
   const leftOut = leftOutText(page.left_out);

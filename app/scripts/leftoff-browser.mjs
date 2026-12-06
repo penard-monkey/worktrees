@@ -7,7 +7,7 @@ const base = process.env.LEFTOFF_URL ?? 'http://127.0.0.1:1437';
 const shots = process.env.LEFTOFF_SHOTS;
 const panel = '[data-testid=left-off-panel]';
 if (shots) fs.mkdirSync(shots, { recursive: true });
-async function boot(browser, width, { on = true, mode = '', delayed = false, mirror = false, composer = false } = {}) {
+async function boot(browser, width, { on = true, mode = '', delayed = false, mirror = false, composer = false, query = '' } = {}) {
   const p = await browser.newPage({ viewport: { width, height: 900 } });
   p.setDefaultTimeout(8000);
   await p.addInitScript(({ on, delayed, mirror, composer }) => {
@@ -29,7 +29,8 @@ async function boot(browser, width, { on = true, mode = '', delayed = false, mir
       internals = value;
     } });
   }, { on, delayed, mirror, composer });
-  await p.goto(base + '/' + (mode ? '?digest=' + mode : ''));
+  const params = [mode ? 'digest=' + mode : '', query].filter(Boolean).join('&');
+  await p.goto(base + '/' + (params ? '?' + params : ''));
   await p.waitForSelector('[data-track=settings]');
   return p;
 }
@@ -120,6 +121,23 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
     assert(short.contained && !short.overflow, JSON.stringify(short));
     console.log(engine, 'composer draft/focus preserved; short-window panel contained', JSON.stringify(short.rect));
     await composerPage.close();
+    // The update bubble shares the corner (found in the real app on a VM,
+    // 2026-12-06): the panel must sit above it, never under it.
+    for (const mirror of [false, true]) {
+      const bp = await boot(browser, 1280, { query: 'harnessupdates=1', mirror });
+      await bp.waitForSelector('[data-testid=update-bubble]', { timeout: 12000 });
+      await bp.waitForSelector(panel);
+      await bp.waitForTimeout(300);
+      const clash = await bp.evaluate(sel => {
+        const a = document.querySelector(sel).getBoundingClientRect(), b = document.querySelector('[data-testid=update-bubble]').getBoundingClientRect();
+        return { overlap: !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top), panelBottom: a.bottom, bubbleTop: b.top };
+      }, panel);
+      const bg = await geometry(bp);
+      assert(!clash.overlap && bg.contained && bg.controls.every(c => c.hit), JSON.stringify({ clash, bg }));
+      console.log(engine, mirror ? 'mirrored' : 'left', 'panel clears the update bubble', JSON.stringify(clash));
+      if (shots) await bp.screenshot({ path: `${shots}/leftoff-${engine}-with-bubble${mirror ? '-mirrored' : ''}.png` });
+      await bp.close();
+    }
     for(const [on,mode] of [[false,''],[true,'empty'],[true,'old']]) {
       const p=await boot(browser,1280,{on,mode});await p.waitForTimeout(400);
       assert.equal(await p.locator(panel).count(),0);
