@@ -1880,7 +1880,8 @@ function mockTurnsAt(repo: string, slug: string) {
     mockTurns.set(key, t);
     return t;
   }
-  if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "images") {
+  // Any harness: the markup drive needs a one-line harness (pi, kimi) with pictures too.
+  if (new URLSearchParams(location.search).get("turns") === "images") {
     t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1", new URLSearchParams(location.search).get("imgcwd") === "1");
     mockTurns.set(key, t);
     return t;

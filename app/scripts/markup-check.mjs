@@ -89,7 +89,7 @@ check(n1.get(0) === 1 && n1.get(2) === 2 && !n1.has(1), "pins are numbered among
 e = M.undo(M.undo(e)); e = M.addOp(e, pin("c"));
 check([...M.pinNumbers(e.now).values()].join() === "1,2", "after an undo the next pin takes the freed number");
 const noted = M.setPinNote(M.addOp(M.emptyDoc(), pin("")), 0, "too dark");
-check(noted.now[0].note === "too dark" && M.canUndo(noted), "a pin's note is set, as a history step");
+check(noted.now[0].note === "too dark" && noted.past.length === 1, "a pin's note is part of the pin: one undo step for both");
 check(M.setPinNote(noted, 0, "too dark") === noted && M.setPinNote(noted, 5, "x") === noted, "an unchanged note or a missing pin changes nothing");
 
 // ── drawing ─────────────────────────────────────────────────────────────────

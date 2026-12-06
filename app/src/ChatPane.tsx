@@ -376,7 +376,7 @@ export function ChatPane(props: ChatPaneProps) {
     </div>
     {/* A sibling of the chat, not a child: a keydown in the editor must not
         reach the chat's own handler (Esc there stops the turn). */}
-    {markup && <MarkupHost target={target} harness={reported ?? provider} src={markup} onClose={() => setMarkup(null)} onAdded={() => setTimeout(() => fieldRef.current?.focus({ preventScroll: true }), 0)} />}
+    {markup && <MarkupHost target={target} harness={reported ?? provider} agent={agent} waiting={!!prompt} src={markup} onClose={() => setMarkup(null)} onAdded={() => setTimeout(() => fieldRef.current?.focus({ preventScroll: true }), 0)} />}
     </MarkupContext.Provider>
   );
 }

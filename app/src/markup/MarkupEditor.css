@@ -36,3 +36,10 @@
 .markup-go:disabled { border-color: var(--line); color: var(--txt-mute); }
 .markup-status { margin: 0; min-height: 1.3em; font-size: var(--fs-micro); color: var(--txt-dim); }
 .markup-status.warn { color: var(--txt-hi); }
+.markup-field {
+  position: absolute; z-index: 1; min-width: 7em; max-width: 60%; font: inherit; font-weight: 600; line-height: 1.2; padding: 2px 6px;
+  background: color-mix(in srgb, #fff 92%, transparent); color: #111; border: 2px solid var(--accent); border-radius: var(--r-sm);
+  transform: translateY(-50%);
+}
+.markup-field.text { transform: none; background: color-mix(in srgb, #fff 70%, transparent); }
+.markup-field.pin { font-size: 13px; }

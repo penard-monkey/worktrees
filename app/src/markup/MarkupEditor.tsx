@@ -11,7 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import * as Icons from "../icons";
 import { useEscape } from "../useEscape";
 import {
-  COLORS, COLOR_NAMES, MIN_DRAG, addOp, canRedo, canUndo, clearDoc, draw, emptyDoc, isDirty, markupText, previewSize, redo, strokeWidth, undo, workSize,
+  COLORS, COLOR_NAMES, MIN_DRAG, addOp, canRedo, canUndo, clearDoc, draw, emptyDoc, isDirty, markupText, pinNumbers, pinRadius, pinsOf, previewSize, redo, setPinNote, strokeWidth, textSize, undo, workSize,
   type Doc, type Op, type Pt, type Size, type Tool,
 } from "./model";
 import { markupName, renderPng } from "./exportpng";
@@ -29,7 +29,12 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: (p: { size?: number
   { tool: "arrow", label: "Arrow", key: "a", icon: (p) => <Icons.ArrowUpRight {...p} /> },
   { tool: "rect", label: "Rectangle", key: "r", icon: (p) => <Icons.Square {...p} /> },
   { tool: "ellipse", label: "Ellipse", key: "o", icon: (p) => <Icons.Circle {...p} /> },
+  { tool: "text", label: "Text label", key: "t", icon: (p) => <Icons.TypeIcon {...p} /> },
+  { tool: "pin", label: "Numbered pin", key: "n", icon: (p) => <Icons.MapPin {...p} /> },
 ];
+
+/** The text a label or a pin's note is being typed into: an <input> over the picture. */
+type Field = { kind: "text" | "pin"; at: Pt; index: number };
 
 export function MarkupEditor(props: {
   src: MarkupSource;
@@ -39,7 +44,11 @@ export function MarkupEditor(props: {
   problem: (text: string) => string | null;
   /** Why Add to message is off, or null. */
   addOff: string | null;
+  /** Send now: null when it is not offered (the message box holds something),
+   *  else why it is off (a prompt is waiting) or null. */
+  send: { off: string | null } | null;
   onAdd: (r: MarkupResult) => void;
+  onSend: (r: MarkupResult) => void;
   onClose: () => void;
 }) {
   const { src } = props;
@@ -51,6 +60,13 @@ export function MarkupEditor(props: {
   const [words, setWords] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [field, setField] = useState<Field | null>(null);
+  const fieldText = useRef("");
+  // The field being typed in, mirrored in a ref: a blur from a field that a click has
+  // already replaced must not close the new one.
+  const fieldRef = useRef<Field | null>(null);
+  // With no field the keyboard goes back to the dialog, or its shortcuts (P, A, T, ⌘Z…) are dead.
+  const openField = (f: Field | null) => { fieldRef.current = f; fieldText.current = ""; setField(f); if (!f) root.current?.focus({ preventScroll: true }); };
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -111,6 +127,19 @@ export function MarkupEditor(props: {
   };
   const commit = (op: Op) => { live.current = null; setDoc((d) => addOp(d, op)); setConfirm(false); setWords(null); };
 
+  /** The document with the open field's text in it: a label, or the pin's note. */
+  const withField = (d: Doc, f: Field | null, value: string): Doc => {
+    const v = value.trim();
+    if (!f || !work || !v) return d;
+    return f.kind === "text" ? addOp(d, { k: "text", color, size: textSize(work), at: f.at, s: v }) : setPinNote(d, f.index, v);
+  };
+  /** Finish the open field: its text becomes a label, or the pin's note. */
+  const closeField = (keep: boolean) => {
+    const f = fieldRef.current, value = fieldText.current;
+    openField(null);
+    if (keep && f) { setDoc((d) => withField(d, f, value)); setConfirm(false); }
+  };
+
   const onDown = (e: RPointerEvent<HTMLCanvasElement>) => {
     if (!work || busy) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -124,6 +153,15 @@ export function MarkupEditor(props: {
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no active pointer to capture */ }
     e.preventDefault();
     const a = toImg(e);
+    if (tool === "text" || tool === "pin") {
+      // A click places a label or a pin and opens its field. A pin is a mark at
+      // once (its number shows); its note follows in the field.
+      const base = withField(doc, fieldRef.current, fieldText.current).now.length;
+      closeField(true);
+      if (tool === "pin") commit({ k: "pin", color, r: pinRadius(work), at: a, note: "" });
+      openField({ kind: tool, at: a, index: base });
+      return;
+    }
     drag.current = { id: e.pointerId, a };
     const w = strokeWidth(work);
     live.current = tool === "pen" ? { k: "pen", color, w, pts: [a] } : { k: tool as "arrow" | "rect" | "ellipse", color, w, a, b: a };
@@ -157,25 +195,33 @@ export function MarkupEditor(props: {
     drag.current = null; live.current = null; redraw();
   };
 
-  const text = markupText(src.source, comment, [], new Map(), props.lineBreaks);
+  const text = markupText(src.source, comment, pinsOf(doc.now), pinNumbers(doc.now), props.lineBreaks);
   const problem = props.problem(text);
 
-  const add = async () => {
+  const run = async (how: "add" | "send") => {
     if (!work || loaded.status !== "ready" || busy) return;
-    if (props.addOff) { setWords(props.addOff); return; }
-    if (problem) { setWords(problem); return; }
+    // A label or note still being typed counts: pressing Send must not lose it.
+    const final = withField(doc, fieldRef.current, fieldText.current);
+    const finalText = markupText(src.source, comment, pinsOf(final.now), pinNumbers(final.now), props.lineBreaks);
+    const off = how === "send" ? props.send?.off : props.addOff;
+    const why = off ?? props.problem(finalText);
+    if (why) { setWords(why); return; }
+    closeField(true);
     setBusy(true); setWords(null);
     try {
-      const blob = await renderPng(loaded.img, work, doc.now);
-      props.onAdd({ blob, name: markupName(src.source), text });
+      const blob = await renderPng(loaded.img, work, final.now);
+      (how === "send" ? props.onSend : props.onAdd)({ blob, name: markupName(src.source), text: finalText });
     } catch (e) {
       setBusy(false);
       setWords(String(e instanceof Error ? e.message : e));
     }
   };
+  // Enter and the primary button: Send now when it is offered and on, else Add.
+  const primary: "send" | "add" = props.send && !props.send.off ? "send" : "add";
 
   useEscape(() => {
     if (busy) return;
+    if (fieldRef.current) { openField(null); return; }
     if (isDirty(doc) && !confirm) { setConfirm(true); return; }
     props.onClose();
   });
@@ -189,7 +235,7 @@ export function MarkupEditor(props: {
       setDoc((d) => (e.shiftKey ? redo(d) : undo(d)));
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void add(); return; }
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void run(primary); return; }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = TOOLS.find((x) => x.key === e.key.toLowerCase());
     if (t) { setTool(t.tool); return; }
@@ -226,6 +272,16 @@ export function MarkupEditor(props: {
               <img src={src.dataUri} alt={src.label} draggable={false} />
               <canvas ref={canvas} className="markup-canvas" width={preview.size.w} height={preview.size.h} data-testid="markup-canvas"
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} />
+              {field && fit && (
+                <input autoFocus className={"markup-field " + field.kind} data-testid="markup-field" type="text" autoComplete="off" spellCheck={false}
+                  aria-label={field.kind === "text" ? "Label text" : `Note for pin ${pinNumbers(doc.now).get(field.index) ?? ""}`}
+                  placeholder={field.kind === "text" ? "Label" : "Note"}
+                  style={{ left: `${(field.at.x / work!.w) * 100}%`, top: `${(field.at.y / work!.h) * 100}%`,
+                    ...(field.kind === "text" ? { fontSize: Math.max(12, textSize(work!) * (fit.w / work!.w)), color } : { marginLeft: (pinRadius(work!) + 6) * (fit.w / work!.w) }) }}
+                  onChange={(e) => { fieldText.current = e.currentTarget.value; }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); closeField(true); } }}
+                  onBlur={() => { if (fieldRef.current === field) closeField(true); }} />
+              )}
             </div>
           )}
         </div>
@@ -236,7 +292,11 @@ export function MarkupEditor(props: {
               onChange={(e) => { setComment(e.currentTarget.value); setWords(null); }} />
           </label>
           <button type="button" className="ctrl" onClick={() => (isDirty(doc) && !confirm ? setConfirm(true) : props.onClose())} disabled={busy} data-testid="markup-cancel">Cancel</button>
-          <button type="button" className="ctrl markup-go" onClick={() => void add()} disabled={busy || loaded.status !== "ready"} data-testid="markup-add"
+          {props.send && (
+            <button type="button" className={"ctrl" + (primary === "send" ? " markup-go" : "")} onClick={() => void run("send")} disabled={busy || loaded.status !== "ready"} data-testid="markup-send"
+              aria-disabled={props.send.off ? true : undefined} title={props.send.off ?? "Send the marked image to the agent now"}>Send now</button>
+          )}
+          <button type="button" className={"ctrl" + (primary === "add" ? " markup-go" : "")} onClick={() => void run("add")} disabled={busy || loaded.status !== "ready"} data-testid="markup-add"
             title={props.addOff ?? "Attach the marked image to your message"}>{busy ? "Preparing…" : "Add to message"}</button>
         </div>
         <p className={"markup-status" + (status && !confirm ? " warn" : "")} role="status" aria-live="polite" data-testid="markup-status">{status ?? " "}</p>

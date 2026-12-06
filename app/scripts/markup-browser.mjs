@@ -12,7 +12,12 @@
 //   3. Add to message puts a PNG chip and "Markup of …" in the message box; Send
 //      uploads it: the bytes are a PNG with no sRGB or eXIf chunk, at the SVG's
 //      2048 px, carrying the red marks; the line names the file;
-//   4. a draft already typed keeps its place: the notes follow it.
+//   4. a draft already typed keeps its place: the notes follow it;
+//   5. the pencil on an image in the bubble opens the editor at once; numbered pins
+//      take notes, a text label is drawn, and Send now sends the PNG with the
+//      notes as "1: …" lines (one line joined with "; " on a harness that takes one);
+//   6. Send now is offered only when the message box is empty, and says why it is
+//      off while a prompt waits; a note still being typed is not lost on Send.
 // Screenshots land in WT_SHOTS.
 import fs from "node:fs";
 import os from "node:os";
@@ -34,6 +39,9 @@ async function open(page, query = "turns=images&activity=3&agentprompt=off", slu
   await page.goto(`${base}/?${query}`);
   await page.locator('[data-testid="places-rail"]').click();
   await page.locator(`li.row[data-slug="${slug}"]`).first().click();
+  // A place that opens on its terminal takes the Chat tab.
+  await page.waitForTimeout(600);
+  if (!(await page.locator('[data-testid="chat"]').count())) await page.locator('button, [role=tab]').filter({ hasText: /^\s*Chat\s*$/ }).first().click();
   await page.locator('[data-testid="chat-list"] > li').first().waitFor();
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-img"] img').length >= 1, null, { timeout: 8000 });
 }
@@ -211,6 +219,109 @@ async function drive(browserType, name) {
       await page.locator('[data-testid="markup"]').waitFor({ state: "detached" });
       const draft = await page.locator("textarea.chat-field").inputValue();
       check(draft === "This is the header\nMarkup of .worktrees-attachments/wide-preview.svg.", `the notes follow a draft already typed (${JSON.stringify(draft)})`);
+    }
+    // ── 5: pins, a label, Send now ──────────────────────────────────────────
+    {
+      const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, hasTouch: false })).newPage();
+      page.on("pageerror", pageError);
+      await open(page);
+      const first = page.locator('[data-testid="chat-agent"] [data-testid="chat-img"]').first();
+      await first.hover();
+      const pencil = first.locator('[data-testid="chat-img-markup"]');
+      check(await pencil.count() === 1 && await pencil.isVisible(), "an image in the bubble has a pencil, shown on hover");
+      await pencil.click();
+      await page.locator('[data-testid="markup"]').waitFor({ timeout: 5000 });
+      check(await page.locator('[data-testid="img-lightbox"]').count() === 0, "the pencil opens the editor directly, not the enlarged view");
+      await page.waitForFunction(() => { const w = document.querySelector('[data-testid="markup-wrap"]'); return w && w.style.visibility !== "hidden"; });
+      const b = await box(page);
+      check(await page.locator('[data-testid="markup-send"]').count() === 1 && await page.locator('[data-testid="markup-send"]').isEnabled(), "Send now is offered, and on, with an empty message box");
+      await page.keyboard.press("n");
+      await page.mouse.click(...at(b, 0.3, 0.3));
+      const f1 = page.locator('[data-testid="markup-field"]');
+      check(await f1.count() === 1 && await page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "markup-field"), "a pin opens its note field, focused");
+      check(/Note for pin 1/.test(await f1.getAttribute("aria-label")), "the field names its pin");
+      const pinned = (await marks(page)).n;
+      check(pinned > 300, `the pin is drawn at once, a numbered badge (${pinned} px)`);
+      await page.keyboard.type("too dark");
+      await page.keyboard.press("Enter");
+      check(await page.locator('[data-testid="markup-field"]').count() === 0, "Enter closes the note field");
+      await page.mouse.click(...at(b, 0.7, 0.6));
+      await page.keyboard.type("wrong font");
+      await page.keyboard.press("Escape");
+      check(await page.locator('[data-testid="markup"]').count() === 1 && await page.locator('[data-testid="markup-field"]').count() === 0, "Esc inside a note closes only the field");
+      // the second pin has no note (Esc dropped the text); give it one by undoing and redoing? place a third instead
+      await page.keyboard.press("t");
+      await page.mouse.click(...at(b, 0.4, 0.8));
+      await page.keyboard.type("here");
+      await page.keyboard.press("Enter");
+      const withLabel = (await marks(page)).n;
+      check(withLabel > pinned + 400, `a text label is drawn (${pinned} → ${withLabel})`);
+      await page.keyboard.press("n");
+      await page.mouse.click(...at(b, 0.85, 0.25));
+      await page.keyboard.type("wrong font");
+      // no Enter: Send now must still carry the note being typed
+      await page.screenshot({ path: path.join(shots, `${name}-pins.png`) });
+      await page.locator('[data-testid="markup-send"]').click();
+      await page.locator('[data-testid="markup"]').waitFor({ state: "detached" });
+      await page.waitForFunction(() => window.__mock?.attachUploads?.length >= 1, null, { timeout: 8000 });
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="chat-user"]')].some((u) => /Markup of/.test(u.textContent)), null, { timeout: 8000 });
+      const sent = await page.evaluate(() => [...document.querySelectorAll('[data-testid="chat-user"]')].at(-1).innerText);
+      console.log("  sent:", JSON.stringify(sent));
+      check(/Markup of \.worktrees-attachments\/wide-preview\.svg:\n?\s*1: too dark/.test(sent), "Send now sent the notes under 'Markup of …:', pin 1 first");
+      check(/2: \(see the numbered spot\)/.test(sent) && /3: wrong font/.test(sent) && !/here/.test(sent), "a pin with no note is still listed, and a note being typed was not lost");
+      check(await page.locator('[data-testid="chat-chip"]').count() === 0, "the chip went with the send (the message box is empty again)");
+      check((await page.locator("textarea.chat-field").inputValue()) === "", "and so did the text");
+      const up = await page.evaluate(() => { const u = window.__mock.attachUploads.at(-1); return { name: u.name, n: window.__mock.attachUploads.length }; });
+      check(up.name === "wide-preview-markup.png", "one upload, the marked PNG");
+      await page.screenshot({ path: path.join(shots, `${name}-sent-pins.png`) });
+      // undo takes a pin and its note together
+    }
+    // ── 6: a Codex place, a draft, a waiting prompt ─────────────────────────
+    // (pi and kimi have no transcript reader, so no chat of theirs shows a picture:
+    // the one-line join is held by markup-check.mjs, on `markupText`.)
+    {
+      const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+      page.on("pageerror", pageError);
+      await open(page, "turns=images&activity=3&agentprompt=off", "billing-refactor");
+      check(await page.evaluate(() => /Message Codex/.test(document.querySelector("textarea.chat-field")?.placeholder ?? "")), "this is a Codex place");
+      await openEditor(page);
+      const b = await box(page);
+      await page.keyboard.press("n");
+      await page.mouse.click(...at(b, 0.3, 0.3)); await page.keyboard.type("too dark"); await page.keyboard.press("Enter");
+      await page.mouse.click(...at(b, 0.6, 0.6)); await page.keyboard.type("wrong font"); await page.keyboard.press("Enter");
+      await page.locator('[data-testid="markup-send"]').click();
+      await page.locator('[data-testid="markup"]').waitFor({ state: "detached" });
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="chat-user"]')].some((u) => /Markup of/.test(u.textContent)), null, { timeout: 8000 });
+      const sent = await page.evaluate(() => [...document.querySelectorAll('[data-testid="chat-user"]')].at(-1).innerText);
+      check(/Markup of \.worktrees-attachments\/wide-preview\.svg:\n1: too dark\n2: wrong font/.test(sent), `Codex takes the same message (${JSON.stringify(sent.slice(0, 100))})`);
+    }
+    {
+      const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+      page.on("pageerror", pageError);
+      await open(page);
+      await page.locator("textarea.chat-field").fill("a draft");
+      await openEditor(page);
+      check(await page.locator('[data-testid="markup-send"]').count() === 0, "with a draft in the message box there is no Send now (nothing is sent by surprise)");
+      check(await page.locator('[data-testid="markup-add"]').count() === 1, "Add to message stays");
+      await page.keyboard.press("Escape");
+    }
+    {
+      const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+      page.on("pageerror", pageError);
+      await open(page, "turns=images&activity=3");
+      check(await page.locator('[data-testid="chat-prompt"], .chat-prompt').count() > 0, "a prompt is waiting in this chat");
+      await openEditor(page);
+      const b = await box(page);
+      await stroke(page, [at(b, 0.2, 0.3), at(b, 0.4, 0.5)]);
+      const send = page.locator('[data-testid="markup-send"]');
+      check(await send.count() === 1 && await send.getAttribute("aria-disabled") === "true" && /Answer the prompt/.test(await send.getAttribute("title")), "Send now is there but off, and says why (the composer's own words)");
+      await send.click({ force: true });
+      check(/Answer the prompt to continue/.test(await page.locator('[data-testid="markup-status"]').textContent()) && await page.locator('[data-testid="markup"]').count() === 1, "pressing it says so and keeps the editor open");
+      await page.locator('[data-testid="markup-add"]').click();
+      await page.locator('[data-testid="markup"]').waitFor({ state: "detached" });
+      check(await page.locator('[data-testid="chat-chip"]').count() === 1, "Add to message works while a prompt waits: the chip waits in the box");
+      const before = await page.evaluate(() => window.__mock.attachUploads.length);
+      check(before === 0, "and nothing was uploaded or sent");
     }
     // ── a source that cannot be drawn on ────────────────────────────────────
   } finally {

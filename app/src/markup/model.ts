@@ -78,10 +78,12 @@ const to = (d: Doc, now: readonly Op[]): Doc => ({ now, past: [...d.past, d.now]
 
 export const addOp = (d: Doc, op: Op): Doc => to(d, [...d.now, op]);
 export const clearDoc = (d: Doc): Doc => (d.now.length ? to(d, []) : d);
+/** A pin's note, typed right after it was placed: part of the pin, so it is
+ *  not a history step of its own (one undo takes the pin and its note). */
 export const setPinNote = (d: Doc, index: number, note: string): Doc => {
   const op = d.now[index];
   if (!op || op.k !== "pin" || op.note === note) return d;
-  return to(d, d.now.map((o, i) => (i === index ? { ...op, note } : o)));
+  return { ...d, now: d.now.map((o, i) => (i === index ? { ...op, note } : o)) };
 };
 export const canUndo = (d: Doc) => d.past.length > 0;
 export const canRedo = (d: Doc) => d.future.length > 0;

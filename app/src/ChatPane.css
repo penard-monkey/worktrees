@@ -474,6 +474,15 @@
 
 /* ── images in the chat (feat/chat-images) ── */
 .chat-bubble .chat-img { display: inline-block; max-width: 100%; vertical-align: top; }
+.chat-img { position: relative; }
+.chat-img-markup {
+  position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  color: var(--txt-hi); background: color-mix(in srgb, var(--bg-panel) 88%, transparent); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  opacity: 0; cursor: pointer;
+}
+.chat-img:hover .chat-img-markup, .chat-img-markup:focus-visible { opacity: 1; }
+/* No hover on a touch screen: the button is simply there. */
+@media (hover: none) { .chat-img-markup { opacity: 0.9; } }
 .chat-img-btn {
   display: block; max-width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in;
   font: inherit; color: inherit; line-height: 0;

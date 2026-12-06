@@ -52,6 +52,10 @@ export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", 
 
   const src = `data:${blob.mime ?? mime ?? "image/png"};base64,${blob.b64}`;
   const label = alt || basename(path);
+  // Mark up is the chat's (a context only its ChatPane gives); a device is not offered it
+  // on a picture it cannot read (`agent_call_image` is the console's).
+  const canMark = !!markup && (!viaCall || markup.canMarkCall);
+  const startMarkup = () => markup?.open({ dataUri: src, mime: blob.mime ?? mime ?? "image/png", label, source: path });
   const img = (
     <img
       className={"img-el" + (actual ? " actual" : "")}
@@ -68,8 +72,12 @@ export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", 
         <button type="button" className="chat-img-btn" aria-label={`Enlarge image: ${label}`} title="Click to enlarge" onClick={() => setBig(true)}>
           <img className="img-el" src={src} alt={label} />
         </button>
-        {big && <Lightbox src={src} alt={label} onClose={() => setBig(false)}
-          onMarkup={markup && (!viaCall || markup.canMarkCall) ? () => { setBig(false); markup.open({ dataUri: src, mime: blob.mime ?? mime ?? "image/png", label, source: path }); } : undefined} />}
+        {canMark && !thumb && (
+          <button type="button" className="chat-img-markup" aria-label={`Mark up image: ${label}`} title="Mark up this image and send it back" data-testid="chat-img-markup" onClick={startMarkup}>
+            <Icons.Pencil size={13} />
+          </button>
+        )}
+        {big && <Lightbox src={src} alt={label} onClose={() => setBig(false)} onMarkup={canMark ? () => { setBig(false); startMarkup(); } : undefined} />}
       </span>
     );
   }
