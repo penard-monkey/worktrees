@@ -107,5 +107,22 @@ eq(ids(DOC), ids(DOC), "two renders of one document agree");
   eq(slots.length >= 2, true, "…and the re-render really went through the memos");
 }
 
+// ── 3. mailto: is plain text, every other refused scheme stays a warning ──────
+{
+  const plain = (src, label, ok = true) => {
+    const h = html(src);
+    eq(!/md-link-blocked|<a |href=/.test(h) === ok, true, `${label}: no strike, no link, no href — ${h}`);
+  };
+  plain("mail bret@brethash.com now", "a bare email");
+  eq(text("mail bret@brethash.com now"), "mail bret@brethash.com now", "a bare email shows exactly as typed");
+  plain("<bret@brethash.com>", "an <email>");
+  eq(text("<bret@brethash.com>"), "bret@brethash.com", "<email> shows the address");
+  plain("<mailto:a@b.co>", "<mailto:…>");
+  plain("[me](mailto:x@y.z)", "[label](mailto:…)");
+  eq(text("[me](mailto:x@y.z)"), "me", "an explicit label is shown");
+  eq(/title="x@y\.z"/.test(html("[me](mailto:x@y.z)")), true, "…with the address as its title");
+  eq(/md-link-blocked/.test(html("[x](file:///etc/passwd)")), true, "file: keeps .md-link-blocked");
+}
+
 console.log(failed ? `\n${failed} failed` : "\nall ok");
 process.exit(failed ? 1 : 0);

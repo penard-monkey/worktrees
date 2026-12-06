@@ -10,7 +10,9 @@
 // each ask has its own id, so an answer to another is never taken for it.
 
 export type HandDoc =
-  | { kind: "idea"; id: string }
+  /** `conv`: one of its conversations, to show in its chat (a workspace's
+   *  Open in Ideas). Its owner may be an id merged into `id`. */
+  | { kind: "idea"; id: string; conv?: string }
   | { kind: "memory"; ws: string; name: string; path: string };
 export type Ask = { ask: string; doc: HandDoc; at: number };
 /** `doc`: what is open there now. */
@@ -33,7 +35,8 @@ const PATH = (p: string) => p.length > 0 && p.length <= 1024 && !/[\\\u0000-\u00
 const handDoc = (v: unknown): HandDoc | null => {
   const d = v as Record<string, unknown> | null;
   if (!d || typeof d !== "object") return null;
-  if (d.kind === "idea" && typeof d.id === "string" && ULID.test(d.id)) return { kind: "idea", id: d.id };
+  if (d.kind === "idea" && typeof d.id === "string" && ULID.test(d.id))
+    return typeof d.conv === "string" && ULID.test(d.conv) ? { kind: "idea", id: d.id, conv: d.conv } : { kind: "idea", id: d.id };
   if (d.kind === "memory" && typeof d.ws === "string" && /^[0-9A-Za-z-]{1,64}$/.test(d.ws) && typeof d.path === "string" && PATH(d.path))
     return { kind: "memory", ws: d.ws, path: d.path, name: typeof d.name === "string" ? d.name.slice(0, 200) : "" };
   return null;

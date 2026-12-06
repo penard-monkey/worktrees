@@ -1374,14 +1374,18 @@ pub fn agent_attach(ctx: &Ctx, repo: String, slug: String, name: String, data: S
             crate::log::log("warn", &format!("agent_attach: could not stamp {repo}:{slug}: {e}"));
         }
     }
-    let sha256: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    Ok(json!({
+    Ok(attached_json(stored, &bytes))
+}
+
+pub(crate) fn attached_json(stored: attach::Stored, bytes: &[u8]) -> Value {
+    let sha256: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    json!({
         "path": stored.path,
         "bytes": stored.bytes,
         "sha256": sha256,
         "kind": stored.kind.as_str(),
         "name": stored.name,
-    }))
+    })
 }
 
 /// The poll's half of the seven-day cleanup (`attach::sweep`, the other half
@@ -1422,10 +1426,16 @@ pub fn sweep_attachments_in(roots: &[String], now: std::time::SystemTime) -> usi
 /// reply streams, its rollout (`activity`, the nav dots' one derivation).
 /// Refused while a prompt is up (Esc would cancel it: answer it with
 /// `agent_answer`), while the composer holds someone's text (it hides the
-/// hints), on an idle agent (`ERR_NOT_BUSY`), and for pi. A key,
-/// never text: `agent_send` stays the one path that types into Claude. It is
-/// `instruct` (drive-class), under the place's lock like an answer, and a
-/// device's stop is stamped like its send.
+/// hints), on an idle agent (`ERR_NOT_BUSY`), and for pi. Keys, never
+/// text: `agent_send` stays the one path that types into Claude. Esc is the
+/// one key, except for Claude 2.1.332's REWIND of a message it has not
+/// answered, which puts that message back in its input box: when the
+/// transcript's newest turn is that unanswered line and the box holds exactly
+/// it (`restore_proof`), ONE Ctrl+C ([`Key::ClearInput`]) empties the box,
+/// proved on later captures, and the answer carries `restored` (the text) and
+/// `cleared`. Anything not proved clears nothing. It is `instruct`
+/// (drive-class), under the place's lock like an answer, and a device's stop
+/// is stamped like its send.
 pub fn agent_interrupt(ctx: &Ctx, repo: String, slug: String) -> Result<Value, String> {
     interrupt_at(ctx, &Locus::place(&repo, slug)?)
 }
@@ -1488,6 +1498,12 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     ctx.agents.forget_switch(&lane);
     io.press(&lane, Key::Escape)?;
     stamp_send(ctx, at, &lane);
+    // Claude 2.1.332 REWINDS a message it has not answered yet: Esc takes it
+    // out of the conversation and puts its text back in the input box
+    // (`stop-restore/`). The box was empty before this press (a draft is
+    // refused above), so text there now is that restore, once the transcript
+    // agrees.
+    let mut restored: Option<(String, String)> = None;
     let stopped = (0..GONE_TRIES).any(|i| {
         if i > 0 {
             io.sleep(POLL_MS);
@@ -1496,10 +1512,19 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
         if read_any(lane.harness, &now).is_some() {
             return false;
         }
+        let shown = prompt::turn_shown(lane.harness, &now);
+        // Asked before the stop mark: an older turn's mark can sit just above
+        // the box, and the message back in it is the answer to THIS Esc.
+        if shown == Some(prompt::TurnShown::Drafted) && lane.harness == provider::CLAUDE.id {
+            if let Some(text) = restore_proof(io, at, &lane, &now) {
+                restored = Some((now, text));
+                return true;
+            }
+        }
         if !marked_before && prompt::interrupted_shown(lane.harness, &now) {
             return true;
         }
-        match prompt::turn_shown(lane.harness, &now) {
+        match shown {
             // Claude always draws its hint while a turn runs and the box is
             // empty, so an idle status row is the turn gone.
             Some(prompt::TurnShown::Idle) if lane.harness == provider::CLAUDE.id => true,
@@ -1519,7 +1544,55 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
         v["unconfirmed"] = json!(true);
         v["note"] = json!("Esc was pressed once, but the turn could not be seen to stop: look at the agent before stopping it again.");
     }
+    if let Some((screen, text)) = restored {
+        let cleared = clear_restored(io, &lane, &screen);
+        v["restored"] = json!(text);
+        v["cleared"] = json!(cleared);
+        v["note"] = json!(if cleared {
+            "Stopped before Claude read the message: it took it back into its input box, and that box was cleared. The message is in `restored`."
+        } else {
+            "Stopped before Claude read the message: it took it back into its input box, which could not be proved empty again — clear it in the terminal. The message is in `restored`."
+        });
+    }
     Ok(v)
+}
+
+/// `text` without any whitespace: the pane wraps and pads a box's text, so
+/// this is the one form the screen and the transcript can be compared in.
+fn squash(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The message the transcript says Claude took back, when `screen`'s input box
+/// holds exactly it: the newest turn is a person's line (no reply, no notice)
+/// and its text is what the box shows. A rewind writes nothing to the
+/// transcript, so the entry is still the newest one. `None` for anything else
+/// (a draft typed meanwhile, an unreadable transcript, a box taller than its
+/// window, which shows only its last rows): nothing is then cleared.
+fn restore_proof(io: &dyn AgentIo, at: &Locus, lane: &Lane, screen: &str) -> Option<String> {
+    let shown = agent::composer_text(screen).filter(|t| !t.is_empty())?;
+    let lines = io.transcript(at, lane).ok()?;
+    let last = turns::claude(&lines, 1).pop()?;
+    let said = last.user.filter(|_| last.notice.is_none() && last.reply.is_empty() && last.steps.is_empty())?;
+    (squash(&said) == shown).then_some(said)
+}
+
+/// Empty Claude's input box of the message it took back, with ONE Ctrl+C
+/// ([`Key::ClearInput`]): pressed only when a fresh capture still shows the
+/// box holding exactly `screen`'s text (nobody added to it), and proved on
+/// later captures — `true` only when the box is seen empty.
+fn clear_restored(io: &dyn AgentIo, lane: &Lane, screen: &str) -> bool {
+    let want = agent::composer_text(screen);
+    let still = io.capture(lane).is_some_and(|now| read_any(lane.harness, &now).is_none() && agent::composer_text(&now) == want);
+    if !still || io.press(lane, Key::ClearInput).is_err() {
+        return false;
+    }
+    (0..GONE_TRIES).any(|i| {
+        if i > 0 {
+            io.sleep(POLL_MS);
+        }
+        io.capture(lane).is_some_and(|now| prompt::composer_empty(lane.harness, &now) == Some(true))
+    })
 }
 
 /// The harnesses `agent_interrupt` stops: the two whose busy screen it reads,
@@ -2394,6 +2467,7 @@ mod tests {
                 Key::Down => p.hl += 1,
                 Key::Up => p.hl = p.hl.saturating_sub(1),
                 Key::Enter | Key::Escape | Key::SessionOnly => p.answered = true,
+                Key::ClearInput => p.answered = true,
                 Key::Tab | Key::Notes => panic!("{key:?} on a pane with no script"),
             }
             p.moved |= key != Key::Enter;
@@ -4338,6 +4412,74 @@ mod tests {
         let (ctx, repo) = setup("stop-kimi-other", fake.clone());
         assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err(ERR_NOT_BUSY.into()));
         assert_eq!(fake.keys(), vec![]);
+    }
+
+    macro_rules! restore332 {
+        ($name:literal) => {
+            include_str!(concat!("../../worktrees-core/tests/fixtures/claude-screen/2.1.332/stop-restore/", $name))
+        };
+    }
+
+    /// `screen` without an earlier turn's `Interrupted` mark: the scratch
+    /// Claude's screen had one just above its box, which proves a stop on its
+    /// own (`interrupted_shown`) and so hides what a test is about.
+    fn unmarked(screen: &str) -> String {
+        screen.lines().filter(|l| !l.contains("Interrupted ·")).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The transcript of a person's line Claude has not answered: its newest
+    /// entry, nothing after it (`stop-restore/rewind-transcript.jsonl`).
+    fn said_line(text: &str) -> Vec<String> {
+        vec![json!({"type": "user", "uuid": "8fbdb043", "parentUuid": "50077818", "timestamp": "2026-11-25T21:37:52.895Z", "message": {"role": "user", "content": text}}).to_string()]
+    }
+
+    /// A Claude 2.1.332 that REWINDS the message Esc stops (the owner's
+    /// 2026-11-25 report): the text lands in its input box, and the stop that
+    /// used to read "not seen to stop" is now a stop that CLEARS the box with
+    /// ONE Ctrl+C and hands the text back, so the chat is not left with a
+    /// bubble and a terminal it cannot send past (`ERR_MID_INPUT`).
+    #[test]
+    fn a_message_claude_takes_back_is_cleared_and_handed_back() {
+        let screens = vec![restore332!("after-esc.e.txt").to_string(), restore332!("after-ctrl-c-leftover.e.txt").to_string()];
+        let mut f = Fake::with(vec![("claude", "repo-lane", script(restore332!("before-esc.e.txt"), screens))]);
+        f.transcript = said_line("why is tailscale a requirement for this");
+        let fake = Arc::new(f);
+        let (ctx, repo) = setup("stop-restore", fake.clone());
+        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        assert_eq!((v["interrupted"].clone(), v["restored"].as_str(), v["cleared"].clone()), (json!(true), Some("why is tailscale a requirement for this"), json!(true)), "{v}");
+        assert!(v.get("unconfirmed").is_none(), "{v}");
+        assert_eq!(fake.keys(), vec![Key::Escape, Key::ClearInput], "Esc, then ONE Ctrl+C, nothing else");
+    }
+
+    /// Text in the box that the transcript does not name is somebody's draft,
+    /// not the restore: nothing is cleared and the stop stays unconfirmed.
+    #[test]
+    fn text_the_transcript_does_not_name_is_never_cleared() {
+        for (tag, transcript) in [("other", said_line("something else entirely")), ("none", Vec::new())] {
+            let mut f = Fake::with(vec![("claude", "repo-lane", script(restore332!("before-esc.e.txt"), vec![unmarked(restore332!("after-esc.e.txt"))]))]);
+            f.transcript = transcript;
+            let fake = Arc::new(f);
+            let (ctx, repo) = setup(&format!("stop-restore-{tag}"), fake.clone());
+            let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+            assert_eq!(v["unconfirmed"], json!(true), "{tag}: {v}");
+            assert!(v.get("restored").is_none(), "{tag}: {v}");
+            assert_eq!(fake.keys(), vec![Key::Escape], "{tag}: one Esc, no Ctrl+C");
+        }
+    }
+
+    /// A box that is still not empty after the Ctrl+C is said so, never
+    /// reported cleared: the text comes back with `cleared: false`.
+    #[test]
+    fn a_box_not_seen_empty_is_not_reported_cleared() {
+        let held = restore332!("after-esc.e.txt").to_string();
+        let mut f = Fake::with(vec![("claude", "repo-lane", script(restore332!("before-esc.e.txt"), vec![held.clone(), held]))]);
+        f.transcript = said_line("why is tailscale a requirement for this");
+        let fake = Arc::new(f);
+        let (ctx, repo) = setup("stop-restore-held", fake.clone());
+        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        assert_eq!((v["interrupted"].clone(), v["cleared"].clone(), v["restored"].as_str()), (json!(true), json!(false), Some("why is tailscale a requirement for this")), "{v}");
+        assert!(v["note"].as_str().unwrap().contains("clear it in the terminal"), "{v}");
+        assert_eq!(fake.keys(), vec![Key::Escape, Key::ClearInput]);
     }
 
     /// Two clients stop one turn at once: the place's lock makes it ONE

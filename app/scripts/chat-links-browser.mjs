@@ -12,7 +12,7 @@
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const { chromium } = pw.default ?? pw;
 const base = process.env.CHAT_LINKS_URL ?? "http://localhost:1471";
-const PLACE = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees/messaging";
+const PLACE = "/Users/demo/workspace/cautious-barnacle/.worktrees/messaging";
 
 function check(ok, message) {
   if (!ok) throw new Error(message);

@@ -89,6 +89,7 @@ use worktrees_core::model::PlaceRef;
 use worktrees_core::{activity, agent, harness, ideas, messages, ops, store, tmux, ui::{CaptureUi, StartedFrom}, Project};
 use worktrees_core::harness::SendOutcome;
 use worktrees_core::argv::{branch_arg, safe_arg};
+use worktrees_api::argv::Argv;
 
 /// Who is working in a place and what they are doing. `agents` lists every
 /// session, per harness (Claude's from its probe files, Codex's from its
@@ -1334,6 +1335,7 @@ impl Server {
             ),
         ];
         t.extend(idea_read_tools());
+        t.extend(organizing_read_tools());
         // Advertised only when reach is ON: the level is fixed for the session,
         // and a tool that could only ever refuse is a worse answer than none.
         if self.reach.on() {
@@ -1351,6 +1353,7 @@ impl Server {
             ));
         }
         if self.mutations {
+            t.extend(organizing_write_tools());
             t.push(tool(
                 "adopt_place",
                 "Move where a place is DRAWN in the nav's tree (lane-children): under another \
@@ -1714,6 +1717,15 @@ impl Server {
                         let mut v = serde_json::to_value(p).unwrap_or_default();
                         self.cut_lineage(&mut v);
                         add_agent_status(&mut v, self.proj()?, &p.slug, &p.path);
+                        // A lane that finished and never reported
+                        // (`lanefinish`): one derivation, also what the Claude
+                        // hook tells the place it reports to.
+                        if !p.is_main {
+                            if let Some(f) = worktrees_core::lanefinish::Reader::new(self.proj()?).finish_of(&p.slug) {
+                                v["unreported_finish"] = serde_json::to_value(&f).unwrap_or_default();
+                                v["unreported_finish"]["notice"] = serde_json::json!(f.line(worktrees_core::sysclock::now_epoch()));
+                            }
+                        }
                         v["plan"] = plan_json(&p.path);
                         add_provenance(&mut v, store::read_lenient(&self.proj()?.main_root).places.get(&p.slug));
                         // Heavy jobs this place holds a machine-wide slot for,
@@ -1732,6 +1744,9 @@ impl Server {
                 }
             }
             "list_projects" => Ok(text_ok(&serde_json::to_string_pretty(&self.list_projects()).unwrap_or_default())),
+            "list_workspaces" => Ok(self.list_named_workspaces()),
+            "add_project" => Ok(self.register_project(&a)),
+            "create_workspace" | "rename_workspace" | "workspace_add_project" | "workspace_remove_project" => Ok(self.organize_workspace(name, &a)),
             "doctor" => Ok(self.run_op(|p, ui| ops::cmd_doctor(p, ui, &[]))),
             "rules_status" => {
                 let p = self.proj()?;
@@ -2111,14 +2126,28 @@ impl Server {
                         return Ok(text_err(&e));
                     }
                 }
-                Ok(text_ok(
-                    &serde_json::to_string_pretty(&serde_json::json!({
-                        "place": me.slug,
-                        "messages": rows,
-                        "reading_notes": MESSAGE_NOTE,
-                    }))
-                    .unwrap_or_default(),
-                ))
+                let mut body = serde_json::json!({
+                    "place": me.slug,
+                    "messages": rows,
+                    "reading_notes": MESSAGE_NOTE,
+                });
+                // Lanes that route their reports here, finished, and never
+                // reported (`lanefinish`): a harness with no hook (Codex, pi,
+                // kimi) learns of them here, and so does Claude's own.
+                let now = worktrees_core::sysclock::now_epoch();
+                let finishes: Vec<serde_json::Value> = worktrees_core::lanefinish::Reader::new(project)
+                    .pending_for(&me.slug)
+                    .into_iter()
+                    .map(|f| {
+                        let mut v = serde_json::to_value(&f).unwrap_or_default();
+                        v["notice"] = serde_json::json!(f.line(now));
+                        v
+                    })
+                    .collect();
+                if !finishes.is_empty() {
+                    body["unreported_finishes"] = serde_json::json!(finishes);
+                }
+                Ok(text_ok(&serde_json::to_string_pretty(&body).unwrap_or_default()))
             }
             "wait" => self.wait(&a),
             "send" => match self.mutable_target(&s("slug"), name) {
@@ -2185,7 +2214,7 @@ impl Server {
                 // The model's values go after `--`, so even one that slipped
                 // past `safe_arg` is a branch or a base, never a flag (R3).
                 args.push("--".to_string());
-                args.push(branch);
+                args.push(branch.clone());
                 args.extend(base);
                 // In another registered project (cross-project P3): named by
                 // its REGISTRY name, never a path; reach `full` + this
@@ -2196,8 +2225,8 @@ impl Server {
                 // the new place's starter, unless it is (main), which starts
                 // nothing. Derived, never an argument.
                 match a.get("project") {
-                    None | Some(serde_json::Value::Null) => Ok(self.run_new_here(args)),
-                    Some(serde_json::Value::String(pn)) if Some(pn.trim()) == self.reach.my_name() => Ok(self.run_new_here(args)),
+                    None | Some(serde_json::Value::Null) => Ok(self.new_here_with_line(args, &a, &branch)),
+                    Some(serde_json::Value::String(pn)) if Some(pn.trim()) == self.reach.my_name() => Ok(self.new_here_with_line(args, &a, &branch)),
                     Some(serde_json::Value::String(pn)) => {
                         let pn = pn.trim();
                         let target = match self.foreign_project(pn) {
@@ -2226,6 +2255,9 @@ impl Server {
                         };
                         let mut out =
                             run_op_full(&target, self.launched_by.clone(), from, CREATE_REFUSED_NOTE, move |p, ui| ops::cmd_new(p, ui, &args));
+                        if brief_given(&a) {
+                            subscribe_line(&mut out, &target, &branch.replace('/', "-"), &lane_harness(&a), CREATE_REFUSED_NOTE);
+                        }
                         if reused {
                             if let Some(c) = out["content"].as_array_mut() {
                                 c.push(serde_json::json!({ "type": "text", "text": format!(
@@ -2271,6 +2303,8 @@ impl Server {
                 if let (Some(pn), Some(b)) = (foreign.as_deref(), brief.as_mut()) {
                     *b = format!("{}{b}", self.brief_provenance(pn));
                 }
+                let briefed = brief.is_some();
+                let lane_slug = slug.clone();
                 let req = ops::OpenRequest {
                     name: slug,
                     ai: provider,
@@ -2283,6 +2317,9 @@ impl Server {
                 // (§7.5): a scoped device's lane must not start, or re-brief, an agent
                 // with the host's reach.
                 let mut out = run_op_with(&project, self.launched_by.clone(), OPEN_REFUSED_NOTE, move |p, ui| ops::open_place(p, ui, &req));
+                if briefed {
+                    subscribe_line(&mut out, &project, &lane_slug, &lane_harness(&a), OPEN_REFUSED_NOTE);
+                }
                 // Core's warning names the CLI; say the tools too.
                 let skipped = out["content"][0]["text"].as_str().is_some_and(|t| t.contains(ops::BRIEF_SKIPPED));
                 if skipped {
@@ -2644,6 +2681,146 @@ impl Server {
         }
     }
 
+    fn workspaces_path(&self) -> std::path::PathBuf {
+        self.chat_files.ws_file.clone()
+    }
+
+    fn registry_path(&self) -> std::path::PathBuf {
+        self.registry_src.clone().unwrap_or_else(worktrees_core::registry::path)
+    }
+
+    fn run_global(&self, f: impl FnOnce(&mut CaptureUi) -> i32) -> serde_json::Value {
+        let mut ui = CaptureUi::default();
+        let rc = f(&mut ui);
+        let body = ui.lines.join("\n");
+        if rc == 0 {
+            text_ok(if body.is_empty() { "ok" } else { &body })
+        } else {
+            text_err(&format!("{body}\n(exit {rc})"))
+        }
+    }
+
+    fn workspace_command(&self, args: Vec<String>) -> serde_json::Value {
+        let (ws, reg) = (self.workspaces_path(), self.registry_path());
+        self.run_global(|ui| crate::workspaces::cmd_workspaces_at(ui, &ws, &reg, &args))
+    }
+
+    fn organizing_arg(a: &serde_json::Value, key: &str, what: &str) -> Result<String, String> {
+        safe_arg(idea_arg(a, key)?, what)
+    }
+
+    fn register_project(&self, a: &serde_json::Value) -> serde_json::Value {
+        let path = match Self::organizing_arg(a, "path", "path") {
+            Ok(p) => p,
+            Err(e) => return text_err(&e),
+        };
+        let args = Argv::new().flag("add").pos(path).into_args();
+        let reg = self.registry_path();
+        self.run_global(|ui| worktrees_core::registry::cmd_projects_at(ui, &reg, &args))
+    }
+
+    fn list_named_workspaces(&self) -> serde_json::Value {
+        let (ws, reg) = (self.workspaces_path(), self.registry_path());
+        let fresh = self.fresh_registry();
+        let own = self.proj().map(|p| p.main_root.clone()).unwrap_or_default();
+        let level = self.reach.level;
+        match worktrees_api::workspaces::list_in(&ws, &reg) {
+            Ok(mut list) => {
+                list.workspaces.retain(|w| {
+                    (level == worktrees_core::reach::Level::Full || !w.projects.is_empty())
+                        && w.projects.iter().all(|p| {
+                            if p.root == own {
+                                true
+                            } else if level == worktrees_core::reach::Level::Off {
+                                false
+                            } else {
+                                match fresh.by_root(&p.root) {
+                                    Some(e) => !e.private,
+                                    None => level == worktrees_core::reach::Level::Full,
+                                }
+                            }
+                        })
+                });
+                let full = level == worktrees_core::reach::Level::Full;
+                let mut value = serde_json::to_value(&list).unwrap_or_default();
+                if !full {
+                    for p in value["workspaces"].as_array_mut().into_iter().flatten().filter_map(|w| w["projects"].as_array_mut()).flatten() {
+                        p.as_object_mut().expect("a workspace project is an object").remove("root");
+                    }
+                }
+                text_ok(&serde_json::to_string_pretty(&value).unwrap_or_default())
+            }
+            Err(e) => text_err(&e),
+        }
+    }
+
+    /// A write may not use a workspace to reach a project this launch cannot
+    /// already reach. The workspace itself is checked as well as the project
+    /// being added or removed, so a mixed workspace is not a back door.
+    fn workspace_write_allowed(&self, workspace: &str, tool: &str) -> Result<(), String> {
+        let w = crate::workspaces::workspace_at(&self.workspaces_path(), workspace)?;
+        let own = self.proj()?.main_root.clone();
+        let fresh = self.fresh_registry();
+        for p in w.projects {
+            if p.root == own {
+                continue;
+            }
+            if self.reach.level != worktrees_core::reach::Level::Full {
+                return Err(format!("{tool} on workspace '{}' needs cross_project = \"full\": it holds another project", w.name));
+            }
+            if let Some(entry) = fresh.by_root(&p.root) {
+                let (entry, project) = self.foreign_project(&entry.name)?;
+                self.foreign_gate(&project, &entry.name, tool, "a workspace containing another project")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn project_write_allowed(&self, project: &str, tool: &str) -> Result<(), String> {
+        let key = worktrees_core::registry::resolve_key(project);
+        let own = self.proj()?.main_root.clone();
+        let Some(entry) = self.fresh_registry().find(&key).cloned() else {
+            if key != own && self.reach.level != worktrees_core::reach::Level::Full {
+                return Err(format!("{tool} on another project needs cross_project = \"full\""));
+            }
+            return Ok(());
+        };
+        if entry.root == own {
+            return Ok(());
+        }
+        let (entry, target) = self.foreign_project(&entry.name)?;
+        self.foreign_gate(&target, &entry.name, tool, "workspace membership for another project")
+    }
+
+    fn organize_workspace(&self, tool: &str, a: &serde_json::Value) -> serde_json::Value {
+        let args = match (|| {
+            match tool {
+                "create_workspace" => {
+                    let name = Self::organizing_arg(a, "name", "workspace name")?;
+                    Ok(Argv::new().flag("create").pos(name).into_args())
+                }
+                "rename_workspace" => {
+                    let workspace = Self::organizing_arg(a, "workspace", "workspace")?;
+                    let name = Self::organizing_arg(a, "name", "workspace name")?;
+                    self.workspace_write_allowed(&workspace, tool)?;
+                    Ok(Argv::new().flag("rename").pos(workspace).pos(name).into_args())
+                }
+                "workspace_add_project" | "workspace_remove_project" => {
+                    let workspace = Self::organizing_arg(a, "workspace", "workspace")?;
+                    let project = Self::organizing_arg(a, "project", "project")?;
+                    self.workspace_write_allowed(&workspace, tool)?;
+                    self.project_write_allowed(&project, tool)?;
+                    Ok(Argv::new().flag(if tool == "workspace_add_project" { "add" } else { "rm-project" }).pos(workspace).pos(project).into_args())
+                }
+                _ => return Err(format!("unknown organizing tool: {tool}")),
+            }
+        })() {
+            Ok(args) => args,
+            Err(e) => return text_err(&e),
+        };
+        self.workspace_command(args)
+    }
+
     /// What a `slug` argument names: a place here, or — reach permitting — a
     /// place in another registered project. An exact local slug wins first.
     fn target(&self, raw: &str) -> Result<Target, String> {
@@ -2652,7 +2829,7 @@ impl Server {
         if here.iter().any(|p| p.slug == raw) {
             return Ok(Target::Local(raw));
         }
-        match self.reach.parse(&raw)? {
+        match self.reach.parse_in(&self.fresh_registry(), &raw)? {
             worktrees_core::reach::Addr::Local(s) => {
                 if here.iter().any(|p| p.slug == s) {
                     Ok(Target::Local(s))
@@ -2686,7 +2863,7 @@ impl Server {
     /// away would otherwise discover the ENCLOSING repo and answer with its
     /// places. Never a root in a message: below `full` an agent gets none.
     fn foreign_project(&self, name: &str) -> Result<(worktrees_core::registry::Entry, Project), String> {
-        let entry = self.reach.other_project(name)?;
+        let entry = self.reach.other_project_in(&self.fresh_registry(), name)?;
         self.consent_now(&entry)?;
         let project = Project::discover(std::path::Path::new(&entry.root)).map_err(|e| format!("{}: {}", entry.name, e.msg))?;
         if project.main_root != entry.root {
@@ -2796,11 +2973,9 @@ impl Server {
                 "note": format!("this project ('{}') is now private, so it reaches no other project", me.name),
             });
         }
-        let rows: Vec<serde_json::Value> = self
-            .reach
-            .entries()
+        let entries: Vec<worktrees_core::registry::Entry> = if self.reach.on() { fresh.projects.clone() } else { Vec::new() };
+        let rows: Vec<serde_json::Value> = entries
             .iter()
-            .filter_map(|e| fresh.by_root(&e.root).map(|f| worktrees_core::registry::Entry { private: f.private, ..e.clone() }))
             .map(|e| {
                 let e = &e;
                 let mut row = serde_json::json!({ "project": e.name });
@@ -3132,6 +3307,18 @@ impl Server {
 
     /// `cmd_new` in this server's own project, recording this place as the
     /// starter.
+    /// [`Self::run_new_here`], then, for a launch with a brief, the line that
+    /// tells the caller how to hear of the lane's finish (`subscribe_line`).
+    fn new_here_with_line(&self, args: Vec<String>, a: &serde_json::Value, branch: &str) -> serde_json::Value {
+        let mut out = self.run_new_here(args);
+        if brief_given(a) {
+            if let Ok(project) = self.proj() {
+                subscribe_line(&mut out, project, &branch.replace('/', "-"), &lane_harness(a), CREATE_REFUSED_NOTE);
+            }
+        }
+        out
+    }
+
     fn run_new_here(&self, args: Vec<String>) -> serde_json::Value {
         let Ok(project) = self.proj() else { return text_err(NO_PROJECT) };
         run_op_full(project, self.launched_by.clone(), self.started_from(None), CREATE_REFUSED_NOTE, move |p, ui| {
@@ -3394,6 +3581,46 @@ fn settled(prev: Option<&activity::Activity>, cur: &activity::Activity) -> bool 
 /// provider of ours, and a model checked as DATA (`model_ok`) against the
 /// harness that will run it — the chosen one, else the project's AI command.
 /// The values for `--ai` and `--model`.
+fn brief_given(a: &serde_json::Value) -> bool {
+    a.get("brief").is_some_and(|b| b.is_string())
+}
+
+/// The harness a launch call asks for: its `provider`, else the configured
+/// default (the rule `agent_choice` uses for a model).
+fn lane_harness(a: &serde_json::Value) -> String {
+    a.get("provider")
+        .and_then(|p| p.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| worktrees_core::profile::ai_word_of(&worktrees_core::config::resolve_ai_cmd(None)))
+}
+
+/// What a launch tool's result ends with when it started a lane on a brief
+/// (`docs/proposals/lane-finish-notice.md`): how to hear of its finish. A lane
+/// that never reports is a miss only the caller can prevent by subscribing, so
+/// the launch says so at the moment it matters. A refused launch (`refused`
+/// is the note core adds then) started nothing and gets no line.
+fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, harness: &str, refused: &str) {
+    if out["isError"].as_bool() == Some(true) || out["content"].as_array().is_some_and(|c| c.iter().any(|b| b["text"].as_str().is_some_and(|t| t.contains(refused)))) {
+        return;
+    }
+    let session = project.session_name(slug);
+    let text = if harness == worktrees_core::provider::CLAUDE.id {
+        format!(
+            "To hear when '{slug}' finishes, subscribe now: SendMessage to \"{session}\" with notify_when_idle: true. \
+             Nothing else tells you when a lane stops; worktrees also names an unreported finish at your next prompt, \
+             and place_status shows it as unreported_finish."
+        )
+    } else {
+        format!(
+            "To hear when '{slug}' finishes: wait {{ slug: \"{slug}\", until: \"idle\" }}, or read messages, which lists any \
+             lane that finished without reporting (unreported_finishes); place_status shows it as unreported_finish."
+        )
+    };
+    if let Some(c) = out["content"].as_array_mut() {
+        c.push(serde_json::json!({ "type": "text", "text": text }));
+    }
+}
+
 fn agent_choice(a: &serde_json::Value) -> Result<(Option<String>, Option<String>), String> {
     let provider = match a.get("provider") {
         None | Some(serde_json::Value::Null) => None,
@@ -3681,6 +3908,64 @@ fn membership(wt_root: &str, repo: &str) -> String {
         .collect::<Vec<_>>()
         .join("\u{2}");
     format!("{}|{stamp}", names.join("\n"))
+}
+
+fn organizing_read_tools() -> Vec<serde_json::Value> {
+    vec![tool(
+        "list_workspaces",
+        "List this session's named workspaces and each workspace's projects. With cross-project reach off, only workspaces containing this project alone are listed.",
+        serde_json::json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+        true,
+        false,
+    )]
+}
+
+fn organizing_write_tools() -> Vec<serde_json::Value> {
+    let strings = |names: &[&str]| {
+        serde_json::json!({
+            "type": "object",
+            "properties": names.iter().map(|n| ((*n).to_string(), serde_json::json!({ "type": "string" }))).collect::<serde_json::Map<_, _>>(),
+            "required": names,
+            "additionalProperties": false
+        })
+    };
+    vec![
+        tool(
+            "add_project",
+            "Register a repository by path, as `worktrees projects add` does: resolve its main checkout, add it once, and repair adoption drift. This does not grant this session cross-project reach.",
+            strings(&["path"]),
+            false,
+            false,
+        ),
+        tool(
+            "create_workspace",
+            "Create a named workspace. No repository is needed; the name follows the app's workspace-name rules.",
+            strings(&["name"]),
+            false,
+            false,
+        ),
+        tool(
+            "rename_workspace",
+            "Rename the workspace named by `workspace` to `name`. The workspace id and its projects stay unchanged.",
+            strings(&["workspace", "name"]),
+            false,
+            false,
+        ),
+        tool(
+            "workspace_add_project",
+            "Add a registered project (registry name, root, or repository path) to a workspace. Another project needs cross_project = \"full\" and the usual consent checks.",
+            strings(&["workspace", "project"]),
+            false,
+            false,
+        ),
+        tool(
+            "workspace_remove_project",
+            "Take a project out of a workspace without unregistering it or changing its files. Another project needs cross_project = \"full\" and the usual consent checks.",
+            strings(&["workspace", "project"]),
+            false,
+            false,
+        ),
+    ]
 }
 
 /// The three idea reads every server offers (module note), workspace mode
@@ -4697,6 +4982,52 @@ mod tests {
         std::fs::canonicalize(sc.root.join(".worktrees/c")).unwrap()
     }
 
+    /// A launch with a brief ends with how to hear of the lane's finish
+    /// (`docs/proposals/lane-finish-notice.md`): `SendMessage` with
+    /// `notify_when_idle` to the lane's session for Claude, `wait` / `messages`
+    /// for another harness, and nothing when the launch failed or was refused.
+    #[test]
+    fn a_launch_with_a_brief_says_how_to_hear_of_the_finish() {
+        let sc = scratch("subscribe");
+        let project = Project::discover(&sc.root).unwrap();
+        let ok = || serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": "created" }] });
+        let last = |v: &serde_json::Value| v["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
+
+        let mut out = ok();
+        subscribe_line(&mut out, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        let say = last(&out);
+        let session = project.session_name("docs-x");
+        assert!(say.contains(&format!("SendMessage to \"{session}\" with notify_when_idle: true")), "{say}");
+        assert!(say.contains("unreported_finish"), "{say}");
+
+        let mut out = ok();
+        subscribe_line(&mut out, &project, "docs-x", "codex", CREATE_REFUSED_NOTE);
+        let say = last(&out);
+        assert!(say.contains("wait {") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+
+        let mut failed = serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "no" }] });
+        subscribe_line(&mut failed, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        assert_eq!(failed["content"].as_array().unwrap().len(), 1, "a failed launch started no lane");
+        let mut refused = serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": format!("made it. {CREATE_REFUSED_NOTE}") }] });
+        subscribe_line(&mut refused, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        assert_eq!(refused["content"].as_array().unwrap().len(), 1, "a refused launch started no agent to subscribe to");
+
+        assert!(brief_given(&serde_json::json!({ "brief": "x" })) && !brief_given(&serde_json::json!({})));
+        assert_eq!(lane_harness(&serde_json::json!({ "provider": "codex" })), "codex");
+    }
+
+    /// `messages` and `place_status` carry the finish only when there is one.
+    #[test]
+    fn nothing_unreported_adds_no_field_to_messages_or_place_status() {
+        let sc = scratch("nofinish");
+        repo_with_worktree(&sc);
+        let mut s = server_in(&sc.root, &sc.root, true);
+        let got = body(&call(&mut s, "messages", serde_json::json!({})));
+        assert!(got.get("unreported_finishes").is_none(), "{got}");
+        let st = body(&call(&mut s, "place_status", serde_json::json!({ "slug": "feat" })));
+        assert!(st.get("unreported_finish").is_none(), "{st}");
+    }
+
     /// Adoption over MCP (§8): (main) may move any lane, at any depth, and
     /// put it back; a lane is refused in words that name the rule, and a
     /// cycle is refused. `started_by` survives every move.
@@ -5524,6 +5855,116 @@ mod tests {
             assert_eq!(r["isError"], true, "{slug}");
             assert!(text(&r).contains(want), "{slug}: {}", text(&r));
         }
+    }
+
+    #[test]
+    fn a_project_registered_after_start_resolves_from_the_fresh_registry() {
+        let t = two("xp-fresh-registration");
+        let gamma = t.sc.base.join("gamma");
+        std::fs::create_dir_all(&gamma).unwrap();
+        git_in(&gamma, &["init", "-q"]);
+        git_in(&gamma, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        git_in(&gamma, &["worktree", "add", "-q", ".worktrees/lane", "-b", "lane"]);
+        let gamma = std::fs::canonicalize(gamma).unwrap();
+        let mut s = t.server(&t.alpha, Level::Read);
+        let mut fresh = t.reg.clone();
+        fresh.projects.push(Entry { root: gamma.to_string_lossy().into_owned(), name: "gamma".into(), ..Default::default() });
+        std::fs::write(s.registry_src.as_ref().unwrap(), serde_json::to_string(&fresh).unwrap()).unwrap();
+        let r = call(&mut s, "place_status", serde_json::json!({ "slug": "gamma:lane" }));
+        assert_eq!(r["isError"], false, "{}", text(&r));
+        assert_eq!(body(&r)["address"], "gamma:lane");
+    }
+
+    #[test]
+    fn organizing_lists_withhold_roots_below_full_and_for_private_projects() {
+        let t = two("organizing-list-roots");
+        let ws = t.sc.base.join("workspaces.json");
+        let open = worktrees_core::workspaces::create_at(&ws, "Open").unwrap();
+        let private = worktrees_core::workspaces::create_at(&ws, "Private").unwrap();
+        let alpha = t.alpha.to_string_lossy().into_owned();
+        let beta = t.beta.to_string_lossy().into_owned();
+        let client = t.reg.projects.iter().find(|e| e.name == "client").unwrap().root.clone();
+        worktrees_core::workspaces::set_projects_at(&ws, &open.id, &[alpha.clone(), beta.clone()], |_| true).unwrap();
+        worktrees_core::workspaces::set_projects_at(&ws, &private.id, &[alpha.clone(), client.clone()], |_| true).unwrap();
+
+        let mut read = t.server(&t.alpha, Level::Read);
+        read.chat_files.ws_file = ws.clone();
+        let listed = body(&call(&mut read, "list_workspaces", serde_json::json!({})));
+        let rows = listed["workspaces"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{listed}");
+        assert!(rows[0]["projects"].as_array().unwrap().iter().all(|p| p.get("root").is_none()), "{listed}");
+        assert!(!listed.to_string().contains(&alpha) && !listed.to_string().contains(&beta), "{listed}");
+
+        let mut full = t.server(&t.alpha, Level::Full);
+        full.chat_files.ws_file = ws.clone();
+        let listed = body(&call(&mut full, "list_workspaces", serde_json::json!({})));
+        let rows = listed["workspaces"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "a workspace holding a private project stays hidden: {listed}");
+        assert!(rows[0]["projects"].as_array().unwrap().iter().all(|p| p.get("root").is_some()), "{listed}");
+        assert!(!listed.to_string().contains(&client), "{listed}");
+    }
+
+    #[test]
+    fn organizing_tools_keep_a_launch_narrowed_to_its_own_project() {
+        let t = two("organizing-narrowed");
+        let ws = t.sc.base.join("workspaces.json");
+        let own = worktrees_core::workspaces::create_at(&ws, "Own").unwrap();
+        let mixed = worktrees_core::workspaces::create_at(&ws, "Mixed").unwrap();
+        let alpha = t.alpha.to_string_lossy().into_owned();
+        let beta = t.beta.to_string_lossy().into_owned();
+        worktrees_core::workspaces::set_projects_at(&ws, &own.id, std::slice::from_ref(&alpha), |_| true).unwrap();
+        worktrees_core::workspaces::set_projects_at(&ws, &mixed.id, &[alpha.clone(), beta.clone()], |_| true).unwrap();
+        let project = Project::discover(&t.alpha).unwrap();
+        let mut s = t.server(&t.alpha, Level::Full);
+        s.reach = Reach::new(Inputs {
+            main_root: &project.main_root,
+            user: Level::Full,
+            flag: None,
+            launch: Some(Level::Off),
+            registry: t.reg.clone(),
+        });
+        s.launched_by = Some(store::LaunchedBy { by: by_phone(), cross_project: Some("off".into()) });
+        s.chat_files.ws_file = ws.clone();
+
+        let listed = body(&call(&mut s, "list_workspaces", serde_json::json!({})));
+        let rows = listed["workspaces"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{listed}");
+        assert_eq!(rows[0]["name"], "Own");
+        assert!(!listed.to_string().contains("Mixed") && !listed.to_string().contains(&beta), "{listed}");
+
+        for (tool, args) in [
+            ("create_workspace", serde_json::json!({ "name": "Empty" })),
+            ("rename_workspace", serde_json::json!({ "workspace": "Own", "name": "Mine" })),
+            ("workspace_add_project", serde_json::json!({ "workspace": "Mine", "project": "alpha" })),
+            ("workspace_remove_project", serde_json::json!({ "workspace": "Mine", "project": "alpha" })),
+        ] {
+            let r = call(&mut s, tool, args);
+            assert_eq!(r["isError"], false, "{tool}: {}", text(&r));
+            assert!(!text(&r).contains("Mixed") && !text(&r).contains(&beta), "{tool} leaked another project: {}", text(&r));
+        }
+        for (tool, args) in [
+            ("rename_workspace", serde_json::json!({ "workspace": "Mixed", "name": "No" })),
+            ("workspace_add_project", serde_json::json!({ "workspace": "Mixed", "project": "alpha" })),
+            ("workspace_add_project", serde_json::json!({ "workspace": "Mine", "project": "beta" })),
+            ("workspace_remove_project", serde_json::json!({ "workspace": "Mixed", "project": "beta" })),
+        ] {
+            let r = call(&mut s, tool, args);
+            assert_eq!(r["isError"], true, "{tool} widened the launch's reach: {}", text(&r));
+        }
+
+        let gamma = t.sc.base.join("gamma");
+        std::fs::create_dir_all(&gamma).unwrap();
+        git_in(&gamma, &["init", "-q"]);
+        git_in(&gamma, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let r = call(&mut s, "add_project", serde_json::json!({ "path": gamma.to_string_lossy() }));
+        assert_eq!(r["isError"], false, "registration itself grants no reach: {}", text(&r));
+        let r = call(&mut s, "workspace_add_project", serde_json::json!({ "workspace": "Mine", "project": "gamma" }));
+        assert_eq!(r["isError"], true, "the newly registered project is still outside this launch: {}", text(&r));
+        assert!(!tool_names(&s).contains(&"list_projects".to_string()));
+        let file = worktrees_core::workspaces::read_at(&ws).unwrap();
+        let mixed_after = file.workspaces.iter().find(|w| w.id == mixed.id).unwrap();
+        assert_eq!(mixed_after.name, "Mixed");
+        assert_eq!(mixed_after.projects.iter().map(|p| p.root.as_str()).collect::<Vec<_>>(), [alpha, beta]);
     }
 
     #[test]
@@ -6591,6 +7032,48 @@ mod tests {
         assert!(doc.content.contains(&format!("made_by: Chat 1 · {} ·", f.conv)) && doc.content.contains("plan_of: []"), "{}", doc.content);
         assert!(call(&mut s, "plan_add_work", serde_json::json!({ "title": "A", "project": "proj", "branch": "a", "brief": "b" }))["isError"] == serde_json::json!(false));
         assert!(says(&call(&mut s, "plan_make", serde_json::json!({ "title": "Another" }))).contains("has a plan already"));
+    }
+
+    /// Slice 3: a chat ASKS for a project, as data. A folder inside a
+    /// private project or the workspaces' own folder is refused in one voice;
+    /// the same ask is one request; a read-only server cannot ask; and a
+    /// project the person adds does not widen this live chat's reach.
+    #[test]
+    fn a_chat_requests_a_project_and_gains_no_reach_from_the_answer() {
+        let f = ws_fix("ws-projreq");
+        let mut ro = ws_server(&f, Some(&f.conv), false);
+        assert_eq!(call(&mut ro, "request_project", serde_json::json!({ "kind": "create", "name": "x", "why": "y" }))["isError"], serde_json::json!(true));
+        let mut s = ws_server(&f, Some(&f.conv), true);
+        let secret = std::fs::canonicalize(f.sc.base.join("secret")).unwrap();
+        std::fs::create_dir_all(secret.join("inner")).unwrap();
+        let there = secret.join("inner").to_string_lossy().into_owned();
+        let gone = secret.join("nope").to_string_lossy().into_owned();
+        let a = says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": there, "why": "y" })));
+        let b = says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": gone, "why": "y" })));
+        assert!(a.contains("not a folder this chat can ask for") && b.contains("not a folder this chat can ask for"), "{a} / {b}");
+        assert_eq!(a.replace(&there, "X"), b.replace(&gone, "X"), "one voice, whether or not it exists");
+        let inside = f.root.join("x").to_string_lossy().into_owned();
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": inside, "why": "y" }))).contains("not a folder this chat can ask for"));
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://u:t@h.example/a/b.git", "why": "y" }))).contains("password"));
+        let r = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        let again = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
+        assert_eq!((body(&again)["request"].clone(), body(&again)["new"].clone()), (body(&r)["request"].clone(), serde_json::json!(false)));
+        // Ask for `outside`, registered and not in the workspace, and answer it.
+        let r = call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": f.outside.to_string_lossy(), "why": "the tools live there" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        let id = body(&r)["request"].as_str().unwrap().to_string();
+        let mut roots: Vec<String> = worktrees_core::workspaces::read_at(&f.ws_file).unwrap().workspaces[0].projects.iter().map(|p| p.root.clone()).collect();
+        roots.push(f.outside.to_string_lossy().into_owned());
+        worktrees_core::workspaces::set_projects_at(&f.ws_file, &f.ws, &roots, |_| true).unwrap();
+        let files = worktrees_api::plans::Files { ideas: f.ideas.clone(), ws: f.ws_file.clone(), reg: f.reg.clone() };
+        let done = worktrees_api::projectrequests::answer_in(&files, &f.ws, &id, "done", Some(&f.outside.to_string_lossy())).unwrap();
+        assert_eq!(done.state, worktrees_core::projreq::State::Done);
+        let listed = body(&call(&mut s, "workspace", serde_json::json!({})))["project_requests"].clone();
+        assert!(listed.as_array().unwrap().iter().any(|q| q["id"] == serde_json::json!(id) && q["state"] == "done" && q["project"] == "outside"), "{listed}");
+        // This chat's projects were fixed at its launch: `outside` stays out.
+        let r = call(&mut s, "list_places", serde_json::json!({ "project": "outside" }));
+        assert!(says(&r).contains("not answered for this chat"), "{}", says(&r));
     }
 
     /// Ideas: a chat creates one (made by it, recorded in the engine's

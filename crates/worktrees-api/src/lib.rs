@@ -75,6 +75,7 @@ pub mod memory;
 pub mod meta;
 pub mod project;
 pub mod projects;
+pub mod projectrequests;
 pub mod status;
 pub mod term;
 pub mod watch;

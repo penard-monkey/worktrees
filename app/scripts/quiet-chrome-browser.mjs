@@ -37,9 +37,18 @@ async function boot(browser, url, { width = 300, touch = false } = {}) {
   return page;
 }
 
+async function setShowAll(page, on) {
+  await page.locator('[data-track="settings"]').click();
+  await page.locator('.settings-cat[data-cat="layout"]').click();
+  const choice = page.getByRole("checkbox", { name: "Show all", exact: true });
+  if (on) await choice.check();
+  else await choice.uncheck();
+  await page.keyboard.press("Escape");
+}
+
 const snapshot = (page) => page.evaluate(() => {
   const controls = [
-    ".nav-head .grip", ".nav-head .attn", ".nav-head .menu-wrap button", ".nav-head [title='focus search']",
+    ".grip[data-grip='places']",
     ".project-h .pcount", ".project-h .mini", ".project .init-banner", ".project-notice",
     ".row[data-slug] .g", ".row[data-slug] .row-branch", ".row[data-slug] .row-enter", ".row[data-slug] .row-age",
     ".topbar .slug", ".topbar .branch", ".topbar .live-badge", ".topbar .pr-chip", ".topbar .status-cluster .s",
@@ -122,7 +131,7 @@ async function checkWidths(browser, name) {
     await shot("header-hover", header);
     await page.mouse.move(700, 500);
     await shot("chips", page.locator(".nav"));
-    await page.getByRole("button", { name: "Show all", exact: true }).click();
+    await setShowAll(page, true);
     await page.mouse.move(700, 500);
     await page.evaluate(() => document.activeElement?.blur());
     await shot("show-all");
@@ -149,7 +158,7 @@ async function checkWidths(browser, name) {
   const touchRow = touch.locator(billing).first();
   await touchRow.tap();
   await touch.getByTestId("topbar-remote").waitFor();
-  assert.ok(await hittable(touch.locator(".nav-head").getByTitle("sort places", { exact: true })));
+  assert.ok(await hittable(touch.locator('.grip[data-grip="places"]')));
   assert.ok(await hittable(touch.getByTestId("topbar-remote")));
   await touch.locator(".project-notice summary").first().tap();
   assert.equal(await touch.locator(".project-notice[open]").count(), 1);
@@ -162,29 +171,38 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
   try {
     const page = await boot(browser, base);
-    const toggle = page.getByRole("button", { name: "Show all", exact: true });
-    await toggle.waitFor();
-    assert.equal(await toggle.getAttribute("aria-pressed"), "false", "existing settings default to quiet");
-    await toggle.click();
-    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
-    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key)).quiet_chrome === false, stateKey);
-    await page.reload();
-    await toggle.waitFor();
-    await page.waitForFunction(() => document.querySelector('[data-track="nav.show_all"]')?.getAttribute("aria-pressed") === "true");
-    await toggle.focus();
-    await page.keyboard.press("Space");
-    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
-    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key)).quiet_chrome === true, stateKey);
     await page.locator('[data-track="settings"]').click();
     await page.locator('.settings-cat[data-cat="layout"]').click();
-    const choice = page.getByRole("checkbox", { name: "Show all", exact: true });
-    assert.equal(await choice.isChecked(), false);
-    await choice.check();
-    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
-    await choice.uncheck();
+    const toggle = page.getByRole("checkbox", { name: "Show all", exact: true });
+    await toggle.waitFor();
+    assert.equal(await toggle.isChecked(), false, "existing settings default to quiet");
+    await toggle.check();
+    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key)).quiet_chrome === false, stateKey);
     await page.keyboard.press("Escape");
-    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
-    console.log(`ok   ${name} Show all starts off, works by pointer and keyboard, persists, and shares the Layout setting`);
+    await page.reload();
+    await page.locator('[data-track="settings"]').click();
+    await page.locator('.settings-cat[data-cat="layout"]').click();
+    await toggle.waitFor();
+    assert.equal(await toggle.isChecked(), true);
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    assert.equal(await toggle.isChecked(), false);
+    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key)).quiet_chrome === true, stateKey);
+    await page.keyboard.press("Escape");
+    console.log(`ok   ${name} Show all starts off, works by pointer and keyboard, and persists in Layout settings`);
+
+    await page.locator('[data-track="settings"]').click();
+    await page.locator('.settings-cat[data-cat="layout"]').click();
+    await page.getByTestId("sort-mode-alpha").click();
+    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key)).sort_mode === "alpha" && JSON.parse(sessionStorage.getItem(key)).sort_dir === "asc", stateKey);
+    await page.getByTestId("sort-dir-desc").click();
+    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key)).sort_dir === "desc", stateKey);
+    await page.getByTestId("sort-mode-manual").click();
+    assert.equal(await page.getByTestId("sort-dir-asc").isDisabled(), true);
+    assert.equal(await page.getByTestId("sort-dir-desc").isDisabled(), true);
+    await page.getByTestId("sort-mode-recent").click();
+    await page.keyboard.press("Escape");
+    console.log(`ok   ${name} Layout settings choose the place sort and its direction, with Manual keeping drag order`);
 
     for (const [label, action] of [["2 outside .worktrees/", "Adopt…"], ["Not configured", "Review…"]]) {
       const chip = page.locator(".project-notice").filter({ hasText: label });
@@ -237,12 +255,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.equal(await hittable(unread), true, "an unselected finished row keeps its unread ring");
     console.log(`ok   ${name} row details reveal without movement on hover, focus, and selection`);
 
-    const head = page.locator(".nav-head");
-    const sort = head.getByTitle("sort places", { exact: true });
-    const grip = head.locator('.grip[data-grip="places"]');
+    const home = page.locator(".nav-home");
+    const grip = home.locator('.grip[data-grip="places"]');
     const project = row.locator("xpath=ancestor::div[contains(@class,'project')][1]").locator(".project-h");
     const sync = project.getByTitle("Sync", { exact: true });
-    for (const [parent, control] of [[head, sort], [head, grip], [project, sync]]) {
+    for (const [parent, control] of [[home, grip], [project, sync]]) {
       await page.mouse.move(700, 50);
       await page.evaluate(() => document.activeElement?.blur());
       assert.equal(await hittable(control), false);
@@ -253,7 +270,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await control.focus();
       assert.equal(await hittable(control), true);
     }
-    console.log(`ok   ${name} nav and project controls reveal and are hit-testable on hover and focus`);
+    console.log(`ok   ${name} Home and project controls reveal and are hit-testable on hover and focus`);
 
     const header = page.locator(".topbar");
     const remote = header.getByTestId("topbar-remote");
@@ -319,7 +336,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.locator('[data-key="place-action|copy-path"]').click();
     await page.waitForFunction(() => window.__mock.copies().filter((p) => p.endsWith("/billing-refactor")).length === 2);
 
-    await toggle.click();
+    await setShowAll(page, true);
     await page.mouse.move(700, 500);
     await page.evaluate(() => document.activeElement?.blur());
     for (const detail of [remote, device, status]) assert.equal(await painted(detail), true);

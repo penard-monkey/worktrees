@@ -986,6 +986,16 @@ function migrate(s: Settings, from: number, fresh: boolean): boolean {
 }
 
 export async function loadSettings(): Promise<Settings> {
+  const { settings, save } = await readSettings();
+  if (save) saveSettings(settings);
+  return settings;
+}
+
+/** `ui-state.json` as `loadSettings` reads it, and whether a migration changed
+ *  it (`save`), WITHOUT writing anything. A pane window (app/src/pane/) reads
+ *  settings through this alone: main owns that file whole, and a second
+ *  whole-blob writer loses the other's changes (pane-boundary-check.mjs). */
+export async function readSettings(): Promise<{ settings: Settings; save: boolean }> {
   try {
     const raw = await invoke<Partial<Settings> | null>("get_settings");
     // No blob at all: a fresh install (or a remote window's first visit to
@@ -1079,10 +1089,9 @@ export async function loadSettings(): Promise<Settings> {
     if (s.settings_mode !== "beginner" && s.settings_mode !== "advanced" && s.settings_mode !== "expert") s.settings_mode = "expert";
     s.term_scrollback = clampScrollback(s.term_scrollback);
     if (s.notify_hidden !== "off" && s.notify_hidden !== "waiting" && s.notify_hidden !== "both") s.notify_hidden = DEFAULTS.notify_hidden;
-    if (needsChatDefaultMigration || migratedRevision) saveSettings(s);
-    return s;
+    return { settings: s, save: needsChatDefaultMigration || !!migratedRevision };
   } catch {
-    return { ...DEFAULTS };
+    return { settings: { ...DEFAULTS }, save: false };
   }
 }
 

@@ -12,6 +12,7 @@ mod mcp;
 mod remote;
 mod serve;
 mod stale;
+mod workspaces;
 
 const USAGE: &str = "\
 worktrees — one git worktree per branch, one active agent per worktree.
@@ -60,6 +61,8 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees init --diff                 print the [[file]] entries the config is MISSING
   worktrees skills [list|show|add|rm]   manage AI-profile skills (user-global, no repo needed)
   worktrees projects [ls|add|rm|rename|private]  the registered projects (user-global, no repo needed)
+  worktrees workspaces [ls [--json]|create|rename|add|rm-project]  named workspaces and their projects
+                                        (create <name>; rename <old> <new>; add/rm-project <workspace> <project>)
   worktrees digest [--json] [--since <epoch>] [--limit <n>]  where you left off: the places that want you,
                                         every project, ranked (reads only; no repo needed)
   worktrees clone <url> [--into <dir>] [--name <folder>]  clone a repo and register it (no repo needed)
@@ -165,6 +168,10 @@ fn run() -> i32 {
         Some("projects") => {
             let mut ui = CliUi;
             return worktrees_core::registry::cmd_projects(&mut ui, args.get(1..).unwrap_or(&[]));
+        }
+        Some("workspaces") => {
+            let mut ui = CliUi;
+            return workspaces::cmd_workspaces(&mut ui, args.get(1..).unwrap_or(&[]));
         }
         // Ahead of the guards for the same reason: the repository does not
         // exist on this machine until the clone has made it.

@@ -64,6 +64,7 @@ const view = (t) => C.useChat(t.path);
 // A copy from before the fix has none of these: its cases fail, not the run.
 const startingUp = C.startingUp ?? (() => false);
 const rereadTurns = C.rereadTurns ?? C.loadTurns;
+const unreadScreen = C.waitingOnUnreadScreen ?? (() => false);
 const NO_SESSION = (s) => `the claude in ${s} has written no session file yet`;
 const TURNS = (s) => ({ harness: "claude", session: s, more: false, note: "", turns: [] });
 
@@ -124,6 +125,15 @@ check(total >= 10_000 && total <= 60_000, "the re-reads cover a slow start and t
   const v = view(t);
   check(!startingUp(v) && C.noSessionYet(v.turns.error), "after the last delay the failure is shown, not 'starting'");
   check(calls.length === 0 && held.length === 0, "…and nothing more is read", `${calls.length} read(s), ${held.length} timer(s)`);
+  // Claude 2.1.332's resume picker was not read, so the pane sat on a screen
+  // the host could not read and the chat ended on that raw error (2026-11-30).
+  check(unreadScreen(v), "…and it is said as a screen this app cannot read, which the terminal answers");
+  const starting = { path: "/p/two-b", repo: "/p", slug: "two-b", session: s };
+  void C.loadTurns(starting);
+  await settle();
+  await answer("early miss", { err: NO_SESSION(s) });
+  check(startingUp(view(starting)) && !unreadScreen(view(starting)), "…but never while the re-reads still run");
+  held.splice(0);
   // Try again starts the schedule over.
   void rereadTurns(t);
   await settle();
@@ -165,6 +175,10 @@ check(total >= 10_000 && total <= 60_000, "the re-reads cover a slow start and t
   check(starting >= 0 && failure > starting, "ChatPane shows 'starting' ahead of the failure", `starting at ${starting}, failure at ${failure}`);
   const branch = starting >= 0 ? pane.slice(starting, pane.indexOf("} else if", starting + 10)) : "";
   check(/role="status"/.test(branch) && !/role="alert"/.test(branch) && /data-testid="chat-starting"/.test(branch), "…as a status note, not an alert");
+  const unread = pane.search(/\} else if \(waitingOnUnreadScreen\(v\)\) \{/);
+  check(unread > starting && failure > unread, "…then the unreadable screen, ahead of the raw failure", `unread at ${unread}`);
+  const ubranch = unread >= 0 ? pane.slice(unread, pane.indexOf("} else if", unread + 10)) : "";
+  check(/data-testid="chat-unread-screen"/.test(ubranch) && /Open the terminal/.test(ubranch) && /onClick=\{props\.onTerminal\}/.test(ubranch) && !/starting/i.test(ubranch), "…with Open the terminal, and no word of 'starting'");
   const refresh = /const refresh = \(\) => \{([^}]*)\}/.exec(pane)?.[1] ?? "";
   check(/rereadTurns\(target\)/.test(refresh), "Try again (refresh) re-reads from the first delay", refresh.trim());
 }

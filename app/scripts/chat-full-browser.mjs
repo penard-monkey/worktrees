@@ -13,7 +13,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const base = process.env.CHAT_FULL_URL ?? "http://localhost:1478";
 const shots = process.env.CHAT_FULL_SHOTS;
-const PLACE = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees/messaging";
+const PLACE = "/Users/demo/workspace/cautious-barnacle/.worktrees/messaging";
 const LONG_END = "That is the last sentence of the long reply.";
 const ASKED = "One question before step 2: which branch should the change land on?";
 const PROMPT_END = "END-OF-THE-LONG-PROMPT";

@@ -3,10 +3,11 @@
 // WHY THIS EXISTS AT ALL, since `markdown.tsx` decided the opposite.
 //
 // The dock shows raw HTML as literal, visible, inert text by decision
-// (`2026-08-03-files-viewer` D2: "a doc with an <img> tag shows the tag, which
-// is honest"). That rule is right THERE: the dock renders inside the app's own
-// `tauri://` webview, where a document's HTML is a code-execution path into the
-// app itself. This page is a different place — a separate loopback origin
+// (`2026-08-03-files-viewer` D2) — except IMAGES, which it draws through
+// `src/htmlimg.tsx` (an inert parse, elements built from an allow-list). The
+// rule is right THERE for everything else: the dock renders inside the app's
+// own `tauri://` webview, where a document's HTML is a code-execution path
+// into the app itself. This page is a different place — a separate loopback origin
 // behind a per-launch token, under `default-src 'none'; script-src 'self'` with
 // no `'unsafe-inline'` — where a `<script>` or an `onerror=` in a document is
 // already inert before this file does anything.
@@ -60,7 +61,8 @@
 // to `innerHTML` — an element not on the list simply never becomes an element,
 // which is the same invariant `markdown.tsx` is built on.
 import { createElement, type ReactNode } from "react";
-import { safeHref } from "../src/markdown";
+import { isMailto, safeHref } from "../src/markdown";
+import { imgSize, pageAppearance, pictureChoice } from "../src/htmlimg";
 import { onLink, renderImage, type DocCtx, type ImgSize } from "./docctx";
 
 /**
@@ -155,7 +157,19 @@ export function sanitizeHtml(raw: string, ctx: DocCtx): SanitizeResult {
     // HTML element rather than the SVG one it really is.
     if (el.namespaceURI !== HTML_NS) { dropped++; return null; }
     const tag = el.localName.toLowerCase();
-    if (!TAGS.has(tag) || depth > MAX_DEPTH) { dropped++; return null; }
+    if (depth > MAX_DEPTH) { dropped++; return null; }
+
+    // `<picture>` is NOT on `TAGS`/`ATTRS` (and `srcset` must never be): it is
+    // handled whole, by the module the dock shares (`src/htmlimg.tsx`). The
+    // `<source>` is read, never rendered, and the choice is the viewer PAGE's
+    // own light/dark (it loads the app's tokens and sets no theme, so dark).
+    // What comes out is the same single `renderImage` call as an `<img>`.
+    if (tag === "picture") {
+      const pick = pictureChoice(el, pageAppearance());
+      if (!pick) { dropped++; return null; }
+      return <span key={key}>{renderImage(ctx, pick.src, pick.img.getAttribute("alt") ?? "", pick.img.getAttribute("title"), imgSize(pick.img))}</span>;
+    }
+    if (!TAGS.has(tag)) { dropped++; return null; }
 
     if (tag === "img") {
       const src = el.getAttribute("src") ?? "";
@@ -181,6 +195,7 @@ export function sanitizeHtml(raw: string, ctx: DocCtx): SanitizeResult {
       // refused here, and refused visibly rather than silently.
       const href = safeHref(rawHref);
       if (!href) {
+        if (isMailto(rawHref)) return <span key={key} title={rawHref.trim().replace(/^mailto:/i, "")}>{kids}</span>;
         dropped++;
         return <span key={key} className="md-link-blocked" title={`blocked link: ${rawHref}`}>{kids}</span>;
       }

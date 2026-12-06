@@ -64,7 +64,7 @@ export type Notice =
 /** `turns::Step`: the reply's blocks, the tools, and what a person was asked
  *  and answered on the way, each at its own time. */
 export type Step =
-  | { kind: "text"; at: number | null; text: string }
+  | { kind: "text"; at: number | null; text: string; cwd?: string }
   | { kind: "user"; at: number | null; text: string }
   | { kind: "tool"; at: number | null; name: string; call_id?: string; summary?: string; failed?: boolean; detail?: boolean }
   | { kind: "question"; at: number | null; answered_at?: number; questions: AskedQuestion[]; answer?: { how: "picked" | "chat" | "declined"; answers?: QuestionAnswer[] } }
@@ -120,7 +120,14 @@ export type AgentAnswer = { answered: true; confirmed: boolean; harness: string;
 export type AgentFilled = { answered: false; harness: string; session: string; choice: number; note: string };
 export type AgentAnsweredMany = { answered: true; confirmed: boolean; harness: string; session: string; choices: number[]; labels: string[] };
 /** `agent_interrupt`'s answer: stopped, or pressed and not seen to stop. */
-export type AgentStopped = { interrupted: boolean; unconfirmed?: boolean; harness: string; session: string; note: string };
+export type AgentStopped = {
+  interrupted: boolean; unconfirmed?: boolean; harness: string; session: string; note: string;
+  /** Claude 2.1.332 REWINDS a message it has not answered when Esc stops it: the
+   *  text goes back into its input box. The host cleared the box and hands the
+   *  message back here (`cleared`), or could not prove it empty (`cleared:
+   *  false`: the text is still in the terminal). */
+  restored?: string; cleared?: boolean;
+};
 /** `agent_attach`'s answer: where the host kept the file, relative to the
  *  place root, and what its bytes are. `name` is the display name, cleaned. */
 /** `slash::Command` (`agent_commands`). */
@@ -244,6 +251,9 @@ export const TURNS_MAX = 20;
 /** `attach::MAX_BYTES`: the most one uploaded file may hold. HEIC inputs may
  *  be larger; their converted JPEG must fit this cap before upload. */
 export const ATTACH_MAX = 8 * 1024 * 1024;
+export const WORKSPACE_ATTACH_MAX = 4 * 1024 * 1024;
+const PLACE_ATTACH_PREFIX = ".worktrees-attachments/";
+const WORKSPACE_ATTACH_PREFIX = "memory/files/";
 /** The longest `path` `agent_attach` answers:
  *  `.worktrees-attachments/<yyyymmdd>-<16 hex>.<ext>`, `webp` the longest
  *  extension. A message is measured with every path this long BEFORE any
@@ -270,25 +280,16 @@ export function attachLine(text: string, paths: string[]): string {
   return `${lead} [attached: ${paths.join(", ")}]`;
 }
 
-const ATTACHED = /^(.*) \[attached: (\.worktrees-attachments\/\d{8}-[0-9a-f]{16}\.[a-z]{2,4}(?:, \.worktrees-attachments\/\d{8}-[0-9a-f]{16}\.[a-z]{2,4})*)\]$/su;
-
-/** A sent line's attachments, split off its end so they can be drawn as
- *  files: what came before ` [attached: …]`, and the paths. Only the host's
- *  own path shape counts; anything else is all text. */
-export function splitAttached(line: string): { text: string; paths: string[] } {
-  const m = ATTACHED.exec(line);
-  return m ? { text: m[1], paths: m[2].split(", ") } : { text: line, paths: [] };
-}
-
 /** Why the message would be refused, checked BEFORE anything is uploaded:
  *  the text by today's rule, then the line it becomes with `n` attachments,
  *  every path at its longest. */
-export function attachProblem(text: string, n: number, rules: SendRules = ONE_LINE): string | null {
+export function attachProblem(text: string, n: number, rules: SendRules = ONE_LINE, prefix = PLACE_ATTACH_PREFIX, quote?: string | null): string | null {
   const own = draftProblem(text, "message", rules);
-  if (own || !n) return own;
+  if (own || (!n && !quote)) return own;
   if (n > ATTACH_PER_MESSAGE) return `At most ${ATTACH_PER_MESSAGE} files in one message.`;
-  const line = attachLine(text, Array.from({ length: n }, () => "x".repeat(ATTACH_PATH_MAX)));
-  if (bytes(line) > rules.maxBytes) {
+  const paths = Array.from({ length: n }, () => "x".repeat(ATTACH_PATH_MAX - PLACE_ATTACH_PREFIX.length + prefix.length));
+  const line = withQuote(quote, attachLine(text, paths));
+  if (n && bytes(line) > rules.maxBytes) {
     return `Too long with ${n === 1 ? "the attachment" : `${n} attachments`}: ${bytes(line).toLocaleString()} of ${rules.maxBytes.toLocaleString()} bytes.`;
   }
   return draftProblem(line, "message", rules);
@@ -302,7 +303,7 @@ export function sizeWords(n: number): string {
 }
 
 /** What a refused upload says under the field: `name` is the file's. */
-export function attachWords(err: string, name: string): SendWords {
+export function attachWords(err: string, name: string, scope: "workspace" | "idea" | "place" = "place"): SendWords {
   const detail = (tok: string) => err.slice(tok.length + 2);
   const shown = `“${name}”`;
   if (err.startsWith(`${ATTACH_ERR.type}: `)) {
@@ -319,6 +320,8 @@ export function attachWords(err: string, name: string): SendWords {
   }
   if (err.startsWith(`${ATTACH_ERR.budget}: `)) return { line: `Not attached: too much was uploaded too quickly. Try again in ${detail(ATTACH_ERR.budget)} s.` };
   if (err === ATTACH_ERR.unsafe) {
+    if (scope === "workspace") return { line: "Not attached: this workspace’s memory/files folder isn’t safe to write to.", terminal: true };
+    if (scope === "idea") return { line: "Not attached: this conversation’s files folder isn’t safe to write to.", terminal: true };
     return { line: "Not attached: this place’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
   }
   return { line: `Not attached: ${err}` };
@@ -359,7 +362,10 @@ export function draftProblem(text: string, what: "message" | "answer" | "note" =
 
 /** What a refused or unconfirmed send says under the field. `terminal` offers
  *  the way back; `prompt` re-reads the prompt the refusal says is up. */
-export type SendWords = { line: string; terminal?: boolean; prompt?: boolean; join?: boolean };
+export type SendWords = { line: string; terminal?: boolean; prompt?: boolean; join?: boolean;
+  /** A stop's message that Claude took back, when the person's own draft was not
+   *  empty to take it: "Put it back" puts it in front of that draft. */
+  putBack?: string };
 /** What a refused or unconfirmed answer says on the card. */
 export type Words = SendWords;
 
@@ -452,7 +458,7 @@ export type Item =
   | { k: "earlier"; key: string }
   | { k: "user"; key: string; text: string; at: number | null; midTurn?: boolean; cut?: true; turnId?: string; engine?: Turn["engine"] }
   | { k: "notice"; key: string; notice: Notice; at: number | null }
-  | { k: "reply"; key: string; text: string; tools: string[]; calls: ToolCall[]; truncated: boolean; at: number | null; label: boolean; turnId?: string }
+  | { k: "reply"; key: string; text: string; cwd?: string; tools: string[]; calls: ToolCall[]; truncated: boolean; at: number | null; label: boolean; turnId?: string }
   | { k: "asked"; key: string; step: AskedStep; label: boolean }
   | { k: "answer"; key: string; step: AskedStep }
   | { k: "answered"; key: string; a: Answered }
@@ -548,7 +554,7 @@ export function itemsOf(shortTurns: Turn[], answered: Answered[], pending: Pendi
       if (st.kind === "text" || st.kind === "tool") {
         if (st.kind === "text" || !reply) {
           if (st.at !== null) { flushAnswered(st.at); sep(st.at, `s${key}`); }
-          reply = { k: "reply", key: `r${key}`, text: st.kind === "text" ? st.text : "", tools: [], calls: [], truncated: false, at: st.at, label: !lastWasAgent };
+          reply = { k: "reply", key: `r${key}`, text: st.kind === "text" ? st.text : "", ...(st.kind === "text" && st.cwd ? { cwd: st.cwd } : {}), tools: [], calls: [], truncated: false, at: st.at, label: !lastWasAgent };
           out.push(reply);
           lastWasAgent = true;
         }
@@ -1162,7 +1168,7 @@ export function announcement(b: Bundle, agent: string, promptNow: string | null,
  *  workspace's chat (the `workspace_*` ones), by the idea's or the workspace's
  *  id and the chat's. A desk target's `path` is only the view's key
  *  (`ideaChatKey`, `wsChatKey`), never a folder, and its `repo`/`slug` are
- *  empty. No slash commands and no attachments reach one. */
+ *  empty. Desk chats take no slash commands. */
 export type Target = { repo: string; slug: string; path: string; session: string; idea?: IdeaConv; ws?: IdeaConv };
 export type IdeaConv = { id: string; conv: string };
 
@@ -1179,15 +1185,20 @@ export function wsChatKey(c: IdeaConv): string {
 const DESK_ROWS = {
   idea: {
     turns: "idea_turns", turn_text: "idea_turn_text", tool_call: "idea_tool_call", prompt: "idea_prompt", answer: "idea_answer",
-    answer_text: "idea_answer_text", answer_many: "idea_answer_many", send: "idea_send", interrupt: "idea_interrupt",
+    answer_text: "idea_answer_text", answer_many: "idea_answer_many", send: "idea_send", attach: "idea_attach", interrupt: "idea_interrupt",
   },
   ws: {
     turns: "workspace_turns", turn_text: "workspace_turn_text", tool_call: "workspace_tool_call", prompt: "workspace_prompt", answer: "workspace_answer",
-    answer_text: "workspace_answer_text", answer_many: "workspace_answer_many", send: "workspace_send", interrupt: "workspace_interrupt",
+    answer_text: "workspace_answer_text", answer_many: "workspace_answer_many", send: "workspace_send", attach: "workspace_attach", interrupt: "workspace_interrupt",
   },
 } as const;
 /** It belongs to no place. */
 export const isDesk = (t: Pick<Target, "idea" | "ws">): boolean => !!(t.idea || t.ws);
+export function attachmentPrefix(t: Pick<Target, "ws" | "idea">): string {
+  if (t.idea) return `.desk/${t.idea.id}/${t.idea.conv}/files/`;
+  return t.ws ? WORKSPACE_ATTACH_PREFIX : PLACE_ATTACH_PREFIX;
+}
+
 /** A desk target's rows, or null for a place's. */
 function deskOf(t: Target) {
   const c = t.idea ?? t.ws;
@@ -1231,6 +1242,10 @@ export type ChatView = {
   /** A stop in flight, and what the last one said. */
   stopping: boolean;
   stopWords: SendWords | null;
+  /** Turns a stop took back (their ids): the conversation no longer holds them,
+   *  though the transcript keeps the entry until the next message hangs from
+   *  the same parent (`turns::ClaudeReader::rewound`), so they are not drawn. */
+  takenBack: string[];
   /** A stop was SEEN to land: the turn is over, whatever the activity push
    *  (a poll behind) still says, until it next moves. */
   stopped: boolean;
@@ -1248,8 +1263,7 @@ export type ChatView = {
   /** Words when this host has no `agent_turn_text`: no bubble offers the
    *  button, and each says what it did before. The host's, so every place's. */
   fullOff: string | null;
-  /** Words when this host has no `agent_attach` (an older one): the
-   *  paperclip is off, with them as its reason. The host's, so every place's. */
+  /** Words when this host lacks this kind of chat's upload row. */
   attachOff: string | null;
   /** The agent's slash commands (`agent_commands`), read when the composer
    *  first meets a `/`. */
@@ -1261,8 +1275,9 @@ export type ChatView = {
   startMisses: number;
 };
 
-/** Set once a host answers `unknown command: agent_attach`. */
-let attachOff: string | null = null;
+/** Old hosts can have one upload row and lack another. */
+const attachGroup = (path: string) => path.startsWith("ws:") ? "workspace" : path.startsWith("idea:") ? "idea" : "place";
+const attachOff = new Map<string, string>();
 /** Set once a host answers `unknown command: agent_turn_text`. */
 let fullOff: string | null = null;
 const blank = (): ChatView => ({
@@ -1270,19 +1285,29 @@ const blank = (): ChatView => ({
   prompt: { data: null, error: null, loading: false, at: null },
   pending: [], answered: [], draft: "", insert: null, sending: false, sendWords: null, sentLine: null, followUp: null,
   selected: null, answerText: "", ticks: null, boxText: "", answering: false, answerWords: null,
-  stopping: false, stopWords: null, stopped: false,
+  stopping: false, stopWords: null, takenBack: [], stopped: false,
   calls: { open: {}, read: {} }, full: {}, fullOff,
-  attachments: [], attachWords: null, attachOff,
+  attachments: [], attachWords: null, attachOff: null,
   commands: { data: null, error: null, loading: false, at: null }, ran: [],
   startMisses: 0,
 });
 const EMPTY = blank();
 let views = new Map<string, ChatView>();
 const subs = new Set<() => void>();
-/** EMPTY once the host is known to lack `agent_attach`: one object, as
- *  `useSyncExternalStore` needs the same snapshot until something changes. */
-let emptyOff: ChatView | null = null;
-const viewOf = (path: string) => views.get(path) ?? (attachOff || fullOff ? (emptyOff ??= { ...EMPTY, attachOff, fullOff }) : EMPTY);
+/** Stable snapshots for chats without a draft or history yet. */
+const emptyOff = new Map<string, ChatView>();
+function viewOf(path: string): ChatView {
+  const view = views.get(path);
+  if (view) return view;
+  const group = attachGroup(path);
+  const off = attachOff.get(group) ?? null;
+  if (!off && !fullOff) return EMPTY;
+  const cached = emptyOff.get(group);
+  if (cached) return cached;
+  const empty = { ...EMPTY, attachOff: off, fullOff };
+  emptyOff.set(group, empty);
+  return empty;
+}
 function put(path: string, patch: Partial<ChatView>) {
   views = new Map(views).set(path, { ...viewOf(path), ...patch });
   for (const f of [...subs]) f();
@@ -1374,7 +1399,7 @@ function readFull(t: Target, id: string, quiet: boolean): Promise<void> {
       const old = unsupportedFeature(e, "showing a whole reply");
       if (old) {
         fullOff = old;
-        emptyOff = null;
+        emptyOff.clear();
         views = new Map([...views].map(([k, w]) => [k, { ...w, fullOff: old }]));
         const { [id]: _off, ...rest } = viewOf(t.path).full;
         put(t.path, { full: rest, fullOff: old });
@@ -1439,6 +1464,13 @@ export const START_REREAD_MS = [500, 1000, 2000, 4000, 8000, 15000] as const;
 /** The turns failed only because the place's Claude is still starting, and
  *  another read is on its way (`START_REREAD_MS`). */
 export const startingUp = (v: ChatView) => noSessionYet(v.turns.error) && v.startMisses > 0 && v.startMisses <= START_REREAD_MS.length;
+
+/** The start re-reads ran out and the place's Claude still has no session
+ *  file, with no prompt this app could read in front of it: Claude sits on a
+ *  screen the app cannot read (a picker or dialog it does not know), or is not
+ *  running Claude's composer at all. Not "starting", and not a raw error: the
+ *  terminal is the one place that screen can be answered. */
+export const waitingOnUnreadScreen = (v: ChatView) => noSessionYet(v.turns.error) && !startingUp(v) && !(v.prompt.data?.waiting);
 
 export const CHANGED = "Not sent: the prompt changed before the answer reached it. Someone may have answered it in the terminal.";
 
@@ -1518,7 +1550,8 @@ let nextAttachment = 1;
 
 /** Add picked, pasted or dropped files to the next message. All three paths
  *  go through the same byte sniff and photo preparation before Send can run. */
-export function addAttachments(path: string, files: Blob[]): void {
+export function addAttachments(t: Target, files: Blob[]): void {
+  const { path } = t;
   const v = viewOf(path);
   if (v.sending || v.attachOff || !files.length) return;
   const nameOf = (f: Blob) => ("name" in f && typeof f.name === "string" && f.name) || (f.type.startsWith("image/") ? "pasted image" : "pasted file");
@@ -1542,18 +1575,18 @@ export function addAttachments(path: string, files: Blob[]): void {
     attachments: [...v.attachments, ...add], sendWords: null,
     attachWords: said.length ? { line: `Not attached: ${said.join(" ")}` } : null,
   });
-  for (const a of add) void prepareAttachment(path, a);
+  for (const a of add) void prepareAttachment(path, a, t.ws ? WORKSPACE_ATTACH_MAX : ATTACH_MAX);
 }
 
-async function prepareAttachment(path: string, a: Attachment): Promise<void> {
+async function prepareAttachment(path: string, a: Attachment, max: number): Promise<void> {
   try {
     const header = new Uint8Array(await a.file.slice(0, 12).arrayBuffer());
     const kind = photoKind(header);
-    const decision = photoDecision(kind, a.file.size, ATTACH_MAX);
+    const decision = photoDecision(kind, a.file.size, max);
     if (decision === "input-large") throw new Error(`is over the ${sizeWords(INPUT_MAX)} input limit.`);
-    if (decision === "upload-large") throw new Error(`is over the ${sizeWords(ATTACH_MAX)} attachment limit.`);
+    if (decision === "upload-large") throw new Error(`is over the ${sizeWords(max)} attachment limit.`);
     if (decision === "convert" && kind) {
-      const jpeg = await convertPhoto(a.file, ATTACH_MAX, kind);
+      const jpeg = await convertPhoto(a.file, max, kind);
       setAttachment(path, a.id, { name: jpegName(a.name), size: jpeg.size, file: jpeg, converted: true, state: "ready" });
     } else {
       setAttachment(path, a.id, { state: "ready" });
@@ -1592,14 +1625,16 @@ async function base64Of(f: Blob): Promise<string> {
 /** Upload each file the host does not have yet, in order. The paths, or
  *  null when one was refused: then nothing is sent, and the chips say which. */
 async function uploadAll(t: Target): Promise<string[] | null> {
-  // A desk chat has no place to keep a file in.
-  if (isDesk(t)) return [];
   const paths: string[] = [];
   for (const a of viewOf(t.path).attachments) {
     if (a.path) { paths.push(a.path); continue; }
     setAttachment(t.path, a.id, { state: "uploading" });
     try {
-      const r = await invoke<AgentAttached>("agent_attach", { repo: t.repo, slug: t.slug, name: a.name, data: await base64Of(a.file) });
+      const file = { name: a.name, data: await base64Of(a.file) };
+      const desk = deskOf(t);
+      const r = desk
+        ? await desk<AgentAttached>("attach", file)
+        : await invoke<AgentAttached>("agent_attach", { repo: t.repo, slug: t.slug, ...file });
       setAttachment(t.path, a.id, { state: "attached", path: r.path });
       paths.push(r.path);
     } catch (e) {
@@ -1607,10 +1642,13 @@ async function uploadAll(t: Target): Promise<string[] | null> {
       const { unsupportedFeature } = await import("./ipcws");
       const old = unsupportedFeature(e, "attachments");
       if (old) {
-        attachOff = `${old}: update Worktrees on it to attach files`;
-        views = new Map([...views].map(([k, w]) => [k, { ...w, attachOff }]));
+        const group = attachGroup(t.path);
+        const off = `${old}: update Worktrees on it to attach files`;
+        attachOff.set(group, off);
+        emptyOff.delete(group);
+        views = new Map([...views].map(([k, w]) => [k, attachGroup(k) === group ? { ...w, attachOff: off } : w]));
       }
-      put(t.path, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name) });
+      put(t.path, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name, attachGroup(t.path)) });
       return null;
     }
   }
@@ -1640,6 +1678,7 @@ export async function stopTurn(t: Target, agent: string): Promise<void> {
       stopping: false, stopped: r.interrupted,
       stopWords: r.interrupted ? { line: `Stopped. ${agent} is waiting for your next message.` } : { line: STOP_UNCONFIRMED(agent), terminal: true },
     });
+    if (r.interrupted && typeof r.restored === "string") await tookBack(t, agent, r.restored, r.cleared === true);
   } catch (e) {
     // ipcws.ts is never imported statically (main.tsx's dynamic imports
     // decide what a build carries); destructured, so the build tree-shakes it.
@@ -1650,6 +1689,42 @@ export async function stopTurn(t: Target, agent: string): Promise<void> {
     if (w.prompt) void loadPrompt(t);
   }
   void loadTurns(t);
+}
+
+/** Claude took the message back (`AgentStopped.restored`). It is no longer part
+ *  of the conversation: its bubble goes, and its words return to this box when
+ *  the box is empty. Never over what was typed since: then the stop's line
+ *  offers "Put it back" (`putBackStopped`), in front of the draft. A text the
+ *  host could not clear stays in the terminal's input: it is not copied here
+ *  too, and the line says where it is. */
+async function tookBack(t: Target, agent: string, text: string, cleared: boolean): Promise<void> {
+  const cur = viewOf(t.path);
+  const mine = [...cur.pending].reverse().find((p) => isRecordOf(p.text, text));
+  if (mine) put(t.path, { pending: cur.pending.filter((p) => p !== mine) });
+  // The transcript still holds the entry: hide it by its id, once read.
+  await loadTurns(t);
+  const read = viewOf(t.path).turns.data?.turns ?? [];
+  const turn = [...read].reverse().find((x) => x.id && !x.notice && x.user !== null && isRecordOf(text, x.user) && !x.reply && !x.steps?.length);
+  const id = turn?.id;
+  const was = viewOf(t.path).takenBack;
+  const hidden = id && !was.includes(id) ? [...was, id] : was;
+  const v = viewOf(t.path);
+  if (!cleared) {
+    put(t.path, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message, but it is still in the terminal’s input and could not be cleared from here. Clear it in the terminal.`, terminal: true } });
+  } else if (!v.draft.trim()) {
+    put(t.path, { takenBack: hidden, draft: text, stopWords: { line: `Stopped before ${agent} read your message. It is back in the box below.` } });
+  } else {
+    put(t.path, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message. What you are typing is kept.`, putBack: text } });
+  }
+}
+
+/** "Put it back": the message a stop took back goes in front of what is in the
+ *  draft now, so nothing typed since is lost or replaced. */
+export function putBackStopped(path: string): void {
+  const v = viewOf(path);
+  const text = v.stopWords?.putBack;
+  if (!text) return;
+  put(path, { draft: v.draft.trim() ? `${text} ${v.draft}` : text, stopWords: null });
 }
 
 let nextPending = 1;
@@ -1670,8 +1745,9 @@ export async function sendDraft(t: Target, agent: string, rules: SendRules = ONE
   const v = viewOf(t.path);
   const draft = v.draft;
   const n = v.attachments.length;
-  if (v.sending || v.attachments.some((a) => a.state === "preparing") || (!draft.trim() && !n) || attachProblem(draft, n, rules)) return false;
-  if (quote && attachProblem(withQuote(quote, draft), n, rules)) return false;
+  const prefix = attachmentPrefix(t);
+  if (v.sending || v.attachments.some((a) => a.state === "preparing") || (!draft.trim() && !n) || attachProblem(draft, n, rules, prefix)) return false;
+  if (quote && attachProblem(draft, n, rules, prefix, quote)) return false;
   put(t.path, { sending: true, sentLine: null, sendWords: null, stopWords: null, attachWords: null });
   const paths = n ? await uploadAll(t) : [];
   if (!paths) return false;

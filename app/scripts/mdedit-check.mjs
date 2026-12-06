@@ -80,7 +80,7 @@ export function build(env) {
     Component, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
     applyMd,
     invoke, openInDefaultApp, openUrl, revealItemInDir, Icons,
-    CodeBlock, CtxMenu, DiffView, FindBar, useFileFind, Markdown, useDocPathLinks, useScrollKeep,
+    CodeBlock, CtxMenu, DiffView, FindBar, useFileFind, Markdown, useDocPathLinks, useScrollKeep, useAppearance,
     basename, fileInfo, humanSize, relPath,
     MD_ZOOM_MAX, MD_ZOOM_MIN, clampMdZoom, stepMdZoom,
     h, F,
@@ -184,6 +184,7 @@ const env = {
     // has to exist and answer "no links".
     useDocPathLinks: () => ({ pathLinks: undefined, menu: null }),
     useScrollKeep: () => {},
+    useAppearance: () => "light",
     useFileFind: () => ({
       query: "", setQuery: () => {}, index: 0, count: 0, capped: false,
       caseSensitive: false, setCaseSensitive: () => {}, next: () => {}, prev: () => {},

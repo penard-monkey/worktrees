@@ -1,0 +1,23 @@
+
+────────────────────────────────────────────────────────────────────────────────
+  Resume session (7 of 7)
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │ ⌕ Search…                                                                │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+    repo
+    ↑ 3 more
+    Date
+    1 minute ago · main · 427.9KB
+
+    Cherry
+    2 minutes ago · main · 427.9KB
+
+    Banana
+    2 minutes ago · main · 427.9KB
+
+  ❯ Apple
+    2 minutes ago · main · 427.9KB
+
+
+  Ctrl+A to show all projects · Ctrl+B to only show current branch · Space to
+  preview · Ctrl+R to rename · Type to search · Enter to resume · Esc to close

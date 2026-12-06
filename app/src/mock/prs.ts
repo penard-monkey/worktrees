@@ -58,7 +58,7 @@ export function mockProjectPrs(repo: string, places: PlaceBranch[]): PrsReply {
     case "error": return { ...base, state: "error", message: "error connecting to api.github.com", viewer: null };
   }
   // Only the cdv project carries the full set; the others are quiet repos.
-  const busy = name === "casa-del-valle-monorepo";
+  const busy = name === "cautious-barnacle";
   const open = busy ? OPEN : [];
   const recent = busy ? RECENT : [];
   const bySlug: Record<string, number> = {};

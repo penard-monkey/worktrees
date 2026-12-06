@@ -105,6 +105,16 @@ export function listenMenu(label: string, handler: (m: MenuChosen) => void): Pro
   return tauriListen<MenuChosen>("menu:item", (e) => handler(e.payload), { target: { kind: "WebviewWindow", label } });
 }
 
+/** Hear an event the SHIM sends to this window alone (pane.rs's
+ *  `pane:changed`, `pane:dock`, `pane:show`, sent to main): like the menu bar,
+ *  never the engine's, and targeted, so a window never hears another's. A
+ *  browser page has no shim and never hears one; the harness's mock answers
+ *  through `tauriListen` like the app. */
+export function listenShim<T>(label: string, event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+  if (!("__TAURI_INTERNALS__" in window)) return Promise.resolve(() => {});
+  return tauriListen<T>(event, (e) => handler(e.payload), { target: { kind: "WebviewWindow", label } });
+}
+
 // ── does this window run on the host ────────────────────────────────────────
 
 /** Why this window cannot act on its engine's paths, or null when it can.
@@ -167,7 +177,11 @@ export const CLIENT_LOCAL: readonly string[] = [
  *  `open_companion` opens (or raises) the Ideas companion window, and
  *  `close_companion` closes it when the Ideas beta is turned off;
  *  `window_zoom` is the calling window's own kept zoom and `menu_ideas` puts
- *  the Ideas beta's items in the menu bar. The
+ *  the Ideas beta's items in the menu bar. The `pane_*` ones are pane
+ *  windows' (src-tauri/src/pane.rs): pop a selection out, which window holds
+ *  what, focus one, close one from main, a pane window's own key, Dock to main,
+ *  and a link out of
+ *  a pane window shown in main. The
  *  `remote_*` ones are the remote door's (src-tauri/src/remote.rs): the hosts
  *  this machine is paired with, pairing, the choice of engine, following a
  *  host that moved (its address code), the pinned pipe to a paired host
@@ -177,6 +191,15 @@ export const SHIM_COMMANDS: readonly string[] = [
   "raise_window",
   "open_companion",
   "close_companion",
+  "pane_open",
+  "pane_windows",
+  "pane_focus",
+  "pane_close",
+  "pane_self",
+  "pane_dock",
+  "pane_hold",
+  "pane_retitle",
+  "pane_show_in_main",
   "window_zoom",
   "menu_ideas",
   "remote_hosts",
@@ -523,7 +546,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   "idea_relate", "idea_merge", "idea_combine", "idea_split", "idea_related", "idea_versions", "idea_restore",
   "idea_conversations", "idea_conversation_start", "idea_conversation_resume", "idea_conversation_close",
   "idea_conversation_remove", "idea_conversation_rename", "idea_turns", "idea_turn_text", "idea_tool_call",
-  "idea_prompt", "idea_answer", "idea_answer_text", "idea_answer_many", "idea_send", "idea_interrupt", "idea_term_open",
+  "idea_prompt", "idea_answer", "idea_answer_text", "idea_answer_many", "idea_send", "idea_attach", "idea_interrupt", "idea_term_open",
   // named workspaces (idea board phase 2): desktop only (`workspaces_list`
   // is a device's since iOS phase 1, but not this window's: CONSOLE_SHAPED)
   "workspace_create", "workspace_rename", "workspace_remove", "workspace_set_projects",
@@ -531,7 +554,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   // workspace chats: Claude in a workspace's own folder, desktop only
   "workspace_chats", "workspace_chat_start", "workspace_chat_tidy", "workspace_chat_resume", "workspace_chat_fold", "workspace_chat_close", "workspace_chat_remove",
   "workspace_chat_rename", "workspace_turns", "workspace_turn_text", "workspace_tool_call", "workspace_prompt",
-  "workspace_answer", "workspace_answer_text", "workspace_answer_many", "workspace_send", "workspace_interrupt",
+  "workspace_answer", "workspace_answer_text", "workspace_answer_many", "workspace_send", "workspace_attach", "workspace_interrupt",
   "workspace_term_open",
   // group chat's shares (PR A): the owner's acts and listings
   "share_create", "share_again", "share_allow", "share_remove_guest", "share_stop", "guest_places_hide",
@@ -545,6 +568,10 @@ export const CONSOLE_ROWS: readonly string[] = [
   // and what a plan does (phase 5)
   "plan_set_project", "plan_start", "plan_link_place",
   "workspace_from_plan", "workspace_set_plan", "workspace_link_idea", "workspace_unlink_idea", "workspace_overview",
+  // the Ideas window's chips: the workspaces an idea is linked to
+  "idea_workspaces",
+  // a workspace's linked ideas' conversations, beside its own chats
+  "workspace_idea_conversations", "project_requests", "project_request_answer",
   // A workspace's memory: the host's own folder, the console's.
   "workspace_memory", "workspace_memory_make", "workspace_memory_file", "workspace_memory_image", "workspace_memory_write",
   "workspace_memory_put", "workspace_memory_log", "workspace_memory_diff", "workspace_memory_revert",

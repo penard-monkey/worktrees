@@ -1,0 +1,18 @@
+{
+  "name": "turbo-prompt",
+  "engine": "mlx-whisper",
+  "model": "mlx-community/whisper-large-v3-turbo",
+  "prompt": true,
+  "language": "auto",
+  "delay_ms": null,
+  "realtime_feed": null,
+  "load_s": 0.698,
+  "first_transcription_s": 0.256,
+  "process_start_to_first_text_s": 0.956,
+  "model_size_mb": 1614.0,
+  "first_hyp": "Check why the sync test is failing and tell me what you found before changing anything.",
+  "footprint_mb": 3197.0,
+  "footprint_peak_mb": 3197.0,
+  "mlx_peak_mb": 2553.9,
+  "mlx_active_mb": 1618.3
+}

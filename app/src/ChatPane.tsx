@@ -15,9 +15,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
-  dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp,
+  dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
   promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
-  sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
+  putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
 } from "./chat";
 import { previewOf, type ChoiceWay } from "./chat";
@@ -26,7 +26,7 @@ import { hostSendCaps, remoteHost } from "./ipc";
 // What a screen reader is told (VoiceOver): its own line, so the lanes' imports merge apart.
 import { announcement, gather, hear, promptKeyOf, type Bundle, type ChatView, type Heard } from "./chat";
 // Attachments (docs/proposals/chat-attachments.md): their own line, for the same reason.
-import { addAttachments, attachProblem, removeAttachment, sizeWords, splitAttached, isDesk, type Attachment, type IdeaConv } from "./chat";
+import { addAttachments, attachProblem, removeAttachment, sizeWords, attachmentPrefix, isDesk, type Attachment, type IdeaConv } from "./chat";
 import { loadCommands, ranItems, sendCommand, type SlashCommand } from "./chat";
 import { chatLinkAction } from "./chatlink";
 import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands, menuFor, slashDraft, sourceWord, type Armed } from "./slash";
@@ -39,6 +39,7 @@ import { chatImageNode } from "./chatImageNode";
 import { useDocPathLinks } from "./useDocPathLinks";
 import { BeforeCommit, useStickToBottom } from "./stickToBottom";
 import { escapeDepth, useEscape } from "./useEscape";
+import { attachedKind, splitAttached } from "./attached";
 import "./ChatPane.css";
 
 /** While the agent works, the one visible chat re-reads its turns this often:
@@ -57,12 +58,12 @@ const FIELD_SHARE = 0.4;
  *  enlarge, when it is a picture inside THIS place; every other source is a note
  *  that names it (`imgsrc.ts`, and the host judges the path again). Stable per
  *  place, so `Markdown`'s memo is not defeated by a new function each render. */
-function useChatImage(target: Target, root: string) {
+function useChatImage(target: Target, root: string, cwd?: string) {
   const { repo, slug } = target;
   const idea = isDesk(target);
   // A desk chat has no place for a picture to be in: its images are shown as
   // their alt text, never fetched.
-  return useCallback((src: string, alt: string): ReactNode => (idea ? <span className="chat-img-note">{alt || src}</span> : chatImageNode(src, alt, root, { repo, slug })), [repo, slug, root, idea]);
+  return useCallback((src: string, alt: string): ReactNode => (idea ? <span className="chat-img-note">{alt || src}</span> : chatImageNode(src, alt, root, { repo, slug }, cwd)), [repo, slug, root, idea, cwd]);
 }
 
 /** The focused element, read through shadow roots (the feedback dialog is one). */
@@ -187,7 +188,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   const data = v.turns.data;
   // A Codex command's output, which no rollout keeps, after the transcript's.
-  const items = data ? [...itemsOf(data.turns, v.answered, v.pending, working, v.full), ...ranItems(v.ran)] : [];
+  const items = data ? [...itemsOf(v.takenBack.length ? data.turns.filter((t) => !t.id || !v.takenBack.includes(t.id)) : data.turns, v.answered, v.pending, working, v.full), ...ranItems(v.ran)] : [];
   const lastReply = [...items].reverse().find((it) => it.k === "reply")?.key ?? null;
   const promptKey = promptKeyOf(prompt);
   const { toBottom, fresh, dismiss, take, reveal } = useStickToBottom(scrollRef, !!data, promptKey, lastReply);
@@ -251,6 +252,17 @@ export function ChatPane(props: ChatPaneProps) {
       // Not a failure either: a Claude writes its session file a moment
       // after it starts, and the read is retried until it has.
       body = <p className="chat-note" role="status" data-testid="chat-starting">{agent} is starting…</p>;
+    } else if (waitingOnUnreadScreen(v)) {
+      // The re-reads ran out with no session file and no prompt this app can
+      // read: Claude is on a screen the chat cannot show (a picker or dialog
+      // this app does not know). Say so in plain words, not the raw error.
+      body = (
+        <div className="chat-fallback" role="status" data-testid="chat-unread-screen">
+          <p><b>{agent} is waiting on a screen this app can’t read here.</b> It has not opened a conversation yet. Its terminal shows what it is asking.</p>
+          <button className="ctrl sm with-icon" onClick={props.onTerminal}><Icons.SquareTerminal size={13} /> Open the terminal</button>
+          <button className="ctrl sm" onClick={refresh}>Try again</button>
+        </div>
+      );
     } else if (v.turns.error) {
       body = (
         <div className="chat-fallback" role="alert" data-testid="chat-failed">
@@ -593,14 +605,14 @@ function Shortened(props: { id: string | undefined; what: "reply" | "message"; t
 
 function ChatItem(props: { it: Item; agent: string; target: Target; root: string; reveal: Reveal; fullOff: string | null; full: Record<string, FullRead>; onLink: (href: string) => void; pathLinks: ReturnType<typeof useDocPathLinks>["pathLinks"] }) {
   const { it, agent } = props;
-  const renderImage = useChatImage(props.target, props.root);
+  const renderImage = useChatImage(props.target, props.root, it.k === "reply" ? it.cwd : undefined);
   switch (it.k) {
     case "sep":
       return <li className="chat-sep" title={new Date(it.at * 1000).toLocaleString()}>{dayLabel(it.at)}</li>;
     case "earlier":
       return <li className="chat-note">This turn began before the transcript window: its message isn’t shown.</li>;
     case "user": {
-      const sent = splitAttached(it.text);
+      const sent = splitAttached(it.text, attachmentPrefix(props.target));
       return (
         <li className="chat-row chat-row-user">
           <div className="chat-bubble chat-bubble-user" role="group"
@@ -651,7 +663,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
         </li>
       );
     case "pending": {
-      const sent = splitAttached(it.p.text);
+      const sent = splitAttached(it.p.text, attachmentPrefix(props.target));
       return (
         <li className="chat-row chat-row-user">
           <div className="chat-bubble chat-bubble-user chat-bubble-pending" data-testid="chat-pending">
@@ -686,9 +698,6 @@ function NoticeItem({ it }: { it: Extract<Item, { k: "notice" }> }) {
   }
 }
 
-/** The kind a stored file's extension says (the host chose it from the bytes). */
-const kindOf = (path: string): "image" | "pdf" | "text" =>
-  /\.(png|jpg|gif|webp)$/.test(path) ? "image" : path.endsWith(".pdf") ? "pdf" : "text";
 const KIND_WORD = { image: "Image", pdf: "PDF", text: "Text file" } as const;
 
 /** The files a sent message named, under its text: the host's names, which
@@ -698,8 +707,8 @@ function SentFiles(props: { paths: string[] }) {
     <ul className="chat-sent-files" aria-label={props.paths.length === 1 ? "1 attached file" : `${props.paths.length} attached files`} data-testid="chat-sent-files">
       {props.paths.map((p) => (
         <li key={p} className="chat-sent-file" title={p}>
-          {kindOf(p) === "image" ? <Icons.Image size={12} className="chat-file-kind" /> : <Icons.FileText size={12} className="chat-file-kind" />}
-          <span className="sr-only">{KIND_WORD[kindOf(p)]}: </span>{p.split("/").pop()}
+          {attachedKind(p) === "image" ? <Icons.Image size={12} className="chat-file-kind" /> : <Icons.FileText size={12} className="chat-file-kind" />}
+          <span className="sr-only">{KIND_WORD[attachedKind(p)]}: </span>{p.split("/").pop()}
         </li>
       ))}
     </ul>
@@ -1229,17 +1238,18 @@ function Composer(props: {
   const text = v.draft;
   const files = v.attachments.length;
   const rules = sendRulesFor(props.harness, remoteHost() !== null, hostSendCaps());
+  const prefix = attachmentPrefix(target);
   // A line that starts with `/` is a slash command: the session's own list
   // (`agent_commands`) decides what it may be, and `agent_command` runs it.
   const slash = isDesk(target) ? null : slashDraft(text);
   const cmds = v.commands.data?.commands ?? null;
   const own = slash
     ? (files ? "Files go with a message, not a command: remove them, or write a message." : commandProblem(cmds, text, (a) => draftProblem(a)) ?? (v.commands.error && !cmds ? commandWords(v.commands.error, agent).line : null))
-    : files ? attachProblem(text, files, rules) : draftProblem(text, "message", rules);
+    : files ? attachProblem(text, files, rules, prefix) : draftProblem(text, "message", rules);
   // The quote's own trouble, or the two being too long together: said as the
   // quote's, since removing it is what helps.
   const quote = props.quote?.on ? props.quote.text : null;
-  const withIt = quote && !own ? draftProblem(withQuote(quote, text), "message", rules) : null;
+  const withIt = quote && !own ? attachProblem(text, files, rules, prefix, quote) : null;
   const problem = own ?? (withIt && `With the quote: ${withIt}`);
   const cmd: SlashCommand | null = slash && cmds ? cmds.find((c) => c.name === slash.name) ?? null : null;
   useEffect(() => { if (slash) void loadCommands(target); }, [!!slash, target.session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1404,7 +1414,7 @@ function Composer(props: {
   return (
     <div className={"chat-composer" + (dropping ? " dropping" : "")} data-testid="chat-composer"
       onDragOver={(e) => {
-        if (!withFiles(e) || v.attachOff || isDesk(target)) return;
+        if (!withFiles(e) || v.attachOff) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         setDropping(true);
@@ -1412,9 +1422,9 @@ function Composer(props: {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}
       onDrop={(e) => {
         setDropping(false);
-        if (!withFiles(e) || v.attachOff || isDesk(target)) return;
+        if (!withFiles(e) || v.attachOff) return;
         e.preventDefault();
-        addAttachments(target.path, Array.from(e.dataTransfer.files));
+        addAttachments(target, Array.from(e.dataTransfer.files));
         field.current?.focus({ preventScroll: true });
       }}>
       {props.paneDraft && !props.waiting && !draftIsOwnSend(props.paneDraft.text, v) && (
@@ -1436,15 +1446,15 @@ function Composer(props: {
             same through the remote door. */}
         <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true" data-testid="chat-file-input"
           onChange={(e) => {
-            addAttachments(target.path, Array.from(e.currentTarget.files ?? []));
+            addAttachments(target, Array.from(e.currentTarget.files ?? []));
             e.currentTarget.value = "";
             field.current?.focus({ preventScroll: true });
           }} />
-        {!isDesk(target) && <button className="chat-attach" onClick={() => picker.current?.click()} disabled={v.sending || !!v.attachOff}
+        <button className="chat-attach" onClick={() => picker.current?.click()} disabled={v.sending || !!v.attachOff}
           aria-label={v.attachOff ? `Attach files: ${v.attachOff}` : "Attach files"} title={v.attachOff ?? "Attach files (or paste or drop them here)"}
           data-testid="chat-attach">
           <Icons.Paperclip size={15} />
-        </button>}
+        </button>
         <label htmlFor={`${ids}-f`} className="sr-only">Message {agent}</label>
         <textarea id={`${ids}-f`} ref={field} className="chat-field" rows={1} value={text}
           placeholder={props.waiting ? "Answer the prompt to continue" : dropping ? "Drop to attach" : (isDesk(target) ? (props.to ? `Message ${props.to}` : `Message ${agent}`) : `Message ${agent}, or / for a command`)}
@@ -1458,9 +1468,9 @@ function Composer(props: {
             // An image or a file on the clipboard is an attachment; text
             // pastes as it always has.
             const pasted = Array.from(e.clipboardData?.files ?? []);
-            if (!pasted.length || v.attachOff || isDesk(target)) return;
+            if (!pasted.length || v.attachOff) return;
             e.preventDefault();
-            addAttachments(target.path, pasted);
+            addAttachments(target, pasted);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
@@ -1505,6 +1515,7 @@ function Composer(props: {
         <p id={`${ids}-l`} className={"chat-line" + (alert ? " alert" : "")} role={alert ? "alert" : undefined} data-testid="chat-line">
           {line}
           {joinable && (!v.sendWords || v.sendWords.join) && <> <button className="chat-linkbtn" onClick={() => setDraft(target.path, text.replace(/\s*[\r\n\t]+\s*/g, " ").trim())}>Join into one line</button></>}
+          {v.stopWords?.putBack && !v.sending && !v.stopping && !v.sendWords && <> <button className="chat-linkbtn" onClick={() => putBackStopped(target.path)} data-testid="chat-put-back">Put it back</button></>}
           {said?.terminal && !v.sending && !v.stopping && <> <button className="chat-linkbtn" onClick={props.onTerminal}>Open the terminal</button></>}
         </p>
         <button className="chat-linkbtn chat-refresh" onClick={props.onRefresh} disabled={props.loading} title="Read the transcript and the prompt again">

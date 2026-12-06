@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Pins the chat view's per-place choice, `PlacePanels.agent_view`: ABSENT
 // MEANS CHAT for Claude/Codex and Terminal for pi/kimi, without seeding it.
 //
@@ -48,7 +49,7 @@ const ok = (name, cond, detail = "") => {
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const settingsSrc = read("../src/settings.ts");
-const app = read("../src/App.tsx");
+const app = appSource();
 
 // ── the real settings.ts ────────────────────────────────────────────────────
 // Inlined exactly as dockrail-check.mjs does it (a data: URL has no base for

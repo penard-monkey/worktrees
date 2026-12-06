@@ -79,7 +79,7 @@ async function land(page, tag, name) {
   await page.click("[data-testid=ws-chat-menu]"); await page.click("[data-testid=ws-chat-close]");
   ok(await until(page, () => /Folding into memory…/.test(document.querySelector("[data-testid=ws-chat-folding]")?.textContent ?? ""), null, 700), `${tag} Close folds, and says so at once`);
   ok(await page.locator("[data-testid=ws-chat-col] textarea").count() === 0 && !!(await page.$("[data-testid=chat-list] li")) && await page.locator("[data-testid=ws-chat-folding] button").evaluateAll((b) => b.map((x) => x.textContent).join()) === "Show the terminal,Stop the fold", `${tag} the composer gives way to one line, the steps stay`);
-  ok(/folding…/.test(await row(page, "Release order").innerText()) && await row(page, "Release order").getAttribute("data-state") === "folding" && await row(page, "Release order").locator(".wsc-dot.folding").evaluate((e) => getComputedStyle(e).boxShadow !== "none"), `${tag} its row says folding, with the halo`);
+  ok(/folding…/.test(await row(page, "Release order").innerText()) && await row(page, "Release order").getAttribute("data-state") === "folding" && await row(page, "Release order").locator(".wsc-bubble.folding .wsc-bubble-halo").evaluate((e) => getComputedStyle(e).strokeWidth === "6px"), `${tag} its row says folding, with the halo`);
   ok(!/\d+ ?%|usually|under a minute/i.test(await page.locator("[data-testid=ws-chat-col]").innerText()), `${tag} no percent, and no promise of how long`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsf-folding-${name}.png` });
   ok(await until(page, () => /^Closed and folded into memory\./.test(document.querySelector("[data-testid=ws-chat-ended]")?.textContent ?? "")), `${tag} it lands: closed and folded`);
@@ -205,7 +205,7 @@ async function states(page, tag, name) {
   await row(page, "Release order").click();
   await colOf(page, "Release order");
   ok(await until(page, () => /^The fold did not finish: it wrote no note in five minutes, and the chat is still open\. Memory may hold part of it: 1 file changed\./.test(document.querySelector("[data-testid=ws-chat-fold-failed]")?.textContent ?? "")), `${tag} failed: what memory holds, as the engine counted (${await text(page, "ws-chat-fold-failed")})`);
-  ok(await row(page, "Release order").locator(".wsc-dot.fold-failed").count() === 1 && /fold failed/.test(await row(page, "Release order").innerText()) && await page.locator("[data-testid=ws-chat-col] textarea").count() === 1, `${tag} red in the nav; the chat is open, and takes a message`);
+  ok(await row(page, "Release order").locator(".wsc-bubble.fold-failed").count() === 1 && /fold failed/.test(await row(page, "Release order").innerText()) && await page.locator("[data-testid=ws-chat-col] textarea").count() === 1, `${tag} red in the nav; the chat is open, and takes a message`);
   ok(await page.locator("[data-testid=ws-chat-fold-failed] button").evaluateAll((b) => b.map((x) => x.textContent).join()) === "See memory,Try again,Close without folding", `${tag} with Try again and Close without folding`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsf-failed-${name}.png` });
   await fold(page, ws, rel, "failed", "its Claude exited and wrote no note");

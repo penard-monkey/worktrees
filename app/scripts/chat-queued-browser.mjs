@@ -7,7 +7,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 const base = process.env.CHAT_QUEUED_URL ?? "http://localhost:1451";
 const first = "Layer these two images for the tile.";
 const second = "Give me more options.";
-const place = "/Users/demo/workspace/casadelvalle/casa-del-valle-monorepo/.worktrees/messaging"; // its mock path, for the draft push
+const place = "/Users/demo/workspace/cautious-barnacle/.worktrees/messaging"; // its mock path, for the draft push
 
 function check(ok, message) {
   if (!ok) throw new Error(message);

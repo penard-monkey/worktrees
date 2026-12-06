@@ -7,6 +7,24 @@
 .wsc-dot.busy { background: var(--ok); border-color: var(--ok); }
 .wsc-dot.folding { background: var(--done); border-color: var(--done); box-shadow: 0 0 0 3px color-mix(in srgb, var(--done) 30%, transparent); }
 .wsc-dot.running { border-color: var(--ok); }
+/* The nav's chat rows draw the dot's state as a bubble (`ChatBubble`): the same
+   colour per state, filled where the dot is filled, an outline where it is a
+   ring, the folding halo as a wide translucent stroke behind it (3px out, the
+   dot's box-shadow), and nothing where the dot is nothing (closed). The box is
+   the dot's 8px, so the row and the label do not move; the 12px drawing
+   overhangs it by 2px a side, out of flow. Nothing here animates: neither does
+   the dot. */
+.wsc-bubble { flex: none; position: relative; display: inline-block; width: 8px; height: 8px; color: transparent; }
+.wsc-bubble svg { position: absolute; left: -2px; top: -2px; width: 12px; height: 12px; overflow: visible; pointer-events: none; }
+.wsc-bubble-body { fill: currentColor; stroke: currentColor; stroke-width: 0.5; stroke-linejoin: round; }
+.wsc-bubble-halo { fill: none; stroke: color-mix(in srgb, var(--done) 30%, transparent); stroke-width: 6; stroke-linejoin: round; }
+.wsc-bubble.waiting { color: var(--warn); }
+.wsc-bubble.fold-failed { color: var(--danger); }
+.wsc-bubble.busy { color: var(--ok); }
+.wsc-bubble.folding, .wsc-bubble.checking { color: var(--done); }
+.wsc-bubble.running { color: var(--ok); }
+.wsc-bubble.running .wsc-bubble-body { fill: none; stroke-width: 1.6; }
+.wsc-bubble.ended { visibility: hidden; }
 /* ── the nav's card ── */
 .wsc-nav { padding: 2px 0 4px; border-bottom: 1px solid var(--line); }
 .wsc-nav-h { display: flex; align-items: center; gap: var(--s2); padding: 2px var(--s2) 2px var(--s3); color: var(--txt-dim); font-size: var(--fs-meta); }

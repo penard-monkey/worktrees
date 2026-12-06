@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// The string half of the check: no empty, `.` or `..` component, nothing
 /// absolute, no backslash (a Windows separator that this platform would treat
 /// as an ordinary character in a name), no drive letter, no NUL.
-fn lexically_ok(rel: &str) -> bool {
+pub(crate) fn lexically_ok(rel: &str) -> bool {
     if rel.is_empty() || rel.len() > 1024 || rel.contains('\0') || rel.contains('\\') {
         return false;
     }
@@ -201,11 +201,62 @@ fn why_not(root: &Path, rel: &str, path: &str) -> String {
 /// identity (dev, ino). The returned identity is what `open_place_image`
 /// holds the opened file to.
 pub fn place_image(root: &Path, is_main: bool, path: &str) -> Result<PlaceImageFile, String> {
+    resolve_image(root, is_main, path, path)
+}
+
+/// [`place_image`] for a path written in a REPLY: a relative path is the
+/// agent's, and an agent that `cd`s writes it relative to where its shell was,
+/// not to the place's root (the otterly-go `(main)` chat, 2026-11-25: its
+/// Claude worked in `.worktrees/ot-v1` and linked `.worktrees-attachments/…`).
+/// `cwd` is the reply's own working directory, which a Claude transcript
+/// records on every entry. A relative `path` is tried against it first when it
+/// is an absolute folder INSIDE the place's root (never the root itself, never
+/// `..`), and against the root when that finds nothing (`not found`), so an
+/// agent that linked from the root while standing in `app/` still shows. Any
+/// other refusal of the first try is the answer. Containment is
+/// [`place_image`]'s, unchanged: the cwd only chooses which path it is asked
+/// about, and a hostile one can name no more than the place.
+pub fn place_image_from(root: &Path, is_main: bool, path: &str, cwd: Option<&str>) -> Result<PlaceImageFile, String> {
+    let Some(abs) = cwd_candidate(root, path, cwd) else { return place_image(root, is_main, path) };
+    match resolve_image(root, is_main, &abs, path) {
+        Err(e) if e.starts_with("not found: ") => place_image(root, is_main, path),
+        got => got,
+    }
+}
+
+/// `path` joined onto `cwd`, as an absolute string, when `path` is relative and
+/// `cwd` is a folder strictly inside `root` (by the root as spelled or its
+/// canonical form, as `place_image`'s own absolute rule). None otherwise.
+fn cwd_candidate(root: &Path, path: &str, cwd: Option<&str>) -> Option<String> {
+    let cwd = cwd?.trim();
+    let p = path.trim();
+    if !cwd.starts_with('/') || p.is_empty() || p.starts_with('/') || p.contains("://") || p.starts_with("data:") || cwd.contains('\0') {
+        return None;
+    }
+    let c = Path::new(cwd);
+    if c.components().any(|x| matches!(x, std::path::Component::ParentDir)) {
+        return None;
+    }
+    let canon = std::fs::canonicalize(root).ok();
+    let inside = |r: &Path| c.strip_prefix(r).is_ok_and(|rest| rest.components().next().is_some());
+    if !(inside(root) || canon.as_deref().is_some_and(inside)) {
+        return None;
+    }
+    let mut p = p;
+    while let Some(r) = p.strip_prefix("./") {
+        p = r;
+    }
+    Some(format!("{}/{}", cwd.trim_end_matches('/'), p))
+}
+
+/// `place_image`'s body: resolve `path`, and name `shown` in every refusal
+/// (they differ when `path` was joined onto a cwd).
+fn resolve_image(root: &Path, is_main: bool, path: &str, shown: &str) -> Result<PlaceImageFile, String> {
     use std::os::unix::fs::MetadataExt;
-    let outside = || format!("outside this place: {path}");
+    let outside = || format!("outside this place: {shown}");
     let p = path.trim();
     if p.is_empty() || p.contains('\0') || p.contains("://") || p.starts_with("data:") {
-        return Err(format!("not a file in this place: {path}"));
+        return Err(format!("not a file in this place: {shown}"));
     }
     let mut rel: String = if p.starts_with('/') {
         let canon = std::fs::canonicalize(root).map_err(|_| outside())?;
@@ -219,24 +270,54 @@ pub fn place_image(root: &Path, is_main: bool, path: &str) -> Result<PlaceImageF
     }
     let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let Some((_, mime)) = IMAGE_TYPES.iter().find(|(e, _)| *e == ext) else {
-        return Err(format!("not an image: {path}"));
+        return Err(format!("not an image: {shown}"));
     };
     let Some(file) = safe_under(root, &rel) else {
-        return Err(if lexically_ok(&rel) { why_not(root, &rel, path) } else { outside() });
+        return Err(if lexically_ok(&rel) { why_not(root, &rel, shown) } else { outside() });
     };
-    let md = std::fs::metadata(&file).map_err(|_| format!("not found: {path}"))?;
+    let md = std::fs::metadata(&file).map_err(|_| format!("not found: {shown}"))?;
     if is_main {
         if let Ok(wt) = std::fs::metadata(std::fs::canonicalize(root).map_err(|_| outside())?.join(".worktrees")) {
             let mut up = file.parent();
             while let Some(d) = up {
                 if std::fs::metadata(d).is_ok_and(|m| (m.dev(), m.ino()) == (wt.dev(), wt.ino())) {
-                    return Err(outside());
+                    return Err(main_refusal(root, &file, &rel, shown));
                 }
                 up = d.parent();
             }
         }
     }
     Ok(PlaceImageFile { path: file, mime, dev: md.dev(), ino: md.ino() })
+}
+
+/// Why `(main)` may not show `file`, which lies under its `.worktrees/`. ONE
+/// voice ("outside this place") unless the answer tells nothing the asker could
+/// not see: the path as written is made of REAL folders from `(main)`'s root to
+/// the file (no link crossed, `why_not`'s rule), and the folder under
+/// `.worktrees/` is a place's own tree. Then it says whose tree it is, because
+/// "not found" and "outside" both read as a bug to an owner whose agent saved
+/// the picture there. Kept apart from `resolve_image` so that showing such a
+/// file, if the owner ever says yes, is a change to this function alone.
+fn main_refusal(root: &Path, file: &Path, rel: &str, shown: &str) -> String {
+    let outside = format!("outside this place: {shown}");
+    let mut cur = root.to_path_buf();
+    for part in rel.split('/') {
+        cur.push(part);
+        if std::fs::symlink_metadata(&cur).map_or(true, |m| m.file_type().is_symlink()) {
+            return outside;
+        }
+    }
+    let Ok(wt) = std::fs::canonicalize(root.join(".worktrees")) else { return outside };
+    let mut under = match file.strip_prefix(&wt) {
+        Ok(rest) => rest.components(),
+        Err(_) => return outside,
+    };
+    match (under.next(), under.next()) {
+        (Some(std::path::Component::Normal(slug)), Some(_)) => {
+            format!("in place {}'s tree, not (main)'s: {shown} (the chat of (main) shows only (main)'s own files)", slug.to_string_lossy())
+        }
+        _ => outside,
+    }
 }
 
 /// What `open_place_image` read.
@@ -264,11 +345,12 @@ pub fn open_place_image(
     root: &Path,
     is_main: bool,
     path: &str,
+    cwd: Option<&str>,
     cap: u64,
     have_etag: Option<&str>,
     allow: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<(ImageRead, bool), String> {
-    open_place_image_with(root, is_main, path, cap, have_etag, allow, |p| {
+    open_place_image_with(root, is_main, path, cwd, cap, have_etag, allow, |p| {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(p)
     })
@@ -281,6 +363,7 @@ fn open_place_image_with(
     root: &Path,
     is_main: bool,
     path: &str,
+    cwd: Option<&str>,
     cap: u64,
     have_etag: Option<&str>,
     allow: &dyn Fn(&Path) -> Result<(), String>,
@@ -288,7 +371,7 @@ fn open_place_image_with(
 ) -> Result<(ImageRead, bool), String> {
     use std::io::Read;
     use std::os::unix::fs::MetadataExt;
-    let f = place_image(root, is_main, path)?;
+    let f = place_image_from(root, is_main, path, cwd)?;
     // The caller's own question about the RESOLVED path (a device's path class)
     // comes before the file is opened, read or looked into: nothing about a
     // file it may not read (its size, header or pixel count) is ever said.
@@ -548,7 +631,8 @@ mod tests {
         assert!(ok("shots.png").unwrap_err().starts_with("not found: "));
         // (main)'s root holds every other place's tree
         assert!(place_image(&root, false, ".worktrees/sib/c.png").is_ok());
-        assert!(place_image(&root, true, ".worktrees/sib/c.png").unwrap_err().starts_with("outside this place: "));
+        let e = place_image(&root, true, ".worktrees/sib/c.png").unwrap_err();
+        assert!(e.starts_with("in place sib's tree, not (main)'s: .worktrees/sib/c.png"), "{e}");
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -571,8 +655,107 @@ mod tests {
         let insensitive = root.join(".WORKTREES").exists();
         eprintln!("volume is case-{}sensitive", if insensitive { "in" } else { "" });
         if insensitive {
-            assert_eq!(place_image(&root, true, ".Worktrees/sib/c.png").unwrap_err(), "outside this place: .Worktrees/sib/c.png");
+            let e = place_image(&root, true, ".Worktrees/sib/c.png").unwrap_err();
+            assert!(e.starts_with("in place sib's tree, not (main)'s: .Worktrees/sib/c.png"), "the real folder's name, not the spelling: {e}");
         }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x08\0\0\0\x08";
+
+    /// A reply's relative image is the AGENT's: relative to the cwd its entry
+    /// records, when that is inside the place; the root when nothing is found
+    /// there; and containment is `place_image`'s whatever the cwd says.
+    #[test]
+    fn a_relative_image_resolves_against_the_replys_cwd_inside_the_place() {
+        let base = tmp("cwdimg");
+        let root = base.join("place");
+        let other = base.join("other");
+        fs::create_dir_all(root.join("app/shots")).unwrap();
+        fs::create_dir_all(root.join(".worktrees-attachments/agent")).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(root.join("app/shots/a.png"), PNG).unwrap();
+        fs::write(root.join(".worktrees-attachments/agent/r.png"), PNG).unwrap();
+        fs::write(other.join("secret.png"), PNG).unwrap();
+        fs::write(other.join("a.png"), PNG).unwrap();
+        symlink(&other, root.join("app/away")).unwrap();
+        let canon = fs::canonicalize(&root).unwrap();
+        let app = root.join("app").to_string_lossy().into_owned();
+        let at = |p: &str, cwd: Option<&str>| place_image_from(&root, false, p, cwd).map(|f| f.path.strip_prefix(&canon).unwrap().to_path_buf());
+        // the cwd's own file, and the root's when the cwd has none
+        assert_eq!(at("shots/a.png", Some(&app)).unwrap(), PathBuf::from("app/shots/a.png"));
+        assert_eq!(at(".worktrees-attachments/agent/r.png", Some(&app)).unwrap(), PathBuf::from(".worktrees-attachments/agent/r.png"));
+        assert_eq!(at("./shots/a.png", Some(&format!("{app}/"))).unwrap(), PathBuf::from("app/shots/a.png"));
+        // no cwd, the root itself, or a cwd outside the place: the root's rule, nothing more
+        assert!(at("shots/a.png", None).unwrap_err().starts_with("not found: "));
+        assert!(at("shots/a.png", Some(&root.to_string_lossy())).unwrap_err().starts_with("not found: "));
+        let o = other.to_string_lossy().into_owned();
+        assert!(at("a.png", Some(&o)).unwrap_err().starts_with("not found: "), "a cwd outside the place is not a base");
+        assert!(at("a.png", Some("app")).unwrap_err().starts_with("not found: "), "nor a relative one");
+        // `..` in the cwd, or in the path, is a way out whatever the base
+        assert!(at("a.png", Some(&format!("{app}/../../other"))).unwrap_err().starts_with("not found: "));
+        for bad in ["../../other/secret.png", "../other/secret.png"] {
+            let e = at(bad, Some(&app)).unwrap_err();
+            assert_eq!(e, format!("outside this place: {bad}"), "named as the agent wrote it");
+        }
+        // a link under the cwd is the one voice, existing target or not
+        assert_eq!(at("away/secret.png", Some(&app)).unwrap_err(), "outside this place: away/secret.png");
+        assert_eq!(at("away/none.png", Some(&app)).unwrap_err(), "outside this place: away/none.png");
+        // an absolute path is the root's rule alone: a cwd changes nothing about it
+        assert!(at(&format!("{}/app/shots/a.png", root.display()), Some(&app)).is_ok());
+        assert_eq!(at(&o, Some(&app)).unwrap_err(), format!("outside this place: {o}"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// (main) whose agent worked in another place's tree: the reply's cwd leads
+    /// into `.worktrees/<slug>/`, and the refusal says WHOSE tree that is (a real
+    /// folder inside (main), no link crossed) instead of "not found". Nothing
+    /// behind a link, a case spelling or another route gets a different voice.
+    #[test]
+    fn main_says_whose_tree_an_image_is_in_and_only_when_no_link_is_crossed() {
+        let base = tmp("maincwd");
+        let root = base.join("main");
+        let out = base.join("out");
+        let att = ".worktrees-attachments/agent";
+        fs::create_dir_all(root.join(format!(".worktrees/ot-v1/{att}"))).unwrap();
+        fs::create_dir_all(root.join(format!(".worktrees/lnk/{att}"))).unwrap();
+        fs::create_dir_all(root.join(att)).unwrap();
+        fs::create_dir_all(out.join(att)).unwrap();
+        fs::write(root.join(format!(".worktrees/ot-v1/{att}/a.png")), PNG).unwrap();
+        fs::write(root.join(format!("{att}/own.png")), PNG).unwrap();
+        fs::write(root.join(".worktrees/top.png"), PNG).unwrap();
+        fs::write(out.join(format!("{att}/z.png")), PNG).unwrap();
+        // a place whose folder is a link out, and a link in (main) into a place
+        fs::remove_dir_all(root.join(".worktrees/lnk")).unwrap();
+        symlink(&out, root.join(".worktrees/lnk")).unwrap();
+        symlink(root.join(".worktrees/ot-v1"), root.join("via")).unwrap();
+        let wt = |s: &str| root.join(".worktrees").join(s).to_string_lossy().into_owned();
+        let said = |p: &str, cwd: Option<&str>| place_image_from(&root, true, p, cwd).unwrap_err();
+        let want = |slug: &str, p: &str| format!("in place {slug}'s tree, not (main)'s: {p} (the chat of (main) shows only (main)'s own files)");
+        let rel = format!("{att}/a.png");
+        // the case in the report: cwd in the place's tree, path relative to it
+        assert_eq!(said(&rel, Some(&wt("ot-v1"))), want("ot-v1", &rel));
+        assert_eq!(said(&format!("{}/{rel}", wt("ot-v1")), None), want("ot-v1", &format!("{}/{rel}", wt("ot-v1"))), "absolute: the same");
+        assert_eq!(said(&format!(".worktrees/ot-v1/{rel}"), None), want("ot-v1", &format!(".worktrees/ot-v1/{rel}")), "from the root");
+        // (main)'s own file still shows, from the root or from a cwd with nothing at that name
+        assert!(place_image_from(&root, true, &format!("{att}/own.png"), None).is_ok());
+        assert!(place_image_from(&root, true, &format!("{att}/own.png"), Some(&wt("ot-v1"))).is_ok(), "found in the root once the cwd's tree has no such file");
+        // a file directly under `.worktrees/` is no place's tree
+        assert_eq!(said(".worktrees/top.png", None), "outside this place: .worktrees/top.png");
+        // behind a link: the one voice, whatever is on the other side
+        let lnk = format!(".worktrees/lnk/{att}/z.png");
+        assert_eq!(said(&lnk, None), format!("outside this place: {lnk}"));
+        assert_eq!(said(&rel, Some(&wt("lnk"))), format!("outside this place: {rel}"));
+        let via = format!("via/{rel}");
+        assert_eq!(said(&via, None), format!("outside this place: {via}"), "a link INTO a place's tree is a link");
+        // a case-folded `.Worktrees` is the same folder on APFS, and says the real name
+        if root.join(".WORKTREES").exists() {
+            let p = format!(".Worktrees/ot-v1/{rel}");
+            assert_eq!(said(&p, None), want("ot-v1", &p));
+            assert_eq!(said(&rel, Some(&format!("{}/.Worktrees/ot-v1", root.display()))), want("ot-v1", &rel));
+        }
+        // `..` out of the tree is refused before any of this
+        assert_eq!(said("../x.png", Some(&wt("ot-v1"))), "outside this place: ../x.png");
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -619,7 +802,7 @@ mod tests {
         fs::write(root.join("shots/a.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x08\0\0\0\x08").unwrap();
         let open = |p: &Path| std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(p);
         // no swap: read
-        let (read, unchanged) = open_place_image_with(&root, false, "shots/a.png", 1 << 20, None, &|_| Ok(()), open).unwrap();
+        let (read, unchanged) = open_place_image_with(&root, false, "shots/a.png", None, 1 << 20, None, &|_| Ok(()), open).unwrap();
         assert!(!unchanged && read.bytes.starts_with(b"\x89PNG"), "{read:?}");
         // another file renamed over it in the window
         let swapped = |p: &Path| {
@@ -627,7 +810,7 @@ mod tests {
             fs::rename(root.join("shots/new.png"), p).unwrap();
             open(p)
         };
-        assert_eq!(open_place_image_with(&root, false, "shots/a.png", 1 << 20, None, &|_| Ok(()), swapped).unwrap_err(), "outside this place: shots/a.png");
+        assert_eq!(open_place_image_with(&root, false, "shots/a.png", None, 1 << 20, None, &|_| Ok(()), swapped).unwrap_err(), "outside this place: shots/a.png");
         // a link planted in its place in the window: O_NOFOLLOW refuses it
         fs::write(root.join("shots/b.png"), "x").unwrap();
         let linked = |p: &Path| {
@@ -635,7 +818,7 @@ mod tests {
             symlink(out.join("secret.png"), p).unwrap();
             open(p)
         };
-        let e = open_place_image_with(&root, false, "shots/b.png", 1 << 20, None, &|_| Ok(()), linked).unwrap_err();
+        let e = open_place_image_with(&root, false, "shots/b.png", None, 1 << 20, None, &|_| Ok(()), linked).unwrap_err();
         assert_eq!(e, "outside this place: shots/b.png");
         // ... and WITHOUT O_NOFOLLOW it would have read the secret (what the flag is for)
         fs::remove_file(root.join("shots/b.png")).unwrap();
@@ -645,7 +828,7 @@ mod tests {
             symlink(out.join("secret.png"), p).unwrap();
             std::fs::File::open(p)
         };
-        let e = open_place_image_with(&root, false, "shots/b.png", 1 << 20, None, &|_| Ok(()), follows).unwrap_err();
+        let e = open_place_image_with(&root, false, "shots/b.png", None, 1 << 20, None, &|_| Ok(()), follows).unwrap_err();
         assert_eq!(e, "outside this place: shots/b.png", "the identity check alone refuses a followed link too");
         let _ = fs::remove_dir_all(&base);
     }
@@ -696,11 +879,11 @@ mod tests {
         // end to end: a bomb on disk is refused by the reader, with its note
         let base = tmp("bomb");
         fs::write(base.join("big.png"), hdr_png(10_000, 10_000)).unwrap();
-        let e = open_place_image(&base, false, "big.png", 1 << 20, None, &|_| Ok(())).unwrap_err();
+        let e = open_place_image(&base, false, "big.png", None, 1 << 20, None, &|_| Ok(())).unwrap_err();
         assert!(e.contains("10000×10000") && e.contains("over the 40 limit"), "{e}");
         // a caller that may not read the file is refused BEFORE anything is said
         // about it: a bomb gets the caller's refusal, not its pixel count
-        let e = open_place_image(&base, false, "big.png", 1 << 20, None, &|_| Err("not readable from this device".into())).unwrap_err();
+        let e = open_place_image(&base, false, "big.png", None, 1 << 20, None, &|_| Err("not readable from this device".into())).unwrap_err();
         assert_eq!(e, "not readable from this device");
         // an SVG whose DOCTYPE lies past the first megabyte, and a cut SVG, are refused
         let mut late = b"<svg xmlns='http://www.w3.org/2000/svg'>".to_vec();
@@ -733,7 +916,7 @@ mod tests {
         assert!(check_image(b"<svg>caf\xc3\xa9</svg>", "image/svg+xml", "u8.svg").is_ok(), "real UTF-8 text is fine");
         assert!(check_image(b"\xef\xbb\xbf<svg/>", "image/svg+xml", "bom.svg").is_ok(), "a UTF-8 BOM is fine");
         fs::write(base.join("cut.svg"), vec![b' '; 3000]).unwrap();
-        let e = open_place_image(&base, false, "cut.svg", 2048, None, &|_| Ok(())).unwrap_err();
+        let e = open_place_image(&base, false, "cut.svg", None, 2048, None, &|_| Ok(())).unwrap_err();
         assert!(e.contains("SVG over") && e.contains("refused"), "{e}");
         let _ = fs::remove_dir_all(&base);
     }

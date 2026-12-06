@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Holds group chat to its beta switch (beta.ts, `groupChatBeta`; the owner's
 // decision of 2026-11-14: "merge staging to main and get the changes queued
 // for a beta feature").
@@ -58,7 +59,7 @@ ok(typeof B.groupChatBeta === "function" && B.groupChatBeta({ beta_group_chat: t
   "beta.ts: groupChatBeta answers the switch");
 
 // ── 1. owner surfaces ──
-const app = blank(read("../src/App.tsx"));
+const app = blank(appSource());
 ok(/import \{[^}]*\bgroupChatBeta\b[^}]*\} from "\.\/beta";/.test(app) && /const groupChatOn = groupChatBeta\(settings\);/.test(app),
   "App.tsx: groupChatOn = groupChatBeta(settings)");
 ok(/useEffect\(\(\) => publishGroupChat\(groupChatOn\), \[groupChatOn\]\);/.test(app),

@@ -13,7 +13,8 @@
 //! `typed_line_ok` and empty-composer and no-prompt checks for `idea_send`
 //! and `idea_answer_text` — `agent_send`'s path with a second, console-only
 //! door (C14) — and one lock per conversation where a place has the place
-//! lock. No slash commands and no attachments from this chat (phase S).
+//! lock. Attachments are stored in the conversation's folder and sent
+//! through the same console door. These chats take no slash commands.
 //!
 //! **An ended conversation still reads**: its transcript is found by the
 //! session id the record chose before the launch, so `idea_turns` answers
@@ -22,7 +23,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use worktrees_core::ideasessions::{self as sessions, Conversation, Start};
-use worktrees_core::{activity, tmux};
+use worktrees_core::{activity, ideas, tmux};
 
 use crate::agents::{self, Locus};
 use crate::Ctx;
@@ -39,6 +40,10 @@ fn locus(ctx: &Ctx, id: &str, conv: &str) -> Result<Locus, String> {
 pub struct Listed {
     #[serde(flatten)]
     pub conversation: Conversation,
+    /// The idea whose record holds it: the idea asked for, or an id merged
+    /// into it (its conversations stay in their own record). Every
+    /// conversation row is addressed by this id.
+    pub owner: String,
     /// Its tmux session.
     pub session: String,
     /// `running` (its session is up), `busy`, `waiting` (on the person) or
@@ -58,23 +63,77 @@ fn state_of(live: bool, a: &activity::Activity) -> &'static str {
 /// `idea_conversations`: the idea's conversations, newest first, each with
 /// its state.
 pub fn idea_conversations(ctx: &Ctx, id: String) -> Result<Value, String> {
-    let list = sessions::list_at(ctx.ideas_dir(), &id)?;
+    let (_, owned) = owned_at(ctx.ideas_dir(), &id)?;
     let live = tmux::session_names();
-    let io = ctx.agents.io();
-    let rows: Vec<Listed> = list
-        .into_iter()
-        .map(|c| {
-            let session = sessions::session_name(&c.id);
-            let up = live.contains(&session);
-            let a = if up {
-                io.activity(&Locus::Idea { session: session.clone(), dir: ctx.ideas_dir().to_path_buf(), session_id: c.session_id.clone() })
-            } else {
-                activity::Activity::none()
-            };
-            Listed { state: state_of(up, &a), session, conversation: c }
-        })
-        .collect();
+    let rows: Vec<Listed> = owned.into_iter().map(|(owner, c)| listed(ctx, &live, owner, c)).collect();
     Ok(json!({ "id": id, "conversations": rows }))
+}
+
+/// A conversation with its state: `ended` unless its session is in `live`.
+fn listed(ctx: &Ctx, live: &[String], owner: String, c: Conversation) -> Listed {
+    let session = sessions::session_name(&c.id);
+    let up = live.contains(&session);
+    let a = if up {
+        ctx.agents.io().activity(&Locus::Idea { session: session.clone(), dir: ctx.ideas_dir().to_path_buf(), session_id: c.session_id.clone() })
+    } else {
+        activity::Activity::none()
+    };
+    Listed { state: state_of(up, &a), session, owner, conversation: c }
+}
+
+/// The live idea `id` names (a merged-away id resolves) and its
+/// conversations: its own record's and those of every id merged into it,
+/// each with the idea whose record holds it, newest first.
+pub fn owned_at(root: &std::path::Path, id: &str) -> Result<(ideas::Idea, Vec<(String, Conversation)>), String> {
+    let idx = ideas::list_at(root)?;
+    let d = idx.resolve(id)?.clone();
+    let live = d.id.clone().unwrap_or_default();
+    let mut out = Vec::new();
+    for owner in std::iter::once(live.clone()).chain(idx.absorbed_into(&live)) {
+        out.extend(sessions::list_at(root, &owner)?.into_iter().map(|c| (owner.clone(), c)));
+    }
+    out.sort_by(|a, b| b.1.id.cmp(&a.1.id));
+    Ok((d, out))
+}
+
+/// One idea a workspace links, and its conversations: what the workspace's
+/// Chats list shows beside its own chats (`docs/proposals/ideas-and-workspaces.md`,
+/// slice 1). A reference, never a copy: the conversation stays the idea's.
+#[derive(Serialize)]
+pub struct WsIdea {
+    /// The live idea.
+    pub idea: String,
+    /// The id the workspace holds (its own, or one merged into it).
+    pub held: String,
+    pub title: String,
+    pub conversations: Vec<Listed>,
+}
+
+/// The ideas workspace `ws` links, in its order, each once (two held ids
+/// that resolve to one idea are one entry), with their conversations. An id
+/// that resolves to nothing (a removed idea) is left out: the workspace's
+/// Ideas tab says so.
+pub fn workspace_idea_conversations_in(ctx: &Ctx, ws: &str, live: &[String]) -> Result<Vec<WsIdea>, String> {
+    let file = worktrees_core::workspaces::read_at(ctx.workspaces_file())?;
+    let w = file.workspaces.iter().find(|w| w.id == ws).ok_or_else(|| format!("no workspace {ws}"))?;
+    let mut out: Vec<WsIdea> = Vec::new();
+    for held in &w.ideas {
+        let Ok((d, owned)) = owned_at(ctx.ideas_dir(), held) else { continue };
+        let idea = d.id.clone().unwrap_or_default();
+        if d.kind == ideas::Kind::Plan || out.iter().any(|x| x.idea == idea) {
+            continue;
+        }
+        let conversations = owned.into_iter().map(|(owner, c)| listed(ctx, live, owner, c)).collect();
+        out.push(WsIdea { idea, held: held.clone(), title: d.title.clone(), conversations });
+    }
+    Ok(out)
+}
+
+/// `workspace_idea_conversations`: [`workspace_idea_conversations_in`] with
+/// the sessions tmux has now. Console only: nothing of it reaches a device.
+pub fn workspace_idea_conversations(ctx: &Ctx, id: String) -> Result<Value, String> {
+    let ideas = workspace_idea_conversations_in(ctx, &id, &tmux::session_names())?;
+    Ok(json!({ "id": id, "ideas": ideas }))
 }
 
 /// `idea_conversation_start`: a new conversation on the idea — the history
@@ -156,6 +215,13 @@ pub fn idea_answer_text(ctx: &Ctx, id: String, conv: String, choice: u32, finger
 
 pub fn idea_answer_many(ctx: &Ctx, id: String, conv: String, choices: Vec<u32>, fingerprint: String) -> Result<Value, String> {
     agents::answer_many_at(ctx, &locus(ctx, &id, &conv)?, choices, fingerprint)
+}
+
+/// Store a file in a conversation and answer with its path from Claude's cwd.
+pub fn idea_attach(ctx: &Ctx, id: String, conv: String, name: String, data: String) -> Result<Value, String> {
+    let bytes = worktrees_core::attach::decode(&data)?;
+    let stored = sessions::put_attachment_at(ctx.ideas_dir(), &id, &conv, &name, &bytes)?;
+    Ok(agents::attached_json(stored, &bytes))
 }
 
 /// `idea_send`: `agent_send`'s body, into the conversation's own session.
@@ -292,5 +358,60 @@ mod tests {
         assert_eq!(state_of(true, &busy), "busy");
         assert_eq!(state_of(true, &waiting), "waiting");
         assert_eq!(state_of(true, &activity::Activity::none()), "running");
+    }
+    /// Slice 1: an idea's conversations show in every workspace that links
+    /// it, by reference. One recorded under an id merged into the idea is
+    /// the idea's too, addressed by its own owner; unlinking one workspace
+    /// leaves the other's.
+    #[test]
+    fn a_linked_ideas_conversations_show_in_every_workspace_that_links_it() {
+        use worktrees_core::workspaces as store;
+        let dir = std::env::temp_dir().join(format!("wt-idea-ws-{}", worktrees_core::ulid::new()));
+        let ideas = dir.join("ideas");
+        let wsf = dir.join("workspaces.json");
+        let a = worktrees_core::ideas::create_at(&ideas, "Jellyfin Sharing").unwrap().idea.id.unwrap();
+        let b = worktrees_core::ideas::create_at(&ideas, "Home server GPU").unwrap().idea.id.unwrap();
+        let other = worktrees_core::ideas::create_at(&ideas, "Other").unwrap().idea.id.unwrap();
+        let ca = sessions::prepare_at(&ideas, &a).unwrap();
+        let cb = sessions::prepare_at(&ideas, &b).unwrap();
+        let co = sessions::prepare_at(&ideas, &other).unwrap();
+        let w1 = store::create_at(&wsf, "Jellyfin").unwrap().id;
+        let w2 = store::create_at(&wsf, "Homelab").unwrap().id;
+        let empty = store::create_at(&wsf, "Empty").unwrap().id;
+        store::link_idea_at(&wsf, &w1, &a).unwrap();
+        // Held by b's own id, linked before the merge, and by a's too: one entry.
+        store::link_idea_at(&wsf, &w2, &b).unwrap();
+        store::link_idea_at(&wsf, &w2, &a).unwrap();
+        worktrees_core::ideas::merge_at(&ideas, &a, &b, None, None, None).unwrap();
+        let ctx = crate::Ctx::new(dir.join("cfg"), std::sync::Arc::new(crate::tests::Recorder::default()))
+            .with_agents(agents::Agents::new(std::sync::Arc::new(Ended(None))))
+            .with_ideas_dir(ideas.clone())
+            .with_workspaces_file(wsf.clone());
+        let live = vec![sessions::session_name(&ca.id)];
+        let shape = |ws: &str| -> Vec<(String, String, Vec<(String, String, &'static str)>)> {
+            workspace_idea_conversations_in(&ctx, ws, &live)
+                .unwrap()
+                .into_iter()
+                .map(|i| (i.idea, i.held, i.conversations.into_iter().map(|c| (c.owner, c.conversation.id, c.state)).collect()))
+                .collect()
+        };
+        let mut both = vec![(a.clone(), ca.id.clone(), "running"), (b.clone(), cb.id.clone(), "ended")];
+        both.sort_by(|x, y| y.1.cmp(&x.1));
+        assert_eq!(shape(&w1), vec![(a.clone(), a.clone(), both.clone())]);
+        assert_eq!(shape(&w2), vec![(a.clone(), b.clone(), both.clone())], "the same conversations, once, by the first id it holds");
+        assert!(shape(&empty).is_empty());
+        assert!(!shape(&w1)[0].2.iter().any(|c| c.1 == co.id), "another idea's conversation is not shown");
+        // Each is addressed by its owner, as the Ideas window's rows take it.
+        let listed = idea_conversations_in_owned(&ideas, &a);
+        assert_eq!(listed, both.iter().map(|c| (c.0.clone(), c.1.clone())).collect::<Vec<_>>());
+        store::unlink_idea_at(&wsf, &w1, &a).unwrap();
+        assert!(shape(&w1).is_empty(), "unlinked here");
+        assert_eq!(shape(&w2).len(), 1, "and still there");
+        assert!(workspace_idea_conversations_in(&ctx, "nope", &live).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn idea_conversations_in_owned(root: &std::path::Path, id: &str) -> Vec<(String, String)> {
+        owned_at(root, id).unwrap().1.into_iter().map(|(o, c)| (o, c.id)).collect()
     }
 }

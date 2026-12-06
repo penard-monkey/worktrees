@@ -7,31 +7,44 @@
 // stream instead of `marked.parse()`'s HTML string.
 //
 // Raw HTML in the source is rendered as literal text (visible, inert) rather
-// than dropped — a doc with an <img> tag shows the tag, which is honest.
+// than dropped — EXCEPT images. A host that passes `htmlImages` also gets
+// `<img>`, `<picture>` and their `<p>`/`<div align>`/`<a>` wrappers drawn as the
+// images they are (`htmlimg.tsx`: an inert parse, elements constructed from an
+// allow-list, every image through `renderImage`). Anything else in raw HTML,
+// and any fragment that holds more than images, is still the literal text.
 import { marked, type Token, type Tokens } from "marked";
 import { Fragment, memo, useEffect, useMemo, type ReactNode } from "react";
 import { CodeBlock } from "./CodeView";
+import { renderImageHtml, type Appearance, type ImgSize } from "./htmlimg";
 import { codeSpanHit, textHits, type DocPathHit, type PathLinks } from "./mdpaths";
 import type { PathHit } from "./termlinks";
 
 export type MarkdownProps = {
   src: string;
   /** Relative image sources land here — the viewer loads them off disk. */
-  renderImage?: (src: string, alt: string, title: string | null) => ReactNode;
+  renderImage?: (src: string, alt: string, title: string | null, size?: ImgSize) => ReactNode;
+  /**
+   * Draw raw-HTML images (`<img>`, `<picture>`, and the `<p>`/`<div>`/`<a>`
+   * that wrap only them) through `renderImage`, choosing a `<picture>`'s
+   * `prefers-color-scheme` source by this appearance — the APP's theme, which
+   * the host passes and re-passes when it changes. Needs `renderImage`. Absent:
+   * all raw HTML is literal text. `renderHtml`, when given, decides first.
+   */
+  htmlImages?: Appearance;
   /** Link activation. `href` is verbatim from the doc (may be relative). */
   onLink?: (href: string) => void;
   /** Why a link goes nowhere (it names no file there is): it is drawn dim, with
    *  this as its tooltip. `null`: an ordinary link. */
   linkNote?: (href: string) => string | null;
   /**
-   * Raw HTML in the source. DEFAULT — and the dock's permanent behaviour — is
-   * to render it as literal, visible, inert text (`2026-08-03-files-viewer`
-   * D2: "a doc with an <img> tag shows the tag, which is honest"). That rule is
-   * right for the dock, which renders inside the app's own `tauri://` webview,
-   * where a document's HTML would be a code-execution path INTO the app.
+   * Raw HTML in the source. DEFAULT is to render it as literal, visible, inert
+   * text (`2026-08-03-files-viewer` D2). That rule protects the dock, which
+   * renders inside the app's own `tauri://` webview, where a document's HTML
+   * would be a code-execution path INTO the app — so the dock never hands raw
+   * HTML to a renderer, and its one exception, IMAGES (`htmlImages`), builds
+   * elements from an inert parse and copies no attribute from the document.
    *
-   * It is wrong for the browser viewer, and only because that page is a
-   * different place: a separate loopback origin behind a per-launch token,
+   * The browser viewer is a different place and takes a wider policy: a separate loopback origin behind a per-launch token,
    * under `default-src 'none'; script-src 'self'` with no `'unsafe-inline'`,
    * where a `<script>` or an `onerror=` in a document is already inert. There,
    * a `<p align="center"><img src="logo.svg"></p>` — the way half the READMEs
@@ -108,6 +121,17 @@ export function safeHref(href: string): string | undefined {
   return h; // relative path — resolved against the doc's dir by the caller
 }
 
+/**
+ * A `mailto:` target. `safeHref` refuses it and must keep refusing it, but an
+ * address is not a hazard worth a warning: marked's GFM autolinker makes a link
+ * of every bare email, so drawing it as a struck-through "blocked link" marked
+ * up ordinary prose. Such a link renders as plain text (no href, no strike),
+ * the address as its title; every OTHER refused scheme keeps `.md-link-blocked`.
+ */
+export function isMailto(href: string): boolean {
+  return /^mailto:/i.test(href.trim());
+}
+
 /** GitHub-style heading slug, so `[x](#some-heading)` has something to hit. */
 function slugify(text: string): string {
   return text.toLowerCase().trim()
@@ -141,11 +165,87 @@ function createSlugger(): (text: string) => string {
 // text, which is ugly but bounded.
 const MAX_DEPTH = 40;
 
+// ── raw-HTML images ───────────────────────────────────────────────────────
+/** A run of tokens marked split that is really ONE fragment: see `joinRuns`. */
+type Joined = Tokens.HTML & { parts?: Token[] };
+const OPENER = /^\s*<(a|picture|p|div)\b[^>]*>/i;
+const MAX_RUN = 12;
+const closes = (raw: string, name: string) => new RegExp(`</${name}\\s*>`, "i").test(raw);
+
+/**
+ * marked splits an `<a href><img></a>` into three html tokens, and a
+ * `<picture>`/`<div>` with a blank line inside into html, space, html
+ * (`htmlimg.tsx` lists what was measured). With `htmlImages` on, an opener of
+ * `a`/`picture`/`p`/`div` that has no closing tag of its own is joined with the
+ * tokens up to the one that closes it — but only through html and blank tokens.
+ * A run that meets anything else first (the unbalanced `<div align="center">`
+ * above a paragraph) is left exactly as marked split it. The joined token keeps
+ * its `parts`, so a refusal falls back to each piece's own literal text.
+ */
+function joinRuns(tokens: Token[], ctx: Ctx): Token[] {
+  if (!ctx.htmlImages || !ctx.renderImage) return tokens;
+  const out: Token[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const m = t.type === "html" ? OPENER.exec((t as Tokens.HTML).raw) : null;
+    if (m && !closes((t as Tokens.HTML).raw, m[1])) {
+      let end = -1;
+      for (let j = i + 1; j < tokens.length && j <= i + MAX_RUN; j++) {
+        const u = tokens[j];
+        const raw = (u as Tokens.Generic).raw ?? "";
+        if (u.type === "space" || (u.type === "text" && raw.trim() === "")) continue;
+        if (u.type !== "html") break;
+        if (closes(raw, m[1])) { end = j; break; }
+      }
+      if (end > i) {
+        const parts = tokens.slice(i, end + 1);
+        const joined: Joined = { ...(t as Tokens.HTML), raw: parts.map((p) => (p as Tokens.Generic).raw ?? "").join(""), parts };
+        out.push(joined);
+        i = end;
+        continue;
+      }
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+/** A raw-HTML fragment as the host wants it, or null for the literal text.
+ *  `renderHtml` (the viewer's wider policy) decides first; then, with
+ *  `htmlImages`, the image-only reading. */
+function rawHtml(raw: string, where: "inline" | "block", ctx: Ctx, k: string): ReactNode | null {
+  const own = ctx.renderHtml?.(raw, where);
+  if (own != null) return own;
+  const image = ctx.renderImage;
+  if (!ctx.htmlImages || !image) return null;
+  return renderImageHtml(raw, {
+    appearance: ctx.htmlImages,
+    // The ONE image policy: the call `![alt](src)` makes.
+    image: (src, alt, title, size) => image(src, alt, title, size) ?? <em>{alt}</em>,
+    safeHref,
+    link: (href, kids, key) => {
+      const gone = ctx.linkNote?.(href) ?? null;
+      return (
+        <a key={`${k}-${key}`} className={gone ? "md-link gone" : "md-link"} href={href} title={gone ?? href}
+           onClick={(e) => { e.preventDefault(); ctx.onLink?.(href); }}
+           onAuxClick={(e) => e.preventDefault()}>
+          {kids}
+        </a>
+      );
+    },
+    blocked: (href, kids, key) => isMailto(href) ? (
+      <span key={`${k}-${key}`} title={href.trim().replace(/^mailto:/i, "")}>{kids}</span>
+    ) : (
+      <span key={`${k}-${key}`} className="md-link-blocked" title={`blocked link: ${href}`}>{kids}</span>
+    ),
+  });
+}
+
 // ── inline ────────────────────────────────────────────────────────────────
 function inline(tokens: Token[] | undefined, ctx: Ctx, keyBase = "i", depth = 0): ReactNode {
   if (!tokens) return null;
   if (depth > MAX_DEPTH) return tokens.map((t) => (t as Tokens.Generic).raw ?? "").join("");
-  return tokens.map((t, i) => {
+  return joinRuns(tokens, ctx).map((t, i) => {
     const k = `${keyBase}-${i}`;
     switch (t.type) {
       case "text": {
@@ -181,7 +281,14 @@ function inline(tokens: Token[] | undefined, ctx: Ctx, keyBase = "i", depth = 0)
         if (!href) {
           // Refused scheme (file:, data:, vbscript:, a custom app scheme…).
           // Shown, never linked — and the URL is visible so the reader can
-          // judge it themselves.
+          // judge it themselves. A mailto: is only text (see `isMailto`).
+          if (isMailto(lt.href)) {
+            return (
+              <span key={k} title={lt.href.trim().replace(/^mailto:/i, "")}>
+                {inline(lt.tokens, ctx, k, depth + 1)}
+              </span>
+            );
+          }
           return (
             <span key={k} className="md-link-blocked" title={`blocked link: ${lt.href}`}>
               {inline(lt.tokens, ctx, k, depth + 1)}
@@ -213,8 +320,10 @@ function inline(tokens: Token[] | undefined, ctx: Ctx, keyBase = "i", depth = 0)
         // policy. `?? literal` means a sanitiser that refuses a fragment gets
         // the honest fallback rather than dropping the document's content.
         const raw = (t as Tokens.HTML).raw;
-        const own = ctx.renderHtml?.(raw, "inline");
+        const own = rawHtml(raw, "inline", ctx, k);
         if (own != null) return <span key={k}>{own}</span>;
+        const parts = (t as Joined).parts;
+        if (parts) return <span key={k}>{parts.map((p, j) => <span key={j} className="md-rawhtml">{(p as Tokens.Generic).raw}</span>)}</span>;
         return <span key={k} className="md-rawhtml">{raw}</span>;
       }
       default:
@@ -276,7 +385,7 @@ function pathLink(hits: DocPathHit[], h: PathHit, label: ReactNode, pl: PathLink
 function block(tokens: Token[], ctx: Ctx, keyBase = "b", depth = 0): ReactNode[] {
   const out: ReactNode[] = [];
   if (depth > MAX_DEPTH) return [<pre key="deep" className="md-rawhtml-block">{tokens.map((t) => (t as Tokens.Generic).raw ?? "").join("")}</pre>];
-  tokens.forEach((t, i) => {
+  joinRuns(tokens, ctx).forEach((t, i) => {
     const k = `${keyBase}-${i}`;
     switch (t.type) {
       case "space":
@@ -365,8 +474,13 @@ function block(tokens: Token[], ctx: Ctx, keyBase = "b", depth = 0): ReactNode[]
         break;
       case "html": {
         const raw = (t as Tokens.HTML).raw;
-        const own = ctx.renderHtml?.(raw, "block");
+        const own = rawHtml(raw, "block", ctx, k);
+        const parts = (t as Joined).parts;
         if (own != null) out.push(<div key={k}>{own}</div>);
+        else if (parts) parts.forEach((p, j) => {
+          const r = (p as Tokens.Generic).raw ?? "";
+          if (p.type === "html" && r.trim()) out.push(<pre key={`${k}-${j}`} className="md-rawhtml-block">{r.replace(/\n+$/, "")}</pre>);
+        });
         else out.push(<pre key={k} className="md-rawhtml-block">{raw.replace(/\n+$/, "")}</pre>);
         break;
       }

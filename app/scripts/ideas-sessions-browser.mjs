@@ -1,5 +1,5 @@
-// Browser gate for the Ideas window's conversations (phase S, app/companion/
-// IdeaChat.tsx), in Chromium AND WebKit (the app is WKWebView; the harness is
+// Browser gate for the shared conversations (src/ideas/IdeaChat.tsx),
+// hosted in main and the Ideas window, in Chromium AND WebKit (the app is WKWebView; the harness is
 // Chrome — AGENTS.md), against the mock.
 //
 //   VITE_MOCK=1 vite --port 1477 --strictPort --force           (in app/)
@@ -14,7 +14,7 @@
 //     edit prompt; approving it in the chat changes the idea's file and the
 //     editor shows the new line (clean: reloaded; dirty: "changed under you");
 //   - every call went to an `idea_*` row, never an `agent_*` one; the
-//     composer has no attach button and no slash menu;
+//     composer supports attachments and has no slash menu;
 //   - a second conversation on the same idea; the menu lists both, newest
 //     first, each with its state and start date;
 //   - close ends it: read-only, with Resume, and the transcript still shows;
@@ -36,10 +36,10 @@ const reachable = (page, sel) => page.evaluate((sel) => {
   return !!hit && (hit === el || el.contains(hit));
 }, sel);
 
-async function run(engine, name) {
-  const tag = `[${name}]`;
+async function run(engine, name, host) {
+  const tag = `[${name} ${host}]`;
   const browser = await engine.launch();
-  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: host === "main" ? 1600 : 1200, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   // Every row the page asks, from the mock's door.
@@ -56,9 +56,16 @@ async function run(engine, name) {
     };
     const id = setInterval(() => { if (wrap()) clearInterval(id); }, 5);
   });
-  await page.goto(`${BASE}/companion/index.html?ideas=seed&ideareply=250&ideastick=150`);
-  await page.waitForSelector("[data-testid=ideas-rows] li");
-  await page.click(`[data-idea='${JELLY}'] button.ix-row-main`);
+  if (host === "main") {
+    await page.addInitScript(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: true, restore_last: false })));
+    await page.goto(`${BASE}/?ideas=seed&workspaces=1&folding=0&ideareply=250&ideastick=150`);
+    await page.getByTestId("ideas-rail").click();
+    await page.locator(`[data-scope=unlinked] [data-idea='${JELLY}'] [data-testid=drawer-row-open]`).click();
+  } else {
+    await page.goto(`${BASE}/companion/index.html?ideas=seed&ideareply=250&ideastick=150`);
+    await page.waitForSelector("[data-testid=ideas-rows] li");
+    await page.click(`[data-idea='${JELLY}'] button.ix-row-main`);
+  }
   await until(page, () => document.querySelector(".cm-content"));
 
   // ── the panel, empty ──
@@ -72,7 +79,6 @@ async function run(engine, name) {
   await page.click("[data-testid=idea-conv-first]");
   ok(await until(page, () => document.querySelector("[data-testid=chat] .chat-bubble") && [...document.querySelectorAll(".chat-bubble")].some((b) => b.textContent.includes("What would you like to sharpen first"))), `${tag} the conversation starts and Claude's first turn shows`);
   ok(await until(page, (id) => document.querySelector(`[data-idea='${id}'] [data-testid=ideas-dot]`), JELLY), `${tag} the idea's list row has a dot while it has a live conversation`);
-  ok(!(await page.$("[data-testid=chat-attach]")), `${tag} no attach button in an idea conversation`);
   const ph = await page.getAttribute("[data-testid=chat-field]", "placeholder");
   ok(ph && !ph.includes("/ for a command"), `${tag} the composer offers no slash commands ("${ph}")`);
 
@@ -123,12 +129,41 @@ async function run(engine, name) {
   await page.keyboard.press("Escape");
   ok(await until(page, () => !document.querySelector("[data-testid=idea-conv-list]")), `${tag} Escape closes the menu`);
 
+  const attach = page.getByTestId("chat-attach");
+  const canAttach = await attach.isVisible();
+  ok(canAttach, `${tag} the idea conversation has an attachment button`);
+  const chips = page.getByTestId("chat-sent-files");
+  let sentPaths = [];
+  if (canAttach) {
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), attach.click()]);
+    await picker.setFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("Some notes") });
+    const field = page.getByTestId("chat-field");
+    for (const type of ["paste", "drop"]) {
+      await field.evaluate((el, type) => {
+        const data = new DataTransfer();
+        data.items.add(new File(["More notes"], `${type}.txt`));
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+        el.dispatchEvent(event);
+      }, type);
+    }
+    await field.fill("Read these notes.");
+    await field.press("Enter");
+    await chips.waitFor({ timeout: 6000 });
+    sentPaths = await chips.locator("li").evaluateAll((nodes) => nodes.map((n) => n.title));
+    const sent = await page.evaluate(() => window.__mock.ideaSends().at(-1));
+    const prefix = `.desk/${JELLY}/${sent.conv}/files/`;
+    ok(sentPaths.length === 3 && sentPaths.every((p) => p.startsWith(prefix)), `${tag} pick, paste and drop show the conversation's three files`);
+    ok(sent.id === JELLY && sent.text === `Read these notes. [attached: ${sentPaths.join(", ")}]`, `${tag} idea_send carries those paths in order`);
+  }
+
   // ── close: read-only, transcript still there; resume ──
   await page.click("[data-testid=idea-conv-close]");
   ok(await until(page, () => document.querySelector("[data-testid=idea-conv-ended]") && !document.querySelector("[data-testid=chat-field]")), `${tag} a closed conversation is read-only, with Resume`);
   ok(await until(page, () => [...document.querySelectorAll(".chat-bubble")].some((b) => b.textContent.includes("What would you like to sharpen first"))), `${tag} its transcript still reads`);
   await page.click("[data-testid=idea-conv-resume]");
   ok(await until(page, () => document.querySelector("[data-testid=chat-field]") && !document.querySelector("[data-testid=idea-conv-ended]")), `${tag} Resume brings the composer back`);
+  if (canAttach) ok(JSON.stringify(await chips.locator("li").evaluateAll((nodes) => nodes.map((n) => n.title))) === JSON.stringify(sentPaths), `${tag} the sent files survive close and resume`);
 
   // ── rename, remove (asks first) ──
   await page.click("[data-testid=idea-conv-menu]");
@@ -143,10 +178,10 @@ async function run(engine, name) {
   ok(await until(page, (id) => window.__mock.ideaConvs(id).length === 1, JELLY), `${tag} the second click removes it`);
 
   // ── every call was an idea row ──
-  const agentRows = [...new Set(calls.filter((c) => c.startsWith("agent_")))];
+  const agentRows = [...new Set(calls.filter((c) => host === "main" ? /^agent_(turns|prompt|send|answer|attach)$/.test(c) : c.startsWith("agent_")))];
   ok(agentRows.length === 0, `${tag} no agent_* row was called (${agentRows.join(", ") || "none"})`);
   const ideaRows = new Set(calls.filter((c) => c.startsWith("idea_")));
-  ok(["idea_conversations", "idea_conversation_start", "idea_turns", "idea_prompt", "idea_send", "idea_answer", "idea_conversation_close", "idea_conversation_resume", "idea_conversation_rename", "idea_conversation_remove"].every((c) => ideaRows.has(c)), `${tag} the panel drives the idea rows (${[...ideaRows].sort().join(", ")})`);
+  ok(["idea_conversations", "idea_conversation_start", "idea_turns", "idea_prompt", "idea_send", "idea_attach", "idea_answer", "idea_conversation_close", "idea_conversation_resume", "idea_conversation_rename", "idea_conversation_remove"].every((c) => ideaRows.has(c)), `${tag} the panel drives the idea rows (${[...ideaRows].sort().join(", ")})`);
 
   // ── the main window: the lightbulb ambers while a conversation waits ──
   const main = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -172,12 +207,11 @@ async function run(engine, name) {
   ok(await until(main, () => !document.querySelector("[data-testid=ideas-rail]")?.dataset.waiting), `${tag} main window: and plain again once it is answered`);
   await main.close();
 
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ideas-sessions-${name}.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ideas-sessions-${host}-${name}.png` });
   ok(errors.length === 0, `${tag} no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   await browser.close();
 }
 
-await run(chromium, "chromium");
-await run(webkit, "webkit");
+for (const [name, engine] of Object.entries({ chromium, webkit })) for (const host of ["main", "companion"]) await run(engine, name, host);
 console.log(failed ? `\nideas-sessions-browser: ${failed} failure(s)` : "\nideas-sessions-browser: all good");
 process.exit(failed ? 1 : 0);

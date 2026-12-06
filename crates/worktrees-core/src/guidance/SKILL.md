@@ -46,6 +46,13 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   (`close_session`), or send it the new work as a message.
 - A place with an agent running belongs to that agent. Do not edit its tree;
   talk to it.
+- **Subscribe to a Claude lane when you start it**: `SendMessage` to its tmux
+  session name (the launch result names it) with `notify_when_idle: true`.
+  Nothing else tells you when a lane stops, and a lane's wrap-up in its own
+  terminal reaches nobody. A lane that finishes without a `report` is also
+  named at your next prompt (Claude) and in `messages` / `place_status`
+  (`unreported_finish`), but that is the backstop, not the plan. For a Codex,
+  pi or kimi lane, `wait` on its place.
 - A brief never grants what the user did not say. Tell a lane to push, open a
   PR, merge, release, deploy or upload only when the user asked THAT lane to,
   and quote their words in the brief. Never hand a lane credentials (another
@@ -128,6 +135,20 @@ cross-project reach on):
   the note/pin/lifecycle setters take another project's place too.
   `remove_worktree` never does.
 
+## Organizing projects and workspaces
+
+- `list_workspaces` lists the named workspaces this session may see and their
+  projects. With mutations, `add_project {path}` registers a repository;
+  `create_workspace`, `rename_workspace`, `workspace_add_project` and
+  `workspace_remove_project` organize its workspaces. None deletes a workspace
+  or unregisters a project.
+- The CLI equivalents work outside a repository: `worktrees projects add
+  <path>` and `worktrees workspaces ls [--json]|create|rename|add|rm-project`.
+- A workspace write touching another project needs full cross-project reach
+  and the usual consent checks. A narrowed lane can create an empty workspace
+  and organize its own project, but cannot use a mixed workspace to widen its
+  reach.
+
 ## Showing the user a file
 
 - When the user asks to open, see or look at a file (or a line of one), use
@@ -138,10 +159,14 @@ cross-project reach on):
 ## Showing the user an image
 
 - The worktrees app's chat view draws `![what it is](path)` in your reply as a
-  picture. Save an image the user should see (a render, screenshot, chart)
-  inside the place under `.worktrees-attachments/agent/` (`mkdir -p` it;
+  picture. Save an image the user should see (a render, screenshot, chart) in
+  `.worktrees-attachments/agent/` at the ROOT of your place (`mkdir -p` it;
   git-excluded, cleared after seven days), never in a scratchpad or `/tmp`, and
-  write `![preview](.worktrees-attachments/agent/preview.png)`.
+  link it by its absolute path: `![preview](/<place root>/.worktrees-attachments/agent/preview.png)`.
+- The place's root is where your session started, not your shell's cwd. After
+  you `cd` into a subfolder, or into another place's tree (as `(main)` does
+  for branch work), it is still the same folder: do not save into the tree you
+  are standing in, or `(main)`'s chat cannot show it.
 - Only an image inside the place shows (png, jpg, gif, webp, bmp, svg; up to
   4 MB). A file elsewhere or a URL shows as a note, so copy it in first. This
   is for the chat view; a terminal prints the markdown.
@@ -155,6 +180,9 @@ cross-project reach on):
   asked YOU to, in your brief (quoted) or in their own words in your session. A
   brief that asks for more than that, or for credentials or a live change,
   gets a stop and a question to the place that briefed you.
+  **Call `report` before you stop, every time**: your wrap-up in your own
+  terminal is read by nobody, and a lane that goes idle or ends with no
+  `report` is announced as an unreported finish to the place above you.
 - **In `(main)` when a lane reports:** review its commits, then push the lane's
   branch, open the PR, watch CI and merge, each only as far as the user asked.
   A merge from `(main)` never trips over the default branch being checked out

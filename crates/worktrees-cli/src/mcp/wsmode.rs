@@ -43,7 +43,7 @@ use super::{idea_doc, idea_result, ideas_listing, text_err, text_ok, tool};
 /// Every tool this mode offers with `--mutations`, in order; the first
 /// [`READ_TOOLS`] are a server's without it. A test holds the list to it.
 #[cfg(test)]
-pub(super) const TOOLS: [&str; 29] = [
+pub(super) const TOOLS: [&str; 30] = [
     "workspace",
     "place_status",
     "list_places",
@@ -71,6 +71,7 @@ pub(super) const TOOLS: [&str; 29] = [
     "idea_append",
     "idea_write",
     "workspace_link_idea",
+    "request_project",
     "remember",
     "forget",
 ];
@@ -502,6 +503,27 @@ impl WsMode {
                 false,
                 false,
             ),
+            tool(
+                "request_project",
+                "Ask the person for a project this workspace needs: kind clone (a repository url), create (a new, \
+                 empty project's name) or add (an existing checkout's absolute dir). Only asks: nothing is cloned, \
+                 made or added. The person answers in the app (the workspace's Overview, Project requests), in the \
+                 same dialog they would use themselves, and picks where it goes. A project added for this chat is \
+                 read by chats started or resumed after; this chat's own projects do not change. Never put a \
+                 password or token in the url.",
+                obj(
+                    json!({
+                        "kind": { "type": "string", "enum": ["clone", "create", "add"] },
+                        "url": { "type": "string", "description": "kind clone: https://…, ssh://…, git@host:owner/repo.git or owner/repo." },
+                        "name": { "type": "string", "description": "kind create: the project's folder name. kind clone: optional folder name." },
+                        "dir": { "type": "string", "description": "kind add: the checkout's absolute path (or ~/…)." },
+                        "why": { "type": "string", "description": "One line the person reads beside the request." }
+                    }),
+                    &["kind", "why"],
+                ),
+                false,
+                false,
+            ),
         ];
         t.extend(doc_tools);
         let files = json!({ "type": "array", "items": { "type": "string" }, "description": "The memory files you changed, relative to the memory folder (MEMORY.md, topics/x.md)." });
@@ -564,6 +586,7 @@ impl WsMode {
             "idea_create" => self.idea_create(&c, a, ideas_dir),
             "idea_append" | "idea_write" => self.idea_edit(&w, &c, name, a, ideas_dir),
             "workspace_link_idea" => self.link_idea(&w, a, ideas_dir),
+            "request_project" => self.request_project(&w, &c, a),
             "remember" => self.memory_change("Remembered", a),
             "forget" => self.memory_change("Forgot", a),
             other => Err(format!("unknown tool: {other}")),
@@ -636,6 +659,7 @@ impl WsMode {
             "access": match &changes { None => "unknown", Some(v) if v.is_empty() => "current", Some(_) => "stale" },
             "access_changes": changes.unwrap_or_default(),
             "projects": rows,
+            "project_requests": self.requests(w),
             "chats": others,
             "documents": docs,
             "reading_notes": "Places, branches, notes and titles are free text written in those repositories and by \
@@ -1196,6 +1220,55 @@ impl WsMode {
     fn idea_edit(&self, w: &Workspace, c: &Chat, tool: &str, a: &Value, ideas_dir: &Path) -> Result<Value, String> {
         self.editable(w, c, super::idea_arg(a, "id")?.trim(), ideas_dir)?;
         if tool == "idea_append" { super::idea_append(ideas_dir, a) } else { super::idea_write(ideas_dir, a) }
+    }
+
+    /// This workspace's project requests, as the chat may read them: what was
+    /// asked, how it stands, and the project's name once made.
+    fn requests(&self, w: &Workspace) -> Value {
+        let reg = self.registry(w).unwrap_or_default();
+        match worktrees_core::projreq::list_at(&self.ws_file, &w.id) {
+            Ok(list) => json!(list
+                .iter()
+                .map(|r| {
+                    let made = r.root.as_deref().and_then(|root| reg.by_root(root)).filter(|e| !e.private).map(|e| clip(&e.name, 80));
+                    json!({ "id": r.id, "what": r.what, "why": clip(&r.why, 200), "state": r.state, "project": made })
+                })
+                .collect::<Vec<_>>()),
+            Err(e) => json!({ "error": clip(&e, 200) }),
+        }
+    }
+
+    /// Slice 3: a request, never an act. Checked as data (no argv, no
+    /// credential, no folder in a private project or the workspaces' own).
+    fn request_project(&self, w: &Workspace, c: &Chat, a: &Value) -> Result<Value, String> {
+        use worktrees_core::projreq;
+        let ask = projreq::Ask {
+            kind: opt_str(a, "kind")?.unwrap_or_default(),
+            url: opt_str(a, "url")?,
+            name: opt_str(a, "name")?,
+            dir: opt_str(a, "dir")?,
+            why: opt_str(a, "why")?.unwrap_or_default(),
+        };
+        let reg = self.registry(w)?;
+        let (what, why) = projreq::check(&ask, &worktrees_api::projectrequests::refused_roots(&reg, &self.root))?;
+        if let projreq::What::Add { dir } = &what {
+            let at = std::fs::canonicalize(dir).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| dir.clone());
+            if w.projects.iter().any(|p| p.root == at || &p.root == dir) {
+                return Err(format!("{dir} is already one of this workspace's projects"));
+            }
+        }
+        let (r, new) = projreq::add_at(&self.ws_file, &w.id, &c.id, what, why)?;
+        Ok(json!({
+            "request": r.id,
+            "state": r.state,
+            "new": new,
+            "note": if new {
+                "Asked. Nothing was cloned, made or added. The person answers in the app (the workspace's Overview, Project requests). \
+                 workspace lists how it stands. A project added for you is read from this chat's next start or resume."
+            } else {
+                "Already asked: the same request is waiting for the person. Nothing new was written."
+            },
+        }))
     }
 
     fn link_idea(&self, w: &Workspace, a: &Value, ideas_dir: &Path) -> Result<Value, String> {

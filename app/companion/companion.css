@@ -56,39 +56,6 @@ button.ix-row-main:hover { background: var(--bg-elev); }
 
 /* ── phase S: the open idea's conversations, in the side column ───────────── */
 .ix.ix-with-chat { grid-template-columns: minmax(200px, 280px) minmax(0, 1fr) minmax(320px, 42%); }
-.ix-chat { position: relative; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg-abyss); }
-.ix-chat-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); min-height: 44px; }
-.ix-chat-head .ix-tools { flex: none; }
-.ix-chat-title { flex: 1 1 auto; min-width: 0; background: none; border: 0; padding: 2px 4px; color: var(--txt-hi); font: inherit; text-align: left; cursor: pointer; border-radius: 5px; }
-.ix-chat-title:hover { background: var(--bg-panel); }
-.ix-chat-title-in, .ix-chat-row-in { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
-.ix-chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-bold); }
-.ix-nowrap { white-space: nowrap; flex: none; }
-.ix-chat-menu { position: absolute; top: 44px; left: var(--s2); right: var(--s2); z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: var(--s2);
-  background: var(--bg-panel); border: 1px solid var(--line); border-radius: 8px; max-height: 60%; overflow-y: auto; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
-.ix-chat-menu > .ix-btn-primary { align-self: flex-start; margin-bottom: var(--s1); }
-.ix-chat-row { background: none; border: 0; padding: 4px 6px; border-radius: 5px; color: var(--txt); font: inherit; text-align: left; cursor: pointer; }
-.ix-chat-row:hover, .ix-chat-row.on { background: var(--bg-abyss); }
-.ix-chat-row .ix-row-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ix-chat-menu-foot { display: flex; flex-wrap: wrap; gap: var(--s2); border-top: 1px solid var(--line); margin-top: var(--s1); padding-top: var(--s2); }
-.ix-chat-body { position: relative; flex: 1; min-height: 0; }
-/* The conversation's terminal, under its chat. The split's share is the
-   chat's height; both keep a floor, so neither can be dragged away. */
-.ix-chat-split { display: flex; flex-direction: column; }
-.ix-chat-view { position: relative; flex: 1 1 0; min-height: 200px; }
-.ix-term { flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 100px; background: var(--term-bg); }
-.ix-term-bar { flex: none; height: 7px; cursor: row-resize; background: var(--bg-panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); touch-action: none; }
-.ix-term-bar:hover, .ix-term-bar:focus-visible { background: var(--accent); outline: none; }
-.ix-term-head { flex: none; display: flex; align-items: center; gap: var(--s2); padding: 2px var(--s2); background: var(--bg-panel); border-bottom: 1px solid var(--line); color: var(--txt-hi); font-size: var(--fs-meta); }
-.ix-term-head > span { flex: 1 1 auto; min-width: 0; }
-.ix-term .term-host { border-radius: 0; }
-.ix-chat-ended { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border-top: 1px solid var(--line); color: var(--txt-dim); flex-wrap: wrap; }
-.ix-chat .ix-none { padding: var(--s4); }
-/* A conversation's state: the hue is in the dot, never in the words. */
-.ix-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--txt-mute); box-sizing: border-box; }
-.ix-dot-busy { background: var(--ok); border-color: var(--ok); }
-.ix-dot-waiting { background: var(--warn); border-color: var(--warn); }
-.ix-dot-ended { visibility: hidden; }
 .ix-row-main .ix-dot { margin-right: var(--s1); }
 .ix-head .ix-btn .ix-dot { margin-right: var(--s1); vertical-align: 1px; }
 .chat-img-note { color: var(--txt-dim); font-style: italic; }
@@ -110,6 +77,10 @@ body.dragging .ix-row-main:hover { background: transparent; }
 }
 .ix-dialog-head { margin: 0; color: var(--txt-hi); font-weight: var(--fw-bold); }
 .ix-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); }
+.ix-ws-name { display: grid; gap: var(--s2); }
+.ix-pop-item.ix-ws-option { display: flex; justify-content: space-between; gap: var(--s2); }
+.ix-ws-option-name { overflow: hidden; text-overflow: ellipsis; }
+.ix-ws-option-status { color: var(--txt); font-size: var(--fs-meta); }
 .ix-pick-rows { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
 .ix-split-preview { margin: 0; max-height: 8rem; overflow: auto; padding: var(--s2); border: 1px solid var(--line); border-radius: 5px; background: var(--bg-abyss); color: var(--txt); font-size: var(--fs-meta); white-space: pre-wrap; }
 .ix-check { display: flex; align-items: center; gap: var(--s2); color: var(--txt-hi); font-size: var(--fs-body); }
@@ -174,3 +145,7 @@ body.dragging .ix-row-main:hover { background: transparent; }
 .ix .wsf-link, .ix .wsf-more { border: 0; background: none; padding: 0; color: var(--txt-hi); font: inherit; font-size: var(--fs-meta); text-decoration: underline; cursor: pointer; }
 .ix .ws-ov-none { margin: 0; color: var(--txt); font-size: var(--fs-meta); }
 .ix .ctrl { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-elev); padding: 3px var(--s2); color: var(--txt-hi); font: inherit; font-size: var(--fs-meta); }
+/* The workspaces an idea is linked to, beside "Link to workspace…": a chip each
+   (the plan strip's From chips' shape), its name showing the workspace. */
+.ix-planstrip .ix-ws-head { margin-left: var(--s2); }
+.ix-chip-ws .ix-chip-open { max-width: 12rem; }

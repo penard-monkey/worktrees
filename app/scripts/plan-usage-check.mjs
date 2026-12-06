@@ -1,3 +1,4 @@
+import { appSource } from "./app-source.mjs";
 // Exercise the real normalization and polling hook with a virtual scheduler.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ const js = (await transformWithEsbuild(src, "planUsage.ts", { loader: "ts" })).c
 const model = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
 // The meter's clock tick, sliced from App.tsx rather than restated: the slack
 // above has to outlast it, and a copy here would let the two drift apart.
-const app = fs.readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+const app = appSource();
 const ticks = [...app.matchAll(/^const USAGE_TICK_MS = ([\d_]+);/gm)];
 assert.equal(ticks.length, 1, "expected exactly one USAGE_TICK_MS in App.tsx");
 const USAGE_TICK_MS = Number(ticks[0][1].replaceAll("_", ""));
@@ -162,7 +163,7 @@ test("strip windows are all current limits in stable duration and bucket order",
 // Render the actual row component, including its countdown formatter. A copy of
 // the display rule would miss regressions in the JSX branch itself.
 const rowsSource = app.slice(app.indexOf("function UsageRows("), app.indexOf("function UsageMeter("));
-const etaSource = app.slice(app.indexOf("function fmtEta("), app.indexOf("/** Is anyone actually looking"));
+const etaSource = app.slice(app.indexOf("function fmtEta("), app.indexOf("\n}\n", app.indexOf("function fmtEta(")) + 3);
 const rowJs = (await transformWithEsbuild(etaSource + rowsSource, "rows.tsx", { loader: "tsx" })).code;
 const UsageRows = new Function("React", "Fragment", "expired", `${rowJs}; return UsageRows;`)(React, Fragment, expired);
 test("Claude known resets in the past are not unknown", () => {
@@ -175,7 +176,7 @@ test("Claude known resets in the past are not unknown", () => {
 });
 // From the dispatch table the hook reads (`USAGE_READ`) through the hooks, so
 // the check runs the real per-harness dispatch rather than a stand-in for it.
-const from = app.indexOf("const USAGE_READ"); const to = app.indexOf("function UsageRows(", from);
+const from = app.indexOf("const USAGE_READ"); const to = app.indexOf("\n}\n", app.indexOf("function useUsage(", from)) + 3;
 assert(from >= 0 && to > from && app.indexOf("function useProviderUsage(", from) > from && app.indexOf("function useProviderUsage(", from) < to);
 const hooks = (await transformWithEsbuild(app.slice(from, to), "hooks.ts", { loader: "ts" })).code;
 function host() {

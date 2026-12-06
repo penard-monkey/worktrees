@@ -2,13 +2,12 @@
 //! `worktrees_core::workspaces`. NOT `workspace.rs`, which is today's
 //! "every registered project on this host" (`list_workspace`).
 //!
-//! Desktop only, by the owner's decision (2026-11-08): every row here is
-//! `HostConsole` in serve's table, and there is no MCP tool — save
-//! `workspaces_list`, which a paired device reads PROJECTED since the owner's
-//! lift of 2026-11-25 (serve's `scope::named_workspaces`), and
-//! `workspaces:changed` ([`emit_writes`]). Every row answers
-//! with the whole list, each project joined with the registry so the nav can
-//! say "not registered" without a second call.
+//! Serve's mutating rows here are `HostConsole`; `workspaces_list` is also
+//! read by a paired device PROJECTED (serve's `scope::named_workspaces`), with
+//! `workspaces:changed` ([`emit_writes`]). The CLI and MCP organizing tools
+//! use these same `_in` functions. Every row answers with the whole list, each
+//! project joined with the registry so the nav can say "not registered"
+//! without a second call.
 //!
 //! The registry is READ here, never written: a workspace references a
 //! project and never touches one.
@@ -45,12 +44,17 @@ pub struct WsRow {
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct Workspaces {
     pub workspaces: Vec<WsRow>,
+    /// Only set by workspace creation. Callers can follow up by id even if
+    /// another writer renames or reorders workspaces before the list is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_id: Option<String>,
 }
 
 fn view(ws: &Path, reg: &Path) -> Result<Workspaces, String> {
     let file = store::read_at(ws)?;
     let reg = registry::read_lenient_at(reg);
     Ok(Workspaces {
+        created_id: None,
         workspaces: file
             .workspaces
             .into_iter()
@@ -78,8 +82,10 @@ pub fn list_in(ws: &Path, reg: &Path) -> Result<Workspaces, String> {
 }
 
 pub fn create_in(ws: &Path, reg: &Path, name: &str) -> Result<Workspaces, String> {
-    store::create_at(ws, name)?;
-    view(ws, reg)
+    let made = store::create_at(ws, name)?;
+    let mut list = view(ws, reg)?;
+    list.created_id = Some(made.id);
+    Ok(list)
 }
 
 pub fn rename_in(ws: &Path, reg: &Path, id: &str, name: &str) -> Result<Workspaces, String> {

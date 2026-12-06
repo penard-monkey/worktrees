@@ -166,7 +166,36 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   It refuses a prompt (Esc cancels it), an idle agent (Esc arms Claude's
   `Esc again to clear`; two open rewind) and a draft (Claude then hides
   every hint). Proved on later captures, or `unconfirmed`, never pressed
-  twice.
+  twice. **Its one exception is a second key, `Key::ClearInput` (Ctrl+C),
+  and only for Claude 2.1.332's REWIND** (owner's report, 2026-11-25,
+  `fix/chat-stop-restored-message`): Esc on a message Claude has not
+  answered takes it out of the conversation and puts its text back in
+  Claude's input box, which then refuses every send (`ERR_MID_INPUT`). The
+  box was empty before the press (a drafted composer is refused), so after
+  the press text in it is Claude's restore — but only when the transcript's
+  newest turn is a person's line with no reply whose text, whitespace
+  aside, IS the box's (`restore_proof`: a draft typed meanwhile, an
+  unreadable transcript or a tall box that shows only its last rows clear
+  NOTHING and the stop stays `unconfirmed`). Then, under the same lock, a
+  fresh capture must still show exactly that text, ONE Ctrl+C presses, and
+  the box is proved empty on later captures; the answer carries `restored`
+  (the message) and `cleared`. **Why Ctrl+C**: measured on 2.1.332
+  (`claude-screen/2.1.332/stop-restore/`), Ctrl+U clears only the cursor's
+  ROW of a wrapped draft, Esc twice only arms `esc again to clear` (and on an
+  empty box opens rewind), while Ctrl+C clears a wrapped or multi-line box
+  whole. Its trap is on an EMPTY box: it arms `Press Ctrl-C again to exit`
+  for about a second and a second Ctrl+C quits Claude, so it is pressed
+  only on a box proved non-empty, never retried, never exposed to a client
+  (`Key` stays a closed set), and the audit gets `cleared`, never the text.
+  Codex puts the text back the same way and its Ctrl+C clears it (0.172.0),
+  but nothing records the taken-back message there (no rollout), so there is
+  no cross-check and `agent_interrupt` clears nothing for it; kimi is
+  unmeasured. **A rewind leaves NOTHING in the transcript** until the next
+  prompt, which hangs from the SAME `parentUuid`: `turns::claude` drops a
+  prompt with no user/assistant child that a later prompt shares a parent
+  with (`ClaudeReader::rewound`; the full-history `Indexer` does not), and
+  until then the chat hides the turn by id from `restored`. A QUEUED message
+  is not put back: Esc submits it as the next turn.
 
 - **A place's session is `Project::live_session_in`'s, everywhere**: the
   canonical name, else the session adopted by pane cwd. `close`/`rm`/`doctor`
@@ -250,7 +279,34 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   kept by call id: a mounted bubble
   paints from it in its first frame, which is also why an image arriving below
   the fold does not move a reader (`chat-image-browser.mjs`, Chromium and
-  WebKit). **The rule must be always-on, not skill-only**: the skill loads on demand, and
+  WebKit). **A relative path is the AGENT's, so it carries its cwd** (2026-11-25,
+  the otterly-go `(main)` chat: its Claude did branch work in `.worktrees/ot-v1`,
+  saved there and linked a relative path, and the host looked in `(main)`'s
+  root: "not found"). Claude writes `cwd` on every entry; `turns::Step::Text`
+  carries it (`entry_cwd`: absolute, no control character), `chat.ts` puts it on
+  the reply item, and `read_place_image` takes `cwd` beside `path`.
+  `safepath::place_image_from` joins a RELATIVE path onto it when it lies
+  STRICTLY inside the root (never the root, never `..`), tries that first and
+  the root on `not found` alone; the join only changes which path the same
+  `place_image` is asked about (`resolve_image`; refusals name the path as
+  written), so containment is unchanged and a forged cwd names no more than the
+  place. Codex's rollout has a `cwd` only per turn (the launch folder) and
+  kimi's log was not measured, so they send none; neither does a guest
+  (`shared_image`). **`(main)`'s refusal of a file under `.worktrees/` is
+  `safepath::main_refusal`, kept apart on purpose** (showing such a file, if the
+  owner ever says yes, is a change there alone): when the path as written is
+  real folders from the root to the file it says "in place <slug>'s tree, not
+  (main)'s"; behind a link, and for a file directly under `.worktrees/`, it
+  keeps the one voice. The chat's `![]()` passes `isMain=false` to
+  `chatImageSrc` so the HOST says that (a Read's thumbnail keeps the client's
+  rule, which is how it reaches the call's picture; `ImageView`'s fallback
+  matches both answers). **The save folder is told in absolute form**: the
+  SessionStart hook (`guidance::image_hook_command`) prints
+  `CLAUDE_PROJECT_DIR` (measured on 2.1.332: the directory the session STARTED
+  in, not the git root or a later cd; pane 0 starts in the place root, `(main)`
+  included), and `rules_text` is one string for every place, so pi, Codex and
+  kimi are told in words ("ROOT of your place, not your shell's cwd"), with no
+  path. **The rule must be always-on, not skill-only**: the skill loads on demand, and
   "draw me a potato" never asks for "branch work", while Claude Code's own prompt
   says to keep temporary files in its scratchpad (the owner's sandbox run, with
   no `![]()` in either reply). `guidance::IMAGE_RULE` is a constant that reaches

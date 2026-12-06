@@ -456,7 +456,7 @@ ws_fixture() {
 for l in sys.stdin:
     m=json.loads(l)
     if m.get("id")==2: print(",".join(t["name"] for t in m["result"]["tools"]))')
-  [ "$names" = "workspace,place_status,list_places,read_chat,report,messages,wait,plan_read,ideas_list,idea_read,idea_related,create_worktree,open_place,close_session,send,set_note,set_pin,set_lifecycle,plan_make,plan_add_work,plan_write,plan_start_work,plan_propose_work,idea_create,idea_append,idea_write,workspace_link_idea,remember,forget" ]
+  [ "$names" = "workspace,place_status,list_places,read_chat,report,messages,wait,plan_read,ideas_list,idea_read,idea_related,create_worktree,open_place,close_session,send,set_note,set_pin,set_lifecycle,plan_make,plan_add_work,plan_write,plan_start_work,plan_propose_work,idea_create,idea_append,idea_write,workspace_link_idea,request_project,remember,forget" ]
   grep -qF 'Workspace mode' <<<"$output"
   # The call named no project: refused in words, before anything runs.
   grep -qF 'project is required' <<<"$output"
