@@ -270,10 +270,72 @@ pub fn focus_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, Stri
     }
 }
 
-/// Bring main forward, as `raise_window` does.
+/// Bring main forward, as `raise_window` does, and out of hiding.
 pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let w = app.get_webview_window(winstate::MAIN).ok_or("no main window")?;
+    // Cleared BEFORE the show, not on main's Focused event: Dock to main
+    // raises main and then closes the pane, and that Destroyed can arrive
+    // before the focus does, which would read as the last window gone.
+    MAIN_HIDDEN.store(false, Ordering::SeqCst);
     focus(&w)
+}
+
+// ── closing main while pop-outs are open (owner, 2026-12-06) ────────────────
+// Pop-outs keep the app open: closing main while a pane window is open HIDES
+// main rather than destroying it. Main stays alive, so it keeps owning
+// ui-state.json and the engine's connection (serve's idle stop counts it).
+// The Dock icon (macOS reopen), a pane's Main window and Dock to main show
+// it again (`raise_main`). The app quits when the last window is gone: main
+// hidden, no pane, and no Ideas window. The Ideas window does NOT keep main
+// alive by itself: closing main with only it open closes both, as before.
+
+/// Is main hidden by a close (not merely minimized)?
+static MAIN_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Does closing main hide it, given how many pane windows are open?
+pub fn main_close_hides(panes_open: usize) -> bool {
+    panes_open > 0
+}
+
+/// After a window went: is it the last one, so the app quits?
+pub fn last_window_gone(main_hidden: bool, panes_left: usize, companion_open: bool) -> bool {
+    main_hidden && panes_left == 0 && !companion_open
+}
+
+/// Main's close was asked and not refused: hide it instead when pop-outs are
+/// open. True: hidden, so the close must be prevented.
+pub fn close_main_hides<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if !main_close_hides(windows().len()) {
+        return false;
+    }
+    let Some(w) = app.get_webview_window(winstate::MAIN) else { return false };
+    MAIN_HIDDEN.store(true, Ordering::SeqCst);
+    if let Err(e) = w.hide() {
+        MAIN_HIDDEN.store(false, Ordering::SeqCst);
+        crate::applog("warn", &format!("pane: could not hide main, closing it: {e}"));
+        return false;
+    }
+    crate::applog("info", &format!("pane: main hidden, {} pop-out(s) keep the app open", windows().len()));
+    true
+}
+
+/// A pane window or the Ideas window is gone: with main hidden and nothing
+/// else open, the app quits (through its usual exit, so serve is stopped).
+pub fn window_gone<R: Runtime>(app: &AppHandle<R>) {
+    let hidden = MAIN_HIDDEN.load(Ordering::SeqCst);
+    let companion = app.get_webview_window(crate::companion::LABEL).is_some();
+    if last_window_gone(hidden, windows().len(), companion) {
+        crate::applog("info", "pane: the last window closed with main hidden, quitting");
+        app.exit(0);
+    }
+}
+
+/// The Dock icon was clicked (macOS reopen): a hidden main comes back.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
+    if MAIN_HIDDEN.load(Ordering::SeqCst) {
+        let _ = raise_main(app);
+    }
 }
 
 /// Pop `key` out: focus the window that already holds it (one per selection,
@@ -584,6 +646,18 @@ mod tests {
         hold_in(&panes, &mut held, "pane-901", None).unwrap();
         hold_in(&panes, &mut held, "pane-902", None).unwrap();
         assert_eq!(held_among(&held, ["pane-901", "pane-902"].into_iter()), None, "let go, it closes");
+    }
+
+    /// Closing main with a pop-out open hides it; the app quits only when
+    /// the last window is gone (owner, 2026-12-06).
+    #[test]
+    fn pop_outs_keep_the_app_open_and_the_last_window_quits_it() {
+        assert!(!main_close_hides(0), "no pop-out: main closes, the app quits as always");
+        assert!(main_close_hides(1) && main_close_hides(3), "a pop-out open: main hides");
+        assert!(last_window_gone(true, 0, false), "main hidden, the last pane closed: quit");
+        assert!(!last_window_gone(true, 1, false), "another pane is still open");
+        assert!(!last_window_gone(true, 0, true), "the Ideas window is still open");
+        assert!(!last_window_gone(false, 0, false), "main is showing: a pane closing never quits");
     }
 
     /// A hold that lands after its window is gone (pane_hold is async,

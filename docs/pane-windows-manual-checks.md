@@ -47,7 +47,8 @@ chmod u+w "$D"      # put it back
    `quit guard: quit anyway, the unsaved text in “…” is lost`. This is the
    way out when the held page cannot draw its banner (a hung page). If even
    that fails, ⌥⌘Esc (Force Quit) ends the app; the text is lost.
-9. Close main's window. Main stays, for the same reason.
+9. Close main's window. Main hides (a pop-out is open, section 5) and the
+   held window stays. Click the Dock icon: main is back.
 10. Run the `chmod u+w` line, press **Try again** on the document. It saves.
     The red button now closes the window at once, and ⌘Q quits.
 
@@ -98,3 +99,23 @@ kill <that pid>
    first (main does the same).
 6. In Edit, search for `foo` in a document holding `İstanbul foo`. The match
    selected is `foo` itself, not one character to its right.
+
+## 5. Closing main with a pop-out open
+
+The owner's rule (2026-12-06): pop-outs keep the app open.
+
+1. Pop a lane out. Close main's window (red button or ⌘W). Main hides; the
+   pane stays and the app keeps running. `app.log`:
+   `pane: main hidden, 1 pop-out(s) keep the app open`.
+2. Click the Dock icon. Main comes back where it was.
+3. Close main again, then press **Main window** in the pane. Main comes back.
+   Close main again, then press **Dock to main**: main comes back showing the
+   lane, and the pane closes. The app does not quit.
+4. Close main again, then close the pane. The app quits:
+   `pane: the last window closed with main hidden, quitting`.
+5. With main hidden and the Ideas window open, closing the last pane does not
+   quit; closing the Ideas window then does.
+6. Close main with NO pane open: the app quits, as always.
+7. With main hidden, ⌘Q quits (a held pane still refuses it, section 1).
+
+On Linux there is no Dock icon: a pane's **Main window** brings main back.
