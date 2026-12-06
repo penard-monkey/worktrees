@@ -25,6 +25,7 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 | `--approve-for-me` and `--no-alt-screen` exist | 0.171.0, 2026-11-23 | `codex --help` only; no launch |
 | folder-trust screens | 0.160.1 | fixtures `codex-trust/0.160.1/` |
 | §3 auto-review in a linked worktree (both holes still needed; a TUI lane asked nothing in a 10-step run), §8 hooks review | 0.172.0, 2026-11-27 | by hand, scratch repo, own tmux server (`docs/proposals/harness-permission-modes.md`) |
+| §9 a marked image in an `[attached: path]` line | 0.174.0, 2026-12-06 | `codex exec -s read-only`, scratch folder, no repo |
 | everything else here | 0.157.1, 2026-09-26 | by hand; **not re-run since** |
 
 Use a SCRATCH repo for everything (e.g. `~/.cache/worktrees/worktrees/<tree>/probe`),
@@ -159,3 +160,13 @@ hook and never answers it.
 Answering "Trust this folder?" makes Codex write a `[projects."<path>"]` entry to
 `~/.codex/config.toml`. worktrees never edits that file. Remove the scratch
 repos' entries by hand when you are done.
+
+## 9. A marked image (chat image markup)
+
+- [x] `codex exec --skip-git-repo-check -s read-only "Marked up. [attached: .worktrees-attachments/<name>.png]
+      Describe the attached image…"` over a 320x200 PNG (red circle, white square, blue
+      ground), in a scratch folder. Codex described it correctly. Its rollout holds a
+      `view_image` call and an `input_image`, so it OPENS the file through its own image
+      tool from the path alone: the line is enough, no `-i` flag needed (0.174.0).
+      `codex exec -i/--image FILE` also exists and was not needed. Re-run when codex
+      is upgraded; a model that cannot see images would answer from the words alone.

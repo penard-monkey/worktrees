@@ -4,8 +4,10 @@ title: "Proposal — mark up an image in the chat and send it back"
 
 # Proposal — mark up an image in the chat and send it back
 
-**Status:** research, 2026-12-06, `docs/chat-image-markup-research`. Nothing is
-built and no shipped code was touched. The owner decides §9's questions first.
+**Status:** research, 2026-12-06, `docs/chat-image-markup-research`. **Approved
+and built (slices 1–3, 2026-12-06), same branch, on the owner's answers in §9.**
+Slice 4 (touch and pen on a device) is the iOS client's, and its pointer basics
+are in the editor already.
 
 **The ask** (the owner): "do some research on how we could build in a markup
 editor for images in chatview so so that I can markup an image that worktrees
@@ -512,6 +514,22 @@ its entry point is a button that appears only on an image.
     Should this lane's slices wait for it, or ship desktop first?
 11. **Files tab.** Mark up an image there too? It needs a "send to which lane"
     picker; I left it out.
+
+### The owner's answers (2026-12-06)
+
+"1. build it, 2. sure, 3. yes, 4. no beta flag, 5. this should apply to all LLM
+options." So: the feature is built, hand-rolled with no dependency (§3), shipped
+with no beta flag, and for every harness. Q7–Q11 took the recommendations above
+(16 MP in, 4096 px out; no image answer to a prompt; idea and workspace chats
+out; desktop first, iOS later; no Files-tab entry). Send now is the default only
+when the message box is empty; otherwise the editor only adds (§4.3).
+
+**All harnesses, measured** (2026-12-06): Claude 2.1.337 and Codex 0.174.0 both
+open the PNG from the path in the `[attached: …]` line alone (Codex through its
+`view_image` tool; rows in `claude-paste-manual-checks.md` §10 and
+`codex-manual-checks.md` §9). pi and kimi were not installed here, so they are
+unmeasured; their manual-checks docs say how to measure, and until then the
+numbered notes in the message are their whole feedback.
 
 ## 10. Measurements, and what was NOT measured
 

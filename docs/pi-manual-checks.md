@@ -258,3 +258,15 @@ hand (no LM Studio server was up, so no lane reached a model).
 t kill-server
 rm -rf ~/.pi/agent/sessions/--<mangled scratch path>--
 ```
+
+## A marked image (chat image markup) — NOT MEASURED
+
+`pi` was not installed on the machine that built the feature (2026-12-06), so
+whether it opens a PNG named in an `[attached: <path>]` line is unknown. To measure:
+in a scratch folder with a 320x200 PNG (a red circle and a white square on blue),
+send `Marked up. [attached: <path>]` and ask what the image shows, then read the
+session record for an image part or an image-reading tool call. If it cannot see the
+image from the path, find what does (its image input flag or tool) BEFORE writing any
+pi-specific path; until then the numbered notes in the message are the whole
+feedback, and the chat says nothing more of the picture.
+

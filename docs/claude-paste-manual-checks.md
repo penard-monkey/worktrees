@@ -73,6 +73,12 @@ Read the record, not the screen: `user` entries of the session's transcript unde
    the words, not the tags. Note how long `paste again to expand` lasts after Enter,
    and that Stop says to try again rather than "not working" meanwhile.
 9. Send during a running turn. The queued message must keep its lines in `turns`.
+10. **A marked image** (chat image markup, 2026-12-06, 2.1.337, `claude -p --model haiku
+    --allowed-tools Read`, a scratch folder, `DISABLE_AUTOUPDATER=1`): a message
+    `Markup of x.png: … [attached: .worktrees-attachments/<name>.png]` over a 320x200
+    PNG of a red circle and a white square on blue. Claude's Read opened the file and
+    described the circle, the square and the blue; nothing but the path was sent.
+    Re-run it with a PNG the model could not guess.
 
 Add a fixture directory for the new version, re-pin the table, and update the
 constants if a value moved.
