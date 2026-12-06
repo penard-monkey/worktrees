@@ -125,4 +125,16 @@ The owner's rule (2026-12-06): pop-outs keep the app open.
    goes. `pgrep -fl "worktrees serve"` shows ONE new serve. Space kills a
    minute apart: three starts inside a minute stop the retries.
 
-On Linux there is no Dock icon: a pane's **Main window** brings main back.
+9. Make main full screen with a lane out, click main so it has the keyboard,
+   and press ⌘W (full screen hides the red button). Main leaves full screen,
+   then hides: `pane: main leaves full screen and hides`. No empty black
+   Space is left behind. Click the Dock icon: main comes back full screen.
+   (Hiding a window that owns a full-screen Space left that Space behind,
+   black, with no menu bar and no Dock to leave it by, until this.)
+10. With main hidden and an idea popped out, remove the idea's file from the
+    ideas folder. The pane shows "This idea is gone". Press Close: main comes
+    back and the app keeps running. A pane closing itself (its idea or chat
+    removed elsewhere) is never the last window going.
+
+On Linux there is no Dock icon: a pane's **Main window**, or the Ideas
+window's **Main window** under its list, brings main back.

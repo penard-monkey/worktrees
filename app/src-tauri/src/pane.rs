@@ -278,6 +278,9 @@ pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     // before the focus does, which would read as the last window gone.
     MAIN_HIDDEN.store(false, Ordering::SeqCst);
     let r = focus(&w);
+    if r.is_ok() && WAS_FULL_SCREEN.swap(false, Ordering::SeqCst) {
+        let _ = w.set_fullscreen(true);
+    }
     if r.is_err() && !w.is_visible().unwrap_or(true) {
         // The show failed and main is still off screen: keep saying so, or
         // the last pane closing would leave an app with no window.
@@ -297,6 +300,8 @@ pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 /// Is main hidden by a close (not merely minimized)?
 static MAIN_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Main was full screen when its close hid it: it comes back full screen.
+static WAS_FULL_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Does closing main hide it, given how many pane windows are open?
 pub fn main_close_hides(panes_open: usize) -> bool {
@@ -333,6 +338,35 @@ pub fn close_main_hides<R: Runtime>(app: &AppHandle<R>) -> bool {
     }
     let Some(w) = app.get_webview_window(winstate::MAIN) else { return false };
     MAIN_HIDDEN.store(true, Ordering::SeqCst);
+    if w.is_fullscreen().unwrap_or(false) {
+        // Ordering out a window that owns a full-screen Space leaves that
+        // Space behind, black and empty, with no menu bar and no Dock to leave
+        // it by (measured in the VM, macOS 27). So main leaves full screen
+        // first and hides once it has; `raise_main` puts it back.
+        WAS_FULL_SCREEN.store(true, Ordering::SeqCst);
+        if w.set_fullscreen(false).is_ok() {
+            std::thread::spawn(move || {
+                // tao reports "not full screen" as the exit STARTS, and AppKit
+                // orders the window back in when the slide ends, undoing a hide
+                // sent meanwhile (measured in the VM). So the hide is repeated
+                // while main shows, for as long as the transition can take,
+                // and stops the moment main is brought back (Dock, Main window).
+                let t0 = std::time::Instant::now();
+                let mut hides = 0;
+                while MAIN_HIDDEN.load(Ordering::SeqCst) && t0.elapsed() < std::time::Duration::from_secs(4) {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    if !w.is_fullscreen().unwrap_or(false) && w.is_visible().unwrap_or(false) && MAIN_HIDDEN.load(Ordering::SeqCst) {
+                        let _ = w.hide();
+                        hides += 1;
+                    }
+                }
+                crate::applog("info", &format!("pane: main hidden after leaving full screen ({hides} hide(s), visible: {})", w.is_visible().unwrap_or(false)));
+            });
+            crate::applog("info", &format!("pane: main leaves full screen and hides, {} pop-out(s) keep the app open", windows().len()));
+            return true;
+        }
+        WAS_FULL_SCREEN.store(false, Ordering::SeqCst);
+    }
     if let Err(e) = w.hide() {
         MAIN_HIDDEN.store(false, Ordering::SeqCst);
         crate::applog("warn", &format!("pane: could not hide main, closing it: {e}"));
