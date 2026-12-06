@@ -61,7 +61,7 @@ export const BETA_FEATURES: readonly BetaFeature[] = [
   {
     key: "beta_left_off",
     label: "Where you left off",
-    what: "Still being built: notices your first return after more than six hours away, for a short digest of what changed. The digest panel is not in this build yet.",
+    what: "Shows a short digest when you return after more than six hours away, at most once a day. Adds Where you left off on Home. Shrink the panel to the rail and reopen it any time that day.",
     testId: "beta-left-off",
   },
 ];
@@ -85,6 +85,6 @@ export const workspaceChatsBeta = (s: Pick<Settings, "beta_workspace_chats">): b
  *  betaLive.ts, which App feeds from this helper. */
 export const groupChatBeta = (s: Pick<Settings, "beta_group_chat">): boolean => s.beta_group_chat === true;
 
-/** Where you left off: the return detector only; the digest panel is a later
- *  slice. Its listeners and persistence are inert until this is on. */
+/** Where you left off: the return detector, panel and Home list.
+ *  Its reads, listeners and persistence are inert until this is on. */
 export const leftOffBeta = (s: Pick<Settings, "beta_left_off">): boolean => s.beta_left_off === true;

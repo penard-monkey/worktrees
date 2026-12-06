@@ -255,6 +255,14 @@ async function boot() {
       </AppErrorBoundary>
     </React.StrictMode>,
   );
+  // The DEV marker (devmarker.ts): a build that is not an installed release
+  // says so in every window. Asked of the shim, so the dev stack (a browser,
+  // no shim) has none.
+  if (import.meta.env.VITE_MOCK || (!import.meta.env.VITE_SERVE && "__TAURI_INTERNALS__" in window)) {
+    const { tauriDoor } = await import("./ipc");
+    const { mountDevMarker } = await import("./devmarker");
+    void mountDevMarker((c) => tauriDoor.invoke(c));
+  }
   // The cross-window drag probe (dragprobe.tsx): dev builds only, and only
   // when asked for. Its own root, so the tree above is unchanged.
   if (import.meta.env.DEV) {

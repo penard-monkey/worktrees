@@ -70,6 +70,12 @@ async function boot() {
     document.addEventListener("visibilitychange", () => door.visibility());
     void door.connect();
   }
+  // The DEV marker (devmarker.ts), as in the main window.
+  if (import.meta.env.VITE_MOCK || "__TAURI_INTERNALS__" in window) {
+    const { tauriDoor } = await import("../src/ipc");
+    const { mountDevMarker } = await import("../src/devmarker");
+    void mountDevMarker((c) => tauriDoor.invoke(c));
+  }
   const { Companion } = await import("./Companion");
   // This window is an editor: have it before the first frame, so a document
   // opens with its editor in place. A failed fetch is said by the pane.

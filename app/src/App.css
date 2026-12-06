@@ -2468,6 +2468,16 @@ body.dragging .menu-catch { pointer-events: none; }
 .md-tablewrap { margin: var(--md-s3) 0; overflow-x: auto; }
 .md-table { border-collapse: collapse; font-size: 0.929em; }
 .md-table th, .md-table td { border: 1px solid var(--line); padding: var(--md-s1) var(--md-s3); text-align: left; }
+/* A cell takes back the wrapping its HOST loosened. `.chat-bubble` (and
+   `.hs-read`, `.plan-lead`) set `overflow-wrap: anywhere` for prose, and a
+   cell inherits it: `anywhere` lowers min-content to one character, so
+   table-layout: auto crushed a short column to "Na / me" beside two of prose
+   (fix/chat-table-wrap). `break-word` does not count toward min-content, so a
+   column is never narrower than its longest word, and a table whose words
+   cannot fit scrolls in `.md-tablewrap` above. A `min-width` in ch was
+   measured instead and still broke "Ringleader" and chopped a URL
+   (chat-table-browser.mjs; md-table-check.mjs holds this rule). */
+.md-table th, .md-table td { overflow-wrap: break-word; word-break: normal; }
 .md-table th { background: var(--bg-elev); color: var(--txt-hi); font-weight: var(--fw-med); }
 .md-img img { max-width: 100%; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .md-img-note, .md-rawhtml { color: var(--txt-mute); }
@@ -2540,6 +2550,14 @@ body.dragging .menu-catch { pointer-events: none; }
 }
 
 /* status bar */
+/* Hue in the dot, words in --txt-hi: --warn as text on this strip measured
+   3.7:1 in tokyo-day and 2.6:1 in catppuccin-latte ("an accent token is a
+   FILL, not text"); engine-busy-browser.mjs holds the words to 4.5:1. */
+.engine-busy { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--txt-hi); font-size: var(--fs-meta); }
+.engine-busy-dot { width: 7px; height: 7px; border-radius: var(--r-full); flex: none; background: var(--warn); }
+.engine-busy > [role="status"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.engine-busy-dismiss { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; padding: 4px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.engine-busy-dismiss:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 1px; }
 /* What is left of the status bar: one row under the terminal, rendered only
    when it is the usage meter's host (the status chip and the remote-access
    notice follow the meter here). The branch switcher moved to the header chip
@@ -4397,6 +4415,40 @@ html[data-guides="off"] .lane-rails { display: none; }
 .status-cluster .lane-line.link:hover { color: var(--txt-hi); }
 /* A nav row renamed in place (RowNameField): row-sized, not header-sized. */
 .row .row-name-input { max-width: none; width: 100%; box-sizing: border-box; font-size: var(--fs-row); font-weight: var(--fw-med); }
+
+/* Where you left off: fixed beside the rail, outside all clipping hosts. */
+.lop-panel {
+  position: fixed; z-index: 35; width: calc(24 * var(--ui-rem));
+  max-width: calc(100vw - var(--rail-w) - 2 * var(--s4));
+  max-height: calc(100vh - var(--s4));
+  /* A column whose rows alone scroll: the close button and the actions stay
+     in view however short the window or high the update bubble sits. */
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-panel); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); box-shadow: var(--shadow-float); padding: var(--s3);
+  color: var(--txt-hi);
+}
+.lop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s2); }
+.lop-head h2 { margin: 0; font-size: var(--fs-body); }
+.lop-rows { display: flex; flex-direction: column; gap: var(--s1); }
+.lop-panel > * { flex: none; }
+.lop-panel > .lop-rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.lop-row { display: block; width: 100%; min-width: 0; text-align: left; font: inherit; color: var(--txt-hi); background: transparent; border: 1px solid transparent; border-radius: var(--r-sm); padding: var(--s2); cursor: pointer; }
+.lop-row:hover, .lop-row.highlighted { background: var(--bg-elev); border-color: var(--line-strong); }
+.lop-row:focus-visible { outline: 2px solid var(--line-field); outline-offset: -2px; }
+.lop-row-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.lop-project { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-meta); color: var(--txt-dim); }
+.lop-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--txt-dim); }
+.lop-dot.waiting { background: var(--warn); }
+.lop-dot.finished { background: var(--done); }
+.lop-dot.pr { background: var(--accent); }
+.lop-dot.draft { background: var(--hue-teal); } /* not --ai: --done IS --ai, and finished has it */
+.lop-dot.at-risk { background: var(--danger); }
+.lop-title { font-weight: 600; }
+.lop-line { font-size: var(--fs-meta); color: var(--txt-dim); }
+.lop-note { margin: var(--s2) 0 0; font-size: var(--fs-meta); color: var(--txt-dim); }
+.lop-actions { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.lop-home { min-width: 0; }
 
 /* ── pane windows (pane.rs): a place popped out of main ── */
 /* The nav row's mark: dim, a glyph beside the name, not a status. */

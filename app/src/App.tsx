@@ -13,8 +13,8 @@ import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsa
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -47,6 +47,8 @@ import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
 import { type McpStatus } from "./McpPanel";
 import { dismissPatch, pendingOffers, type Offer } from "./offers";
 import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
+import { LeftOffHome, LeftOffPanel, useLeftOff } from "./LeftOffPanel";
+import { localDay } from "./leftoff";
 import { UpdateBubble } from "./UpdateBubble";
 import type { CatId } from "./SettingsSheet";
 import { driftedSlugs, InitBanner, issueCount, ProjectSheet, remedies, reportFailed, StrayBanner, type DoctorReport, type InitSuggestion } from "./ProjectSheet";
@@ -69,7 +71,7 @@ import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerInd
 import { useNavDrag, type DragItem } from "./navdrag";
 import { VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey, type NavView, type WsColor, type WsDef, type WsHit, type WsList, EVERYTHING_ELSE_ID, everythingElse } from "./workspaces";
 import { groupChatBeta, ideasBeta, leftOffBeta, workspaceChatsBeta } from "./beta";
-import { reduceReturning, type ReturnEvent, type ReturningState } from "./returning";
+import { markShown, reduceReturning, type ReturnEvent, type ReturningState } from "./returning";
 import { wireMenu } from "./menu";
 import { zoomDir } from "./zoomkeys";
 import { publishGroupChat } from "./betaLive";
@@ -3637,7 +3639,9 @@ function App() {
   }, []);
   // bumps on places:changed → the dock's file viewer re-reads from disk when clean.
   const [placesToken, setPlacesToken] = useState(0);
-  const leftOffOn = leftOffBeta(settings);
+  // The digest is the host console's alone (the row refuses a paired device),
+  // so a window driving a paired host has no panel and keeps Home's resume list.
+  const leftOffOn = leftOffBeta(settings) && remoteHost() === null;
   returnEventRef.current = (event) => {
     if (!settingsReady || !leftOffOn) return;
     const now = Date.now();
@@ -3691,10 +3695,14 @@ function App() {
     // engine banner (EngineGate) already says — and the log it would go to is
     // the engine's. A toast per failed poll would only bury the banner.
     if (engineState().kind !== "up") return;
+    // invoke already recorded the request and congestion count for the rail.
+    // Logging this via invoke would add traffic to the overloaded connection.
+    if (e === "busy") return;
     const m = String(e);
     setErr(m);
     invoke("log_event", { level: "error", msg: m }).catch(() => {});
   }, []);
+  const engineBusy = useSyncExternalStore(listenEngineBusy, engineBusyState);
   // Settings → General → Beta features (beta.ts): the Ideas window and named
   // workspaces. Every surface of either asks THIS, never the settings key.
   const ideasOn = ideasBeta(settings);
@@ -4898,7 +4906,7 @@ function App() {
         if (!result.ok) setErr(result.output || "Could not close the other agent session.");
         else { setActiveProvider(settings.default_provider); void refresh(); }
       })
-      .catch((e) => setErr(String(e)));
+      .catch(fail);
   }, [sel?.repo, sel?.slug, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
   const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
@@ -6392,6 +6400,20 @@ function App() {
     closeCtx();
   };
 
+  const [leftOffAnchor, setLeftOffAnchor] = useState<HTMLButtonElement | null>(null);
+  const leftOff = useLeftOff(settingsReady && leftOffOn, leftOffReturn, () => {
+    returningRef.current = markShown(returningRef.current, localDay());
+    const next: Settings = {
+      ...settingsRef.current,
+      left_off_last_active: returningRef.current.lastActive ?? undefined,
+      left_off_shown_day: returningRef.current.shownDay ?? undefined,
+    };
+    settingsRef.current = next;
+    setSettings(next);
+    saveSettings(next);
+    setLeftOffReturn(null);
+  }, selectSlug, () => setLeftOffReturn(null));
+
   // ── pane windows: the acts (state is declared above `selected`) ──
   /** Pop out is offered with the Ideas beta on (one switch, §6) and never on a
    *  window that drives a paired host (D11). */
@@ -6475,7 +6497,7 @@ function App() {
       const status = await invoke<{ codex_bin: string | null }>("codex_mcp_status");
       if (status.codex_bin) return true;
       setCodexInstallPrompt(true);
-    } catch (e) { setErr(String(e)); }
+    } catch (e) { fail(e); }
     return false;
   };
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
@@ -9762,6 +9784,7 @@ function App() {
         {/* Renders nothing unless the widget initialized, so a build with no
             Orfis configuration leaves the rail exactly as it was. */}
         <FeedbackRailButton />
+        {leftOffOn && leftOff.state.mode !== "none" && <button ref={setLeftOffAnchor} className="rail-icon" title="Where you left off" aria-label="Where you left off" data-testid="left-off-rail" onClick={() => void leftOff.controller.reopen()}><Icons.ListChecks size={17} /></button>}
         <button ref={setGearEl} className={"rail-icon" + (railAlert ? " upd" : "")} data-track="settings" title={railTitle} onClick={() => openSettings()}><Icons.Settings size={17} /></button>
       </nav>
 
@@ -10028,6 +10051,9 @@ function App() {
                     <span className="chip"><span className="dot" style={{ background: "var(--ok)" }} /> {stats.live} live</span>
                     <span className="chip"><span className="dot" style={{ background: "var(--dirty)" }} /> {stats.dirty} dirty</span>
                   </div>
+                  {/* With the switch off this is the resume list and nothing is asked;
+                      on, the list stays until the digest has rows to show. */}
+                  <LeftOffHome on={leftOffOn} select={selectSlug}>
                   <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
                   <div className="resume">
                     {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
@@ -10049,6 +10075,7 @@ function App() {
                       </div>
                     ))}
                   </div>
+                  </LeftOffHome>
                 </div>
               </div>
         )}
@@ -11014,6 +11041,7 @@ function App() {
         also carries the status chip and the remote-access notice wherever the
         footer does not (`statusChipHost`, `remoteNoticeHost`). Nothing to
         carry, no row — an empty 26px band would be worse than no band. */}
+    {leftOffOn && leftOff.state.mode === "open" && <LeftOffPanel state={leftOff.state} controller={leftOff.controller} anchor={leftOffAnchor} side={mirrored ? "right" : "left"} avoidBubble={!!bubble && !settingsOpen} />}
     {bubble && !settingsOpen && (
       <UpdateBubble
         items={bubble.items} releaseTag={bubble.releaseTag} appVersion={upd?.app_version} cliVersion={upd?.cli_version}
@@ -11023,8 +11051,17 @@ function App() {
         onDismiss={() => dismissBubble(bubble.key)}
       />
     )}
-    {((settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
+    {(engineBusy || (settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
       <div className="usage-strip">
+        {engineBusy && (
+          <span className="engine-busy" data-testid="engine-busy">
+            <span className="engine-busy-dot" aria-hidden="true" />
+            <span role="status" title={engineBusyText(engineBusy, (at) => new Date(at).toLocaleTimeString()).title}>
+              {engineBusyText(engineBusy, (at) => new Date(at).toLocaleTimeString()).line}
+            </span>
+            {engineBusy.count > 0 && <button type="button" className="engine-busy-dismiss" aria-label="Dismiss engine busy notice" onClick={clearEngineBusy}><Icons.X size={12} /></button>}
+          </span>
+        )}
         {settings.usage_place === "strip" && usage.info && (
           <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="line" side="up" />
         )}

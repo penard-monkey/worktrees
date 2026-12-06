@@ -1675,6 +1675,31 @@ function mockLinkTurns(now: number, place: string): MockTurn[] {
   ].join("\n\n");
   return [{ at: now - 120, user: "Show me the prototype.", truncated: false, steps: [{ kind: "text", at: now - 116, text }], reply: text, tools: [] }];
 }
+// `?turns=table` (fix/chat-table-wrap): the reply the report showed, a
+// 3-column table whose first column holds one short word per row and whose
+// others hold prose and inline code, plus a prose line with a long URL and an
+// inline code span, and a second table whose cells are one unbreakable token
+// each, too wide for any bubble. `chat-table-browser.mjs` measures them.
+function mockTableTurns(now: number): MockTurn[] {
+  const text = [
+    "I checked the shortlist and tried new spellings.",
+    "### The shortlist",
+    "| Name | Products already using it | Domains |",
+    "| --- | --- | --- |",
+    "| Hecaton | I found no product. Microsoft's SQL Server has an in-memory engine nicknamed \"Hekaton\" (with a k), which is old and in a different field. | `.com` registered 2007; `.app`, `.dev` and `.ai` taken (`.ai` registered June 2025). `gethecaton.com` registered April 2026, possibly Bret? Still free: `usehecaton.com`, `tryhecaton.com`, `hecatonapp.com` |",
+    "| Pitwall | I found no product. | `pitwall.com` (1997), `getpitwall.com`, `usepitwall.com` and `pitwallapp.com` are all taken, so someone likely has plans for it. |",
+    "| Juggler | Taken in our exact space. Juggler is an open-source desktop app for AI coding agents, and AI Juggler is a Mac app that manages several coding agents. | — |",
+    "| Brigade | Taken in our space. brigade.lol sets up AI teammates on top of Claude Code and Codex, and `brigade-cli` controls several coding agents at once. | — |",
+    "| Ringleader | A business phone service and an ad company use it, both in other fields. | `.com`, `.app` and `.dev` all taken |",
+    "",
+    "A long link in prose: https://example.com/a/very/long/path/that/never/breaks/on/its/own/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa and `a_very_long_inline_code_span_with_no_break_opportunity_anywhere_in_it_at_all_whatsoever_xxxxxxxxxxxxxxxx`.",
+    "",
+    "| Key | Value |",
+    "| --- | --- |",
+    "| url | https://example.com/another/very/long/path/with/no/spaces/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb |",
+  ].join("\n");
+  return [{ at: now - 120, user: "Check the shortlist.", truncated: false, steps: [{ kind: "text", at: now - 116, text }], reply: text, tools: [] }];
+}
 // `?turns=cut` gives every Claude and Codex place turns the host shortens
 // (`mockHostShort`): a 10,000-character reply whose last sentence is past the
 // cut; a turn whose later `text` steps the host drops, the question among
@@ -1854,6 +1879,11 @@ function mockTurnsAt(repo: string, slug: string) {
   }
   if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "images") {
     t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1", new URLSearchParams(location.search).get("imgcwd") === "1");
+    mockTurns.set(key, t);
+    return t;
+  }
+  if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "table") {
+    t = mockTableTurns(now);
     mockTurns.set(key, t);
     return t;
   }
@@ -4004,6 +4034,15 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "raise_window":
       mockRaises += 1;
       return null;
+    // The DEV marker (devmarker.ts): a release answers null. `?devmarker` draws
+    // a sandbox's, `?devmarker=real` one run with WORKTREES_DEV_ALLOW_REAL=1.
+    case "dev_build": {
+      const dm = new URLSearchParams(location.search).get("devmarker");
+      if (dm === null) return null;
+      return dm === "real"
+        ? { version: "0.57.0", ident: "net.casadelvalle.worktrees", tmux: "/tmp/tmux-501/default", allow_real: true }
+        : { version: "0.57.0", ident: "net.casadelvalle.worktrees.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
+    }
     // A browser tab has no menu bar, and no zoom of its own the shim kept.
     case "menu_ideas":
     case "window_zoom":
