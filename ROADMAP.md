@@ -5,6 +5,36 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Where you left off: what the review left open (#760).**
+  - The row keys (repo + slug) are asserted by no CI check;
+    `leftoff-wiring-check.mjs` could read them from `LeftOffPanel.tsx`.
+  - The return event's own gate in `App.tsx` (where `leftOffReturn` is set)
+    is not read by the wiring check. The hook's gate keeps the digest call
+    out, but `leftOffReturn` could be set with the switch off.
+  - No case for a day change during a fetch (`leftoff.ts`'s generation
+    fence) or for a failed reopen staying shrunk.
+  - A `stale` return never calls `settled`, so `leftOffReturn` stays set
+    until the next return or a beta toggle. Harmless today: nothing
+    re-fires on it.
+  - The beta checkbox shows in a window driving a paired host, where
+    `leftOffOn` is always false and it does nothing.
+  - In nord the draft dot (`--hue-teal`, `#8fbcbb`) and the PR dot
+    (`--accent`, `#88c0d0`) read alike; the row's words tell them apart.
+  - A row's age is baked at `generated`: an open panel or Home says
+    "4 min ago" for hours, and Home fetches once per mount.
+  - A panel click calls `selectSlug` and skips the nav's `fromRow`.
+  - The rail icon does not toggle: a second click refetches page 0.
+  - The highlight wash (`--bg-elev` on `--bg-panel`) is thin in tokyo-night
+    and tokyo-day; the border carries it.
+  - The focus-scoped Escape was never driven in the real app. Measure
+    whether Tab reaches the panel's buttons in WKWebView with and without
+    full keyboard navigation.
+  _From: [2026-12-06 left-off-panel](docs/sessions/2026-12-06-left-off-panel/summary.md)_
+- **The Parallels VM `macOS-guest` carries the left-off test state.** The
+  lo-demo places are removed, gc-lane's `last_seen_epoch` is altered and the
+  80d70689 build is installed. Snapshot `pre-left-off` (taken before)
+  restores it; delete the snapshot once nobody needs it.
+  _From: [2026-12-06 left-off-panel](docs/sessions/2026-12-06-left-off-panel/summary.md)_
 - **Before the next tag: show a real Linux AppImage and .deb start as a
   release.** devguard's Linux rule (`/usr/bin/worktrees-app`, or
   `$APPDIR/usr/bin/worktrees-app` with both paths resolved) is unit-tested
