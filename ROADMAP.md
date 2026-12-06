@@ -35,6 +35,12 @@ this repo's settings in `.claude/close-out.md`).
   80d70689 build is installed. Snapshot `pre-left-off` (taken before)
   restores it; delete the snapshot once nobody needs it.
   _From: [2026-12-06 left-off-panel](docs/sessions/2026-12-06-left-off-panel/summary.md)_
+- **Markdown tables in the system WKWebView.** The fix for crushed table
+  columns (#761) was measured in Playwright Chromium and WebKit, which agree on
+  every number, but not in the app's WKWebView. Next time the app runs in the
+  VM, open a chat reply with a table (the mock's `?turns=table` shape) and
+  confirm the Name column holds whole words and a too-wide table scrolls.
+  _From: [2026-12-06 chat-table-wrap](docs/sessions/2026-12-06-chat-table-wrap/summary.md)_
 - **Before the next tag: show a real Linux AppImage and .deb start as a
   release.** devguard's Linux rule (`/usr/bin/worktrees-app`, or
   `$APPDIR/usr/bin/worktrees-app` with both paths resolved) is unit-tested
