@@ -133,8 +133,17 @@ The owner's rule (2026-12-06): pop-outs keep the app open.
    black, with no menu bar and no Dock to leave it by, until this.)
 10. With main hidden and an idea popped out, remove the idea's file from the
     ideas folder. The pane shows "This idea is gone". Press Close: main comes
-    back and the app keeps running. A pane closing itself (its idea or chat
+    back and the app keeps running. With main on screen instead, Close leaves
+    main where it is: nothing is pulled in front of you. A pane closing itself (its idea or chat
     removed elsewhere) is never the last window going.
+
+11. As step 9, but click the Dock icon (or the lane's **Main window**) at
+    once, while main is still sliding out of full screen. Main comes back
+    full screen and stays: a hide that landed after it is undone
+    (`pane: main hidden after leaving full screen (…, visible: true)`).
+12. As step 9, but close the lane while main is still sliding out of full
+    screen. The app quits once the slide ends (`pane: the last window closed
+    with main hidden, quitting`), rather than running with no window.
 
 On Linux there is no Dock icon: a pane's **Main window**, or the Ideas
 window's **Main window** under its list, brings main back.

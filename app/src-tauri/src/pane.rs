@@ -326,8 +326,31 @@ pub fn reopen_shows_main(main_hidden: bool, main_visible: bool) -> bool {
 /// closing ITSELF (its chat or idea removed elsewhere) does: nobody closed a
 /// window, so it must not be the last window going while main is hidden. The
 /// app quits only when a person closes the last window.
-pub fn self_close_shows_main(caller: &str) -> bool {
-    is_pane(caller)
+pub fn self_close_shows_main(caller: &str, _main_hidden: bool, main_visible: bool) -> bool {
+    // Only a main that is off screen (the window's answer, which wins over the
+    // flag): a visible one is not pulled in front of the person for a close
+    // nobody clicked. A minimized main counts as present (`main_visible`).
+    is_pane(caller) && !main_visible
+}
+
+/// What the full-screen hide thread does once it ends (`close_main_hides`).
+#[derive(Debug, PartialEq)]
+pub enum AfterHide {
+    /// Main was brought back meanwhile, but a hide landed after that: show it.
+    Show,
+    /// Main is hidden: if every other window went meanwhile, quit
+    /// (`window_gone`), or a running app would have no window (Linux has no
+    /// Dock to bring one back).
+    CheckLast,
+    Nothing,
+}
+
+pub fn after_full_screen_hide(main_hidden: bool, main_visible: bool) -> AfterHide {
+    match (main_hidden, main_visible) {
+        (true, _) => AfterHide::CheckLast,
+        (false, false) => AfterHide::Show,
+        (false, true) => AfterHide::Nothing,
+    }
 }
 
 /// Main's close was asked and not refused: hide it instead when pop-outs are
@@ -360,7 +383,17 @@ pub fn close_main_hides<R: Runtime>(app: &AppHandle<R>) -> bool {
                         hides += 1;
                     }
                 }
-                crate::applog("info", &format!("pane: main hidden after leaving full screen ({hides} hide(s), visible: {})", w.is_visible().unwrap_or(false)));
+                let app = w.app_handle().clone();
+                let (hidden, visible) = (MAIN_HIDDEN.load(Ordering::SeqCst), main_visible(&app));
+                crate::applog("info", &format!("pane: main hidden after leaving full screen ({hides} hide(s), visible: {visible})"));
+                match after_full_screen_hide(hidden, visible) {
+                    // Brought back while a hide was in flight: show it again.
+                    AfterHide::Show => { let _ = raise_main(&app); }
+                    // The last pane may have closed during the slide, when
+                    // main still showed and `window_gone` did not quit.
+                    AfterHide::CheckLast => window_gone(&app),
+                    AfterHide::Nothing => {}
+                }
             });
             crate::applog("info", &format!("pane: main leaves full screen and hides, {} pop-out(s) keep the app open", windows().len()));
             return true;
@@ -646,7 +679,7 @@ pub fn close_key<R: Runtime>(app: &AppHandle<R>, caller: &str, key: &str) -> Res
         }
     }
     let w = label.and_then(|l| app.get_webview_window(&l));
-    if w.is_some() && self_close_shows_main(caller) {
+    if w.is_some() && self_close_shows_main(caller, MAIN_HIDDEN.load(Ordering::SeqCst), main_visible(app)) {
         // Before the close, so the pane's Destroyed finds main on screen.
         let _ = raise_main(app);
     }
@@ -738,12 +771,23 @@ mod tests {
     }
 
     #[test]
+    fn the_full_screen_hide_ends_with_main_shown_or_the_last_window_checked() {
+        assert_eq!(after_full_screen_hide(false, false), AfterHide::Show, "brought back, then a late hide: show it again");
+        assert_eq!(after_full_screen_hide(true, false), AfterHide::CheckLast, "hidden: the last pane may have closed during the slide");
+        assert_eq!(after_full_screen_hide(false, true), AfterHide::Nothing, "brought back and on screen");
+        assert_eq!(after_full_screen_hide(true, true), AfterHide::CheckLast, "flag says hidden, still showing: window_gone asks the window too");
+    }
+
+    #[test]
     fn a_pane_closing_itself_shows_main_first() {
         // A popped chat or idea removed elsewhere closes its own window with no
         // click: that must not be the last window going, so main comes back.
-        assert!(self_close_shows_main("pane-1"), "a pane closing itself shows main");
-        assert!(!self_close_shows_main(winstate::MAIN), "main's Bring it back closes the pane and main is already there");
-        assert!(!self_close_shows_main("companion"));
+        assert!(self_close_shows_main("pane-1", true, false), "a pane closing itself while main is hidden shows main");
+        assert!(self_close_shows_main("pane-1", false, false), "…hidden by fact, whatever the flag says");
+        assert!(!self_close_shows_main("pane-1", false, true), "main on screen: it is not pulled in front of the person");
+        assert!(!self_close_shows_main("pane-1", true, true), "main on screen: the window's answer wins over the flag");
+        assert!(!self_close_shows_main(winstate::MAIN, true, false), "main's Bring it back closes the pane and main is already there");
+        assert!(!self_close_shows_main("companion", true, false));
     }
 
     /// A hold that lands after its window is gone (pane_hold is async,
