@@ -43,6 +43,40 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await ipc.invoke("list_workspace");
       });
       assert.equal(await notice.count(), 1, "success does not conceal the earlier refusal");
+      // Words in --txt-hi, hue only in the dot: text must hold 4.5:1 against
+      // the strip's COMPOSITED background in every theme.
+      const contrast = await notice.evaluate((el) => {
+        const parse = (c) => {
+          let m = c.match(/^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/);
+          if (m) return [+m[1] * 255, +m[2] * 255, +m[3] * 255, m[4] === undefined ? 1 : +m[4]];
+          m = c.match(/^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/);
+          if (m) return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+          throw new Error(`unparsed colour ${c}`);
+        };
+        const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3])).concat(1);
+        const bgOf = (node) => {
+          const stack = [];
+          for (let n = node; n; n = n.parentElement) stack.push(parse(getComputedStyle(n).backgroundColor));
+          return stack.reverse().reduce((acc, c) => over(c, acc), [255, 255, 255, 1]);
+        };
+        const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+        const out = {};
+        const was = document.documentElement.dataset.theme;
+        for (const t of ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"]) {
+          if (t === "tokyo-night") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+          const text = el.querySelector('[role="status"]');
+          const bg = bgOf(text);
+          out[t] = {
+            text: +ratio(over(parse(getComputedStyle(text).color), bg), bg).toFixed(2),
+            dot: +ratio(over(parse(getComputedStyle(el.querySelector(".engine-busy-dot")).backgroundColor), bg), bg).toFixed(2),
+          };
+        }
+        if (was === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = was;
+        return out;
+      });
+      for (const [t, r] of Object.entries(contrast)) assert.ok(r.text >= 4.5, `${t}: notice text ${r.text}:1`);
+      if (width === 1440) console.log(`contrast ${name}: ${JSON.stringify(contrast)}`);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}-busy.png` });
       await page.getByRole("button", { name: "Dismiss engine busy notice" }).click();
       await notice.waitFor({ state: "detached" });

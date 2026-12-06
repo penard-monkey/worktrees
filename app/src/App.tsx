@@ -11067,6 +11067,7 @@ function App() {
       <div className="usage-strip">
         {engineBusy && (
           <span className="engine-busy" data-testid="engine-busy">
+            <span className="engine-busy-dot" aria-hidden="true" />
             <span role="status" title={`The engine was at capacity. Last refused request: ${engineBusy.command} at ${new Date(engineBusy.at).toLocaleTimeString()}. The client had ${engineBusy.outstanding} requests awaiting replies. Refused requests were not automatically retried. This notice stays until dismissed.`}>
               Engine busy · {engineBusy.count} request{engineBusy.count === 1 ? "" : "s"} refused · {engineBusy.command.replace(/_/g, " ")}
             </span>

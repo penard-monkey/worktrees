@@ -2540,7 +2540,11 @@ body.dragging .menu-catch { pointer-events: none; }
 }
 
 /* status bar */
-.engine-busy { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--warn); font-size: var(--fs-meta); }
+/* Hue in the dot, words in --txt-hi: --warn as text on this strip measured
+   3.7:1 in tokyo-day and 2.6:1 in catppuccin-latte ("an accent token is a
+   FILL, not text"); engine-busy-browser.mjs holds the words to 4.5:1. */
+.engine-busy { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; color: var(--txt-hi); font-size: var(--fs-meta); }
+.engine-busy-dot { width: 7px; height: 7px; border-radius: var(--r-full); flex: none; background: var(--warn); }
 .engine-busy > [role="status"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .engine-busy-dismiss { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; padding: 4px; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .engine-busy-dismiss:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 1px; }
