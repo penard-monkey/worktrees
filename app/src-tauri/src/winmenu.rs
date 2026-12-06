@@ -43,7 +43,8 @@ enum Scope {
     /// (New Idea: both have an Ideas pane to make one in, a pane has none).
     Ideas,
     /// Main or a pane window, whichever has focus; never the Ideas window
-    /// (Find: a pane draws main's find bars, the Ideas window has none).
+    /// (Find: a lane or an idea pane draws main's find bars; a workspace
+    /// chat pane and the Ideas window have none, so it is greyed there).
     Find,
 }
 
@@ -170,7 +171,7 @@ fn live(scope: Scope, focused: Option<&str>) -> bool {
         Scope::Main => focused.is_none() || focused == Some(crate::winstate::MAIN),
         Scope::Companion => focused == Some(crate::companion::LABEL),
         Scope::Ideas => live(Scope::Main, focused) || live(Scope::Companion, focused),
-        Scope::Find => live(Scope::Main, focused) || focused.is_some_and(crate::pane::is_pane),
+        Scope::Find => live(Scope::Main, focused) || focused.is_some_and(|l| crate::pane::is_pane(l) && crate::pane::finds(crate::pane::key_of(l).as_deref())),
     }
 }
 
@@ -429,6 +430,21 @@ mod tests {
             assert_eq!(route(find, Some("pane-3")).as_deref(), Some("pane-3"), "{id}");
             assert_eq!(route(find, Some(crate::companion::LABEL)), None, "{id}");
         }
+    }
+
+    /// A popped workspace chat draws no find bar, so Find is greyed there
+    /// rather than live and answered by nothing (and ⌘F swallowed).
+    #[test]
+    fn find_is_greyed_in_a_popped_workspace_chat() {
+        crate::pane::put_for_test("pane-9077", "wschat:w/c");
+        crate::pane::put_for_test("pane-9078", "idea:01JIDEA");
+        for id in ["find", "find-next", "find-prev"] {
+            let find = ITEMS.iter().find(|i| i.id == id).expect(id).scope;
+            assert_eq!(route(find, Some("pane-9077")), None, "{id} in a workspace chat");
+            assert_eq!(route(find, Some("pane-9078")).as_deref(), Some("pane-9078"), "{id} in an idea");
+        }
+        let zoom = ITEMS.iter().find(|i| i.id == "zoom-in").expect("zoom").scope;
+        assert_eq!(route(zoom, Some("pane-9077")).as_deref(), Some("pane-9077"), "the chat's own zoom still works");
     }
 
     #[test]

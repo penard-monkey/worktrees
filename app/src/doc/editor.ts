@@ -26,7 +26,7 @@ import { tags as t } from "@lezer/highlight";
 import type { MarkdownConfig } from "@lezer/markdown";
 import type { DocEditor, EditorHooks } from "./editortypes";
 import { hrefAt, linkAt, pickerQuery } from "./ideasrelate";
-import { frontOf, guardedRanges, lineBreakOf, normalizeInserted } from "./ideatext";
+import { findAll, frontOf, guardedRanges, lineBreakOf, normalizeInserted } from "./ideatext";
 
 /** How far into the document the frontmatter is looked for. A frontmatter
  *  longer than this is not guarded (and is not a frontmatter anyone wrote). */
@@ -308,15 +308,7 @@ export function mountEditor(parent: HTMLElement, hooks: EditorHooks): DocEditor 
     find(query, caseSensitive, max) {
       // The editor's own positions (a line break is one), never `text()`'s:
       // what is found is handed straight back to `reveal`.
-      const out: { from: number; to: number }[] = [];
-      if (!query) return { hits: out, capped: false };
-      const hay = caseSensitive ? v.state.doc.toString() : v.state.doc.toString().toLowerCase();
-      const needle = caseSensitive ? query : query.toLowerCase();
-      for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
-        if (out.length === max) return { hits: out, capped: true };
-        out.push({ from: at, to: at + needle.length });
-      }
-      return { hits: out, capped: false };
+      return findAll(v.state.doc.toString(), query, caseSensitive, max);
     },
     reveal(from, to) {
       const end = v.state.doc.length;

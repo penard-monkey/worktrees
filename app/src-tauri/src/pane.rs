@@ -239,6 +239,18 @@ pub fn key_of(label: &str) -> Option<String> {
     PANES.lock().unwrap().get(label).cloned()
 }
 
+/// Does the window showing `key` draw a find bar (⌘F, Edit → Find)? A lane and
+/// an idea do; a workspace chat does not, so the menu greys Find there.
+pub fn finds(key: Option<&str>) -> bool {
+    !key.is_some_and(|k| matches!(parse_key(k), Ok(Key::WsChat { .. })))
+}
+
+/// A window in the map without building one (winmenu's tests).
+#[cfg(test)]
+pub fn put_for_test(label: &str, key: &str) {
+    PANES.lock().unwrap().insert(label.into(), key.into());
+}
+
 fn changed<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit_to(winstate::MAIN, CHANGED, windows());
 }
@@ -348,21 +360,44 @@ pub fn beside(main: Frame, monitors: &[(f64, f64, f64, f64)], open_before: usize
 /// A pane window holds itself (`why`: the document's title) while its text can
 /// be saved nowhere, and lets go (`None`) when it can again (§4.9). Only a
 /// pane window holds, and only itself.
+///
+/// `pane_hold` is async: it runs on the pool while `Destroyed` runs on the main
+/// thread, so a hold sent by a failing save can land after its window is gone.
+/// A hold for a window no longer in `PANES` is refused, under `PANES`' lock
+/// (`destroyed` takes the two in the same order), or the stale entry would
+/// refuse every quit with no window left to save from.
 pub fn hold(label: &str, why: Option<&str>) -> Result<(), String> {
     if !is_pane(label) {
         return Err("only a pane window holds its close".into());
     }
-    let mut h = HELD.lock().unwrap();
+    let panes = PANES.lock().unwrap();
+    hold_in(&panes, &mut HELD.lock().unwrap(), label, why)
+}
+
+/// `hold` over the two maps it is given.
+pub fn hold_in(panes: &BTreeMap<String, String>, held: &mut BTreeMap<String, String>, label: &str, why: Option<&str>) -> Result<(), String> {
     match why {
         Some(w) => {
+            if !panes.contains_key(label) {
+                return Err(format!("{label} is not an open pane window"));
+            }
             let w: String = w.chars().filter(|c| !c.is_control()).take(HOLD_MAX).collect();
-            h.insert(label.to_string(), if w.trim().is_empty() { "A document".into() } else { w.trim().to_string() });
+            held.insert(label.to_string(), if w.trim().is_empty() { "A document".into() } else { w.trim().to_string() });
         }
         None => {
-            h.remove(label);
+            held.remove(label);
         }
     }
     Ok(())
+}
+
+/// Drop every hold whose window is not `live`, and say which went. The belt
+/// to `hold`'s braces: a quit or main's close is never refused for a window
+/// that is not there to save from.
+pub fn prune(held: &mut BTreeMap<String, String>, live: impl Fn(&str) -> bool) -> Vec<String> {
+    let gone: Vec<String> = held.keys().filter(|l| !live(l)).cloned().collect();
+    held.retain(|l, _| !gone.contains(l));
+    gone
 }
 
 /// The first held window among `labels`, if any: what refuses a close.
@@ -384,7 +419,7 @@ fn refuse<R: Runtime>(app: &AppHandle<R>, label: &str, why: &str) -> String {
 /// `true` when it must be refused. A pane refuses while IT is held; main
 /// refuses while ANY pane is, because closing main destroys them all.
 pub fn close_requested<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
-    let held = HELD.lock().unwrap().clone();
+    let held = held_live(app);
     let found = if label == winstate::MAIN { held_among(&held, held.keys().map(String::as_str)) } else { held_among(&held, std::iter::once(label)) };
     match found {
         Some((l, why)) => {
@@ -395,6 +430,22 @@ pub fn close_requested<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     }
 }
 
+/// The title held by the first held window, holds with no window let go first.
+/// Asks nothing of any window (the quit guard's question).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn first_held<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    held_live(app).into_values().next()
+}
+
+/// The holds, after letting go of any whose window is gone.
+fn held_live<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, String> {
+    let mut h = HELD.lock().unwrap();
+    for l in prune(&mut h, |l| app.get_webview_window(l).is_some()) {
+        crate::applog("warn", &format!("pane: {l} was held with no window, let go"));
+    }
+    h.clone()
+}
+
 /// The app is asked to quit: refused while any pane is held.
 pub fn exit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
     close_requested(app, winstate::MAIN)
@@ -402,9 +453,14 @@ pub fn exit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// A pane window is gone: forget that its selection was out (§4.3 rule 3).
 pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
-    HELD.lock().unwrap().remove(label);
+    // PANES, then HELD, as `hold` takes them: a hold can never land between.
+    let was = {
+        let mut panes = PANES.lock().unwrap();
+        HELD.lock().unwrap().remove(label);
+        panes.remove(label).is_some()
+    };
     winstate::detach(app, label);
-    if PANES.lock().unwrap().remove(label).is_some() {
+    if was {
         crate::applog("info", &format!("pane: closed {label}"));
         changed(app);
     }
@@ -517,16 +573,34 @@ mod tests {
     #[test]
     fn only_a_pane_holds_and_a_hold_names_what_refuses_a_close() {
         assert!(hold("main", Some("x")).is_err() && hold("ideas", Some("x")).is_err() && hold("pane-", Some("x")).is_err());
-        hold("pane-901", Some("  Voice chat\u{7} ")).unwrap();
-        hold("pane-902", Some(" ")).unwrap();
-        let held = HELD.lock().unwrap().clone();
+        let panes: BTreeMap<String, String> = [("pane-901", "idea:a"), ("pane-902", "idea:b")].map(|(l, k)| (l.to_string(), k.to_string())).into();
+        let mut held = BTreeMap::new();
+        hold_in(&panes, &mut held, "pane-901", Some("  Voice chat\u{7} ")).unwrap();
+        hold_in(&panes, &mut held, "pane-902", Some(" ")).unwrap();
         assert_eq!(held.get("pane-901").map(String::as_str), Some("Voice chat"));
         assert_eq!(held.get("pane-902").map(String::as_str), Some("A document"));
         assert_eq!(held_among(&held, ["pane-1", "pane-901"].into_iter()), Some(("pane-901".into(), "Voice chat".into())));
         assert_eq!(held_among(&held, ["pane-1", "pane-2"].into_iter()), None, "an unheld pane closes at once");
-        hold("pane-901", None).unwrap();
-        hold("pane-902", None).unwrap();
-        assert_eq!(held_among(&HELD.lock().unwrap(), ["pane-901", "pane-902"].into_iter()), None, "let go, it closes");
+        hold_in(&panes, &mut held, "pane-901", None).unwrap();
+        hold_in(&panes, &mut held, "pane-902", None).unwrap();
+        assert_eq!(held_among(&held, ["pane-901", "pane-902"].into_iter()), None, "let go, it closes");
+    }
+
+    /// A hold that lands after its window is gone (pane_hold is async,
+    /// Destroyed is not) would refuse every quit with nothing to save from.
+    #[test]
+    fn a_window_that_is_gone_never_holds_the_app() {
+        let panes: BTreeMap<String, String> = [("pane-7".to_string(), "idea:a".to_string())].into();
+        let mut held = BTreeMap::new();
+        assert!(hold_in(&panes, &mut held, "pane-8", Some("Gone")).is_err(), "no such window: refused");
+        assert!(held.is_empty());
+        hold_in(&panes, &mut held, "pane-8", None).unwrap(); // letting go is always fine
+        hold_in(&panes, &mut held, "pane-7", Some("Here")).unwrap();
+        held.insert("pane-9".into(), "Stale".into());
+        assert_eq!(prune(&mut held, |l| l == "pane-7"), ["pane-9"]);
+        assert_eq!(held_among(&held, held.keys().map(String::as_str)), Some(("pane-7".into(), "Here".into())), "the live hold still refuses");
+        assert_eq!(prune(&mut held, |_| false), ["pane-7"]);
+        assert!(held.is_empty(), "no window, no hold: the quit goes through");
     }
 
     #[test]

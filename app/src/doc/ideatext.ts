@@ -142,3 +142,18 @@ export function withId(text: string, id: string): string | null {
   const at = m.index + m[0].indexOf(m[1], 3);
   return text.slice(0, at) + id + text.slice(at + m[1].length);
 }
+
+/** Every match of `query` in `text` (⌘F in Edit), as offsets INTO `text`, at
+ *  most `max` of them. Case is ignored by the regexp's own folding, never by
+ *  searching `text.toLowerCase()`: lowercasing can change a length ("İ",
+ *  U+0130, becomes two code units), which moved every later hit. */
+export function findAll(text: string, query: string, caseSensitive: boolean, max: number): { hits: { from: number; to: number }[]; capped: boolean } {
+  const hits: { from: number; to: number }[] = [];
+  if (!query) return { hits, capped: false };
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), caseSensitive ? "gu" : "giu");
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (hits.length === max) return { hits, capped: true };
+    hits.push({ from: m.index, to: m.index + m[0].length });
+  }
+  return { hits, capped: false };
+}

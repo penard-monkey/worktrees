@@ -173,6 +173,14 @@ if (managedRemote !== 1) fail(`the remote door is managed ${managedRemote} times
 else if (run.indexOf("app.manage(Arc::new(remote::Remote::new(") < run.indexOf(".setup(")) fail("the remote door is managed outside the .setup closure");
 else ok("exactly one remote door is managed, inside the one .setup");
 
+// The quit guard (src-tauri/src/quitguard.rs) is installed once, inside the
+// one .setup: a held pane window refuses ⌘Q, the Dock's Quit and a logout only
+// through it, and no suite runs the app to notice it missing.
+const guards = (run.match(/quitguard::install\(app\.handle\(\)\)/g) ?? []).length;
+if (guards !== 1) fail(`quitguard::install is called ${guards} times in run() — expected exactly 1, inside the .setup`);
+else if (run.indexOf("quitguard::install(") < run.indexOf(".setup(")) fail("quitguard::install runs outside the .setup closure");
+else ok("the quit guard is installed once, inside the one .setup");
+
 // 5. Nothing may look up as Tauri state a thing nobody manages: `state::<T>()`
 //    compiles for any T and panics at RUNTIME, "state() called before
 //    manage()". Three things are managed — the window tracker, the Engine,

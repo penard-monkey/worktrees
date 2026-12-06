@@ -81,6 +81,10 @@ export function IdeaWindow({ id }: { id: string }) {
   useEffect(() => { if (stuck === null) setHeld(null); }, [stuck]);
 
   // ── ⌘F: the document is the one thing here to search ──
+  // A plain window keydown, not useEscape, as main's (App.tsx): the bar must not
+  // own Escape while a terminal has the keyboard, which useEscape's capture
+  // listener would take from the pty. A dialog's useEscape still wins: it stops
+  // the key in capture, before this hears it.
   const [find, setFind] = useState({ open: false, token: 0 });
   const findOpen = useRef(false);
   findOpen.current = find.open;

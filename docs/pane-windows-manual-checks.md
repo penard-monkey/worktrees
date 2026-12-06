@@ -41,6 +41,12 @@ chmod u+w "$D"      # put it back
    logging out, run `osascript -e 'tell application id "net.casadelvalle.worktrees" to quit'`,
    which answers "User canceled". (`app/src-tauri/src/quitguard.rs`: macOS
    sends `terminate:`, which tauri's own exit hook never hears.)
+   Press ⌘Q again within five seconds. A native dialog asks "Quit and lose
+   the unsaved text in “…”?". Cancel (the default, Return) keeps the app
+   open and the window held. Quit quits, and `app.log` says
+   `quit guard: quit anyway, the unsaved text in “…” is lost`. This is the
+   way out when the held page cannot draw its banner (a hung page). If even
+   that fails, ⌥⌘Esc (Force Quit) ends the app; the text is lost.
 9. Close main's window. Main stays, for the same reason.
 10. Run the `chmod u+w` line, press **Try again** on the document. It saves.
     The red button now closes the window at once, and ⌘Q quits.
@@ -86,4 +92,9 @@ kill <that pid>
 3. In a popped idea, press ⌘F. The bar opens on the document. In Edit it
    selects each match in the editor. In Read it marks them on the page.
 4. Edit → Find… in the menu bar does the same as ⌘F in every one of these.
-   In the Ideas window it is greyed.
+   In the Ideas window and in a popped workspace chat it is greyed.
+5. With the bar open on a popped idea's document and the keyboard in its
+   conversation, Escape closes the bar unless the conversation took the key
+   first (main does the same).
+6. In Edit, search for `foo` in a document holding `İstanbul foo`. The match
+   selected is `foo` itself, not one character to its right.
