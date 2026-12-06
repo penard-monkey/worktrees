@@ -12,8 +12,8 @@ import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsa
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedTitle } from "./lanemark";
 import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Channel, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Channel, clearEngineBusy, engineBusyState, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -3229,6 +3229,7 @@ function App() {
   // its tab, what `workspace_overview` answered for it, and the ideas folder's
   // documents (for its Link pickers).
   const ideaGone = useRef(new Set<string>());
+  const [ideaActRequest, setIdeaActRequest] = useState<import("./ideas/useIdeaActs").IdeaActRequest | null>(null);
   const [ideasDrawer, setIdeasDrawer] = useState<"list" | "new" | null>(null);
   const [ideaHistory, setIdeaHistory] = useState(0);
   const [ideaTalk, setIdeaTalk] = useState<IdeaTalk | null>(null);
@@ -3739,10 +3740,14 @@ function App() {
     // engine banner (EngineGate) already says — and the log it would go to is
     // the engine's. A toast per failed poll would only bury the banner.
     if (engineState().kind !== "up") return;
+    // invoke already recorded the request and congestion count for the rail.
+    // Logging this via invoke would add traffic to the overloaded connection.
+    if (e === "busy") return;
     const m = String(e);
     setErr(m);
     invoke("log_event", { level: "error", msg: m }).catch(() => {});
   }, []);
+  const engineBusy = useSyncExternalStore(listenEngineBusy, engineBusyState);
   // Settings → General → Beta features (beta.ts): the Ideas window and named
   // workspaces. Every surface of either asks THIS, never the settings key.
   const ideasOn = ideasBeta(settings);
@@ -4946,7 +4951,7 @@ function App() {
         if (!result.ok) setErr(result.output || "Could not close the other agent session.");
         else { setActiveProvider(settings.default_provider); void refresh(); }
       })
-      .catch((e) => setErr(String(e)));
+      .catch(fail);
   }, [sel?.repo, sel?.slug, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
   const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
@@ -6537,7 +6542,7 @@ function App() {
       const status = await invoke<{ codex_bin: string | null }>("codex_mcp_status");
       if (status.codex_bin) return true;
       setCodexInstallPrompt(true);
-    } catch (e) { setErr(String(e)); }
+    } catch (e) { fail(e); }
     return false;
   };
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
@@ -8333,7 +8338,8 @@ function App() {
     restoredOnce.current = true; // launch moment passed — one-shot even with the
     // toggle off, so enabling it later can't yank the selection mid-session
     if (!settings.restore_last) return;
-    if (sel) return; // user already clicked — don't override their choice
+    // A workspace or idea picked before the first snapshot is also a choice.
+    if (sel || wsOpenRef.current || ideaOpenRef.current) return;
     // The workspace view it was quit on, once the workspaces are here.
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
@@ -10119,6 +10125,12 @@ function App() {
               </div>
         )}
         workspace={<WorkspaceContent
+          ideaActions={{
+            request: ideaActRequest, consumed: (n) => setIdeaActRequest(r => r?.n === n ? null : r),
+            api: mainDocApi, defaults: agentDefaults,
+            ask: (a) => { if (ideasOn && remoteHost() === null) askRef.current(JSON.stringify({ ...a, at: Date.now() })); },
+            changed: () => { setIdeasTick(n => n + 1); void invoke<WsList>("workspaces_list").then(setWsList).catch(fail); },
+          }}
           ideaShown={ideaShown && !ideaOut}
           ideaOpen={ideaOpen}
           ideaTalk={ideaTalk?.id === ideaOpen ? ideaTalk : null} setIdeaTalk={setIdeaTalk}
@@ -10243,6 +10255,7 @@ function App() {
         style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
+        action={(id, act) => { void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } }); }}
         open={(id, startIn) => showIdea(id, startIn)}
         // Out in a pane window: that window comes forward, never a second editor.
         window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
@@ -11083,8 +11096,17 @@ function App() {
         onDismiss={() => dismissBubble(bubble.key)}
       />
     )}
-    {((settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
+    {(engineBusy || (settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
       <div className="usage-strip">
+        {engineBusy && (
+          <span className="engine-busy" data-testid="engine-busy">
+            <span className="engine-busy-dot" aria-hidden="true" />
+            <span role="status" title={`The engine was at capacity. Last refused request: ${engineBusy.command} at ${new Date(engineBusy.at).toLocaleTimeString()}. The client had ${engineBusy.outstanding} requests awaiting replies. Refused requests were not automatically retried. This notice stays until dismissed.`}>
+              Engine busy · {engineBusy.count} request{engineBusy.count === 1 ? "" : "s"} refused · {engineBusy.command.replace(/_/g, " ")}
+            </span>
+            <button type="button" className="engine-busy-dismiss" aria-label="Dismiss engine busy notice" onClick={clearEngineBusy}><Icons.X size={12} /></button>
+          </span>
+        )}
         {settings.usage_place === "strip" && usage.info && (
           <UsageMeter info={usage.info} nowSec={usage.nowSec} shape="line" side="up" />
         )}

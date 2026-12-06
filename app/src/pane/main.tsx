@@ -69,6 +69,12 @@ async function boot() {
     void door.connect();
     gated = true;
   }
+  // The DEV marker (devmarker.ts), as in the main window.
+  if (import.meta.env.VITE_MOCK || "__TAURI_INTERNALS__" in window) {
+    const { tauriDoor } = await import("../ipc");
+    const { mountDevMarker } = await import("../devmarker");
+    void mountDevMarker((c) => tauriDoor.invoke(c));
+  }
   const { PaneHost } = await import("./PaneHost");
   const { EngineGate } = await import("../EngineGate");
   const { AppErrorBoundary } = await import("../AppErrorBoundary");

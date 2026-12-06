@@ -330,6 +330,12 @@ async function run(browserType, tag) {
       }, ideaId);
       ok(await until(ip, () => window.__mock.paneCalls().some((c) => c.cmd === "pane_retitle" && c.key === "Renamed while out · Idea"), null, 8000), `${tag} a rename while it is out retitles its window`);
 
+      ok(await until(ip, () => !!document.querySelector("[data-testid=plans-strip]")), `${tag} the idea pane keeps the shared plan strip`);
+      await ip.getByTestId("doc-menu-open").click();
+      await ip.getByTestId("ideas-relate").click();
+      ok(await until(ip, () => !!document.querySelector("[data-testid=ideas-pick]")), `${tag} the pane's document menu opens the shared relation picker`);
+      await ip.keyboard.press("Escape");
+
       // A conversation opens beside the document in the window (#755), not in the Ideas window.
       await ip.getByTestId("idea-conversation-new").click();
       ok(await until(ip, () => !!document.querySelector("[data-testid=chat-field]") && !!document.querySelector("[data-testid=main-doc]")), `${tag} + Conversation opens beside the document in the window`);

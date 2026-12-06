@@ -1,6 +1,6 @@
 // The document pane's small surfaces: the `[[` picker, the header's menu and an
 // idea's or a plan's History.
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useEscape } from "../useEscape";
 import { useMenuKeys } from "../useMenuKeys";
 import { versionWhen, type Row } from "./ideasrelate";
@@ -11,6 +11,21 @@ export function place(x: number, y: number, w = 260, h = 160): React.CSSProperti
   const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
   const top = Math.max(8, Math.min(y, window.innerHeight - h - 8));
   return { left, top };
+}
+
+/** Measure after layout and whenever a menu grows or the window changes. */
+export function useClampedPopover(x: number, y: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const clamp = () => setPos({ left: Math.max(8, Math.min(x, window.innerWidth - el.offsetWidth - 8)), top: Math.max(8, Math.min(y, window.innerHeight - el.offsetHeight - 8)) });
+    clamp(); const ro = new ResizeObserver(clamp); ro.observe(el);
+    window.addEventListener("resize", clamp);
+    return () => { ro.disconnect(); window.removeEventListener("resize", clamp); };
+  }, [x, y]);
+  return { ref, pos };
 }
 
 /** The `[[` picker, under the cursor. Keys come through the editor
@@ -48,13 +63,13 @@ export type DocAct = {
 
 /** The header's menu. `x` is the menu's RIGHT edge. */
 export function DocMenu(props: { x: number; y: number; acts: readonly DocAct[]; close(): void }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const { ref, pos } = useClampedPopover(props.x - 220, props.y);
   useEscape(props.close);
   useMenuKeys(ref, props.close);
   return (
     <>
       <div className="ix-catch" onPointerDown={props.close} onContextMenu={(e) => { e.preventDefault(); props.close(); }} />
-      <div ref={ref} className="ix-pop ix-menu" role="menu" data-testid="doc-menu" style={place(props.x - 220, props.y, 220, 40 + props.acts.length * 28)}>
+      <div ref={ref} className="ix-pop ix-menu" role="menu" data-testid="doc-menu" style={pos}>
         {props.acts.map((a) => (
           <button key={a.testId} className={`ix-pop-item${a.armed ? " ix-btn-armed" : ""}`} role="menuitem" data-testid={a.testId} title={a.title} disabled={a.disabled}
             onMouseDown={a.keeps ? (e) => e.preventDefault() : undefined}

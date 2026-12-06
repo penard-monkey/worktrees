@@ -94,7 +94,7 @@ eq("RemoteNotice still opens Settings → Remote access", /onClick=\{\(\) => ope
 // ── 3. App.tsx: the host rule, evaluated ───────────────────────────────────
 const app = appSource();
 eq("remoteNotice is useRemoteNotice()'s", /const remoteNotice = useRemoteNotice\(\);/.test(app), true);
-const SCOPE = ["settings", "usage", "selected", "claudeStatus", "statusOnTile", "statusChipHost", "remoteNotice", "remoteNoticeHost"];
+const SCOPE = ["settings", "usage", "selected", "claudeStatus", "statusOnTile", "statusChipHost", "remoteNotice", "remoteNoticeHost", "engineBusy"];
 /** An expression from App.tsx, as a function of SCOPE; `fallback` if absent.
  *  The text is this repository's own source — the code the app runs — read
  *  from disk by a dev-only check, never input from anywhere else. */
@@ -176,6 +176,10 @@ eq("with remote access on, the notice is in exactly one bar", first(bad.notExact
 eq("…the one remoteNoticeHost names", first(bad.wrongBar), "none");
 eq("…which is the status chip's host rule, minus the tile", first(bad.notChipRule), "none");
 eq("with remote access off, no notice anywhere", first(bad.strayNotice), "none");
+eq("congestion has a bottom rail even when usage and remote access are off", !!bars.strip?.shown({
+  settings: { usage_place: "off" }, usage: { info: null }, statusChipHost: null,
+  remoteNoticeHost: null, engineBusy: { count: 1 },
+}), true);
 
 // ── 4. CSS ─────────────────────────────────────────────────────────────────
 const css = src("EngineGate.css");

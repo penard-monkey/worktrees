@@ -7,8 +7,10 @@ import type { DocLite } from "../WorkspaceOverview";
 import { STATE_WORDS, stateOf, type ConvState } from "../desk";
 import { relatedShown } from "../doc/ideasrelate";
 import "./ideas.css";
+import { useIdeaActs, type IdeaActsHost, type IdeaDocTools } from "./useIdeaActs";
 import { IdeaChat, ideaDots, type IdeaSessionsEv, type IdeaTalk, type ConversationAsk } from "./IdeaChat";
 import type { Quote } from "./ideaquote";
+import { CtxMenu } from "../CtxMenu";
 import { IdeaGlyph } from "../IdeaConv";
 
 type Conversation = { id: string; title: string; session: string; state: ConvState };
@@ -21,7 +23,10 @@ export function IdeaView(props: {
   rows: readonly DocLite[];
   workspaces: readonly Workspace[];
   navButtons: ReactNode;
-  children: ReactNode;
+  children: ReactNode | ((tools: IdeaDocTools) => ReactNode);
+  actions: IdeaActsHost;
+  documentId: string | null;
+  documentOpen(id: string): void;
   tick: number;
   rename(): void;
   history(): void;
@@ -39,6 +44,9 @@ export function IdeaView(props: {
   /** At the top bar's end: a pane window's own controls (Main window, Dock). */
   end?: ReactNode;
 }) {
+  const tools = useIdeaActs({ ...props.actions, id: props.documentId, rows: props.rows, tick: props.tick, open: props.documentOpen, workspace: props.workspace });
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => { setMenu(null); }, [props.id, props.active]);
   const [actionAsk, setActionAsk] = useState<{ idea: string; ask: ConversationAsk } | null>(null);
   const actionSeq = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,6 +96,7 @@ export function IdeaView(props: {
         <div className="idea-chat-tools">
           <button className="ctrl sm" data-testid="idea-conversation-new" onClick={() => props.startTalk(true)}>+ Conversation</button>
           <button className="ctrl sm" data-testid="ideas-chat-toggle" aria-pressed={!!props.talk} onClick={() => props.talk ? props.closeTalk() : props.startTalk(false)}>{props.talk ? "Hide conversation" : "Conversations"}</button>
+          <button className="ctrl sm" data-testid="idea-menu-open" aria-label="Idea actions" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom }); }}>⋯</button>
           {props.end}
         </div>
       </header>}
@@ -100,7 +109,7 @@ export function IdeaView(props: {
             removed={(conv) => props.id && props.removed(props.id, conv)}
             listed={(conversations) => setData((d) => d?.id === props.id ? { ...d, conversations } : d)}
             actionAsk={actionAsk?.idea === props.id ? actionAsk.ask : null} actionDone={() => setActionAsk(null)} startAsk={props.talk.start ? props.talk.n : 0} selected={props.selected} beforeStart={props.beforeStart} onNotice={setNotice} />}
-          <div className={props.active ? "idea-document" : "idea-view-pass"}>{props.children}</div>
+          <div className={props.active ? "idea-document" : "idea-view-pass"}>{typeof props.children === "function" ? props.children(tools) : props.children}</div>
         </div>
         {props.active && <aside className="idea-rail" aria-label="Idea details" data-testid="idea-rail">
           <nav aria-label="Idea panels">
@@ -128,6 +137,8 @@ export function IdeaView(props: {
           </>}
         </aside>}
       </div>
+      {menu && <CtxMenu {...menu} onClose={() => setMenu(null)}><button className="pop-item" onClick={() => { setMenu(null); props.rename(); }}>Rename…</button><button className="pop-item" onClick={() => { setMenu(null); props.history(); }}>History</button>{tools.acts.map(a => <button key={a.testId} className="pop-item" disabled={a.disabled} onMouseDown={a.keeps ? e => e.preventDefault() : undefined} onClick={() => { if (!a.stays) setMenu(null); a.run(); }}>{a.label}</button>)}</CtxMenu>}
+      {tools.dialogs}
     </div>
   );
 }

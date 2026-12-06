@@ -69,8 +69,36 @@ export function openDoor(d: Door): void {
   door = d;
 }
 
-export function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
-  return door.invoke<T>(cmd, args);
+/** Congestion is a refused request, not a disconnected engine. Keep its
+ * context for the bottom rail without changing the rejection callers receive
+ * (or retrying a mutation). No arguments, paths or message text are retained. */
+export type EngineBusy = { count: number; command: string; outstanding: number; at: number };
+let busy: EngineBusy | null = null;
+let outstanding = 0;
+const busyListeners = new Set<() => void>();
+export const engineBusyState = (): EngineBusy | null => busy;
+export function listenEngineBusy(fn: () => void): () => void {
+  busyListeners.add(fn);
+  return () => { busyListeners.delete(fn); };
+}
+export function clearEngineBusy(): void {
+  busy = null;
+  for (const fn of busyListeners) fn();
+}
+
+export async function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  outstanding++;
+  try {
+    return await door.invoke<T>(cmd, args);
+  } catch (e) {
+    if (e === "busy") {
+      busy = { count: (busy?.count ?? 0) + 1, command: cmd, outstanding, at: Date.now() };
+      for (const fn of busyListeners) fn();
+    }
+    throw e;
+  } finally {
+    outstanding--;
+  }
 }
 
 export function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
@@ -176,6 +204,8 @@ export const CLIENT_LOCAL: readonly string[] = [
  *  the page; `raise_window` brings the main window forward for `app:open-doc`;
  *  `open_companion` opens (or raises) the Ideas companion window, and
  *  `close_companion` closes it when the Ideas beta is turned off;
+ *  `dev_build` is the DEV marker a build that is not an installed release
+ *  draws (devmarker.ts), null for a release;
  *  `window_zoom` is the calling window's own kept zoom and `menu_ideas` puts
  *  the Ideas beta's items in the menu bar. The `pane_*` ones are pane
  *  windows' (src-tauri/src/pane.rs): pop a selection out, which window holds
@@ -189,6 +219,7 @@ export const CLIENT_LOCAL: readonly string[] = [
 export const SHIM_COMMANDS: readonly string[] = [
   "engine_connect",
   "raise_window",
+  "dev_build",
   "open_companion",
   "close_companion",
   "pane_open",

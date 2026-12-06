@@ -102,6 +102,12 @@ check(/setUndo\(\{ label: "Undo merge"/.test(comp) && /setUndo\(\{ label: "Undo 
   "merge, combine and split each offer Undo");
 check(!/setUndo\(\{[^}]*relate/i.test(comp), "relate offers no Undo prompt (it never asks; Versions undoes it)");
 
+const mainActs = fs.readFileSync(here("../src/ideas/useIdeaActs.tsx"), "utf8");
+for (const builder of ["relateCall", "mergeCall", "combineCall", "splitCall"]) {
+  check(new RegExp(`\\b${builder}\\(`).test(mainActs), `main's document uses the shared ${builder}`);
+}
+check(/s\.document !== d\.content/.test(mainActs), "a split refuses offsets from a changed document");
+
 // ── `[[` and the links ──────────────────────────────────────────────────────
 check(JSON.stringify(R.pickerQuery("see [[jel")) === JSON.stringify({ from: 4, query: "jel" }), "`[[jel` before the cursor opens the picker on `jel`");
 check(R.pickerQuery("see [[jel]] x") === null && R.pickerQuery("see [jel") === null, "no picker after a closed `]]` or a single `[`");

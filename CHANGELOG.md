@@ -9,6 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **Where you left off (beta).** After more than six hours away, a corner panel shows up to five places that changed, once a day. Pick a place, use **Next**, or ask **What else** for the next page. Its close button shrinks it to the rail. Escape shrinks it only while keyboard focus is inside the panel (Tab to it); anywhere else, Escape stays with your terminal or the dialog in front. Reopen it from the rail for a fresh list that day. Home shows the same digest and keeps its resume list when there is nothing to show. The panel never takes the selection or the keyboard. Turn it on in Settings → General → Beta features.
 
+- **Plan and connect ideas in the main window.** Relate, merge, split or extract a selection, combine ideas, and make a plan. Plans show their sources, projects and work items above the document: link a workspace, review a brief before starting, or link an existing place. The Ideas window shares the same controls.
+
 - **Talk an idea through beside its document in the main window.** Start or resume a conversation, send messages and attachments, answer prompts and quote an editor selection. Workspace conversation rows open the exact chat in main, and Back and Forward remember it. The Ideas window keeps the same chat controls.
 
 - **Ideas has a drawer in the main window.** Open it from the lightbulb or ⌘⇧I to search unlinked ideas or browse All ideas, create or adopt a note, and link it to a workspace by menu or drag. The drawer covers only Places; opening it leaves the main pane and terminals in place.
@@ -23,7 +25,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
+- **A test build of the app can no longer act as your real app.** A build that is not an installed release (a debug build, or an unbundled `target/release/app`, under `tauri dev` or opened by hand) now refuses to start when it would use the real app's identifier or a tmux server that holds your real sessions: the default one, or any server it inherits by being started from inside a tmux session. It stops before it reaches any engine or tmux, says why in a dialog and in `app.log`, and names the two ways out: `app/scripts/sandbox.sh --app`, or `WORKTREES_DEV_ALLOW_REAL=1` for a developer who means it. Every window of such a build shows a **DEV** marker with its version, identifier and tmux server, and the main window's title says DEV too. Installed apps, including one the in-app updater relaunches, start as before with no marker. `sandbox.sh` (and `--app`) now gives the sandbox its own tmux server, and prints the `tmux -S` line to inspect it; its `--clean` only ever touches that server. `make dev-app` now runs the app through the sandbox.
+
 - **Every lane in Places shows its age again.** Since 0.56.0 a lane's last-worked time (`1d`, `2h`) showed only on the selected or hovered row, in Workspaces and All projects alike; it is back on every row, as it is for workspace chats. The branch and git counts still wait for hover.
+
+- Engine congestion appears in the bottom rail with the number of refused requests and the latest request, instead of a bare “busy” toast. Hover for the time, outstanding request count and retry explanation; dismiss to clear it.
 
 ## [0.57.0] - 2026-12-03
 
