@@ -1383,6 +1383,37 @@ async function loadIpc() {
     "(busy m) the key behind a write given up as busy is not sent after the hole");
   ipc.clearEngineBusy();
 
+  // (n) …but a close or detach queued behind it still goes: it ends the
+  // stream, and dropped it would leave the attach on serve.
+  const qn1 = ipc.invoke("term_write", { id: 12, data: [49] }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  await ticks();
+  const qn2 = ipc.invoke("term_write", { id: 12, data: [50] }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  const qn3 = ipc.invoke("term_close", { id: 12 }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  for (let t = 0; t <= ipc.BUSY_DEADLINE_MS + ipc.BUSY_CEIL_MS; t += 100) {
+    for (const x of sent.filter((x) => x.args?.id === 12 && x.cmd === "term_write" && !x.done)) { x.done = true; x.reject("busy"); }
+    await ticks();
+    vc.advance(100);
+  }
+  await ticks();
+  const closeSent = sent.find((x) => x.cmd === "term_close" && x.args?.id === 12);
+  closeSent?.resolve(null);
+  const qnr = [(await settle(qn1)).ok ?? {}, (await settle(qn2)).ok ?? {}, (await settle(qn3)).ok ?? {}];
+  check(qnr[1].err === "busy" && !sent.some((x) => x.args?.id === 12 && same(x.args.data, [50])), "(busy n) the write behind the hole is still not sent");
+  check(!!closeSent && "ok" in qnr[2], "(busy n) the term_close behind it is sent and answered");
+  const qd1 = ipc.invoke("shell_write", { repo: "/n", slug: "s", index: 1, data: [49] }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  await ticks();
+  const qd2 = ipc.invoke("shell_detach", { repo: "/n", slug: "s", index: 1, gen: 3 }).then((v) => ({ ok: v }), (e) => ({ err: e }));
+  for (let t = 0; t <= ipc.BUSY_DEADLINE_MS + ipc.BUSY_CEIL_MS; t += 100) {
+    for (const x of sent.filter((x) => x.cmd === "shell_write" && x.args?.repo === "/n" && !x.done)) { x.done = true; x.reject("busy"); }
+    await ticks();
+    vc.advance(100);
+  }
+  await ticks();
+  const detachSent = sent.find((x) => x.cmd === "shell_detach" && x.args?.repo === "/n");
+  detachSent?.resolve(null);
+  check(!!detachSent && "ok" in ((await settle(qd2)).ok ?? {}) && ((await settle(qd1)).ok ?? {}).err === "busy", "(busy n) so is a shell_detach");
+  ipc.clearEngineBusy();
+
   // (g) a lost connection rejects what is held; a reconnect never resends it.
   const socks = [];
   const dialled = [];

@@ -366,6 +366,8 @@ function dropHeld(): void {
 type Queued = { cmd: string; args: InvokeArgs | undefined; waiters: Waiter[] };
 const streams = new Map<string, { busy: boolean; queue: Queued[] }>();
 const WRITES: readonly string[] = ["term_write", "shell_write"];
+/** The stream rows that end a stream: always sent, even after a hole. */
+const ENDS_STREAM: readonly string[] = ["term_close", "shell_detach"];
 /** Writes are joined only up to this many bytes, far under serve's message
  *  limit (ipcws refuses a frame over it), so held pastes never make one. */
 const JOIN_BYTES = 256 * 1024;
@@ -393,7 +395,13 @@ function pump(key: string): void {
       for (const w of q.waiters) w.reject(e);
       // Given up as busy: what waited behind it goes too, so a shell never gets
       // the keys after a hole (`echo a` + lost middle + `b⏎` is another command).
-      if (e === "busy") for (const n of s.queue.splice(0)) for (const w of n.waiters) w.reject("busy");
+      // A close or detach stays and is sent: it ends the stream, and dropping
+      // it would leave the attach on serve until the connection closes.
+      if (e === "busy") {
+        const keep = s.queue.filter((n) => ENDS_STREAM.includes(n.cmd));
+        for (const n of s.queue) if (!keep.includes(n)) for (const w of n.waiters) w.reject("busy");
+        s.queue.splice(0, s.queue.length, ...keep);
+      }
     },
   ).finally(() => {
     s.busy = false;
