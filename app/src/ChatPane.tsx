@@ -12,7 +12,7 @@
 // inside the chat and no dialog, sheet or menu owning the key (useEscape).
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
   dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
@@ -40,6 +40,10 @@ import { useDocPathLinks } from "./useDocPathLinks";
 import { BeforeCommit, useStickToBottom } from "./stickToBottom";
 import { escapeDepth, useEscape } from "./useEscape";
 import { attachedKind, splitAttached } from "./attached";
+import { MarkupContext, type MarkupAsk } from "./markup/context";
+import { MarkupHost } from "./markup/MarkupHost";
+import { sourceName } from "./markup/model";
+import type { MarkupSource } from "./markup/MarkupEditor";
 import "./ChatPane.css";
 
 /** While the agent works, the one visible chat re-reads its turns this often:
@@ -202,6 +206,15 @@ export function ChatPane(props: ChatPaneProps) {
   // "Chat opens on a prompt" case.
   const cardRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // The image markup editor (docs/proposals/chat-image-markup.md): offered on a
+  // place's own chat only. An idea or workspace chat draws no images, a guest's
+  // view is read-only, and neither gives the context a value.
+  const [markup, setMarkup] = useState<MarkupSource | null>(null);
+  const markupOn = !desk && !props.readOnly;
+  const markupAsk = useMemo<MarkupAsk | null>(() => markupOn ? {
+    open: (src) => setMarkup({ ...src, source: sourceName(src.source, root) }),
+    canMarkCall: remoteHost() === null,
+  } : null, [markupOn, root]);
   // The announcer's key (`promptKeyOf`): the card draws a readable prompt only.
   const fp = prompt?.readable ? promptKey : null;
   const seenFp = useRef<string | null>(null);
@@ -314,6 +327,7 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   return (
+    <MarkupContext.Provider value={markupAsk}>
     <div className="chat" data-testid="chat" data-drop="mention" data-drop-provider={provider} data-drop-into="chat" onKeyDown={onKeyDown}>
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="chat-announce"><span key={said.n}>{said.text}</span></div>
       <div className="chat-scrollwrap">
@@ -360,6 +374,10 @@ export function ChatPane(props: ChatPaneProps) {
       {/* Renders nothing: it reads the scroll before each commit (stickToBottom.ts). */}
       <BeforeCommit take={take} />
     </div>
+    {/* A sibling of the chat, not a child: a keydown in the editor must not
+        reach the chat's own handler (Esc there stops the turn). */}
+    {markup && <MarkupHost target={target} harness={reported ?? provider} src={markup} onClose={() => setMarkup(null)} onAdded={() => setTimeout(() => fieldRef.current?.focus({ preventScroll: true }), 0)} />}
+    </MarkupContext.Provider>
   );
 }
 

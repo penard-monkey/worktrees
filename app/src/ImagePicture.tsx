@@ -2,30 +2,40 @@
 // it was refused, the image, the click to enlarge. What asks for it is the
 // caller's: ImageView.tsx through the engine door, GuestImage.tsx through a
 // guest connection, which may not import the door. Nothing here asks anything.
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { basename, humanSize } from "./filekind";
 import type { FileBlob } from "./imagecache";
 import { useEscape } from "./useEscape";
+import * as Icons from "./icons";
+import { MarkupContext } from "./markup/context";
 
 /** The picture over the window, closed by a click or Esc. `useEscape` takes the
  *  key, so a terminal under it never sees it. Plain CSS, no library. */
-function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+function Lightbox({ src, alt, onClose, onMarkup }: { src: string; alt: string; onClose: () => void; onMarkup?: () => void }) {
   useEscape(onClose);
   return (
     <div className="img-lightbox" role="dialog" aria-modal="true" aria-label={alt || "Image"} data-testid="img-lightbox" onClick={onClose}>
+      {onMarkup && (
+        <button type="button" className="ctrl sm with-icon img-lightbox-markup" data-testid="img-markup" onClick={(e) => { e.stopPropagation(); onMarkup(); }}>
+          <Icons.Pencil size={13} /> Mark up
+        </button>
+      )}
       <img src={src} alt={alt} />
       <span className="img-lightbox-hint">Click or press Esc to close</span>
     </div>
   );
 }
 
-export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", enlarge = false, thumb = false, errPrefix = "", size }: {
+export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", enlarge = false, thumb = false, errPrefix = "", size, viaCall = false }: {
   blob: (FileBlob & { mime?: string }) | null; err: string | null;
   path: string; mime?: string; inline?: boolean; alt?: string; enlarge?: boolean; thumb?: boolean; errPrefix?: string;
   /** `width`/`height` an author gave a raw-HTML `<img>`, already validated as plain
    *  numbers (htmlimg.tsx). CSS keeps it inside the column (`.md-img img`). */
   size?: { width?: number; height?: number };
+  /** The picture is the one Claude was shown (`agent_call_image`), not the file. */
+  viaCall?: boolean;
 }) {
+  const markup = useContext(MarkupContext);
   const [actual, setActual] = useState(false);
   const [big, setBig] = useState(false);
   const [dim, setDim] = useState<{ w: number; h: number } | null>(null);
@@ -58,7 +68,8 @@ export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", 
         <button type="button" className="chat-img-btn" aria-label={`Enlarge image: ${label}`} title="Click to enlarge" onClick={() => setBig(true)}>
           <img className="img-el" src={src} alt={label} />
         </button>
-        {big && <Lightbox src={src} alt={label} onClose={() => setBig(false)} />}
+        {big && <Lightbox src={src} alt={label} onClose={() => setBig(false)}
+          onMarkup={markup && (!viaCall || markup.canMarkCall) ? () => { setBig(false); markup.open({ dataUri: src, mime: blob.mime ?? mime ?? "image/png", label, source: path }); } : undefined} />}
       </span>
     );
   }

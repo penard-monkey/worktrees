@@ -496,6 +496,7 @@
   /* transparency stays visible rather than guessed, as in the Files pane */
   background-color: var(--bg-abyss);
 }
+.img-lightbox-markup { position: fixed; top: var(--s3); right: var(--s3); cursor: pointer; }
 .img-lightbox-hint {
   position: fixed; bottom: var(--s3); left: 50%; transform: translateX(-50%);
   color: #fff; font-size: var(--fs-micro); opacity: 0.8; pointer-events: none;
