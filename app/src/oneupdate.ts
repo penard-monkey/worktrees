@@ -93,13 +93,15 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
   const local = i.build && i.build !== "absent" ? i.build : null;
   const app = i.appVersion ?? local?.version ?? null;
   const cli = i.cliVersion;
-  if (i.remote) {
-    const host = `${i.remote} runs worktrees ${app ?? "(unknown)"}${cli ? `, its CLI ${cli}` : ""}`;
-    return none(`This window drives ${i.remote}: ${host}.`, [
-      `Updates are made where each app runs: open worktrees on ${i.remote} to update it there, and update this computer's app${local ? ` (${local.version})` : ""} from a window that drives this computer. This window updates neither.`,
+  // A paired host with no name is still a paired host: `!== null`, never truthiness.
+  if (i.remote !== null) {
+    const name = i.remote || "the paired host";
+    const host = `${name} runs worktrees ${app ?? "(unknown)"}${cli ? `, its CLI ${cli}` : ""}`;
+    return none(`This window drives ${name}: ${host}.`, [
+      `Updates are made where each app runs: open worktrees on ${name} to update it there, and update this computer's app${local ? ` (${local.version})` : ""} from a window that drives this computer. This window updates neither.`,
     ]);
   }
-  if (!app) return none("Reading the installed versions…");
+  if (!app || i.build === null) return none("Reading the installed versions…");
   // Known only once the shim answered; a Linux app neither AppImage nor .deb
   // cannot replace itself at any version.
   const pinnable = !!local && !local.dev && local.install !== "other";
@@ -114,6 +116,8 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
   if (!i.latest) {
     const sum = !cli
       ? `App ${app}, no CLI on your PATH, and the release feed can't be reached (offline?), so nothing can be installed now.`
+      : cmpVersion(cli, app) !== 0 && i.cliLink
+        ? `CLI ${cli} (a link to ${i.cliLink}), app ${app}. The release feed can't be reached (offline?), so there is no release to compare with.`
       : cmpVersion(cli, app) !== 0
         ? `CLI ${cli}, app ${app}: they differ, and the release feed can't be reached (offline?) to bring both to one release. Check again when you're online.`
         : `App and CLI ${app}. The release feed can't be reached (offline?), so there is no release to compare with.`;
@@ -128,7 +132,7 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
 
   const notes: string[] = [];
   if (linked) {
-    notes.push(`The CLI at ${i.cliPath ?? "its path"} is a link to ${i.cliLink}, a clone's make install, so Update leaves it: upgrade it there with git pull and make install.`);
+    notes.push(`The CLI at ${i.cliPath ?? "its path"} is a link to ${i.cliLink}, so Update leaves it: upgrade it where it points (a clone's make install: git pull, then make install).`);
   }
   if (cliAhead) notes.push(`CLI ${cli} is newer than the latest release, ${L}, so Update leaves it as is.`);
   if (appAhead) notes.push(`The app ${app} is newer than the latest release, ${L}, so Update leaves it as is.`);
@@ -177,7 +181,7 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
       : local?.install === "deb" ? "installs the .deb with pkexec, which asks for your password,"
       : "replaces worktrees.app";
     notes.push(cliMove
-      ? `Update downloads and verifies the app first, then installs the CLI, then ${swap} and relaunches. If the download or the CLI fails, nothing changes.`
+      ? `Update downloads and verifies the app first, then installs the CLI, then ${swap} and relaunches. If the download fails, nothing changes; if the CLI fails, the app is not touched.`
       : `Update downloads and verifies the app, then ${swap} and relaunches.`);
   } else {
     notes.push("Only the CLI is installed; the app keeps running.");
@@ -188,11 +192,34 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
 /** How a run ended, as the page reports it. */
 export type RunEnd =
   | { kind: "download-failed"; error: string }
-  | { kind: "cli-failed"; code: number | null }
+  /** The CLI step failed. `now` is the CLI's version RE-READ after it
+   *  (`null`: none on PATH; `undefined`: it could not be read), never assumed;
+   *  `running` means the call was cut off and the installer may still run. */
+  | { kind: "cli-failed"; code: number | null; error?: string; now?: string | null; running?: boolean }
   | { kind: "install-failed"; error: string; cliMoved: boolean }
   | { kind: "relaunch-failed"; error: string }
   | { kind: "relaunching" }
   | { kind: "cli-done" };
+
+/** The installer's own time limit, in seconds: `run_installer`'s fetch and run
+ *  deadlines in crates/worktrees-api/src/status.rs (150 + 600; the check holds
+ *  the two numbers to that file). A cut-off CLI call keeps Update off this
+ *  long, because the installer may still be replacing the CLI. */
+export const INSTALLER_LIMIT_S = 150 + 600;
+
+/** Words in every error `update_cli` itself returns (status.rs; the check holds
+ *  each of its error strings to one of these). Each is returned before the
+ *  installer runs or after it has ended (its deadline kills it), so such an
+ *  error means no installer is left running. Any OTHER rejection is the
+ *  connection's, and then it may be. */
+export const CLI_ERRORS = [
+  "suspicious tag",
+  "is not a published release",
+  "could not re-verify the release list",
+  "installer download failed",
+  "could not stage the installer",
+  "installer run failed",
+];
 
 /** The last line of a run's log: what each half IS now, in words. `app` and
  *  `cli` are the versions before the run. */
@@ -202,8 +229,23 @@ export function runLine(end: RunEnd, tag: string, app: string, cli: string | nul
   switch (end.kind) {
     case "download-failed":
       return `✗ The app ${L} could not be downloaded: ${end.error}. Nothing changed: ${both}.`;
-    case "cli-failed":
-      return `✗ The CLI install failed${end.code === null ? "" : ` (exit ${end.code})`}; its output is above. Nothing changed: ${both}.`;
+    case "cli-failed": {
+      if (end.running) {
+        const mins = Math.ceil(INSTALLER_LIMIT_S / 60);
+        return `✗ The CLI install did not answer (${end.error}), and its installer may still be running, so the CLI's version is unknown until it ends. The app was not touched (still ${app}). Update stays off for ${mins} minutes, the installer's limit; then check for updates.`;
+      }
+      const head = end.error
+        ? `✗ The CLI install failed: ${end.error}.`
+        : `✗ The CLI install failed${end.code === null ? "" : ` (exit ${end.code})`}; its output is above.`;
+      const now = end.now;
+      const cliNow =
+        now === undefined ? "the CLI's version could not be read"
+        : now === null ? (cli ? "no CLI is found on your PATH now" : "no CLI is installed")
+        : bare(now) === cli ? `the CLI is still ${cli}`
+        : bare(now) === L ? `the CLI now reports ${L}: Update again to bring the app to it`
+        : `the CLI now reports ${bare(now)}`;
+      return `${head} The app was not touched (still ${app}), and ${cliNow}.`;
+    }
     case "install-failed":
       return end.cliMoved
         ? `✗ The CLI is now ${L}, but the app could not be replaced: ${end.error}. The app is still ${app}. Update again to retry the app alone, or install it by hand below.`
@@ -215,4 +257,88 @@ export function runLine(end: RunEnd, tag: string, app: string, cli: string | nul
     case "cli-done":
       return `✓ The CLI is now ${L}.`;
   }
+}
+
+/** What a run does, handed in by the page (`useUpdateRuns`) so this module
+ *  stays import-free and the check can drive the REAL run with fakes. */
+export type RunDeps = {
+  /** `install_app_version {step: "download"}`: download and verify. */
+  download(): Promise<unknown>;
+  /** `update_cli {tag}`. */
+  cli(): Promise<{ ok: boolean; code: number; output: string }>;
+  /** The CLI's version now (`check_update.cli_version`); rejects if unread. */
+  readCli(): Promise<string | null>;
+  /** `install_app_version {step: "install"}`: swap the verified bundle in. */
+  install(): Promise<unknown>;
+  relaunch(): Promise<unknown>;
+  say(line: string): void;
+  /** An error worth a serve.log line. */
+  logError(msg: string): void;
+};
+export type RunResult = { failed: boolean; holdMs: number };
+
+/** The ONE run, for Update and "Install another version" alike, step by step
+ *  in `RUN_ORDER`. Returns whether it failed and how long Update must stay off
+ *  (a cut-off CLI call: the installer may still be running). */
+export async function runUpdate(tag: string, halves: Half[], app: string, cli: string | null, d: RunDeps): Promise<RunResult> {
+  const failed = (line: string, holdMs = 0): RunResult => { d.say(line); return { failed: true, holdMs }; };
+  const wants = (s: RunStep) => halves.includes(s === "cli" ? "cli" : "app");
+  for (const step of RUN_ORDER) {
+    if (!wants(step)) continue;
+    switch (step) {
+      case "app-download":
+        d.say(`downloading and verifying the app ${tag}…`);
+        try {
+          await d.download();
+        } catch (e) {
+          d.logError(`update ${tag}: app download failed: ${String(e)}`);
+          return failed(runLine({ kind: "download-failed", error: String(e) }, tag, app, cli));
+        }
+        break;
+      case "cli": {
+        d.say(`$ install.sh @ ${tag}`);
+        let end: RunEnd | null = null;
+        try {
+          const r = await d.cli();
+          d.say(r.output);
+          if (!r.ok) end = { kind: "cli-failed", code: r.code };
+        } catch (e) {
+          const error = String(e);
+          d.say(`✗ ${error}`);
+          end = { kind: "cli-failed", code: null, error, running: !CLI_ERRORS.some((w) => error.includes(w)) };
+        }
+        if (end?.kind === "cli-failed") {
+          if (end.running) {
+            d.logError(`update ${tag}: the CLI install was cut off: ${end.error}`);
+            return failed(runLine(end, tag, app, cli), INSTALLER_LIMIT_S * 1000);
+          }
+          let now: string | null | undefined;
+          try { now = await d.readCli(); } catch { now = undefined; }
+          return failed(runLine({ ...end, now }, tag, app, cli));
+        }
+        if (!halves.includes("app")) {
+          d.say(runLine({ kind: "cli-done" }, tag, app, cli));
+          return { failed: false, holdMs: 0 };
+        }
+        break;
+      }
+      case "app-install":
+        try {
+          await d.install();
+        } catch (e) {
+          d.logError(`update ${tag}: app install failed: ${String(e)}`);
+          return failed(runLine({ kind: "install-failed", error: String(e), cliMoved: halves.includes("cli") }, tag, app, cli));
+        }
+        break;
+      case "relaunch":
+        d.say(runLine({ kind: "relaunching" }, tag, app, cli));
+        try {
+          await d.relaunch();
+        } catch (e) {
+          d.say(runLine({ kind: "relaunch-failed", error: String(e) }, tag, app, cli));
+        }
+        break;
+    }
+  }
+  return { failed: false, holdMs: 0 };
 }

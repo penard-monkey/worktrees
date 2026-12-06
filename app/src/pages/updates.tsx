@@ -12,7 +12,7 @@ import { invoke, notGranted } from "../ipc";
 import { copyToClipboard } from "../clipboard";
 import type { HarnessManual, UpdateInfo } from "../settings";
 import { harnessPaneAction } from "../updatepoll";
-import { runLine, type Half, type OneUpdate } from "../oneupdate";
+import { runUpdate, type Half, type OneUpdate } from "../oneupdate";
 import {
   forceConfirm, forceLabel, inactiveConfirm, inactiveLabel, outsideLine, restartPlan, resultLine, showForce, showInactive,
   summaryLine, tallyLine, type HarnessRestarted, type HarnessSessions,
@@ -48,6 +48,14 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   // The last run ended with a half not where it was meant to be: the by-hand
   // route moves up beside the log that says so.
   const [runFailed, setRunFailed] = useState(false);
+  // Until when Update stays off after a cut-off CLI call (ms epoch; 0: not held).
+  const [heldUntil, setHeldUntil] = useState(0);
+  const held = heldUntil > 0;
+  useEffect(() => {
+    if (!heldUntil) return;
+    const t = setTimeout(() => setHeldUntil(0), Math.max(0, heldUntil - Date.now()));
+    return () => clearTimeout(t);
+  }, [heldUntil]);
   const [harnessLogs, setHarnessLogs] = useState<Record<string, { running: boolean; output: string }>>({});
   const [checkState, setCheckState] = useState<"" | "checking" | "done">("");
   const [releases, setReleases] = useState<Release[] | null>(null);
@@ -76,64 +84,28 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
     setCheckState("checking");
     try { await onCheckUpdate(false, true); } finally { setCheckState("done"); }
   };
-  // The ONE run, for Update and for "Install another version" alike: the app
-  // bundle is downloaded and verified first (nothing on disk moves), then the
-  // CLI's installer runs, then the bundle is swapped in and the app relaunches
-  // (oneupdate.ts, `RUN_ORDER`). Only the swap can fail with the CLI moved,
-  // and the last line says what each half is then.
+  // The ONE run, for Update and for "Install another version" alike: its
+  // steps, their order and every last line are oneupdate.ts's `runUpdate`;
+  // this only hands it the calls. A run whose CLI call was cut off holds
+  // Update off (`held`) for the installer's limit, re-check or not.
   const runPair = async (tag: string, halves: Half[]) => {
-    const app = update?.app_version ?? "?";
-    const cli = update?.cli_version ?? null;
     const say = (line: string) => setUpdateLog((l) => l + line + "\n");
-    const fail = (line: string) => { say(line); setRunFailed(true); };
     setUpdateLog("");
     setRunFailed(false);
-    if (halves.includes("app")) {
-      say(`downloading and verifying the app ${tag}…`);
-      try {
-        await invoke<string>("install_app_version", { tag, step: "download" });
-      } catch (e) {
-        fail(runLine({ kind: "download-failed", error: String(e) }, tag, app, cli));
-        invoke("log_event", { level: "error", msg: `update ${tag}: app download failed: ${String(e)}` }).catch(() => {});
-        return;
-      }
-    }
-    if (halves.includes("cli")) {
-      say(`$ install.sh @ ${tag}`);
-      let code: number | null = null;
-      try {
-        const r = await invoke<CmdResult>("update_cli", { tag });
-        setUpdateLog((l) => l + r.output + "\n");
-        if (!r.ok) code = r.code;
-      } catch (e) {
-        say(`✗ ${String(e)}`);
-        code = -1;
-      }
-      if (code !== null) {
-        fail(runLine({ kind: "cli-failed", code: code === -1 ? null : code }, tag, app, cli));
-        return;
-      }
-      if (!halves.includes("app")) {
-        say(runLine({ kind: "cli-done" }, tag, app, cli));
-        return;
-      }
-    }
-    try {
-      await invoke<string>("install_app_version", { tag, step: "install" });
-    } catch (e) {
-      fail(runLine({ kind: "install-failed", error: String(e), cliMoved: halves.includes("cli") }, tag, app, cli));
-      invoke("log_event", { level: "error", msg: `update ${tag}: app install failed: ${String(e)}` }).catch(() => {});
-      return;
-    }
-    say(runLine({ kind: "relaunching" }, tag, app, cli));
-    try {
-      await relaunch();
-    } catch (e) {
-      say(runLine({ kind: "relaunch-failed", error: String(e) }, tag, app, cli));
-    }
+    const r = await runUpdate(tag, halves, update?.app_version ?? "?", update?.cli_version ?? null, {
+      download: () => invoke<string>("install_app_version", { tag, step: "download" }),
+      cli: () => invoke<CmdResult>("update_cli", { tag }),
+      readCli: () => invoke<UpdateInfo>("check_update").then((u) => u.cli_version ?? null),
+      install: () => invoke<string>("install_app_version", { tag, step: "install" }),
+      relaunch: () => relaunch(),
+      say,
+      logError: (msg) => { invoke("log_event", { level: "error", msg }).catch(() => {}); },
+    });
+    if (r.failed) setRunFailed(true);
+    if (r.holdMs > 0) setHeldUntil(Date.now() + r.holdMs);
   };
   const doUpdate = async () => {
-    if (!plan.tag || !plan.steps.length || updating || pinning) return;
+    if (!plan.tag || !plan.steps.length || updating || pinning || held) return;
     setUpdating(true);
     try {
       await runPair(plan.tag, plan.steps);
@@ -171,12 +143,12 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
     }
   };
   const doInstallVersion = () => {
-    if (!pickTag || pinning || updating) return;
+    if (!pickTag || pinning || updating || held) return;
     pickArm.confirm("install", () => void installVersion());
   };
   const choose = (tag: string) => { setPickTag(tag); pickArm.disarm(); };
   return {
-    updating, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning,
     pickArmed: pickArm.armed === "install", doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   };
 }
@@ -339,7 +311,7 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
 export function UpdatesPage() {
   const { settings, onChange, update, oneUpdate: plan, onShowNotes, runs } = useSheet();
   const {
-    updating, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning, pickArmed,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning, pickArmed,
     doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   } = runs;
   return <Page page="updates">
@@ -368,7 +340,7 @@ export function UpdatesPage() {
         {update && plan.notes.map((n, i) => <div key={i} className="hint" data-testid="one-update-note">{n}</div>)}
         <div className="ver-actions">
           {plan.label && (
-            <button className="ctrl sm" data-testid="one-update-button" disabled={updating || pinning} onClick={doUpdate}>
+            <button className="ctrl sm" data-testid="one-update-button" disabled={updating || pinning || held} onClick={doUpdate}>
               {updating ? "Updating…" : plan.label}
             </button>
           )}
@@ -463,7 +435,7 @@ export function UpdatesPage() {
             </select>
             <button
               className={"ctrl sm" + (pickArmed ? " armed" : "")}
-              disabled={!pickTag || pinning || updating}
+              disabled={!pickTag || pinning || updating || held}
               onClick={doInstallVersion}
             >
               {pinning

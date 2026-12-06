@@ -393,6 +393,8 @@ let dialogCount = 0;
 //                     deb, other (a Linux app the updater cannot replace)
 //   ?appdev           a build that is not an installed release
 //   ?updfail=download|cli|install|relaunch   that step of a run fails
+//   ?updfail=cli-cut  the CLI call is cut off (a lost connection) after the
+//                     installer moved the CLI: the page must hold Update off
 //   ?updslow          each step takes 900ms, to see "Updating…"
 //   ?remote           (main.tsx) a window driving the paired host "Studio"
 const mockReleaseQ = new URLSearchParams(location.search);
@@ -5985,6 +5987,10 @@ Phase 3: Frontend pane and mock harness
       if (mockReleaseQ.has("updslow")) await sleep(900);
       if (mockReleaseQ.get("updfail") === "cli") {
         return { ok: false, code: 1, output: "worktrees installer\nERROR: checksum verification FAILED" };
+      }
+      if (mockReleaseQ.get("updfail") === "cli-cut") {
+        mockCliVersion = (args.tag as string).replace(/^v/, "");
+        throw "the engine connection was lost";
       }
       mockCliVersion = (args.tag as string).replace(/^v/, "");
       return {

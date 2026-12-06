@@ -192,10 +192,24 @@ fn is_mac_bundle(exe: &Path) -> bool {
 
 /// `exe` is already resolved; `appdir` is resolved here.
 fn is_linux_install(exe: &Path, appdir: Option<&Path>) -> bool {
-    exe == Path::new("/usr/bin/worktrees-app")
-        || appdir.is_some_and(|d| {
+    linux_install(exe, appdir).is_some()
+}
+
+/// WHICH Linux install `exe` is, by the same rule as [`is_installed_bundle`]:
+/// `"deb"` for `/usr/bin/worktrees-app`, `"appimage"` for
+/// `$APPDIR/usr/bin/worktrees-app`, `None` for anything else. `exe` is
+/// already resolved; `appdir` is resolved here. Settings → Updates reads it
+/// (`app_build`), because tauri's `bundle_type()` is `None` on a binary the
+/// bundler did not patch.
+pub fn linux_install(exe: &Path, appdir: Option<&Path>) -> Option<&'static str> {
+    if exe == Path::new("/usr/bin/worktrees-app") {
+        return Some("deb");
+    }
+    appdir
+        .filter(|d| {
             d.is_absolute() && exe == d.canonicalize().unwrap_or_else(|_| d.to_path_buf()).join("usr/bin/worktrees-app")
         })
+        .map(|_| "appimage")
 }
 
 /// What the window's DEV marker shows. `None` from `decide` for a release.
@@ -380,6 +394,9 @@ mod tests {
         assert!(is_linux_install(&mount.join("usr/bin/worktrees-app"), Some(mount)));
         assert!(!is_linux_install(&mount.join("usr/bin/worktrees-app"), None));
         assert!(!is_linux_install(&mount.join("usr/bin/worktrees-app"), Some(Path::new("/elsewhere"))));
+        assert_eq!(linux_install(Path::new("/usr/bin/worktrees-app"), None), Some("deb"));
+        assert_eq!(linux_install(&mount.join("usr/bin/worktrees-app"), Some(mount)), Some("appimage"));
+        assert_eq!(linux_install(Path::new("/usr/local/bin/worktrees-app"), Some(mount)), None);
         for p in [
             "/repo/target/debug/app",
             "/repo/target/release/app",

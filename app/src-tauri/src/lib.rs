@@ -249,14 +249,46 @@ struct AppBuild {
 
 #[tauri::command]
 async fn app_build() -> AppBuild {
-    use tauri::utils::{config::BundleType, platform::bundle_type};
-    let install = match bundle_type() {
-        Some(BundleType::App) => "macos",
-        Some(BundleType::AppImage) => "appimage",
-        Some(BundleType::Deb) => "deb",
-        _ => "other",
+    use tauri::utils::platform::bundle_type;
+    let linux = if cfg!(target_os = "macos") {
+        None
+    } else {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let exe = exe.canonicalize().unwrap_or(exe);
+        let appdir = std::env::var_os("APPDIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+        devguard::linux_install(&exe, appdir.as_deref())
     };
+    let install = install_kind(cfg!(target_os = "macos"), bundle_type(), linux);
     AppBuild { version: env!("CARGO_PKG_VERSION"), install, dev: devguard::marker().is_some() }
+}
+
+/// How the updater can replace this app, from tauri's bundle marker and, on
+/// Linux, from WHERE the app runs (`devguard::linux_install`). On Linux the
+/// place decides: the bundler patches the marker only into some binaries, and
+/// an AppImage with none is still one the updater replaces (with no marker it
+/// takes its AppImage path, updater.rs `install_inner`). The one exception is
+/// the .deb: the updater runs `dpkg` ONLY when the marker says Deb and would
+/// otherwise write an AppImage over `/usr/bin/worktrees-app`, so a .deb place
+/// without that marker is `other` (install by hand), never a run that fails
+/// after the CLI has moved.
+fn install_kind(
+    macos: bool,
+    marker: Option<tauri::utils::config::BundleType>,
+    linux_place: Option<&'static str>,
+) -> &'static str {
+    use tauri::utils::config::BundleType;
+    if macos {
+        return if marker == Some(BundleType::App) { "macos" } else { "other" };
+    }
+    match (linux_place, marker) {
+        (Some("deb"), Some(BundleType::Deb)) => "deb",
+        (Some("deb"), _) => "other",
+        (Some("appimage"), Some(BundleType::Deb)) => "other",
+        (Some("appimage"), _) => "appimage",
+        (_, Some(BundleType::AppImage)) => "appimage",
+        (_, Some(BundleType::Deb)) => "deb",
+        _ => "other",
+    }
 }
 
 /// The CALLING window's zoom — WKWebView's `setPageZoom`, driven by ⌘+ / ⌘− / ⌘0.
@@ -894,6 +926,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_install_kind_on_linux_is_decided_by_where_the_app_runs() {
+        use tauri::utils::config::BundleType;
+        // An AppImage the bundler left unmarked is still an AppImage.
+        assert_eq!(super::install_kind(false, None, Some("appimage")), "appimage");
+        assert_eq!(super::install_kind(false, Some(BundleType::AppImage), Some("appimage")), "appimage");
+        // A .deb needs the marker: without it the updater would not run dpkg.
+        assert_eq!(super::install_kind(false, Some(BundleType::Deb), Some("deb")), "deb");
+        assert_eq!(super::install_kind(false, None, Some("deb")), "other");
+        // Contradicting witnesses: by hand.
+        assert_eq!(super::install_kind(false, Some(BundleType::Deb), Some("appimage")), "other");
+        // Elsewhere, the marker alone.
+        assert_eq!(super::install_kind(false, Some(BundleType::AppImage), None), "appimage");
+        assert_eq!(super::install_kind(false, Some(BundleType::Deb), None), "deb");
+        assert_eq!(super::install_kind(false, None, None), "other");
+        // macOS keeps the marker's word.
+        assert_eq!(super::install_kind(true, Some(BundleType::App), None), "macos");
+        assert_eq!(super::install_kind(true, None, None), "other");
+    }
+
     // ── app.log's mode ───────────────────────────────────────────────────────
     // The same three cases as serve.log's (`worktrees serve`, OWASP L1): the
     // app's log carries the same kind of thing — PATH, the places opened, the

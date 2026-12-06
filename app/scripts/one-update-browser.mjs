@@ -68,7 +68,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   ok((await notes(p)).includes("replaces this AppImage file"), E("AppImage says the file is replaced"));
   await p.close();
   p = await updates(browser, "latest=v0.58.0&app=0.57.0&cli=0.57.0&clilink");
-  ok((await notes(p)).includes("is a link to /Users/demo/src/worktrees/target/release/worktrees, a clone's make install"), E("linked CLI says where it points"));
+  ok((await notes(p)).includes("is a link to /Users/demo/src/worktrees/target/release/worktrees, so Update leaves it"), E("linked CLI says where it points"));
   ok((await p.locator(".ver-path").textContent()).includes("(link)"), E("the version row marks the link"));
   await p.close();
   p = await updates(browser, "latest=v0.58.0&app=0.57.0&cli=0.57.0&remote");
@@ -108,8 +108,16 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
 
   p = await updates(browser, "latest=v0.58.0&app=0.57.0&cli=0.56.0&updfail=cli");
   await button(p).click();
-  log = await logOf(p, "Nothing changed");
-  ok(log.includes("✗ The CLI install failed (exit 1)") && log.includes("the app is still 0.57.0 and the CLI still 0.56.0"), E("CLI failure: nothing changed, in words"));
+  log = await logOf(p, "The app was not touched");
+  ok(log.includes("✗ The CLI install failed (exit 1)") && log.includes("The app was not touched (still 0.57.0), and the CLI is still 0.56.0."), E("CLI failure: the CLI re-read, in words"));
+  await p.close();
+
+  p = await updates(browser, "latest=v0.58.0&app=0.57.0&cli=0.56.0&updfail=cli-cut");
+  await button(p).click();
+  log = await logOf(p, "may still be running");
+  ok(log.includes("✗ The CLI install did not answer (the engine connection was lost)") && !log.includes("Relaunching"), E("cut-off CLI call: unknown, no swap"));
+  await p.waitForFunction(() => document.querySelector("[data-testid=one-update-summary]")?.textContent?.includes("to match"));
+  ok(await button(p).isDisabled(), E("…and Update stays off after the re-check, while the installer may run"));
   await p.close();
 
   p = await updates(browser, "latest=v0.58.0&app=0.57.0&cli=0.56.0&updfail=install");

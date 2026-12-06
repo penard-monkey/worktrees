@@ -74,7 +74,7 @@ eq(p.summary, "App 0.58.0, no CLI on your PATH: Update installs the CLI 0.58.0 i
 p = plan({ cliVersion: "0.57.0", cliLink: "/src/worktrees/target/release/worktrees" });
 eq(p.steps, ["app"], "a linked CLI is the clone's: only the app moves");
 eq(p.summary, "App 0.57.0: Update brings it to 0.58.0.", "linked: the sentence names the app alone");
-ok(p.notes[0] === "The CLI at /Users/d/.local/bin/worktrees is a link to /src/worktrees/target/release/worktrees, a clone's make install, so Update leaves it: upgrade it there with git pull and make install.", "linked: says where and how");
+ok(p.notes[0] === "The CLI at /Users/d/.local/bin/worktrees is a link to /src/worktrees/target/release/worktrees, so Update leaves it: upgrade it where it points (a clone's make install: git pull, then make install).", "linked: says where and how");
 p = plan({ appVersion: "0.58.0", cliVersion: "0.60.0", cliLink: "/src/wt" });
 eq(p.steps, [], "linked CLI, current app: nothing to do");
 eq(p.summary, "✓ The app is 0.58.0, the latest release.", "…and it says the app is current");
@@ -102,25 +102,36 @@ eq([p.steps, p.available], [[], false], "offline: no button");
 eq(p.summary, "CLI 0.56.0, app 0.57.0: they differ, and the release feed can't be reached (offline?) to bring both to one release. Check again when you're online.", "offline mismatch");
 p = plan({ latest: null });
 eq(p.summary, "App and CLI 0.57.0. The release feed can't be reached (offline?), so there is no release to compare with.", "offline, same");
+p = plan({ latest: null, cliVersion: "0.56.0", cliLink: "/src/wt" });
+eq(p.summary, "CLI 0.56.0 (a link to /src/wt), app 0.57.0. The release feed can't be reached (offline?), so there is no release to compare with.", "offline, a linked CLI that differs: no promise to bring it along");
 
 // ── a window driving a paired host ─────────────────────────────────────────
 p = M.oneUpdate({ ...base, appVersion: "0.56.0", cliVersion: "0.56.0", remote: "Studio", build: mac });
 eq([p.steps, p.label, p.available, p.pinnable], [[], null, false, false], "remote: updates neither the host nor this machine's app");
 eq(p.summary, "This window drives Studio: Studio runs worktrees 0.56.0, its CLI 0.56.0.", "remote: the host's versions, as the host's");
+p = M.oneUpdate({ ...base, remote: "", build: mac });
+eq([p.steps, p.available, p.summary.startsWith("This window drives the paired host:")], [[], false, true], "remote with an empty name is still remote");
+p = M.oneUpdate({ ...base, appVersion: "0.56.0", cliVersion: "0.56.0", remote: "Studio", build: mac });
 ok(p.notes[0].includes("open worktrees on Studio to update it there, and update this computer's app (0.57.0) from a window that drives this computer. This window updates neither."), "remote: where each is updated");
 
 // ── not the desktop app; not known yet ─────────────────────────────────────
 p = M.oneUpdate({ ...base, build: "absent" });
 eq([p.steps, p.pinnable], [[], false], "a page outside the desktop app offers nothing");
 p = M.oneUpdate({ ...base, build: null });
-ok(!p.pinnable, "until the shim answers, no other version may be installed");
+eq([p.steps, p.available, p.pinnable], [[], false, false], "until the shim answers, nothing is offered (its install kind gates the button)");
 
 // ── how a run ends ─────────────────────────────────────────────────────────
 eq(M.RUN_ORDER, ["app-download", "cli", "app-install", "relaunch"], "the order: download, CLI, swap, relaunch");
 const R = (end, cli = "0.56.0") => M.runLine(end, "v0.58.0", "0.57.0", cli);
 eq(R({ kind: "download-failed", error: "timed out" }), "✗ The app 0.58.0 could not be downloaded: timed out. Nothing changed: the app is still 0.57.0 and the CLI still 0.56.0.", "download failed: nothing changed");
-eq(R({ kind: "cli-failed", code: 1 }), "✗ The CLI install failed (exit 1); its output is above. Nothing changed: the app is still 0.57.0 and the CLI still 0.56.0.", "CLI failed: nothing changed");
-eq(R({ kind: "cli-failed", code: null }, null), "✗ The CLI install failed; its output is above. Nothing changed: the app is still 0.57.0, and no CLI was installed.", "CLI failed with no CLI before");
+eq(R({ kind: "cli-failed", code: 1, now: "0.56.0" }), "✗ The CLI install failed (exit 1); its output is above. The app was not touched (still 0.57.0), and the CLI is still 0.56.0.", "CLI failed: the CLI's version as RE-READ");
+eq(R({ kind: "cli-failed", code: 0, now: "0.58.0" }), "✗ The CLI install failed (exit 0); its output is above. The app was not touched (still 0.57.0), and the CLI now reports 0.58.0: Update again to bring the app to it.", "CLI 'failed' but moved: said, never 'nothing changed'");
+eq(R({ kind: "cli-failed", code: 1, now: "0.57.5" }), "✗ The CLI install failed (exit 1); its output is above. The app was not touched (still 0.57.0), and the CLI now reports 0.57.5.", "CLI moved elsewhere");
+eq(R({ kind: "cli-failed", code: 1, now: undefined }), "✗ The CLI install failed (exit 1); its output is above. The app was not touched (still 0.57.0), and the CLI's version could not be read.", "CLI unread: unknown, said so");
+eq(R({ kind: "cli-failed", code: 1, now: null }, null), "✗ The CLI install failed (exit 1); its output is above. The app was not touched (still 0.57.0), and no CLI is installed.", "CLI failed with no CLI before");
+eq(R({ kind: "cli-failed", code: 1, now: null }), "✗ The CLI install failed (exit 1); its output is above. The app was not touched (still 0.57.0), and no CLI is found on your PATH now.", "CLI gone after a failed install");
+eq(R({ kind: "cli-failed", code: null, error: "v0.58.0 is not a published release — re-check the version list", now: "0.56.0" }), "✗ The CLI install failed: v0.58.0 is not a published release — re-check the version list. The app was not touched (still 0.57.0), and the CLI is still 0.56.0.", "serve's own refusal, re-read");
+eq(R({ kind: "cli-failed", code: null, error: "lost", running: true }), "✗ The CLI install did not answer (lost), and its installer may still be running, so the CLI's version is unknown until it ends. The app was not touched (still 0.57.0). Update stays off for 13 minutes, the installer's limit; then check for updates.", "cut off: unknown, and held");
 eq(R({ kind: "install-failed", error: "Permission denied", cliMoved: true }), "✗ The CLI is now 0.58.0, but the app could not be replaced: Permission denied. The app is still 0.57.0. Update again to retry the app alone, or install it by hand below.", "swap failed after the CLI: each half named, and the fix");
 eq(R({ kind: "install-failed", error: "cancelled", cliMoved: false }), "✗ The app could not be replaced: cancelled. Nothing changed: the app is still 0.57.0 and the CLI still 0.56.0.", "swap failed alone");
 eq(R({ kind: "relaunch-failed", error: "x" }), "The app 0.58.0 is installed, but it did not relaunch (x). Quit and reopen worktrees to run it.", "relaunch failed");
@@ -128,6 +139,65 @@ eq(R({ kind: "cli-done" }), "✓ The CLI is now 0.58.0.", "CLI-only done");
 // After a split, Update offers the app alone, at the same tag.
 p = plan({ cliVersion: "0.58.0" });
 eq([p.steps, p.tag], [["app"], "v0.58.0"], "the retry after a split is the app alone");
+
+
+// ── the run itself: `runUpdate`, driven with fakes, in RUN_ORDER ──────────
+const fake = (over = {}) => {
+  const calls = [], lines = [], errs = [];
+  const step = (name, f) => async () => { calls.push(name); if (over[name]) return over[name](); return f ? f() : null; };
+  const d = {
+    download: step("download"), cli: step("cli", () => ({ ok: true, code: 0, output: "installed" })),
+    readCli: step("readCli", () => "0.56.0"), install: step("install"), relaunch: step("relaunch"),
+    say: (l) => lines.push(l), logError: (m) => errs.push(m),
+  };
+  return { d, calls, lines, errs };
+};
+const last = (f) => f.lines.at(-1);
+let f = fake();
+let res = await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+eq(f.calls, ["download", "cli", "install", "relaunch"], "a full run: download, CLI, swap, relaunch — in that order");
+eq([res, last(f)], [{ failed: false, holdMs: 0 }, "✓ Installed 0.58.0. Relaunching…"], "…and it ends relaunching");
+f = fake(); await M.runUpdate("v0.58.0", ["app"], "0.57.0", "0.58.0", f.d);
+eq(f.calls, ["download", "install", "relaunch"], "app alone: no CLI step");
+f = fake(); res = await M.runUpdate("v0.58.0", ["cli"], "0.58.0", "0.57.0", f.d);
+eq([f.calls, last(f), res.failed], [["cli"], "✓ The CLI is now 0.58.0.", false], "CLI alone: no download, no swap, no relaunch");
+f = fake({ download: () => { throw "timed out"; } }); res = await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+eq([f.calls, res.failed, f.errs.length], [["download"], true, 1], "download failed: nothing after it runs");
+f = fake({ cli: () => ({ ok: false, code: 0, output: "! installer exited 0 but…" }), readCli: () => "0.58.0" });
+res = await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+eq([f.calls, res], [["download", "cli", "readCli"], { failed: true, holdMs: 0 }], "a CLI answer of ok:false: the CLI is re-read, the app is not swapped");
+ok(last(f).includes("the CLI now reports 0.58.0"), "…and the line says what it reads");
+f = fake({ cli: () => ({ ok: false, code: 1, output: "x" }), readCli: () => { throw "offline"; } });
+await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+ok(last(f).endsWith("the CLI's version could not be read."), "a re-read that fails: unknown, never 'still'");
+f = fake({ cli: () => { throw "the engine connection was lost"; } });
+res = await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+eq([f.calls, res], [["download", "cli"], { failed: true, holdMs: M.INSTALLER_LIMIT_S * 1000 }], "a cut-off CLI call: no re-read, no swap, Update held for the installer's limit");
+f = fake({ cli: () => { throw "could not re-verify the release list (offline?)"; } });
+res = await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+eq([f.calls, res.holdMs], [["download", "cli", "readCli"], 0], "serve's own refusal: no installer left running, so the CLI is re-read and nothing is held");
+f = fake({ install: () => { throw "Permission denied"; } });
+res = await M.runUpdate("v0.58.0", ["cli", "app"], "0.57.0", "0.56.0", f.d);
+eq([f.calls, res.failed], [["download", "cli", "install"], true], "a failed swap: no relaunch");
+ok(last(f).startsWith("✗ The CLI is now 0.58.0, but the app could not be replaced"), "…and both halves named");
+f = fake({ relaunch: () => { throw "x"; } });
+res = await M.runUpdate("v0.58.0", ["app"], "0.57.0", null, f.d);
+eq([res.failed, last(f)], [false, "The app 0.58.0 is installed, but it did not relaunch (x). Quit and reopen worktrees to run it."], "relaunch failed: installed, said so");
+
+// ── the page runs THIS, and the mirrors hold ───────────────────────────────
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const page = fs.readFileSync(`${root}/app/src/pages/updates.tsx`, "utf8");
+const pair = page.slice(page.indexOf("const runPair"), page.indexOf("const doUpdate"));
+ok(/await runUpdate\(/.test(pair), "the page's runPair calls runUpdate");
+ok(!/await invoke/.test(pair), "…and runs no step of its own (the order is runUpdate's)");
+const status = fs.readFileSync(`${root}/crates/worktrees-api/src/status.rs`, "utf8");
+const inst = status.slice(status.indexOf("fn run_installer"), status.indexOf("pub fn valid_tag"));
+const deadlines = [...inst.matchAll(/run_deadline\(\w+,\s*(\d+)\)/g)].map((m) => +m[1]);
+eq(deadlines.reduce((a, b) => a + b, 0), M.INSTALLER_LIMIT_S, `INSTALLER_LIMIT_S is run_installer's deadlines (${deadlines.join(" + ")})`);
+const body = status.slice(status.indexOf("pub fn update_cli"), status.indexOf("pub fn valid_tag"));
+const errs = [...body.matchAll(/(?:Err\(|format!\()\s*"([^"]+)"/g)].map((m) => m[1]).filter((t) => /\s/.test(t) && !/^update_cli /.test(t)); // a message has words; a URL or "v{v}" has none
+ok(errs.length >= 5, `update_cli's error strings were found (${errs.length})`);
+for (const e of errs) ok(M.CLI_ERRORS.some((w) => e.replace(/\{[^}]*\}/g, "").includes(w) || e.includes(w)), `an update_cli error is one CLI_ERRORS knows: ${JSON.stringify(e)}`);
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log("\nall ok");
