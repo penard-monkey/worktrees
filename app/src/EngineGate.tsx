@@ -69,13 +69,15 @@ function phaseText(phase: string | null, first: boolean): string {
   return "Reconnecting to the engine…";
 }
 
-export function EngineGate({ children }: { children: ReactNode }) {
+/** `extra`: one more action beside Reconnect now, a pane window's Main
+ *  window: main alone restarts the engine, so that is where to look. */
+export function EngineGate({ children, extra }: { children: ReactNode; extra?: ReactNode }) {
   const st = useEngine();
-  if (st.gen === 0 && st.kind !== "up") return <EngineBoot st={st} />;
+  if (st.gen === 0 && st.kind !== "up") return <EngineBoot st={st} extra={extra} />;
   return (
     <>
       {children}
-      {st.kind !== "up" && <EngineBanner st={st} />}
+      {st.kind !== "up" && <EngineBanner st={st} extra={extra} />}
       {st.kind === "up" && <RemoteLayer key={st.gen} />}
     </>
   );
@@ -224,7 +226,7 @@ function NextTry({ st }: { st: EngineState }) {
   return null;
 }
 
-function EngineBoot({ st }: { st: EngineState }) {
+function EngineBoot({ st, extra }: { st: EngineState; extra?: ReactNode }) {
   // The launch's own try, before anything has failed. Once one has, the card
   // keeps saying why, and only its last line follows the retries — rather
   // than flipping between two cards on every try.
@@ -265,12 +267,13 @@ function EngineBoot({ st }: { st: EngineState }) {
             Drive this machine instead
           </button>
         )}
+        {extra}
       </div>
     </div>
   );
 }
 
-function EngineBanner({ st }: { st: EngineState }) {
+function EngineBanner({ st, extra }: { st: EngineState; extra?: ReactNode }) {
   const down = st.kind === "down";
   const trying = st.kind === "starting";
   const retrying = st.kind === "waiting" || st.kind === "hidden";
@@ -304,6 +307,7 @@ function EngineBanner({ st }: { st: EngineState }) {
       <button className="enter-btn sm" autoFocus onClick={() => void reconnectEngine()}>
         Reconnect now
       </button>
+      {extra}
     </div>
   );
 }

@@ -2719,6 +2719,8 @@ setTimeout(() => chatSessionsPush(), 300);
 
 /** Every idea_send the page made (`__mock.ideaSends()`). */
 const mockIdeaSends: { id: string; conv: string; text: string }[] = [];
+/** How many times a page asked to bring main forward (`__mock.raises()`). */
+let mockRaises = 0;
 /** Every idea_write the page sent, in order (`__mock.ideaWrites()`). */
 const mockIdeaWrites: { id: string; content: string; expected_mtime: unknown; keep_history: boolean }[] = [];
 /** What `idea_write` with `keep_history` copied aside (`__mock.ideaHistory()`). */
@@ -4030,6 +4032,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     // `engine_connect` is never reached here — the harness boots on this mock,
     // not on an engine (main.tsx) — and says so if something ever calls it.
     case "raise_window":
+      mockRaises += 1;
       return null;
     // The DEV marker (devmarker.ts): a release answers null. `?devmarker` draws
     // a sandbox's, `?devmarker=real` one run with WORKTREES_DEV_ALLOW_REAL=1.
@@ -8118,6 +8121,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   // ── ideas: what another editor, Finder or a person does to the folder ──
   /** Every idea_write the page sent, in order. */
   ideaWrites: () => mockIdeaWrites.slice(),
+  raises: () => mockRaises,
   /** Every `idea_write` takes this long. */
   ideaSlowWrites(ms: number) { mockIdeaWriteMs = ms; },
   /** Every `idea_write` fails with this, until it is called with `null`. */

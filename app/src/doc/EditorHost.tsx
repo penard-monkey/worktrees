@@ -67,6 +67,8 @@ export function EditorHost(props: {
       insert: (from, to, text) => editor.insert(from, to, text),
       put: (text, at) => editor.put(text, at),
       gotoLine: (n) => editor.gotoLine(n),
+      find: (q, cs, max) => editor.find(q, cs, max),
+      reveal: (from, to) => editor.reveal(from, to),
       selectTitle: () => editor.selectTitle(),
     };
     const next = props.cursorNext.current;

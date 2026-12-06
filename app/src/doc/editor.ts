@@ -26,7 +26,7 @@ import { tags as t } from "@lezer/highlight";
 import type { MarkdownConfig } from "@lezer/markdown";
 import type { DocEditor, EditorHooks } from "./editortypes";
 import { hrefAt, linkAt, pickerQuery } from "./ideasrelate";
-import { frontOf, guardedRanges, lineBreakOf, normalizeInserted } from "./ideatext";
+import { findAll, frontOf, guardedRanges, lineBreakOf, normalizeInserted } from "./ideatext";
 
 /** How far into the document the frontmatter is looked for. A frontmatter
  *  longer than this is not guarded (and is not a frontmatter anyone wrote). */
@@ -304,6 +304,17 @@ export function mountEditor(parent: HTMLElement, hooks: EditorHooks): DocEditor 
         }
       }
       v.focus();
+    },
+    find(query, caseSensitive, max) {
+      // The editor's own positions (a line break is one), never `text()`'s:
+      // what is found is handed straight back to `reveal`.
+      return findAll(v.state.doc.toString(), query, caseSensitive, max);
+    },
+    reveal(from, to) {
+      const end = v.state.doc.length;
+      if (from > end || to > end) return;
+      // Selected and shown, and the keyboard left where it is (the find field).
+      v.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
     },
     gotoLine(n) {
       const l = v.state.doc.line(Math.max(1, Math.min(n, v.state.doc.lines)));

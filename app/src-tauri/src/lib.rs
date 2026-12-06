@@ -30,6 +30,9 @@ mod devguard;
 mod engine;
 // Pane windows: a selection popped out of main into a window of its own.
 mod pane;
+// Quitting refused while a pane holds unsaved text: macOS's `terminate:`
+// never reaches `prevent_exit` (quitguard.rs).
+mod quitguard;
 // This window driving ANOTHER host's serve: pairing, the hosts kept, and the
 // pinned pipe the page's protocol runs over (Phase 2 §4.4).
 mod remote;
@@ -273,12 +276,10 @@ async fn engine_connect(
 /// window is in front (the Ideas companion never asks).
 #[tauri::command]
 async fn raise_window(app: AppHandle) -> Result<(), String> {
-    let w = app.get_webview_window(winstate::MAIN).ok_or("no main window")?;
-    let _ = w.unminimize();
-    let _ = w.show();
-    w.set_focus().map_err(|e| {
+    // Out of hiding too (closed while pop-outs were open, pane.rs).
+    pane::raise_main(&app).map_err(|e| {
         applog("warn", &format!("inbox: could not focus the window: {e}"));
-        e.to_string()
+        e
     })
 }
 
@@ -328,7 +329,7 @@ async fn pane_focus(window: tauri::WebviewWindow, key: String) -> Result<bool, S
 #[tauri::command]
 async fn pane_close(window: tauri::WebviewWindow, key: String) -> Result<bool, String> {
     pane::check(window.label(), pane::Ask::Close, &key)?;
-    pane::close_key(window.app_handle(), &key)
+    pane::close_key(window.app_handle(), window.label(), &key)
 }
 
 /// The selection key of the CALLING pane window (null in any other window).
@@ -594,6 +595,9 @@ pub fn run() {
             // startup line) still land under the default identifier — this is
             // the earliest an app handle exists to ask.
             let _ = IDENT.set(app.config().identifier.clone());
+            // ⌘Q, the Dock's Quit and a logout ask the delegate first; a held
+            // pane window answers no there (quitguard.rs).
+            quitguard::install(app.handle());
             // The config dir serve is told to serve: the app's own, so a
             // sandbox identifier gets a sandbox engine. A failure is logged and
             // falls back to the current directory rather than aborting startup.
@@ -783,13 +787,19 @@ pub fn run() {
             remote_settings_get,
             remote_settings_set
         ])
-        // Closing `main` quits the app, as it did when it was the only window:
-        // the companion goes with it (companion.rs).
+        // Closing `main` quits the app, as it did when it was the only window
+        // (the companion goes with it, companion.rs), unless a pane window is
+        // open: then main hides and the pop-outs keep the app open, until the
+        // last window closes (pane.rs, owner 2026-12-06).
         .on_window_event(|window, event| {
-            // A pane whose text can be saved nowhere keeps its window, and
-            // main, whose close would destroy it, stays too (pane.rs, §4.9).
+            // Main with a pane window open hides, so no pane is destroyed with
+            // it. Otherwise a pane whose text can be saved nowhere keeps its
+            // window, and main, whose close would destroy it, stays too
+            // (pane.rs, §4.9; with no pane open there is nothing held).
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if (window.label() == winstate::MAIN || pane::is_pane(window.label())) && pane::close_requested(window.app_handle(), window.label()) {
+                if window.label() == winstate::MAIN && pane::close_main_hides(window.app_handle()) {
+                    api.prevent_close();
+                } else if (window.label() == winstate::MAIN || pane::is_pane(window.label())) && pane::close_requested(window.app_handle(), window.label()) {
                     api.prevent_close();
                 }
             }
@@ -800,6 +810,10 @@ pub fn run() {
             // A pane window gone: its selection is no longer out (pane.rs).
             if pane::is_pane(window.label()) && matches!(event, tauri::WindowEvent::Destroyed) {
                 pane::destroyed(window.app_handle(), window.label());
+            }
+            // With main hidden, the last window closing quits the app.
+            if (pane::is_pane(window.label()) || window.label() == companion::LABEL) && matches!(event, tauri::WindowEvent::Destroyed) {
+                pane::window_gone(window.app_handle());
             }
             if matches!(event, tauri::WindowEvent::Focused(true)) {
                 winmenu::focused(window.app_handle(), window.label());
@@ -815,6 +829,11 @@ pub fn run() {
             }
             if matches!(event, tauri::RunEvent::Ready) {
                 winstate::ready(handle);
+            }
+            // The Dock icon brings back a main hidden by its close (pane.rs).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event {
+                pane::reopen(handle);
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 winstate::stop(handle);

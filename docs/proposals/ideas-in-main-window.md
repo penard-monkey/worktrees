@@ -567,6 +567,7 @@ Every point is decided. Earlier: D1 yes, D4 yes, D6 yes, D7 one workstream.
 | D12 | Start the workbench lift (step 5) now, beside steps 1-4? | **Yes**. Decided 2026-12-03 |
 | History | Back and Forward in a pane window | **Its own**, never main's (§4.11). Decided 2026-12-03 |
 | Nav header | PLACES, Show all, the attention count, "filter places…" | **Removed by another lane**, not this workstream. The drawer's search is unaffected (§2.1). Decided 2026-12-03 |
+| Closing main | Does closing main close the pop-outs? | **No**: pop-outs keep the app open. Closing main while a pane window is open HIDES main (it stays alive, so it keeps owning `ui-state.json` and the engine connection). The Dock icon, a pane's Main window and Dock to main show it again; on Linux, with no Dock, the pane's Main window does. The app quits when the last window closes (main hidden, no pane, no Ideas window) or on ⌘Q, which a held pane still refuses. The Ideas window alone does not keep main alive: closing main with only it open closes both, as before. Decided 2026-12-06 |
 
 ## 10. Suggestions for AGENTS.md (not made here)
 

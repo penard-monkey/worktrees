@@ -173,6 +173,38 @@ if (managedRemote !== 1) fail(`the remote door is managed ${managedRemote} times
 else if (run.indexOf("app.manage(Arc::new(remote::Remote::new(") < run.indexOf(".setup(")) fail("the remote door is managed outside the .setup closure");
 else ok("exactly one remote door is managed, inside the one .setup");
 
+// The quit guard (src-tauri/src/quitguard.rs) is installed once, inside the
+// one .setup: a held pane window refuses ⌘Q, the Dock's Quit and a logout only
+// through it, and no suite runs the app to notice it missing.
+const guards = (run.match(/quitguard::install\(app\.handle\(\)\)/g) ?? []).length;
+if (guards !== 1) fail(`quitguard::install is called ${guards} times in run() — expected exactly 1, inside the .setup`);
+else if (run.indexOf("quitguard::install(") < run.indexOf(".setup(")) fail("quitguard::install runs outside the .setup closure");
+else ok("the quit guard is installed once, inside the one .setup");
+
+// Pop-outs keep the app open (pane.rs, owner 2026-12-06): closing main with a
+// pane out HIDES it, the last window going quits, the Dock icon brings main
+// back, and a hidden main keeps restarting serve while a pane is out
+// (reconnect.ts `panesOut`). The predicates are unit-tested; their wiring is
+// here, because nothing that runs in CI runs the app.
+const once = (re, what, src = run, where = "run()") => {
+  const n = (src.match(re) ?? []).length;
+  if (n !== 1) fail(`${what}: found ${n} times in ${where}, expected exactly 1`);
+  else ok(what);
+};
+once(/window\.label\(\)\s*==\s*winstate::MAIN\s*&&\s*pane::close_main_hides\(window\.app_handle\(\)\)\s*\{\s*api\.prevent_close\(\)/g,
+  "main's CloseRequested hides it (and prevents the close) while a pane is out");
+once(/matches!\(event,\s*tauri::WindowEvent::Destroyed\)\s*\{\s*pane::window_gone\(window\.app_handle\(\)\);/g,
+  "a pane or the Ideas window gone asks pane::window_gone whether it was the last window");
+once(/tauri::RunEvent::Reopen\s*\{\s*\.\.\s*\}\s*=\s*&event\s*\{\s*pane::reopen\(handle\);/g,
+  "the Dock icon (RunEvent::Reopen) calls pane::reopen");
+once(/pane::close_key\(window\.app_handle\(\),\s*window\.label\(\),/g,
+  "pane_close passes its caller, so a pane closing itself shows main first", code, "lib.rs");
+const MAIN_TSX = process.env.API_BOUNDARY_MAIN ?? fileURLToPath(new URL("../src/main.tsx", import.meta.url));
+const mainTsx = fs.readFileSync(MAIN_TSX, "utf8").split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
+if (!/panesOut:\s*\(\)\s*=>\s*panesOut/.test(mainTsx)) fail("main.tsx's retryEnv does not pass panesOut: a hidden main would stop restarting serve");
+else if (!/trackPanes\(door,\s*\(\)\s*=>\s*tauriDoor\.invoke<.*?>\("pane_windows"\),[^\n]*listenShim<.*?>\("main",\s*"pane:changed"/.test(mainTsx)) fail("main.tsx no longer feeds panesOut from pane_windows and pane:changed");
+else ok("main.tsx feeds reconnect.ts's panesOut from the shim's pane map");
+
 // 5. Nothing may look up as Tauri state a thing nobody manages: `state::<T>()`
 //    compiles for any T and panics at RUNTIME, "state() called before
 //    manage()". Three things are managed — the window tracker, the Engine,
