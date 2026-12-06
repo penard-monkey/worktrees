@@ -185,6 +185,40 @@ async function undoFromPane(p) {
  await p.waitForFunction(id=>document.querySelector('[data-testid=main-doc]')?.dataset.doc===id,b);
  await p.getByTestId('ideas-undo').waitFor({timeout:3000});
 }
+const fails=(p,cmd,why)=>p.evaluate(([cmd,why])=>{const t=window.__TAURI_INTERNALS__,inv=t.invoke.bind(t);t.invoke=(c,a,o)=>c===cmd?Promise.reject(why):inv(c,a,o);},[cmd,why]);
+async function mergePopped(p) {
+ // Merging into an idea that is out in a pane window: main moves to its card, not left on the removed one.
+ await boot(p); const b=(await others(p))[0]; await popOut(p,b);
+ await p.waitForFunction(id=>document.querySelector('[data-testid=main-doc]')?.dataset.doc===id,A);
+ await action(p,'ideas-merge'); await p.locator(`[data-testid=ideas-pick-row][data-idea='${b}']`).click(); await p.getByTestId('ideas-pick-confirm').click();
+ for(const t0=Date.now();await live(p,A);await p.waitForTimeout(100)) assert.ok(Date.now()-t0<8000,'the merge ran');
+ await p.getByTestId('popped-card').waitFor({timeout:3000});
+ assert.equal(await p.getByTestId('main-doc').count(),0,'main mounts no editor of the popped idea');
+ assert.ok(!(await p.getByTestId('idea-act-notice').allTextContents()).some(t=>/no idea has the id/.test(t)),'no notice about the removed idea');
+}
+async function startError(p) {
+ // A Start the engine refuses says the engine's reason in its dialog, not "could not be saved".
+ await boot(p); const d=await call(p,'plan_make',{ideas:[A]});
+ await call(p,'idea_write',{id:d.id,expectedMtime:d.mtime_ms,content:d.content+'\n## Projects\n- worktrees (registered)\n\n## Work\n### First\nproject: worktrees\nbranch: feat/ideas-start-error\nbrief: Do the first thing.\n'});
+ await p.getByTestId('ideas-rail').click(); await p.getByTestId('drawer-all').click();
+ await p.locator(`[data-testid=ideas-drawer] [data-scope=all] [data-idea='${d.id}'] [data-testid=drawer-row-open]`).click();
+ await p.getByTestId('plan-panel').waitFor();
+ await fails(p,'plan_start','the disk is full');
+ await p.getByTestId('plan-review').first().click(); await p.getByTestId('start-brief').fill('Refused.'); await p.getByTestId('start-go').click();
+ await p.getByTestId('start-error').waitFor();
+ const t=await p.getByTestId('start-error').innerText();
+ assert.ok(/the disk is full/.test(t)&&!/could not be saved/.test(t),`the dialog says the engine's reason: ${t}`);
+}
+async function undoRecordNav(p) {
+ // A merge that succeeds goes to the survivor even when its Undo cannot be recorded, and says so there.
+ await boot(p); await fails(p,'idea_versions','the versions are not readable');
+ await action(p,'ideas-merge'); const other=await p.getByTestId('ideas-pick-row').first().getAttribute('data-idea');
+ await p.getByTestId('ideas-pick-row').first().click(); await p.getByTestId('ideas-pick-confirm').click();
+ await p.waitForFunction(id=>document.querySelector('[data-testid=main-doc]')?.dataset.doc===id,other,{timeout:3000});
+ await p.getByTestId('idea-act-notice').waitFor();
+ assert.match(await p.getByTestId('idea-act-notice').innerText(),/versions are not readable/);
+ assert.equal(await p.getByTestId('ideas-undo').count(),0);
+}
 async function drawerPopped(p) {
  // Relate… from the drawer on a popped-out idea opens its picker in that window (finding 9).
  await boot(p); const w=await popOut(p,A);
@@ -232,7 +266,7 @@ async function drawerAction(p,name) {
 let failures=0;
 for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
  const browser=await engine.launch({headless:true});
- for(const [label,test] of Object.entries({relate,plan,mergeUndo,undoAfterEdit,undoSourceBack,splitCopy,splitMove,adoptNow,link,work,combine,failedSave,staleSplit,drawerAction,drainPane,undoFromPane,drawerPopped,paneBetaOff}).filter(([label])=>!process.env.IDEAS_CASE || process.env.IDEAS_CASE.split(",").includes(label))) {
+ for(const [label,test] of Object.entries({relate,plan,mergeUndo,undoAfterEdit,undoSourceBack,splitCopy,splitMove,adoptNow,link,work,combine,failedSave,staleSplit,drawerAction,drainPane,undoFromPane,mergePopped,startError,undoRecordNav,drawerPopped,paneBetaOff}).filter(([label])=>!process.env.IDEAS_CASE || process.env.IDEAS_CASE.split(",").includes(label))) {
   const page=await browser.newPage({viewport:{width:1400,height:900}});
   try{await test(page,name);console.log(`PASS ${name} ${label}`)}catch(e){failures++;console.log(`FAIL ${name} ${label}: ${e.message}`)}finally{await page.close()}
  }

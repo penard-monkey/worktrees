@@ -32,6 +32,8 @@ export type IdeaActsHost = {
 export function useIdeaActs(p: IdeaActsHost & {
   id: string | null; rows: readonly DocLite[]; tick: number;
   open(id: string): void; workspace(id: string): void;
+  /** An act left the person on `id`: as `open` where not given. */
+  landed?(id: string): void;
 }): IdeaDocTools {
   const id = remoteHost() === null ? p.id : null;
   const at = useRef(p); at.current = p;
@@ -146,7 +148,7 @@ export function useIdeaActs(p: IdeaActsHost & {
     return () => { ++seq.current; for (const off of offs) void off.then(f => f()).catch(() => {}); };
   }, [!!plan, id, listPlaces]);
   const gone = useGone(plan ? missingPlaces(plan.work, plan.work_states, snap) : [], listPlaces);
-  const navigate = (key: string) => { if (at.current.id === id) { moved.current = true; at.current.open(key); } };
+  const navigate = (key: string) => { if (at.current.id === id) { moved.current = true; (at.current.landed ?? at.current.open)(key); } };
   const wsChanged = () => { try { window.localStorage.setItem(WS_CHANGED_KEY, String(Date.now())); } catch { /* host refresh below */ } refresh(); };
   const freshItem = async (item: WorkItem) => {
     const v = await invoke<PlanView>("plan_read", { id });

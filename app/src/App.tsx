@@ -6090,16 +6090,19 @@ function App() {
     void showWs(id, "memory", { doc: next.paths[next.at] });
   };
   /** An idea is its own selection. A single document host survives the move
-   *  from a workspace, retaining its draft until leave() has saved it. */
-  const showIdea = async (id: string, startIn?: "edit" | "title", conv?: string): Promise<boolean> => {
+   *  from a workspace, retaining its draft until leave() has saved it.
+   *  `follow`: an act (a Merge, a Combine) left the person on `id`. Out in a
+   *  pane window, main then moves to its card rather than stay on an idea the
+   *  act removed (#757 follow-up); a click on it still only brings it forward. */
+  const showIdea = async (id: string, startIn?: "edit" | "title", conv?: string, follow = false): Promise<boolean> => {
     if (!ideasOn || remoteHost() !== null) return false;
     // Out in a pane window: its window comes forward, main is left as it was,
     // and main never opens a second editor of it (§4.3 rule 2).
     const outKey = ideaPaneKey(id);
     if (poppedRef.current.has(outKey)) {
       const ok = await invoke<boolean>("pane_focus", { key: outKey }).catch((e) => { fail(e); return true; });
-      if (ok) return false;
-      poppedRef.current.delete(outKey);
+      if (ok && !follow) return false;
+      if (!ok) poppedRef.current.delete(outKey);
     }
     const n = ++wsGoSeq.current;
     const from = { sel: selRef.current, ws: wsOpenRef.current, idea: ideaOpenRef.current };
