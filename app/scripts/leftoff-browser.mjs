@@ -74,9 +74,15 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       assert((await p.locator(panel).innerText()).includes('That’s everything'));
       await p.locator(panel).getByRole('button',{name:'First page again',exact:true}).click();
       await p.waitForFunction(sel=>document.querySelectorAll(sel+' .lop-row').length===5,panel);
-      // Deliver the real bubbling event from xterm's focused element. The
-      // capture Escape stack must shrink the panel before xterm handles it.
+      // Escape is the panel's only while focus is inside it (the owner,
+      // 2026-12-06). From xterm's focused element it belongs to the terminal:
+      // the panel stays and the event is not stopped on its way.
       await p.locator('.xterm-helper-textarea').first().focus();
+      const toTerminal = await p.evaluate(() => { const e = new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}); document.activeElement.dispatchEvent(e); return !e.defaultPrevented; });
+      await p.waitForTimeout(200);
+      assert(toTerminal && await p.locator(panel).count() === 1, 'Escape from the terminal must not shrink the panel');
+      // Focus inside the panel: Escape shrinks it.
+      await p.locator(panel).getByRole('button',{name:'Next',exact:true}).focus();
       await p.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
       await p.waitForSelector(panel,{state:'detached'});
       const n = await p.evaluate(()=>window.__lopCalls.length);
@@ -117,6 +123,10 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
     await composerPage.waitForSelector(panel);
     assert(await composerPage.evaluate(() => document.activeElement===window.__lopFocus), 'opening preserves composer focus');
     assert.equal(await composerPage.locator('.chat-field').inputValue(), 'Draft that must keep its focus');
+    await composerPage.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+    await composerPage.waitForTimeout(200);
+    assert(await composerPage.locator(panel).count() === 1, 'Escape from the composer must not shrink the panel');
+    console.log(engine, 'Escape from the composer leaves the panel');
     await composerPage.setViewportSize({width:900,height:420});
     await composerPage.waitForTimeout(100);
     const short = await geometry(composerPage);
@@ -144,6 +154,21 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       assert(sb.contained && sb.kept && sb.controls.filter(c => c.height < 40).every(c => c.hit), JSON.stringify(sb));
       console.log(engine, mirror ? 'mirrored' : 'left', 'short window with bubble keeps the actions', JSON.stringify(sb.rect));
       await bp.close();
+    }
+    // Settings opened over a fresh panel: Escape closes Settings, the panel stays.
+    {
+      // The panel opens late (its digest held) on top of a Settings already up:
+      // it lands above Settings in activation order.
+      const sp = await boot(browser, 1280, { delayed: true });
+      await sp.waitForFunction(() => window.__lopHeld.length > 0);
+      await sp.click('[data-track=settings]'); await sp.waitForSelector('.settings-body');
+      await sp.evaluate(() => window.__lopHeld.splice(0).forEach(f => f()));
+      await sp.waitForSelector(panel, { state: 'attached' });
+      await sp.evaluate(() => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+      await sp.waitForSelector('.settings-body', { state: 'detached' });
+      assert(await sp.locator(panel).count() === 1, 'Escape over Settings must close Settings, not shrink the panel');
+      console.log(engine, 'Escape over Settings closes Settings and leaves the panel');
+      await sp.close();
     }
     for(const [on,mode] of [[false,''],[true,'empty'],[true,'old']]) {
       const p=await boot(browser,1280,{on,mode});await p.waitForTimeout(400);

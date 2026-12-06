@@ -74,7 +74,7 @@ try {
           loader: "js",
           contents: a.path === "react" ? RUNTIME
             : a.path === "ipc" ? "export const invoke = (...a) => globalThis.__invoke(...a);"
-            : a.path === "useEscape" ? "export const useEscape = (fn) => { globalThis.__escape.push(fn); };"
+            : a.path === "useEscape" ? "export const useEscape = (fn, active = true) => { if (active) globalThis.__escape.push(fn); };"
             : "export const X = () => null; export const ListChecks = () => null;",
         }));
       },
@@ -142,14 +142,20 @@ if (M) {
   seen = await hook(true, { since: 7_000 }, () => page(3, false));
   check(digests().length === 1 && seen.shown === 0 && seen.settled === 1, "an unchanged return settles without showing");
 
-  // The panel: its shrink is on the Escape stack while it is open.
-  globalThis.__escape = [];
+  // The panel takes Escape only while focus is inside it (the owner, 2026-12-06):
+  // with focus in a terminal or a composer, Esc is theirs, as the bubble's is.
   let shrunk = 0;
   const controller = { shrink: () => shrunk++, next() {}, more() {}, pick() {} };
   const state = { mode: "open", page: page(2), offset: 0, highlight: -1, exhausted: false, busy: false, day: "d" };
-  M.render(M.host(), M.LeftOffPanel, { state, controller, anchor: null, side: "left" });
+  const ph = M.host(), props = { state, controller, anchor: null, side: "left" };
+  const panelRender = () => { globalThis.__escape = []; return M.render(ph, M.LeftOffPanel, props); };
+  let tree = panelRender();
+  check(globalThis.__escape.length === 0, "the open panel leaves Escape alone while focus is outside it");
+  tree.props.onFocus?.({ currentTarget: { contains: () => true }, target: {} }); tree = panelRender();
   globalThis.__escape.at(-1)?.();
-  check(globalThis.__escape.length === 1 && shrunk === 1, "the open panel registers its shrink with useEscape");
+  check(globalThis.__escape.length === 1 && shrunk === 1, "with focus inside, the panel's shrink is on the Escape stack");
+  tree.props.onBlur?.({ currentTarget: { contains: () => false }, relatedTarget: null }); tree = panelRender();
+  check(globalThis.__escape.length === 0, "focus leaving the panel gives Escape back");
 }
 
 // ── 2. App.tsx, read ─────────────────────────────────────────────────────────
