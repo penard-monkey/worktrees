@@ -1,0 +1,497 @@
+# A Codex lane that cannot start must say so, and a launch can set its effort
+
+Status: **investigation, 2026-12-06; nothing built.** Branch
+`fix/codex-lane-model-errors`. Owner's report: a Codex lane launched with a
+model Codex refused sat at an empty prompt for twelve minutes while every
+surface said the launch had worked, and "worktrees should have told me that
+there was an error instead of just waiting indefinitely for an answer that
+would never arrive."
+
+Measured on Codex 0.174.0, Claude Code 2.1.337, worktrees 0.57.0, macOS. pi and
+kimi are not installed on this machine, so what is said of them is from reading
+code only (see "Not measured").
+
+## What happened
+
+`create_worktree {provider: "codex", model: "astra", brief}` answered success:
+"Session ready (detached)", plus the subscribe hint. Codex printed `■ The
+'astra' model is not supported when using Codex with a ChatGPT account.` and
+sat at an empty prompt. The lane-finish notice later said the lane "went idle
+12m ago (no commits) and has not reported".
+
+## Root causes
+
+### 1. `astra` is not a model, and nothing checked
+
+- `astra` is not a slug in `~/.codex/models_cache.json`. The slugs are
+  `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`,
+  `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna` (all `visibility: list`) and
+  `gpt-reserve`, `gpt-5.6-sol`, `gpt-5.6-terra`, `codex-auto-review` (`hide`).
+- **The path of a Codex model to argv** is one gate, the charset:
+  - MCP `create_worktree`/`open_place` → `agent_choice` → `model_ok`
+    (`crates/worktrees-cli/src/mcp.rs:3659-3690`) → `choice::validate_model`
+    (`crates/worktrees-core/src/choice.rs:111`, letters, digits and `. _ / : -`;
+    its doc says "The catalog is NOT a gate — free text is allowed").
+  - CLI `new`/`open --model` → `ops::check_model` (`ops.rs:1855`: the same
+    charset, plus "the harness takes a `--model`").
+  - The app's dialog → `worktrees-api` `ops.rs:827,927` → the same
+    `validate_model`.
+  - All three reach `harness::model_words` (`harness.rs:356`) → `-m '<model>'`
+    in `Codex::launch_args` (`harness.rs:~509`).
+- **Validation per harness today:**
+  - **pi** is the only hard gate: `model_ok` checks membership and readiness
+    against `pimodels::options()` (`mcp.rs:3675-3687`), and
+    `Pi::prepare` refuses a missing or unlistable model with the ready ones
+    named (`harness.rs:728-760`).
+  - **kimi** is refused when the declared catalog does not offer it
+    (`mcp.rs:3668-3674`, `harness.rs:1062`); with no readable catalog it passes
+    as data.
+  - **Claude** and **Codex**: charset only. The MCP tool text says so: "an
+    unknown or unusable pi model is refused" and nothing about Codex.
+- **What the app's picker reads for Codex:** nothing. `choice::options_for`
+  returns `Vec::new()` for Codex ("free text", `choice.rs:131-150`). The only
+  reader of `models_cache.json` is `codex::model_efforts()`
+  (`codex.rs:20-45`), which returns `(display_name, number_of_effort_levels)` and
+  serves the `/model` trap in `worktrees-api/src/agents.rs:307`. It keys on
+  `display_name`, drops the slug, and has no visibility field.
+
+### 2. A launch that dies at startup leaves a Codex that looks idle
+
+Measured by running the exact argv worktrees builds (`forced_login_method`,
+`--no-alt-screen`, the per-run trust `-c`, `-m astra`, the opener word) in a
+private tmux server in a scratch repo, and again through the real CLI
+(`worktrees new inv/astra --ai codex --model astra --brief …`, isolated
+`XDG_CONFIG_HOME`, `worktrees trust codex` inside it).
+
+- **The CLI.** Exit 0, last line `Session ready (detached). Attach with: tmux
+  attach -t …`. Nothing about the model.
+- **The process.** Codex stays up. It never exits, so there is no exit code and
+  nothing for the `codex …; exec "$SHELL"` wrapper to notice; the pane's command
+  stays `codex`, so `PaneList::session_runs_program` says "running".
+- **The pane.** Two lines, in this order:
+  1. At startup, before any prompt is sent (also with no opener at all, `-m
+     astra` alone):
+     `⚠ Your ChatGPT model list doesn't include `astra`. Check the spelling or
+     use /model to choose another model.`
+  2. About a second after the opener is submitted:
+     `■ The 'astra' model is not supported when using Codex with a ChatGPT
+     account.` Then an empty composer, status row `astra medium · … · Read brief`
+     (the effort fell to `medium` because the model is unknown).
+- **The rollout** (`~/.codex/sessions/…/rollout-….jsonl`, 10 lines, written
+  within 2 s) holds the whole story and worktrees reads past it:
+  ```
+  event_msg task_started
+  turn_context            model: "astra"
+  event_msg thread_settings_applied   model: "astra"
+  response_item message   user: "Read brief and begin"
+  event_msg task_complete {"last_agent_message": null,
+      "error": {"message": "The 'astra' model is not supported when using Codex
+                with a ChatGPT account.", "codex_error_info": "model_not_found"},
+      "started_at": …, "completed_at": …, "duration_ms": 1653}
+  ```
+- **How worktrees reads it: as a finished turn.**
+  - `codex::rollout_turn` maps `task_complete` to `Turn::Done { at, turn_id }`
+    and never looks at `error` (`codex.rs:431-454`; `git grep` finds no
+    `"error"` or `codex_error_info` in `codex.rs`, `activity.rs`, `lanefinish.rs`
+    or `turns.rs`).
+  - `codex_state` turns `Done` into `State::Idle` with `last_done = at`
+    (`activity.rs:151-161`), so `place_status` says idle, the nav dot is the
+    ordinary done dot, and `wait {until: "idle"}` returns success.
+  - `lanefinish::finish_to` takes that `last_done` as the turn's end
+    (`lanefinish.rs:~290-296`) and `Finish::line` prints "went idle … ago (no
+    commits) and has not reported" (`lanefinish.rs:115-123`). The notice is
+    correct about the rule and wrong about the event: the lane never ran.
+- **The subscribe line says the same thing at launch.** `subscribe_line`
+  (`mcp.rs:3602`) tells a Codex caller to `wait {until: "idle"}`, which a failed
+  start satisfies at once.
+- **A second silent shape, found on the way.** `-m gpt-5.6-sol` (a hidden,
+  retiring model) stops Codex at a startup modal: "GPT-5.6 Sol retires on
+  December 23, 2026 … 1. Try new model / 2. Use existing model, enter/esc
+  confirm · ⌃c quit". That footer is not in `codex::TRUST_FOOTERS` or any
+  waiting footer (`codex.rs`), so `waiting_on_screen` is false and the lane
+  reads `busy`/running while it waits for a person. The opener is not sent into
+  it. Same family, different witness.
+
+### 3. The tools cannot set an effort, so a caller reaches for the config
+
+- No tool or CLI flag names an effort. A Claude asked for "astra on xhigh"
+  proposed editing `~/.codex/config.toml`, which AGENTS.md forbids.
+- **The owner's config already says what they asked for.**
+  `~/.codex/config.toml` starts `model = "gpt-6.2-astra"` and
+  `model_reasoning_effort = "xhigh"`. A launch with NO `model` argument gets
+  GPT-6.2-Astra at xhigh (measured: `-m gpt-6.2-astra` and no `-m` both show
+  `GPT-6.2-Astra xhigh`). The word `astra` was an unneeded override of a default
+  that was already right, and nothing in the tool description says that omitting
+  `model` means "the user's Codex default", which is the thing a caller needed to
+  know.
+- **Per-launch `-c model_reasoning_effort=<x>` works and is never written.**
+  Measured: `-m gpt-6.2-sol -c model_reasoning_effort=xhigh` shows
+  `GPT-6.2-Sol xhigh`. But Codex does not validate it:
+  - `=bogus` is accepted and shown (`GPT-6.2-Sol bogus`); what the API does with
+    it was not measured (it costs a turn).
+  - `=ultra` on `gpt-6-luna`, which lists only low–max, silently shows
+    `GPT-6-Luna medium`: Codex clamps it, and the caller is not told.
+  So the effort must be validated by worktrees, against the model's
+  `supported_reasoning_levels`.
+- **What the others accept per launch:**
+  - **Claude:** `--effort <low|medium|high|xhigh|max>`. An unknown value prints
+    `Warning: Unknown --effort value 'bogus' — ignoring it and using the default
+    effort` (measured with `-p`), so it too is silent in a lane.
+  - **pi, kimi:** not installed here; unmeasured. pi carries a thinking level
+    inside its model string (`backend/model[:thinking]`, `choice.rs:37`); kimi's
+    catalog has a `thinking` capability flag (`kimimodels.rs`), no level.
+
+### 4. The same silent shape in the other harnesses
+
+- **Claude.** Measured only non-interactively (`claude -p hi --model
+  bogusmodel-x`): it prints `There's an issue with the selected model
+  (bogusmodel-x). It may not exist or you may not have access to it` and
+  `[claude-code:unrecognized_model]`. An interactive lane would hold that
+  message in its transcript. I did not run an interactive Claude with a bad
+  model (its folder-trust prompt and hooks make a scratch run heavier than this
+  brief allows), so whether `place_status` reads it as idle is inferred, not
+  measured. Claude's lane-finish path dates the turn from the transcript's
+  content (`lanefinish::last_turn`), which has the same blind spot if the
+  error is written as an assistant entry.
+- **pi:** prevented up front (above); a dead model host is a `Soft` refusal.
+  **kimi:** prevented when its catalog is readable.
+
+### 5. Other misleading things the launch told its caller
+
+1. "Session ready (detached)" is printed whether the agent started or not; it
+   means "the tmux session exists".
+2. The result names no model and no effort. A caller cannot tell "your word was
+   used" from "the default was used" (here the default was the right one).
+3. The tool text names the unknown-model refusal for pi only, so a caller reads
+   Codex's silence as acceptance.
+4. The subscribe hint offers `wait … until: "idle"` as the way to hear of a
+   finish, which a failed start satisfies.
+5. The lane-finish notice and `place_status` call the failed turn "idle"/"went
+   idle", dated at the failure, not "failed".
+6. A failed turn leaves a rollout, so `Adapter::never_launched` is false
+   (`harness.rs:~590`: `!session_present`) and a later `open` would RESUME that
+   dead thread instead of starting fresh with the brief opener. Inferred from
+   the code, not run.
+7. The `.planning/ is not ignored by git` warning is correct but sits where the
+   caller looks for the launch's verdict; harmless, noted only because it was
+   the single warning the launch did print.
+
+## Reproduction
+
+All in a scratch repo under `~/.cache/worktrees/worktrees/fix-codex-lane-model-errors/`,
+a private tmux server (`tmux -L <name>` on every call, or `TMUX_TMPDIR` plus
+`env -u TMUX`), `XDG_CONFIG_HOME` pointed at a scratch dir. Nothing under
+`~/.codex` was written.
+
+1. Raw argv, no worktrees:
+   ```sh
+   P=$(cd repo && pwd -P)
+   env -u TMUX tmux -L wtinv new-session -d -s t1 -x 120 -y 30 -c "$P" \
+     "codex -c forced_login_method=chatgpt --no-alt-screen \
+        -c 'projects={\"$P\"={trust_level=\"trusted\"}}' -m astra 'Read brief and begin'; sleep 600"
+   sleep 8; env -u TMUX tmux -L wtinv capture-pane -p -t t1
+   ```
+   Expect the two lines above, a live `codex` process, and a 10-line rollout
+   ending in `task_complete` with `error.codex_error_info = model_not_found`.
+2. Through worktrees:
+   ```sh
+   export XDG_CONFIG_HOME=$S/xdg TMUX_TMPDIR=/tmp/wtinv-tmux; unset TMUX
+   cd repo && worktrees projects add . && worktrees trust codex .
+   worktrees new inv/astra --ai codex --model astra --brief "Say hi and stop." --no-attach
+   ```
+   Expect exit 0 and "Session ready (detached)".
+3. Effort: repeat 1 with `-m gpt-6.2-sol -c model_reasoning_effort=xhigh|bogus|ultra`
+   and `-m gpt-6-luna … =ultra`; read the status row. No prompt is sent, so no tokens.
+4. Short names: repeat with `-m astra`, `-m GPT-6.2-Astra` (a display name),
+   `-m gpt-6.2-astra`, `-m gpt-5.6-sol`. The startup warning appears for the
+   first two, not the third; the fourth shows the retirement modal.
+5. Claude: `DISABLE_AUTOUPDATER=1 claude -p hi --model bogusmodel-x` and `--effort bogus`.
+
+Cleanup: kill the private servers by socket, `rm -rf` the scratch dirs. No real
+model turn ran except the refused ones (they cost nothing).
+
+## Proposed fix, as slices
+
+Each slice is separable; 1 and 2 fix the owner's report, 3 closes the effort gap.
+
+### Slice 1 — refuse an unknown Codex model, naming the real ones
+
+- A reader in `worktrees_core::codex` beside `model_efforts`:
+  `models() -> Vec<CodexModel { slug, display_name, visible, efforts: Vec<String>, default_effort }>`
+  from `models_cache.json` (read-only, `CODEX_HOME` honoured, empty when absent
+  or unparsable). `model_efforts` becomes a thin view of it.
+- `choice::options_for("codex")` returns the visible entries, so the app's
+  picker and MCP get a list for the first time; `Codex::prepare` (core, so the
+  CLI, MCP and app all pass through it) refuses a fresh launch whose `-m` is not
+  a slug in the catalog: `Refusal::Hard("Codex does not offer 'astra'. Offered:
+  gpt-6.2-sol, gpt-6.2-astra, … ")`, with a `Did you mean` when a listed slug
+  contains the word.
+- **No catalog (file missing, unparsable, empty) means no gate**, as kimi
+  without a catalog: the word goes through and slice 2 is the safety net.
+- Hidden slugs: accepted if the cache has them (they exist), named only when
+  nothing listed fits; a hidden/retiring one gets a note ("Codex will stop at a
+  retirement prompt"). Not a refusal: unmeasured whether the owner wants them.
+- MCP tool description for `create_worktree`/`open_place`: "`model` for Codex
+  is a slug from Codex's own list; omit it to use the user's Codex default
+  (config.toml), which is usually what they want. An unknown one is refused with
+  the offered ones named." plus the default's name in the result when none was
+  passed (see slice 2's wording).
+- Tests: charset-valid unknown slug refused; catalog-less passes; a hidden slug
+  passes; the message names listed models; a resume ignores it (resume carries
+  no `-m`).
+
+### Slice 2 — a start that fails is reported as failed
+
+Two witnesses, both already on disk or on screen:
+
+- **The rollout.** `codex::rollout_turn` gains a failed outcome:
+  `Turn::Failed { at, message, kind }` when a `task_complete` has a non-null
+  `error` (and `last_agent_message` is null). `kind` is `codex_error_info`
+  (`model_not_found` here; usage limit and auth errors presumably share the
+  shape, **unmeasured**). `codex_state` maps it to a new `State::Failed` (rank
+  between busy and idle), kept by `place_status`/`wait`/the nav dot as a red
+  dot, not the done dot. `wait {until: "idle"}` does not return on it and says
+  `failed: <message>`.
+- **The pane at startup.** Before any rollout exists (no opener, or the opener
+  not yet sent), the `⚠ Your ChatGPT model list doesn't include `X`` row is
+  recognisable text; `activity::codex_panes` reads it into `CodexPane::Refused`.
+  Also add the retirement modal's footer (`enter/esc confirm · ⌃c quit`) to the
+  waiting footers.
+- **The notice.** `lanefinish`: a `Failed` turn is `Finish { failed: Some(msg) }`
+  and its line reads `Lane x did not start: Codex refused to start: The 'astra'
+  model is not supported when using Codex with a ChatGPT account. Fix it and
+  open the place again.` — never "went idle", and not subject to "has not
+  reported" (a failed lane cannot report).
+- **The launch tool waits briefly.** After a Codex launch that sent an opener,
+  `create_worktree`/`open_place` (and `worktrees new/open`) poll the rollout/pane
+  for up to ~6 s (the refusal landed in 2 s here) and, on a failure, return an
+  error result: `Codex refused to start: <message>. The place exists and the
+  brief is written; nothing is running.` Exit code non-zero on the CLI (the
+  existing exit-5 "launched refused, place succeeded" shape, `ops.rs:430`).
+  Quiet success is unchanged and costs no wait beyond the poll's first hit once
+  the rollout shows `task_started` without an error.
+- **Retry sanity.** A failed thread must not count as a launched session for
+  `never_launched`/resume (or `open --brief` must re-send the opener): decide
+  with the owner (decision 3), then test it.
+- Claude, pi, kimi: Claude's interactive failure needs measuring first (decision
+  4); pi/kimi are prevented up front.
+
+### Slice 3 — `effort` on the launch tools
+
+- `create_worktree`/`open_place` gain `effort` (string); CLI `--effort <x>` on
+  `new`/`open`; the app's new-place dialog later, reading the same list.
+- Codex: validated against the chosen model's `supported_reasoning_levels`
+  (the model being the argument, else the catalog entry for the user's default
+  `model` from config.toml, read-only), refused with the levels named:
+  `gpt-6-luna offers low, medium, high, xhigh, max; not 'ultra'`. Emitted as
+  `-c model_reasoning_effort=<x>` before the model words, per launch, resume
+  included (a resumed thread keeps its own model but not its effort), never
+  written. No effort argument leaves Codex's own config in force, which for this
+  owner is xhigh.
+- Claude: `--effort <level>` after validating against `low|medium|high|xhigh|max`
+  (the list `claude --help` prints, so a bad word is refused instead of
+  "ignoring it"). pi/kimi: `effort` refused with "not offered for <harness>"
+  until measured; pi's `:thinking` suffix stays the way to ask it.
+- Result text names what was used: `Codex gpt-6.2-astra, effort xhigh (from your
+  Codex config)` — fixing misleading item 2.
+- Never write `~/.codex/config.toml`; the refusal for an effort a model lacks
+  replaces the temptation to edit it.
+
+### Slice 4 — words
+
+Tool descriptions, `subscribe_line` ("wait until idle" also returns on a refused
+start" is gone with slice 2; until then say it), AGENTS.md's Codex section (the
+rollout's `task_complete.error`, the startup warning, the retirement modal), and
+`docs/codex-manual-checks.md` (re-run the three measurements above on a Codex
+upgrade).
+
+## Decisions for the owner
+
+1. **Short names.** `astra` is `gpt-6.2-astra` and `gpt-6-astra`; `sol` is four
+   listed models. Options:
+   - **A (recommended): exact slug only.** Refuse `astra` and list
+     `gpt-6.2-astra, gpt-6-astra` ("Did you mean"). Nothing is guessed; the caller
+     (an agent) retries in one round trip. Codex itself takes only slugs
+     (`-m GPT-6.2-Astra` is refused too).
+   - B: resolve a word that matches exactly one LISTED slug, refuse an
+     ambiguous one. Here `astra` still refuses; `luna` would not (two), `terra`
+     would (`gpt-6.1-terra`). Rule hidden from the caller, changes when Codex adds a slug.
+   - C: resolve to the newest listed match (`astra` → `gpt-6.2-astra`). Friendly,
+     but silently moves when the catalog does, and for an unattended lane "which
+     model ran" is worth being exact.
+   - Whichever it is, the result names the slug used.
+2. **A hidden or retiring model** (`gpt-5.6-sol`: Codex stops at a retirement
+   prompt): refuse, or allow with a note? I propose allow with a note (it is in
+   the cache and `-m` accepts it).
+3. **A failed start and the brief.** After a refusal, should `open` start fresh
+   with the opener (treat a rollout whose only turn failed as "never launched"),
+   or resume the dead thread? I propose fresh.
+4. **How far to chase the other harnesses now.** Slice 2 is Codex-only because
+   that is what was measured. Claude's interactive bad-model shape wants a
+   measurement in an already-trusted place; say so and a lane does it.
+5. **A launch tool that waits.** The poll adds up to ~6 s only when the opener
+   was sent and nothing has settled; an orchestrator launching three lanes pays
+   it three times. Alternatives: no wait, rely on `place_status`/`wait` showing
+   `failed` (cheaper, but the caller still has to ask). I propose the wait.
+6. **`effort` on Claude/pi/kimi now, or Codex first.** I propose Codex and
+   Claude (both measured), the rest refused until measured.
+
+
+## Scope addition: every Claude → Codex-lane path
+
+Owner: "most commands from claude to a codex lane fail". The Hecaton session's
+six failures, each with its cause, then a tally over every Claude transcript.
+
+### The six, one by one
+
+1. **`create_worktree` with `astra`: "Session ready", model refused.** Root
+   cause 1 and 2 above; slices 1 and 2.
+2. **`open_place` with `sol` and a brief: the same silent failure again.**
+   Same causes. The caller said "I can't tell which models your Codex login
+   accepts" because `choice::options_for("codex")` is empty, so no tool lists
+   them; `models_cache.json` knew (gpt-6.2-sol: low…ultra, default low). Slice 1
+   gives MCP a list (`list_places`/`open_place` errors name it), and the tool
+   description says to omit `model` for the user's default.
+3. **`open_place` after the failed launch: "codex has run here before, so it
+   won't be told to read it".**
+   - `plan_opener` (`ops.rs:1822`) asks `Adapter::never_launched`, which for Codex
+     is `!codex::session_present(cwd)` (`harness.rs`), i.e. "any eligible rollout
+     for this cwd". The refused start wrote a 10-line rollout with a
+     `user` message and a failed `task_complete`, so the place "has run".
+     `opener_plan` then returns `Warn` (`ops.rs:1037-1058`) and the new launch
+     starts blank. The re-brief path (`open --brief`) refuses a LIVE session, and
+     the refused Codex is still live (it never exits), so the caller had to
+     `close_session` first, which is what hit #4.
+   - Fix: a rollout whose every turn ended in `task_complete.error` (no
+     `last_agent_message`, no assistant item) is not a session. Teach
+     `codex::resume_id`/`session_present` to skip it (the same place
+     `is_user_thread` already skips subagent and exec threads), so
+     `never_launched` is true, the opener is sent, and no later `open` RESUMES a
+     dead thread. Decision 3 is therefore folded into slice 2.
+4. **`close_session` contradicts itself ("no live session … nothing to close"
+   then "closed Codex tmux …~agent~codex").**
+   - Cause: `cmd_close` runs `close_one` first. `close_one` looks only for the
+     place's canonical or adopted session (`live_session`, `ops.rs:2093`), finds
+     none, and prints `no live session for '<slug>' (<canonical>) — nothing to
+     close.` A Codex lane has NO canonical session: its agent lives in the
+     `~agent~codex` sidecar. Only afterwards (`ops.rs:1962-1969`, when `--ai` was
+     not given) does `cmd_close` sweep `own_sidecars` and print `closed Codex tmux
+     …`. Both are true; the first is a wrong sentence about an incomplete search.
+   - Fix (logic, not just wording): `close_one` returns whether it closed
+     anything; `cmd_close` looks at the sidecars BEFORE saying "nothing to
+     close" and says it only when neither the canonical session nor any sidecar was
+     live. When a sidecar closes the message is the `closed Codex tmux …` line
+     alone. The dock-shell sweep in that branch still runs. Test: a place with
+     only a sidecar prints no "nothing to close".
+5. **Effort.** `send` refuses `/model` by design and stays that way (AGENTS.md;
+   `harness::typed_line_ok`). Slice 3 is the agent path to xhigh.
+   - Re-check of "Codex's `/model` effort list SAVES the pick to
+     `~/.codex/config.toml` on Enter" on 0.174.0: **not done.** The only way to
+     observe it is to press Enter in a picker against a config; a scratch
+     `CODEX_HOME` would need a copy of the owner's login (`auth.json`), which I
+     did not take. Re-run it with a scratch `CODEX_HOME` the owner signs in to,
+     or from `docs/codex-manual-checks.md`. Nothing in this proposal depends on
+     it: the per-launch `-c` does not touch the file, and no part of it types
+     into the picker.
+6. **`send`'s one-line rule.** Across all Claude transcripts, `send` was called
+   26 times: 25 delivered, 1 refused for a control character (the worktrees-ios
+   call of 2026-10-24, a newline). The tool description does say "One line of
+   plain text … no control characters", but never says a newline is one, and the
+   refusal text says it ("send types ONE line"). Cheap fix, slice 4: say "no
+   newlines" in the description and add "use `report` for anything longer". A
+   refusal that costs one retry is the rule working; it is not a bug.
+
+### A seventh, found in the sweep: a stale MCP schema
+
+Two of the three explicit errors on Codex launches were not Codex's. A
+`create_worktree` result on 2026-10-25 reads "This session's worktrees server is
+v0.43.1, the installed binary is v0.44.0; reload the MCP server", and one on
+2026-11-24 says the `provider` argument ("codex or pi or kimi (--mutations
+required)") may be missing from the client's cached schema. The caller cannot
+choose Codex through a server that predates the argument, and the refusal is in
+the result text of a call that otherwise looks like a plain failure. Not
+fixable in worktrees beyond what the message already says (AGENTS.md: a
+long-lived MCP server outlives an upgrade). Listed so it is counted.
+
+### Tally: Claude transcripts, worktrees MCP calls aimed at Codex
+
+Method: every `mcp__worktrees__*` tool_use in `~/.claude/projects/*/*.jsonl`
+and subagent logs (192 files, 1,340 calls), paired with its tool_result, read
+only. A call is "aimed at Codex" when it passes `provider: codex`, or is a
+`send` (which only reaches Codex/pi/kimi). `place_status` of a Codex place is
+counted by its result's `provider`. "Did nothing" is judged from the result text
+plus, for the 2026-12-06 lane, the pane; I cannot judge it from the transcript
+alone for older calls.
+
+| Call | Count | Real success | Refused (isError) | "Success" that did nothing |
+|---|---|---|---|---|
+| `create_worktree`/`open_place` with `provider: codex` | 18 | 11 (10 `create_worktree`, 1 `open_place` of 12-06 23:39) | 2 (both stale-schema/server notes, above) | 3 known: `create_worktree` `astra` 12-06 23:21, `open_place` `sol` 23:36 (model refused), `open_place` 23:39 (opener skipped); 2 unknown (calls with no model that returned "Session ready"; not checkable from the transcript) |
+| `send` | 26 | 25 delivered | 1 (control character) | none seen (a `queued`/`delivered` reply is a claim; whether Codex acted is not in the call) |
+| `place_status` of a Codex place | 13 | 13 (10 idle, 3 busy) | 0 | the 12-06 lane read idle after its failure (root cause 2); other idle readings may hide the same |
+
+Fraction: of the Claude→Codex launches whose outcome the transcripts can show,
+**3 of 18 did nothing while saying "Session ready"** and **2 of 18 were refused by
+the tool**; every one of the three on 2026-12-06. The earlier ones used slugs
+(`gpt-6-sol`, `gpt-6-astra`) or no model and worked. So "most fail" is not what
+the record says: the failures cluster on one day, one lane and one cause (a
+non-slug model word), then compound (#2, #3, #4). It does say each failure was
+silent or contradictory, so it felt like most.
+
+### Everything else on the Claude → Codex path (read from code; not exercised)
+
+- **`send` while Codex is busy:** delivered as a queued line (the reply says
+  `queued`); while mid-input it refuses (composer must be empty,
+  `harness::Codex::send`), while a modal is up it refuses without pressing
+  Enter. These are described in the tool text. Residual: a draft the user typed
+  is "mid-input" forever to a caller, and the refusal names no retry time.
+  Suggest the refusal says "ask the user or `report`".
+- **`report`/`messages` from a Codex lane:** the bus works across providers
+  (`worktrees_core::messages`), but a Codex lane only calls `report` if its
+  brief tells it to, since Codex has no hook (lane-finish's own comment,
+  `mcp.rs:2135`). The Codex launch's brief opener should carry the `report`
+  sentence (check what `guidance` sends Codex; not measured).
+- **`wait {until: "idle"}`** returns success on a refused start (root cause 2),
+  on any turn that ended in error (usage limit, auth), and on a lane that is
+  parked at a startup modal the footers do not know (reads busy, never idle:
+  the opposite failure, a wait that never returns). Slice 2's `failed` state
+  and the extra footer fix both.
+- **`place_status` for a Codex place** says `idle`/`busy`/`waiting`; slice 2
+  adds `failed: <message>`. It names the model from the rollout
+  (`codex::rollout_model`): after the refused start that reads `astra`, which
+  at least shows the wrong word but with no sign it was refused.
+- **Codex 0.174 prints a "⚠ N warnings · f2 to view" for every `-c` launch**
+  ("Running without the shared background server"): harmless, but it means the
+  warning counter is never zero, so a screen reader of the pane cannot use "any
+  warning" as the signal; the model warning must be matched by text.
+
+### Slice changes from the addition
+
+- **Slice 2** also: skip failed-only rollouts in `session_present`/`resume_id`
+  (#3); add the retirement-modal footer.
+- **Slice 5 (new)** — `close_session`/`close` no longer says "nothing to close"
+  when a sidecar closed (#4), with the test above. Independent, small.
+- **Slice 4** also: "no newlines" in `send`'s description; the Codex `model` and
+  effort wording.
+- **Decision 7 (owner):** none new; #3's "should a refused start count as
+  launched" is answered in slice 2 (no), so decision 3 is closed unless the owner
+  wants the dead thread resumed.
+
+## Not measured
+
+- The `/model` effort-list save on 0.174.0 (see the addition, #5), `report` guidance in a Codex brief, and the two unclassifiable Codex launches in the transcript tally.
+- pi and kimi: not installed on this machine; everything said of them is from
+  `harness.rs`, `pimodels.rs`, `kimimodels.rs` and `mcp.rs`.
+- An interactive Claude on a bad model (only `claude -p`); whether `place_status`
+  would read it as idle.
+- What the Codex API does with `model_reasoning_effort=bogus` on a real turn
+  (the status row shows it; no turn was sent). Other `task_complete.error` kinds
+  (usage limit, auth, network): assumed to share the shape, not produced.
+- Whether a refused start resumes into the dead thread on a later `open` (code
+  reading only).
+- Whether `-m` accepts a hidden slug past its retirement date; the retirement
+  modal's other buttons; Codex's behaviour when `models_cache.json` is stale
+  (the cache refreshed itself during the session, 16:50).
+- `~/.codex/config.toml`'s mtime moved to 16:47 during the session; it holds no
+  scratch path and none of this work wrote it (the per-run `-c` never does, and
+  the owner's own Codex lanes were running), but I cannot prove who touched it.
+- The Linux Codex build, and Codex versions other than 0.174.0.
