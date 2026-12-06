@@ -31,6 +31,7 @@ import {
 } from "../settings";
 import { placeActivity } from "../wsview";
 import { Workbench } from "../workbench/Workbench";
+import { findTarget, surfaceOf } from "../workbench/findtarget";
 import { type AgentSession, type DockPatch, type DockRailItem, type Draft, type Place, type RailTab, type Snapshot, type Surface, type Workspace, closeKey, EMPTY_PLACES, nameOf } from "../workbench/model";
 import * as Icons from "../icons";
 import { ideaOfPaneKey, placeOfPaneKey, placePaneKey, wsChatOfPaneKey, type PaneAct } from "./keys";
@@ -252,8 +253,16 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
   const [reading, setReading] = useState(false);
   const [docsPick, setDocsPick] = useState<Record<string, string>>({});
   const docsKnown = useRef<Record<string, Set<string>>>({});
+  // ⌘F, by main's rule (workbench/findtarget.ts): the surface last touched.
   const [findOn, setFindOn] = useState<Surface | null>(null);
-  const [findToken] = useState(0);
+  const [findToken, setFindToken] = useState(0);
+  const lastSurface = useRef<Surface>("main");
+  useEffect(() => {
+    const mark = (e: Event) => { const at = surfaceOf(e.target); if (at) lastSurface.current = at; };
+    window.addEventListener("pointerdown", mark, true);
+    window.addEventListener("keydown", mark, true);
+    return () => { window.removeEventListener("pointerdown", mark, true); window.removeEventListener("keydown", mark, true); };
+  }, []);
   const [termVersion] = useState(0);
   const [termFocus, setTermFocus] = useState(0);
   const [lowerFocus, setLowerFocus] = useState(0);
@@ -382,6 +391,36 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
     ? [["railRight", "var(--rail-w)"], ["space", "minmax(0, 1fr)"]]
     : [["space", "minmax(0, 1fr)"], ["railRight", "var(--rail-w)"]];
   const ord = Object.fromEntries(shell.map(([k], i) => [k, i + 1])) as Record<string, number>;
+  // What ⌘F reads, live (the handler is wired once).
+  const findRef = useRef({ reading: false, dockFile: null as string | null, dockShown: false, dockTab: null as Settings["dock_tab"] | null, mainTermUp: false, lowerUp: false, findOn: null as Surface | null });
+  findRef.current = { reading, dockFile, dockShown, dockTab: shownTab, mainTermUp: !!selected?.tmux_session.up, lowerUp: lowerOn, findOn };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector(".modal-scrim, .scrim, [data-dialog-open]")) return;
+      // Escape closes the bar, but never from a terminal, where it is the user's.
+      if (e.key === "Escape" && findRef.current.findOn && !(e.target instanceof Element && e.target.closest(".term-host"))) {
+        e.preventDefault();
+        setFindOn(null);
+        return;
+      }
+      if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const target = findTarget({ ...findRef.current, last: lastSurface.current });
+        if (!target) return;
+        setFindOn(target);
+        setFindToken((v) => v + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // A bar never outlives what it searches (main's rules).
+  useEffect(() => { if (!dockShown) setFindOn((f) => (f === "dock" || f === "lower" ? null : f)); }, [dockShown]);
+  useEffect(() => { setFindOn((f) => (f === "dock" ? null : f)); }, [shownTab]);
+  useEffect(() => { if (!lowerOn) setFindOn((f) => (f === "lower" ? null : f)); }, [lowerOn]);
+  useEffect(() => { if (!reading) setFindOn((f) => (f === "read" ? null : f)); }, [reading]);
+  useEffect(() => { if (!selected?.tmux_session.up) setFindOn((f) => (f === "main" ? null : f)); }, [selected?.tmux_session.up]);
+
   const dockRailItems: DockRailItem[] = DOCK_RAIL.filter((d) => d.key !== "prs" || prsOn);
   const showBranch = !!selected?.branch && selected.branch !== selected.slug;
 

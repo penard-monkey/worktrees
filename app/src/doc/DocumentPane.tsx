@@ -2,7 +2,9 @@
 // windows. Its header, the banners for a save that was refused, its history,
 // the editor and Read. What only one window has (the Ideas window's acts and
 // strips, the main window's Float) comes in through the slots.
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FindBar, useFileFind } from "../Find";
+import { useEditorFind } from "./useEditorFind";
 import * as Icons from "../icons";
 import { Markdown } from "../markdown";
 import "./doc.css";
@@ -52,13 +54,13 @@ function DocPicture({ source, from, src, alt }: { source: DocSource; from: strin
  *  as nothing — later phases' anchors are comments (§4.4); other raw HTML stays
  *  literal, inert text. A mermaid fence is code here: mermaid lives in the docs
  *  viewer's bundle alone. What a link or an image is, the source says. */
-export function ReadView({ open, text, follow, linkNote }: { open: Pick<Open, "source" | "id">; text: string; follow(to: DocTarget): void; linkNote?: (from: string, href: string) => string | null }) {
+export function ReadView({ open, text, follow, linkNote, rootRef }: { open: Pick<Open, "source" | "id">; text: string; follow(to: DocTarget): void; linkNote?: (from: string, href: string) => string | null; rootRef?: React.Ref<HTMLDivElement> }) {
   const { source, id } = open;
   const body = useMemo(() => source.readBody(text), [source, text]);
   const draw = useMemo(() => source.image && ((src: string, alt: string) => <DocPicture source={source} from={id} src={src} alt={alt} />), [source, id]);
   const note = useMemo(() => linkNote && ((href: string) => linkNote(id, href)), [linkNote, id]);
   return (
-    <div className="ix-read" data-testid="ideas-read">
+    <div className="ix-read" data-testid="ideas-read" ref={rootRef}>
       <Markdown src={body} renderHtml={(raw) => (commentOnly(raw) ? "" : null)}
         renderImage={draw} linkNote={note} onLink={(href) => { const to = source.target(id, href); if (to) follow(to); }} />
     </div>
@@ -116,9 +118,17 @@ export function DocumentPane(props: {
   attach?(files: File[]): Promise<{ text: string; refused: string[] }>;
   textDrag?(on: boolean): void;
   follow(to: DocTarget): void;
+  /** ⌘F: the host says when the bar is up (`token` bumps on every press, to
+   *  refocus the field). Edit searches the editor's text, Read the page. */
+  find?: { open: boolean; token: number; close(): void };
 }) {
   const { doc } = props;
   const { open, save, mode, arm, session } = doc;
+  const readRoot = useRef<HTMLDivElement | null>(null);
+  const finding = !!props.find?.open;
+  const readFind = useFileFind(readRoot, finding && mode === "read", `${open?.key ?? ""}|${doc.readBody.length}`);
+  const editFind = useEditorFind(doc.handle, finding && mode === "edit", open?.key ?? null);
+  const found = mode === "edit" ? editFind : readFind;
   const [head, setHead] = useState<HTMLElement | null>(null);
   const tier = useTier(head, BREAKS);
   // The name keeps twelve characters (or all of itself): its folder goes first, then
@@ -258,7 +268,12 @@ export function DocumentPane(props: {
         {(edited || mode === "edit") && (
           <EditorHost open={open} handle={doc.handle} held={doc.held} hooks={doc.hooks} cursorNext={doc.cursorNext} replaced={doc.replaced} hidden={mode !== "edit"} textDrag={props.textDrag} />
         )}
-        {mode === "read" && <ReadView open={open} text={doc.readBody} follow={props.follow} linkNote={props.linkNote} />}
+        {mode === "read" && <ReadView open={open} text={doc.readBody} follow={props.follow} linkNote={props.linkNote} rootRef={readRoot} />}
+        {finding && props.find && (
+          <FindBar query={found.query} onQuery={found.setQuery} index={found.index} count={found.count} capped={found.capped}
+            caseSensitive={found.caseSensitive} onCaseSensitive={found.setCaseSensitive} onNext={found.next} onPrev={found.prev}
+            onClose={props.find.close} focusToken={props.find.token} />
+        )}
         {doc.picker && mode === "edit" && <LinkPicker x={doc.picker.x} y={doc.picker.y} rows={doc.pickRows} index={doc.pickIdx} pick={doc.insertLink} />}
       </div>
     </>

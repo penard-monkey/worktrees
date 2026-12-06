@@ -234,6 +234,9 @@ function IdeaList(props: {
           </p>
         )}
         {props.canReveal && <button className="ix-btn ix-btn-quiet" data-testid="ideas-reveal-folder" onClick={props.onReveal}>Show in Finder</button>}
+        {/* The way back to main, also when it is hidden by its close (pop-outs
+            keep the app open, pane.rs) on Linux, which has no Dock icon. */}
+        <button className="ix-btn ix-btn-quiet" data-testid="ideas-main-window" onClick={() => { invoke("raise_window").catch(() => {}); }}>Main window</button>
       </div>
     </nav>
   );

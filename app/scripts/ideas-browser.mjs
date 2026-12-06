@@ -81,6 +81,11 @@ async function run(engine, name) {
   await page.fill("[data-testid=ideas-filter]", "gpu");
   ok(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll(".ix-row-title")].map((e) => e.textContent))) === '["Home server GPU"]', `${tag} the filter matches titles`);
   await page.fill("[data-testid=ideas-filter]", "");
+  // Main window: the way back to main, also on Linux with main hidden by its
+  // close (pop-outs keep the app open) and no Dock icon.
+  const raised0 = await page.evaluate(() => window.__mock.raises());
+  await page.click("[data-testid=ideas-main-window]", { timeout: 3000 }).catch(() => {});
+  ok((await page.evaluate(() => window.__mock.raises())) === raised0 + 1, `${tag} the list's Main window brings main forward`);
 
   // ── byte-exact, LF ──
   await openIdea(page, JELLY);

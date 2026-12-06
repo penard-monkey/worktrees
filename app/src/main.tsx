@@ -38,7 +38,21 @@ function retryEnv(): RetryEnv {
     clearTimeout: (h) => window.clearTimeout(h as number),
     random: () => Math.random(),
     visible: () => document.visibilityState !== "hidden",
+    panesOut: () => panesOut,
   };
+}
+
+/** Is a pane window out? Then main, hidden by its close (pane.rs), is still the
+ *  engine's owner and retries as if seen (reconnect.ts). From the shim's own
+ *  map, never serve: it must be known while the engine is down. */
+let panesOut = false;
+function trackPanes(door: { visibility(): void }, ask: () => Promise<Record<string, string>>, listen: (cb: (m: Record<string, string>) => void) => void) {
+  const take = (m: Record<string, string>) => {
+    panesOut = Object.keys(m ?? {}).length > 0;
+    door.visibility();
+  };
+  ask().then(take).catch(() => {});
+  listen(take);
 }
 
 /** The paired host the window was last told to drive (Settings → Hosts), or
@@ -185,6 +199,10 @@ async function boot() {
         );
     openDoor(door);
     document.addEventListener("visibilitychange", () => door.visibility());
+    if (!host) {
+      const { listenShim } = await import("./ipc");
+      trackPanes(door, () => tauriDoor.invoke<Record<string, string>>("pane_windows"), (cb) => void listenShim<Record<string, string>>("main", "pane:changed", cb));
+    }
     void door.connect();
     gated = true;
   }

@@ -39,6 +39,11 @@ export type DocEditor = {
   /** Put `text` at the cursor, or where a point of the window is, as a person's
    *  input. */
   put(text: string, at?: { x: number; y: number }): void;
+  /** ⌘F: where `query` is, in the editor's own positions (searched over the
+   *  whole text: CodeMirror draws only the lines on screen), at most `max`. */
+  find(query: string, caseSensitive: boolean, max: number): { hits: { from: number; to: number }[]; capped: boolean };
+  /** Select `from..to` (positions `find` gave) and scroll to it, leaving focus. */
+  reveal(from: number, to: number): void;
   /** Put the cursor at the start of line `n` (1-based, the file's) and show it. */
   gotoLine(n: number): void;
   /** Select the first heading's words (not its `# `), so what is typed names

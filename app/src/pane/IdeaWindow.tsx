@@ -84,6 +84,31 @@ export function IdeaWindow({ id }: { id: string }) {
   }, []);
   useEffect(() => { if (stuck === null) setHeld(null); }, [stuck]);
 
+  // ── ⌘F: the document is the one thing here to search ──
+  // A plain window keydown, not useEscape, as main's (App.tsx): the bar must not
+  // own Escape while a terminal has the keyboard, which useEscape's capture
+  // listener would take from the pty. A dialog's useEscape still wins: it stops
+  // the key in capture, before this hears it.
+  const [find, setFind] = useState({ open: false, token: 0 });
+  const findOpen = useRef(false);
+  findOpen.current = find.open;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector(".modal-scrim, .scrim, [data-dialog-open]")) return;
+      if (e.key === "Escape" && findOpen.current && !(e.target instanceof Element && e.target.closest(".term-host"))) {
+        e.preventDefault();
+        setFind((f) => ({ ...f, open: false }));
+        return;
+      }
+      if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setFind((f) => ({ open: true, token: f.token + 1 }));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // ── its conversation, beside the document (#755) ──
   const [talk, setTalk] = useState<IdeaTalk | null>(null);
   const seq = useRef(0);
@@ -159,6 +184,7 @@ export function IdeaWindow({ id }: { id: string }) {
           chatPrefs={{ dockSide: settings.dock_side, terminalCmd: settings.terminal_cmd, uiRem: settings.ui_rem, gen }}
           quote={quote} beforeStart={async () => !api.current || await api.current.leave()}>
           {(tools) => <MainDocument acts={tools.acts} strips={tools.strips} target={target} shown rows={rows ?? []} api={api}
+            find={{ ...find, close: () => setFind((f) => ({ ...f, open: false })) }}
             quoteEnabled={!!talk} quoted={setQuote}
             // A merged id landed on another idea: that one is main's to show.
             opened={(to) => { if (to.name !== id) showInMain(ideaPaneKey(to.name)); }}
