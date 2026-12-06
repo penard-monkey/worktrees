@@ -3227,6 +3227,7 @@ function App() {
   // its tab, what `workspace_overview` answered for it, and the ideas folder's
   // documents (for its Link pickers).
   const ideaGone = useRef(new Set<string>());
+  const [ideaActRequest, setIdeaActRequest] = useState<import("./ideas/useIdeaActs").IdeaActRequest | null>(null);
   const [ideasDrawer, setIdeasDrawer] = useState<"list" | "new" | null>(null);
   const [ideaHistory, setIdeaHistory] = useState(0);
   const [ideaTalk, setIdeaTalk] = useState<IdeaTalk | null>(null);
@@ -8315,7 +8316,8 @@ function App() {
     restoredOnce.current = true; // launch moment passed — one-shot even with the
     // toggle off, so enabling it later can't yank the selection mid-session
     if (!settings.restore_last) return;
-    if (sel) return; // user already clicked — don't override their choice
+    // A workspace or idea picked before the first snapshot is also a choice.
+    if (sel || wsOpenRef.current || ideaOpenRef.current) return;
     // The workspace view it was quit on, once the workspaces are here.
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
@@ -10096,6 +10098,12 @@ function App() {
               </div>
         )}
         workspace={<WorkspaceContent
+          ideaActions={{
+            request: ideaActRequest, consumed: (n) => setIdeaActRequest(r => r?.n === n ? null : r),
+            api: mainDocApi, defaults: agentDefaults,
+            ask: (a) => { if (ideasOn && remoteHost() === null) askRef.current(JSON.stringify({ ...a, at: Date.now() })); },
+            changed: () => { setIdeasTick(n => n + 1); void invoke<WsList>("workspaces_list").then(setWsList).catch(fail); },
+          }}
           ideaShown={ideaShown && !ideaOut}
           ideaOpen={ideaOpen}
           ideaTalk={ideaTalk?.id === ideaOpen ? ideaTalk : null} setIdeaTalk={setIdeaTalk}
@@ -10220,6 +10228,7 @@ function App() {
         style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
+        action={(id, act) => { void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } }); }}
         open={(id, startIn) => showIdea(id, startIn)}
         // Out in a pane window: that window comes forward, never a second editor.
         window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}

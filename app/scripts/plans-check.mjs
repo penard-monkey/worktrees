@@ -40,7 +40,7 @@ const SRC = process.env.PLANS_SRC ?? here("../src/plans.ts");
 const COMP = process.env.COMPANION_SRC ?? here("../companion/Companion.tsx");
 const APP = process.env.APP_SRC ?? here("../src/App.tsx");
 const OVERVIEW = process.env.OVERVIEW_SRC ?? here("../src/WorkspaceOverview.tsx");
-const PANEL = process.env.PANEL_SRC ?? here("../companion/PlanPanel.tsx");
+const PANEL = process.env.PANEL_SRC ?? here("../src/ideas/PlanPanel.tsx");
 const START = process.env.START_SRC ?? here("../src/StartWork.tsx");
 let failed = 0;
 const check = (c, m) => { if (!c) failed++; console.log(`${c ? "ok" : "not ok"} — ${m}`); };
@@ -218,7 +218,7 @@ check(eeHead.length > 100 && !/onOpen|openWsOverview|onMenu/.test(eeHead) && eeG
 check(/const wsLite = \(\) => \(wsList\?\.workspaces \?\? \[\]\)\.map/.test(app) && /invoke<\{ workspaces: WsOption\[\] \}>\("workspaces_list"\)/.test(comp),
   "what a drop or a Link picker can name is the stored list, which Everything Else is never in");
 check(/ideaOntoPlan\(/.test(comp) && /projectOntoPlan\(item\.root, planView\)/.test(comp), "the companion's drop resolves through plans.ts's rules");
-check(/<PlanPanel[\s\S]{0,200}view=\{planView\}/.test(comp) && /\{v\.problems\.length > 0 &&/.test(fs.readFileSync(here("../companion/PlanPanel.tsx"), "utf8")),
+check(/<PlanPanel[\s\S]{0,200}view=\{planView\}/.test(comp) && /\{v\.problems\.length > 0 &&/.test(fs.readFileSync(here("../src/ideas/PlanPanel.tsx"), "utf8")),
   "a plan's problems are drawn above the editor, which shows the document whatever they are");
 
 // ── phase 5: the review, the drops, Clone and Create ───────────────────────
@@ -287,6 +287,15 @@ check(ask({ act: "project", plan: "../x", name: "a" }) === null && ask({ act: "p
 check(/window\.localStorage\.removeItem\(MAIN_ASK_KEY\)/.test(app), "the main window takes an ask once");
 check(/take\(windowEnv\(\), FLOAT\)/.test(comp) && /take\(windowEnv\(\), DOCK\)/.test(app) && /window\.localStorage\.removeItem\(WS_SHOW_KEY\)/.test(app),
   "each window takes a request once (removes the key it read)");
+
+// Main's shared host must also work in an idea pane, with no App singleton or
+// second settings writer. The browser gate drives its real mutations.
+const ideaActs = fs.readFileSync(process.env.MAIN_IDEA_ACTS_SRC ?? here("../src/ideas/useIdeaActs.tsx"), "utf8");
+check(!/from ["'][^"']*App["']/.test(ideaActs) && !/saveSettings|loadSettings/.test(ideaActs), "shared idea actions have no App import or settings ownership");
+check(/remoteHost\(\) === null/.test(ideaActs), "shared idea actions refuse a paired host");
+for (const builder of ["makePlanCall", "addIdeasCall", "removeIdeaCall", "addProjectCall", "fromPlanCall", "setPlanCall", "linkIdeaCall", "unlinkIdeaCall", "startCall", "linkPlaceCall"]) {
+  check(new RegExp(`\\b${builder}\\(`).test(ideaActs), `main's idea host uses ${builder}`);
+}
 
 console.log(failed ? `\nplans-check: ${failed} failure(s)` : "\nplans-check: all ok");
 process.exit(failed ? 1 : 0);

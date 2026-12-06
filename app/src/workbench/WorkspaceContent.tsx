@@ -4,6 +4,7 @@ import type { Quote } from "../ideas/ideaquote";
 import type { WsList } from "../workspaces";
 import type { HandDoc } from "../doc/handoff";
 import { ideaHand } from "../doc/source";
+import type { IdeaActsHost } from "../ideas/useIdeaActs";
 import { IdeaView } from "../ideas/IdeaView";
 import type { MainDoc } from "./model";
 import { type Workspace } from "../workbench/model";
@@ -41,6 +42,7 @@ import { sameDoc, type DocTarget } from "../doc/source";
 import { type DiskScope } from "../diskmodel";
 
 export type WorkspaceContentProps = {
+  ideaActions: IdeaActsHost;
   ideaShown: boolean;
   ideaOpen: string | null;
   ideaTalk: IdeaTalk | null;
@@ -140,7 +142,7 @@ export type WorkspaceContentProps = {
   setMemUnder: React.Dispatch<React.SetStateAction<{ ws: string; name: string; before: string; after: string; } | null>>;
 };
 export function WorkspaceContent({
-  ideaShown,
+  ideaActions, ideaShown,
   ideaOpen,
   ideaTalk, setIdeaTalk, talk, conversationRemoved, ideaChatPrefs,
   wsList,
@@ -313,6 +315,8 @@ export function WorkspaceContent({
                 openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
                 doc={(mainDoc || ideaOpen) && (
                   <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
+                    actions={ideaActions} documentId={ideasOn && docShown && !diskOpen && mainDoc && mainDoc.tab !== "memory" ? mainDoc.name : null}
+                    documentOpen={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id); }}
                     rename={() => mainDocApi.current?.rename()} open={(id) => void showIdea(id)} workspace={openWsOverview}
                     history={() => setIdeaHistory((n) => n + 1)} tick={ideasTick}
                     conversation={(id, conv) => void showIdea(id, undefined, conv)}
@@ -320,7 +324,8 @@ export function WorkspaceContent({
                     removed={conversationRemoved}
                     selected={(conv) => setIdeaTalk((t) => t && t.id === ideaOpen && t.n === ideaTalk?.n && t.conv !== conv ? { ...t, conv } : t)}
                     chatPrefs={ideaChatPrefs} quote={quote} beforeStart={async () => !mainDocApi.current || await mainDocApi.current.leave()}>
-                  {mainDoc && <MainDocument
+                  {(tools) => <>{mainDoc && <MainDocument
+                    {...(mainDoc.tab !== "memory" ? { acts: tools.acts, strips: tools.strips } : {})}
                     target={mainDoc}
                     quoteEnabled={ideaShown && !!ideaTalk && !diskOpen} quoted={setQuote}
                     startIn={mainDoc.startIn}
@@ -390,6 +395,7 @@ export function WorkspaceContent({
                     <button className="ctrl sm" onClick={() => ideaOpen && void floatHand(ideaHand(ideaOpen))}>Show the window</button>
                     <button className="ctrl sm" onClick={() => ideaOpen && void showIdea(ideaOpen)}>Open it here</button>
                   </div>}
+                  </>}
                   </IdeaView>
                 )}
               />

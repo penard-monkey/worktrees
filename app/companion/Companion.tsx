@@ -38,12 +38,12 @@ import { quoteOf, type Quote } from "../src/ideas/ideaquote";
 import type { ConvState } from "../src/desk";
 import { IdeaChat, ideaDots, type IdeaSessionsEv } from "../src/ideas/IdeaChat";
 import { useNavDrag } from "../src/navdrag";
-import { CombineAsk, DropChooser, PickIdea, RelatedStrip, SplitAsk, type Relation } from "./IdeaRelate";
+import { CombineAsk, DropChooser, PickIdea, RelatedStrip, SplitAsk, type Relation } from "../src/ideas/IdeaRelate";
 import {
   combineCall, combineDrop, ideaDrop, mergeCall, mergedNote, nextSelection,
   relateCall, splitCall, type Call, type Choice,
 } from "../src/doc/ideasrelate";
-import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type LinkedWs, type RegProject, type WsOption } from "./PlanPanel";
+import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type LinkedWs, type RegProject, type WsOption } from "../src/ideas/PlanPanel";
 import {
   addIdeasCall, addProjectCall, agentFor, fromPlanCall, ideaOntoPlan, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, makePlanCall, MAIN_ASK_KEY, missingPlaces,
   placeOntoItem, planSources, plansIn, projectOntoPlan, removeIdeaCall, setPlanCall, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY,
