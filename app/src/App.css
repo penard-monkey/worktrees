@@ -2468,6 +2468,16 @@ body.dragging .menu-catch { pointer-events: none; }
 .md-tablewrap { margin: var(--md-s3) 0; overflow-x: auto; }
 .md-table { border-collapse: collapse; font-size: 0.929em; }
 .md-table th, .md-table td { border: 1px solid var(--line); padding: var(--md-s1) var(--md-s3); text-align: left; }
+/* A cell takes back the wrapping its HOST loosened. `.chat-bubble` (and
+   `.hs-read`, `.plan-lead`) set `overflow-wrap: anywhere` for prose, and a
+   cell inherits it: `anywhere` lowers min-content to one character, so
+   table-layout: auto crushed a short column to "Na / me" beside two of prose
+   (fix/chat-table-wrap). `break-word` does not count toward min-content, so a
+   column is never narrower than its longest word, and a table whose words
+   cannot fit scrolls in `.md-tablewrap` above. A `min-width` in ch was
+   measured instead and still broke "Ringleader" and chopped a URL
+   (chat-table-browser.mjs; md-table-check.mjs holds this rule). */
+.md-table th, .md-table td { overflow-wrap: break-word; word-break: normal; }
 .md-table th { background: var(--bg-elev); color: var(--txt-hi); font-weight: var(--fw-med); }
 .md-img img { max-width: 100%; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .md-img-note, .md-rawhtml { color: var(--txt-mute); }
