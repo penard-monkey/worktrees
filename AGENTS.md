@@ -2011,6 +2011,11 @@ wait loop on it never ended and a sandbox app ran for two hours.
   `allowsWritingToolsAffordance` with NO — added to wry's OWN WKWebView
   subclass, never the `NSKVONotifying_` one, whose methods go out of reach when
   the instance's isa reverts.
+- **On macOS, ⌘Q, the Dock's Quit and a logout send `terminate:`, and tao
+  never turns it into a preventable `ExitRequested`.** So `prevent_exit` alone
+  cannot refuse a quit: the guard that holds one while a pop-out has live work
+  lives in `quitguard.rs`, which answers `applicationShouldTerminate:` (#767).
+  Any new "ask before quitting" belongs there, not in the run loop's exit arm.
 - **⌘+/⌘−/⌘0 is WKWebView page zoom, not a CSS multiplier.** `set_zoom` in
   lib.rs → `setPageZoom`; the frontend owns the step table (`ZOOM_STEPS`) and
   persists it. Page zoom is the only mechanism that reaches everything — the

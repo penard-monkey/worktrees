@@ -1,4 +1,5 @@
 import type { MainDoc } from "./workbench/model";
+import { findTarget, surfaceOf } from "./workbench/findtarget";
 import { WorkspaceContent } from "./workbench/WorkspaceContent";
 import { type Workspace, type ProjectView, type Surface, type DockPatch, type Draft } from "./workbench/model";
 import { Workbench } from "./workbench/Workbench";
@@ -386,48 +387,6 @@ const modalOpen = () => !!document.querySelector(DIALOG_OPEN);
 const onlySettingsOpen = () =>
   document.querySelectorAll(DIALOG_OPEN).length === 1 &&
   !!document.querySelector(".settings-modal");
-
-/** Where ⌘F lands. Follows the surface the user last TOUCHED, not the one that
- *  holds DOM focus: the file tree's rows are plain divs, so clicking a file to
- *  read it leaves `document.activeElement` on `<body>` and a focus-based rule
- *  would send ⌘F to the terminal while the user is looking at the file.
- *
- *  The reader wins outright when it is up (it covers everything else), and the
- *  place's own terminal is the fallback. A dock showing Files with nothing open
- *  is NOT a target — that viewer renders a hint, not a file. */
-function findTarget(s: {
-  reading: boolean; dockFile: string | null; dockShown: boolean;
-  dockTab: Settings["dock_tab"] | null; mainTermUp: boolean; last: Surface;
-  /** The Terminal is in the dock's LOWER slot (Settings → Layout), on screen. */
-  lowerUp: boolean;
-  /** The dock's Terminal tab has shells: the place's session is up, or the
-   *  dock is a workspace's (whose shells need no session). Absent: `mainTermUp`. */
-  dockTermUp?: boolean;
-}): null | Surface {
-  if (s.reading && s.dockFile) return "read";
-  // The Terminal tab renders NO shell when the place's session is down (dock
-  // shells are swept with it), and a target that mounts no bar is worse than
-  // no target: every further ⌘F picks it again and the main pane is
-  // unreachable from the keyboard.
-  //
-  //  Docs is unconditional where the other two are not: its find surface is its
-  //  own name filter, which is always mounted. Files needs an open FILE (its
-  //  viewer renders a hint otherwise) and Terminal needs a live session.
-  //  Plan is NEVER a target: it mounts no find bar, and a target that mounts
-  //  none is worse than no target (above) — ⌘F there goes to the terminal.
-  const dockOk =
-    s.dockShown &&
-    (s.dockTab === "terminal" ? s.dockTermUp ?? s.mainTermUp
-      : s.dockTab === "docs" ? true
-      : s.dockTab === "plan" || s.dockTab === null ? false
-      : !!s.dockFile);
-  // The lower slot's shells live and die with the session, like the tab's.
-  const lowerOk = s.lowerUp && s.mainTermUp;
-  if (s.last === "lower" && lowerOk) return "lower";
-  if (s.last === "dock" && dockOk) return "dock";
-  if (s.mainTermUp) return "main";
-  return dockOk ? "dock" : null;
-}
 
 /** Where a find bar can open. "lower" is the dock's lower slot: inside `.dock`
  *  but a surface of its own, since the upper tab is ALSO on screen. */
@@ -3613,12 +3572,8 @@ function App() {
   useEffect(() => {
     const mark = (e: Event) => {
       returnEventRef.current("input");
-      const t = e.target;
-      if (!(t instanceof Element)) return;
-      if (t.closest(".reading")) lastSurface.current = "read";
-      else if (t.closest(".dock-lower")) lastSurface.current = "lower";
-      else if (t.closest(".dock")) lastSurface.current = "dock";
-      else if (t.closest(".main")) lastSurface.current = "main";
+      const at = surfaceOf(e.target);
+      if (at) lastSurface.current = at;
     };
     window.addEventListener("pointerdown", mark, true);
     window.addEventListener("keydown", mark, true);

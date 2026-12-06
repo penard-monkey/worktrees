@@ -68,10 +68,11 @@ function clock() {
 
 /** The machine under a virtual clock, a scripted connector and a switchable
  *  visibility. Each try waits until the test answers it. */
-function rig({ random = () => 0, visible = true, policy } = {}) {
+function rig({ random = () => 0, visible = true, policy, panesOut = false } = {}) {
   const clk = clock();
-  const env = { now: clk.now, setTimeout: clk.setTimeout, clearTimeout: clk.clearTimeout, random: () => random(), visible: () => rig.visible };
+  const env = { now: clk.now, setTimeout: clk.setTimeout, clearTimeout: clk.clearTimeout, random: () => random(), visible: () => rig.visible, panesOut: () => rig.panesOut };
   rig.visible = visible;
+  rig.panesOut = panesOut;
   const tries = [];
   const views = [];
   const m = R.retrier(env, (t, phase) => new Promise((resolve) => tries.push({ ...t, at: clk.now(), phase, resolve })), (v) => views.push(v), policy);
@@ -79,6 +80,8 @@ function rig({ random = () => 0, visible = true, policy } = {}) {
     clk, m, tries, views,
     get visible() { return rig.visible; },
     set visible(v) { rig.visible = v; },
+    get panesOut() { return rig.panesOut; },
+    set panesOut(v) { rig.panesOut = v; },
     view: () => views[views.length - 1],
     last: () => tries[tries.length - 1],
     /** Answer the latest try, then let the machine see it. */
@@ -299,6 +302,41 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
   const h = rig({ visible: false });
   void h.m.boot(); await ticks();
   check(h.tries.length === 1, "the launch's own try is not deferred by a hidden window");
+}
+
+// 6b. Main hidden BECAUSE pop-outs are open (pane.rs: closing main hides it)
+//     is still the engine's owner: while a pane window is out it retries and
+//     restarts as if seen, under the same crash-loop rule.
+{
+  const h = rig({ panesOut: true });
+  await h.booted();
+  h.visible = false;
+  h.m.lost("closed");
+  h.clk.advance(500); await ticks();
+  check(h.tries.length === 2 && h.last().start === true, "hidden with a pane out: the due retry runs at once and may start a serve");
+  await h.failed("refused", { started: true });
+  h.clk.advance(1000); await ticks();
+  await h.failed("refused", { started: true });
+  h.clk.advance(2000); await ticks();
+  check(h.tries.length === 4 && h.last().start === false, "hidden with a pane out: still at most three starts in a minute (the launch's included)");
+  await h.failed("nothing there", { declined: true });
+  check(h.view().kind === "stopped", "hidden with a pane out: past the limit it stops, as a seen window does");
+}
+{
+  // A retry deferred while hidden with no pane runs when a pane comes out.
+  const h = rig();
+  await h.booted();
+  h.visible = false;
+  h.m.lost("closed");
+  h.clk.advance(500); await ticks();
+  check(h.tries.length === 1 && h.view().kind === "hidden", "hidden, no pane out: deferred as before");
+  h.panesOut = true;
+  h.m.visibility(); await ticks();
+  check(h.tries.length === 2, "a pane coming out runs the deferred retry");
+  await h.failed("refused");
+  h.panesOut = false;
+  h.clk.advance(1000); await ticks();
+  check(h.tries.length === 2 && h.view().kind === "hidden", "the last pane gone: hidden defers again");
 }
 
 // 7. Exactly one try in flight.

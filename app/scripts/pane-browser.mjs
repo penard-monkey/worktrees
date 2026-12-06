@@ -95,6 +95,13 @@ async function run(browserType, tag) {
     ok(await until(pane, () => !!document.querySelector("aside.dock:not([hidden])")), `${tag} the rail opens the dock in the pane window`);
     await pane.waitForTimeout(400); // past main's 250 ms save debounce, had the pane one
     ok(await stored() === seeded, `${tag} …and the pane writes nothing to ui-state.json`);
+    // ⌘F in the pane: the surface last touched, as main's rule (findTarget).
+    await pane.click(".agent-term");
+    await pane.keyboard.press("ControlOrMeta+f");
+    ok(await until(pane, () => !!document.querySelector(".main .findbar .find-q")), `${tag} ⌘F in the pane opens the find bar on the lane's terminal`);
+    ok(await pane.evaluate(() => document.activeElement?.classList.contains("find-q") ?? false), `${tag} …with its field focused`);
+    await pane.keyboard.press("Escape");
+    ok(await until(pane, () => !document.querySelector(".findbar")), `${tag} …and Escape closes it`);
     if (SHOTS) {
       await pane.setViewportSize({ width: 1280, height: 800 });
       await pane.screenshot({ path: `${SHOTS}/pane-${tag}.png` });
@@ -339,6 +346,26 @@ async function run(browserType, tag) {
       // A conversation opens beside the document in the window (#755), not in the Ideas window.
       await ip.getByTestId("idea-conversation-new").click();
       ok(await until(ip, () => !!document.querySelector("[data-testid=chat-field]") && !!document.querySelector("[data-testid=main-doc]")), `${tag} + Conversation opens beside the document in the window`);
+
+      // ⌘F on the document: Edit searches the editor's own text (CodeMirror
+      // draws only the lines on screen), Read the rendered page.
+      await ip.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]").catch(() => {});
+      await ip.locator("[data-testid=main-doc] .cm-content").click();
+      await ip.keyboard.press("ControlOrMeta+f");
+      ok(await until(ip, () => !!document.querySelector("[data-testid=main-doc] .findbar .find-q")), `${tag} ⌘F on a popped idea opens a find bar on its document`);
+      await ip.keyboard.type("box");
+      ok(await until(ip, () => /^1\/\d+$/.test(document.querySelector("[data-testid=main-doc] .find-n")?.textContent?.trim() ?? "")), `${tag} …Edit: it counts the matches in the text`);
+      ok(await until(ip, () => (window.getSelection?.()?.toString() ?? "").toLowerCase() === "box" || !!document.querySelector(".cm-selectionBackground")), `${tag} …and selects the first one in the editor`);
+      ok(await ip.evaluate(() => document.activeElement?.classList.contains("find-q") ?? false), `${tag} …leaving the keyboard in the field`);
+      await ip.keyboard.press("Escape");
+      ok(await until(ip, () => !document.querySelector("[data-testid=main-doc] .findbar")), `${tag} …Escape closes it`);
+      await ip.click("[data-testid=main-doc] [data-testid=ideas-mode-read]");
+      await ip.locator("[data-testid=ideas-read]").click();
+      await ip.keyboard.press("ControlOrMeta+f");
+      await ip.locator("[data-testid=main-doc] .find-q").fill("box");
+      ok(await until(ip, () => /^1\/\d+$/.test(document.querySelector("[data-testid=main-doc] .find-n")?.textContent?.trim() ?? "")), `${tag} …Read: it counts the matches on the page`);
+      await ip.keyboard.press("Escape");
+      await ip.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
 
       // pane_hold: text that can be saved nowhere keeps the window open.
       await ip.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]").catch(() => {});

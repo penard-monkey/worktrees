@@ -5,6 +5,33 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Pane windows: what the review left open (#767).**
+  - N4: a second close of main while it is still ENTERING full screen after a
+    reopen takes whichever branch `is_fullscreen()` answers mid-transition;
+    no manual step covers it.
+  - N5: leaving full screen fires Resized, so main's saved slot loses full
+    screen; quit while hidden and the next launch opens main windowed (read
+    from winstate's sampling, not run).
+  - N6: `self_close_shows_main` is mostly `is_pane` plus main's visibility;
+    the `api-boundary-check` line `close_key(…, window.label(), …)` is what
+    guards R1.
+  - The full-screen hide (`close_main_hides`, the repeated hide) was driven
+    on macOS only. On Linux there is no Dock: check that a full-screen main
+    hides and comes back through a pane's Main window.
+  - Manual checks §5 steps 11 and 12 (Dock or Main window clicked, or the
+    lane closed, while main slides out of full screen) are hand timing and
+    were never driven; `after_full_screen_hide` is unit-tested only.
+  - Slice G (the full rail in a popped workspace chat, shared hooks out of
+    App.tsx) is on hold by (main); its plan is in this session's planning
+    tarball.
+  _From: [2026-12-06 pane-window-2](docs/sessions/2026-12-06-pane-window-2/summary.md)_
+- **The Parallels VM `macOS` carries the pane-window test state.** The last
+  installed app is a `feat/pane-window-2` build from before N1 to N3, and
+  the VM user's ideas folder holds `find-me.md` and `untitled.md` (restored
+  after the drive). This lane took no snapshot; `pre-one-update` (2026-12-06 14:16, the one-update lane's)
+  was taken after this lane's last drive, so it holds this state too. The
+  one-update lane has the VM now.
+  _From: [2026-12-06 pane-window-2](docs/sessions/2026-12-06-pane-window-2/summary.md)_
 - **Where you left off: what the review left open (#760).**
   - The row keys (repo + slug) are asserted by no CI check;
     `leftoff-wiring-check.mjs` could read them from `LeftOffPanel.tsx`.
@@ -41,6 +68,29 @@ this repo's settings in `.claude/close-out.md`).
   VM, open a chat reply with a table (the mock's `?turns=table` shape) and
   confirm the Name column holds whole words and a too-wide table scrolls.
   _From: [2026-12-06 chat-table-wrap](docs/sessions/2026-12-06-chat-table-wrap/summary.md)_
+- **Remote typing on slow links: a serve-side alternative to client-serial
+  streams, only if it becomes a complaint.** Since #762 the client keeps ONE
+  request in flight per terminal stream, so a key typed while the last write
+  is unanswered waits for it: +100 ms median, +200 ms p95 on a 200 ms round
+  trip (measured), nothing on loopback or LAN. The alternative: a request with
+  a lane (`dispatch::lane`) takes no `in_flight` slot, and each stream's
+  requests carry a `seq` that serve refuses out of order. The client could
+  then pipeline again without ever reordering. It is a wire change (a `PROTO`
+  question, the remote door and iOS too), and lifting the cap needs another
+  bound on how many bodies a device can queue.
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **Busy hold nits left from the #762 review** (`app/src/ipc.ts`). (5) Credit
+  is earned by replies that free no serve slot (client-local and shim rows,
+  `notGranted` refusals, the remote door's settings rows): pacing only. (6) A
+  joined read inherits its twin's deadline, so one asked late in a hold can be
+  refused soon after. (9) `held` has no size cap: under a persistent `busy`,
+  every non-read call is held for 15 s (bounded by call rate).
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
+- **The test VM `macOS-guest` holds this work's leftovers.** A snapshot
+  `pre-busy-retry` (taken before installing the branch build), and the branch
+  build at `~/worktrees-busy-retry.app` beside the installed 0.57.0 release.
+  Delete both once a release with #762 is installed there.
+  _From: [2026-12-06 engine-busy-retry](docs/sessions/2026-12-06-engine-busy-retry/summary.md)_
 - **Before the next tag: show a real Linux AppImage and .deb start as a
   release.** devguard's Linux rule (`/usr/bin/worktrees-app`, or
   `$APPDIR/usr/bin/worktrees-app` with both paths resolved) is unit-tested

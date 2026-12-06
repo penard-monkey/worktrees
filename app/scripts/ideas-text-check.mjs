@@ -167,5 +167,21 @@ check(T.withId(FIXTURES.CRLF, NEW) === FIXTURES.CRLF.replace(ID, NEW), "withId s
 check(T.withId("# x\n", NEW) === null, "withId refuses a text with no frontmatter id");
 check(T.lineBreakOf("") === "\n" && T.lineBreakOf("a\r\nb\n") === "\n" && T.lineBreakOf("a\r\nb\r\n") === "\r\n", "lineBreakOf: CRLF only when every LF is part of one");
 
+// ⌘F in Edit: offsets are the TEXT's, whatever lowercasing does to a length.
+// "İ" (U+0130) lowercases to two code units, which shifted every later hit.
+{
+  const at = (r) => r.hits.map((h) => `${h.from}-${h.to}`).join(",");
+  const tr = "İstanbul foo İzmir FOO";
+  const f = T.findAll(tr, "foo", false, 10);
+  check(at(f) === "9-12,19-22" && f.hits.every((h) => tr.slice(h.from, h.to).toLowerCase() === "foo"), `findAll after an İ selects the match itself (${at(f)})`);
+  const end = T.findAll("İİİ foo", "foo", false, 10);
+  check(at(end) === "4-7", `findAll near the end after several İ stays inside the text (${at(end)})`);
+  check(at(T.findAll("a.b a.b", "a.b", true, 10)) === "0-3,4-7" && at(T.findAll("axb", "a.b", false, 10)) === "", "findAll takes the query literally");
+  check(at(T.findAll("Foo foo", "foo", true, 10)) === "4-7", "findAll: case-sensitive");
+  const c = T.findAll("aaaa", "a", false, 2);
+  check(c.capped && c.hits.length === 2, "findAll stops at max and says so");
+  check(T.findAll("x", "", false, 10).hits.length === 0, "findAll: an empty query finds nothing");
+}
+
 console.log(failed ? `\nideas-text-check: ${failed} failure(s)` : "\nideas-text-check: all good");
 process.exit(failed ? 1 : 0);

@@ -239,6 +239,18 @@ pub fn key_of(label: &str) -> Option<String> {
     PANES.lock().unwrap().get(label).cloned()
 }
 
+/// Does the window showing `key` draw a find bar (⌘F, Edit → Find)? A lane and
+/// an idea do; a workspace chat does not, so the menu greys Find there.
+pub fn finds(key: Option<&str>) -> bool {
+    !key.is_some_and(|k| matches!(parse_key(k), Ok(Key::WsChat { .. })))
+}
+
+/// A window in the map without building one (winmenu's tests).
+#[cfg(test)]
+pub fn put_for_test(label: &str, key: &str) {
+    PANES.lock().unwrap().insert(label.into(), key.into());
+}
+
 fn changed<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit_to(winstate::MAIN, CHANGED, windows());
 }
@@ -258,10 +270,171 @@ pub fn focus_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, Stri
     }
 }
 
-/// Bring main forward, as `raise_window` does.
+/// Bring main forward, as `raise_window` does, and out of hiding.
 pub fn raise_main<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let w = app.get_webview_window(winstate::MAIN).ok_or("no main window")?;
-    focus(&w)
+    // Cleared BEFORE the show, not on main's Focused event: Dock to main
+    // raises main and then closes the pane, and that Destroyed can arrive
+    // before the focus does, which would read as the last window gone.
+    MAIN_HIDDEN.store(false, Ordering::SeqCst);
+    let r = focus(&w);
+    if r.is_ok() && WAS_FULL_SCREEN.swap(false, Ordering::SeqCst) {
+        let _ = w.set_fullscreen(true);
+    }
+    if r.is_err() && !w.is_visible().unwrap_or(true) {
+        // The show failed and main is still off screen: keep saying so, or
+        // the last pane closing would leave an app with no window.
+        MAIN_HIDDEN.store(true, Ordering::SeqCst);
+    }
+    r
+}
+
+// ── closing main while pop-outs are open (owner, 2026-12-06) ────────────────
+// Pop-outs keep the app open: closing main while a pane window is open HIDES
+// main rather than destroying it. Main stays alive, so it keeps owning
+// ui-state.json and the engine's connection (serve's idle stop counts it).
+// The Dock icon (macOS reopen), a pane's Main window and Dock to main show
+// it again (`raise_main`). The app quits when the last window is gone: main
+// hidden, no pane, and no Ideas window. The Ideas window does NOT keep main
+// alive by itself: closing main with only it open closes both, as before.
+
+/// Is main hidden by a close (not merely minimized)?
+static MAIN_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Main was full screen when its close hid it: it comes back full screen.
+static WAS_FULL_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Does closing main hide it, given how many pane windows are open?
+pub fn main_close_hides(panes_open: usize) -> bool {
+    panes_open > 0
+}
+
+/// After a window went: is it the last one, so the app quits? `main_visible`
+/// is the window's own answer: `MAIN_HIDDEN` is a copy of that fact, and a
+/// main on screen is never "gone", whatever the copy says (Dock to main's
+/// queued show landing after main's own close hid it).
+pub fn last_window_gone(main_hidden: bool, main_visible: bool, panes_left: usize, companion_open: bool) -> bool {
+    main_hidden && !main_visible && panes_left == 0 && !companion_open
+}
+
+/// Does a Dock click show main? When it is hidden by the flag OR by fact (a
+/// show that failed left the flag cleared and main off screen).
+pub fn reopen_shows_main(main_hidden: bool, main_visible: bool) -> bool {
+    main_hidden || !main_visible
+}
+
+/// Does a `pane_close` from `caller` show main before the close? A pane
+/// closing ITSELF (its chat or idea removed elsewhere) does: nobody closed a
+/// window, so it must not be the last window going while main is hidden. The
+/// app quits only when a person closes the last window.
+pub fn self_close_shows_main(caller: &str, _main_hidden: bool, main_visible: bool) -> bool {
+    // Only a main that is off screen (the window's answer, which wins over the
+    // flag): a visible one is not pulled in front of the person for a close
+    // nobody clicked. A minimized main counts as present (`main_visible`).
+    is_pane(caller) && !main_visible
+}
+
+/// What the full-screen hide thread does once it ends (`close_main_hides`).
+#[derive(Debug, PartialEq)]
+pub enum AfterHide {
+    /// Main was brought back meanwhile, but a hide landed after that: show it.
+    Show,
+    /// Main is hidden: if every other window went meanwhile, quit
+    /// (`window_gone`), or a running app would have no window (Linux has no
+    /// Dock to bring one back).
+    CheckLast,
+    Nothing,
+}
+
+pub fn after_full_screen_hide(main_hidden: bool, main_visible: bool) -> AfterHide {
+    match (main_hidden, main_visible) {
+        (true, _) => AfterHide::CheckLast,
+        (false, false) => AfterHide::Show,
+        (false, true) => AfterHide::Nothing,
+    }
+}
+
+/// Main's close was asked and not refused: hide it instead when pop-outs are
+/// open. True: hidden, so the close must be prevented.
+pub fn close_main_hides<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if !main_close_hides(windows().len()) {
+        return false;
+    }
+    let Some(w) = app.get_webview_window(winstate::MAIN) else { return false };
+    MAIN_HIDDEN.store(true, Ordering::SeqCst);
+    if w.is_fullscreen().unwrap_or(false) {
+        // Ordering out a window that owns a full-screen Space leaves that
+        // Space behind, black and empty, with no menu bar and no Dock to leave
+        // it by (measured in the VM, macOS 27). So main leaves full screen
+        // first and hides once it has; `raise_main` puts it back.
+        WAS_FULL_SCREEN.store(true, Ordering::SeqCst);
+        if w.set_fullscreen(false).is_ok() {
+            std::thread::spawn(move || {
+                // tao reports "not full screen" as the exit STARTS, and AppKit
+                // orders the window back in when the slide ends, undoing a hide
+                // sent meanwhile (measured in the VM). So the hide is repeated
+                // while main shows, for as long as the transition can take,
+                // and stops the moment main is brought back (Dock, Main window).
+                let t0 = std::time::Instant::now();
+                let mut hides = 0;
+                while MAIN_HIDDEN.load(Ordering::SeqCst) && t0.elapsed() < std::time::Duration::from_secs(4) {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    if !w.is_fullscreen().unwrap_or(false) && w.is_visible().unwrap_or(false) && MAIN_HIDDEN.load(Ordering::SeqCst) {
+                        let _ = w.hide();
+                        hides += 1;
+                    }
+                }
+                let app = w.app_handle().clone();
+                let (hidden, visible) = (MAIN_HIDDEN.load(Ordering::SeqCst), main_visible(&app));
+                crate::applog("info", &format!("pane: main hidden after leaving full screen ({hides} hide(s), visible: {visible})"));
+                match after_full_screen_hide(hidden, visible) {
+                    // Brought back while a hide was in flight: show it again.
+                    AfterHide::Show => { let _ = raise_main(&app); }
+                    // The last pane may have closed during the slide, when
+                    // main still showed and `window_gone` did not quit.
+                    AfterHide::CheckLast => window_gone(&app),
+                    AfterHide::Nothing => {}
+                }
+            });
+            crate::applog("info", &format!("pane: main leaves full screen and hides, {} pop-out(s) keep the app open", windows().len()));
+            return true;
+        }
+        WAS_FULL_SCREEN.store(false, Ordering::SeqCst);
+    }
+    if let Err(e) = w.hide() {
+        MAIN_HIDDEN.store(false, Ordering::SeqCst);
+        crate::applog("warn", &format!("pane: could not hide main, closing it: {e}"));
+        return false;
+    }
+    crate::applog("info", &format!("pane: main hidden, {} pop-out(s) keep the app open", windows().len()));
+    true
+}
+
+/// A pane window or the Ideas window is gone: with main hidden and nothing
+/// else open, the app quits (through its usual exit, so serve is stopped).
+pub fn window_gone<R: Runtime>(app: &AppHandle<R>) {
+    let hidden = MAIN_HIDDEN.load(Ordering::SeqCst);
+    let visible = main_visible(app);
+    let companion = app.get_webview_window(crate::companion::LABEL).is_some();
+    if last_window_gone(hidden, visible, windows().len(), companion) {
+        crate::applog("info", "pane: the last window closed with main hidden, quitting");
+        app.exit(0);
+    }
+}
+
+/// The Dock icon was clicked (macOS reopen): a hidden main comes back.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
+    if reopen_shows_main(MAIN_HIDDEN.load(Ordering::SeqCst), main_visible(app)) {
+        let _ = raise_main(app);
+    }
+}
+
+/// Is main on screen, by the window's own account? A minimized main counts
+/// (it is in the Dock, not gone); no main counts as not on screen.
+fn main_visible<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(winstate::MAIN)
+        .map(|w| w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false))
+        .unwrap_or(false)
 }
 
 /// Pop `key` out: focus the window that already holds it (one per selection,
@@ -348,21 +521,44 @@ pub fn beside(main: Frame, monitors: &[(f64, f64, f64, f64)], open_before: usize
 /// A pane window holds itself (`why`: the document's title) while its text can
 /// be saved nowhere, and lets go (`None`) when it can again (§4.9). Only a
 /// pane window holds, and only itself.
+///
+/// `pane_hold` is async: it runs on the pool while `Destroyed` runs on the main
+/// thread, so a hold sent by a failing save can land after its window is gone.
+/// A hold for a window no longer in `PANES` is refused, under `PANES`' lock
+/// (`destroyed` takes the two in the same order), or the stale entry would
+/// refuse every quit with no window left to save from.
 pub fn hold(label: &str, why: Option<&str>) -> Result<(), String> {
     if !is_pane(label) {
         return Err("only a pane window holds its close".into());
     }
-    let mut h = HELD.lock().unwrap();
+    let panes = PANES.lock().unwrap();
+    hold_in(&panes, &mut HELD.lock().unwrap(), label, why)
+}
+
+/// `hold` over the two maps it is given.
+pub fn hold_in(panes: &BTreeMap<String, String>, held: &mut BTreeMap<String, String>, label: &str, why: Option<&str>) -> Result<(), String> {
     match why {
         Some(w) => {
+            if !panes.contains_key(label) {
+                return Err(format!("{label} is not an open pane window"));
+            }
             let w: String = w.chars().filter(|c| !c.is_control()).take(HOLD_MAX).collect();
-            h.insert(label.to_string(), if w.trim().is_empty() { "A document".into() } else { w.trim().to_string() });
+            held.insert(label.to_string(), if w.trim().is_empty() { "A document".into() } else { w.trim().to_string() });
         }
         None => {
-            h.remove(label);
+            held.remove(label);
         }
     }
     Ok(())
+}
+
+/// Drop every hold whose window is not `live`, and say which went. The belt
+/// to `hold`'s braces: a quit or main's close is never refused for a window
+/// that is not there to save from.
+pub fn prune(held: &mut BTreeMap<String, String>, live: impl Fn(&str) -> bool) -> Vec<String> {
+    let gone: Vec<String> = held.keys().filter(|l| !live(l)).cloned().collect();
+    held.retain(|l, _| !gone.contains(l));
+    gone
 }
 
 /// The first held window among `labels`, if any: what refuses a close.
@@ -384,7 +580,7 @@ fn refuse<R: Runtime>(app: &AppHandle<R>, label: &str, why: &str) -> String {
 /// `true` when it must be refused. A pane refuses while IT is held; main
 /// refuses while ANY pane is, because closing main destroys them all.
 pub fn close_requested<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
-    let held = HELD.lock().unwrap().clone();
+    let held = held_live(app);
     let found = if label == winstate::MAIN { held_among(&held, held.keys().map(String::as_str)) } else { held_among(&held, std::iter::once(label)) };
     match found {
         Some((l, why)) => {
@@ -395,6 +591,22 @@ pub fn close_requested<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     }
 }
 
+/// The title held by the first held window, holds with no window let go first.
+/// Asks nothing of any window (the quit guard's question).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn first_held<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    held_live(app).into_values().next()
+}
+
+/// The holds, after letting go of any whose window is gone.
+fn held_live<R: Runtime>(app: &AppHandle<R>) -> BTreeMap<String, String> {
+    let mut h = HELD.lock().unwrap();
+    for l in prune(&mut h, |l| app.get_webview_window(l).is_some()) {
+        crate::applog("warn", &format!("pane: {l} was held with no window, let go"));
+    }
+    h.clone()
+}
+
 /// The app is asked to quit: refused while any pane is held.
 pub fn exit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
     close_requested(app, winstate::MAIN)
@@ -402,9 +614,14 @@ pub fn exit_requested<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// A pane window is gone: forget that its selection was out (§4.3 rule 3).
 pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
-    HELD.lock().unwrap().remove(label);
+    // PANES, then HELD, as `hold` takes them: a hold can never land between.
+    let was = {
+        let mut panes = PANES.lock().unwrap();
+        HELD.lock().unwrap().remove(label);
+        panes.remove(label).is_some()
+    };
     winstate::detach(app, label);
-    if PANES.lock().unwrap().remove(label).is_some() {
+    if was {
         crate::applog("info", &format!("pane: closed {label}"));
         changed(app);
     }
@@ -451,16 +668,22 @@ pub fn dock<R: Runtime>(app: &AppHandle<R>, label: &str, act: Option<String>) ->
 }
 
 /// Close the window holding `key`, from main ("Bring it back" on main's card,
-/// §4.6): main already shows the selection, so nothing is emitted but the
-/// `pane:changed` its `Destroyed` sends. False: none holds it.
-pub fn close_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<bool, String> {
+/// §4.6), or a pane closing itself (`caller`, then main is shown first:
+/// `self_close_shows_main`). Nothing is emitted but the `pane:changed` its
+/// `Destroyed` sends. False: none holds it.
+pub fn close_key<R: Runtime>(app: &AppHandle<R>, caller: &str, key: &str) -> Result<bool, String> {
     let label = holder(&PANES.lock().unwrap(), key);
     if let Some(l) = label.as_deref() {
         if let Some(why) = HELD.lock().unwrap().get(l).cloned() {
             return Err(refuse(app, l, &why));
         }
     }
-    match label.and_then(|l| app.get_webview_window(&l)) {
+    let w = label.and_then(|l| app.get_webview_window(&l));
+    if w.is_some() && self_close_shows_main(caller, MAIN_HIDDEN.load(Ordering::SeqCst), main_visible(app)) {
+        // Before the close, so the pane's Destroyed finds main on screen.
+        let _ = raise_main(app);
+    }
+    match w {
         Some(w) => w.close().map(|()| true).map_err(|e| e.to_string()),
         None => Ok(false),
     }
@@ -517,16 +740,71 @@ mod tests {
     #[test]
     fn only_a_pane_holds_and_a_hold_names_what_refuses_a_close() {
         assert!(hold("main", Some("x")).is_err() && hold("ideas", Some("x")).is_err() && hold("pane-", Some("x")).is_err());
-        hold("pane-901", Some("  Voice chat\u{7} ")).unwrap();
-        hold("pane-902", Some(" ")).unwrap();
-        let held = HELD.lock().unwrap().clone();
+        let panes: BTreeMap<String, String> = [("pane-901", "idea:a"), ("pane-902", "idea:b")].map(|(l, k)| (l.to_string(), k.to_string())).into();
+        let mut held = BTreeMap::new();
+        hold_in(&panes, &mut held, "pane-901", Some("  Voice chat\u{7} ")).unwrap();
+        hold_in(&panes, &mut held, "pane-902", Some(" ")).unwrap();
         assert_eq!(held.get("pane-901").map(String::as_str), Some("Voice chat"));
         assert_eq!(held.get("pane-902").map(String::as_str), Some("A document"));
         assert_eq!(held_among(&held, ["pane-1", "pane-901"].into_iter()), Some(("pane-901".into(), "Voice chat".into())));
         assert_eq!(held_among(&held, ["pane-1", "pane-2"].into_iter()), None, "an unheld pane closes at once");
-        hold("pane-901", None).unwrap();
-        hold("pane-902", None).unwrap();
-        assert_eq!(held_among(&HELD.lock().unwrap(), ["pane-901", "pane-902"].into_iter()), None, "let go, it closes");
+        hold_in(&panes, &mut held, "pane-901", None).unwrap();
+        hold_in(&panes, &mut held, "pane-902", None).unwrap();
+        assert_eq!(held_among(&held, ["pane-901", "pane-902"].into_iter()), None, "let go, it closes");
+    }
+
+    /// Closing main with a pop-out open hides it; the app quits only when
+    /// the last window is gone (owner, 2026-12-06).
+    #[test]
+    fn pop_outs_keep_the_app_open_and_the_last_window_quits_it() {
+        assert!(!main_close_hides(0), "no pop-out: main closes, the app quits as always");
+        assert!(main_close_hides(1) && main_close_hides(3), "a pop-out open: main hides");
+        assert!(last_window_gone(true, false, 0, false), "main hidden, the last pane closed: quit");
+        assert!(!last_window_gone(true, false, 1, false), "another pane is still open");
+        assert!(!last_window_gone(true, false, 0, true), "the Ideas window is still open");
+        assert!(!last_window_gone(false, false, 0, false), "main is showing: a pane closing never quits");
+        // The flag is a copy of a fact the window holds; the window wins
+        // (a Dock to main's queued show that landed after main's own close).
+        assert!(!last_window_gone(true, true, 0, false), "the flag says hidden, main is on screen: no quit");
+        assert!(reopen_shows_main(true, false) && reopen_shows_main(false, false), "the Dock icon shows main hidden by flag or by fact");
+        assert!(!reopen_shows_main(false, true), "a main on screen: the Dock icon does nothing of ours");
+    }
+
+    #[test]
+    fn the_full_screen_hide_ends_with_main_shown_or_the_last_window_checked() {
+        assert_eq!(after_full_screen_hide(false, false), AfterHide::Show, "brought back, then a late hide: show it again");
+        assert_eq!(after_full_screen_hide(true, false), AfterHide::CheckLast, "hidden: the last pane may have closed during the slide");
+        assert_eq!(after_full_screen_hide(false, true), AfterHide::Nothing, "brought back and on screen");
+        assert_eq!(after_full_screen_hide(true, true), AfterHide::CheckLast, "flag says hidden, still showing: window_gone asks the window too");
+    }
+
+    #[test]
+    fn a_pane_closing_itself_shows_main_first() {
+        // A popped chat or idea removed elsewhere closes its own window with no
+        // click: that must not be the last window going, so main comes back.
+        assert!(self_close_shows_main("pane-1", true, false), "a pane closing itself while main is hidden shows main");
+        assert!(self_close_shows_main("pane-1", false, false), "…hidden by fact, whatever the flag says");
+        assert!(!self_close_shows_main("pane-1", false, true), "main on screen: it is not pulled in front of the person");
+        assert!(!self_close_shows_main("pane-1", true, true), "main on screen: the window's answer wins over the flag");
+        assert!(!self_close_shows_main(winstate::MAIN, true, false), "main's Bring it back closes the pane and main is already there");
+        assert!(!self_close_shows_main("companion", true, false));
+    }
+
+    /// A hold that lands after its window is gone (pane_hold is async,
+    /// Destroyed is not) would refuse every quit with nothing to save from.
+    #[test]
+    fn a_window_that_is_gone_never_holds_the_app() {
+        let panes: BTreeMap<String, String> = [("pane-7".to_string(), "idea:a".to_string())].into();
+        let mut held = BTreeMap::new();
+        assert!(hold_in(&panes, &mut held, "pane-8", Some("Gone")).is_err(), "no such window: refused");
+        assert!(held.is_empty());
+        hold_in(&panes, &mut held, "pane-8", None).unwrap(); // letting go is always fine
+        hold_in(&panes, &mut held, "pane-7", Some("Here")).unwrap();
+        held.insert("pane-9".into(), "Stale".into());
+        assert_eq!(prune(&mut held, |l| l == "pane-7"), ["pane-9"]);
+        assert_eq!(held_among(&held, held.keys().map(String::as_str)), Some(("pane-7".into(), "Here".into())), "the live hold still refuses");
+        assert_eq!(prune(&mut held, |_| false), ["pane-7"]);
+        assert!(held.is_empty(), "no window, no hold: the quit goes through");
     }
 
     #[test]

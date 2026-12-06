@@ -32,7 +32,8 @@ function socketDeps(onError: (msg: string) => void): Omit<SocketDeps, "port" | "
   };
 }
 
-/** As main.tsx's: a hidden window defers its retries until it is seen. */
+/** As main.tsx's: a hidden window defers its retries until it is seen. No
+ *  `panesOut`: that is main's, the window that restarts the engine. */
 function retryEnv(): RetryEnv {
   return {
     now: () => performance.now(),
@@ -78,10 +79,18 @@ async function boot() {
   const { PaneHost } = await import("./PaneHost");
   const { EngineGate } = await import("../EngineGate");
   const { AppErrorBoundary } = await import("../AppErrorBoundary");
+  const { invoke } = await import("../ipc");
+  // This window never starts the engine; main does, even while hidden by its
+  // close (reconnect.ts `panesOut`). The banner offers the way there.
+  const toMain = (
+    <button className="enter-btn sm" data-testid="engine-main-window" onClick={() => { invoke("raise_window").catch(() => {}); }}>
+      Main window
+    </button>
+  );
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
       <AppErrorBoundary where="pane window">
-        {gated ? <EngineGate><PaneHost /></EngineGate> : <PaneHost />}
+        {gated ? <EngineGate extra={toMain}><PaneHost /></EngineGate> : <PaneHost />}
       </AppErrorBoundary>
     </React.StrictMode>,
   );
