@@ -61,7 +61,7 @@ export function EditorHost(props: {
     handle.current = {
       key: open.key,
       text: () => editor.text(),
-      replace: (content) => { editor.replace(content); replaced(); },
+      replace: (content, keep) => { editor.replace(content, keep); replaced(); },
       focus: () => editor.focus(),
       selection: () => editor.selection(),
       insert: (from, to, text) => editor.insert(from, to, text),

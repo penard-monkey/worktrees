@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invoke } from "../ipc";
 import { DocNotice, DocumentPane } from "./DocumentPane";
 import type { DocAct } from "./DocParts";
-import { sameDoc, type DocRows, type DocTarget } from "./source";
+import { sameDoc, type Doc, type DocRows, type DocTarget } from "./source";
 import { useDoc, type Open, type PickRow } from "./useDoc";
 import { quoteOf, type Quote } from "../ideas/ideaquote";
 
@@ -26,6 +26,10 @@ export type MainDocApi = {
   editing(): boolean;
   selection(): { id: string; start: number; end: number; text: string; document: string } | null;
   gotoLine(line: number): void;
+  /** An act wrote the open one: show what it wrote now, as the Ideas window
+   *  does, not at the next poll (typing in that gap made a conflict whose
+   *  "Keep mine" undid the act). Another document is left alone. */
+  adopt(d: Doc): void;
 };
 
 export function MainDocument(props: {
@@ -161,13 +165,28 @@ export function MainDocument(props: {
         return at.current.shown && modeRef.current === "edit" && h && sel && open ? { id: open.id, ...sel, document: h.text() } : null;
       },
       gotoLine: doc.gotoLine,
+      // An act's answer for the open document: into the SAME session, so the
+      // editor keeps its caret, selection, undo and focus (replaced only where
+      // the text differs), as the Ideas window does for its own acts.
+      adopt: (d) => {
+        const o = openRef.current, s = doc.session.current;
+        if (!o || o.id !== d.id || o.source !== target.source) return;
+        if (s && s.id === d.id) { s.adopt(d.content, d.mtime_ms, d.rev, { file: d.file, title: d.title }); doc.bump(); } else { doc.begin(d); return; }
+        // The act's dialog has closed and taken the keyboard with it: back to
+        // the editor, where it was. Focus that went somewhere else stays there.
+        requestAnimationFrame(() => {
+          const a = document.activeElement;
+          const h = doc.handle.current;
+          if ((!a || a === document.body) && at.current.shown && modeRef.current === "edit" && h && h.key === openRef.current?.key) h.focus();
+        });
+      },
       rename: () => { if (openRef.current) setRenaming(openRef.current.title); },
       leave: () => leave("before you leave it"),
       edit: () => switchMode("edit", false),
       editing: () => at.current.shown && !!openRef.current && modeRef.current === "edit",
     };
     return () => { api.current = null; };
-  }, [props.api, leave, switchMode, setRenaming, doc.gotoLine]);
+  }, [props.api, leave, switchMode, setRenaming, doc.gotoLine, doc.begin, doc.session, doc.bump, target.source]);
 
   // Off screen: a save point. A text with nowhere to go waits here.
   useEffect(() => {

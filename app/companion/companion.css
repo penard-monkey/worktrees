@@ -22,13 +22,6 @@ body { font-family: var(--font-ui); background: var(--bg-abyss); color: var(--tx
 /* ── the list ── */
 .ix-list { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg-panel); border-right: 1px solid var(--line); }
 .ix-list-head { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); border-bottom: 1px solid var(--line); }
-.ix-filter {
-  width: 100%; font-size: var(--fs-body); padding: 4px 8px;
-  border: 1px solid var(--line-strong); border-radius: 5px;
-  background: var(--bg-abyss); color: var(--txt-hi);
-}
-.ix-filter::placeholder { color: var(--txt-mute); }
-.ix-filter:focus { outline: none; border-color: var(--accent); }
 .ix-rows { list-style: none; margin: 0; padding: var(--s1) 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
 .ix-row { margin: 0 var(--s2); border-radius: 5px; }
 .ix-row.on { background: var(--bg-elev); }

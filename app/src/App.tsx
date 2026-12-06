@@ -97,6 +97,7 @@ import { chatReference, mcpWords, needsYouKeys, needsYouWords, pickFor, type Cha
 import { chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
 import { IdeasDrawer } from "./ideas/IdeasDrawer";
+import { ACT_ASK_KEY } from "./ideas/actrules";
 import type { IdeaTalk } from "./ideas/IdeaChat";
 import { type MainDocApi } from "./doc/MainDocument";
 import { ideaDocs as ideaSource, ideaHand, sameDoc, type DocTarget } from "./doc/source";
@@ -6044,16 +6045,19 @@ function App() {
     void showWs(id, "memory", { doc: next.paths[next.at] });
   };
   /** An idea is its own selection. A single document host survives the move
-   *  from a workspace, retaining its draft until leave() has saved it. */
-  const showIdea = async (id: string, startIn?: "edit" | "title", conv?: string): Promise<boolean> => {
+   *  from a workspace, retaining its draft until leave() has saved it.
+   *  `follow`: an act (a Merge, a Combine) left the person on `id`. Out in a
+   *  pane window, main then moves to its card rather than stay on an idea the
+   *  act removed (#757 follow-up); a click on it still only brings it forward. */
+  const showIdea = async (id: string, startIn?: "edit" | "title", conv?: string, follow = false): Promise<boolean> => {
     if (!ideasOn || remoteHost() !== null) return false;
     // Out in a pane window: its window comes forward, main is left as it was,
     // and main never opens a second editor of it (§4.3 rule 2).
     const outKey = ideaPaneKey(id);
     if (poppedRef.current.has(outKey)) {
       const ok = await invoke<boolean>("pane_focus", { key: outKey }).catch((e) => { fail(e); return true; });
-      if (ok) return false;
-      poppedRef.current.delete(outKey);
+      if (ok && !follow) return false;
+      if (!ok) poppedRef.current.delete(outKey);
     }
     const n = ++wsGoSeq.current;
     const from = { sel: selRef.current, ws: wsOpenRef.current, idea: ideaOpenRef.current };
@@ -8305,7 +8309,7 @@ function App() {
   useEffect(() => {
     if (!wsRestore || !wsList) return;
     setWsRestore(null);
-    if (sel || wsOpen) return; // something was clicked meanwhile
+    if (sel || wsOpen || ideaOpenRef.current) return; // something was clicked meanwhile
     navAmend.current = true;
     if (wsById(wsRestore.id)) void showWsRef.current(wsRestore.id, wsRestore.tab, { doc: wsRestore.doc, chat: wsRestore.chat ?? null });
     else if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
@@ -10210,7 +10214,14 @@ function App() {
         style={{ width: navWidth, [mirrored ? "right" : "left"]: "var(--rail-w)" }}
         workspaces={wsList?.workspaces ?? []} workspacesRead={setWsList} openId={ideaShown ? ideaOpen : null}
         create={ideasDrawer === "new"} consumed={() => setIdeasDrawer("list")} close={() => setIdeasDrawer(null)}
-        action={(id, act) => { void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } }); }}
+        action={(id, act) => {
+          // Out in a pane window: that window opens the picker, and comes forward.
+          if (poppedRef.current.has(ideaPaneKey(id))) {
+            try { window.localStorage.setItem(ACT_ASK_KEY, JSON.stringify({ id, act, n: Date.now() })); } catch (e) { fail(e); return; }
+            invoke("pane_focus", { key: ideaPaneKey(id) }).catch(fail); setIdeasDrawer(null); return;
+          }
+          void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } });
+        }}
         open={(id, startIn) => showIdea(id, startIn)}
         // Out in a pane window: that window comes forward, never a second editor.
         window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
