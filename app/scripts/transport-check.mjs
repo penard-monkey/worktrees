@@ -1114,6 +1114,45 @@ async function loadIpc() {
   check(ipc.engineState().kind === "up" && ipc.engineState().gen === 0, "with no engine door, the engine reads up at gen 0 — the mock and plain Tauri are never gated");
 }
 
+// Busy replies retain their contract, but carry request context to the rail.
+{
+  const ipc = await loadIpc();
+  const waiting = [];
+  let updates = 0;
+  const un = ipc.listenEngineBusy(() => updates++);
+  ipc.openDoor({
+    invoke: (cmd) => new Promise((resolve, reject) => waiting.push({ cmd, resolve, reject })),
+    listen: async () => () => {}, channel: () => ({}),
+  });
+  const first = settle(ipc.invoke("list_workspace"));
+  const mutation = settle(ipc.invoke("agent_send", { text: "private message" }));
+  waiting[0].reject("busy");
+  check((await first).err === "busy", "busy is still the caller's unchanged rejection");
+  check(ipc.engineBusyState().command === "list_workspace" && ipc.engineBusyState().outstanding === 2,
+    "busy records which request failed and the client outstanding count");
+  waiting[1].reject("busy");
+  check((await mutation).err === "busy" && waiting.length === 2, "a refused mutation is never retried");
+  check(ipc.engineBusyState().count === 2 && ipc.engineBusyState().command === "agent_send" && updates === 2,
+    "each refusal updates the rail, including user actions");
+  check(!JSON.stringify(ipc.engineBusyState()).includes("private message"), "busy context never retains arguments");
+  const success = ipc.invoke("list_workspace");
+  waiting[2].resolve("ok");
+  await success;
+  check(ipc.engineBusyState().count === 2, "an unrelated successful read does not hide a refused action");
+  ipc.clearEngineBusy();
+  check(ipc.engineBusyState() === null && updates === 3, "dismiss clears the rail and notifies subscribers");
+  un();
+  const other = { kind: "other error" };
+  const failed = settle(ipc.invoke("clone_project"));
+  waiting[3].reject(other);
+  check((await failed).err === other && ipc.engineBusyState() === null, "other errors retain identity and never become busy");
+  const again = settle(ipc.invoke("doctor"));
+  waiting[4].reject("busy");
+  await again;
+  check(ipc.engineBusyState().count === 1 && ipc.engineBusyState().outstanding === 1 && updates === 3,
+    "a new notice starts at one, settled calls release their count, and unsubscribe works");
+}
+
 // The engine door: the shipped app's (with Tauri as its local half) and the dev
 // stack's (with none), over real ipcws clients on fake sockets, its retries on
 // a virtual clock. reconnect.ts's own rules are reconnect-check.mjs's; here it
