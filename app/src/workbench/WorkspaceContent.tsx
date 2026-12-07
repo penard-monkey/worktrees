@@ -311,6 +311,7 @@ export function WorkspaceContent({
                 } : null}
                 openId={wsShown ? tabDoc(wsShown.id, wsTabNow)?.name ?? null : null}
                 openTitle={ideaDocs.find((d) => d.id === wsPick[wsShown?.id ?? ""])?.title ?? null}
+                openPlan={ideaDocs.find((d) => d.id === wsPick[wsShown?.id ?? ""])?.kind === "plan"}
                 docShown={docShown}
                 openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
                 doc={(mainDoc || ideaOpen) && (

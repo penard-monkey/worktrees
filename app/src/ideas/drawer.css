@@ -15,6 +15,7 @@
 .idraw-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idraw-meta, .idraw-age { flex: none; color: var(--txt-dim); font-size: var(--fs-micro); }
 .idraw-linked { margin: 0 30px 4px 24px; color: var(--txt-dim); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.idraw-opens { color: var(--txt-hi); }
 .idraw-empty, .idraw-notice, .idraw-problem { margin: 5px 6px 8px; font-size: var(--fs-meta); color: var(--txt-dim); overflow-wrap: anywhere; }
 .idraw-notice { padding: 8px; color: var(--txt-hi); background: var(--bg-elev); flex: none; }
 .idraw-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }

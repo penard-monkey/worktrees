@@ -11,6 +11,7 @@ import type { DragItem } from "../navdrag";
 import type { WsDef, WsList } from "../workspaces";
 import { WS_CHANGED_KEY, ideaOntoWorkspace, linkIdeaCall } from "../plans";
 import { combineCall, nextSelection } from "../doc/ideasrelate";
+import { openTo } from "./opento";
 import type { Doc } from "../doc/source";
 import "./drawer.css";
 
@@ -39,7 +40,11 @@ type Props = {
   consumed(): void;
   /** Drain the one editor before a mutation; no id means any open document. */
   ready(id?: string): Promise<boolean>;
-  open(id: string, startIn?: "edit" | "title"): Promise<boolean>;
+  /** Open a document: in workspace `ws` (its Ideas tab) when given, else on
+   *  its own. */
+  open(id: string, startIn?: "edit" | "title", ws?: string): Promise<boolean>;
+  /** Workspace ids, the most recently shown first. */
+  recent?(): readonly string[];
   window(id: string): Promise<string | null>;
   arm(e: React.PointerEvent, item: DragItem): void;
   /** Pop the idea out into a window of its own (pane.rs), or bring its window
@@ -116,10 +121,15 @@ export function IdeasDrawer(props: Props) {
     catch (e) { if (mounted.current) setNotice(String(e)); }
     finally { acting.current = false; if (mounted.current) { setBusy(false); void refresh(); } }
   };
-  const pick = async (id: string, keep: boolean, startIn?: "edit" | "title") => {
-    if (await at.current.open(id, startIn)) { if (!keep) at.current.close(); }
+  const pick = async (id: string, keep: boolean, startIn?: "edit" | "title", ws?: string) => {
+    if (await at.current.open(id, startIn, ws)) { if (!keep) at.current.close(); }
     else if (mounted.current) setNotice("The open document has text that is not saved. Keep yours or reload it first.");
   };
+  /** Where a row goes (opento.ts): into its workspace, the list closing as
+   *  the person goes there (⌥ keeps it); linked to none, on its own, and the
+   *  list stays until the person closes it. */
+  const home = (i: Idea) => i.id ? openTo(i.id, props.workspaces, props.recent?.() ?? []) : null;
+  const go = (i: Idea, alt: boolean) => { const to = home(i); return pick(i.id!, !to || alt, undefined, to?.ws); };
   const make = () => act(async () => {
     if (!(await at.current.ready())) { setNotice("Save or reload the open document first."); return; }
     const d = await invoke<Doc>("idea_create", { title: null });
@@ -133,6 +143,10 @@ export function IdeasDrawer(props: Props) {
     // The request, not refreshed props, triggers one creation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.create]);
+  const opensIn = (i: Idea) => {
+    const to = home(i), name = to && props.workspaces.find((w) => w.id === to.ws)?.name;
+    return name ? `Open it in ${name}${to.also ? ` (of ${to.also + 1} linked: the one used last, else the first)` : ""}; ⌥ keeps the list open` : "Open it; the list stays open";
+  };
   const linked = (i: Idea) => props.workspaces.filter((w) => !!i.id && (w.plan === i.id || w.ideas?.includes(i.id)));
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -151,18 +165,19 @@ export function IdeasDrawer(props: Props) {
     {items.map((i) => <li key={i.file} data-testid="drawer-idea" data-idea={i.id ?? undefined} data-problem={i.problem} className={i.id && i.id === props.openId ? "on" : selected.includes(i.id ?? "") ? "selected" : ""}
       onContextMenu={(e) => { if (i.id && !i.problem) { e.preventDefault(); menuAt(i, e.clientX, e.clientY); } }}>
       <div className="idraw-row">
-        {i.id && !i.problem ? <button className="idraw-open" data-testid="drawer-row-open" data-drag-handle="" title={`Open it${i.kind === "plan" ? "" : "; drag onto a workspace to link"}. ⌥ keeps the drawer open; ⌘/Shift selects.`}
+        {i.id && !i.problem ? <button className="idraw-open" data-testid="drawer-row-open" data-drag-handle="" title={`${opensIn(i)}${i.kind === "plan" ? "" : "; drag onto a workspace to link"}. ⌘/Shift selects.`}
           // A plan document is not linked as an idea: it opens, and does not drag.
           onPointerDown={i.kind === "plan" ? undefined : (e) => props.arm(e, { kind: "idea", id: i.id!, title: i.title })}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) setSelected((cur) => nextSelection(cur, i.id!, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey }, items.flatMap((x) => x.id && !x.problem ? [x.id] : []), cur[cur.length - 1] ?? props.openId));
-            else { setSelected([]); void pick(i.id!, e.altKey); }
+            else { setSelected([]); void go(i, e.altKey); }
           }}>
           <span className="idraw-open-in"><IdeaGlyph state={dots.get(i.id) ?? "ended"} /><span className="idraw-title">{i.title || "Untitled"}</span>{i.id && props.popped?.(i.id) && <span className="row-popped" data-testid="drawer-idea-popped" title="In its own window" aria-label="in its own window">⇱</span>}{i.kind === "plan" && <span className="idraw-meta">plan</span>}<span className="idraw-age">{age(i.mtime_ms)}</span></span>
         </button> : <div className="idraw-open"><span className="idraw-open-in"><span className="idraw-title">{i.title || i.file}</span><span className="idraw-age">{age(i.mtime_ms)}</span></span></div>}
         {i.id && !i.problem && <button className="icon-btn" data-testid="drawer-row-menu" title="Idea menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menuAt(i, r.right, r.bottom); }}>⋯</button>}
       </div>
-      {linked(i).length > 0 && <p className="idraw-linked">{linked(i).map((w) => w.name).join(" · ")}</p>}
+      {linked(i).length > 0 && <p className="idraw-linked">{linked(i).map((w, n) => <span key={w.id}>{n > 0 && " · "}{w.id === home(i)?.ws && linked(i).length > 1
+        ? <span className="idraw-opens" data-testid="drawer-opens-in" data-ws={w.id} title="Opens here: of its workspaces, the one used last, else the first">{w.name} ←</span> : w.name}</span>)}</p>}
       {i.problem && <div className="idraw-problem"><span>{problems[i.problem]}</span>{i.problem === "no-id" && <button className="ctrl sm" disabled={busy} onClick={() => void act(async () => {
         if (!(await at.current.ready())) { setNotice("Save or reload the open document first."); return; }
         const d = await invoke<Doc>("idea_adopt", { file: i.file, expectedMtime: i.mtime_ms }); await pick(d.id, true);
@@ -201,7 +216,7 @@ export function IdeasDrawer(props: Props) {
           })}>{w.name}{!allowed ? " · linked or unavailable" : ""}</button>;
         })}
       </> : <>
-        <button className="pop-item" onClick={() => { void pick(menu.idea.id!, false); setMenu(null); }}>Open</button>
+        <button className="pop-item" data-testid="drawer-menu-open" onClick={() => { void go(menu.idea, false); setMenu(null); }}>{home(menu.idea) ? `Open in ${props.workspaces.find((w) => w.id === home(menu.idea)?.ws)?.name ?? "its workspace"}` : "Open"}</button>
         {props.popOut && <button className="pop-item" data-testid="drawer-menu-pop-out" title="Open this idea in a window of its own"
           // As a pick: the drawer closes once it is out.
           onClick={() => { const id = menu.idea.id!; setMenu(null); void at.current.popOut?.(id).then((ok) => { if (ok) at.current.close(); else if (mounted.current) setNotice("The open document has text that is not saved. Keep yours or reload it first."); }); }}>{props.popped?.(menu.idea.id!) ? "Show its window" : "Pop out"}</button>}
