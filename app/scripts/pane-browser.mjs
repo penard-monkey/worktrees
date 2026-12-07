@@ -337,7 +337,7 @@ async function run(browserType, tag) {
       }, ideaId);
       ok(await until(ip, () => window.__mock.paneCalls().some((c) => c.cmd === "pane_retitle" && c.key === "Renamed while out · Idea"), null, 8000), `${tag} a rename while it is out retitles its window`);
 
-      ok(await until(ip, () => !!document.querySelector("[data-testid=plans-strip]")), `${tag} the idea pane keeps the shared plan strip`);
+      ok(await until(ip, () => !!document.querySelector("[data-testid=plans-strip]")), `${tag} the idea pane keeps the shared workspace strip`);
       await ip.getByTestId("doc-menu-open").click();
       await ip.getByTestId("ideas-relate").click();
       ok(await until(ip, () => !!document.querySelector("[data-testid=ideas-pick]")), `${tag} the pane's document menu opens the shared relation picker`);

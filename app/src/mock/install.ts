@@ -2849,8 +2849,6 @@ const mockPlanItem = (d: MockIdea, line: number, title: string) => {
   if (there) throw `“${title}” already has a place: ${item.place!.slug} in ${item.place!.project}`;
   return { item, state };
 };
-/** What `plan_start` was asked to write as each place's brief. */
-const mockBriefs: Record<string, string> = {};
 /** The mtime an outside act gives a file: later than anything before it,
  *  even inside one millisecond. */
 let mockIdeaClock = 0;
@@ -5392,7 +5390,6 @@ Phase 3: Frontend pane and mock harness
         });
         result = { ok: false, code: 5, slug: r.slug, output: `═══ Worktree ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The place is ready; to launch anyway: worktrees open ${r.slug} --force` };
       }
-      mockBriefs[`${String(args.repo)}|${r.slug}`] = String(args.brief);
       const started = { project: args.repo as string, slug: r.slug, at: "2026-11-23 10:00" };
       mockSetStarted(d, item.line, `${started.project} · ${started.slug} · ${started.at}`);
       emitEvent("places:changed", {});
@@ -8202,8 +8199,6 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   },
   /** A person drops a markdown file into the folder by hand. */
   ideaDrop(file: string, content: string) { mockIdeas.set(file, { id: null, file, content, mtime_ms: ideaNow(), created: null }); ideasTouched(); },
-  /** What `plan_start` wrote as each place's brief, by `root|slug`. */
-  placeBriefs: () => ({ ...mockBriefs }),
   /** A place is removed elsewhere (`worktrees rm`). */
   placeRemoveElsewhere(root: string, slug: string) {
     const snap = findProject(root)?.snapshot;

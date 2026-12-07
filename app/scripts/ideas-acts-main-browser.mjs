@@ -36,21 +36,27 @@ async function relate(p) {
  await p.locator(`[data-testid=ideas-related-chip][data-idea='${target}']`).waitFor();
  assert.ok((await call(p,'idea_related',{id:A})).some(r=>r.id===target));
 }
-async function plan(p,name) {
- await boot(p); await p.getByTestId('plans-make').click();
- await p.getByTestId('plan-panel').waitFor(); assert.ok(await p.getByTestId('plan-idea').count());
- await p.getByTestId('plan-add-idea').click(); await p.getByTestId('ideas-pick-row').first().click();
- await p.waitForFunction(()=>document.querySelectorAll('[data-testid=plan-idea]').length===2);
- await p.getByTestId('plan-add-project').click(); await p.getByTestId('plan-pick-project-row').first().click();
- await p.getByTestId('plan-project').first().waitFor();
- if(process.env.IDEAS_SCREENSHOTS) await p.screenshot({path:`${process.env.IDEAS_SCREENSHOTS}/idea-plan-main-${name}.png`});
- for(const width of [720,1400]) {
-  await p.setViewportSize({width,height:900});
-  const hit=await p.getByTestId('plan-add-idea').evaluate(el=>{el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
-  assert.ok(hit,`plan control reachable at ${width}`);
- }
- const id=await p.getByTestId('main-doc').getAttribute('data-doc'); await p.getByTestId('plan-make-ws').click();
- await p.waitForFunction(async id=>(await window.__TAURI_INTERNALS__.invoke('workspaces_list',{})).workspaces.some(w=>w.plan===id),id);
+async function planDoc(p,name) {
+ // A plan opens as any document since the Plan panel went (2026-12-06): the editor, its acts, no plan surface.
+ await boot(p); assert.equal(await p.getByTestId('plans-make').count(),0,'no Make a plan in the topbar');
+ await p.getByTestId('doc-menu-open').click(); assert.equal(await p.getByTestId('idea-action-plan').count(),0,'no Make a plan in the menu'); await p.keyboard.press('Escape');
+ const d=await call(p,'plan_make',{ideas:[A]});
+ if(!(await p.$('[data-testid=ideas-drawer]'))) await p.getByTestId('ideas-rail').click();
+ await p.getByTestId('drawer-all').click();
+ const row=p.locator(`[data-testid=ideas-drawer] [data-scope=all] [data-idea='${d.id}']`).first();
+ await row.locator('[data-testid=drawer-row-open]').click();
+ await p.waitForFunction(id=>document.querySelector('[data-testid=main-doc]')?.dataset.doc===id,d.id);
+ assert.equal(await p.getByTestId('plan-panel').count(),0,'no plan panel');
+ assert.equal(await p.getByTestId('plans-strip').count(),0,'no workspace strip on a plan (a workspace links ideas, not plans)');
+ await p.getByTestId('doc-menu-open').click();
+ assert.ok(await p.getByTestId('ideas-relate').count(),'a plan has the document acts');
+ assert.equal(await p.getByTestId('plans-link-ws').count(),0,'…and no Link to workspace');
+ await p.keyboard.press('Escape');
+ await p.getByTestId('ideas-rail').click(); if(!(await row.count())) await p.getByTestId('drawer-all').click();
+ await row.click({button:'right'});
+ assert.equal(await p.getByTestId('drawer-menu-plan').count()+await p.getByTestId('drawer-menu-link').count(),0,'the drawer offers a plan neither Make a plan nor a link');
+ await p.keyboard.press('Escape');
+ if(process.env.IDEAS_SCREENSHOTS) await p.screenshot({path:`${process.env.IDEAS_SCREENSHOTS}/plan-doc-main-${name}.png`});
 }
 async function merged(p) {
  await boot(p); const before=await call(p,'idea_read',{id:A});
@@ -115,21 +121,6 @@ async function link(p) {
  await p.getByTestId('idea-ws-chip').first().waitFor();
  await p.getByTestId('idea-ws-unlink').first().click();
  await p.waitForFunction(()=>document.querySelectorAll('[data-testid=idea-ws-chip]').length===0);
-}
-async function work(p) {
- await boot(p); const d=await call(p,'plan_make',{ideas:[A]});
- await call(p,'idea_write',{id:d.id,expectedMtime:d.mtime_ms,content:d.content+'\n## Projects\n- worktrees (registered)\n- ans (clone: https://github.com/demo/ans.git)\n\n## Work\n### First\nproject: worktrees\nbranch: feat/ideas-main-proof\nbrief: Do the first thing.\n\n### Second\nproject: worktrees\nbranch: feat/ideas-main-second\nbrief: Do the second thing.\n'});
- await p.getByTestId('ideas-rail').click(); await p.getByTestId('drawer-all').click();
- await p.locator(`[data-testid=ideas-drawer] [data-scope=all] [data-idea='${d.id}'] [data-testid=drawer-row-open]`).click();
- await p.getByTestId('plan-panel').waitFor();
- await p.getByTestId('plan-review').first().click(); await p.getByTestId('start-brief').fill('Reviewed in main.'); await p.getByTestId('start-go').click();
- await p.getByTestId('start-done').waitFor(); await p.keyboard.press('Escape');
- const v=await call(p,'plan_read',{id:d.id}); assert.ok(v.work[0].place); assert.equal(v.work[1].place,null);
- await p.getByTestId('plan-link-place').first().click(); await p.getByTestId('pick-place-row').first().click();
- await p.waitForTimeout(150); assert.ok((await call(p,'plan_read',{id:d.id})).work[1].place);
- await p.locator('[data-testid=plan-bring][data-name=ans]').click(); await p.getByTestId('clone-dialog').waitFor();
- assert.equal(await p.getByTestId('clone-url').inputValue(),'https://github.com/demo/ans.git');
- await p.getByTestId('clone-cancel').click();
 }
 async function combine(p) {
  await boot(p); await action(p,'ideas-combine'); const other=await p.getByTestId('ideas-pick-row').first().getAttribute('data-idea');
@@ -232,19 +223,6 @@ async function mergePopped(p) {
  assert.equal(await p.getByTestId('main-doc').count(),0,'main mounts no editor of the popped idea');
  assert.ok(!(await p.getByTestId('idea-act-notice').allTextContents()).some(t=>/no idea has the id/.test(t)),'no notice about the removed idea');
 }
-async function startError(p) {
- // A Start the engine refuses says the engine's reason in its dialog, not "could not be saved".
- await boot(p); const d=await call(p,'plan_make',{ideas:[A]});
- await call(p,'idea_write',{id:d.id,expectedMtime:d.mtime_ms,content:d.content+'\n## Projects\n- worktrees (registered)\n\n## Work\n### First\nproject: worktrees\nbranch: feat/ideas-start-error\nbrief: Do the first thing.\n'});
- await p.getByTestId('ideas-rail').click(); await p.getByTestId('drawer-all').click();
- await p.locator(`[data-testid=ideas-drawer] [data-scope=all] [data-idea='${d.id}'] [data-testid=drawer-row-open]`).click();
- await p.getByTestId('plan-panel').waitFor();
- await fails(p,'plan_start','the disk is full');
- await p.getByTestId('plan-review').first().click(); await p.getByTestId('start-brief').fill('Refused.'); await p.getByTestId('start-go').click();
- await p.getByTestId('start-error').waitFor();
- const t=await p.getByTestId('start-error').innerText();
- assert.ok(/the disk is full/.test(t)&&!/could not be saved/.test(t),`the dialog says the engine's reason: ${t}`);
-}
 async function undoRecordNav(p) {
  // A merge that succeeds goes to the survivor even when its Undo cannot be recorded, and says so there.
  await boot(p); await fails(p,'idea_versions','the versions are not readable');
@@ -276,7 +254,7 @@ async function failedSave(p) {
  await boot(p); const before=await call(p,'ideas_list');
  await p.evaluate(()=>window.__mock.ideaFailWrites('Read-only disk'));
  const cm=p.locator('[data-testid=main-doc] .cm-content'); await cm.click(); await p.keyboard.press('Meta+End'); await p.keyboard.type(' unsaved proof');
- await p.getByTestId('plans-make').click(); await p.getByTestId('idea-act-notice').waitFor();
+ await action(p,'ideas-merge'); await p.getByTestId('ideas-pick-row').first().click(); await p.getByTestId('ideas-pick-confirm').click(); await p.getByTestId('idea-act-notice').waitFor();
  assert.equal((await call(p,'ideas_list')).ideas.length,before.ideas.length);
  assert.ok((await cm.textContent()).includes('unsaved proof'));
 }
@@ -302,7 +280,7 @@ async function drawerAction(p,name) {
 let failures=0;
 for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
  const browser=await engine.launch({headless:true});
- for(const [label,test] of Object.entries({relate,plan,mergeUndo,undoAfterEdit,undoSourceBack,splitCopy,splitMove,adoptNow,link,work,combine,failedSave,staleSplit,drawerAction,relateKeeps,drainPane,companionDrain,undoFromPane,mergePopped,startError,undoRecordNav,drawerPopped,paneBetaOff}).filter(([label])=>!process.env.IDEAS_CASE || process.env.IDEAS_CASE.split(",").includes(label))) {
+ for(const [label,test] of Object.entries({relate,planDoc,mergeUndo,undoAfterEdit,undoSourceBack,splitCopy,splitMove,adoptNow,link,combine,failedSave,staleSplit,drawerAction,relateKeeps,drainPane,companionDrain,undoFromPane,mergePopped,undoRecordNav,drawerPopped,paneBetaOff}).filter(([label])=>!process.env.IDEAS_CASE || process.env.IDEAS_CASE.split(",").includes(label))) {
   const page=await browser.newPage({viewport:{width:1400,height:900}});
   try{await test(page,name);console.log(`PASS ${name} ${label}`)}catch(e){failures++;console.log(`FAIL ${name} ${label}: ${e.message}`)}finally{await page.close()}
  }

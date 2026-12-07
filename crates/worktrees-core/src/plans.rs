@@ -831,8 +831,7 @@ started: homelab-ansible · jellyfin-role · 2026-11-12\n\n### Config repo\nproj
     }
 
     /// The `.md`/`.json` pairs under tests/fixtures/plans (their README):
-    /// the reader's answer, serialized, is the recorded one. The same JSON
-    /// is what app/scripts/plans-check.mjs words.
+    /// the reader's answer, serialized, is the recorded one.
     #[test]
     fn the_golden_fixtures_read_as_recorded() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plans");

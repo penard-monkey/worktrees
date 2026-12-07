@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Changed
+
+- **The Plan button and the Plan panel are gone** (Ideas beta). Ideas no longer offers **Make a plan**, a workspace has no Plan tab or plan card on its Overview, and an idea has no plan strip. A plan document still opens from the Ideas drawer and the Ideas window as an ordinary document, marked "plan", with the usual Read, Edit and History, and it can be dragged onto an idea (or an idea onto it) to relate or merge them, like any two ideas. The app no longer reviews, starts or links a plan's work items, and it no longer shows a workspace's plan or sets one. Asking a workspace chat still does all of that: it reads, makes and updates the workspace's plan, and starts its work, as before.
+
 ### Fixed
 
 - `worktrees new --brief` given a file path now refuses, before it creates anything, and points to the new `--brief-file <file>|-`, instead of saving the path as the brief. `open` takes `--brief-file` too, as another name for its `--brief`.
