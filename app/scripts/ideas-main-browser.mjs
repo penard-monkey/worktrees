@@ -52,25 +52,22 @@ async function closedIdeaHistoryStaysClosed(page) {
 }
 async function memoryRequestStaysInMemory(page) {
   await historySetup(page);
-  const plan = (await call(page, "plan_make", { ideas: [first], draft: "# Plan: History isolation\n\n## Goal\nKeep history requests local.\n" })).id;
-  await page.getByTestId("ws-ov-link-plan").click();
-  await page.locator(`[data-testid=ws-ov-plan-pick-row][data-doc='${plan}']`).click();
   // Diff sets memAt.n, rather than the document's local History toggle.
   await page.getByTestId("memory-last-diff").click();
   await page.getByTestId("memory-history").waitFor();
-  await page.locator("[data-workspace-panel=plan]").click();
-  await doc(page, plan);
+  await page.locator("[data-workspace-panel=ideas]").click();
+  await doc(page, first);
   // Close any already-open panel without clearing the memory request: this is
-  // the Plan's own version panel, not MemoryHistory's close action.
+  // the idea's own version panel, not MemoryHistory's close action.
   if (await page.getByTestId("ideas-versions").count()) await page.getByTestId("ideas-versions").getByRole("button", { name: "Close", exact: true }).click();
   await page.locator("[data-workspace-panel=ideas]").click();
   await doc(page, first);
   await openAlone(page);
   await page.getByTestId("idea-topbar").getByRole("button", { name: "Everything", exact: true }).click();
-  await page.locator("[data-workspace-panel=plan]").click();
-  await doc(page, plan);
+  await page.locator("[data-workspace-panel=ideas]").click();
+  await doc(page, first);
   await page.waitForTimeout(100);
-  assert.equal(await page.getByTestId("ideas-versions").count(), 0, "memory request must not open Plan History on return");
+  assert.equal(await page.getByTestId("ideas-versions").count(), 0, "memory request must not open the idea's History on return");
 }
 let failures = 0;
 for (const [name, engine] of Object.entries({ chromium, webkit })) {

@@ -10,8 +10,8 @@
 //
 // The document itself — its session, its editor, its versions, its header — is
 // the pane both windows share (app/src/doc/: useDoc.ts, DocumentPane.tsx). What
-// is here is this window's own: the list, the acts between documents, the plan
-// panel and the conversations.
+// is here is this window's own: the list, the acts between documents and the
+// conversations. A plan document (`kind: plan`) opens here as any document.
 //
 // Layout: a grid of [list | document | side]. The side column is empty and
 // zero-wide in phase 1; the agent panel of phase 6 opens there, beside the
@@ -44,14 +44,8 @@ import {
   combineCall, combineDrop, ideaDrop, mergeCall, mergedNote, nextSelection,
   relateCall, splitCall, type Call, type Choice,
 } from "../src/doc/ideasrelate";
-import { PickProject, PickWorkspace, PlanPanel, PlanStrip, type LinkedWs, type RegProject, type WsOption } from "../src/ideas/PlanPanel";
-import {
-  addIdeasCall, addProjectCall, agentFor, fromPlanCall, ideaOntoPlan, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, makePlanCall, MAIN_ASK_KEY, missingPlaces,
-  placeOntoItem, planSources, plansIn, projectOntoPlan, removeIdeaCall, setPlanCall, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY,
-  type Activity, type ItemRef, type MainAsk, type PlanView, type Snap, type StartDone, type WorkItem,
-} from "../src/plans";
-import { PickPlace, StartReview } from "../src/StartWork";
-import { useGone } from "../src/useGone";
+import { PickWorkspace, WorkspaceStrip, type LinkedWs, type WsOption } from "../src/ideas/IdeaWorkspaces";
+import { linkIdeaCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY } from "../src/plans";
 
 // ── the rows' shapes (worktrees_core::ideas) ────────────────────────────────
 type Problem = "no-id" | "bad-id" | "duplicate-id" | "too-large" | "not-text" | "unreadable";
@@ -137,9 +131,6 @@ function IdeaList(props: {
   newHot: boolean;
   onRowMenu(e: React.MouseEvent, i: Idea): void;
   onCombine(): void;
-  /** Phase 4: how many selected ideas "Make a plan" would take, and it. */
-  planFrom: number;
-  onPlan(): void;
   /** Text dragged out of the editor over the list: Split (⌥ extracts). */
   textDrag: boolean;
   onTextDrop(extract: boolean): void;
@@ -164,9 +155,6 @@ function IdeaList(props: {
           title="A new idea. Drop two or more selected ideas here to combine them.">New idea</button>
         {props.selected.length >= 2 && (
           <button className="ix-btn" data-testid="ideas-combine" onClick={props.onCombine}>Combine {props.selected.length}…</button>
-        )}
-        {props.planFrom > 0 && props.selected.length >= 2 && (
-          <button className="ix-btn" data-testid="ideas-plan-selected" onClick={props.onPlan}>Make a plan from {props.planFrom}</button>
         )}
         <input
           className="ix-filter"
@@ -281,19 +269,7 @@ export function Companion() {
   const [textDrag, setTextDrag] = useState(false);
   const listRef = useRef<HTMLUListElement | null>(null);
   const lastXY = useRef({ x: 0, y: 0 });
-  // Phase 4: the open plan as core's reader answers it, and the pickers.
-  const [planView, setPlanView] = useState<PlanView | null>(null);
-  const [regProjects, setRegProjects] = useState<RegProject[] | null>(null);
-  const [wsPick, setWsPick] = useState<{ mode: "link-idea" | "set-plan"; id: string; rows: WsOption[] } | null>(null);
-  const [addIdeaPick, setAddIdeaPick] = useState<string | null>(null);
-  // Phase 5: the snapshot the nav reads (asked for while a plan is open), who
-  // works, the item under review, and the item a place is picked for.
-  const [snap, setSnap] = useState<Snap>(null);
-  const [activity, setActivity] = useState<Activity>({ busy: new Set(), waiting: new Set() });
-  const [placesTick, setPlacesTick] = useState(0);
-  const [reviewing, setReviewing] = useState<WorkItem | null>(null);
-  const [placeFor, setPlaceFor] = useState<WorkItem | null>(null);
-  const [agentPrefs, setAgentPrefs] = useState<{ provider: string; models: Record<string, string | undefined> }>({ provider: "claude", models: {} });
+  const [wsPick, setWsPick] = useState<{ id: string; rows: WsOption[] } | null>(null);
 
   // Once per socket: the window's theme from the shared settings (read only —
   // the main window owns ui-state.json's whole-blob save), and the connect
@@ -301,7 +277,7 @@ export function Companion() {
   useEffect(() => {
     if (!up) return;
     // `app_zoom` too, for a window with no size of its own (zoom.ts).
-    Promise.all([loadSettings(), zoomReady]).then(([st]) => { applySettings(st); zoom.inherit(st.app_zoom); setTermScrollback(st.term_scrollback); setPrefs({ terminal: st.terminal_cmd, uiRem: st.ui_rem }); setAgentPrefs({ provider: st.default_provider, models: st.default_models }); }).catch(() => {});
+    Promise.all([loadSettings(), zoomReady]).then(([st]) => { applySettings(st); zoom.inherit(st.app_zoom); setTermScrollback(st.term_scrollback); setPrefs({ terminal: st.terminal_cmd, uiRem: st.ui_rem }); }).catch(() => {});
     if (gen > 0) invoke("log_event", { level: "info", msg: connectLine(gen) }).catch(() => {});
   }, [up, gen]);
 
@@ -325,7 +301,7 @@ export function Companion() {
     replaced: () => readQuote(false),
     began: () => { window.clearTimeout(quoteTimer.current); setQuote(null); },
   });
-  const { open, mode, busy, setBusy, session, handle, arm, hasSel, tick: relTick, bump, begin, leave: leaveIdea, closeOpen, openDoc, setMode, gotoLine } = doc;
+  const { open, mode, busy, setBusy, session, handle, arm, hasSel, tick: relTick, bump, begin, leave: leaveIdea, closeOpen, openDoc, setMode } = doc;
   // A workspace's memory file, floated here (MemoryDoc.tsx). One document is open in
   // this window: an idea, through `doc`, or that one; opening either leaves the other.
   const [mem, setMem] = useState<MemoryOpen | null>(null);
@@ -362,8 +338,6 @@ export function Companion() {
   }, [leaveIdea, closeOpen]);
   const landed = useCallback((path: string, ok: boolean) => { if (memRef.current?.path === path) memLanded.current?.(ok); }, []);
   const openAny = (to: { name: string; source: unknown }) => (to.source === ideaDocs ? openIdea(to.name) : Promise.resolve(false));
-  /** As the list's rules take it (an idea or a plan: this window's documents). */
-  const openRow = open && { id: open.id, kind: open.kind === "plan" ? ("plan" as const) : ("idea" as const) };
 
   // The conversations' live state, by tmux session (serve sends the last one
   // as soon as this window declares the event).
@@ -525,53 +499,8 @@ export function Companion() {
     if (!extract) begin(out.source); else bump();
   }, [open, act, undoBy, begin]);
 
-  // ── phase 4: plans (§2.2, §6.1). Each act is one call from plans.ts,
-  // through `act` (the open document saved first — and before the call is
-  // built, since an edit to the open plan carries its mtime AFTER that save). A change to the OPEN
-  // plan comes back as its new text and is loaded, so the editor never
-  // holds the text the act replaced (the act copied that to history).
-  const ideaRowsAll = listing?.ideas ?? [];
-  const rowOf = (id: string) => ideaRowsAll.find((i) => i.id === id) ?? null;
-  const afterPlanEdit = useCallback(async (d: Doc | null) => {
-    if (!d) return;
-    if (open?.id === d.id) await reopen(d); else bump();
-  }, [open, reopen]);
-
-  const doMakePlan = useCallback(async (ids: string[]) => {
-    if (ids.length === 0) { setNotice("Pick an idea to make a plan from."); return; }
-    const d = await act<Doc>(makePlanCall(ids), `make a plan from ${ids.join(",")}`);
-    if (!d) return;
-    setNotice(`Made “${d.title}” from ${ids.length === 1 ? `“${titleOf(ids[0])}”` : `${ids.length} ideas`}. Fill in its Goal, Projects and Work.`);
-    if (await leave()) begin(d);
-  }, [act, titleOf, leave, begin]);
-
-  const doAddIdeas = useCallback(async (plan: string, ids: string[]) => {
-    await session.current?.drain();
-    const d = await act<Doc>(addIdeasCall(plan, ids, mtimeOf(plan)), `add ${ids.join(",")} to plan ${plan}`);
-    if (!d) return;
-    setNotice(`Added ${ids.length === 1 ? `“${titleOf(ids[0])}”` : `${ids.length} ideas`} to “${d.title}”.`);
-    await afterPlanEdit(d);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, titleOf, afterPlanEdit]);
-
-  const doRemoveIdea = useCallback(async (plan: string, idea: string) => {
-    await session.current?.drain();
-    const d = await act<Doc>(removeIdeaCall(plan, idea, mtimeOf(plan)), `take ${idea} out of plan ${plan}`);
-    if (!d) return;
-    setNotice(`Took it out of “${d.title}”. The idea stays; the plan's last version is in History.`);
-    await afterPlanEdit(d);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, afterPlanEdit]);
-
-  const doAddProject = useCallback(async (plan: string, root: string) => {
-    await session.current?.drain();
-    const d = await act<Doc>(addProjectCall(plan, root, mtimeOf(plan)), `add project ${root} to plan ${plan}`);
-    if (!d) return;
-    setNotice(`Added the project to “${d.title}”'s Projects.`);
-    await afterPlanEdit(d);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, afterPlanEdit]);
-
+  // ── workspaces: Link to workspace… and the open idea's chips. Each act is
+  // one call from plans.ts, through `act`.
   /** Show a workspace in the main window: the hand-off key, then raise it. */
   const showWorkspace = useCallback((id: string) => {
     try { window.localStorage.setItem(WS_SHOW_KEY, JSON.stringify({ id, at: Date.now() })); } catch { /* no storage: the window still comes forward */ }
@@ -580,30 +509,21 @@ export function Companion() {
 
   /** A workspace was changed here: the main window reads its list again. */
   const wsChanged = () => { try { window.localStorage.setItem(WS_CHANGED_KEY, String(Date.now())); } catch { /* it reads on focus */ } };
-  const doMakeWorkspace = useCallback(async (plan: string) => {
-    const out = await act<{ id: string; created: boolean; workspaces: { id: string; name: string }[] }>(fromPlanCall(plan), `make workspace from ${plan}`);
-    if (!out) return;
-    wsChanged();
-    const name = out.workspaces.find((w) => w.id === out.id)?.name ?? "";
-    setNotice(out.created ? `Made the workspace “${name}”. It is in the main window, under Workspaces.` : `This plan already has a workspace, “${name}”: showing it.`);
-    bump();
-    showWorkspace(out.id);
-  }, [act, showWorkspace]);
 
-  const openWsPick = useCallback(async (mode: "link-idea" | "set-plan", id: string) => {
+  const openWsPick = useCallback(async (id: string) => {
     try {
       const l = await invoke<{ workspaces: WsOption[] }>("workspaces_list");
-      setWsPick({ mode, id, rows: l.workspaces });
+      setWsPick({ id, rows: l.workspaces });
     } catch (e) { setNotice(`Could not list the workspaces: ${errText(e)}`); }
   }, []);
   const assignWorkspace = useCallback(async (p: NonNullable<typeof wsPick>, ws: string, newName?: string) => {
-    const call = p.mode === "set-plan" ? setPlanCall(ws, p.id) : linkIdeaCall(ws, p.id);
-    const label = newName ? `link the idea to the new workspace “${newName}”` : `${p.mode} ${p.id} → ${ws}`;
+    const call = linkIdeaCall(ws, p.id);
+    const label = newName ? `link the idea to the new workspace “${newName}”` : `link-idea ${p.id} → ${ws}`;
     const l = await act<{ workspaces: WsOption[] }>(call, label);
     if (!l) return false;
     wsChanged();
     const name = l.workspaces.find((w) => w.id === ws)?.name ?? "";
-    setNotice(p.mode === "set-plan" ? `“${name}” is this plan's workspace now.` : `Linked “${titleOf(p.id)}” to “${name}”.`);
+    setNotice(`Linked “${titleOf(p.id)}” to “${name}”.`);
     bump();
     return true;
   }, [act, titleOf]);
@@ -648,85 +568,6 @@ export function Companion() {
     }
     wsChanged();
   };
-
-  const openProjectPick = useCallback(async () => {
-    try {
-      const st = await invoke<{ projects: RegProject[] }>("cross_project_status");
-      setRegProjects(st.projects.map((p) => ({ root: p.root, name: p.name })));
-    } catch (e) { setNotice(`Could not list the projects: ${errText(e)}`); }
-  }, []);
-
-  // The open plan, read through core's reader: again on any folder change.
-  useEffect(() => {
-    if (!open || open.kind !== "plan" || !up) { setPlanView(null); return; }
-    let gone = false;
-    invoke<PlanView>("plan_read", { id: open.id }).then((v) => { if (!gone) setPlanView(v); })
-      .catch((e) => { if (!gone) { setPlanView(null); setNotice(`Could not read the plan: ${errText(e)}`); } });
-    return () => { gone = true; };
-  }, [open?.id, open?.kind, open?.key, relTick, up]);
-
-  // ── phase 5: what a plan does (§2.4). Clone and Create are the main
-  // window's own dialogs, asked for by key; Start and Link a place are rows.
-  const planOpen = !!open && open.kind === "plan" && up;
-  // Two lists may be in flight; one asked for earlier never replaces a later's.
-  const listSeq = useRef({ asked: 0, shown: 0 });
-  const listPlaces = useCallback(async () => {
-    const n = ++listSeq.current.asked;
-    const w = await invoke<Snap>("list_workspace");
-    if (n < listSeq.current.shown) return;
-    listSeq.current.shown = n;
-    setSnap(w);
-  }, []);
-  useEffect(() => {
-    if (!planOpen) { listSeq.current.shown = ++listSeq.current.asked; setSnap(null); return; }
-    listPlaces().catch((e) => setNotice(`Could not read the places: ${errText(e)}`));
-  }, [planOpen, open?.id, placesTick, gen, listPlaces]);
-  useEffect(() => {
-    if (!planOpen) return;
-    const offs = [
-      listen("places:changed", () => setPlacesTick((n) => n + 1)),
-      listen<{ busy: string[]; waiting: string[] }>("sessions:busy", (e) => { if (e.payload) setActivity({ busy: new Set(e.payload.busy), waiting: new Set(e.payload.waiting) }); }),
-    ];
-    return () => { for (const u of offs) u.then((f) => f()).catch(() => {}); };
-  }, [planOpen]);
-  const gonePlaces = useGone(
-    useMemo(() => (planView ? missingPlaces(planView.work, planView.work_states, snap) : []), [planView, snap]),
-    listPlaces,
-  );
-  useEffect(() => { setReviewing(null); setPlaceFor(null); }, [open?.id]);
-  const askMain = useCallback((a: MainAsk) => {
-    try { window.localStorage.setItem(MAIN_ASK_KEY, JSON.stringify({ ...a, at: Date.now() })); } catch { setNotice("Could not reach the main window from here."); return; }
-    invoke("raise_window").catch(() => {});
-  }, []);
-  const bringProject = useCallback(async (plan: string, name: string) => {
-    await session.current?.drain();
-    trace(gen, `asked the main window for ${name} of plan ${plan}`);
-    askMain({ act: "project", plan, name });
-  }, [askMain, gen]);
-  const doLinkPlace = useCallback(async (plan: string, item: ItemRef, root: string, slug: string) => {
-    await session.current?.drain();
-    const d = await act<Doc>(linkPlaceCall(plan, item, root, slug, mtimeOf(plan)), `link ${slug} to “${item.title}”`);
-    if (!d) return;
-    setNotice(`“${item.title}” has the place ${slug} now.`);
-    await afterPlanEdit(d);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, afterPlanEdit]);
-  /** Start one reviewed item. Its refusals belong in the review, so they
-   *  reach it as they are rather than through `act`'s notice. */
-  const doStart = useCallback(async (plan: string, item: WorkItem, root: string, brief: string): Promise<StartDone> => {
-    const s = session.current;
-    if (s) {
-      if (!(await s.drain()) || s.held() || s.current.kind === "error") throw "Save or reload the plan first: its text is not saved.";
-    }
-    const c = startCall(plan, item, root, brief, agentFor(item, agentPrefs), mtimeOf(plan));
-    const out = await invoke<StartDone>(c.cmd, c.args);
-    trace(gen, `plan_start ${plan} “${item.title}”: ${out.started ? `place ${out.started.slug}` : "no place"} rc=${out.result.code}`);
-    if (out.doc) await afterPlanEdit(out.doc as Doc);
-    setPlacesTick((n) => n + 1);
-    void refresh();
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [afterPlanEdit, agentPrefs, gen, refresh]);
 
   // The main window asks for a document (Float): opened here, then answered by
   // name. It keeps its own until then, so a refusal here is said there.
@@ -774,41 +615,15 @@ export function Companion() {
 
   // ── the drag: one idea onto another (the chooser), or the selected rows
   // onto "New idea" (Combine). navdrag's plumbing; Escape cancels there.
-  type IdeaDrag = { kind: "idea"; id: string } | { kind: "ideas"; ids: string[] } | { kind: "project"; root: string } | { kind: "place"; root: string; slug: string };
-  type IdeaTarget = { kind: "work"; plan: string; item: ItemRef; root: string; slug: string } | { kind: "onto"; id: string } | { kind: "new"; ids: string[] } | { kind: "plan"; id: string; ids: string[] } | { kind: "plan-projects"; id: string; root: string };
+  type IdeaDrag = { kind: "idea"; id: string } | { kind: "ideas"; ids: string[] };
+  type IdeaTarget = { kind: "onto"; id: string } | { kind: "new"; ids: string[] };
   const ideaRows = listing?.ideas ?? [];
+  const rowOf = (id: string) => ideaRows.find((i) => i.id === id) ?? null;
   const { drag, arm: armDrag } = useNavDrag<IdeaTarget, IdeaDrag>({
     scrollRef: listRef,
     resolve: (item, x, y) => {
       lastXY.current = { x, y };
       const el = document.elementFromPoint(x, y) as HTMLElement | null;
-      // Phase 4: a registered project (from Add project…) onto the open
-      // plan's Projects box.
-      if (item.kind === "project") {
-        const box = el?.closest<HTMLElement>("[data-drop-plan-projects]");
-        return box && planView && box.dataset.dropPlanProjects === planView.doc.id && projectOntoPlan(item.root, planView)
-          ? { kind: "plan-projects", id: planView.doc.id, root: item.root } : null;
-      }
-      // Phase 5: a place (from Link a place…) onto one of the plan's items.
-      if (item.kind === "place") {
-        const box = el?.closest<HTMLElement>("[data-drop-work]");
-        const n = box && planView?.work ? planView.work.findIndex((w) => w.line === Number(box.dataset.dropWork)) : -1;
-        if (n < 0 || !planView) return null;
-        const w = planView.work![n];
-        const ref = placeOntoItem(item.root, item.slug, w, itemPlace(w, planView.work_states[n], snap, activity, gonePlaces), snap);
-        return ref ? { kind: "work", plan: planView.doc.id, item: ref, root: item.root, slug: item.slug } : null;
-      }
-      // An idea (or the selected ones) onto a plan: the open plan's strip,
-      // or a plan's row in the list. Adds; never the relate/merge chooser.
-      const ids = item.kind === "ideas" ? item.ids : [item.id];
-      const strip = el?.closest<HTMLElement>("[data-drop-plan]");
-      const planRow = el?.closest<HTMLElement>("[data-idea]");
-      const planId = strip?.dataset.dropPlan ?? (planRow && rowOf(planRow.dataset.idea ?? "")?.kind === "plan" ? planRow.dataset.idea! : null);
-      if (planId) {
-        const planned = planView?.doc.id === planId ? planView.ideas.map((i) => i.live ?? i.id) : [];
-        const ok = ids.filter((i) => ideaOntoPlan(rowOf(i), rowOf(planId) ?? { id: planId, kind: "plan" }, planned) === planId);
-        return ok.length ? { kind: "plan", id: planId, ids: ok } : null;
-      }
       if (item.kind === "ideas") {
         const c = el?.closest("[data-drop-new]") ? combineDrop(item.ids) : null;
         return c ? { kind: "new", ids: c } : null;
@@ -822,9 +637,6 @@ export function Companion() {
     },
     commit: (item, target) => {
       if (!target) return;
-      if (target.kind === "plan") { void doAddIdeas(target.id, target.ids); return; }
-      if (target.kind === "plan-projects") { void doAddProject(target.id, target.root); return; }
-      if (target.kind === "work") { setPlaceFor(null); void doLinkPlace(target.plan, target.item, target.root, target.slug); return; }
       if (target.kind === "new") { setCombineAsk(target.ids); return; }
       if (item.kind === "idea") setChooser({ from: item.id, onto: target.id, ...lastXY.current });
     },
@@ -908,8 +720,6 @@ export function Companion() {
         newHot={drag?.target?.kind === "new"}
         onRowMenu={(e, i) => { e.preventDefault(); setRowMenu({ idea: i, x: e.clientX, y: e.clientY }); }}
         onCombine={() => setCombineAsk(selected)}
-        planFrom={planSources(null, selected, ideaRowsAll).length}
-        onPlan={() => void doMakePlan(planSources(null, selected, ideaRowsAll))}
         textDrag={textDrag}
         onTextDrop={onTextDrop}
         scrollRef={listRef}
@@ -951,40 +761,11 @@ export function Companion() {
                 armed: arm.armed === "remove", stays: arm.armed !== "remove", run: remove },
             ]}
             strips={<>
-            <RelatedStrip rels={related.filter((r) => r.how !== "planned-in" && r.how !== "plan-of")} open={(id) => void openIdea(id)} />
-            {open.kind === "plan" ? (
-              planView && planView.doc.id === open.id && (
-                <PlanPanel
-                  view={planView}
-                  busy={busy}
-                  ideasHot={drag?.target?.kind === "plan" && drag.target.id === open.id}
-                  projectsHot={drag?.target?.kind === "plan-projects"}
-                  workHot={drag?.target?.kind === "work" ? drag.target.item.line : null}
-                  snap={snap}
-                  activity={activity}
-                  gone={gonePlaces}
-                  bringProject={(name) => void bringProject(open.id, name)}
-                  review={setReviewing}
-                  linkPlace={setPlaceFor}
-                  showPlace={(root, slug) => askMain({ act: "place", root, slug })}
-                  openIdea={(id) => void openIdea(id)}
-                  removeIdea={(id) => void doRemoveIdea(open.id, id)}
-                  addIdea={() => setAddIdeaPick(open.id)}
-                  addProject={() => void openProjectPick()}
-                  makeWorkspace={() => void doMakeWorkspace(open.id)}
-                  openWorkspace={showWorkspace}
-                  linkWorkspace={() => void openWsPick("set-plan", open.id)}
-                  gotoLine={gotoLine}
-                />
-              )
-            ) : (
-              <PlanStrip
-                plans={plansIn(related)}
-                sources={planSources(openRow, selected, ideaRowsAll).length}
+            <RelatedStrip rels={related} open={(id) => void openIdea(id)} />
+            {open.kind !== "plan" && (
+              <WorkspaceStrip
                 busy={busy}
-                open={(id) => void openIdea(id)}
-                make={() => void doMakePlan(planSources(openRow, selected, ideaRowsAll))}
-                link={() => void openWsPick("link-idea", open.id)}
+                link={() => void openWsPick(open.id)}
                 workspaces={linkedWs?.idea === open.id ? linkedWs.rows : null}
                 showWs={showWorkspace}
                 unlinkWs={(w) => void unlinkWs(open.id, w)}
@@ -1009,17 +790,8 @@ export function Companion() {
             {selected.length >= 2 && selected.includes(rowMenu.idea.id!) && (
               <button className="ix-pop-item" role="menuitem" data-testid="ideas-menu-combine" onClick={() => { setCombineAsk(selected); setRowMenu(null); }}>Combine {selected.length}…</button>
             )}
-            {rowMenu.idea.kind === "plan" ? (
-              <button className="ix-pop-item" role="menuitem" data-testid="ideas-menu-make-ws" onClick={() => { const id = rowMenu.idea.id!; setRowMenu(null); void doMakeWorkspace(id); }}>Make workspace</button>
-            ) : (
-              <>
-                <button className="ix-pop-item" role="menuitem" data-testid="ideas-menu-plan" onClick={() => {
-                  const id = rowMenu.idea.id!;
-                  setRowMenu(null);
-                  void doMakePlan(selected.includes(id) ? planSources(null, selected, ideaRowsAll) : [id]);
-                }}>Make a plan{selected.length >= 2 && selected.includes(rowMenu.idea.id!) ? ` from ${planSources(null, selected, ideaRowsAll).length}` : ""}</button>
-                <button className="ix-pop-item" role="menuitem" data-testid="ideas-menu-link-ws" onClick={() => { const id = rowMenu.idea.id!; setRowMenu(null); void openWsPick("link-idea", id); }}>Link to workspace…</button>
-              </>
+            {rowMenu.idea.kind !== "plan" && (
+              <button className="ix-pop-item" role="menuitem" data-testid="ideas-menu-link-ws" onClick={() => { const id = rowMenu.idea.id!; setRowMenu(null); void openWsPick(id); }}>Link to workspace…</button>
             )}
           </div>
         </>
@@ -1034,59 +806,13 @@ export function Companion() {
           close={() => setPick(null)}
         />
       )}
-      {addIdeaPick && (
-        <PickIdea
-          title={`Add an idea to “${titleOf(addIdeaPick)}”`}
-          rows={ideaRows.filter((r) => r.kind !== "plan" && !(planView?.doc.id === addIdeaPick && planView.ideas.some((i) => i.live === r.id)))}
-          exclude={addIdeaPick}
-          act={(r) => { const p = addIdeaPick; setAddIdeaPick(null); void doAddIdeas(p, [r.id!]); }}
-          close={() => setAddIdeaPick(null)}
-        />
-      )}
-      {regProjects && planView && open?.kind === "plan" && (
-        <PickProject
-          rows={regProjects}
-          skip={planView.project_states.map((s) => s.root ?? "").filter(Boolean)}
-          act={(root) => { setRegProjects(null); void doAddProject(planView.doc.id, root); }}
-          arm={(e, root) => armDrag(e, { kind: "project", root })}
-          close={() => setRegProjects(null)}
-        />
-      )}
-      {reviewing && planView && open?.kind === "plan" && (() => {
-        const n = planView.work?.findIndex((w) => w.line === reviewing.line && w.title === reviewing.title) ?? -1;
-        const state = n < 0 ? undefined : planView.work_states[n];
-        return (
-          <StartReview
-            key={`${open.id}|${reviewing.line}`}
-            item={reviewing}
-            state={state}
-            at={itemPlace(n < 0 ? reviewing : planView.work![n], state, snap, activity, gonePlaces)}
-            snap={snap}
-            agent={agentFor(reviewing, agentPrefs)}
-            start={(brief) => doStart(planView.doc.id, reviewing, state?.root ?? "", brief)}
-            launch={async (root, slug) => { const c = launchCall(root, slug, agentFor(reviewing, agentPrefs)); return invoke<{ ok: boolean; output: string }>(c.cmd, c.args); }}
-            show={(root, slug) => { setReviewing(null); askMain({ act: "place", root, slug }); }}
-            close={() => setReviewing(null)}
-          />
-        );
-      })()}
-      {placeFor && planView && open?.kind === "plan" && (
-        <PickPlace
-          title={`Link a place to “${placeFor.title}” (click, or drag onto an item)`}
-          snap={snap}
-          root={planView.work_states.find((w) => w.line === placeFor.line)?.root}
-          act={(root, slug) => { const w = placeFor; setPlaceFor(null); void doLinkPlace(planView.doc.id, w, root, slug); }}
-          arm={(e, root, slug) => armDrag(e, { kind: "place", root, slug })}
-          close={() => setPlaceFor(null)}
-        />
-      )}
       {wsPick && (
         <PickWorkspace
-          title={wsPick.mode === "set-plan" ? `Assign “${titleOf(wsPick.id)}” to a workspace` : `Link “${titleOf(wsPick.id)}” to a workspace`}
+          title={`Link “${titleOf(wsPick.id)}” to a workspace`}
           rows={wsPick.rows}
-          status={(w) => wsPick.mode === "set-plan" ? (w.plan ? "Has a plan" : null) : (w.ideas.includes(wsPick.id) ? "Linked" : null)}
+          status={(w) => (w.ideas.includes(wsPick.id) ? "Linked" : null)}
           act={(id) => { setWsPick(null); void assignWorkspace(wsPick, id); }}
-          create={wsPick.mode === "link-idea" ? (name) => createWorkspaceForIdea(wsPick, name) : undefined}
+          create={(name) => createWorkspaceForIdea(wsPick, name)}
           close={() => setWsPick(null)}
         />
       )}
