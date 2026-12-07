@@ -1174,6 +1174,10 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // worktree; claude then opens on BRIEF_OPENER. This is how an orchestrator
     // (the MCP `create_worktree` tool) hands a place its work.
     let mut brief: Option<String> = None;
+    // `--brief-file <file>|-`: the same brief, read from a file or stdin, as
+    // `open --brief` reads it. `--brief` stays TEXT for every caller that
+    // passes text (MCP, review, the app); a path given there is refused below.
+    let mut brief_src: Option<String> = None;
     // Single pane by default: the agent gets full width, and a detected install
     // is printed as a `then:` hint instead of run. `--spare` opts back into the
     // old split, where pane 1 runs that install. `--no-spare` was the opt-out
@@ -1193,7 +1197,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             // it would swallow the flag they meant. A value that really starts
             // with `-` can ride glued on, `--name=-x`, which is how the command
             // layer passes every client value so none of them can hit this.
-            if arg.starts_with('-') && expect != "brief" {
+            if arg.starts_with('-') && expect != "brief" && !(expect == "brief-file" && arg == "-") {
                 ui.error(&format!("--{expect} needs a value (got '{arg}')"));
                 return 1;
             }
@@ -1202,6 +1206,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
                 "ai" => ai_flag = Some(arg.clone()),
                 "model" => model = Some(arg.clone()),
                 "brief" => brief = Some(arg.clone()),
+                "brief-file" => brief_src = Some(arg.clone()),
                 _ => {}
             }
             expect = "";
@@ -1224,6 +1229,8 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             "--force" => force = true,
             "--brief" => expect = "brief",
             s if s.starts_with("--brief=") => brief = Some(s["--brief=".len()..].to_string()),
+            "--brief-file" => expect = "brief-file",
+            s if s.starts_with("--brief-file=") => brief_src = Some(s["--brief-file=".len()..].to_string()),
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
@@ -1234,6 +1241,24 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     if !expect.is_empty() {
         ui.error(&format!("--{expect} needs a value"));
         return 1;
+    }
+    // Both brief checks run here, before any branch, place or session exists.
+    if brief.is_some() && brief_src.is_some() {
+        ui.error("--brief and --brief-file both give the brief: pass one");
+        return 1;
+    }
+    if let Some(why) = brief.as_deref().and_then(brief_text_is_a_path) {
+        ui.error(&why);
+        return 1;
+    }
+    if let Some(src) = brief_src {
+        match read_brief_source(&src) {
+            Ok(text) => brief = Some(text),
+            Err(e) => {
+                ui.error(&e);
+                return 1;
+            }
+        }
     }
     pos.extend(rest.iter().map(String::as_str));
     for s in pos {
@@ -1661,8 +1686,9 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s if s.starts_with("--ai=") => req.ai = Some(s["--ai=".len()..].to_string()),
             "--model" => expect = "model",
             s if s.starts_with("--model=") => req.model = Some(s["--model=".len()..].to_string()),
-            "--brief" => expect = "brief",
+            "--brief" | "--brief-file" => expect = "brief",
             s if s.starts_with("--brief=") => brief_src = Some(s["--brief=".len()..].to_string()),
+            s if s.starts_with("--brief-file=") => brief_src = Some(s["--brief-file=".len()..].to_string()),
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
@@ -1695,7 +1721,25 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     open_place(p, ui, &req)
 }
 
-/// `open --brief <src>`: the file's text, or stdin's for `-`.
+/// `new --brief <text>` given what is really a file's path: one line, no
+/// newline, naming an existing regular file. A real brief is never exactly a
+/// path, and saving the path as the brief starts the agent on nothing
+/// (2026-12-06, three lanes). The words say which flag reads a file.
+fn brief_text_is_a_path(text: &str) -> Option<String> {
+    let t = brief_names_a_file(text)?;
+    Some(format!("--brief takes the brief's text; {t} is a file: use --brief-file {t}"))
+}
+
+/// The path a brief's text is, when it is only that: one line, no newline,
+/// naming an existing regular file. The CLI and MCP each say it in their own
+/// words, because only the CLI has `--brief-file`.
+pub fn brief_names_a_file(text: &str) -> Option<&str> {
+    let t = text.trim();
+    (!t.is_empty() && !t.contains('\n') && Path::new(t).is_file()).then_some(t)
+}
+
+/// `open --brief <src>` and `new --brief-file <src>`: the file's text, or
+/// stdin's for `-`.
 fn read_brief_source(src: &str) -> Result<String, String> {
     use std::io::Read;
     if src == "-" {
@@ -4850,6 +4894,24 @@ mod tests {
         let locked = Command::new("git").arg("-C").arg(&base).args(["worktree", "list", "--porcelain"]).output().unwrap();
         assert!(!String::from_utf8_lossy(&locked.stdout).contains("locked"), "and not locked: {out}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `new --brief` given a file's path is refused; any real brief is not.
+    #[test]
+    fn a_brief_that_is_only_a_files_path_is_refused() {
+        let d = std::env::temp_dir().join(format!("wt-ops-briefpath-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("brief.md");
+        std::fs::write(&f, "# Task\n").unwrap();
+        let path = f.to_str().unwrap();
+        let why = brief_text_is_a_path(path).expect("a path to a file is refused");
+        assert_eq!(why, format!("--brief takes the brief's text; {path} is a file: use --brief-file {path}"));
+        assert!(brief_text_is_a_path(&format!("{path}\n")).is_some(), "a trailing newline is still a path");
+        assert!(brief_text_is_a_path(&format!("{path}\nthen do it")).is_none(), "more than one line is a brief");
+        assert!(brief_text_is_a_path(d.to_str().unwrap()).is_none(), "a directory is not a file");
+        assert!(brief_text_is_a_path(&format!("{path}.missing")).is_none(), "no such file: text");
+        assert!(brief_text_is_a_path("do x").is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// `open`'s opener: a re-brief always sends it; otherwise only a fresh

@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- `worktrees new --brief` given a file path now refuses, before it creates anything, and points to the new `--brief-file <file>|-`, instead of saving the path as the brief. `open` takes `--brief-file` too, as another name for its `--brief`.
+
 ## [0.58.0] - 2026-12-06
 
 ### Added
