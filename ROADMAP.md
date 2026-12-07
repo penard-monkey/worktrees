@@ -5,6 +5,22 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **The Ideas list's open rule: what the review left open (#785).**
+  - The `←` marker on a row linked to several workspaces can lag one render.
+    `wsRecent` (`App.tsx`) is a ref updated by an effect but read during
+    render. The click itself goes to the right workspace. A state value, or
+    reading `wsShown` beside the ref, would fix it.
+  - The drawer can show a wrong "text that is not saved" notice. When the
+    idea is popped out, `showIdea` brings its window forward and returns
+    `false`. When `showWs` loses a race to a newer click, it also returns
+    `false`. `open` could answer why it did not open, not just a boolean.
+  - `linkedOpensInWorkspace` (`ideas-drawer-browser.mjs`) cannot tell "most
+    recently shown" from "currently shown". Stronger: show Tools, open an
+    unlinked idea on its own, then click A and expect Tools. Its first marker
+    assertion checks any row, not A's.
+  - No test for a popped-out linked idea: it should bring its window
+    forward, not open in the workspace.
+  _From: [2026-12-07 idea-open-rule](docs/sessions/2026-12-07-idea-open-rule/summary.md)_
 - **Idea conversations: what the VM e2e found (macOS VM, branch build, 2026-12-06).**
   - On a fresh install an idea conversation had NO worktrees tools: idea
     conversations rely on the user-scope `worktrees mcp`, which was not
