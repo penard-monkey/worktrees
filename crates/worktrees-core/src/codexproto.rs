@@ -95,9 +95,16 @@ pub const PINNED_DIGEST: &str = include_str!("../tests/fixtures/codex-appserver/
 /// saying so.
 pub fn installed_drift(bin: &str) -> Result<Vec<String>, String> {
     let pinned: Value = serde_json::from_str(PINNED_DIGEST).map_err(|e| e.to_string())?;
-    let dir = std::env::temp_dir().join(format!("wt-codexproto-{}-{}", std::process::id(), crate::sysclock::now_epoch()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // A random name, 0700, and `create_dir`, which refuses one that exists.
+    let dir = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut seed = [0u8; 8];
+        std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut seed)).map_err(|e| format!("no randomness: {e}"))?;
+        let name: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = std::env::temp_dir().join(format!("wt-codexproto-{name}"));
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        dir
+    };
     let out = crate::childenv::command(bin).args(["app-server", "generate-json-schema", "--out"]).arg(&dir).output();
     let res = match out {
         Ok(o) if o.status.success() => digest_of(&dir, &pinned).map(|now| drift(&pinned, &now)),

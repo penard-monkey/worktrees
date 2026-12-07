@@ -91,7 +91,7 @@ use worktrees_core::prompt::{self, HostOnly, Modal};
 use worktrees_core::store::{self, RemoteAttach, RemoteSend};
 use worktrees_core::tmux::{self, Key, PaneId, PaneList};
 use worktrees_core::slash;
-use worktrees_core::{activity, agent, attach, codex, provider, turns, Project};
+use worktrees_core::{activity, agent, attach, codex, codexdrive, codexlane, provider, turns, Project};
 
 use crate::Ctx;
 
@@ -132,6 +132,14 @@ pub const ERR_STOP_DRAFT: &str = "the agent's prompt has unsent text in it (some
 /// The head of `agent_interrupt`'s refusal for a harness it does not stop
 /// (pi), which names it after this.
 pub const ERR_STOP_UNSUPPORTED: &str = "agent_interrupt stops Claude's, Codex's and Kimi's turns;";
+
+/// A protocol call on a lane that has no app-server worktrees drives.
+pub const ERR_NO_DRIVE: &str = "this lane is not driven through an app-server";
+
+/// `agent_command`'s `/model` on a Codex lane on its app-server: the model
+/// changes through `agent_model_switch`, queued until the turn ends, never
+/// through the picker on the screen.
+pub const ERR_MODEL_BY_SWITCH: &str = "this Codex lane runs on its own app-server: change its model or effort with agent_model_switch (applied when the running turn ends), not with /model";
 
 /// `agent_command` with a sensitive command from a caller without `admin`.
 pub const ERR_NEEDS_ADMIN: &str = "denied: this command is in the sensitive tier (account, permissions, settings, MCP, hooks, plugins, directories, or a file that runs a shell or grants tools), which needs the admin capability";
@@ -323,6 +331,51 @@ pub trait AgentIo: Send + Sync {
     /// cannot say.
     fn terminal_activity(&self, lane: &Lane) -> Result<u64, String>;
     fn sleep(&self, ms: u64);
+    /// The lane's own Codex app-server, when worktrees drives the lane through
+    /// it (`codexdrive`, `codexlane`): what its thread says. `None` for every
+    /// other lane, a lane on the screen fallback, and a server that does not
+    /// answer — whose callers then use the screen and SAY so ([`drive_fallback`]).
+    ///
+    /// [`drive_fallback`]: AgentIo::drive_fallback
+    fn drive_info(&self, _lane: &Lane) -> Option<codexdrive::Info> {
+        None
+    }
+    /// Send through the lane's server (`codexdrive::send`).
+    fn drive_send(&self, _lane: &Lane, _text: &str) -> Result<codexdrive::Sent, String> {
+        Err(ERR_NO_DRIVE.into())
+    }
+    /// Interrupt through the lane's server (`codexdrive::interrupt`).
+    fn drive_interrupt(&self, _lane: &Lane) -> Result<codexdrive::Interrupted, String> {
+        Err(ERR_NO_DRIVE.into())
+    }
+    /// The lane's pending requests, replayed to a fresh connection.
+    fn drive_requests(&self, _lane: &Lane) -> Result<Vec<codexdrive::Request>, String> {
+        Ok(Vec::new())
+    }
+    /// Answer the pending request `which` picks, by its id.
+    fn drive_answer(&self, _lane: &Lane, _which: &dyn Fn(&codexdrive::Request) -> bool, _result: Value) -> Result<codexdrive::Answered, String> {
+        Err(ERR_NO_DRIVE.into())
+    }
+    /// Why a Codex lane is driven through its screen, when it is: `None` for a
+    /// lane on its app-server and for every other harness.
+    fn drive_fallback(&self, _lane: &Lane) -> Option<String> {
+        None
+    }
+    /// Record (`Some`) or cancel (`None`) the lane's queued model switch, which
+    /// its helper applies when the running turn ends (`codexlane::Switch`).
+    /// Cancelling answers whether one was pending.
+    fn drive_switch(&self, _lane: &Lane, _sw: Option<&codexlane::Switch>) -> Result<bool, String> {
+        Err(ERR_NO_DRIVE.into())
+    }
+    /// The lane's queued switch, and the last one its helper applied.
+    fn drive_switches(&self, _lane: &Lane) -> (Option<codexlane::Switch>, Option<codexlane::Applied>) {
+        (None, None)
+    }
+    /// Codex's own model list (`codexmodels::catalog`), which a switch's
+    /// model word is resolved against.
+    fn drive_catalog(&self) -> Vec<worktrees_core::codexmodels::CodexModel> {
+        Vec::new()
+    }
     /// Whether tmux session `session` exists: a desk session with no lane is
     /// ended only when it does not ([`ERR_NOT_STARTED`]).
     fn session_up(&self, session: &str) -> bool {
@@ -605,6 +658,16 @@ pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     let io = &*ctx.agents.io;
     let mut seen: Vec<(Lane, String)> = Vec::new();
     for lane in io.lanes(at) {
+        // A Codex lane on its own app-server: its prompt is the server's
+        // pending request, read by id. Never its screen.
+        if let Some(info) = io.drive_info(&lane) {
+            if info.status.waiting().is_some() {
+                if let Some(r) = io.drive_requests(&lane)?.into_iter().next() {
+                    return Ok(drive_prompt(ctx, &lane, &r));
+                }
+            }
+            continue;
+        }
         let Some(screen) = io.capture(&lane) else { continue };
         if let Some((m, detail)) = read_lane(&ctx.agents, &lane, &screen) {
             let mut v = json!({
@@ -696,12 +759,104 @@ pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     Ok(json!({ "waiting": false }))
 }
 
+/// The fingerprint of a pending request on a lane's app-server: what the
+/// user is shown and the id it is answered by, each part delimited.
+fn drive_fingerprint(lane: &Lane, r: &codexdrive::Request) -> String {
+    let mut h = Sha256::new();
+    for part in ["codex-appserver", lane.harness, &lane.session, &r.id.to_string(), &r.method, &r.params.to_string()] {
+        h.update(part.len().to_le_bytes());
+        h.update(part.as_bytes());
+    }
+    format!("{:x}", h.finalize())
+}
+
+/// `agent_prompt`'s answer for a pending request on a lane's app-server:
+/// the request's own decisions as choices (a choice that widens what the
+/// agent may do is the console's, as on a screen), `asked` the request
+/// itself. A request this host cannot show whole is `readable: false`.
+fn drive_prompt(ctx: &Ctx, lane: &Lane, r: &codexdrive::Request) -> Value {
+    let lines = codexdrive::lines(r);
+    let Some(decisions) = codexdrive::choices(r) else {
+        return json!({
+            "waiting": true,
+            "readable": false,
+            "harness": lane.harness,
+            "session": lane.session,
+            "via": "app-server",
+            "lines": lines,
+            "reason": "the agent is waiting on a prompt this host does not answer (a question, permissions or a form) — answer it at the host",
+            "note": UNREAD_NOTE,
+        });
+    };
+    let choices: Vec<Value> = decisions
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let mut c = json!({"n": i + 1, "label": d.label, "highlighted": false});
+            if d.widens {
+                c["host_only"] = json!(HostOnly::Widens);
+            }
+            c
+        })
+        .collect();
+    let _ = ctx;
+    json!({
+        "waiting": true,
+        "readable": true,
+        "harness": lane.harness,
+        "session": lane.session,
+        "kind": prompt::Kind::Permission,
+        "fingerprint": drive_fingerprint(lane, r),
+        "lines": lines,
+        "choices": choices,
+        "via": "app-server",
+        "asked": {"tool": r.method, "input": r.params, "from": "app-server"},
+        "note": format!("{PROMPT_NOTE}{ASKED_NOTE}"),
+    })
+}
+
+/// `agent_answer` for a prompt on a lane's app-server, when `fingerprint`
+/// names one: the compare-and-swap by request id (`codexdrive::answer`),
+/// under the place lock the caller holds. `None` when no such lane shows
+/// that prompt, so the screen path answers (or refuses) as before.
+fn drive_answer(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: &str) -> Result<Option<Value>, String> {
+    let io = &*ctx.agents.io;
+    for lane in io.lanes(at) {
+        let Some(info) = io.drive_info(&lane) else { continue };
+        if info.status.waiting().is_none() {
+            continue;
+        }
+        let Some(r) = io.drive_requests(&lane)?.into_iter().find(|r| drive_fingerprint(&lane, r) == fingerprint) else { continue };
+        let decisions = codexdrive::choices(&r).ok_or(ERR_CHANGED)?;
+        let d = decisions.get((choice as usize).wrapping_sub(1)).ok_or(ERR_NO_CHOICE)?;
+        if d.widens && !ctx.is_console() {
+            return Err(host_only(choice, HostOnly::Widens));
+        }
+        ctx.agents.forget_switch(&lane);
+        let which = |q: &codexdrive::Request| drive_fingerprint(&lane, q) == fingerprint;
+        let answered = io.drive_answer(&lane, &which, d.result.clone())?;
+        let confirmed = answered == codexdrive::Answered::Resolved;
+        return Ok(Some(json!({
+            "answered": true,
+            "confirmed": confirmed,
+            "harness": lane.harness,
+            "session": lane.session,
+            "choice": choice,
+            "label": d.label,
+            "via": "app-server",
+        })));
+    }
+    Ok(None)
+}
+
 /// The lane showing the prompt `fingerprint` names, and that prompt: §9.2's
 /// compare-and-swap, under the place's lock.
 fn find_prompt(a: &Agents, at: &Locus, fingerprint: &str) -> Result<(Lane, Modal, Option<Detail>), String> {
     let io = &*a.io;
     io.lanes(at)
         .into_iter()
+        // A lane on its app-server is answered through it, never by keys.
+        .filter(|lane| io.drive_info(lane).is_none())
         .find_map(|lane| {
             let (m, d) = read_lane(a, &lane, &io.capture(&lane)?)?;
             (fingerprint_with(&lane, &m, d.as_ref().map(|d| &d.value)) == fingerprint).then_some((lane, m, d))
@@ -820,6 +975,9 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
     let io = &*ctx.agents.io;
     let lock = ctx.agents.lock(&at.lock_key());
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = drive_answer(ctx, at, choice, &fingerprint)? {
+        return Ok(v);
+    }
     // The terminal's last activity, read BEFORE any capture that proves the
     // list: a key typed after this read lands in a later second than it, so
     // the quiet check after `s` sees it. Read after the proof, a saving
@@ -1136,6 +1294,33 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
             _ => format!("no agent this place launched is running in {session}"),
         })?;
     let text = harness::typed_message(lane.harness, &text)?;
+    // A Codex lane on its own app-server: the message goes through the
+    // protocol, and no screen is read — nor needed: a draft in the terminal's
+    // composer stays the person's, because nothing is typed into it.
+    let mut fallback = None;
+    if !idle_only && io.drive_info(&lane).is_some() {
+        ctx.agents.forget_switch(&lane);
+        match io.drive_send(&lane, &text) {
+            Ok(sent) => {
+                stamp_send(ctx, at, &lane);
+                let outcome = match sent {
+                    codexdrive::Sent::Started { .. } => SendOutcome::Started,
+                    codexdrive::Sent::Steered { .. } => SendOutcome::Steered,
+                };
+                return Ok(json!({
+                    "delivered": true,
+                    "queued": false,
+                    "steered": outcome == SendOutcome::Steered,
+                    "harness": lane.harness,
+                    "session": lane.session,
+                    "via": "app-server",
+                    "note": send_note(&outcome),
+                }));
+            }
+            Err(e) if e == codexdrive::ERR_WAITING => return Err(ERR_PROMPT_UP.into()),
+            Err(e) => fallback = Some(format!("its app-server did not take the message ({e}), so it was typed into the terminal")),
+        }
+    }
     let screen = io.capture(&lane).ok_or_else(|| format!("could not read the agent's screen in {session}"))?;
     if read_any(lane.harness, &screen).is_some() {
         return Err(ERR_PROMPT_UP.into());
@@ -1149,6 +1334,7 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
         return Err(ERR_NOT_IDLE.into());
     }
     ctx.agents.forget_switch(&lane);
+    let fallback = fallback.or_else(|| io.drive_fallback(&lane));
     let outcome = io.deliver(at, &lane, &text)?;
     let stopped = matches!(outcome, SendOutcome::Stopped { .. } | SendOutcome::Foreign | SendOutcome::Lost { .. } | SendOutcome::Emptied { .. });
     // A send that stopped is not a send: no stamp, and `ok: false` makes the
@@ -1173,6 +1359,13 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
     if stopped {
         sent["stopped"] = json!(true);
         sent["ok"] = json!(false);
+    }
+    // A Codex lane typed into on its screen says so, and why.
+    if lane.harness == provider::CODEX.id {
+        sent["via"] = json!("screen");
+        if let Some(f) = fallback {
+            sent["fallback"] = json!(f);
+        }
     }
     Ok(sent)
 }
@@ -1267,6 +1460,9 @@ pub(crate) fn command_at(ctx: &Ctx, at: &Locus, session: String, name: String, a
     let lane = lane_of(io.lanes(at), Some(session.clone()))?;
     let (_, _, list) = commands_for(io, at, &lane)?;
     let cmd = slash::resolve(&list, &name)?;
+    if cmd.name == "model" && io.drive_info(&lane).is_some() {
+        return Err(ERR_MODEL_BY_SWITCH.into());
+    }
     if slash::needs_admin(&list, cmd, args.as_deref().unwrap_or("")) && !ctx.holds(worktrees_core::authz::Capability::Admin) {
         return Err(ERR_NEEDS_ADMIN.into());
     }
@@ -1315,6 +1511,8 @@ fn command_note(o: &SendOutcome, opened: bool) -> String {
 
 fn send_note(o: &SendOutcome) -> String {
     match o {
+        SendOutcome::Started => "Sent: the agent has it (through its app-server; a turn started).".into(),
+        SendOutcome::Steered => "Sent: the agent was working, so the line joined its running turn (through its app-server); it reads it at its next step.".into(),
         SendOutcome::Submitted => "Sent: the agent has it (behind its running turn, if it was working).".into(),
         SendOutcome::Queued => "The agent was working: the line is queued behind the running turn.".into(),
         SendOutcome::Modal => "A prompt opened while sending and nothing was submitted; the line may be sitting in the agent's prompt.".into(),
@@ -1449,10 +1647,42 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     if lanes.is_empty() {
         return Err("no agent is running in this place".into());
     }
+    // A Codex lane on its own app-server stops through it (`turn/interrupt`),
+    // proved by its thread's status; its screen is never read or pressed.
+    let mut driven: Vec<&Lane> = Vec::new();
+    for lane in &lanes {
+        let Some(info) = io.drive_info(lane) else { continue };
+        driven.push(lane);
+        if !matches!(info.status, codexdrive::Status::Active { .. }) {
+            continue;
+        }
+        ctx.agents.forget_switch(lane);
+        let r = match io.drive_interrupt(lane) {
+            Ok(r) => r,
+            Err(e) if e == codexdrive::ERR_NOT_RUNNING => continue,
+            Err(e) => return Err(e),
+        };
+        stamp_send(ctx, at, lane);
+        let mut v = json!({ "interrupted": r.confirmed, "harness": lane.harness, "session": lane.session, "via": "app-server" });
+        v["note"] = json!(match (r.confirmed, r.was_waiting) {
+            (true, false) => "Stopped: the turn was interrupted (through the agent's app-server).",
+            (true, true) => "Stopped: the turn was interrupted (through the agent's app-server), and the prompt it was waiting on was cancelled with it.",
+            (false, _) => "The interrupt was sent through the agent's app-server, but the turn could not be seen to stop: look at the agent before stopping it again.",
+        });
+        if !r.confirmed {
+            v["unconfirmed"] = json!(true);
+        }
+        return Ok(v);
+    }
     let (mut up, mut drafted, mut unknown, mut stoppable) = (false, false, false, false);
     let mut target: Option<(Lane, String)> = None;
     for lane in &lanes {
         if !stops(lane.harness) {
+            continue;
+        }
+        // Read above, through its server: idle there, so nothing to stop.
+        if driven.contains(&lane) {
+            stoppable = true;
             continue;
         }
         stoppable = true;
@@ -1615,6 +1845,113 @@ fn kimi_busy(io: &dyn AgentIo, at: &Locus, lane: &Lane) -> bool {
     a.state == activity::State::Busy && a.provider == Some(provider::KIMI.id) && a.session.as_deref() == Some(lane.session.as_str())
 }
 
+/// `agent_model_switch`: queue a model or effort change for a Codex lane on
+/// its own app-server, or cancel the queued one (the owner's decision of
+/// 2026-12-06: "if you change the lane's model mid-turn, it should be queued
+/// not refused"). The lane's helper applies it when the running turn ENDS —
+/// at once when it is idle — by restarting its server and terminal on the
+/// new settings and resuming the same conversation; a turn is never
+/// interrupted for it. One switch per lane: a new pick replaces the queued one
+/// and `cancel` drops it. The model is resolved against Codex's own list
+/// (`codexmodels::resolve`, a family word said) and the effort checked
+/// against the model's levels. Nothing is written to Codex's config: the
+/// switch lives in the lane and dies with it. `{pending: {model, effort, at,
+/// by} | null, applies: "now" | "turn_end", harness, session, via, note}`.
+/// `instruct`, like a line: it changes what the agent will run.
+pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option<String>, model: Option<String>, effort: Option<String>, cancel: Option<bool>) -> Result<Value, String> {
+    let at = Locus::place(&repo, slug)?;
+    let io = &*ctx.agents.io;
+    let lock = ctx.agents.lock(&at.lock_key());
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let lanes = io.lanes(&at);
+    if lanes.is_empty() {
+        return Err("no agent is running in this place".into());
+    }
+    let lane = match session.filter(|s| !s.is_empty()) {
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
+        None => lanes.into_iter().find(|l| l.harness == provider::CODEX.id).ok_or_else(|| ERR_SWITCH_CODEX.to_string())?,
+    };
+    if lane.harness != provider::CODEX.id {
+        return Err(ERR_SWITCH_CODEX.into());
+    }
+    let Some(info) = io.drive_info(&lane) else {
+        let why = io.drive_fallback(&lane).unwrap_or_else(|| "it is not on its own app-server".into());
+        return Err(format!("this Codex lane is driven through its screen ({why}), so its model is changed in its terminal"));
+    };
+    let base = json!({ "harness": lane.harness, "session": lane.session, "via": "app-server" });
+    if cancel == Some(true) {
+        let had = io.drive_switch(&lane, None)?;
+        let mut v = base;
+        v["pending"] = Value::Null;
+        v["cancelled"] = json!(had);
+        v["note"] = json!(if had { "The queued model switch was cancelled." } else { "No model switch was queued." });
+        return Ok(v);
+    }
+    let model = model.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
+    let effort = effort.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
+    if model.is_none() && effort.is_none() {
+        return Err("name a model, an effort, or cancel".into());
+    }
+    let cat = io.drive_catalog();
+    let mut said = Vec::new();
+    let model = match model {
+        Some(word) => {
+            let r = worktrees_core::codexmodels::resolve(&word, &cat)?;
+            if let Some(n) = r.note {
+                said.push(n);
+            }
+            Some(r.slug)
+        }
+        None => None,
+    };
+    if let Some(e) = &effort {
+        let target = model.clone().or_else(|| info.model.clone());
+        match &target {
+            Some(m) => worktrees_core::codexmodels::check_effort(m, e, &cat)?,
+            None => worktrees_core::codexmodels::check_effort("", e, &[])?,
+        }
+    }
+    let by = match ctx.by() {
+        Some(b) if b.is_device() => match &b.device {
+            worktrees_core::authz::Device::Paired(id) => format!("device {id}"),
+            worktrees_core::authz::Device::Console => "console".into(),
+        },
+        _ => "console".into(),
+    };
+    let sw = codexlane::Switch { model: model.clone(), effort: effort.clone(), at: worktrees_core::sysclock::now_epoch(), by };
+    io.drive_switch(&lane, Some(&sw))?;
+    stamp_send(ctx, &at, &lane);
+    let idle = !matches!(info.status, codexdrive::Status::Active { .. });
+    let what = switch_words(model.as_deref(), effort.as_deref());
+    let mut note = if idle {
+        format!("Switching to {what} now: the agent is idle, so its terminal restarts on it within a second or two and resumes the same conversation.")
+    } else {
+        format!("Switches to {what} when this turn ends; the turn is not interrupted. Pick again to replace it, or cancel it.")
+    };
+    for n in said {
+        note.push(' ');
+        note.push_str(&n);
+    }
+    let mut v = base;
+    v["pending"] = json!(sw);
+    v["applies"] = json!(if idle { "now" } else { "turn_end" });
+    v["note"] = json!(note);
+    Ok(v)
+}
+
+/// `agent_model_switch` for anything but a Codex lane.
+pub const ERR_SWITCH_CODEX: &str = "agent_model_switch changes a Codex lane's model; Claude's is changed with /model";
+
+/// "gpt-x, effort high", "effort low", "gpt-x".
+fn switch_words(model: Option<&str>, effort: Option<&str>) -> String {
+    match (model, effort) {
+        (Some(m), Some(e)) => format!("{m}, effort {e}"),
+        (Some(m), None) => m.to_string(),
+        (None, Some(e)) => format!("effort {e}"),
+        (None, None) => String::new(),
+    }
+}
+
 /// `agent_turns`: the last `n` turns (default [`DEFAULT_TURNS`], at most
 /// `turns::MAX_TURNS`) of the transcript of the agent in `session`, or of the
 /// place's first running agent — `{harness, session, turns, more, note}`.
@@ -1658,6 +1995,22 @@ pub(crate) fn turns_at(ctx: &Ctx, at: &Locus, session: Option<String>, n: Option
     let (t, dropped) = turns::within_budget(latest);
     let more = older || dropped;
     let mut v = json!({ "harness": lane.harness, "session": lane.session, "turns": t, "more": more, "note": TURNS_NOTE });
+    // A Codex lane says how worktrees drives it, and why when it is the
+    // screen (the owner: a fallback is said aloud, in the chat too).
+    if lane.harness == provider::CODEX.id && !ended {
+        match io.drive_fallback(&lane) {
+            Some(why) => {
+                v["driver"] = json!("screen");
+                v["driver_reason"] = json!(why);
+            }
+            None => {
+                v["driver"] = json!("app-server");
+                let (pending, applied) = io.drive_switches(&lane);
+                v["switch_pending"] = json!(pending);
+                v["switched"] = json!(applied);
+            }
+        }
+    }
     // Ended: read-only, from the transcript alone (a desk session; a
     // place's chat still answers "no agent is running" once its lane ends).
     if ended {
@@ -1967,6 +2320,11 @@ pub fn live_agent_sessions(project: &Project, slug: &str, panes: &PaneList, ai_w
         .collect()
 }
 
+/// A Codex lane whose helper recorded an app-server that is alive.
+fn driven(lane: &Lane) -> bool {
+    lane.harness == provider::CODEX.id && matches!(codexlane::mode(&lane.session), Some(codexlane::Mode::AppServer { .. }))
+}
+
 impl AgentIo for Live {
     fn lanes(&self, at: &Locus) -> Vec<Lane> {
         let Some(panes) = PaneList::fetch() else { return Vec::new() };
@@ -2069,6 +2427,54 @@ impl AgentIo for Live {
         match adapter.send(&req) {
             Delivery::Typed { outcome, .. } => Ok(outcome),
             Delivery::Refused(e) | Delivery::Elsewhere(e) => Err(e),
+        }
+    }
+
+    fn drive_info(&self, lane: &Lane) -> Option<codexdrive::Info> {
+        driven(lane).then(|| codexdrive::info(&lane.session)).flatten()
+    }
+
+    fn drive_send(&self, lane: &Lane, text: &str) -> Result<codexdrive::Sent, String> {
+        codexdrive::send(&lane.session, text, None, None)
+    }
+
+    fn drive_interrupt(&self, lane: &Lane) -> Result<codexdrive::Interrupted, String> {
+        codexdrive::interrupt(&lane.session)
+    }
+
+    fn drive_requests(&self, lane: &Lane) -> Result<Vec<codexdrive::Request>, String> {
+        codexdrive::requests(&lane.session)
+    }
+
+    fn drive_answer(&self, lane: &Lane, which: &dyn Fn(&codexdrive::Request) -> bool, result: Value) -> Result<codexdrive::Answered, String> {
+        codexdrive::answer(&lane.session, which, result)
+    }
+
+    fn drive_switch(&self, lane: &Lane, sw: Option<&codexlane::Switch>) -> Result<bool, String> {
+        match sw {
+            Some(sw) => codexlane::request_switch(&lane.session, sw).map(|()| true),
+            None => Ok(codexlane::cancel_switch(&lane.session)),
+        }
+    }
+
+    fn drive_catalog(&self) -> Vec<worktrees_core::codexmodels::CodexModel> {
+        worktrees_core::codexmodels::catalog()
+    }
+
+    fn drive_switches(&self, lane: &Lane) -> (Option<codexlane::Switch>, Option<codexlane::Applied>) {
+        if !driven(lane) {
+            return (None, None);
+        }
+        (codexlane::pending_switch(&lane.session), codexlane::applied(&lane.session).pop())
+    }
+
+    fn drive_fallback(&self, lane: &Lane) -> Option<String> {
+        if lane.harness != provider::CODEX.id {
+            return None;
+        }
+        match codexlane::driver(&lane.session) {
+            codexlane::Driver::Screen(why) => Some(why),
+            codexlane::Driver::AppServer => codexdrive::info(&lane.session).is_none().then(|| "its app-server did not answer".to_string()),
         }
     }
 
@@ -2390,6 +2796,20 @@ mod tests {
         /// returned, the NEXT one moves `clients` to the value as it returns —
         /// a key typed at the terminal in the middle of an answer.
         bump: Mutex<Option<(usize, u64)>>,
+        /// A Codex lane on its own app-server: what its thread says, the
+        /// requests it replays, and every act asked of it.
+        drive: Mutex<Option<Drive>>,
+    }
+
+    #[derive(Default)]
+    struct Drive {
+        info: Option<codexdrive::Info>,
+        requests: Vec<codexdrive::Request>,
+        sent: Vec<String>,
+        interrupted: usize,
+        answered: Vec<(Value, Value)>,
+        switch: Option<codexlane::Switch>,
+        catalog: Vec<worktrees_core::codexmodels::CodexModel>,
     }
 
     impl Fake {
@@ -2519,6 +2939,155 @@ mod tests {
             self.clients.lock().unwrap().ok_or_else(|| "tmux cannot say".to_string())
         }
         fn sleep(&self, _: u64) {}
+        fn drive_info(&self, _: &Lane) -> Option<codexdrive::Info> {
+            self.drive.lock().unwrap().as_ref().and_then(|d| d.info.clone())
+        }
+        fn drive_send(&self, _: &Lane, text: &str) -> Result<codexdrive::Sent, String> {
+            let mut g = self.drive.lock().unwrap();
+            let d = g.as_mut().unwrap();
+            let status = d.info.as_ref().unwrap().status.clone();
+            if status.waiting().is_some() {
+                return Err(codexdrive::ERR_WAITING.into());
+            }
+            d.sent.push(text.to_string());
+            Ok(match status {
+                codexdrive::Status::Active { .. } => codexdrive::Sent::Steered { turn: "t-run".into() },
+                _ => codexdrive::Sent::Started { turn: "t-new".into() },
+            })
+        }
+        fn drive_interrupt(&self, _: &Lane) -> Result<codexdrive::Interrupted, String> {
+            let mut g = self.drive.lock().unwrap();
+            let d = g.as_mut().unwrap();
+            d.interrupted += 1;
+            let was_waiting = d.info.as_ref().unwrap().status.waiting().is_some();
+            d.info.as_mut().unwrap().status = codexdrive::Status::Idle;
+            Ok(codexdrive::Interrupted { turn: "t-run".into(), confirmed: true, was_waiting })
+        }
+        fn drive_requests(&self, _: &Lane) -> Result<Vec<codexdrive::Request>, String> {
+            Ok(self.drive.lock().unwrap().as_ref().map(|d| d.requests.clone()).unwrap_or_default())
+        }
+        fn drive_answer(&self, _: &Lane, which: &dyn Fn(&codexdrive::Request) -> bool, result: Value) -> Result<codexdrive::Answered, String> {
+            let mut g = self.drive.lock().unwrap();
+            let d = g.as_mut().unwrap();
+            let Some(i) = d.requests.iter().position(|r| which(r)) else { return Err(codexdrive::ERR_GONE.into()) };
+            let r = d.requests.remove(i);
+            d.answered.push((r.id, result));
+            Ok(codexdrive::Answered::Resolved)
+        }
+        fn drive_switch(&self, _: &Lane, sw: Option<&codexlane::Switch>) -> Result<bool, String> {
+            let mut g = self.drive.lock().unwrap();
+            let d = g.as_mut().unwrap();
+            Ok(match sw {
+                Some(sw) => {
+                    d.switch = Some(sw.clone());
+                    true
+                }
+                None => d.switch.take().is_some(),
+            })
+        }
+        fn drive_switches(&self, _: &Lane) -> (Option<codexlane::Switch>, Option<codexlane::Applied>) {
+            (self.drive.lock().unwrap().as_ref().and_then(|d| d.switch.clone()), None)
+        }
+        fn drive_catalog(&self) -> Vec<worktrees_core::codexmodels::CodexModel> {
+            self.drive.lock().unwrap().as_ref().map(|d| d.catalog.clone()).unwrap_or_default()
+        }
+    }
+
+    /// A Codex lane on its own app-server, its thread in `status`, its
+    /// pane's screen never to be read.
+    fn driven_codex(status: codexdrive::Status, requests: Vec<codexdrive::Request>) -> Arc<Fake> {
+        let f = Fake::with(vec![(provider::CODEX.id, "repo-lane~agent~codex", pane(vec!["(never read)"], ""))]);
+        let catalog = worktrees_core::codexmodels::parse(include_str!("../../worktrees-core/tests/fixtures/codex-models/0.174.0/models_cache.json"));
+        let info = codexdrive::Info { thread: "th-1".into(), status, model: Some("gpt-6-luna".into()), effort: Some("low".into()) };
+        *f.drive.lock().unwrap() = Some(Drive { info: Some(info), requests, catalog, ..Drive::default() });
+        Arc::new(f)
+    }
+
+    fn replayed() -> codexdrive::Request {
+        let v: Value = serde_json::from_str(include_str!("../../worktrees-core/tests/fixtures/codex-appserver/0.174.0/approval-replayed.json")).unwrap();
+        codexdrive::Request { id: v["id"].clone(), method: v["method"].as_str().unwrap().to_string(), params: v["params"].clone() }
+    }
+
+    fn waiting() -> codexdrive::Status {
+        codexdrive::Status::Active { flags: vec!["waitingOnApproval".into()] }
+    }
+
+    #[test]
+    fn a_driven_codex_lane_is_sent_to_through_its_server_and_its_screen_is_never_read() {
+        let fake = driven_codex(codexdrive::Status::Idle, vec![]);
+        let (ctx, repo) = setup("drive-send", fake.clone());
+        let v = agent_send(&ctx, repo.clone(), "lane".into(), "repo-lane~agent~codex".into(), "add a test".into()).unwrap();
+        assert_eq!((v["via"].as_str(), v["delivered"].as_bool(), v["steered"].as_bool()), (Some("app-server"), Some(true), Some(false)), "{v}");
+        fake.drive.lock().unwrap().as_mut().unwrap().info.as_mut().unwrap().status = codexdrive::Status::Active { flags: vec![] };
+        let v = agent_send(&ctx, repo.clone(), "lane".into(), "repo-lane~agent~codex".into(), "and a second".into()).unwrap();
+        assert_eq!(v["steered"], json!(true), "busy: it joins the running turn, {v}");
+        fake.drive.lock().unwrap().as_mut().unwrap().info.as_mut().unwrap().status = waiting();
+        assert_eq!(agent_send(&ctx, repo, "lane".into(), "repo-lane~agent~codex".into(), "yes".into()).unwrap_err(), ERR_PROMPT_UP, "a line never answers an approval");
+        assert_eq!(fake.drive.lock().unwrap().as_ref().unwrap().sent, vec!["add a test", "and a second"]);
+        assert_eq!(fake.captures.load(Ordering::SeqCst), 0, "no capture: the screen is the terminal's");
+        assert!(fake.delivered.lock().unwrap().is_empty() && fake.pasted.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_driven_codex_approval_is_read_from_its_request_and_answered_by_id() {
+        let fake = driven_codex(waiting(), vec![replayed()]);
+        let (ctx, repo) = setup("drive-answer", fake.clone());
+        let p = prompt_of(&ctx, &repo);
+        assert_eq!(p["via"], json!("app-server"), "{p}");
+        let labels: Vec<&str> = p["choices"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect();
+        assert_eq!(labels.first(), Some(&"Yes, proceed"), "{p}");
+        let fp = p["fingerprint"].as_str().unwrap().to_string();
+        assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), 1, "stale".into()).unwrap_err(), ERR_CHANGED);
+        // The amendment widens what Codex may do: the console's alone.
+        let widen = p["choices"].as_array().unwrap().iter().find(|c| c["host_only"].is_string()).map(|c| c["n"].as_u64().unwrap() as u32).expect("a widening choice");
+        assert!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), widen, fp.clone()).is_err(), "a device cannot widen");
+        let v = agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp).unwrap();
+        assert_eq!((v["answered"].as_bool(), v["confirmed"].as_bool()), (Some(true), Some(true)), "{v}");
+        let d = fake.drive.lock().unwrap();
+        assert_eq!(d.as_ref().unwrap().answered, vec![(json!(0), json!({"decision": "accept"}))]);
+        assert_eq!(fake.keys(), vec![], "no key reached the pane");
+    }
+
+    #[test]
+    fn a_driven_codex_turn_stops_through_its_server() {
+        let fake = driven_codex(codexdrive::Status::Active { flags: vec![] }, vec![]);
+        let (ctx, repo) = setup("drive-stop", fake.clone());
+        let v = agent_interrupt(&ctx, repo.clone(), "lane".into()).unwrap();
+        assert_eq!((v["interrupted"].as_bool(), v["via"].as_str()), (Some(true), Some("app-server")), "{v}");
+        assert!(agent_interrupt(&ctx, repo, "lane".into()).is_err(), "idle now: nothing to stop");
+        assert_eq!(fake.drive.lock().unwrap().as_ref().unwrap().interrupted, 1);
+        assert_eq!(fake.keys(), vec![], "no Esc");
+    }
+
+    #[test]
+    fn a_codex_model_switch_is_queued_until_the_turn_ends_and_the_last_pick_wins() {
+        let fake = driven_codex(codexdrive::Status::Active { flags: vec![] }, vec![]);
+        let (ctx, repo) = setup("drive-switch", fake.clone());
+        let sw = |m: Option<&str>, e: Option<&str>, cancel: Option<bool>| agent_model_switch(&ctx, repo.clone(), "lane".into(), None, m.map(String::from), e.map(String::from), cancel);
+        let v = sw(Some("gpt-6.2-sol"), None, None).unwrap();
+        assert_eq!((v["applies"].as_str(), v["pending"]["model"].as_str()), (Some("turn_end"), Some("gpt-6.2-sol")), "{v}");
+        assert!(v["note"].as_str().unwrap().contains("when this turn ends"), "{v}");
+        let v = sw(None, Some("high"), None).unwrap();
+        assert_eq!((v["pending"]["model"].as_str(), v["pending"]["effort"].as_str()), (None, Some("high")), "the last pick replaces the queued one");
+        assert!(sw(None, Some("ludicrous"), None).unwrap_err().contains("offers effort"), "an effort the model lacks is refused");
+        assert!(sw(Some("no-such-model"), None, None).is_err(), "a model Codex does not offer is refused");
+        assert!(sw(None, None, None).is_err());
+        let v = sw(None, None, Some(true)).unwrap();
+        assert_eq!((v["cancelled"].as_bool(), v["pending"].is_null()), (Some(true), true), "{v}");
+        assert_eq!(sw(None, None, Some(true)).unwrap()["cancelled"], json!(false));
+        fake.drive.lock().unwrap().as_mut().unwrap().info.as_mut().unwrap().status = codexdrive::Status::Idle;
+        assert_eq!(sw(Some("gpt-6.2-sol"), Some("low"), None).unwrap()["applies"], json!("now"), "idle: applied at once");
+        assert!(fake.drive.lock().unwrap().as_ref().unwrap().switch.is_some());
+    }
+
+    #[test]
+    fn a_model_switch_is_for_a_codex_lane_on_its_server() {
+        let claude = Arc::new(Fake::with(vec![(provider::CLAUDE.id, "repo-lane", pane(vec![""], ""))]));
+        let (ctx, repo) = setup("switch-claude", claude);
+        assert_eq!(agent_model_switch(&ctx, repo, "lane".into(), None, Some("opus".into()), None, None).unwrap_err(), ERR_SWITCH_CODEX);
+        let screen = Arc::new(Fake::with(vec![(provider::CODEX.id, "repo-lane~agent~codex", pane(vec![""], ""))]));
+        let (ctx, repo) = setup("switch-screen", screen);
+        assert!(agent_model_switch(&ctx, repo, "lane".into(), None, Some("gpt-6-luna".into()), None, None).unwrap_err().contains("driven through its screen"));
     }
 
     /// A scratch repo with one place, `lane`; the console's `Ctx` over `fake`.

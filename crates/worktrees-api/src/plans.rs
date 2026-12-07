@@ -606,7 +606,7 @@ pub fn plan_start(
 ) -> Result<StartDone, String> {
     let r = Start { plan: id, line, title, root: repo, branch, brief, provider, model, force: force.unwrap_or(false), expected_mtime };
     let out = start_in(&Files::of(ctx), &r, |r| {
-        crate::ops::new_place_with(ctx, r.root.clone(), r.branch.clone(), None, None, r.provider.clone(), r.model.clone(), Some(r.force), Some(&r.brief))
+        crate::ops::new_place_with(ctx, r.root.clone(), r.branch.clone(), None, None, r.provider.clone(), r.model.clone(), None, Some(r.force), Some(&r.brief))
     })?;
     if out.started.is_some() {
         ctx.emit("places:changed", serde_json::Value::Null);

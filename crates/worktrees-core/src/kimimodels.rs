@@ -138,6 +138,7 @@ pub fn options_from(models: &[KimiModel], default: Option<&str>) -> Vec<ModelOpt
                 max_out: None,
                 thinking: Some(m.thinking),
                 images: Some(m.images),
+                ..ModelMeta::default()
             },
         })
         .collect()

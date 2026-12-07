@@ -65,7 +65,7 @@ fn new_place_refuses_a_flag_shaped_branch_base_or_name() {
     let dir = repo("new", false);
     let ctx = Ctx::new(std::env::temp_dir(), Arc::new(NoWindow));
     let new = |branch: &str, base: Option<&str>, name: Option<&str>| {
-        worktrees_api::ops::new_place(&ctx, s(&dir), branch.into(), base.map(Into::into), name.map(Into::into), None, None, None)
+        worktrees_api::ops::new_place(&ctx, s(&dir), branch.into(), base.map(Into::into), name.map(Into::into), None, None, None, None)
             .expect("a result, not a thrown error")
     };
     // The base slot: `--no-fetch`, `-r` and `--force` each set the flag.

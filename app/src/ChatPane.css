@@ -511,3 +511,8 @@
   position: fixed; bottom: var(--s3); left: 50%; transform: translateX(-50%);
   color: #fff; font-size: var(--fs-micro); opacity: 0.8; pointer-events: none;
 }
+
+/* A Codex lane's driver line and its model switch (`CodexLane`). */
+.chat-codex-lane p { margin: 0 0 var(--s1); }
+.chat-switch-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s1); }
+.chat-switch-form .model-picker { min-width: 12rem; }

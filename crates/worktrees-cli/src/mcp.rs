@@ -3816,22 +3816,33 @@ fn send_into(project: &Project, slug: &str, from: &str, shown: &str, text: &str)
             harness::Delivery::Elsewhere(e) => {
                 elsewhere.get_or_insert(e);
             }
-            harness::Delivery::Typed { session, outcome } => {
+            harness::Delivery::Typed { session, outcome, fallback } => {
                 // Keep an unread fallback unless the harness confirmed it
                 // consumed the input. A successful send-keys is not a receipt.
                 let dir = messages::dir(std::path::Path::new(&project.git_common));
                 let id = record_send(&dir, &from, &slug, text, &outcome);
                 let submitted = outcome.confirmed();
-                let note = outcome.note_for(a.provider().id);
-                return text_ok(
-                    &serde_json::to_string_pretty(&serde_json::json!({
-                        "delivered": submitted, "provider": a.provider().id, "session": session, "id": id, "typed": typed,
-                        "queued": outcome == SendOutcome::Queued,
-                        "note": note,
-                        "reason": if submitted { None } else { Some(note.clone()) },
-                    }))
-                    .unwrap_or_default(),
-                );
+                let mut note = outcome.note_for(a.provider().id);
+                if let Some(f) = &fallback {
+                    note = format!("Codex is driven through its screen for this send: {f}. {note}");
+                }
+                let mut v = serde_json::json!({
+                    "delivered": submitted, "provider": a.provider().id, "session": session, "id": id, "typed": typed,
+                    "queued": outcome == SendOutcome::Queued,
+                    "note": note,
+                    "reason": if submitted { None } else { Some(note.clone()) },
+                });
+                // How a Codex lane was reached: its app-server, or its screen
+                // (and why, when it has a server that did not answer).
+                if a.provider().id == worktrees_core::provider::CODEX.id {
+                    let via = matches!(outcome, SendOutcome::Started | SendOutcome::Steered);
+                    v["via"] = serde_json::json!(if via { "app-server" } else { "screen" });
+                    v["steered"] = serde_json::json!(outcome == SendOutcome::Steered);
+                    if let Some(f) = fallback {
+                        v["fallback"] = serde_json::json!(f);
+                    }
+                }
+                return text_ok(&serde_json::to_string_pretty(&v).unwrap_or_default());
             }
         }
     }

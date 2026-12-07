@@ -787,9 +787,10 @@ pub fn new_place(
     name: Option<String>,
     provider: Option<String>,
     model: Option<String>,
+    effort: Option<String>,
     force: Option<bool>,
 ) -> Result<CmdResult, String> {
-    new_place_with(ctx, repo, branch, base, name, provider, model, force, None)
+    new_place_with(ctx, repo, branch, base, name, provider, model, effort, force, None)
 }
 
 /// [`new_place`], with a brief: `new --brief`'s own path in core, so the text
@@ -806,6 +807,7 @@ pub fn new_place_with(
     name: Option<String>,
     provider: Option<String>,
     model: Option<String>,
+    effort: Option<String>,
     force: Option<bool>,
     brief: Option<&str>,
 ) -> Result<CmdResult, String> {
@@ -826,6 +828,10 @@ pub fn new_place_with(
     if let Some(m) = &model {
         worktrees_core::choice::validate_model(m)?;
     }
+    let effort = effort.filter(|e| !e.trim().is_empty());
+    if let Some(e) = &effort {
+        effort_word(e)?;
+    }
     // Resolve the FINAL slug BEFORE the op — wt_for_branch reflects the holder
     // that reuse targets, and the derived-slug dir doesn't exist yet either way.
     // After the op the holder may have moved (branch now in the new dir), so the
@@ -843,6 +849,7 @@ pub fn new_place_with(
         .value_opt("--name", name.as_deref())
         .value("--ai", &provider)
         .value_opt("--model", model.as_deref())
+        .value_opt("--effort", effort.as_deref())
         .flag_if(force.unwrap_or(false), "--force")
         .value_opt("--brief", brief)
         .flag("--no-attach")
@@ -894,6 +901,16 @@ pub fn list_branches(repo: String, slug: String) -> Result<BranchList, String> {
     let p = Project::discover(Path::new(&repo)).map_err(|e| e.msg)?;
     let current = p.wt_branch(&p.place_dir(&slug));
     Ok(BranchList { branches: p.branch_names(), current, default_base: p.default_base() })
+}
+
+/// An effort is one word of letters and digits; core checks it against the
+/// model's own levels (`ops::check_effort`).
+fn effort_word(e: &str) -> Result<(), String> {
+    if e.len() <= 20 && e.chars().all(|c| c.is_ascii_alphanumeric()) {
+        Ok(())
+    } else {
+        Err("effort must be one word of letters and digits".into())
+    }
 }
 
 /// The adapter for a provider id the frontend sent, or the refusal naming the

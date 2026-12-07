@@ -475,6 +475,7 @@ pub fn merge_options(
                 max_out: Some(l.max_out.clone()),
                 thinking: Some(l.thinking),
                 images: Some(l.images),
+                ..ModelMeta::default()
             },
         });
     }

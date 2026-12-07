@@ -1669,6 +1669,15 @@ impl Audit {
         ));
     }
 
+    /// A Codex lane's helper applied a queued model switch: the host's act,
+    /// on the ask a request made (`agent_model_switch`, audited then).
+    pub fn switched(&self, session: &str, a: &worktrees_core::codexlane::Applied) {
+        self.record(Record::new(
+            "switch",
+            json!({ "event": "applied", "session": session, "model": a.model, "effort": a.effort, "from_model": a.from_model, "from_effort": a.from_effort, "by": a.by }),
+        ));
+    }
+
     /// The listener is down. Open episodes end first, so their counts land.
     pub fn stopped(&self) {
         let mut st = guard(&self.st);

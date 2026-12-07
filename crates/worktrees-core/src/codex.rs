@@ -118,7 +118,7 @@ fn resume_id_in(root: &Path, cwd: &str) -> Option<String> {
 /// A rollout that holds turns and every one of them failed. Only a small file
 /// can be one (a refused start is about ten lines), so a large one is never
 /// read for this.
-fn only_failed(path: &Path) -> bool {
+pub fn only_failed(path: &Path) -> bool {
     const MAX: u64 = 64 * 1024;
     if std::fs::metadata(path).map(|m| m.len() > MAX).unwrap_or(true) {
         return false;

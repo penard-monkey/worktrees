@@ -65,7 +65,9 @@ pub struct SendRequest<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Delivery {
     /// Delivered into `session`; `outcome` says whether it was confirmed.
-    Typed { session: String, outcome: SendOutcome },
+    /// `fallback` is why a lane that has an app-server was typed into on its
+    /// screen instead (`codexdrive` did not answer): said, never silent.
+    Typed { session: String, outcome: SendOutcome, fallback: Option<String> },
     /// Refused outright: the reason, to hand back unchanged.
     Refused(String),
     /// This harness has its own bus and is not typed into. Used only when no
@@ -109,6 +111,13 @@ pub enum ResumeTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendOutcome {
     Submitted,
+    /// Codex on its app-server was idle: the message STARTED a turn
+    /// (`turn/start`), typed into no screen (`codexdrive::Sent::Started`).
+    Started,
+    /// Codex on its app-server was working: the message JOINED the running
+    /// turn (`turn/steer`), as a line typed into its terminal then does; Codex
+    /// reads it at its next step (`codexdrive::Sent::Steered`).
+    Steered,
     /// pi was mid-turn: the text left the composer and sits in pi's steering
     /// queue, delivered when the current step ends. Consumed, not yet read.
     Queued,
@@ -134,7 +143,7 @@ impl SendOutcome {
     /// The harness took the text: it is in the conversation or in its queue,
     /// and a retry would deliver it twice.
     pub fn confirmed(&self) -> bool {
-        matches!(self, Self::Submitted | Self::Queued)
+        matches!(self, Self::Submitted | Self::Queued | Self::Started | Self::Steered)
     }
 
     /// `note`, in the words of the harness that was typed into.
@@ -160,6 +169,8 @@ impl SendOutcome {
 
     pub fn note(&self) -> String {
         match self {
+            Self::Started => "Sent through Codex's app-server (no screen was typed into): it started a turn with it. Ask it to report back, then wait until: message.".into(),
+            Self::Steered => "Codex was working, so the message joined its running turn through its app-server (turn/steer), as a line typed into its terminal does: Codex reads it at its next step. Ask it to report back, then wait until: message.".into(),
             Self::Submitted => "Typed into its prompt and confirmed submitted; Codex queues it if a turn is running. Ask it to report back, then wait until: message.".into(),
             Self::Queued => "Typed while the agent was working and confirmed queued; it is delivered when the current step ends. Ask it to report back, then wait until: message.".into(),
             Self::Modal => "Codex opened an approval or a question while sending. No Enter was pressed into that prompt. The text may be sitting in its input; the user has to answer the prompt. Submission is not confirmed; the message copy is left unread if recorded. Submitting the composer later and reading messages can deliver the same instruction twice; check the composer and inbox before resending.".into(),
@@ -641,6 +652,32 @@ impl Adapter for Codex {
         crate::codex::latest_rollout(path).and_then(|r| activity::codex_tail(&r).0)
     }
 
+    /// The default row, plus how worktrees drives this lane: `driver`
+    /// `app-server` or `screen`, and `driver_reason` when it is the screen
+    /// (`codexlane::driver`): a fallback is said, never silent.
+    fn agents(&self, _scan: &Scan, _path: &str, reading: Option<&Activity>) -> Vec<serde_json::Value> {
+        reading
+            .map(|x| {
+                let mut v = serde_json::json!({
+                    "provider": self.provider().id,
+                    "state": x.state,
+                    "tmux": x.session,
+                    "last_done": x.last_done,
+                    "reason": x.reason,
+                });
+                if let Some(s) = &x.session {
+                    let d = crate::codexlane::driver(s);
+                    v["driver"] = serde_json::json!(d.word());
+                    if let Some(f) = d.fallback() {
+                        v["driver_reason"] = serde_json::json!(f);
+                    }
+                }
+                v
+            })
+            .into_iter()
+            .collect()
+    }
+
     fn send(&self, req: &SendRequest) -> Delivery {
         let codex = activity::codex_session_for(req.panes, req.canonical);
         // A modal (an approval, a plan-mode question) takes typed keys as its
@@ -649,6 +686,19 @@ impl Adapter for Codex {
         // into, and neither is one that has exited.
         if let Err(e) = may_type(self.provider().label, req.reading.state) {
             return Delivery::Refused(e);
+        }
+        // A lane on its own app-server is sent to through it: no screen is
+        // read or typed into. The screen stays the fallback, and says so.
+        let mut fallback = None;
+        if let Some(crate::codexlane::Mode::AppServer { .. }) = crate::codexlane::mode(&codex) {
+            match crate::codexdrive::send(&codex, req.typed, None, None) {
+                Ok(crate::codexdrive::Sent::Started { .. }) => return Delivery::Typed { session: codex, outcome: SendOutcome::Started, fallback: None },
+                Ok(crate::codexdrive::Sent::Steered { .. }) => return Delivery::Typed { session: codex, outcome: SendOutcome::Steered, fallback: None },
+                Err(e) if e == crate::codexdrive::ERR_WAITING => {
+                    return Delivery::Refused(format!("{codex}: {e}; a line would not answer it. Ask the user to answer it."));
+                }
+                Err(e) => fallback = Some(format!("its app-server did not take the message ({e}), so it was typed into the terminal")),
+            }
         }
         // Ownership by what the pane IS, not by its session's name: in this
         // place, and running codex. No fallback.
@@ -673,7 +723,7 @@ impl Adapter for Codex {
             || t0.elapsed().as_millis() as u64,
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         );
-        Delivery::Typed { session: codex, outcome }
+        Delivery::Typed { session: codex, outcome, fallback }
     }
 }
 
@@ -899,7 +949,7 @@ impl Adapter for Pi {
             || t0.elapsed().as_millis() as u64,
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         );
-        Delivery::Typed { session, outcome }
+        Delivery::Typed { session, outcome, fallback: None }
     }
 
 }
@@ -1074,7 +1124,7 @@ impl Adapter for Kimi {
             || t0.elapsed().as_millis() as u64,
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         );
-        Delivery::Typed { session, outcome }
+        Delivery::Typed { session, outcome, fallback: None }
     }
 }
 

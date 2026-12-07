@@ -11,8 +11,8 @@ import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
 
 import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
 import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
-import { hasUnreported, unreportedTitle } from "./lanemark";
-import { ModelPicker, defaultModel, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
+import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
+import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
@@ -1422,7 +1422,7 @@ function NewPlaceDialog({
    *  places/prefix/unborn and the branch list are all read afresh. */
   choices?: { root: string; name: string }[];
   onPickProject?: (root: string) => void;
-  onCreate: (branch: string, name: string, base: string, provider: Harness, model: string) => void;
+  onCreate: (branch: string, name: string, base: string, provider: Harness, model: string, effort: string) => void;
   onClose: () => void;
   onOpenPlace: (slug: string) => void;
   onInitialCommit: (repo: string) => Promise<void>;
@@ -1442,6 +1442,11 @@ function NewPlaceDialog({
   const [modelPick, setModelPick] = useState<{ h: Harness; m: string } | null>(
     initial?.model !== undefined ? { h: initial.provider, m: initial.model } : null);
   const model = modelPick?.h === provider ? modelPick.m : defaultModel(models, defaultModels[provider], provider);
+  // An effort holds only for the model it was picked for: a new model has its
+  // own levels, so the pick goes back to the model's default.
+  const efforts = effortsFor(models, model, provider);
+  const [effortPick, setEffortPick] = useState<{ h: Harness; m: string; e: string } | null>(null);
+  const effort = effortPick && effortPick.h === provider && effortPick.m === model && efforts.levels.includes(effortPick.e) ? effortPick.e : "";
   // Until this flips, the folder name MIRRORS the branch. Emptying the field
   // hands it back — which is what the hint under it says.
   const [touched, setTouched] = useState(!!initial?.name);
@@ -1582,7 +1587,7 @@ function NewPlaceDialog({
   const baseUsed = !b || !verdict || !!verdict.usesBase || verdict.outcome === "unknown";
   const modelMissing = NEEDS_MODEL[provider] && !model;
   const ready = !!b && !verdict?.blocking && !busy && !modelMissing && (!model || modelOk(model));
-  const submit = () => { if (ready) onCreate(b, sendName, base.trim(), provider, model); };
+  const submit = () => { if (ready) onCreate(b, sendName, base.trim(), provider, model, effort); };
 
   return (
     <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
@@ -1722,6 +1727,15 @@ function NewPlaceDialog({
                 {provider === "pi" && <PiTrustNote status={piStatus} />}
                 {provider === "kimi" && <KimiTrustNote status={kimiStatus} />}
               </div>
+
+              {efforts.levels.length > 1 && (
+                <div className="np-field">
+                  <span className="np-label">Effort</span>
+                  <EffortPicker levels={efforts.levels} dflt={efforts.dflt} value={effort} testid="nw-effort"
+                    disabled={busy} onChange={(e) => setEffortPick({ h: provider, m: model, e })} />
+                  <span className="np-hint">for this launch only; nothing is written to {HARNESS_LABEL[provider]}'s settings</span>
+                </div>
+              )}
 
               {/* The preview follows the VERDICT, not the fields. Saying "will
                   create <derived slug>" under a verdict that says an existing
@@ -7553,7 +7567,7 @@ function App() {
     return () => clearTimeout(t);
   }, [undo]);
 
-  const createPlace = async (repo: string, branch: string, name: string, base: string, provider: Harness, model: string) => {
+  const createPlace = async (repo: string, branch: string, name: string, base: string, provider: Harness, model: string, effort = "") => {
     if (!branch) return;
     if (!(await ensureCodexCli(provider))) return;
     // Dismiss the form and put a ghost row in the nav IMMEDIATELY — the click is
@@ -7568,7 +7582,7 @@ function App() {
     setNewBase("");
     setNewDraft(null);
     try {
-      const r = await runCmd("new_place", { repo, branch, base: base || null, name: name || null, provider, model: model || null });
+      const r = await runCmd("new_place", { repo, branch, base: base || null, name: name || null, provider, model: model || null, effort: effort || null });
       // Select core's ACTUAL final slug (origin/ stripped, holder-reuse applied);
       // fall back to the old derivation only if the backend didn't report one.
       if (r?.ok) { setActiveProvider(provider); setSel({ repo, slug: r.slug ?? label }); }
@@ -8996,7 +9010,7 @@ function App() {
       {hasUnreported(p.unreported_finish) && (
         <span className="g g-unrep" data-testid={`unreported|${p.slug}`} role="img" aria-label={unreportedTitle(p.unreported_finish, ago(p.unreported_finish.finished))} title={unreportedTitle(p.unreported_finish, ago(p.unreported_finish.finished))}>
           <span className="g-unrep-dot" aria-hidden />
-          <span className="g-unrep-text">unreported</span>
+          <span className="g-unrep-text">{unreportedLabel(p.unreported_finish)}</span>
         </span>
       )}
     </>;
@@ -10394,7 +10408,7 @@ function App() {
           onPickProject={(root) => { setNewFor(root); setNewBase(""); setNewDraft(null); }}
           defaultProvider={settings.default_provider}
           defaultModels={settings.default_models}
-          onCreate={(b, n, ba, provider, model) => createPlace(newFor, b, n, ba, provider, model)}
+          onCreate={(b, n, ba, provider, model, effort) => createPlace(newFor, b, n, ba, provider, model, effort)}
           onClose={() => { setNewFor(null); setNewBase(""); setNewDraft(null); }}
           onOpenPlace={(slug) => {
             setNewFor(null); setNewBase(""); setNewDraft(null);

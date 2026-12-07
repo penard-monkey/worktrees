@@ -101,6 +101,15 @@ pub struct Finish {
     pub commits: Vec<String>,
     /// Who the lane's reports route to.
     pub reports_to: String,
+    /// The lane's last turn ended in an error: Codex's own words. A failed
+    /// turn is no finished work, but a lane that stopped on one and said
+    /// nothing is exactly the silence this exists to end (2026-12-06: a lane
+    /// on an unknown model died in two seconds and nobody was told).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    /// Every turn it ran failed: it never started on its brief.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub never_started: bool,
 }
 
 impl Finish {
@@ -118,6 +127,15 @@ impl Finish {
             (n, Some(_)) => format!("{n} commit{} ahead: {}", if n == 1 { "" } else { "s" }, self.commits.join(", ")),
             (n, None) => format!("{n} commit{} ahead", if n == 1 { "" } else { "s" }),
         };
+        if let Some(why) = &self.failed {
+            let head = if self.never_started { "did not start" } else { "stopped on an error" };
+            // Codex's message ends a sentence of its own.
+            let why = why.trim_end().trim_end_matches('.');
+            return format!(
+                "Lane {} {head} {age} ago ({work}): {why}. Check it: place_status {}, then reopen it on another model or message it.",
+                self.lane, self.lane
+            );
+        }
         format!(
             "Lane {}{what} {age} ago ({work}) and has not reported. Check it: place_status {}, then read its terminal or message it.",
             self.lane, self.lane
@@ -130,6 +148,22 @@ fn age(secs: i64) -> String {
         s if s < 90 => format!("{s}s"),
         s if s < 90 * 60 => format!("{}m", (s + 30) / 60),
         s => format!("{}h", (s + 1800) / 3600),
+    }
+}
+
+/// A Codex lane's newest turn, when it failed: when, Codex's words, and
+/// whether every turn of the rollout failed (it never started).
+struct Failed {
+    at: Option<i64>,
+    message: String,
+    only: bool,
+}
+
+fn codex_failed_turn(path: &str) -> Option<Failed> {
+    let rollout = crate::codex::latest_rollout(path)?;
+    match activity::codex_tail(&rollout).1? {
+        crate::codex::Turn::Failed { at, message, .. } => Some(Failed { at, message: format!("Codex stopped with an error: {message}"), only: crate::codex::only_failed(&rollout) }),
+        _ => None,
     }
 }
 
@@ -284,14 +318,24 @@ impl<'a> Reader<'a> {
             return None;
         }
         let act = self.activity(lane, &path);
-        let turn = match act.provider {
-            Some("claude") | None => claude,
-            Some(_) => act.last_done.map(|d| Turn { started: None, ended: d, sent: false }),
+        // A Codex turn that FAILED has no completion stamp (`codex_state`), so
+        // it is dated from the failure itself and carries Codex's words.
+        let failure = (act.provider == Some("codex") && act.reason.as_deref().is_some_and(|r| r.starts_with("failed:")))
+            .then(|| codex_failed_turn(&path))
+            .flatten();
+        let turn = match (act.provider, &failure) {
+            (Some("claude") | None, _) => claude,
+            (Some(_), Some(f)) => f.at.map(|d| Turn { started: None, ended: d, sent: false }),
+            (Some(_), None) => act.last_done.map(|d| Turn { started: None, ended: d, sent: false }),
         };
         let facts = Facts { briefed: true, brief_at, state: act.state, turn, reports, now: self.now };
         let finished = unreported(&facts)?;
         let (ahead, commits) = self.commits(&path);
-        Some(Finish { lane: lane.to_string(), finished, ended: act.state == State::None, ahead, commits, reports_to: to.to_string() })
+        let (failed, never_started) = match failure {
+            Some(f) => (Some(f.message), f.only),
+            None => (None, false),
+        };
+        Some(Finish { lane: lane.to_string(), finished, ended: act.state == State::None, ahead, commits, reports_to: to.to_string(), failed, never_started })
     }
 
     /// The transcript of the lane's Claude: the live probe's session, else the
@@ -370,11 +414,16 @@ pub struct Mark {
     pub ended: bool,
     pub ahead: u32,
     pub reports_to: String,
+    /// Codex's words for the error its last turn ended in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub never_started: bool,
 }
 
 impl From<&Finish> for Mark {
     fn from(f: &Finish) -> Mark {
-        Mark { finished: f.finished, ended: f.ended, ahead: f.ahead, reports_to: f.reports_to.clone() }
+        Mark { finished: f.finished, ended: f.ended, ahead: f.ahead, reports_to: f.reports_to.clone(), failed: f.failed.clone(), never_started: f.never_started }
     }
 }
 
@@ -703,7 +752,23 @@ mod tests {
     }
 
     fn finish(lane: &str, at: i64) -> Finish {
-        Finish { lane: lane.into(), finished: at, ended: false, ahead: 1, commits: vec!["b0342698".into()], reports_to: "(main)".into() }
+        Finish { lane: lane.into(), finished: at, ended: false, ahead: 1, commits: vec!["b0342698".into()], reports_to: "(main)".into(), failed: None, never_started: false }
+    }
+
+    #[test]
+    fn a_lane_that_stopped_on_an_error_says_so_in_codexs_words() {
+        let why = "Codex stopped with an error: The 'astra' model is not supported when using Codex with a ChatGPT account.";
+        let never = Finish { failed: Some(why.into()), never_started: true, ahead: 0, commits: vec![], ..finish("lane-x", NOW - 120) };
+        assert_eq!(
+            never.line(NOW),
+            "Lane lane-x did not start 2m ago (no commits): Codex stopped with an error: The 'astra' model is not supported when using Codex with a ChatGPT account. Check it: place_status lane-x, then reopen it on another model or message it."
+        );
+        let later = Finish { failed: Some(why.into()), ..finish("lane-y", NOW - 60) }.line(NOW);
+        assert!(later.starts_with("Lane lane-y stopped on an error 60s ago (1 commit ahead: b0342698): Codex stopped"), "{later}");
+        let mark = serde_json::to_value(Mark::from(&never)).unwrap();
+        assert_eq!((mark["failed"].as_str(), mark["never_started"].as_bool()), (Some(why), Some(true)));
+        let plain = serde_json::to_value(Mark::from(&finish("z", NOW))).unwrap();
+        assert!(plain.get("failed").is_none() && plain.get("never_started").is_none(), "{plain}");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // The agent rows — `agent_prompt`, `agent_answer`, `agent_answer_text`,
-// `agent_answer_many`, `agent_send`, `agent_interrupt`, `agent_turns`,
+// `agent_answer_many`, `agent_send`, `agent_interrupt`, `agent_model_switch`, `agent_turns`,
 // `agent_attach`, `agent_commands`, `agent_command` (iOS MVP §2.4, S6–S11,
 // feat/actionable-prompts, feat/chat-interrupt, feat/chat-attachments and
 // feat/chat-slash-commands) — say
@@ -51,6 +51,9 @@ const ROWS = {
   agent_send: "instruct, place(repo, slug), session_of(session, repo, slug)",
   // A stop is one key, Esc, but it drives the agent: `instruct`, like a line.
   agent_interrupt: "instruct, place(repo, slug)",
+  // A Codex lane's model or effort, queued until the running turn ends
+  // (owner, 2026-12-06): it changes what the agent runs, so `instruct`.
+  agent_model_switch: "instruct, place(repo, slug), opt(session_of(session, repo, slug))",
   // A file for the agent (docs/proposals/chat-attachments.md): it leads to
   // the agent reading it, so `instruct` — never `write`, which would drop the
   // step-up and the drive-class audit budget.

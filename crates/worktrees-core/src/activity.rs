@@ -34,6 +34,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 use crate::codex::{self, Turn};
+use crate::{codexdrive, codexlane};
 use crate::{agent, tmux, Project};
 
 /// How much of a rollout's end is read per growth for its MODEL. Matches the
@@ -482,6 +483,25 @@ pub fn codex_activity(panes: &tmux::PaneList, canonical: &str, path: &str) -> Op
         return None;
     }
     let turn = codex::latest_rollout(path).and_then(|r| codex_tail(&r).1);
+    // A lane on its own app-server is read through it: the protocol's status,
+    // not the rollout's last line or the screen's footer, and its pane is not
+    // captured. The rollout still dates the last turn and words a failure.
+    let lane = codexlane::mode(&name);
+    if let Some(codexlane::Mode::AppServer { .. }) = lane {
+        if let Some(i) = crate::codexdrive::info(&name) {
+            let last_done = codex_state(turn.as_ref(), None).1;
+            let (state, reason) = match &i.status {
+                codexdrive::Status::Idle => (State::Idle, codex_failure(turn.as_ref())),
+                codexdrive::Status::Active { .. } => match i.status.waiting() {
+                    Some(why) => (State::Waiting, Some(why.to_string())),
+                    None => (State::Busy, None),
+                },
+                codexdrive::Status::SystemError => (State::Idle, codex_failure(turn.as_ref()).or_else(|| Some("failed: its last turn ended in an error".into()))),
+                codexdrive::Status::Other(o) => (State::Unknown, Some(format!("its app-server reports a state this build does not know ({o})"))),
+            };
+            return Some(Activity { provider: Some("codex"), state, last_done, session: Some(name), reason });
+        }
+    }
     let capture = if codex_needs_pane(turn.as_ref()) {
         capture_chain(&name, &[(path.to_string(), name.clone())]).into_iter().next()
     } else {
@@ -489,11 +509,16 @@ pub fn codex_activity(panes: &tmux::PaneList, canonical: &str, path: &str) -> Op
     };
     let pane = capture.as_ref().map(|(_, cmd, screen)| codex_pane(cmd, screen));
     let (state, last_done) = codex_state(turn.as_ref(), pane);
-    let reason = capture
+    let mut reason = capture
         .as_ref()
         .filter(|_| state == State::Waiting)
         .and_then(|(_, _, screen)| waiting_reason("codex", screen))
         .or_else(|| codex_failure(turn.as_ref()));
+    // A lane with a server that did not answer above: read from the screen,
+    // and said.
+    if let Some(codexlane::Mode::AppServer { .. }) = lane {
+        reason = reason.or_else(|| Some("its app-server did not answer; read from the screen".into()));
+    }
     Some(Activity { provider: Some("codex"), state, last_done, session: Some(name), reason })
 }
 

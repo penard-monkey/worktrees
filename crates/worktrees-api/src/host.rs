@@ -101,6 +101,24 @@ pub struct Hooks {
     /// The engine typed its wake line into an idle workspace chat
     /// (`workspacewake`): no request did. Serve writes it to its audit log.
     pub on_wake: Option<Box<dyn Fn(&crate::workspacewake::WakeNote) + Send + 'static>>,
+    /// A Codex lane's helper applied a queued model switch (`codexlane`):
+    /// the request was audited when it was made, the switch is when it lands.
+    pub on_switch: Option<Box<dyn Fn(&str, &worktrees_core::codexlane::Applied) + Send + 'static>>,
+}
+
+/// The applied switches not yet handed to [`Hooks::on_switch`]: each one
+/// once, keyed by its lane and its stamp. One applied before this engine
+/// started is not reported (a restarted serve would record it twice).
+fn new_switches(seen: &mut std::collections::HashSet<(String, i64)>, since: i64, all: Vec<(String, Vec<worktrees_core::codexlane::Applied>)>) -> Vec<(String, worktrees_core::codexlane::Applied)> {
+    let mut out = Vec::new();
+    for (session, list) in all {
+        for a in list {
+            if a.at >= since && seen.insert((session.clone(), a.at)) {
+                out.push((session.clone(), a));
+            }
+        }
+    }
+    out
 }
 
 /// Start the engine's background work for `ctx`, and return the poll thread.
@@ -154,6 +172,8 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     let mut last_ideas: Option<crate::watch::IdeaSessions> = None;
     let mut last_chats: Option<crate::watch::WorkspaceSessions> = None;
     let mut wakes = crate::workspacewake::Wakes::default();
+    let mut switches_seen = std::collections::HashSet::new();
+    let started_at = worktrees_core::sysclock::now_epoch();
     let mut last_models: Option<Vec<(i32, Option<String>)>> = None;
     let mut ticks: u32 = 0;
     // The finish cache's own safety beat (every ~30 s), as the re-list's.
@@ -387,6 +407,11 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
                 }
             }
         }
+        if let Some(f) = &hooks.on_switch {
+            for (session, a) in new_switches(&mut switches_seen, started_at, worktrees_core::codexlane::applied_all()) {
+                f(&session, &a);
+            }
+        }
         // After the chats, so who is live is read in the same beat.
         let live = last_chats.as_ref().map(crate::watch::WorkspaceSessions::by_workspace).unwrap_or_default();
         // Project requests: pushed when the file moves, and the live read
@@ -545,6 +570,16 @@ pub fn stop(ctx: &Ctx) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_applied_switch_is_reported_once_and_never_one_from_before_the_engine() {
+        let a = |at: i64| worktrees_core::codexlane::Applied { model: Some("m".into()), effort: None, from_model: None, from_effort: None, at, by: "console".into(), thread: "t".into() };
+        let mut seen = std::collections::HashSet::new();
+        let all = || vec![("s1".to_string(), vec![a(90), a(110)]), ("s2".to_string(), vec![a(110)])];
+        let first = new_switches(&mut seen, 100, all());
+        assert_eq!(first.iter().map(|(s, x)| (s.as_str(), x.at)).collect::<Vec<_>>(), vec![("s1", 110), ("s2", 110)]);
+        assert!(new_switches(&mut seen, 100, all()).is_empty(), "the next tick reports nothing again");
+    }
     use super::*;
 
     /// `stop` on a fresh `Ctx` touches only its own config dir and returns:

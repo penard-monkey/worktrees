@@ -18,6 +18,7 @@ pub mod config;
 pub mod claudename;
 pub mod codex;
 pub mod codexmodels;
+pub mod codexdrive;
 pub mod codexlane;
 pub mod codexrpc;
 pub mod codexproto;

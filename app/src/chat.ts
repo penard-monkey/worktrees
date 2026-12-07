@@ -76,7 +76,33 @@ export type AskedStep = Extract<Step, { kind: "question" | "permission" | "plan"
 /** `agent_turns`' answer; `reason` only when no agent is running. */
 /** `ended`: an idea conversation read from its transcript with no session
  *  running (phase S), read-only. */
-export type AgentTurns = { harness?: string; session?: string; turns: Turn[]; more: boolean; note: string; reason?: string; ended?: boolean; not_started?: boolean };
+export type AgentTurns = {
+  harness?: string; session?: string; turns: Turn[]; more: boolean; note: string; reason?: string; ended?: boolean; not_started?: boolean;
+  /** A Codex lane: driven through its own app-server, or its screen and why (`driver_reason`). */
+  driver?: "app-server" | "screen"; driver_reason?: string;
+  /** A Codex lane's queued model switch, applied when the running turn ends, and the last one applied. */
+  switch_pending?: ModelSwitch | null; switched?: ModelSwitched | null;
+};
+
+/** `agent_model_switch`'s queued change (`codexlane::Switch`). */
+export type ModelSwitch = { model?: string | null; effort?: string | null; at: number; by: string };
+/** One the lane's helper applied (`codexlane::Applied`). */
+export type ModelSwitched = { model?: string | null; effort?: string | null; from_model?: string | null; from_effort?: string | null; at: number; by: string };
+
+/** "gpt-x, effort high" / "effort low" / "gpt-x" — the host's `switch_words`. */
+export const switchWords = (s: { model?: string | null; effort?: string | null }) =>
+  [s.model, s.effort ? `effort ${s.effort}` : null].filter(Boolean).join(", ");
+
+/** Queue (or `cancel`) a Codex lane's model or effort change (`agent_model_switch`):
+ *  the host applies it when the running turn ends and never interrupts it. */
+export async function switchModel(t: Target, pick: { model?: string; effort?: string; cancel?: boolean }): Promise<string> {
+  const r = await invoke<{ note: string }>("agent_model_switch", {
+    repo: t.repo, slug: t.slug, session: t.session || null,
+    model: pick.model || null, effort: pick.effort || null, cancel: pick.cancel ?? null,
+  });
+  void loadTurns(t);
+  return r.note;
+}
 /** `prompt::Choice`. `checked` marks a multi-select's box; `text` a choice
  *  that takes free text: `field` IS a text field, `amend` takes an optional
  *  note. `host_only: "text"` on a field means it is empty. `preview` is what
