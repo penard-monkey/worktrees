@@ -300,6 +300,10 @@ pub const EVENTS: &[(&str, Event)] = &[
     // sessions, by name (`worktrees_api::watch::WorkspaceSessions`). Desktop
     // only.
     ("workspaces:sessions", Event::Console),
+    // `{requests}`: every pending project request of every workspace, with
+    // its workspace's name and its asker (`worktrees_api::projectrequests`,
+    // `workspace-chat-powers.md` §11.1). Desktop only, like their rows.
+    ("workspaces:requests", Event::Console),
     // `keepawake::State`: the host's sleep hold, which `get_keep_awake`
     // answers for any device (`read`, host-wide, no project in it).
     ("keep_awake:changed", Event::Everyone),
@@ -356,7 +360,7 @@ pub fn is_one_shot(event: &str) -> bool {
 /// `list_drafts`. `ideas:sessions` is the idea conversations' live, busy
 /// and waiting sets, the companion's dots: the same shape of state. `workspaces:sessions` is
 /// its twin for the workspaces' chats.
-pub const SNAPSHOT: &[&str] = &["sessions:busy", "ideas:sessions", "workspaces:sessions"];
+pub const SNAPSHOT: &[&str] = &["sessions:busy", "ideas:sessions", "workspaces:sessions", "workspaces:requests"];
 
 /// `event`'s row in [`SNAPSHOT`], for the `'static` name a cache keys on.
 pub fn snapshot(event: &str) -> Option<&'static str> {
@@ -587,7 +591,7 @@ mod tests {
         let store = worktrees_core::workspaces::Workspace {
             id: "w".into(),
             name: "n".into(),
-            projects: vec![worktrees_core::workspaces::ProjectRef { root: "/r/a".into(), extra: Default::default() }],
+            projects: vec![worktrees_core::workspaces::ProjectRef { root: "/r/a".into(), ..Default::default() }],
             color: Some("red".into()),
             plan: Some("p".into()),
             ideas: vec!["i".into()],

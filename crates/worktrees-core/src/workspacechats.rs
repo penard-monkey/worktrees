@@ -992,6 +992,13 @@ fn settings_with(w: &crate::workspaces::Workspace, src: &Sources, docs: bool) ->
     if let Ok(root) = ideas_rule(src) {
         deny.push(format!("Edit(/{root}/**)"));
     }
+    // The rules Claude reloads live are the engine's (`write_live_rules_at`):
+    // a chat may not write its own.
+    if let Ok(dot) = plain_path(&crate::wsfolder::resolved(src.root).join(&w.id).join(LIVE_DIR)) {
+        if crate::ulid::is_valid(&w.id) {
+            deny.push(format!("Edit(/{dot}/**)"));
+        }
+    }
     // The engine's own state is beside the chat's folder, not in it.
     if let Ok(engine) = plain_path(&crate::wsfolder::resolved(src.root).join(crate::wsfolder::ENGINE_DIR)) {
         deny.push(format!("Edit(/{engine}/**)"));
@@ -1011,6 +1018,83 @@ fn settings_with(w: &crate::workspaces::Workspace, src: &Sources, docs: bool) ->
         return Err(format!("this workspace has too many projects and documents for one chat's permission rules ({} of at most {SETTINGS_MAX} bytes): take some out", text.len()));
     }
     Ok(text)
+}
+
+/// Claude's project settings folder, in a workspace's folder.
+pub const LIVE_DIR: &str = ".claude";
+/// The settings file in it that the engine keeps. `settings.local.json` is
+/// Claude's own: the person's "don't ask again" answers go there.
+pub const LIVE_FILE: &str = "settings.json";
+/// What the engine put in [`LIVE_FILE`] last, in its own half.
+const LIVE_RECORD: &str = "live-rules.json";
+
+/// Keep `<workspace folder>/.claude/settings.json` holding the same
+/// permission rules as a launch now ([`settings`]). Claude 2.1.337 reloads
+/// that file live (measured, `workspace-chat-powers.md` §11.2), so a project
+/// added to the workspace is read by its running chats at once. Every key and
+/// rule a person put there is kept: only the rules the engine wrote last time
+/// ([`LIVE_RECORD`]) are taken out before the new ones go in. Refused, in
+/// words, with nothing written, for a file that is not a JSON object and for a
+/// `.claude` that is not a real folder. Answers whether it wrote.
+pub fn write_live_rules_at(root: &Path, w: &crate::workspaces::Workspace, src: &Sources) -> Result<bool, String> {
+    let folder = folder_at(root, &w.id)?;
+    let dir = folder.join(LIVE_DIR);
+    let file = dir.join(LIVE_FILE);
+    let ours: Value = serde_json::from_str(&settings(w, src)?).map_err(|e| e.to_string())?;
+    let rules = |v: &Value, k: &str| -> Vec<String> { v["permissions"][k].as_array().map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect()).unwrap_or_default() };
+    match fs::symlink_metadata(&dir) {
+        Ok(m) if m.file_type().is_dir() => {}
+        Ok(_) => return Err(format!("{} is a link or a file, not a folder: the engine writes no rules through it", dir.display())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if fs::symlink_metadata(&folder).is_err() {
+                make_at(root, &w.id)?;
+            }
+            crate::fsx::make_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    }
+    let mut v: Value = match fs::read(&file) {
+        Ok(b) if b.iter().all(u8::is_ascii_whitespace) => Value::Object(Map::new()),
+        Ok(b) => match serde_json::from_slice::<Value>(&b) {
+            Ok(v) if v.is_object() => v,
+            _ => return Err(format!("{} is not a JSON object: the engine leaves it as it is, and a running chat reads only the rules it was launched with", file.display())),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Value::Object(Map::new()),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    if v.get("permissions").is_some_and(|p| !p.is_object()) {
+        return Err(format!("{}: its permissions are not an object: the engine leaves it as it is", file.display()));
+    }
+    let engine = crate::wsfolder::engine_dir_at(root, &w.id)?;
+    let record = engine.join(LIVE_RECORD);
+    let last: Value = fs::read(&record).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let before = v.clone();
+    for k in ["allow", "deny"] {
+        let (was, now) = (rules(&last, k), rules(&ours, k));
+        let mut list: Vec<String> = rules(&v, k).into_iter().filter(|r| !was.contains(r) && !now.contains(r)).collect();
+        list.extend(now);
+        if list.is_empty() {
+            if let Some(p) = v.get_mut("permissions").and_then(Value::as_object_mut) {
+                p.remove(k);
+            }
+        } else {
+            v["permissions"][k] = Value::from(list);
+        }
+    }
+    if v.get("permissions").is_some_and(|p| p.as_object().is_some_and(|o| o.is_empty())) {
+        v.as_object_mut().map(|o| o.remove("permissions"));
+    }
+    let wrote = v != before || !file.exists();
+    if wrote {
+        let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+        crate::fsx::write_atomic(&file, text.as_bytes(), None).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    let mine = serde_json::json!({ "permissions": { "allow": rules(&ours, "allow"), "deny": rules(&ours, "deny") } });
+    if last != mine {
+        crate::wsfolder::make_engine_at(root, &w.id)?;
+        crate::fsx::write_atomic(&record, mine.to_string().as_bytes(), Some(std::os::unix::fs::PermissionsExt::from_mode(0o600))).map_err(|e| format!("{}: {e}", record.display()))?;
+    }
+    Ok(wrote)
 }
 
 /// One place in `context.md`.
@@ -1549,6 +1633,9 @@ pub fn launch_at(root: &Path, ideas: &Path, w: &crate::workspaces::Workspace, co
     let settings = settings(w, &src)?;
     let given = access(w, &src)?;
     let c = find_at(root, &w.id, conv)?;
+    // The rules Claude reloads live, current before it starts: a project
+    // added later reaches them the same way (`write_live_rules_at`).
+    write_live_rules_at(root, w, &src).map_err(|e| format!("{e}. Fix or remove that file to start a chat"))?;
     let session = session_name(&c.id);
     let opener = match how {
         Start::Fresh => Some(opener(&c.id)),
@@ -2348,11 +2435,12 @@ mod tests {
             serde_json::json!([format!("Read(/{pf})"), format!("Read(/{lf})"), format!("Read(/{})", path(&into_file))]),
             "one rule a file, a file once"
         );
-        assert_eq!(v["permissions"]["deny"], serde_json::json!([format!("Edit(/{}/**)", dir.display()), format!("Edit(/{}/ws/.engine/**)", top.display())]));
+        assert_eq!(v["permissions"]["deny"], serde_json::json!([format!("Edit(/{}/**)", dir.display()), format!("Edit(/{}/ws/{}/.claude/**)", top.display(), w.id), format!("Edit(/{}/ws/.engine/**)", top.display())]));
         assert!(!s.contains(&stranger.file) && !s.contains("od(d)"), "{s}");
         // Nothing linked: nothing allowed, and the folder still not written.
-        let none = settings(&workspace(&[]), &src).unwrap();
-        assert_eq!(none, format!(r#"{{"autoMemoryEnabled":false,"permissions":{{"allow":[],"deny":["Edit(/{}/**)","Edit(/{}/ws/.engine/**)"]}}}}"#, dir.display(), top.display()));
+        let empty = workspace(&[]);
+        let none = settings(&empty, &src).unwrap();
+        assert_eq!(none, format!(r#"{{"autoMemoryEnabled":false,"permissions":{{"allow":[],"deny":["Edit(/{}/**)","Edit(/{}/ws/{}/.claude/**)","Edit(/{}/ws/.engine/**)"]}}}}"#, dir.display(), top.display(), empty.id, top.display()));
         // A folder not made yet is denied by the path it will have.
         let later = top.join("later");
         assert!(settings(&w, &Sources { ideas: &later, ..src }).unwrap().contains(&format!("Edit(/{}/**)", later.display())));
@@ -2408,6 +2496,16 @@ mod tests {
 
     /// [`settings`] with an ideas folder no rule can name, so a test that is
     /// about projects says only projects.
+    trait TapId {
+        fn tap_id(self, id: &str) -> Self;
+    }
+    impl TapId for crate::workspaces::Workspace {
+        fn tap_id(mut self, id: &str) -> Self {
+            self.id = id.to_string();
+            self
+        }
+    }
+
     fn rules(w: &crate::workspaces::Workspace, reg: &crate::registry::Registry) -> Result<String, String> {
         settings(w, &Sources { root: Path::new("/no/ws*s"), ideas: Path::new("/no/st*r"), reg })
     }
@@ -2550,6 +2648,66 @@ mod tests {
         );
         // A private project nobody put in the workspace is not this chat's.
         assert!(!rules(&workspace(&[&a]), &reg).unwrap().contains(&format!("Read(/{rp}/**)")));
+        let _ = fs::remove_dir_all(&top);
+    }
+
+    /// The engine keeps the workspace folder's `.claude/settings.json` (owner,
+    /// 2026-12-06, `workspace-chat-powers.md` §11.2): Claude reloads it live,
+    /// so a project added is read at once. A chat may not edit `.claude/`
+    /// there. What a person put in the file is kept: only the rules the engine
+    /// added last time are taken out and the new ones put in. A file that is
+    /// not a JSON object, or a `.claude` that is a link, is refused in words.
+    #[test]
+    fn the_workspace_folders_rules_file_is_the_engines_and_keeps_a_persons_keys() {
+        let top = fs::canonicalize(tmp("liverules")).unwrap();
+        let (a, b) = (top.join("a"), top.join("b"));
+        for d in [&a, &b] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let root = top.join("workspaces");
+        let ideas = top.join("ideas");
+        let reg = crate::registry::Registry { projects: vec![project(&a, false), project(&b, false)], ..Default::default() };
+        let mut w = workspace(&[&a]);
+        w.id = crate::ulid::new();
+        crate::wsfolder::make_at(&root, &w.id).unwrap();
+        let src = Sources { root: &root, ideas: &ideas, reg: &reg };
+        let file = folder_at(&root, &w.id).unwrap().join(".claude/settings.json");
+        let dot = format!("Edit(/{}/{}/.claude/**)", root.display(), w.id);
+        assert!(settings(&w, &src).unwrap().contains(&dot), "the launch denies editing .claude/");
+        assert!(write_live_rules_at(&root, &w, &src).unwrap(), "written");
+        let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(v["permissions"]["allow"].as_array().unwrap().iter().any(|r| r == &Value::from(format!("Read(/{}/**)", a.display()))), "{v}");
+        assert!(v["permissions"]["deny"].as_array().unwrap().iter().any(|r| r == &Value::from(dot.clone())), "{v}");
+        assert!(!write_live_rules_at(&root, &w, &src).unwrap(), "unchanged: not written again");
+        // A person adds a key and a rule of their own; the workspace gains b.
+        let mut mine = v.clone();
+        mine["model"] = Value::from("x");
+        mine["permissions"]["allow"].as_array_mut().unwrap().push(Value::from("Bash(ls:*)"));
+        fs::write(&file, mine.to_string()).unwrap();
+        w = workspace(&[&a, &b]).tap_id(&w.id);
+        assert!(write_live_rules_at(&root, &w, &src).unwrap());
+        let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let allow: Vec<&str> = v["permissions"]["allow"].as_array().unwrap().iter().filter_map(|r| r.as_str()).collect();
+        assert_eq!(v["model"], Value::from("x"), "a person's key is kept");
+        assert!(allow.contains(&"Bash(ls:*)"), "a person's rule is kept: {allow:?}");
+        assert!(allow.contains(&format!("Read(/{}/**)", b.display()).as_str()), "the new project: {allow:?}");
+        // b leaves: its rule goes, the person's stays.
+        w = workspace(&[&a]).tap_id(&w.id);
+        write_live_rules_at(&root, &w, &src).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains(&format!("Read(/{}/**)", b.display())) && text.contains("Bash(ls:*)"), "{text}");
+        // Not an object: refused, left as it is.
+        fs::write(&file, "not json").unwrap();
+        assert!(write_live_rules_at(&root, &w, &src).unwrap_err().contains("not a JSON object"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "not json");
+        // A link where `.claude` is: refused, nothing written behind it.
+        let dir = file.parent().unwrap().to_path_buf();
+        fs::remove_dir_all(&dir).unwrap();
+        let elsewhere = top.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+        assert!(write_live_rules_at(&root, &w, &src).unwrap_err().contains("link"));
+        assert!(!elsewhere.join("settings.json").exists());
         let _ = fs::remove_dir_all(&top);
     }
 
