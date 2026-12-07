@@ -7077,6 +7077,26 @@ mod tests {
         let inside = f.root.join("x").to_string_lossy().into_owned();
         assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": inside, "why": "y" }))).contains("not a folder this chat can ask for"));
         assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://u:t@h.example/a/b.git", "why": "y" }))).contains("password"));
+        // Inside a registered project's tree (its places live there), or the
+        // ideas folder: refused (owner, 2026-12-06).
+        std::fs::create_dir_all(f.sc.root.join("sub")).unwrap();
+        let sub = f.sc.root.join("sub").to_string_lossy().into_owned();
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": sub, "why": "y" }))).contains("inside the project proj"));
+        let idea_dir = f.ideas.join("x").to_string_lossy().into_owned();
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": idea_dir, "why": "y" }))).contains("not a folder this chat can ask for"));
+        let r = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        assert!(says(&r).contains("notification") && says(&r).contains("wait"), "the chat is told how it learns the answer: {}", says(&r));
+        let asked = worktrees_core::projreq::find_at(&f.ws_file, &f.ws, body(&r)["request"].as_str().unwrap()).unwrap();
+        assert_eq!(asked.asker.as_ref().map(|a| (a.kind.as_str(), a.title.as_str())), Some(("chat", "Chat 1")), "who asked, for the app's card and added_by");
+        // wait until: request, answered by a decline in the app.
+        let rid = body(&r)["request"].as_str().unwrap().to_string();
+        let w = call(&mut s, "wait", serde_json::json!({ "until": "request", "request": rid, "timeout_s": 0 }));
+        assert_eq!(body(&w)["event"], serde_json::json!("timeout"), "{}", says(&w));
+        let files = worktrees_api::plans::Files { ideas: f.ideas.clone(), ws: f.ws_file.clone(), reg: f.reg.clone() };
+        worktrees_api::projectrequests::answer_in(&files, &f.ws, &rid, "decline", None).unwrap();
+        let w = call(&mut s, "wait", serde_json::json!({ "until": "request", "request": rid, "timeout_s": 0 }));
+        assert_eq!((body(&w)["event"].clone(), body(&w)["state"].clone()), (serde_json::json!("answered"), serde_json::json!("declined")), "{}", says(&w));
         let r = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
         assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
         let again = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
