@@ -12,7 +12,15 @@
 //! - **Each call asks again**: the record, the ideas and `workspaces.json`.
 //! - **It may edit** its idea (by live id, so a merge follows it), the ideas
 //!   it made (`Conversation::made`, written by `idea_create`) and the plans
-//!   whose `plan_of:` names its idea. Never a file it can write decides that.
+//!   whose `plan_of:` names its idea. Those answers come from files in its
+//!   own cwd: the record `.desk/<idea>/sessions.json` (the pin and `made`),
+//!   the ideas' `id:` lines and their history. The launch denies its file
+//!   tools `Edit` on the records and `.history/` (`ideasessions::
+//!   conv_settings`), but NOT the ideas themselves, which are its work. So
+//!   this scope holds the MCP tools, not a determined agent: its shell can
+//!   edit any of those files, or start this server with another
+//!   conversation's name. That is the workspace mode's posture too (an agent
+//!   with a shell is not contained by MCP scope; §11.5).
 //! - **Its workspaces** are those whose `ideas` link its idea. In their
 //!   projects it acts as a workspace chat does (`workspacechats::answered`'s
 //!   act rule: registered, not private, its folder there), so a project
@@ -167,7 +175,7 @@ impl IdeaMode {
         let mut out = Vec::new();
         for w in self.workspaces(n)? {
             let reg = self.registry(&w)?;
-            for a in chats::answered(chats::project_reads(&w, &reg), None) {
+            for a in chats::answered(chats::project_reads(&w, &reg), None, &[]) {
                 if !a.read.private {
                     out.push((w.clone(), a));
                 }
@@ -513,7 +521,7 @@ impl IdeaMode {
         let mut rows = Vec::new();
         for w in self.workspaces(n)? {
             let reg = self.registry(&w)?;
-            let projects: Vec<Value> = chats::answered(chats::project_reads(&w, &reg), None)
+            let projects: Vec<Value> = chats::answered(chats::project_reads(&w, &reg), None, &[])
                 .into_iter()
                 .filter(|p| !p.read.private)
                 .map(|p| {

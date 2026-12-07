@@ -288,12 +288,37 @@ pub fn conv_env(root: &Path, conv: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// The session's own `--settings`: the ideas folder's `.claude/` is not the
-/// conversation's to write, because Claude reloads the rules there live
-/// (measured, 2.1.337). `None` for a folder no rule can name.
-pub fn conv_settings(root: &Path) -> Option<String> {
-    let dot = crate::workspacechats::rule_path(&crate::wsfolder::resolved(root).join(".claude")).ok()?;
-    Some(serde_json::json!({ "permissions": { "deny": [format!("Edit(/{dot}/**)")] } }).to_string())
+/// The session's own `--settings`: the files that decide a conversation's
+/// rules and reach are not its file tools' to write.
+/// - the ideas folder's `.claude/` (Claude reloads the rules there live,
+///   measured on 2.1.337);
+/// - every record the engine keeps in that folder: `.desk/<idea>/sessions.json`
+///   (a conversation's `made` list is its reach) and `.history/`;
+/// - the workspaces' folder whole: a chat's `.claude/settings.json` there is
+///   a RUNNING chat's rules, and the engine's state sits beside it.
+///
+/// Fails closed: a folder no rule can name refuses the launch, in words,
+/// rather than start a conversation without its denies. These are Edit
+/// rules, so they hold Claude's file tools; a shell command is the same
+/// agent's shell, as for every chat (`workspace-chat-powers.md` §11.5).
+pub fn conv_settings(root: &Path, workspaces: &Path) -> Result<String, String> {
+    let name = |p: &Path| {
+        crate::workspacechats::rule_path(p).map_err(|why| {
+            format!(
+                "{} cannot be named in a permission rule ({why}), so the conversation could not be kept from rewriting its own rules: \
+                 it was not started. Move it to a plain path (letters, digits, `/._-+@`), or point {} at one.",
+                p.display(),
+                if p.starts_with(crate::wsfolder::resolved(root)) { ideas::OVERRIDE_ENV } else { crate::wsfolder::OVERRIDE_ENV }
+            )
+        })
+    };
+    let ideas_at = crate::wsfolder::resolved(root);
+    let dot = name(&ideas_at.join(".claude"))?;
+    let desk = name(&ideas_at.join(DESK_DIR))?;
+    let history = name(&ideas_at.join(ideas::HISTORY_DIR))?;
+    let ws = name(&crate::wsfolder::resolved(workspaces))?;
+    let deny = [format!("Edit(/{dot}/**)"), format!("Edit(/{desk}/*/sessions.json)"), format!("Edit(/{history}/**)"), format!("Edit(/{ws}/**)")];
+    Ok(serde_json::json!({ "permissions": { "deny": deny } }).to_string())
 }
 
 /// Retitle conversation `conv`. A title is one line of at most 120 characters.
@@ -359,7 +384,7 @@ fn launch<'a>(root: &'a Path, idea: &str, c: &'a Conversation, session: &'a str,
         session_id: &c.session_id,
         how,
         opener: (how == Start::Fresh).then(|| opener(idea, &c.id)),
-        settings: conv_settings(root),
+        settings: Some(conv_settings(root, &crate::wsfolder::root())?),
         model: None,
         env: conv_env(root, &c.id),
         noun: "conversation",
@@ -551,7 +576,8 @@ mod tests {
         // The conversation is named to its MCP server, which pins it (§11.3),
         // and the ideas folder's `.claude/` is denied to it.
         let env = format!("{CONV_ENV}='{}' WORKTREES_IDEAS_DIR='/r/ideas' WORKTREES_WORKSPACES_DIR='{}' ", c.id, crate::wsfolder::root().display());
-        let settings = r#"'{"permissions":{"deny":["Edit(//r/ideas/.claude/**)"]}}'"#;
+        let ws = crate::wsfolder::resolved(&crate::wsfolder::root()).display().to_string();
+        let settings = format!(r#"'{{"permissions":{{"deny":["Edit(//r/ideas/.claude/**)","Edit(//r/ideas/.desk/*/sessions.json)","Edit(//r/ideas/.history/**)","Edit(/{ws}/**)"]}}}}'"#);
         let want = format!("{env}claude --name '{s}' --session-id '{}' --plugin-dir '/data/claude-prompt' --settings {settings} 'Read .desk/{idea}/{}/start.md and begin.'", c.session_id, c.id);
         assert_eq!(fresh, want);
         assert!(!fresh.contains("Talk"), "the title never reaches argv");
@@ -560,6 +586,12 @@ mod tests {
         let pane = pane0(root, "claude", &idea, &c, &s, Start::Fresh, hook).unwrap();
         assert!(pane.starts_with("exec env DISABLE_AUTO_UPDATE=true \"${SHELL:-/bin/sh}\" -ic 'unset DISABLE_AUTO_UPDATE; exec env "), "{pane}");
         assert!(pane0(root, "codex", &idea, &c, &s, Start::Fresh, vec![]).is_err(), "Claude only");
+        // Fails closed: a folder no rule can name starts nothing, and says so.
+        let odd = Path::new("/r/idé");
+        let e = launch_line(odd, "claude", &idea, &c, &s, Start::Fresh, vec![]).unwrap_err();
+        assert!(e.contains("/r/idé/.claude cannot be named in a permission rule") && e.contains("was not started") && e.contains("WORKTREES_IDEAS_DIR"), "{e}");
+        let e = conv_settings(root, Path::new("/w/peña")).unwrap_err();
+        assert!(e.contains("/w/peña") && e.contains("WORKTREES_WORKSPACES_DIR"), "{e}");
     }
 
     #[test]

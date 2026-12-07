@@ -13,7 +13,8 @@
 //! - Once per batch: a message the chat was already woken for never wakes
 //!   it again. At most one try per chat per [`WAKE_GAP_MS`], typed or not,
 //!   so a burst of reports is one line and a draft is not read every tick.
-//! - Only a PLACE's message wakes a chat ([`wakes_for`]). Another chat's
+//! - Only a PLACE's message, or an idea conversation's (`idea:<idea>/<conv>`,
+//!   the owner's yes of 2026-12-06), wakes a chat ([`wakes_for`]). Another chat's
 //!   waits in the count and rides along with the next place's wake. The
 //!   engine wakes nothing but chats, so a chain of wakes always ends: a chat
 //!   that reports to another chat on waking cannot wake it.
@@ -73,10 +74,22 @@ pub fn beta_on(config_dir: &std::path::Path) -> bool {
         .is_some_and(|v| v.get("beta_workspace_chats") == Some(&serde_json::Value::Bool(true)))
 }
 
-/// Whether a message from `from` may wake a chat: a place's may, another
-/// chat's may not ([`Address::claims`]).
+/// Whether a message from `from` may wake a chat. Two senders may: a place,
+/// and an idea conversation handing its idea on (`idea:<idea>/<conv>`,
+/// [`idea_sender`]; the owner's yes of 2026-12-06,
+/// `workspace-chat-powers.md` §11.3), under the same limits. Another chat
+/// may not ([`Address::claims`]). An idea conversation has no inbox, so it
+/// cannot be woken back: no chain.
 pub fn wakes_for(from: &str) -> bool {
-    !Address::claims(from)
+    idea_sender(from) || !Address::claims(from)
+}
+
+/// `idea:<idea>/<conv>`, both ULIDs: the address an idea conversation's
+/// `report` carries (`mcp/ideamode.rs`).
+pub fn idea_sender(from: &str) -> bool {
+    from.strip_prefix("idea:")
+        .and_then(|r| r.split_once('/'))
+        .is_some_and(|(i, c)| worktrees_core::ulid::is_valid(i) && worktrees_core::ulid::is_valid(c))
 }
 
 /// A sender as the line names it: an address of plain characters, cut short;
@@ -426,6 +439,28 @@ mod tests {
         let n = tick(&w.ctx, &w.sessions(), &mut wakes, T0 + 3_000);
         assert_eq!(n.len(), 1);
         assert!(n[0].line.starts_with("[worktrees: 2 new messages") && n[0].line.contains(&other), "{}", n[0].line);
+    }
+
+    /// An idea conversation handing its idea on wakes an idle chat (the
+    /// owner's yes of 2026-12-06), once per batch like a place; another
+    /// chat's message still wakes nothing, and a look-alike sender is not an
+    /// idea conversation.
+    #[test]
+    fn an_idea_conversations_message_wakes_the_chat_and_another_chats_does_not() {
+        let idea = format!("idea:{}/{}", worktrees_core::ulid::new(), worktrees_core::ulid::new());
+        assert!(wakes_for(&idea));
+        assert!(!wakes_for(&Address::of("01M975CG3RKSQ8A6DMW8S2J1F9", &worktrees_core::ulid::new()).text()));
+        assert!(idea_sender(&idea) && !idea_sender("idea:x/y") && !idea_sender("idea:") && !idea_sender("worktrees:kid"));
+        let w = World::new("idea", fx!("composer-after-turn.e.txt"), true);
+        let other = Address::of(&w.ws, &worktrees_core::ulid::new()).text();
+        w.post(&other, "ping", T0);
+        let mut wakes = Wakes::default();
+        assert!(tick(&w.ctx, &w.sessions(), &mut wakes, T0 + 1_000).is_empty(), "another chat's waits");
+        w.post(&idea, "the plan is ready", T0 + 2_000);
+        let n = tick(&w.ctx, &w.sessions(), &mut wakes, T0 + 3_000);
+        assert_eq!(n.len(), 1, "the idea conversation's wakes it");
+        assert!(n[0].line.contains(&idea) && n[0].line.contains("2 new messages"), "{}", n[0].line);
+        assert!(tick(&w.ctx, &w.sessions(), &mut wakes, T0 + 3_000 + WAKE_GAP_MS).is_empty(), "once per batch");
     }
 
     /// With the Workspace chats beta off, or no ui-state at all, nothing is

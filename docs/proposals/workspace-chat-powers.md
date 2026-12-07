@@ -343,7 +343,9 @@ that nobody saw the ask, and that a yes took three dialogs.
     is hidden, an in-app one otherwise. Its click opens the request.
   - The request shows as a card inside the conversation that asked (the
     workspace chat's view, the idea conversation's), and in the workspace's
-    Overview as before, with a count on the workspace's row.
+    Overview as before. (A count on the workspace's row was proposed here
+    and not built: the card in the asking conversation, the Overview and the
+    notification carry the request. Struck in review, 2026-12-06.)
   - An older pending request is still a request: it is shown, and the first
     snapshot a window sees is a baseline, so it does not raise a notification
     on every launch (`notify.ts`'s rule).
@@ -362,8 +364,22 @@ that nobody saw the ask, and that a yes took three dialogs.
 - **The asker learns without polling by hand**: `workspace` (and the idea
   conversation's `idea`) list each request with its state and the project's
   name once made, and `wait {until: "request", request}` returns when it is
-  answered. No line is typed into the chat: the wake path (§10) stays the
-  only one and is not widened.
+  answered. No line is typed into the chat for an answer: the wake path
+  (§10) is the only one. **It now names two senders**: a place, and an idea
+  conversation handing its idea on (`idea:<idea>/<conv>`). The owner said
+  yes on 2026-12-06 ("an idea conversation's message wakes an idle
+  workspace chat, under the wake's existing limits"): the one fixed line,
+  `WAKE_GAP_MS`, the Workspace chats beta, once per batch, the audit record.
+  No chain: an idea conversation has no inbox. Another chat's message still
+  wakes nothing (`workspacewake::wakes_for`).
+- **Checked twice** (review S1, M2): approve asks the ask's rules again on
+  the stored record (`projectrequests::vet`), because the record is a plain
+  file a shell can write; and an `add` must name a repository's own folder
+  (git's `main_root` for it IS the folder), or approve would link a bigger
+  repository, or the checkout behind a linked worktree, that the card never
+  named. One approve runs at a time per request and a decline waits for it;
+  a new repository whose setup failed is removed (only the folder it made).
+  Clone progress and cancel are not built yet (ROADMAP).
 - **Never**: a chat removing or unregistering a project; making the GitHub
   repository stays the agent's own `gh`.
 
@@ -377,12 +393,14 @@ that nobody saw the ask, and that a yes took three dialogs.
   private, not inside a private project of the workspace, its folder there.
   No launch record is consulted, so a project added a minute ago, by the chat
   or the person, is driven at once.
-- **Reads** (the chat's own file tools) are the launch's permission rules, as
-  before. `workspace` says both per project: `acts: true|false` with why, and
-  `reads: true|false` with why, e.g. "added after this chat was launched: its
-  files are not in this chat's read rules. Acts work now; Claude will ask the
-  person before reading its files (or read them, in auto mode), and a resume
-  gives it the rule."
+- **Reads** (the chat's own file tools) are the launch's permission rules and
+  the live ones below. `workspace` says both per project: `acts: true|false`
+  with why, and `reads: true|false` with why. A project in the workspace's
+  live rules file reads `true`; one not there yet says, e.g., "added to the
+  workspace after this chat was launched: acts work now; its read rule
+  reaches this chat once the engine has written the workspace's live rules
+  (within seconds of the change), and until then Claude asks the person
+  before reading its files (or reads them in auto mode)" (review S6).
 
 **Measured** (Claude 2.1.337, scratch session, `--settings` as a chat's):
 
@@ -407,8 +425,29 @@ Claude's. Denies still win over any allow, whatever file holds it.
 **Fixed with it**: a chat's Edit deny did not cover `<workspace folder>/
 .claude/`, so a chat could write its own rules (and hooks) there for every
 later launch of every chat of the workspace. Chats are now denied editing
-`.claude/` there, and an idea conversation is denied editing `.claude/` in the
-ideas folder (its launch carries a `--settings` with that one rule).
+`.claude/` there. An idea conversation's launch carries a `--settings`
+denying Edit on the ideas folder's `.claude/`, its records
+(`.desk/*/sessions.json`, `.history/`) and the whole workspaces folder. Both
+fail closed: a folder no rule can name starts no chat or conversation, in
+words (review S3).
+
+These are `Edit` rules: they hold Claude's FILE tools (Edit, Write,
+NotebookEdit), not a shell. Measured on 2.1.337 (`claude -p`, `acceptEdits`,
+a deny of `Edit(/<ws>/.claude/**)`): a Write to `.claude/settings.json` and
+to a new file there is refused ("File is in a directory that is denied by
+your permission settings"); so is `.Claude/…` on case-insensitive APFS; and
+so is a write through a symlink to `.claude/` made in the cwd ("Permission
+to edit … has been denied"), while a write through a symlink to a folder no
+rule denies goes through. So the deny follows links and case. A Bash command
+is the agent's shell and is not governed by an Edit rule.
+
+The live file has three edges handled (review S8): the engine's record of
+its own rules is written BEFORE the settings file (naming old and new
+rules), so a failure between the two still leaves every engine rule known;
+with no record, a rule naming a registered project that is not in the
+workspace is taken as the engine's stale one and dropped; and a
+`settings.json` that is a symlink is refused, never written through. A
+person's rule identical to one of the engine's is not told apart from it.
 
 ### 11.3 An idea conversation's own mode
 

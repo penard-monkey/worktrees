@@ -7232,6 +7232,14 @@ mod tests {
         assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": sub, "why": "y" }))).contains("inside the project proj"));
         let idea_dir = f.ideas.join("x").to_string_lossy().into_owned();
         assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": idea_dir, "why": "y" }))).contains("not a folder this chat can ask for"));
+        // A folder inside an unregistered repository is not a repository's
+        // own folder: asking for it would link the bigger one (review M2).
+        let bigger = std::fs::canonicalize(&f.sc.base).unwrap().join("bigger");
+        std::fs::create_dir_all(bigger.join("docs")).unwrap();
+        assert!(worktrees_core::childenv::command("git").args(["init", "-q"]).current_dir(&bigger).status().unwrap().success());
+        let docs = bigger.join("docs").to_string_lossy().into_owned();
+        let e = says(&call(&mut s, "request_project", serde_json::json!({ "kind": "add", "dir": docs, "why": "y" })));
+        assert!(e.contains("not a repository's own folder"), "{e}");
         let r = call(&mut s, "request_project", serde_json::json!({ "kind": "clone", "url": "https://h.example/a/b.git", "why": "the plan needs b" }));
         assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
         assert!(says(&r).contains("notification") && says(&r).contains("wait"), "the chat is told how it learns the answer: {}", says(&r));

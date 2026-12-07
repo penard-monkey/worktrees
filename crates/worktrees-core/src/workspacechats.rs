@@ -1003,16 +1003,25 @@ fn settings_with(w: &crate::workspaces::Workspace, src: &Sources, docs: bool) ->
         deny.push(format!("Edit(/{root}/**)"));
     }
     // The rules Claude reloads live are the engine's (`write_live_rules_at`):
-    // a chat may not write its own.
-    if let Ok(dot) = plain_path(&crate::wsfolder::resolved(src.root).join(&w.id).join(LIVE_DIR)) {
-        if crate::ulid::is_valid(&w.id) {
-            deny.push(format!("Edit(/{dot}/**)"));
-        }
+    // a chat may not write its own. The engine's own state is beside the
+    // chat's folder, not in it. Both fail closed: a folder no rule can name
+    // starts no chat (review S3, 2026-12-06).
+    let must = |p: PathBuf| {
+        plain_path(&p).map_err(|why| {
+            format!(
+                "{} cannot be named in a permission rule ({why}), so a chat could not be kept from rewriting its own rules: \
+                 it was not started. Point {} at a plain path (letters, digits, `/._-+@`).",
+                p.display(),
+                crate::wsfolder::OVERRIDE_ENV
+            )
+        })
+    };
+    if crate::ulid::is_valid(&w.id) {
+        let dot = must(crate::wsfolder::resolved(src.root).join(&w.id).join(LIVE_DIR))?;
+        deny.push(format!("Edit(/{dot}/**)"));
     }
-    // The engine's own state is beside the chat's folder, not in it.
-    if let Ok(engine) = plain_path(&crate::wsfolder::resolved(src.root).join(crate::wsfolder::ENGINE_DIR)) {
-        deny.push(format!("Edit(/{engine}/**)"));
-    }
+    let engine = must(crate::wsfolder::resolved(src.root).join(crate::wsfolder::ENGINE_DIR))?;
+    deny.push(format!("Edit(/{engine}/**)"));
     for root in denied_private(w, reg) {
         let rule = format!("Read(/{root}/**)");
         if !deny.contains(&rule) {
@@ -1028,6 +1037,23 @@ fn settings_with(w: &crate::workspaces::Workspace, src: &Sources, docs: bool) ->
         return Err(format!("this workspace has too many projects and documents for one chat's permission rules ({} of at most {SETTINGS_MAX} bytes): take some out", text.len()));
     }
     Ok(text)
+}
+
+/// The allow rules in workspace `ws`'s live settings file
+/// ([`write_live_rules_at`]), which its running chats reload: what they read
+/// now, beside what they were launched with. Empty when there is none, or
+/// it is not a regular file of JSON.
+pub fn live_allows_at(root: &Path, ws: &str) -> Vec<String> {
+    let Ok(folder) = folder_at(root, ws) else { return Vec::new() };
+    let file = folder.join(LIVE_DIR).join(LIVE_FILE);
+    if !fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_file()) {
+        return Vec::new();
+    }
+    fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["permissions"]["allow"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect()))
+        .unwrap_or_default()
 }
 
 /// Claude's project settings folder, in a workspace's folder.
@@ -1063,6 +1089,9 @@ pub fn write_live_rules_at(root: &Path, w: &crate::workspaces::Workspace, src: &
         }
         Err(e) => return Err(format!("{}: {e}", dir.display())),
     }
+    if fs::symlink_metadata(&file).is_ok_and(|m| !m.file_type().is_file()) {
+        return Err(format!("{} is a link or not a file: the engine writes no rules through it", file.display()));
+    }
     let mut v: Value = match fs::read(&file) {
         Ok(b) if b.iter().all(u8::is_ascii_whitespace) => Value::Object(Map::new()),
         Ok(b) => match serde_json::from_slice::<Value>(&b) {
@@ -1078,10 +1107,19 @@ pub fn write_live_rules_at(root: &Path, w: &crate::workspaces::Workspace, src: &
     let engine = crate::wsfolder::engine_dir_at(root, &w.id)?;
     let record = engine.join(LIVE_RECORD);
     let last: Value = fs::read(&record).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    // With no record (lost, unreadable, never written), a rule naming a
+    // registered project that is not in the workspace is the engine's stale
+    // one, and goes: it would otherwise read a project taken out for good.
+    let members: Vec<PathBuf> = w.projects.iter().map(|p| crate::wsfolder::resolved(Path::new(&p.root))).collect();
+    let stale = |r: &str| -> bool {
+        let Some(at) = ["Read(/", "Edit(/"].iter().find_map(|h| r.strip_prefix(h)).and_then(|t| t.strip_suffix("/**)")) else { return false };
+        let at = Path::new(at);
+        src.reg.projects.iter().any(|e| fs::canonicalize(&e.root).unwrap_or_else(|_| PathBuf::from(&e.root)) == at) && !members.iter().any(|m| m == at)
+    };
     let before = v.clone();
     for k in ["allow", "deny"] {
         let (was, now) = (rules(&last, k), rules(&ours, k));
-        let mut list: Vec<String> = rules(&v, k).into_iter().filter(|r| !was.contains(r) && !now.contains(r)).collect();
+        let mut list: Vec<String> = rules(&v, k).into_iter().filter(|r| !was.contains(r) && !now.contains(r) && !(last.is_null() && stale(r))).collect();
         list.extend(now);
         if list.is_empty() {
             if let Some(p) = v.get_mut("permissions").and_then(Value::as_object_mut) {
@@ -1095,14 +1133,28 @@ pub fn write_live_rules_at(root: &Path, w: &crate::workspaces::Workspace, src: &
         v.as_object_mut().map(|o| o.remove("permissions"));
     }
     let wrote = v != before || !file.exists();
+    let mine = serde_json::json!({ "permissions": { "allow": rules(&ours, "allow"), "deny": rules(&ours, "deny") } });
+    let put_record = |r: &Value| -> Result<(), String> {
+        crate::wsfolder::make_engine_at(root, &w.id)?;
+        crate::fsx::write_atomic(&record, r.to_string().as_bytes(), Some(std::os::unix::fs::PermissionsExt::from_mode(0o600))).map_err(|e| format!("{}: {e}", record.display()))
+    };
     if wrote {
+        // The record goes FIRST, naming the old rules and the new: whichever
+        // file a failure leaves, the next write still knows every rule the
+        // engine may have put in the settings, and takes them out.
+        if last != mine {
+            let both = |k: &str| {
+                let mut l = rules(&last, k);
+                l.extend(rules(&ours, k).into_iter().filter(|r| !rules(&last, k).contains(r)));
+                l
+            };
+            put_record(&serde_json::json!({ "permissions": { "allow": both("allow"), "deny": both("deny") } }))?;
+        }
         let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
         crate::fsx::write_atomic(&file, text.as_bytes(), None).map_err(|e| format!("{}: {e}", file.display()))?;
     }
-    let mine = serde_json::json!({ "permissions": { "allow": rules(&ours, "allow"), "deny": rules(&ours, "deny") } });
     if last != mine {
-        crate::wsfolder::make_engine_at(root, &w.id)?;
-        crate::fsx::write_atomic(&record, mine.to_string().as_bytes(), Some(std::os::unix::fs::PermissionsExt::from_mode(0o600))).map_err(|e| format!("{}: {e}", record.display()))?;
+        put_record(&mine)?;
     }
     Ok(wrote)
 }
@@ -1561,7 +1613,8 @@ pub fn pin_at(root: &Path, ws_file: &Path, ws: &str, conv: Option<&str>) -> Resu
 
 /// One of the workspace's projects as a workspace-mode server answers for
 /// it: whether it is ACTED on (driven through MCP) and whether its files are
-/// READ (the launch's permission rules), each with why not.
+/// READ (the launch's permission rules and the live ones the engine keeps,
+/// [`live_allows_at`]), each with why not.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Answered {
     #[serde(flatten)]
@@ -1583,17 +1636,20 @@ pub struct Answered {
 
 /// Why a project's files are not read by this chat, when a launch now would
 /// read them: what is missing is a resume, and acts work already.
-const READ_AFTER: &str = "acts work now; Claude asks the person before reading its files (or reads them in auto mode), and a resume of this chat gives it the rule to read them";
+const READ_AFTER: &str = "acts work now; its read rule reaches this chat once the engine has written the workspace's live rules (within seconds of the change), and until then Claude asks the person before reading its files (or reads them in auto mode)";
 
 /// The rule. ACTS: what the workspace and the registry say now (a project
 /// added after the launch is driven at once). READS: a launch now would read
 /// it AND this chat's launch did; what the chat's own rules cannot read is
 /// said, never claimed.
-pub fn answered(now: Vec<ProjectRead>, given: Option<&Access>) -> Vec<Answered> {
+pub fn answered(now: Vec<ProjectRead>, given: Option<&Access>, live: &[String]) -> Vec<Answered> {
     now.into_iter()
         .map(|read| {
+            let in_live = plain_path(Path::new(&read.root)).is_ok_and(|r| live.iter().any(|l| *l == format!("Read(/{r}/**)")));
             let not_read = match (read.reads, given) {
                 (Reads::No, _) => Some(read.why.unwrap_or("not read").to_string()),
+                // The live rules Claude reloads say it reads it (§11.2).
+                (Reads::Yes, _) if in_live => None,
                 (Reads::Yes, None) => Some(format!("this chat was launched by an earlier build, which kept no record of what it reads: {READ_AFTER}")),
                 (Reads::Yes, Some(g)) => match g.projects.iter().find(|p| p.root == read.root) {
                     Some(p) if p.read => None,
@@ -2516,8 +2572,20 @@ mod tests {
         }
     }
 
+    /// [`settings`] without the denies every chat carries (its folder's
+    /// `.claude/` and the engine's state), which the tests of a project's
+    /// rules leave aside.
     fn rules(w: &crate::workspaces::Workspace, reg: &crate::registry::Registry) -> Result<String, String> {
-        settings(w, &Sources { root: Path::new("/no/ws*s"), ideas: Path::new("/no/st*r"), reg })
+        let text = settings(w, &Sources { root: Path::new("/no/wss"), ideas: Path::new("/no/st*r"), reg })?;
+        let mut v: Value = serde_json::from_str(&text).unwrap();
+        if let Some(d) = v["permissions"]["deny"].as_array_mut() {
+            d.retain(|r| !r.as_str().is_some_and(|r| r.starts_with("Edit(//no/wss/")));
+        }
+        let empty = |k: &str| v["permissions"][k].as_array().is_some_and(|a| a.is_empty());
+        if empty("allow") && empty("deny") {
+            v.as_object_mut().unwrap().remove("permissions");
+        }
+        Ok(v.to_string())
     }
 
     /// The whole command: ids, flags, this session's own rules and the fixed
@@ -2601,7 +2669,8 @@ mod tests {
 
     /// Acts are answered for by what the workspace holds NOW (owner,
     /// 2026-12-06): a project added after the launch is driven at once. Reads
-    /// stay the launch's rules, and the answer says which of the two is missing.
+    /// are the launch's rules and the live ones the engine keeps (§11.2), and
+    /// the answer says which of the two is missing.
     #[test]
     fn a_project_is_acted_on_by_the_workspace_now_and_read_by_the_launch() {
         let pr = |root: &str, yes: bool, why: Option<&'static str>| ProjectRead { root: root.into(), name: Some(root.trim_start_matches('/').into()), registered: why != Some(WHY_UNREGISTERED), private: why == Some(WHY_PRIVATE), reads: if yes { Reads::Yes } else { Reads::No }, why };
@@ -2616,13 +2685,13 @@ mod tests {
             pr("/u", false, Some(WHY_UNREGISTERED)),
             pr("/odd", false, Some(WHY_PATH)),
         ];
-        let got = answered(now.clone(), Some(&given));
+        let got = answered(now.clone(), Some(&given), &[]);
         let by = |r: &str| got.iter().find(|a| a.read.root == r).unwrap().clone();
         assert!(by("/a").answered && by("/a").not_answered.is_none() && by("/a").reads && by("/a").not_read.is_none());
         assert!(!by("/p").answered && by("/p").not_answered.as_deref() == Some(WHY_PRIVATE), "private now: neither acted on nor told");
         assert!(!by("/p").reads);
         assert!(by("/n").answered, "acts need no read rule");
-        assert!(!by("/n").reads && by("/n").not_read.as_deref().unwrap().contains("resume"), "not read by this chat's rules");
+        assert!(!by("/n").reads && by("/n").not_read.as_deref().unwrap().contains("live rules"), "not read by this chat's rules");
         assert!(by("/new").answered, "added since the launch: driven at once");
         let why = by("/new").not_read.unwrap();
         assert!(!by("/new").reads && why.contains("added") && why.contains("acts work now"), "{why}");
@@ -2630,7 +2699,14 @@ mod tests {
         assert!(!by("/u").answered, "not registered: nothing to drive");
         assert!(by("/odd").answered && !by("/odd").reads, "a path no rule can hold is still a project to act on");
         assert_eq!(got.len(), 7, "a project taken out of the workspace is not named at all");
-        let old = answered(now, None);
+        // The live rules the engine keeps (§11.2) say it reads /new and /n
+        // now: the answer says so, and a private project stays unread.
+        let live = ["Read(//new/**)".to_string(), "Read(//n/**)".to_string(), "Read(//p/**)".to_string()];
+        let after = answered(now.clone(), Some(&given), &live);
+        let by = |r: &str| after.iter().find(|a| a.read.root == r).unwrap().clone();
+        assert!(by("/new").reads && by("/new").not_read.is_none() && by("/n").reads, "read at once, by the live rules");
+        assert!(!by("/p").reads && !by("/p").answered, "a private project is never read");
+        let old = answered(now, None, &[]);
         assert!(old.iter().filter(|a| a.read.reads == Reads::Yes).all(|a| a.answered && !a.reads), "no record: acts by the workspace, reads by none");
         assert!(old.iter().filter(|a| a.read.reads == Reads::Yes).all(|a| a.not_read.as_deref().is_some_and(|w| w.contains("earlier build"))));
     }
@@ -2706,6 +2782,29 @@ mod tests {
         write_live_rules_at(&root, &w, &src).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(!text.contains(&format!("Read(/{}/**)", b.display())) && text.contains("Bash(ls:*)"), "{text}");
+        // The record lost while b's rule is in the file (review S8): b, a
+        // registered project not in the workspace, is the engine's stale
+        // rule and goes; the person's rule stays.
+        w = workspace(&[&a, &b]).tap_id(&w.id);
+        write_live_rules_at(&root, &w, &src).unwrap();
+        fs::remove_file(crate::wsfolder::engine_dir_at(&root, &w.id).unwrap().join(LIVE_RECORD)).unwrap();
+        w = workspace(&[&a]).tap_id(&w.id);
+        write_live_rules_at(&root, &w, &src).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains(&format!("Read(/{}/**)", b.display())) && !text.contains(&format!("Edit(/{}/**)", b.display())), "stale without a record: {text}");
+        assert!(text.contains("Bash(ls:*)") && text.contains(&format!("Read(/{}/**)", a.display())), "{text}");
+        // A settings file that is a link: refused, nothing written through it.
+        let target = top.join("their-settings.json");
+        fs::write(&target, "{}").unwrap();
+        fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        assert!(write_live_rules_at(&root, &w, &src).unwrap_err().contains("link"));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{}");
+        fs::remove_file(&file).unwrap();
+        // A workspaces folder no rule can name starts no chat (review S3).
+        let odd = top.join("wörk");
+        let e = settings(&w, &Sources { root: &odd, ideas: &ideas, reg: &reg }).unwrap_err();
+        assert!(e.contains("cannot be named in a permission rule") && e.contains("was not started"), "{e}");
         // Not an object: refused, left as it is.
         fs::write(&file, "not json").unwrap();
         assert!(write_live_rules_at(&root, &w, &src).unwrap_err().contains("not a JSON object"));

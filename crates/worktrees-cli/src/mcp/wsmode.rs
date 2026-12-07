@@ -166,7 +166,7 @@ impl WsMode {
     /// ones left out.
     fn projects(&self, w: &Workspace, c: &Chat) -> Result<Vec<Answered>, String> {
         let reg = self.registry(w)?;
-        Ok(chats::answered(chats::project_reads(w, &reg), c.access.as_ref()).into_iter().filter(|a| !a.read.private).collect())
+        Ok(chats::answered(chats::project_reads(w, &reg), c.access.as_ref(), &chats::live_allows_at(&self.root, &w.id)).into_iter().filter(|a| !a.read.private).collect())
     }
 
     pub fn instructions(&self, mutations: bool) -> String {
@@ -682,7 +682,7 @@ impl WsMode {
         if name.is_empty() {
             return Err("project is required: a project of this workspace, as `workspace` names it".into());
         }
-        let all = chats::answered(chats::project_reads(w, &self.registry(w)?), c.access.as_ref());
+        let all = chats::answered(chats::project_reads(w, &self.registry(w)?), c.access.as_ref(), &chats::live_allows_at(&self.root, &w.id));
         match all.into_iter().find(|a| a.read.name.as_deref() == Some(name)) {
             Some(a) if a.read.private => Err(format!("{name} is private: this chat is not answered for it")),
             Some(a) if !a.answered => Err(format!("{name} cannot be acted on from this chat: {}", a.not_answered.unwrap_or_default())),
@@ -1350,13 +1350,10 @@ pub(super) fn ask_project(
         if w.projects.iter().any(|p| p.root == at_s || &p.root == dir) {
             return Err(format!("{dir} is already one of this workspace's projects"));
         }
-        for e in reg.projects.iter().filter(|e| !e.private) {
-            let root = std::fs::canonicalize(&e.root).unwrap_or_else(|_| PathBuf::from(&e.root));
-            if at != root && at.starts_with(&root) {
-                return Err(format!("{dir} is inside the project {}'s folder, where its places live: ask for that project itself", clip(&e.name, 80)));
-            }
-        }
     }
+    // The rules approve asks again (`projectrequests::vet`): inside a
+    // project's tree, and an `add` that is not a repository's own folder.
+    worktrees_api::projectrequests::vet(reg, ws_root, ideas_dir, &what, &why, false).map_err(|e| clip(&e, 400))?;
     projreq::add_by_at(ws_file, &w.id, asker_id, Some(asker), what, why)
 }
 

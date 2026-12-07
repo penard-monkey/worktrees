@@ -33,6 +33,9 @@ pub fn requests_in(f: &Files, id: &str) -> Result<serde_json::Value, String> {
 
 /// `answer`: `decline`, or `done` with `root`, the project the dialog made.
 pub fn answer_in(f: &Files, id: &str, req: &str, answer: &str, root: Option<&str>) -> Result<projreq::Request, String> {
+    if approving(id, req) {
+        return Err(format!("request {req} is being approved: wait for that to finish"));
+    }
     let w = workspace(f, id)?;
     let a = match answer {
         "decline" => projreq::Answer::Decline,
@@ -119,40 +122,138 @@ fn resolved(p: &Path) -> std::path::PathBuf {
     worktrees_core::wsfolder::resolved(p)
 }
 
+/// The requests being approved now, `<workspace>/<request>`: one approve at
+/// a time per request, and no decline under a running one (review S2).
+/// Serve is the one engine, so a process-wide set holds every window.
+static APPROVING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn approving(id: &str, req: &str) -> bool {
+    APPROVING.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|k| *k == format!("{id}/{req}"))
+}
+
+/// Holds a request in [`APPROVING`] until dropped.
+struct Approving(String);
+
+impl Approving {
+    fn take(id: &str, req: &str) -> Result<Self, String> {
+        let key = format!("{id}/{req}");
+        let mut set = APPROVING.lock().unwrap_or_else(|e| e.into_inner());
+        if set.contains(&key) {
+            return Err(format!("request {req} is being approved already: wait for that to finish"));
+        }
+        set.push(key.clone());
+        Ok(Self(key))
+    }
+}
+
+impl Drop for Approving {
+    fn drop(&mut self) {
+        APPROVING.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != self.0);
+    }
+}
+
+/// An `add` names a repository's own folder: git's `main_root` for it,
+/// canonical, IS the folder asked for (review M2). A folder inside a bigger
+/// repository, or a linked worktree whose checkout lives elsewhere, would
+/// otherwise link a repository the card never named. Answers the root.
+pub fn repo_root_of(dir: &str) -> Result<String, String> {
+    let at = resolved(Path::new(dir));
+    let p = worktrees_core::Project::discover(Path::new(dir))
+        .map_err(|_| format!("{dir} is not a git repository: ask for a repository's own folder, or for a new project (kind create)"))?;
+    let main = canonical(&p.main_root);
+    if Path::new(&main) != at {
+        return Err(format!(
+            "{dir} is not a repository's own folder (it is inside one, or a linked worktree of another checkout): ask for the repository's root"
+        ));
+    }
+    Ok(main)
+}
+
+/// The rules a request is held to, asked when it is made AND again when it
+/// is approved, because the record is a plain file any shell can write
+/// (review S1): `projreq::check`'s (no credentials or `file://` in a url, a
+/// plain name, an absolute `dir` outside every private project, the
+/// workspaces' folder and the ideas folder), and for an `add`: not a folder
+/// inside a registered project's tree, and a repository's own root.
+/// `file_urls` lets a test's local origin stand in for the network.
+pub fn vet(reg: &registry::Registry, workspaces_dir: &Path, ideas_dir: &Path, what: &projreq::What, why: &str, file_urls: bool) -> Result<(), String> {
+    let mut refused = refused_roots(reg, workspaces_dir);
+    refused.push(resolved(ideas_dir));
+    let ask = match what {
+        projreq::What::Clone { url, .. } if file_urls && url.starts_with("file://") => None,
+        projreq::What::Clone { url, name } => Some(projreq::Ask { kind: "clone".into(), url: Some(url.clone()), name: name.clone(), why: why.into(), ..Default::default() }),
+        projreq::What::Create { name } => Some(projreq::Ask { kind: "create".into(), name: Some(name.clone()), why: why.into(), ..Default::default() }),
+        projreq::What::Add { dir } => Some(projreq::Ask { kind: "add".into(), dir: Some(dir.clone()), why: why.into(), ..Default::default() }),
+    };
+    if let Some(ask) = ask {
+        let (again, _) = projreq::check(&ask, &refused)?;
+        if &again != what {
+            return Err("the request's record does not read back as it was asked: decline it".into());
+        }
+    }
+    if let projreq::What::Add { dir } = what {
+        let at = resolved(Path::new(dir));
+        for e in reg.projects.iter().filter(|e| !e.private) {
+            let root = std::fs::canonicalize(&e.root).unwrap_or_else(|_| std::path::PathBuf::from(&e.root));
+            if at != root && at.starts_with(&root) {
+                return Err(format!("{dir} is inside the project {}'s folder, where its places live: ask for that project itself", e.name));
+            }
+        }
+        repo_root_of(dir)?;
+    }
+    Ok(())
+}
+
+/// How one approval runs.
+pub struct ApproveOpts<'a> {
+    /// The folder a clone or a new repository goes into; absent, the
+    /// engine's [`default_location`].
+    pub location: Option<&'a str>,
+    pub clone: worktrees_core::clone::CloneOpts,
+    pub cancel: &'a std::sync::atomic::AtomicBool,
+    /// Tests only: a `file://` origin stands in for the network ([`vet`]).
+    pub file_urls: bool,
+}
+
 /// Approve request `req` of workspace `id` in one act: the clone (into
 /// `location`), the new repository (`git init`, the seeded `.gitignore`, a
 /// first commit) or the existing checkout; then it is registered, linked to
 /// the workspace with who asked (`added_by`) and the request answered
-/// `done`. Nothing the repository declares runs (ADR 0001). A request already
-/// answered writes nothing. When the project was made but registering or
-/// linking failed, the request is answered `partial`, so a second click
-/// finishes the membership and never clones twice.
-pub fn approve_in(
-    f: &Files,
-    workspaces_dir: &Path,
-    id: &str,
-    req: &str,
-    location: Option<&str>,
-    opts: &worktrees_core::clone::CloneOpts,
-    cancel: &std::sync::atomic::AtomicBool,
-) -> Result<Approved, String> {
+/// `done`. Nothing the repository declares runs (ADR 0001). The record is
+/// checked again first ([`vet`]); one approve runs at a time per request,
+/// and a decline waits for it. A request already answered writes nothing.
+/// When the project was made but registering or linking failed, the request
+/// is answered `partial`, so a second click finishes the membership and
+/// never clones twice. A new repository whose setup failed is removed (only
+/// the folder this call made). Sessions are adopted by the caller.
+pub fn approve_in(f: &Files, workspaces_dir: &Path, id: &str, req: &str, o: &ApproveOpts) -> Result<Approved, String> {
     use worktrees_core::Project;
+    let _held = Approving::take(id, req)?;
     let w = workspace(f, id)?;
     let r = projreq::find_at(&f.ws, id, req)?;
     let reg = registry::read_lenient_at(&f.reg);
-    let loc = location.map(str::to_string).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| default_location(&w));
+    let loc = o.location.map(str::to_string).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| default_location(&w));
+    if matches!(r.state, projreq::State::Pending) {
+        vet(&reg, workspaces_dir, &f.ideas, &r.what, &r.why, o.file_urls)?;
+    }
     let root = match (r.state, &r.what) {
-        (projreq::State::Partial, _) => r.root.clone().ok_or("the request is partial but names no project")?,
+        (projreq::State::Partial, _) => {
+            let root = r.root.clone().ok_or("the request is partial but names no project")?;
+            // The record's root is held to an `add`'s rules: a repository's
+            // own folder outside every refused one.
+            vet(&reg, workspaces_dir, &f.ideas, &projreq::What::Add { dir: root.clone() }, &r.why, o.file_urls)?;
+            root
+        }
         (projreq::State::Pending, projreq::What::Add { dir }) => {
             let at = resolved(Path::new(dir));
             if let Some(n) = inside_project(&reg, &at) {
                 return Err(format!("{dir} is inside the project {n}'s folder (its places live there): ask for that project itself"));
             }
-            let p = Project::discover(Path::new(dir)).map_err(|e| format!("{dir}: {}", e.msg))?;
-            if !worktrees_core::git::has_commits(&p.main_root) {
+            let root = repo_root_of(dir)?;
+            if !worktrees_core::git::has_commits(&root) {
                 return Err(format!("{dir} is a git repository with no commit yet: make one first, or ask for a new project"));
             }
-            p.main_root
+            root
         }
         (projreq::State::Pending, projreq::What::Clone { url, name }) => {
             use worktrees_core::clone as wclone;
@@ -160,21 +261,33 @@ pub fn approve_in(
             let target = new_target(f, workspaces_dir, &reg, &loc, name.as_deref().unwrap_or(&src.name))?;
             let shown = wclone::redact_url(&src.url);
             crate::log::info(&format!("project request {req}: clone {shown} -> {}", target.display()));
-            let out = wclone::clone_repo(&src, &target, opts, cancel, None).map_err(|e| e.message)?;
+            let out = wclone::clone_repo(&src, &target, &o.clone, o.cancel, None).map_err(|e| e.message)?;
             Project::discover(Path::new(&out.dir)).map(|p| p.main_root).unwrap_or(out.dir)
         }
         (projreq::State::Pending, projreq::What::Create { name }) => {
             let target = new_target(f, workspaces_dir, &reg, &loc, name)?;
-            std::fs::create_dir_all(&target).map_err(|e| format!("cannot create {}: {e}", target.display()))?;
+            if let Some(up) = target.parent() {
+                std::fs::create_dir_all(up).map_err(|e| format!("cannot create {}: {e}", up.display()))?;
+            }
+            // Exclusive: a folder that appeared since `new_target` looked is
+            // not this call's, and is never written into or removed.
+            std::fs::create_dir(&target).map_err(|e| format!("cannot create {}: {e}", target.display()))?;
             let dir = target.to_string_lossy().into_owned();
             let made = (|| -> Result<(), String> {
+                #[cfg(test)]
+                if tests::FAIL_SETUP.with(|f| f.get()) {
+                    return Err("the test's failure".into());
+                }
                 worktrees_core::git::git_status_captured(&dir, &["init"])?;
                 if crate::workspace::seed_gitignore(&dir)? {
                     worktrees_core::git::git_status_captured(&dir, &["add", ".gitignore"])?;
                 }
                 crate::workspace::first_commit(&dir)
             })();
-            made.map_err(|e| format!("made {dir}, but setting it up as a git repository failed: {e}"))?;
+            if let Err(e) = made {
+                let _ = std::fs::remove_dir_all(&target);
+                return Err(format!("setting up {dir} as a git repository failed, and the folder was removed: {e}"));
+            }
             Project::discover(&target).map(|p| p.main_root).unwrap_or(dir)
         }
         (s, _) => return Err(format!("request {req} is already answered ({})", serde_json::to_value(s).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())),
@@ -191,9 +304,6 @@ pub fn approve_in(
     if let Err(e) = link {
         let _ = projreq::answer_at(&f.ws, id, req, projreq::Answer::Done { root: root.clone(), member: false });
         return Err(format!("made {root}, but adding it to the workspace failed: {e}. Approve again to finish"));
-    }
-    if let Ok(p) = Project::discover(Path::new(&root)) {
-        worktrees_core::adopt::adopt(&p);
     }
     let request = projreq::answer_at(&f.ws, id, req, projreq::Answer::Done { root: root.clone(), member: true })?;
     let project = registry::read_lenient_at(&f.reg).by_root(&root).map(|e| e.name.clone());
@@ -222,8 +332,18 @@ pub fn project_request_approve(ctx: &Ctx, id: String, req: String, location: Opt
         projreq::What::Clone { url, .. } => ctx.fetch_policy(&worktrees_core::clone::parse_source(url)?.url)?,
         _ => Default::default(),
     };
-    let opts = worktrees_core::clone::CloneOpts { policy, ..Default::default() };
-    let done = approve_in(&f, ctx.workspaces_dir(), &id, &req, location.as_deref(), &opts, &std::sync::atomic::AtomicBool::new(false))?;
+    let o = ApproveOpts {
+        location: location.as_deref(),
+        clone: worktrees_core::clone::CloneOpts { policy, ..Default::default() },
+        cancel: &std::sync::atomic::AtomicBool::new(false),
+        file_urls: false,
+    };
+    let done = approve_in(&f, ctx.workspaces_dir(), &id, &req, &o)?;
+    // A moved project's sessions take its new name (`adopt`): the user's
+    // registry and tmux, so here and not in `approve_in` (review S9).
+    if let Ok(p) = worktrees_core::Project::discover(Path::new(&done.root)) {
+        worktrees_core::adopt::adopt(&p);
+    }
     refresh_live_rules(ctx, &id);
     ctx.emit("places:changed", serde_json::Value::Null);
     Ok(done)
@@ -252,7 +372,7 @@ pub fn refresh_live_rules(ctx: &Ctx, id: &str) {
 /// acted on, and the last push.
 #[derive(Default)]
 pub struct Watch {
-    requests: Option<(Option<std::time::SystemTime>, u64)>,
+    requests: Option<[(Option<std::time::SystemTime>, u64); 2]>,
     rules: Option<[(Option<std::time::SystemTime>, u64); 2]>,
     pushed: Option<serde_json::Value>,
 }
@@ -277,21 +397,29 @@ pub fn pending_view(f: &Files) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "requests": rows }))
 }
 
-/// One poll tick: push `workspaces:requests` (every pending request) when
-/// the file moved, and on the first tick whatever it holds; and when the
-/// workspaces or the registry moved, rewrite the live read rules of each
-/// workspace in `live` (those with a chat running).
+/// One poll tick ([`tick_in`] on the context's files).
 pub fn tick(ctx: &Ctx, watch: &mut Watch, live: &[String]) {
-    let f = Files::of(ctx);
-    let now = stamp(&projreq::path_beside(&f.ws));
+    tick_in(&Files::of(ctx), watch, live, &mut |name, v| ctx.emit(name, v), &mut |id| refresh_live_rules(ctx, id));
+}
+
+/// One poll tick: `emit` `workspaces:requests` (every pending request,
+/// with its workspace's name) when the requests or `workspaces.json` moved
+/// and the view changed, and on the first tick whatever it holds. A read
+/// that fails stamps nothing, so the next tick tries again: a window's
+/// baseline is never a late push of a real new request. When the
+/// workspaces or the registry moved (never on the first tick), `refresh`
+/// each workspace in `live` (those with a chat running).
+pub fn tick_in(f: &Files, watch: &mut Watch, live: &[String], emit: &mut dyn FnMut(&str, serde_json::Value), refresh: &mut dyn FnMut(&str)) {
+    let now = [stamp(&projreq::path_beside(&f.ws)), stamp(&f.ws)];
     if watch.requests != Some(now) {
-        watch.requests = Some(now);
-        match pending_view(&f) {
-            Ok(v) if watch.pushed.as_ref() != Some(&v) => {
-                ctx.emit("workspaces:requests", v.clone());
-                watch.pushed = Some(v);
+        match pending_view(f) {
+            Ok(v) => {
+                watch.requests = Some(now);
+                if watch.pushed.as_ref() != Some(&v) {
+                    emit("workspaces:requests", v.clone());
+                    watch.pushed = Some(v);
+                }
             }
-            Ok(_) => {}
             Err(e) => crate::log::warn(&format!("project requests: {e}")),
         }
     }
@@ -301,7 +429,7 @@ pub fn tick(ctx: &Ctx, watch: &mut Watch, live: &[String]) {
         watch.rules = Some(rules);
         if !first {
             for id in live {
-                refresh_live_rules(ctx, id);
+                refresh(id);
             }
         }
     }
@@ -408,7 +536,8 @@ mod tests {
         let into = d.join("code");
         let loc = into.to_string_lossy().into_owned();
         let no = std::sync::atomic::AtomicBool::new(false);
-        let go = |id: &str| approve_in(&f, &wsdir, &w, id, Some(&loc), &Default::default(), &no);
+        let o = ApproveOpts { location: Some(&loc), clone: Default::default(), cancel: &no, file_urls: true };
+        let go = |id: &str| approve_in(&f, &wsdir, &w, id, &o);
         // A clone (a local origin stands in for the network).
         let r = ask(projreq::What::Clone { url: format!("file://{}", origin.display()), name: Some("potluck-player".into()) });
         let done = go(&r.id).unwrap();
@@ -440,6 +569,216 @@ mod tests {
         let r = ask(projreq::What::Create { name: "tidy".into() });
         assert!(go(&r.id).unwrap_err().contains("already exists"));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    pub(super) use std::cell::Cell;
+    thread_local! {
+        /// Makes a new repository's setup fail, on this test's thread only.
+        pub(super) static FAIL_SETUP: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// A scratch world: files, a workspaces folder, a git origin with one
+    /// commit, a workspace and a way to ask as Chat 1.
+    struct World {
+        d: std::path::PathBuf,
+        f: Files,
+        wsdir: std::path::PathBuf,
+        origin: std::path::PathBuf,
+        w: String,
+    }
+
+    impl World {
+        fn new(tag: &str) -> Self {
+            let d = std::env::temp_dir().join(format!("wt-api-{tag}-{}", worktrees_core::ulid::new()));
+            fs::create_dir_all(&d).unwrap();
+            let d = fs::canonicalize(&d).unwrap();
+            let f = Files { ideas: d.join("ideas"), ws: d.join("workspaces.json"), reg: d.join("projects.json") };
+            let origin = d.join("origin");
+            fs::create_dir_all(&origin).unwrap();
+            git(&origin, &["init", "-q", "-b", "main"]);
+            git(&origin, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "one"]);
+            let w = store::create_at(&f.ws, "W").unwrap().id;
+            World { wsdir: d.join("workspaces"), d, f, origin, w }
+        }
+        /// A request as the store keeps it, unchecked: what a shell could write.
+        fn record(&self, what: projreq::What) -> projreq::Request {
+            projreq::add_by_at(&self.f.ws, &self.w, "01CHAT", None, what, "needed".into()).unwrap().0
+        }
+        fn approve(&self, id: &str, file_urls: bool) -> Result<Approved, String> {
+            let loc = self.d.join("code").to_string_lossy().into_owned();
+            let no = std::sync::atomic::AtomicBool::new(false);
+            approve_in(&self.f, &self.wsdir, &self.w, id, &ApproveOpts { location: Some(&loc), clone: Default::default(), cancel: &no, file_urls })
+        }
+        fn state(&self, id: &str) -> projreq::State {
+            projreq::find_at(&self.f.ws, &self.w, id).unwrap().state
+        }
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.d);
+        }
+    }
+
+    /// An `add` links exactly the folder asked for (review M2): a folder
+    /// inside an unregistered repository, and a linked worktree whose
+    /// checkout lives elsewhere, are refused at approve, in words, with
+    /// nothing registered; `vet` (the ask's rule too) refuses both.
+    #[test]
+    fn an_add_must_name_a_repositorys_own_folder() {
+        let x = World::new("m2");
+        let sub = x.origin.join("docs");
+        fs::create_dir_all(&sub).unwrap();
+        let outside = x.d.join("wt-feature");
+        git(&x.origin, &["worktree", "add", "-q", "-b", "feature", &outside.to_string_lossy()]);
+        let reg = registry::read_lenient_at(&x.f.reg);
+        for dir in [&sub, &outside] {
+            let what = projreq::What::Add { dir: dir.to_string_lossy().into_owned() };
+            let e = vet(&reg, &x.wsdir, &x.f.ideas, &what, "w", false).unwrap_err();
+            assert!(e.contains("not a repository's own folder"), "{e}");
+            let r = x.record(what);
+            let e = x.approve(&r.id, false).unwrap_err();
+            assert!(e.contains("not a repository's own folder"), "{e}");
+            assert_eq!(x.state(&r.id), projreq::State::Pending);
+        }
+        assert!(!x.f.reg.exists(), "nothing registered");
+        assert!(store::read_at(&x.f.ws).unwrap().workspaces[0].projects.is_empty(), "nothing linked");
+        let plain = x.d.join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        let e = vet(&reg, &x.wsdir, &x.f.ideas, &projreq::What::Add { dir: plain.to_string_lossy().into_owned() }, "w", false).unwrap_err();
+        assert!(e.contains("not a git repository"), "{e}");
+        // The repository's own folder passes.
+        vet(&reg, &x.wsdir, &x.f.ideas, &projreq::What::Add { dir: x.origin.to_string_lossy().into_owned() }, "w", false).unwrap();
+    }
+
+    /// Approve checks the record again (review S1): a url with a password,
+    /// a `file://` clone and a folder in the ideas or workspaces folder,
+    /// written straight into the file, are refused, and nothing is cloned.
+    #[test]
+    fn approve_checks_a_record_written_behind_the_asks_back() {
+        let x = World::new("s1");
+        let cases = [
+            (projreq::What::Clone { url: "https://user:tok@example.invalid/a/b.git".into(), name: None }, "user or a password"),
+            (projreq::What::Clone { url: format!("file://{}", x.origin.display()), name: Some("copy".into()) }, "file:// url"),
+            (projreq::What::Add { dir: x.f.ideas.join("r").to_string_lossy().into_owned() }, "not a folder this chat can ask for"),
+            (projreq::What::Add { dir: x.wsdir.join("r").to_string_lossy().into_owned() }, "not a folder this chat can ask for"),
+            (projreq::What::Create { name: "../up".into() }, "name"),
+        ];
+        for (what, words) in cases {
+            let r = x.record(what);
+            let e = x.approve(&r.id, false).unwrap_err();
+            assert!(e.contains(words), "{words}: {e}");
+            assert_eq!(x.state(&r.id), projreq::State::Pending);
+        }
+        assert!(!x.d.join("code").exists(), "nothing cloned or made");
+        assert!(!x.f.reg.exists());
+    }
+
+    /// One approve at a time per request, and no decline under it (review
+    /// S2); a new repository whose setup fails leaves no folder, so the next
+    /// click is not "already exists"; and a link that fails answers
+    /// `partial`, whose next click finishes the membership with no second
+    /// clone.
+    #[test]
+    fn approve_is_one_at_a_time_cleans_up_and_finishes_a_partial_one() {
+        let x = World::new("s2");
+        let r = x.record(projreq::What::Create { name: "tidy".into() });
+        {
+            let _held = Approving::take(&x.w, &r.id).unwrap();
+            assert!(x.approve(&r.id, false).unwrap_err().contains("being approved"));
+            assert!(answer_in(&x.f, &x.w, &r.id, "decline", None).unwrap_err().contains("being approved"));
+        }
+        assert!(!approving(&x.w, &r.id), "released when done");
+        let target = x.d.join("code/tidy");
+        FAIL_SETUP.with(|f| f.set(true));
+        let e = x.approve(&r.id, false).unwrap_err();
+        FAIL_SETUP.with(|f| f.set(false));
+        assert!(e.contains("folder was removed"), "{e}");
+        assert!(!target.exists(), "its own folder, removed");
+        assert_eq!(x.state(&r.id), projreq::State::Pending);
+        let done = x.approve(&r.id, false).unwrap();
+        assert_eq!(done.request.state, projreq::State::Done, "the retry makes it");
+        // Partial: the registry cannot be written, so the link fails.
+        let r = x.record(projreq::What::Clone { url: format!("file://{}", x.origin.display()), name: Some("pp".into()) });
+        let saved = fs::read(&x.f.reg).unwrap();
+        fs::remove_file(&x.f.reg).unwrap();
+        fs::create_dir_all(&x.f.reg).unwrap();
+        let e = x.approve(&r.id, true).unwrap_err();
+        assert!(e.contains("Approve again to finish"), "{e}");
+        let partial = projreq::find_at(&x.f.ws, &x.w, &r.id).unwrap();
+        assert_eq!(partial.state, projreq::State::Partial);
+        let root = partial.root.clone().unwrap();
+        assert!(answer_in(&x.f, &x.w, &r.id, "decline", None).unwrap_err().contains("can no longer be declined"));
+        fs::remove_dir_all(&x.f.reg).unwrap();
+        fs::write(&x.f.reg, saved).unwrap();
+        let done = x.approve(&r.id, true).unwrap();
+        assert_eq!((done.request.state, done.root.as_str()), (projreq::State::Done, root.as_str()), "finished, the same project");
+        assert!(store::read_at(&x.f.ws).unwrap().workspaces[0].projects.iter().any(|p| p.root == root));
+        let clones = fs::read_dir(x.d.join("code")).unwrap().count();
+        assert_eq!(clones, 2, "tidy and pp: no second clone");
+    }
+
+    /// The poll's push (review S7): the first tick pushes what is there; a
+    /// tick with nothing moved pushes nothing; a renamed or removed
+    /// workspace is pushed even though no request moved; a read that fails
+    /// stamps nothing, and the next good tick pushes. The live rules are
+    /// refreshed on a move of the workspaces or registry, never on the
+    /// first tick.
+    #[test]
+    fn the_poll_pushes_on_a_change_of_requests_or_workspaces_and_retries_a_failed_read() {
+        let x = World::new("s7");
+        let r = x.record(projreq::What::Create { name: "tidy".into() });
+        let (mut pushed, mut refreshed) = (Vec::<serde_json::Value>::new(), Vec::<String>::new());
+        let mut w = Watch::default();
+        let live = vec![x.w.clone()];
+        let mut run = |w: &mut Watch, pushed: &mut Vec<serde_json::Value>, refreshed: &mut Vec<String>| {
+            tick_in(&x.f, w, &live, &mut |n, v| {
+                assert_eq!(n, "workspaces:requests");
+                pushed.push(v)
+            }, &mut |id| refreshed.push(id.to_string()))
+        };
+        run(&mut w, &mut pushed, &mut refreshed);
+        assert_eq!(pushed.len(), 1, "the first tick pushes");
+        assert_eq!(pushed[0]["requests"][0]["id"], serde_json::Value::from(r.id.clone()));
+        assert_eq!(pushed[0]["requests"][0]["workspace"], "W");
+        assert!(refreshed.is_empty(), "no refresh on the first tick");
+        run(&mut w, &mut pushed, &mut refreshed);
+        assert_eq!(pushed.len(), 1, "nothing moved, nothing pushed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        store::rename_at(&x.f.ws, &x.w, "Jellyfin night").unwrap();
+        run(&mut w, &mut pushed, &mut refreshed);
+        assert_eq!(pushed.len(), 2, "a rename is pushed");
+        assert_eq!(pushed[1]["requests"][0]["workspace"], "Jellyfin night");
+        assert_eq!(refreshed, vec![x.w.clone()], "the workspaces moved: the live rules are refreshed");
+        store::remove_at(&x.f.ws, &x.w).unwrap();
+        run(&mut w, &mut pushed, &mut refreshed);
+        assert_eq!(pushed[2]["requests"], serde_json::json!([]), "a removed workspace's request leaves the list");
+        // A first tick whose read fails stamps nothing; the next pushes,
+        // though neither file's stamp (mtime, length) moved in between.
+        use std::os::unix::fs::PermissionsExt;
+        let y = World::new("s7b");
+        y.record(projreq::What::Create { name: "a".into() });
+        let file = projreq::path_beside(&y.f.ws);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        let (mut w, mut got) = (Watch::default(), Vec::new());
+        tick_in(&y.f, &mut w, &[], &mut |_, v| got.push(v), &mut |_| {});
+        assert!(got.is_empty(), "nothing to push from a failed read");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        tick_in(&y.f, &mut w, &[], &mut |_, v| got.push(v), &mut |_| {});
+        assert_eq!(got.len(), 1, "pushed once the read works");
+        assert_eq!(got[0]["requests"].as_array().unwrap().len(), 1);
+    }
+
+    /// The engine's own folder for a clone or a new project: the one most
+    /// of the workspace's projects share, else `~/workspace`.
+    #[test]
+    fn the_default_location_is_where_most_of_the_workspaces_projects_live() {
+        let mut w = store::Workspace { id: "w".into(), name: "n".into(), ..Default::default() };
+        assert_eq!(default_location(&w), "~/workspace");
+        for r in ["/a/x", "/b/y", "/b/z"] {
+            w.projects.push(store::ProjectRef { root: r.into(), ..Default::default() });
+        }
+        assert_eq!(default_location(&w), "/b");
     }
 
     #[test]
