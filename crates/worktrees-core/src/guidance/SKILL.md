@@ -183,6 +183,11 @@ cross-project reach on):
   **Call `report` before you stop, every time**: your wrap-up in your own
   terminal is read by nobody, and a lane that goes idle or ends with no
   `report` is announced as an unreported finish to the place above you.
+- **Before you report done, stop what you started.** Shut down any simulator
+  or emulator you booted, by its own id (`xcrun simctl shutdown <udid>`,
+  `adb -s <serial> emu kill`), never `all`; and stop the dev servers, daemons
+  and watchers you started in the background. `close` and `rm` name what a
+  place leaves running, but only after the fact.
 - **In `(main)` when a lane reports:** review its commits, then push the lane's
   branch, open the PR, watch CI and merge, each only as far as the user asked.
   A merge from `(main)` never trips over the default branch being checked out

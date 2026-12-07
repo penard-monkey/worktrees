@@ -10,6 +10,8 @@
 #                                               #   http://localhost:1420 is always allowed)
 #   app/scripts/server-stack.sh --stop          # stop this branch's stack
 #   app/scripts/server-stack.sh --clean         # …and remove its config dir
+#   app/scripts/server-stack.sh --list          # every branch's stack, and any
+#                                               #   scratch serve no pidfile names
 #
 # WHAT THIS ISOLATES (the same list as sandbox.sh, one process further out)
 #
@@ -49,7 +51,8 @@ while [ $# -gt 0 ]; do
     --allow-origin) ORIGINS+=("$2"); shift 2 ;;
     --stop)         MODE=stop; shift ;;
     --clean)        MODE=clean; shift ;;
-    -h|--help)      sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --list)         MODE=list; shift ;;
+    -h|--help)      sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -68,7 +71,37 @@ stop_stack() {
   fi
 }
 
+# Every stack under the sandbox dir, by its pidfile, then any `worktrees
+# serve` running on a sandbox config dir that no pidfile names (a stack whose
+# pidfile was removed by hand, or a run that died between its start and the
+# pidfile). Reads only; stopping one is `--stop` from its branch, or `kill`.
+list_stacks() {
+  local root="$HOME/.cache/worktrees/sandbox" f d pid state known=" "
+  for f in "$root"/*/serve.pid; do
+    [ -f "$f" ] || continue
+    d="$(dirname "$f")"; pid="$(cat "$f")"
+    if kill -0 "$pid" 2>/dev/null; then
+      state="running $(ps -o etime= -p "$pid" | tr -d ' ')"
+      known="$known$pid "
+    else
+      state="stale pidfile (pid $pid is gone)"
+    fi
+    printf '%-14s %s  %s\n' "$(basename "$d")" "$state" "$d/serve-config"
+  done
+  ps -A -o pid=,etime=,command= | while read -r pid age cmd; do
+    case "$cmd" in
+      *worktrees\ serve*--config-dir\ "$root"/*) ;;
+      *) continue ;;
+    esac
+    case "$known" in *" $pid "*) continue ;; esac
+    printf '%-14s %s\n' "(no pidfile)" "pid $pid, up $age: $cmd"
+  done
+}
+
 case "$MODE" in
+  list)
+    list_stacks
+    exit 0 ;;
   stop)
     stop_stack
     exit 0 ;;

@@ -39,6 +39,7 @@ const reachable = (page, sel) => page.evaluate((sel) => {
 async function run(engine, name, host) {
   const tag = `[${name} ${host}]`;
   const browser = await engine.launch();
+  try {
   const page = await browser.newPage({ viewport: { width: host === "main" ? 1600 : 1200, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -212,7 +213,9 @@ async function run(engine, name, host) {
 
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ideas-sessions-${host}-${name}.png` });
   ok(errors.length === 0, `${tag} no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) for (const host of ["main", "companion"]) await run(engine, name, host);

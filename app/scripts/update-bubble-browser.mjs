@@ -54,6 +54,7 @@ async function geometry(page) {
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
   console.log(`── ${engine}`);
   const browser = await type.launch({ headless: true });
+  try {
 
   // ── geometry, both sides, two widths ──
   // [width, places_side, dock_side]: all four layouts at 1280, the two
@@ -203,7 +204,9 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
     }
   }
   await c2.close();
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 if (failed) { console.error(`\n${failed} failure(s)`); process.exit(1); }
 console.log("\nupdate-bubble-browser: all passed");

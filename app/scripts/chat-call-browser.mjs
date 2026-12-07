@@ -42,6 +42,7 @@ const CONTRAST = (el) => {
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   if (process.env.CHAT_CALL_ENGINE && process.env.CHAT_CALL_ENGINE !== name) continue;
   const browser = await engine.launch({ headless: true });
+  try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(10_000);
   console.log(`# ${name}`);
@@ -241,7 +242,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   await page.locator('[data-testid="chat-calls-more"]').first().click();
   await opener(page, "set -e").click();
   check((await row(page, "set -e").locator('.chat-call-note[role="status"]').count()) === 1, `${name}: a slow answer says it is reading`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failures ? `\nchat-call-browser: ${failures} failure(s)` : "\nchat-call-browser: all good");
 process.exit(failures ? 1 : 0);

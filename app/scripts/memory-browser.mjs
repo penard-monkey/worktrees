@@ -20,6 +20,7 @@ const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m
 
 for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   const browser = await engine.launch();
+  try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
   const errors = [];
   // This bench is about editing; a memory file opens in Read until Edit is chosen.
@@ -113,7 +114,9 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   ok(/^Edited: .*topics/.test(both.committed || ""), say("a chat's start commits what was dirty"));
   ok(both.moved === true, say("a removal moves its folder"));
   ok(errors.length === 0, say(`no page errors ${errors.join(" | ")}`));
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
 process.exit(failed ? 1 : 0);

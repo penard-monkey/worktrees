@@ -508,6 +508,21 @@ pub fn stop(ctx: &Ctx) {
     for k in &keys {
         term::kill_shell(&ctx.shells, k);
     }
+    // `kill_shell` reaps on a thread now; the SIGHUP grace is 200 ms.
+    let busy = term::settle_reapers(Duration::from_secs(1));
+    if busy > 0 {
+        log::warn(&format!("exit: {busy} dock shell(s) not yet reaped"));
+    }
+    // What the user may not expect to outlive the app, said once: the tmux
+    // sessions (agents, lanes) keep running by design.
+    if let Some(n) = worktrees_core::tmux::PaneList::fetch_unnamed().map(|pl| {
+        let mut s: Vec<&str> = pl.panes().iter().map(|p| p.session.as_str()).collect();
+        s.sort_unstable();
+        s.dedup();
+        s.len()
+    }) {
+        log::info(&format!("exit: {n} tmux session(s) keep running (agents and their shells outlive the app by design)"));
+    }
     viewer::kill(&ctx.viewer);
     let clones = workspace::CLONE_JOBS.cancel_all();
     if !clones.is_empty() {

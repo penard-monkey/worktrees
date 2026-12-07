@@ -420,3 +420,70 @@ EOF
   [ "$status" -eq 0 ]
   diff "$BATS_TEST_TMPDIR/store-before.json" "$REPO/.worktrees.places.json"
 }
+
+# A process with its cwd inside the place that no pane owns (`nohup … &` from
+# elsewhere, a daemon): `close` names it after the session is gone, and only
+# `--kill-leftovers` stops it, exactly that pid. Real processes; the fake tmux
+# has no panes, so the cwd is the only thing tying the sleeper to the place.
+start_sleeper_in() {
+  ( cd "$1" && exec nohup sleep 300 >/dev/null 2>&1 ) &
+  SLEEPER=$!
+  disown "$SLEEPER"
+  KILL_ME="${KILL_ME:-} $SLEEPER"
+}
+teardown() {
+  local p
+  for p in ${KILL_ME:-}; do kill -9 "$p" 2>/dev/null || true; done
+}
+alive() { [ -n "$(/bin/ps -o stat= -p "$1" 2>/dev/null | grep -v '^Z')" ]; }
+
+@test "close: names a process still running inside the place, and leaves it" {
+  mk_wt feat-l
+  start_sleeper_in "$REPO/.worktrees/feat-l"
+  local other; ( cd "$BATS_TEST_TMPDIR" && exec nohup sleep 301 >/dev/null 2>&1 ) & other=$!; disown "$other"
+  KILL_ME="$KILL_ME $other"
+  sleep 0.3
+  run_wt close feat-l
+  [ "$status" -eq 0 ]
+  grep -qF "1 process still running from 'feat-l'" <<<"$output"
+  grep -qE "^ +$SLEEPER +.*cwd inside +sleep 300" <<<"$output"
+  grep -qF "worktrees close --kill-leftovers feat-l" <<<"$output"
+  ! grep -qF "sleep 301" <<<"$output" || false
+  alive "$SLEEPER"
+}
+
+@test "close --kill-leftovers: stops exactly the listed pid" {
+  mk_wt feat-k
+  start_sleeper_in "$REPO/.worktrees/feat-k"
+  local other; ( cd "$REPO" && exec nohup sleep 301 >/dev/null 2>&1 ) & other=$!; disown "$other"
+  KILL_ME="$KILL_ME $other"
+  sleep 0.3
+  run_wt close --kill-leftovers feat-k
+  [ "$status" -eq 0 ]
+  grep -qF "stopped 1 leftover process" <<<"$output"
+  local i; for i in $(seq 1 30); do alive "$SLEEPER" || break; sleep 0.1; done
+  ! alive "$SLEEPER" || false
+  alive "$other"    # (main)'s cwd, not this place's
+}
+
+@test "close (main): a process in another place's tree is not (main)'s" {
+  mk_wt feat-m
+  start_sleeper_in "$REPO/.worktrees/feat-m"
+  sleep 0.3
+  run_wt close main
+  [ "$status" -eq 0 ]
+  ! grep -qF "still running from" <<<"$output" || false
+}
+
+@test "rm: names what was running inside the tree before it went; doctor <place> too" {
+  mk_wt feat-r
+  start_sleeper_in "$REPO/.worktrees/feat-r"
+  sleep 0.3
+  run_wt doctor feat-r
+  grep -qF "still running from 'feat-r' outside its session" <<<"$output"
+  grep -qE "^ +$SLEEPER +" <<<"$output"
+  run_wt rm -y feat-r
+  [ "$status" -eq 0 ]
+  grep -qF "1 process still running from 'feat-r'" <<<"$output"
+  grep -qF "stop them: kill $SLEEPER" <<<"$output"
+}

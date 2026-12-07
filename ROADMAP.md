@@ -2391,20 +2391,6 @@ this repo's settings in `.claude/close-out.md`).
   gestures, a Dock badge count, a notification when the window is hidden.
   _From: [2026-09-16 unread-afterglow session](docs/sessions/2026-09-16-unread-afterglow/summary.md)_
 
-- **Zombie children — real, unreproduced, and the obvious diagnosis is wrong.**
-  A 14-hour v0.9.0 instance accumulated 41 unreaped children. `term_close` /
-  `kill_shell` call `child.kill()` with no `wait()`, which looks like the bug and
-  is not: `portable_pty`'s `ChildKiller::kill` sends **SIGHUP** then polls
-  `try_wait()` five times over ~200 ms, and `try_wait` reaps. The genuine hole is
-  the fall-through — a child outliving that grace period gets `SIGKILL` and no
-  final wait. Four reproduction attempts failed (plain `sleep` via PTY,
-  `trap "" HUP`, enumerating all children, standalone outside the test harness),
-  so a written fix was reverted rather than shipped under a claim it hadn't
-  earned. ⚠ The regression test written for it passed identically with and
-  without the fix — verify any guard FAILS on the unfixed code first. Live check
-  in the session summary; grab a reproduction when the count climbs.
-  _From: [2026-08-07 power-consumption session](docs/sessions/2026-08-07-power-consumption/summary.md)_
-
 - **The nav is rebuilt, not re-rendered.** `PlaceRow`, `GroupHeader`,
   `ProjectNode` and `FlatLens` are defined inside `App()` (`app/src/App.tsx`), so
   every App render gives them new identities and React unmounts and recreates the

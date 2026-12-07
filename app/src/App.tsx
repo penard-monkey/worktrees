@@ -6641,6 +6641,8 @@ function App() {
     // Code 4 with no session to name: it died while core was asking about it.
     // Nothing to close any more — the refresh runCmd already did shows that.
     if (r?.code === EXIT_NEEDS_CONFIRM) setNotice(`${expect || "That session"} is already gone — nothing to close.`);
+    // What the place left running (core's `leftovers`): said, never killed here.
+    else if (r?.ok && r.warnings?.length) setNotice(r.warnings.join(" · "));
     setConfirmRm((c) => (c === key ? null : c));
     return true;
   };
@@ -6803,6 +6805,8 @@ function App() {
         commitHist((h) => pruneNav(h, (l) => l.place?.repo === repo && l.place.slug === slug));
         if (sel?.repo === repo && sel?.slug === slug) setSel(null);
         setRm(null);
+        // What the place left running (core's `leftovers`), or any other warning.
+        if (r.warnings?.length) setNotice(r.warnings.join(" · "));
       } else {
         setRmErr(r?.output?.trim() || `remove failed${r ? ` (exit ${r.code})` : ""}`);
       }

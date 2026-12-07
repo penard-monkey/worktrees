@@ -334,6 +334,7 @@ async function slow(page, tag) {
 
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [companion, main, slow]) {
     const page = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
     const errors = [];
@@ -345,7 +346,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     ok(errors.length === 0, `${tag} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\nplans-browser: ${failed} failure(s)` : "\nplans-browser: all ok");
 process.exit(failed ? 1 : 0);

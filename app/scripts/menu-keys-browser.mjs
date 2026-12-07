@@ -152,6 +152,7 @@ async function tabs(page, tag) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [chat, nav, place, doc, tabs]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -162,7 +163,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     ok(errors.length === 0, `${tag} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\nmenu-keys-browser: ${failed} failure(s)` : "\nmenu-keys-browser: all good");
 process.exit(failed ? 1 : 0);

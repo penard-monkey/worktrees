@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -111,10 +111,6 @@ pub fn term_open(
     if !tmux::session_exists(&session) {
         return Err(format!("no tmux session named {session}"));
     }
-    let pair = native_pty_system()
-        .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-        .map_err(|e| e.to_string())?;
-
     // Sizing: tune the session (window-size latest + aggressive-resize) so a
     // smaller co-attached client can't clamp us — the clamp left stale painted
     // cells ("undeletable" artifacts) outside the redrawn region. Covers
@@ -134,6 +130,30 @@ pub fn term_open(
     cmd.args(["-u", "attach-session", "-t", &format!("={session}")]);
     cmd.env("TERM", "xterm-256color");
 
+    // A pane can already be reading history when we attach: scrolled back
+    // before a place switch (term_close detaches; copy-mode lives on in tmux),
+    // before the app quit, or from a bare `tmux attach`. Without the flag the
+    // first keystrokes here would be copy-mode commands — Space selects, Enter
+    // copies and leaves, the typed text is lost — so seed it from the pane.
+    let scrolled = tmux::tmux(&["display-message", "-p", "-t", &format!("={session}:"), "#{pane_id} #{pane_mode}"])
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| scrolled_at_attach(&String::from_utf8_lossy(&o.stdout)));
+    spawn_term(cmd, PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }, session, scrolled, on_bytes, terms)
+}
+
+/// The pty half of `term_open`: spawn `cmd` on a fresh pty, stream it to
+/// `on_bytes`, register it. Split out so a test can run it against its own
+/// tmux server (`-L`), which `term_open`'s `tmux::session_exists` cannot see.
+fn spawn_term(
+    cmd: CommandBuilder,
+    size: PtySize,
+    session: String,
+    scrolled: Option<String>,
+    on_bytes: Arc<dyn ByteSink>,
+    terms: &Terminals,
+) -> Result<u32, String> {
+    let pair = native_pty_system().openpty(size).map_err(|e| e.to_string())?;
     let child = pair.slave.spawn_command(cmd).map_err(|e| {
         applog("error", &format!("term_open {session}: tmux attach spawn failed: {e}"));
         e.to_string()
@@ -150,15 +170,17 @@ pub fn term_open(
     // Reader thread → frontend. Raw binary (no JSON eval of the byte stream).
     thread::spawn(move || {
         let mut buf = [0u8; 16384];
+        // Read to EOF even once closed or once the frontend is gone: a child
+        // exiting with output queued on an undrained pty can wedge mid-exit,
+        // and then nothing reaps it (`reap`). After a close the bytes go
+        // nowhere.
+        let mut live = true;
         loop {
-            if stop_reader.load(Ordering::Relaxed) {
-                break;
-            }
             match reader.read(&mut buf) {
                 Ok(0) => break, // EOF: the tmux client exited (detached)
                 Ok(n) => {
-                    if on_bytes.send(&buf[..n]).is_err() {
-                        break; // frontend gone
+                    if live && !stop_reader.load(Ordering::Relaxed) && on_bytes.send(&buf[..n]).is_err() {
+                        live = false; // frontend gone
                     }
                 }
                 Err(_) => break,
@@ -166,15 +188,6 @@ pub fn term_open(
         }
     });
 
-    // A pane can already be reading history when we attach: scrolled back
-    // before a place switch (term_close detaches; copy-mode lives on in tmux),
-    // before the app quit, or from a bare `tmux attach`. Without the flag the
-    // first keystrokes here would be copy-mode commands — Space selects, Enter
-    // copies and leaves, the typed text is lost — so seed it from the pane.
-    let scrolled = tmux::tmux(&["display-message", "-p", "-t", &format!("={session}:"), "#{pane_id} #{pane_mode}"])
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| scrolled_at_attach(&String::from_utf8_lossy(&o.stdout)));
     terms.0.lock().unwrap().insert(id, Term { master: pair.master, writer, child, stop, session, scrolled });
     Ok(id)
 }
@@ -337,11 +350,70 @@ pub fn term_resize(id: u32, cols: u16, rows: u16, terms: &Terminals) -> Result<(
 /// AI CLI) live on. The killed client also closes the slave, so the reader
 /// thread hits EOF and exits.
 pub fn term_close(id: u32, terms: &Terminals) -> Result<(), String> {
-    if let Some(mut term) = terms.0.lock().unwrap().remove(&id) {
-        term.stop.store(true, Ordering::Relaxed);
-        let _ = term.child.kill(); // kills the CLIENT = detach, not the session
+    let term = terms.0.lock().unwrap().remove(&id);
+    if let Some(Term { master, writer, child, stop, session, .. }) = term {
+        stop.store(true, Ordering::Relaxed);
+        // kills the CLIENT = detach, not the session
+        reap(format!("term {id} ({session})"), child, (master, writer));
     }
     Ok(())
+}
+
+/// How long a reaper waits for a killed pty child before it gives up and
+/// says so. The kill ends in SIGKILL, so this is only ever reached by a
+/// process the kernel cannot finish (uninterruptible I/O).
+const REAP_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// End a pty child and REAP it, off the caller's thread and off every lock.
+///
+/// portable-pty's `kill` sends SIGHUP, polls `try_wait` for ~200 ms, then
+/// sends SIGKILL and returns WITHOUT waiting, and dropping a `Child` never
+/// waits either. Every closed attach left a `<defunct>` tmux client under
+/// serve that way: 94 after three days (2026-12-06), and
+/// `closed_attaches_leave_no_zombies` turned all seven of its clients into
+/// zombies before this. The kill's grace period also used to run under the
+/// registry lock.
+///
+/// `hold` is the pty's master side (and anything else that must outlive the
+/// kill): dropped after the signal, so the child meets a closed pty only once
+/// it has been told to go. The reader thread keeps draining until EOF, so a
+/// child exiting with output queued cannot wedge on a full pty (AGENTS.md).
+pub fn reap<H: Send + 'static>(what: String, mut child: Box<dyn Child + Send + Sync>, hold: H) {
+    REAPING.fetch_add(1, Ordering::SeqCst);
+    thread::spawn(move || {
+        let pid = child.process_id();
+        let _ = child.kill();
+        drop(hold);
+        let until = std::time::Instant::now() + REAP_BOUND;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) | Err(_) => break,
+                Ok(None) if std::time::Instant::now() >= until => {
+                    applog("warn", &format!("{what}: pid {pid:?} still running {REAP_BOUND:?} after kill; not reaped"));
+                    break;
+                }
+                Ok(None) => thread::sleep(std::time::Duration::from_millis(50)),
+            }
+        }
+        REAPING.fetch_sub(1, Ordering::SeqCst);
+    });
+}
+
+/// Reapers still at work (`reap`).
+static REAPING: AtomicUsize = AtomicUsize::new(0);
+
+/// Wait, at most `bound`, for every reaper to finish: the exit path, which
+/// used to kill each shell in line and must not exit before a shell that
+/// ignores SIGHUP has had its SIGKILL. Answers how many are still at work.
+pub fn settle_reapers(bound: std::time::Duration) -> usize {
+    let until = std::time::Instant::now() + bound;
+    loop {
+        let n = REAPING.load(Ordering::SeqCst);
+        if n == 0 || std::time::Instant::now() >= until {
+            return n;
+        }
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 
@@ -435,9 +507,11 @@ pub fn shell_gen(repo: &str, slug: &str, index: u32, shells: &Shells) -> Option<
 pub struct Shells(pub Mutex<HashMap<ShellKey, Shell>>);
 
 pub fn kill_shell(shells: &Shells, key: &ShellKey) {
-    if let Some(mut sh) = shells.0.lock().unwrap().remove(key) {
-        sh.stop.store(true, Ordering::Relaxed);
-        let _ = sh.child.kill();
+    let sh = shells.0.lock().unwrap().remove(key);
+    if let Some(Shell { master, writer, child, stop, sink, .. }) = sh {
+        stop.store(true, Ordering::Relaxed);
+        let (repo, slug, index) = key;
+        reap(format!("shell {slug}#{index} ({repo})"), child, (master, writer, sink));
     }
 }
 
@@ -637,11 +711,12 @@ pub fn shell_open(
     thread::spawn(move || {
         let mut buf = [0u8; 16384];
         loop {
-            if r_stop.load(Ordering::Relaxed) {
-                return; // closed deliberately — no exit event
-            }
             match reader.read(&mut buf) {
                 Ok(0) => break,
+                // Closed deliberately: keep draining to EOF so the killed
+                // shell cannot wedge mid-exit on a full pty (`reap`), and
+                // record nothing.
+                Ok(_) if r_stop.load(Ordering::Relaxed) => continue,
                 Ok(n) => {
                     let chunk = &buf[..n];
                     let mut ring = r_ring.lock().unwrap();
@@ -967,40 +1042,7 @@ pub fn edit_cwds(ctx: &Ctx, f: impl FnOnce(&mut CwdMap) -> bool) {
 /// when `TERM_PROGRAM` is `Apple_Terminal`, so we would have to lie about
 /// `TERM_PROGRAM` or edit the user's rc files.
 pub fn proc_cwd(pid: u32) -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
-        let want = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
-        // Returns bytes written. Anything short of the whole struct (dead pid,
-        // EPERM) means there is no path to be had — not a truncated one.
-        let got = unsafe {
-            libc::proc_pidinfo(
-                pid as libc::c_int,
-                libc::PROC_PIDVNODEPATHINFO,
-                0,
-                (&mut info as *mut libc::proc_vnodepathinfo).cast(),
-                want,
-            )
-        };
-        if got != want {
-            return None;
-        }
-        // libc spells this MAXPATHLEN buffer `[[c_char; 32]; 32]` (a workaround
-        // for the old rustc it supports), so flatten it back to bytes.
-        let raw = &info.pvi_cdir.vip_path;
-        let bytes = unsafe { std::slice::from_raw_parts(raw.as_ptr().cast::<u8>(), std::mem::size_of_val(raw)) };
-        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-        (end > 0).then(|| PathBuf::from(String::from_utf8_lossy(&bytes[..end]).into_owned()))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = pid;
-        None
-    }
+    worktrees_core::procinfo::cwd(pid)
 }
 
 /// The pid of a shell that is STILL RUNNING, or `None`.
@@ -2850,5 +2892,123 @@ mod tests {
         assert!(!tab_dir(&root, &key(WORKSPACE_SCOPE, &id, 1)).exists(), "its history is gone");
         assert!(tab_dir(&root, &key(WORKSPACE_SCOPE, &other, 1)).is_dir(), "another workspace's stays");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // ── Reaping (ROADMAP "Zombie children"; fix/orphan-processes) ──────────
+
+    /// What `ps` says about `pid`: `(ppid, stat)`, or None once it is gone.
+    /// Never `kill(pid, 0)`: it succeeds on a zombie (AGENTS.md).
+    fn ps_row(pid: u32) -> Option<(u32, String)> {
+        let out = std::process::Command::new("ps").args(["-o", "ppid=,stat=", "-p", &pid.to_string()]).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut f = text.split_whitespace();
+        Some((f.next()?.parse().ok()?, f.next()?.to_string()))
+    }
+
+    /// Of `pids`, the ones that are a zombie of THIS process. Polls until each
+    /// is gone or `bound` passes, so a reap that is merely late is not counted.
+    fn zombies_of_mine(pids: &[u32], bound: Duration) -> Vec<u32> {
+        let me = std::process::id();
+        let until = std::time::Instant::now() + bound;
+        loop {
+            let z: Vec<u32> = pids
+                .iter()
+                .copied()
+                .filter(|p| ps_row(*p).is_some_and(|(pp, st)| pp == me && st.starts_with('Z')))
+                .collect();
+            if z.is_empty() || std::time::Instant::now() >= until {
+                return z;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn live_pid_of(terms: &Terminals, id: u32) -> u32 {
+        terms.0.lock().unwrap().get(&id).and_then(|t| t.child.process_id()).expect("pid")
+    }
+
+    /// The 2026-12-06 report: serve piled up `<defunct>` tmux clients, one
+    /// per closed attach. Opens N real `tmux attach` clients on a private
+    /// server (`-L`, never the user's), closes them through `term_close`, and
+    /// counts zombies by `ps` stat. Then the fall-through the ROADMAP item
+    /// named: a client that outlives the SIGHUP grace gets SIGKILL, and
+    /// nothing waited for it.
+    #[test]
+    fn closed_attaches_leave_no_zombies() {
+        if !worktrees_core::tmux::have_tmux() {
+            eprintln!("skip: no tmux");
+            return;
+        }
+        let sock = format!("wt-reap-{}", std::process::id());
+        let tm = |a: &[&str]| {
+            std::process::Command::new("tmux").env_remove("TMUX").arg("-L").arg(&sock).args(a).output().unwrap()
+        };
+        assert!(tm(&["-f", "/dev/null", "new-session", "-d", "-s", "reap", "sh"]).status.success());
+        let terms = Terminals::default();
+        let size = PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 };
+        let mut pids = Vec::new();
+        for _ in 0..6 {
+            let mut cmd = CommandBuilder::new("tmux");
+            cmd.env_remove("TMUX");
+            cmd.args(["-L", &sock, "-u", "attach-session", "-t", "=reap"]);
+            cmd.env("TERM", "xterm-256color");
+            let id = spawn_term(cmd, size, "reap".into(), None, Arc::new(Nowhere), &terms).unwrap();
+            pids.push(live_pid_of(&terms, id));
+            thread::sleep(Duration::from_millis(150)); // attached, drawing
+            term_close(id, &terms).unwrap();
+        }
+        // A client that ignores SIGHUP: portable-pty's kill falls through to
+        // SIGKILL and returns without a wait.
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "trap '' HUP; exec sleep 30"]);
+        let id = spawn_term(cmd, size, "stubborn".into(), None, Arc::new(Nowhere), &terms).unwrap();
+        let stubborn = live_pid_of(&terms, id);
+        pids.push(stubborn);
+        thread::sleep(Duration::from_millis(150));
+        term_close(id, &terms).unwrap();
+
+        let z = zombies_of_mine(&pids, Duration::from_secs(3));
+        let _ = tm(&["kill-server"]);
+        assert!(z.is_empty(), "zombies left by term_close: {z:?} of {pids:?} (stubborn {stubborn})");
+    }
+
+    /// The dock-shell twin: `kill_shell` (a tab's ✕, a place closed or
+    /// removed) on a shell that ignores SIGHUP.
+    #[test]
+    fn a_killed_dock_shell_leaves_no_zombie() {
+        let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "trap '' HUP; exec sleep 30"]);
+        let child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let pid = child.process_id().unwrap();
+        // drain the master, as the real reader does (AGENTS.md: an undrained
+        // pty can wedge its child mid-exit)
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        thread::spawn(move || {
+            let mut b = [0u8; 4096];
+            while matches!(reader.read(&mut b), Ok(n) if n > 0) {}
+        });
+        let writer = pair.master.take_writer().unwrap();
+        let shells = Shells::default();
+        let key: ShellKey = ("r".into(), "s".into(), 1);
+        shells.0.lock().unwrap().insert(
+            key.clone(),
+            Shell {
+                master: pair.master,
+                writer,
+                child,
+                stop: Arc::new(AtomicBool::new(false)),
+                ring: Arc::new(Mutex::new(VecDeque::new())),
+                sink: Arc::new(Mutex::new(None)),
+                gen: next_gen(),
+                size: PtySize::default(),
+                dirty: Arc::new(AtomicBool::new(false)),
+            },
+        );
+        thread::sleep(Duration::from_millis(100));
+        kill_shell(&shells, &key);
+        let z = zombies_of_mine(&[pid], Duration::from_secs(3));
+        assert!(z.is_empty(), "kill_shell left a zombie: {pid}");
     }
 }

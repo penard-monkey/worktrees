@@ -1401,6 +1401,16 @@ mod tests {
         assert!(SKILL_MD.contains("never grants what the user did not say"));
     }
 
+    /// An agent shuts down what it booted, by its own id and never `all`
+    /// (the owner's yes of 2026-12-06, fix/orphan-processes).
+    #[test]
+    fn the_skill_finishing_says_stop_what_you_started() {
+        let fin = SKILL_MD.split("## Finishing").nth(1).unwrap().split("\n## ").next().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+        for needle in ["Before you report done, stop what you started", "xcrun simctl shutdown <udid>", "adb -s <serial> emu kill", "never `all`", "dev servers, daemons and watchers"] {
+            assert!(fin.contains(needle), "{needle}: {fin}");
+        }
+    }
+
     #[test]
     fn the_skill_has_frontmatter_a_trigger_and_no_repo_specifics() {
         assert!(SKILL_MD.starts_with("---\nname: worktrees\ndescription: Use BEFORE any branch work"), "{}", &SKILL_MD[..80]);

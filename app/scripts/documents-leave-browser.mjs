@@ -178,6 +178,7 @@ async function companion(page, tag) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [leave, acts, companion]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -185,7 +186,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     try { await part(page, tag); } catch (e) { ok(false, `${tag} ${String(e).split("\n").slice(0, 3).join(" ")}`); if (process.env.IDEAS_SCREENSHOTS) await page.screenshot({ path: `${process.env.IDEAS_SCREENSHOTS}/dl-${name}-${part.name}-FAIL.png` }).catch(() => {}); }
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\ndocuments-leave-browser: ${failed} failure(s)` : "\ndocuments-leave-browser: all good");
 process.exit(failed ? 1 : 0);

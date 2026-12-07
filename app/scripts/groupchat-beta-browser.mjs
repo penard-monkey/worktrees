@@ -47,6 +47,7 @@ const selectAgentPlace = async (page) => {
 
 for (const [name, engine] of [["chromium", pw.chromium], ["webkit", pw.webkit]]) {
   const browser = await engine.launch();
+  try {
   const page = await browser.newPage({ viewport: { width: 1365, height: 1000 } });
   const tag = `[${name}]`;
   try {
@@ -105,7 +106,9 @@ for (const [name, engine] of [["chromium", pw.chromium], ["webkit", pw.webkit]])
     failed++;
     console.log(`FAIL ${tag} ${e.stack ?? e}`);
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\ngroupchat-beta-browser: ${failed} failure(s)` : "\ngroupchat-beta-browser: all good");
 process.exit(failed ? 1 : 0);

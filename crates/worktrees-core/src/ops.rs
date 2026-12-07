@@ -1866,6 +1866,7 @@ fn check_model(model: Option<&str>, ai_cmd: &str) -> Result<(), String> {
 pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let mut names: Vec<String> = Vec::new();
     let mut yes = false;
+    let mut kill_leftovers = false;
     let mut provider: Option<String> = None;
     let mut want_provider = false;
     let mut expect: Option<String> = None;
@@ -1892,6 +1893,7 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             // a programmatic caller (the app, a script) that means it passes `-y`
             // rather than being silently skipped.
             "-y" | "--yes" => yes = true,
+            "--kill-leftovers" => kill_leftovers = true,
             // The session the caller was SHOWN when it collected the user's word.
             // See close_one: consent is bound to this name, not to whatever is
             // live by the time the answer comes back.
@@ -1961,14 +1963,19 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         // already understands. `worse_rc` is that ranking, written down once.
         match close_one(p, ui, n, yes, expect.as_deref()) {
             Err(code) => rc = worse_rc(rc, code),
-            Ok(()) if provider.is_none() => {
-                let slug = if n == "main" || n == "(main)" { "(main)".to_string() } else { slugify(n) };
-                for (provider, session) in own_sidecars(p, &slug) {
-                    tmux::kill_session(&session);
-                    ui.info(&format!("closed {} tmux {session}", provider.label));
+            Ok(closed) => {
+                if provider.is_none() {
+                    for (provider, session) in own_sidecars(p, &closed.slug) {
+                        tmux::kill_session(&session);
+                        ui.info(&format!("closed {} tmux {session}", provider.label));
+                    }
+                }
+                // After EVERY session of the place is gone, not just the first:
+                // a process under a sidecar's still-live pane is protected.
+                if let Some(before) = closed.before {
+                    leftovers_after(p, ui, &closed.slug, &before, kill_leftovers, "close");
                 }
             }
-            Ok(()) => {}
         }
     }
     rc
@@ -2055,7 +2062,34 @@ pub fn close_live_places(p: &Project, ui: &mut dyn Ui, live: &[LiveSession]) -> 
 /// question and the answer the named session can exit and another one can adopt
 /// the place by pane cwd. Without the binding, `-y` would kill whatever is live
 /// at execution time under a consent collected for something else.
-fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option<&str>) -> Result<(), i32> {
+/// What `close_one` did, for `cmd_close` to finish: the slug it resolved, and
+/// the place's pre-kill process tree when the place was closed (or found
+/// already closed) rather than skipped.
+struct Closed {
+    slug: String,
+    before: Option<crate::leftovers::Before>,
+}
+
+/// Name what the place at `slug` left running now that its sessions are
+/// gone (`leftovers`), and stop exactly those when asked (`--kill-leftovers`).
+fn leftovers_after(p: &Project, ui: &mut dyn Ui, slug: &str, before: &crate::leftovers::Before, kill: bool, verb: &str) {
+    let dir = p.place_dir(slug);
+    let list = crate::leftovers::find(before, Path::new(&dir), p.place_exclude(slug).map(Path::new));
+    if kill {
+        crate::leftovers::report(ui, &format!("'{slug}'"), &list, None);
+        crate::leftovers::stop_and_say(ui, &list);
+    } else {
+        // `rm` cannot be run again once the tree is gone, so it names the pids.
+        let fix = if verb == "close" {
+            format!("worktrees close --kill-leftovers {slug}")
+        } else {
+            format!("kill {}", list.iter().map(|l| l.pid.to_string()).collect::<Vec<_>>().join(" "))
+        };
+        crate::leftovers::report(ui, &format!("'{slug}'"), &list, Some(&fix));
+    }
+}
+
+fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option<&str>) -> Result<Closed, i32> {
     let s = slugify(name);
     if name != "(main)" && (s.is_empty() || s == "." || s == "..") {
         ui.error(&format!("Invalid worktree name '{name}'."));
@@ -2092,7 +2126,7 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         // place (canonical-named) — sweep them so `close` leaves nothing behind.
         tmux::kill_shell_sidecars(&canonical, &dir, p.place_exclude(&slug));
         ui.info(&format!("no live session for '{slug}' ({canonical}) — nothing to close."));
-        return Ok(());
+        return Ok(Closed { slug, before: Some(crate::leftovers::Before::default()) });
     };
     // The consent is bound to a NAME. If what is living here now is not the
     // session the caller named in its own prompt, nothing dies: the answer was
@@ -2145,9 +2179,14 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         }
         if !ui.confirm(&format!("Kill {session}? [y/N] ")) {
             ui.info(&format!("Skipped {slug} — {session} left running."));
-            return Ok(());
+            return Ok(Closed { slug, before: None });
         }
     }
+    // Snapshot what the place's panes run BEFORE anything dies: afterwards a
+    // daemon that outlived its shell no longer says where it came from.
+    let mut ending = vec![session.clone()];
+    ending.extend(own_sidecars(p, &slug).into_iter().map(|(_, s)| s));
+    let before = crate::leftovers::Before::of_sessions(&ending);
     tmux::kill_session(&session);
     tmux::kill_shell_sidecars(&canonical, &dir, p.place_exclude(&slug)); // the dock's scratch shells die with the place
     match (session == canonical, slug.as_str()) {
@@ -2162,12 +2201,13 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
             "closed adopted tmux {session} (session living in '{slug}') — worktree kept."
         )),
     }
-    Ok(())
+    Ok(Closed { slug, before: Some(before) })
 }
 
 // ── rm ───────────────────────────────────────────────────────────────────────
 pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut del_branch, mut force, mut yes) = (false, false, false);
+    let mut kill_leftovers = false;
     let mut names: Vec<String> = Vec::new();
     let (opts, rest) = crate::argv::split_options(args);
     for a in opts {
@@ -2175,6 +2215,7 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             "--branch" => del_branch = true,
             "--force" => force = true,
             "-y" | "--yes" => yes = true,
+            "--kill-leftovers" => kill_leftovers = true,
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
@@ -2190,14 +2231,14 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let mut rc = 0;
     for n in &names {
         ui.header(&format!("Removing {n}"));
-        if remove_one(p, ui, n, del_branch, force, yes).is_err() {
+        if remove_one(p, ui, n, del_branch, force, yes, kill_leftovers).is_err() {
             rc = 1;
         }
     }
     rc
 }
 
-fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force: bool, yes: bool) -> Result<(), i32> {
+fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force: bool, yes: bool, kill_leftovers: bool) -> Result<(), i32> {
     let slug = slugify(name);
     let path = format!("{}/{}", p.wt_root_dir(), slug);
     if slug.is_empty() || slug == "." || slug == ".." {
@@ -2264,15 +2305,22 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // is gone, and the containers are orphaned under a name nothing records.
     compose_down(p, ui, &slug, &path);
 
+    // The pre-kill process tree, for the leftover report (see `close_one`).
+    let sidecars = own_sidecars(p, &slug);
+    let ending: Vec<String> = live.iter().cloned().chain(sidecars.iter().map(|(_, s)| s.clone())).collect();
+    let before = crate::leftovers::Before::of_sessions(&ending);
     if let Some(session) = &live {
         tmux::kill_session(session);
         ui.info(&format!("killed tmux {session}"));
     }
-    for (_, session) in own_sidecars(p, &slug) {
+    for (_, session) in sidecars {
         tmux::kill_session(&session);
         ui.info(&format!("killed tmux {session}"));
     }
     tmux::kill_shell_sidecars(&session, &path, None); // dock shells die with the worktree (past the refusal guards)
+    // Read while the tree still exists: a cwd inside a deleted directory
+    // names nothing.
+    leftovers_after(p, ui, &slug, &before, kill_leftovers, "rm");
     if reg {
         if git::git_status(&p.main_root, &["worktree", "remove", "--force", &path]) {
             ui.info(&format!("removed worktree {slug}"));
@@ -2937,6 +2985,21 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     if !json && rc != 1 && (harness_in_use(p, crate::provider::CODEX) || !crate::trust::allowed("codex").is_empty()) {
         ui.plain("");
         codex_doctor(p, ui, false);
+    }
+    // `doctor <place>`: what runs from the place with no live pane to own it
+    // (`leftovers`). Only for a named place: a whole-project run would read
+    // every process's cwd once per place.
+    let named = opts.iter().chain(rest).find(|a| !a.starts_with('-') || rest.contains(a));
+    if let (false, false, Some(n)) = (json, rc == 1, named) {
+        if let Ok(dir) = resolve_place(p, &mut crate::ui::CaptureUi::default(), n) {
+            let slug = basename(&dir);
+            let list = crate::leftovers::find(&crate::leftovers::Before::default(), Path::new(&dir), None);
+            if !list.is_empty() {
+                ui.plain("");
+                ui.header("leftovers");
+                crate::leftovers::report(ui, &format!("'{slug}' outside its session"), &list, None);
+            }
+        }
     }
     if !json && rc != 1 {
         let lines = unreadable_session_lines(&crate::agent::scan_probes().unreadable);

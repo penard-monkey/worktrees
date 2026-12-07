@@ -101,6 +101,58 @@ print(sum(len(s["holders"]) for s in d["slots"] if s["name"] == sys.argv[1]))' "
   [ "$status" -eq 0 ]                # …and the slot is not its
 }
 
+# Wait (≤$2 tenths of a second) until pid $1 is gone. Zombie counts as gone
+# only once reaped, so read the REAL ps (the suite shims `ps`), never `kill -0` (AGENTS.md).
+gone_within() {
+  local i
+  for i in $(seq 1 "$2"); do
+    [ -z "$(/bin/ps -o stat= -p "$1" 2>/dev/null | grep -v '^Z')" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+@test "run: a sleeper the job forks is named on exit, and the slot is still freed" {
+  local pidf="$BATS_TEST_TMPDIR/sleeper.pid"
+  run_wt run --slot g --slots 1 -- sh -c "sleep 30 >/dev/null 2>&1 & echo \$! > '$pidf'"
+  [ "$status" -eq 0 ]
+  local sleeper; sleeper="$(cat "$pidf")"
+  KILL_ME="${KILL_ME:-} $sleeper"
+  grep -qF "still running in its process group" <<<"$output"
+  grep -qE "^ +$sleeper +.*sleep 30" <<<"$output"
+  run_wt run --slot g --slots 1 --timeout 2 -- true
+  [ "$status" -eq 0 ]
+}
+
+@test "run: a TERM reaches the whole job, not just its first process" {
+  local pidf="$BATS_TEST_TMPDIR/grand.pid"
+  bg_run --slot gt -- sh -c "sleep 30 & echo \$! > '$pidf'; wait"
+  local run_pid="$BG"
+  wait_held 1 gt
+  local i; for i in $(seq 1 30); do [ -s "$pidf" ] && break; sleep 0.1; done
+  local grand; grand="$(cat "$pidf")"
+  KILL_ME="$KILL_ME $grand"
+  [ -n "$grand" ]
+  ! gone_within "$grand" 1 || false   # alive before the signal
+  kill -TERM "$run_pid"
+  gone_within "$run_pid" 50
+  gone_within "$grand" 50
+}
+
+@test "run: SIGKILLed, it still takes its job down with it" {
+  local pidf="$BATS_TEST_TMPDIR/grand.pid"
+  bg_run --slot gk -- sh -c "sleep 30 & echo \$! > '$pidf'; wait"
+  local run_pid="$BG"
+  wait_held 1 gk
+  local i; for i in $(seq 1 30); do [ -s "$pidf" ] && break; sleep 0.1; done
+  local grand; grand="$(cat "$pidf")"
+  KILL_ME="$KILL_ME $grand"
+  [ -n "$grand" ]
+  ! gone_within "$grand" 1 || false   # alive before the signal
+  kill -9 "$run_pid"
+  gone_within "$grand" 80
+}
+
 @test "run: a waiter says who holds the slot, and --timeout gives up without running" {
   bg_run --slot w --slots 1 -- sleep 30
   KILL_ME="$KILL_ME $(sleep 0.3; pgrep -P "$BG" || true)"
@@ -173,7 +225,7 @@ assert h["place"] == "repo:(main)" and h["cmd"] == "sleep 30" and h["slots"] == 
   wait_held 1 i
   kill -INT "$run_pid"
   sleep 0.5
-  kill -0 "$run_pid"                 # the first INT is the group's business
+  kill -0 "$run_pid"                 # the first INT is passed on, and ignored
   kill -INT "$run_pid"
   local n
   for n in $(seq 1 30); do kill -0 "$run_pid" 2>/dev/null || break; sleep 0.1; done
