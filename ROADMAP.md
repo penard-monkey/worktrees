@@ -5,6 +5,29 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Leftovers and orphans: what is not proved (#778).**
+  - The booted-simulator line (`xcrun simctl shutdown <udid>`) was never seen
+    with a simulator booted: the UDID is read from the process's command and
+    checked against `simctl list devices booted`. Boot one in a lane and close it.
+  - The app's Close and Remove notice (`isLeftoverWarning` in `App.tsx`) was
+    type-checked only, never seen in the real app. Drive it on a Parallels VM.
+  - `close`/`rm` against a real tmux on Linux: only the unit tests ran there
+    (36 passed, the env marker through `/proc` included).
+  - The pane marker cannot see a daemon that is an Apple platform binary
+    (macOS 27 hides its environment); such a daemon is found only by the
+    pre-kill tree or its cwd.
+  - `reap` skipping an already-reaped child (review S3) has no dedicated test:
+    it needs a reused pid.
+  - Inside a pipeline, `worktrees run` does not hand over the terminal, so a
+    job that reads the terminal there is stopped (SIGTTIN), with a line saying
+    why. A deliberate trade (`run … | less` works), revisit if it bites.
+  - The run guard's liveness probe `kill(-pgid, 0)` could signal a reused
+    group id if the pid space wraps within `GUARD_GRACE` (5 s). Documented
+    in `slots.rs`, not guarded against.
+  - Ten `*-browser.mjs` scripts of another shape still close their browser
+    without a `finally`: groupchat-start, guest-ask, guest-image, guest-thread,
+    ideas-pane, lanetree, plan-usage, share-add, share-requests, usethese.
+  _From: [2026-12-06 orphan-processes](docs/sessions/2026-12-06-orphan-processes/summary.md)_
 - **Ideas in main: what the reviews left open (#771).**
   - A hidden or covered window whose 5 s beat runs late past 15 s is taken
     for dead (`doc/holders.ts`, `STALE_MS`): its list is dropped and an act
