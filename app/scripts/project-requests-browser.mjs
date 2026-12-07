@@ -45,6 +45,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     add: window.__mock.projectRequest(W, { kind: "add", dir: "/Users/demo/workspace/side-thing", why: "the scripts live there" }),
   }), W);
 
+  // ── each new request is announced in the window (a toast; the window is
+  // visible, so no system notification) ──
+  ok(await until(page, () => document.querySelectorAll("[data-testid=request-toast]").length === 3), `${tag} three new requests, three toasts`);
+  ok((await page.evaluate(() => window.__mock.notifications().filter((n) => n.title === "A project is asked for").length)) === 0, `${tag} …and no system notification while the window is shown`);
+  while (await page.locator("[data-testid=request-toast] .prq-toast-x").count()) await page.locator("[data-testid=request-toast] .prq-toast-x").first().click();
+
   // ── the card ──
   await page.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
   await page.waitForSelector("[data-testid=ws-overview]");
@@ -108,6 +114,36 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   ok(await until(page, (id) => !document.querySelector(`[data-testid=ws-request][data-req='${id}']`), partialId), `${tag} Add to Tools finishes it`);
   ok((await wsOf(page, "Tools")).projects.some((x) => x.root === notIn) && await page.locator("[data-testid=clone-dialog]").count() === 0, `${tag} …with the membership alone, no dialog`);
   ok((await page.evaluate(() => window.__mock.projectRequestAnswers())).length === clones + 1, `${tag} …one answer more`);
+
+  // ── one click (workspace-chat-powers.md §11.1): announced, shown in the
+  // chat that asked, and Approve makes, registers and links the project ──
+  await page.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
+  await page.waitForSelector("[data-testid=ws-overview]");
+  const sent0 = (await page.evaluate(() => window.__mock.notifications())).length;
+  await page.evaluate(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
+  const oneId = await page.evaluate((W) => window.__mock.projectRequest(W, { kind: "clone", url: "https://github.com/acme/potluck.git", why: "the player is built there", asker: { kind: "chat", title: "Chat 1" } }), W);
+  ok(await until(page, (n) => window.__mock.notifications().length === n + 1, sent0), `${tag} a new request raises the system's notification while the window is hidden`);
+  ok((await page.evaluate(() => window.__mock.notifications().at(-1)?.body ?? "")).includes("Chat 1: the player is built there"), `${tag} …saying who asked, and why`);
+  await page.evaluate(() => { delete document.visibilityState; });
+  ok(await until(page, (id) => !!document.querySelector(`[data-testid=request-toast][data-req='${id}']`), oneId), `${tag} …and a toast waits in the window`);
+  const seen = (await page.evaluate(() => window.__mock.notifications())).length;
+  await page.locator(`[data-testid=request-toast][data-req='${oneId}'] [data-testid=request-toast-open]`).click();
+  ok(await until(page, () => !!document.querySelector("[data-testid=ws-chat-col]")), `${tag} Open goes to the chat that asked`);
+  ok(await until(page, (id) => !!document.querySelector(`[data-testid=chat-requests] [data-testid=ws-request][data-req='${id}']`), oneId), `${tag} …where the request shows, above its transcript`);
+  ok(await page.locator("[data-testid=request-toast]").count() === 0, `${tag} …and the toast is gone`);
+  if (SHOTS) await page.locator("[data-testid=chat-requests]").screenshot({ path: `${SHOTS}/project-requests-chat-${name}.png` });
+  await page.locator(`[data-testid=chat-requests] [data-testid=ws-request][data-req='${oneId}'] [data-testid=ws-request-approve]`).click();
+  ok(await until(page, (id) => !document.querySelector(`[data-testid=ws-request][data-req='${id}']`), oneId), `${tag} Approve answers it in one click`);
+  ok(await page.locator("[data-testid=clone-dialog]").count() === 0, `${tag} …with no dialog`);
+  const one = (await page.evaluate(() => window.__mock.projectRequestAnswers())).find((a) => a.id === oneId);
+  ok(one?.answer === "approve" && /\/potluck$/.test(one.made) && (await wsOf(page, "Everything")).projects.some((x) => x.root === one.made), `${tag} …the clone is registered and in Everything (${one?.made})`);
+  ok((await call(page, "list_workspace", {})).projects.some((x) => x.root === one?.made), `${tag} …and registered`);
+  ok((await wsOf(page, "Everything")).projects.find((x) => x.root === one?.made)?.added_by?.title === "Chat 1", `${tag} …recording who asked`);
+  await page.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
+  ok(await until(page, (root) => document.querySelector(`[data-testid=ws-ov-here][data-root='${root}'] [data-testid=ws-ov-added-by]`)?.textContent === " · added by Chat 1", one?.made), `${tag} …which the Overview says: "added by Chat 1"`);
+  ok((await page.evaluate(() => window.__mock.notifications())).length === seen, `${tag} nothing more is announced`);
+  const twiceOne = await call(page, "project_request_approve", { id: W, req: oneId }).then(() => "approved", (e) => String(e?.message ?? e));
+  ok(/already answered/.test(twiceOne), `${tag} …and a second Approve is refused (${twiceOne})`);
 
   // ── stale: the workspace is gone ──
   const staleId = await page.evaluate((W) => window.__mock.projectRequest(W, { kind: "create", name: "late", why: "late" }), tools.id);

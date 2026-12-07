@@ -23,6 +23,10 @@ pub struct WsProject {
     /// The registry's name for it, `None` when it is no longer registered.
     pub name: Option<String>,
     pub registered: bool,
+    /// The conversation whose request added it (`workspace-chat-powers.md`
+    /// §11.1), for the Overview's "added by Chat 1". Never a device's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<store::AddedBy>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -67,7 +71,7 @@ fn view(ws: &Path, reg: &Path) -> Result<Workspaces, String> {
                     .into_iter()
                     .map(|p| {
                         let e = reg.by_root(&p.root);
-                        WsProject { name: e.map(|e| e.name.clone()), registered: e.is_some(), root: p.root }
+                        WsProject { name: e.map(|e| e.name.clone()), registered: e.is_some(), added_by: p.added_by, root: p.root }
                     })
                     .collect(),
                 plan: w.plan,
@@ -256,8 +260,8 @@ mod tests {
         assert_eq!(
             v.workspaces[0].projects,
             vec![
-                WsProject { root: "/r/a".into(), name: Some("a".into()), registered: true },
-                WsProject { root: "/r/b".into(), name: None, registered: false },
+                WsProject { root: "/r/a".into(), name: Some("a".into()), registered: true, added_by: None },
+                WsProject { root: "/r/b".into(), name: None, registered: false, added_by: None },
             ]
         );
         assert_eq!(v.workspaces[1].projects.len(), 1, "a project can be in many workspaces");

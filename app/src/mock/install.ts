@@ -572,9 +572,17 @@ const MOCK_WS_COLORS = ["blue", "purple", "green", "amber", "orange", "red", "te
 let mockWsSeq = 0;
 const mockWsId = () => `01MOCK${String(++mockWsSeq).padStart(20, "0")}`;
 let mockWsDefs: MockWsDef[] | null = null;
-type MockProjReq = { id: string; ws: string; chat: string; at: string; kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; state: "pending" | "declined" | "partial" | "done"; root?: string };
+type MockProjReq = { id: string; ws: string; chat: string; at: string; kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; state: "pending" | "declined" | "partial" | "done"; root?: string; asker?: { kind: "chat" | "idea"; title: string; idea?: string } };
+/** serve's `workspaces:requests` push: every pending request, with its
+ *  workspace's name (`projectrequests::pending_view`). */
+function pushProjReqs() {
+  const names = new Map((mockWsDefs ?? []).map((w) => [w.id, w.name]));
+  emitEvent("workspaces:requests", { requests: mockProjReqs.filter((r) => r.state === "pending" && names.has(r.ws)).map((r) => ({ ...clone(r), workspace: names.get(r.ws) })) });
+}
 const mockProjReqs: MockProjReq[] = [];
 const mockReqAnswers: { id: string; answer: string; made?: string }[] = [];
+/** `ProjectRef.added_by`, by workspace and root: what an approval records. */
+const mockAddedBy = new Map<string, { kind: string; id: string; title: string; at: string }>();
 let mockReqSeq = 0;
 /** `__mock.refuseStarts(n)`: the next n idea conversation starts are refused at the live-agent cap. */
 let mockStartRefusals = 0;
@@ -650,7 +658,8 @@ const mockWsView = () => {
       id: w.id, name: w.name, color: w.color ?? null, plan: w.plan ?? null, ideas: w.ideas ?? [],
       projects: w.projects.map((root) => {
         const on = ws.projects.some((p) => p.root === root);
-        return { root, name: on ? projectName(root) : null, registered: on };
+        const by = mockAddedBy.get(`${w.id}\n${root}`);
+        return { root, name: on ? projectName(root) : null, registered: on, ...(by ? { added_by: by } : {}) };
       }),
     })),
   };
@@ -5485,6 +5494,7 @@ Phase 3: Frontend pane and mock harness
       if (args.answer === "decline") {
         if (r.state !== "pending") throw new Error(`request ${r.id} is already answered (${r.state})`);
         r.state = "declined";
+        pushProjReqs();
         return clone(r);
       }
       const made = String(args.made ?? "");
@@ -5494,7 +5504,33 @@ Phase 3: Frontend pane and mock harness
       r.root = made;
       r.state = w.projects.includes(made) ? "done" : "partial";
       mockReqAnswers.push({ id: r.id, answer: "done", made });
+      pushProjReqs();
       return clone(r);
+    }
+    // One click (workspace-chat-powers.md §11.1): the project is made (a clone
+    // or a new repository under `location`, or the folder as it is),
+    // registered, linked with who asked, and the request answered.
+    case "project_request_approve": {
+      mockWsView();
+      const w = mockWsDefs!.find((x) => x.id === args.id);
+      if (!w) throw new Error(`the workspace ${args.id} is no longer in the list: its requests are stale, and nothing was written`);
+      const r = mockProjReqs.find((x) => x.id === args.req && x.ws === args.id);
+      if (!r) throw new Error(`request ${args.req} is not one of this workspace's (answered and cleared, or never made)`);
+      if (r.state !== "pending" && r.state !== "partial") throw new Error(`request ${r.id} is already answered (${r.state})`);
+      const loc = String(args.location || "~/workspace").replace(/^~(?=\/|$)/, "/Users/demo").replace(/\/+$/, "");
+      const root = r.state === "partial" ? r.root!
+        : r.kind === "add" ? r.dir!
+        : `${loc}/${r.kind === "clone" ? (r.name || (r.url ?? "").replace(/\/+$/, "").split("/").pop()!.replace(/\.git$/, "")) : r.name}`;
+      if (r.state === "pending" && r.kind !== "add" && findProject(root)) throw new Error(`${root} already exists: pick another name or location`);
+      await mockInvoke("add_project", { dir: root });
+      if (!w.projects.includes(root)) w.projects.push(root);
+      mockAddedBy.set(`${w.id}\n${root}`, { kind: r.asker?.kind ?? "chat", id: r.chat, title: r.asker?.title ?? "", at: new Date().toISOString().replace(/\.\d+Z$/, "Z") });
+      r.root = root;
+      r.state = "done";
+      mockReqAnswers.push({ id: r.id, answer: "approve", made: root });
+      pushProjReqs();
+      emitEvent("places:changed", null);
+      return { request: clone(r), root, project: root.split("/").pop() };
     }
     case "workspace_idea_conversations": {
       mockWsView();
@@ -7657,8 +7693,11 @@ const callbacks: Record<number, (v: unknown) => void> = {};
 const eventListeners: Record<string, Set<number>> = {};
 /** `scope::SNAPSHOT`: the change-gated state events whose last push serve
  *  projects to a socket that declares them late. */
-const SNAPSHOT_EVENTS = new Set(["sessions:busy", "ideas:sessions", "workspaces:sessions"]);
+const SNAPSHOT_EVENTS = new Set(["sessions:busy", "ideas:sessions", "workspaces:sessions", "workspaces:requests"]);
 const snapshotLast = new Map<string, unknown>();
+// serve's poll pushes the requests on its first tick, whatever they hold: the
+// client's baseline.
+snapshotLast.set("workspaces:requests", { requests: [] });
 function emitEvent(event: string, payload: unknown) {
   if (SNAPSHOT_EVENTS.has(event)) snapshotLast.set(event, payload);
   for (const id of eventListeners[event] ?? []) callbacks[id]?.({ event, id, payload });
@@ -8132,11 +8171,12 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
    *  `busy`, `waiting`, or `ended` (its session gone). */
   /** A workspace chat asks for a project (`request_project`): `chat`
    *  defaults to the workspace's first chat. Returns the request's id. */
-  projectRequest(ws: string, ask: { kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; chat?: string }): string {
+  projectRequest(ws: string, ask: { kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; chat?: string; asker?: { kind: "chat" | "idea"; title: string; idea?: string } }): string {
     mockWsView();
     const id = `01JC9REQ${String(++mockReqSeq).padStart(18, "0")}`;
     const chat = ask.chat ?? mockChats.get(ws)?.[0]?.id ?? "01JC90A2000000000000000000";
-    mockProjReqs.push({ id, ws, chat, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: ask.kind, url: ask.url, name: ask.name, dir: ask.dir, why: ask.why, state: "pending" });
+    mockProjReqs.push({ id, ws, chat, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: ask.kind, url: ask.url, name: ask.name, dir: ask.dir, why: ask.why, state: "pending", asker: ask.asker });
+    pushProjReqs();
     return id;
   },
   refuseStarts(n: number) { mockStartRefusals = n; },

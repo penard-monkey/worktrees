@@ -46,7 +46,7 @@ export type WsColor = (typeof WS_COLORS)[number]["id"];
 export const wsColorOf = (w: Pick<WsDef, "color">): WsColor | null =>
   WS_COLORS.find((c) => c.id === w.color)?.id ?? null;
 
-export type WsProject = { root: string; name: string | null; registered: boolean };
+export type WsProject = { root: string; name: string | null; registered: boolean; added_by?: { kind: "chat" | "idea"; id: string; title: string; at: string } };
 /** `color`: a name from `WS_COLORS`, or null for the theme's accent.
  *  `plan` and `ideas` (phase 4) are ids as stored; `workspace_overview`
  *  resolves them. */
