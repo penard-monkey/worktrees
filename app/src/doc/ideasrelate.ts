@@ -125,6 +125,10 @@ export const HOW: Record<string, string> = {
   "linked-from": "links here",
   "split-from": "split from",
   "split-into": "split into",
+  // A plan document and the ideas its `plan_of:` names: a chip like any other
+  // relation, since the Plan panel and the Plans strip are gone (2026-12-06).
+  "planned-in": "plan",
+  "plan-of": "in this plan",
 };
 
 /** The related list as the window shows it: one entry per idea, the first

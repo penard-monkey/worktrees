@@ -1174,6 +1174,10 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // worktree; claude then opens on BRIEF_OPENER. This is how an orchestrator
     // (the MCP `create_worktree` tool) hands a place its work.
     let mut brief: Option<String> = None;
+    // `--brief-file <file>|-`: the same brief, read from a file or stdin, as
+    // `open --brief` reads it. `--brief` stays TEXT for every caller that
+    // passes text (MCP, review, the app); a path given there is refused below.
+    let mut brief_src: Option<String> = None;
     // Single pane by default: the agent gets full width, and a detected install
     // is printed as a `then:` hint instead of run. `--spare` opts back into the
     // old split, where pane 1 runs that install. `--no-spare` was the opt-out
@@ -1193,7 +1197,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             // it would swallow the flag they meant. A value that really starts
             // with `-` can ride glued on, `--name=-x`, which is how the command
             // layer passes every client value so none of them can hit this.
-            if arg.starts_with('-') && expect != "brief" {
+            if arg.starts_with('-') && expect != "brief" && !(expect == "brief-file" && arg == "-") {
                 ui.error(&format!("--{expect} needs a value (got '{arg}')"));
                 return 1;
             }
@@ -1202,6 +1206,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
                 "ai" => ai_flag = Some(arg.clone()),
                 "model" => model = Some(arg.clone()),
                 "brief" => brief = Some(arg.clone()),
+                "brief-file" => brief_src = Some(arg.clone()),
                 _ => {}
             }
             expect = "";
@@ -1224,6 +1229,8 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             "--force" => force = true,
             "--brief" => expect = "brief",
             s if s.starts_with("--brief=") => brief = Some(s["--brief=".len()..].to_string()),
+            "--brief-file" => expect = "brief-file",
+            s if s.starts_with("--brief-file=") => brief_src = Some(s["--brief-file=".len()..].to_string()),
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
@@ -1234,6 +1241,24 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     if !expect.is_empty() {
         ui.error(&format!("--{expect} needs a value"));
         return 1;
+    }
+    // Both brief checks run here, before any branch, place or session exists.
+    if brief.is_some() && brief_src.is_some() {
+        ui.error("--brief and --brief-file both give the brief: pass one");
+        return 1;
+    }
+    if let Some(why) = brief.as_deref().and_then(brief_text_is_a_path) {
+        ui.error(&why);
+        return 1;
+    }
+    if let Some(src) = brief_src {
+        match read_brief_source(&src) {
+            Ok(text) => brief = Some(text),
+            Err(e) => {
+                ui.error(&e);
+                return 1;
+            }
+        }
     }
     pos.extend(rest.iter().map(String::as_str));
     for s in pos {
@@ -1661,8 +1686,9 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s if s.starts_with("--ai=") => req.ai = Some(s["--ai=".len()..].to_string()),
             "--model" => expect = "model",
             s if s.starts_with("--model=") => req.model = Some(s["--model=".len()..].to_string()),
-            "--brief" => expect = "brief",
+            "--brief" | "--brief-file" => expect = "brief",
             s if s.starts_with("--brief=") => brief_src = Some(s["--brief=".len()..].to_string()),
+            s if s.starts_with("--brief-file=") => brief_src = Some(s["--brief-file=".len()..].to_string()),
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
@@ -1695,7 +1721,25 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     open_place(p, ui, &req)
 }
 
-/// `open --brief <src>`: the file's text, or stdin's for `-`.
+/// `new --brief <text>` given what is really a file's path: one line, no
+/// newline, naming an existing regular file. A real brief is never exactly a
+/// path, and saving the path as the brief starts the agent on nothing
+/// (2026-12-06, three lanes). The words say which flag reads a file.
+fn brief_text_is_a_path(text: &str) -> Option<String> {
+    let t = brief_names_a_file(text)?;
+    Some(format!("--brief takes the brief's text; {t} is a file: use --brief-file {t}"))
+}
+
+/// The path a brief's text is, when it is only that: one line, no newline,
+/// naming an existing regular file. The CLI and MCP each say it in their own
+/// words, because only the CLI has `--brief-file`.
+pub fn brief_names_a_file(text: &str) -> Option<&str> {
+    let t = text.trim();
+    (!t.is_empty() && !t.contains('\n') && Path::new(t).is_file()).then_some(t)
+}
+
+/// `open --brief <src>` and `new --brief-file <src>`: the file's text, or
+/// stdin's for `-`.
 fn read_brief_source(src: &str) -> Result<String, String> {
     use std::io::Read;
     if src == "-" {
@@ -1866,6 +1910,7 @@ fn check_model(model: Option<&str>, ai_cmd: &str) -> Result<(), String> {
 pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let mut names: Vec<String> = Vec::new();
     let mut yes = false;
+    let mut kill_leftovers = false;
     let mut provider: Option<String> = None;
     let mut want_provider = false;
     let mut expect: Option<String> = None;
@@ -1892,6 +1937,7 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             // a programmatic caller (the app, a script) that means it passes `-y`
             // rather than being silently skipped.
             "-y" | "--yes" => yes = true,
+            "--kill-leftovers" => kill_leftovers = true,
             // The session the caller was SHOWN when it collected the user's word.
             // See close_one: consent is bound to this name, not to whatever is
             // live by the time the answer comes back.
@@ -1961,14 +2007,19 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         // already understands. `worse_rc` is that ranking, written down once.
         match close_one(p, ui, n, yes, expect.as_deref()) {
             Err(code) => rc = worse_rc(rc, code),
-            Ok(()) if provider.is_none() => {
-                let slug = if n == "main" || n == "(main)" { "(main)".to_string() } else { slugify(n) };
-                for (provider, session) in own_sidecars(p, &slug) {
-                    tmux::kill_session(&session);
-                    ui.info(&format!("closed {} tmux {session}", provider.label));
+            Ok(closed) => {
+                if provider.is_none() {
+                    for (provider, session) in own_sidecars(p, &closed.slug) {
+                        tmux::kill_session(&session);
+                        ui.info(&format!("closed {} tmux {session}", provider.label));
+                    }
+                }
+                // After EVERY session of the place is gone, not just the first:
+                // a process under a sidecar's still-live pane is protected.
+                if let Some(before) = closed.before {
+                    leftovers_after(p, ui, &closed.slug, &before, kill_leftovers);
                 }
             }
-            Ok(()) => {}
         }
     }
     rc
@@ -2055,7 +2106,30 @@ pub fn close_live_places(p: &Project, ui: &mut dyn Ui, live: &[LiveSession]) -> 
 /// question and the answer the named session can exit and another one can adopt
 /// the place by pane cwd. Without the binding, `-y` would kill whatever is live
 /// at execution time under a consent collected for something else.
-fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option<&str>) -> Result<(), i32> {
+/// What `close_one` did, for `cmd_close` to finish: the slug it resolved, and
+/// the place's pre-kill process tree when the place was closed (or found
+/// already closed) rather than skipped.
+struct Closed {
+    slug: String,
+    before: Option<crate::leftovers::Before>,
+}
+
+/// Name what the place at `slug` left running now that its sessions are
+/// gone (`leftovers`), and stop exactly those when asked (`--kill-leftovers`).
+/// Name what the place left running; with `kill`, stop the pane-traced part
+/// of it (`leftovers` module doc). The remedy printed is `kill <pids>`, never
+/// a rerun: the session is gone by then, and with it the trace that made a
+/// daemon the place's.
+fn leftovers_after(p: &Project, ui: &mut dyn Ui, slug: &str, before: &crate::leftovers::Before, kill: bool) {
+    let dir = p.place_dir(slug);
+    let found = crate::leftovers::find(before, Path::new(&dir), p.place_exclude(slug).map(Path::new));
+    crate::leftovers::report(ui, &format!("'{slug}'"), &found, kill);
+    if kill {
+        crate::leftovers::stop_and_say(ui, &found);
+    }
+}
+
+fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option<&str>) -> Result<Closed, i32> {
     let s = slugify(name);
     if name != "(main)" && (s.is_empty() || s == "." || s == "..") {
         ui.error(&format!("Invalid worktree name '{name}'."));
@@ -2092,7 +2166,7 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         // place (canonical-named) — sweep them so `close` leaves nothing behind.
         tmux::kill_shell_sidecars(&canonical, &dir, p.place_exclude(&slug));
         ui.info(&format!("no live session for '{slug}' ({canonical}) — nothing to close."));
-        return Ok(());
+        return Ok(Closed { slug, before: Some(crate::leftovers::Before::default()) });
     };
     // The consent is bound to a NAME. If what is living here now is not the
     // session the caller named in its own prompt, nothing dies: the answer was
@@ -2145,9 +2219,14 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         }
         if !ui.confirm(&format!("Kill {session}? [y/N] ")) {
             ui.info(&format!("Skipped {slug} — {session} left running."));
-            return Ok(());
+            return Ok(Closed { slug, before: None });
         }
     }
+    // Snapshot what the place's panes run BEFORE anything dies: afterwards a
+    // daemon that outlived its shell no longer says where it came from.
+    let mut ending = vec![session.clone()];
+    ending.extend(own_sidecars(p, &slug).into_iter().map(|(_, s)| s));
+    let before = crate::leftovers::Before::of_sessions(&ending);
     tmux::kill_session(&session);
     tmux::kill_shell_sidecars(&canonical, &dir, p.place_exclude(&slug)); // the dock's scratch shells die with the place
     match (session == canonical, slug.as_str()) {
@@ -2162,12 +2241,13 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
             "closed adopted tmux {session} (session living in '{slug}') — worktree kept."
         )),
     }
-    Ok(())
+    Ok(Closed { slug, before: Some(before) })
 }
 
 // ── rm ───────────────────────────────────────────────────────────────────────
 pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut del_branch, mut force, mut yes) = (false, false, false);
+    let mut kill_leftovers = false;
     let mut names: Vec<String> = Vec::new();
     let (opts, rest) = crate::argv::split_options(args);
     for a in opts {
@@ -2175,6 +2255,7 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             "--branch" => del_branch = true,
             "--force" => force = true,
             "-y" | "--yes" => yes = true,
+            "--kill-leftovers" => kill_leftovers = true,
             s if s.starts_with('-') => {
                 ui.error(&format!("Unknown flag: {s}"));
                 return 1;
@@ -2190,14 +2271,14 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let mut rc = 0;
     for n in &names {
         ui.header(&format!("Removing {n}"));
-        if remove_one(p, ui, n, del_branch, force, yes).is_err() {
+        if remove_one(p, ui, n, del_branch, force, yes, kill_leftovers).is_err() {
             rc = 1;
         }
     }
     rc
 }
 
-fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force: bool, yes: bool) -> Result<(), i32> {
+fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force: bool, yes: bool, kill_leftovers: bool) -> Result<(), i32> {
     let slug = slugify(name);
     let path = format!("{}/{}", p.wt_root_dir(), slug);
     if slug.is_empty() || slug == "." || slug == ".." {
@@ -2264,15 +2345,22 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // is gone, and the containers are orphaned under a name nothing records.
     compose_down(p, ui, &slug, &path);
 
+    // The pre-kill process tree, for the leftover report (see `close_one`).
+    let sidecars = own_sidecars(p, &slug);
+    let ending: Vec<String> = live.iter().cloned().chain(sidecars.iter().map(|(_, s)| s.clone())).collect();
+    let before = crate::leftovers::Before::of_sessions(&ending);
     if let Some(session) = &live {
         tmux::kill_session(session);
         ui.info(&format!("killed tmux {session}"));
     }
-    for (_, session) in own_sidecars(p, &slug) {
+    for (_, session) in sidecars {
         tmux::kill_session(&session);
         ui.info(&format!("killed tmux {session}"));
     }
     tmux::kill_shell_sidecars(&session, &path, None); // dock shells die with the worktree (past the refusal guards)
+    // Read while the tree still exists: a cwd inside a deleted directory
+    // names nothing.
+    leftovers_after(p, ui, &slug, &before, kill_leftovers);
     if reg {
         if git::git_status(&p.main_root, &["worktree", "remove", "--force", &path]) {
             ui.info(&format!("removed worktree {slug}"));
@@ -2937,6 +3025,23 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     if !json && rc != 1 && (harness_in_use(p, crate::provider::CODEX) || !crate::trust::allowed("codex").is_empty()) {
         ui.plain("");
         codex_doctor(p, ui, false);
+    }
+    // `doctor <place>`: what runs from the place with no live pane to own it
+    // (`leftovers`). Only for a named place: a whole-project run would read
+    // every process's cwd once per place.
+    let named = opts.iter().chain(rest).find(|a| !a.starts_with('-') || rest.contains(a));
+    if let (false, false, Some(n)) = (json, rc == 1, named) {
+        // No `except`: `resolve_place` refuses `(main)`, whose root holds
+        // every other place's tree. Lift that and this needs place_exclude.
+        if let Ok(dir) = resolve_place(p, &mut crate::ui::CaptureUi::default(), n) {
+            let slug = basename(&dir);
+            let found = crate::leftovers::find(&crate::leftovers::Before::default(), Path::new(&dir), None);
+            if !found.list.is_empty() {
+                ui.plain("");
+                ui.header("leftovers");
+                crate::leftovers::report(ui, &format!("'{slug}' outside its session"), &found, false);
+            }
+        }
     }
     if !json && rc != 1 {
         let lines = unreadable_session_lines(&crate::agent::scan_probes().unreadable);
@@ -4850,6 +4955,24 @@ mod tests {
         let locked = Command::new("git").arg("-C").arg(&base).args(["worktree", "list", "--porcelain"]).output().unwrap();
         assert!(!String::from_utf8_lossy(&locked.stdout).contains("locked"), "and not locked: {out}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `new --brief` given a file's path is refused; any real brief is not.
+    #[test]
+    fn a_brief_that_is_only_a_files_path_is_refused() {
+        let d = std::env::temp_dir().join(format!("wt-ops-briefpath-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("brief.md");
+        std::fs::write(&f, "# Task\n").unwrap();
+        let path = f.to_str().unwrap();
+        let why = brief_text_is_a_path(path).expect("a path to a file is refused");
+        assert_eq!(why, format!("--brief takes the brief's text; {path} is a file: use --brief-file {path}"));
+        assert!(brief_text_is_a_path(&format!("{path}\n")).is_some(), "a trailing newline is still a path");
+        assert!(brief_text_is_a_path(&format!("{path}\nthen do it")).is_none(), "more than one line is a brief");
+        assert!(brief_text_is_a_path(d.to_str().unwrap()).is_none(), "a directory is not a file");
+        assert!(brief_text_is_a_path(&format!("{path}.missing")).is_none(), "no such file: text");
+        assert!(brief_text_is_a_path("do x").is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// `open`'s opener: a re-brief always sends it; otherwise only a fresh

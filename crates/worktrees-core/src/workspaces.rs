@@ -86,8 +86,23 @@ fn heard(p: &Path, before: &WorkspacesFile, after: &WorkspacesFile) {
 pub struct ProjectRef {
     /// The registry entry's `root` (canonical main root).
     pub root: String,
+    /// Who asked for it, when a conversation's request brought it in
+    /// (`workspace-chat-powers.md` §11.1): "added by Chat 1". An older build
+    /// keeps it in `extra` and writes it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<AddedBy>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// The conversation a project was added for: a workspace chat (`chat`) or an
+/// idea conversation (`idea`), its id and its title then, and when.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub struct AddedBy {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub at: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -286,6 +301,23 @@ pub fn set_projects_at(
     })
 }
 
+/// Link `root` (a registered root: the caller checked) to workspace `id`,
+/// recording who asked. `false` when it is there already: nothing written,
+/// and the first asker stays.
+pub fn add_project_by_at(p: &Path, id: &str, root: &str, by: &AddedBy) -> Result<bool, String> {
+    if root.is_empty() || !root.starts_with('/') {
+        return Err(format!("not a project root: {root:?}"));
+    }
+    edit_at(p, |f| {
+        let w = f.get_mut(id)?;
+        if w.projects.iter().any(|x| x.root == root) {
+            return Ok(false);
+        }
+        w.projects.push(ProjectRef { root: root.to_string(), added_by: Some(by.clone()), ..Default::default() });
+        Ok(true)
+    })
+}
+
 /// Set a workspace's card color to one of `COLORS`, or clear it (`None`, or an
 /// empty string) back to the theme's accent. Any other name is refused and
 /// nothing is written.
@@ -466,6 +498,30 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    /// A project a chat or an idea conversation asked for is linked with who
+    /// asked, once; a second link keeps the first record; an older build's
+    /// file (the key in `extra`) reads it back, and writes it back unchanged.
+    #[test]
+    fn a_project_added_for_a_conversation_records_who_asked() {
+        let t = Tmp::new("added-by");
+        let w = create_at(&t.file(), "Home").unwrap();
+        let by = AddedBy { kind: "chat".into(), id: "01ABC".into(), title: "Chat 1".into(), at: "2026-12-06T01:10:00Z".into() };
+        assert!(add_project_by_at(&t.file(), &w.id, "/r/one", &by).unwrap(), "linked");
+        let other = AddedBy { title: "Chat 2".into(), ..by.clone() };
+        assert!(!add_project_by_at(&t.file(), &w.id, "/r/one", &other).unwrap(), "already there: nothing written");
+        let got = read_at(&t.file()).unwrap().workspaces.remove(0);
+        assert_eq!(got.projects.len(), 1);
+        assert_eq!(got.projects[0].added_by.as_ref(), Some(&by), "the first asker stays");
+        assert!(add_project_by_at(&t.file(), &w.id, "relative", &by).unwrap_err().contains("not a project root"));
+        assert!(add_project_by_at(&t.file(), "nope", "/r/two", &by).is_err());
+        // An older build read it into `extra` and wrote it back: still read.
+        let raw = fs::read_to_string(t.file()).unwrap();
+        assert!(raw.contains("\"added_by\"") && raw.contains("Chat 1"), "{raw}");
+        let old: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        fs::write(t.file(), serde_json::to_string(&old).unwrap()).unwrap();
+        assert_eq!(read_at(&t.file()).unwrap().workspaces[0].projects[0].added_by.as_ref(), Some(&by));
+    }
+
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }

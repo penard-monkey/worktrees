@@ -11,6 +11,7 @@ import { notGranted } from "../ipc";
 import { GrantLine, GrantNote } from "../GrantNote";
 import type { Settings, UpdateInfo, CodexPermissions, KimiPermissions } from "../settings";
 import type { McpStatus } from "../McpPanel";
+import type { OneUpdate } from "../oneupdate";
 import type { CodexMcpStatus } from "../CodexMcpPanel";
 import type { PiMcpStatus } from "../PiMcpPanel";
 import type { KimiMcpStatus, KimiStatus } from "../KimiPanel";
@@ -42,9 +43,8 @@ export type SheetProps = {
   onChange: (patch: Partial<Settings>) => void;
   onClose: () => void;
   update: UpdateInfo | null;
-  cliStale: boolean;
-  cliMissing: boolean;
-  appStale: boolean;
+  /** Settings → Updates' one Update for the CLI and the app (oneupdate.ts). */
+  oneUpdate: OneUpdate;
   onCheckUpdate: (keepLatest?: boolean, force?: boolean) => Promise<unknown> | void;
   /** The page on screen, whichever way it got there (opened at it, or clicked
    *  to). App uses it to retire the update bubble once Updates has been seen. */

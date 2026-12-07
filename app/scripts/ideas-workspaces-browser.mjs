@@ -19,6 +19,7 @@ async function openPicker(page) {
 let failures = 0;
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
+  try {
   const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(2500);
   const errors = [];
@@ -79,19 +80,41 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.equal(rows.length, 1);
     assert.deepEqual(rows[0].ideas, [idea]);
   });
-  await check("shows workspaces that already have a plan and assigns to a free one", async () => {
-    const [everything, tools] = await list(page);
-    assert.ok(everything.plan);
+  await check("a plan document is an ordinary document: no workspace strip, no link, no Make a plan", async () => {
     const plan = await call(page, "plan_make", { ideas: [idea], title: "A different plan" });
     await page.locator(`[data-idea="${plan.id}"] .ix-row-main`).click();
-    await page.getByTestId("plan-link-ws").click();
-    const picker = page.getByTestId("plan-pick-ws");
-    const rows = picker.getByTestId("plan-pick-ws-row");
-    assert.deepEqual(await rows.allTextContents(), ["EverythingHas a plan", "Tools"]);
-    assert.equal(await rows.nth(0).isDisabled(), true);
-    await rows.nth(1).click();
-    await page.getByTestId("plan-open-ws").getByText(/Tools/).waitFor();
-    assert.equal((await list(page)).find((w) => w.id === tools.id).plan, plan.id);
+    await page.getByTestId("ideas-plan-tag").first().waitFor();
+    await page.waitForFunction((id) => document.querySelector(".ix-row.on")?.dataset.idea === id, plan.id);
+    assert.equal(await page.getByTestId("plans-strip").count(), 0, "no workspace strip on a plan");
+    assert.equal(await page.getByTestId("plan-panel").count() + await page.getByText("Make a plan", { exact: false }).count(), 0, "no plan panel, no Make a plan");
+    await page.locator(`[data-idea="${plan.id}"] .ix-row-main`).click({ button: "right" });
+    assert.equal(await page.getByTestId("ideas-menu-link-ws").count(), 0, "its row menu has no Link to workspace");
+    await page.keyboard.press("Escape");
+    if (screenshots) await page.screenshot({ path: `${screenshots}/companion-plan-doc-${name}.png` });
+  });
+  // Chromium only: Playwright's WebKit mouse never brings the chooser up in
+  // this window, between two plain ideas either (measured 2026-12-06), so it
+  // cannot say anything about a plan.
+  if (name === "chromium") await check("a plan and an idea dragged onto each other ask Relate / Merge, as two ideas do", async () => {
+    const plan = await call(page, "plan_make", { ideas: [idea], title: "Dragged plan" });
+    const other = "01JC8Z4K3M9QX2T7VB00000902";
+    await page.locator(`[data-idea="${plan.id}"]`).waitFor();
+    const drag = async (from, onto) => {
+      const a = await page.locator(`[data-idea="${from}"] .ix-row-main`).boundingBox();
+      const b = await page.locator(`[data-idea="${onto}"] .ix-row-main`).boundingBox();
+      await page.mouse.move(a.x + 20, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 20, b.y + b.height / 2, { steps: 12 });
+      await page.mouse.up();
+    };
+    for (const [from, onto, what] of [[plan.id, other, "a plan onto an idea"], [other, plan.id, "an idea onto a plan"]]) {
+      await drag(from, onto);
+      const chooser = page.getByTestId("ideas-chooser");
+      await chooser.waitFor().catch(() => { throw new Error(`${what}: no chooser`); });
+      assert.equal(await chooser.getByTestId("ideas-choose-relate").count() + await chooser.getByTestId("ideas-choose-merge").count(), 2, `${what}: Relate and Merge`);
+      await page.keyboard.press("Escape");
+      await chooser.waitFor({ state: "detached" });
+    }
   });
   await check("shows the idea's workspaces as chips: open in the main window, unlink", async () => {
     const [everything, tools] = await list(page);
@@ -150,6 +173,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await main.close();
   });
   assert.deepEqual(errors, []);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 process.exitCode = failures ? 1 : 0;

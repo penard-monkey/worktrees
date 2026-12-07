@@ -989,6 +989,10 @@ pub struct UpdateInfo {
     pub app_version: String,
     pub cli_version: Option<String>,
     pub cli_path: Option<String>,
+    /// Where `cli_path` points when it is a symbolic link: a clone's `make
+    /// install` (AGENTS.md "Local installs"), which install.sh refuses to
+    /// replace. Settings → Updates then leaves the CLI to its clone.
+    pub cli_link: Option<String>,
     pub latest: Option<String>, // release tag, e.g. "v0.2.0"
     pub harnesses: Vec<crate::harness_updates::HarnessUpdate>,
 }

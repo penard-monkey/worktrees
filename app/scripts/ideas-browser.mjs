@@ -63,6 +63,7 @@ const MOD = process.platform === "darwin" ? "Meta" : "Control";
 
 async function run(engine, name) {
   const browser = await engine.launch();
+  try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -349,7 +350,9 @@ async function run(engine, name) {
   }
 
   ok(errors.length === 0, `${tag} no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 await run(chromium, "chromium");

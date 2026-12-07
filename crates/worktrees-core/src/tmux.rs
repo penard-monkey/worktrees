@@ -142,6 +142,14 @@ pub fn tmux(args: &[&str]) -> std::io::Result<Output> {
     tmux_cmd().args(no_start_args()).args(args).output()
 }
 
+/// `tmux` with a deadline: killed and an error after `secs`, for a caller
+/// that must not wait on a server that has stopped answering (an exit path).
+pub fn tmux_within(args: &[&str], secs: u64) -> std::io::Result<Output> {
+    let mut c = tmux_cmd();
+    c.args(no_start_args()).args(args).stdin(std::process::Stdio::null());
+    crate::proc::run_deadline(c, secs)
+}
+
 /// Run tmux for a command that is MEANT to start a server when none is up
 /// (`new-session`). The only caller that may omit `-N`; see `no_start_args`.
 pub fn tmux_launch(args: &[&str]) -> std::io::Result<Output> {

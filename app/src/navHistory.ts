@@ -8,7 +8,7 @@
 export type DockTab = "files" | "terminal" | "docs" | "plan" | "prs" | "workspace";
 
 /** A workspace view's tabs (wsview.ts says which are drawn). */
-export type WsTab = "overview" | "memory" | "plan" | "ideas" | "chats";
+export type WsTab = "overview" | "memory" | "ideas" | "chats";
 
 /** The Disk view over the panes (DiskView.tsx): which scope, and the file or
  *  folder picked in a place's treemap. Restated here, not imported from
@@ -172,7 +172,7 @@ const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const TAB_LABEL: Record<DockTab, string> = { files: "Files", terminal: "Terminal", docs: "Docs", plan: "Plan", prs: "Pull requests", workspace: "Workspace" };
 
 /** A tab's name, on the tab itself and wherever one is named. */
-export const WS_TAB_LABEL: Record<WsTab, string> = { overview: "Overview", memory: "Memory", plan: "Plan", ideas: "Ideas", chats: "Chats" };
+export const WS_TAB_LABEL: Record<WsTab, string> = { overview: "Overview", memory: "Memory", ideas: "Ideas", chats: "Chats" };
 
 /** One line for a tooltip or the history menu. `nameOf` turns a place into
  *  what the nav calls it (a title, `(main)`); the slug otherwise. `wsName` is

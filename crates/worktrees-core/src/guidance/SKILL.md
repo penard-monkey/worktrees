@@ -28,7 +28,7 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
 ## Handing work to another agent (a lane)
 
 - Start a lane with MCP `create_worktree {branch, provider, model, brief}`,
-  or `worktrees new <branch> --ai <provider> [--model <model>] [--brief <text>]
+  or `worktrees new <branch> --ai <provider> [--model <model>] [--brief <text> | --brief-file <file>|-]
   --no-attach` (`worktrees open <slug> --ai … --no-attach` for a place that
   exists). Always pass `--no-attach`: the lane is the other agent's, and
   attaching would take over your own terminal. `provider` picks
@@ -39,7 +39,7 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   is started on it. The brief is the whole handover: goal, deliverable, rules,
   and when to stop. It is never passed on a command line.
 - To give a place that already exists a NEW brief, use MCP
-  `open_place {slug, brief}` or `worktrees open <slug> --brief <file>
+  `open_place {slug, brief}` or `worktrees open <slug> --brief-file <file>
   --no-attach`. Rewriting `.planning/brief.md` and reopening the place does
   not tell an agent that has run there before to read it. A re-brief is
   refused while the place's agent is running: close it first
@@ -183,6 +183,11 @@ cross-project reach on):
   **Call `report` before you stop, every time**: your wrap-up in your own
   terminal is read by nobody, and a lane that goes idle or ends with no
   `report` is announced as an unreported finish to the place above you.
+- **Before you report done, stop what you started.** Shut down any simulator
+  or emulator you booted, by its own id (`xcrun simctl shutdown <udid>`,
+  `adb -s <serial> emu kill`), never `all`; and stop the dev servers, daemons
+  and watchers you started in the background. `close` and `rm` name what a
+  place leaves running, but only after the fact.
 - **In `(main)` when a lane reports:** review its commits, then push the lane's
   branch, open the PR, watch CI and merge, each only as far as the user asked.
   A merge from `(main)` never trips over the default branch being checked out

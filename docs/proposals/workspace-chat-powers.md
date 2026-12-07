@@ -297,3 +297,221 @@ behind the act. The least invasive form:
 - Not built: the chat view shows the line as a turn of the person's, as it
   does any typed line. Marking it as the engine's (as a start or a fold's
   opener is) is a follow-up.
+
+## 11. From an idea to running projects, without leaving the conversation (2026-12-06)
+
+**Being built on `feat/chat-project-powers`.** The owner's decision of
+2026-12-06:
+
+> "We should be able to flow flawlessly from idea to projects or whatever. We
+> need to unlock some more capabilities and ensure that the chat and ideas
+> conversations have more autonomy. … When the chat made the project in GitHub
+> and cloned it, I had to manually add it to worktrees as a project and link it
+> to the workspace. We need to make that a capability of the chat. The flow
+> should have all been doable through those steps."
+
+**What was seen** (the Jellyfin run, 2026-12-06). The idea conversation's
+worktrees server offered no tools: its cwd, the ideas folder, is no git
+repository and no workspace's folder. The workspace chat made the GitHub
+repository and cloned it, then could only file two project requests, which the
+app showed in the workspace's Overview alone, with no badge: the owner never
+saw them and added the project by hand. Then the chat could not act on the
+project it had added, because `workspacechats::answered` tied every act to what
+the chat's launch could READ ("added to the workspace after this chat was
+launched: resume the chat to read it").
+
+### 11.1 A chat asks; the person approves in one click, and sees the ask
+
+**Revised the same day** (the owner, through `(main)`): "ask + notify", not a
+direct add. A clone pulls a repository's code onto the machine, so a person
+says yes to each one. What failed on 2026-12-06 was not the asking: it was
+that nobody saw the ask, and that a yes took three dialogs.
+
+- **The ask stays `request_project`** (`clone` a URL, `create` a new
+  repository by name, `add` an existing folder), in a workspace chat's server
+  and in an idea conversation's (§11.3, which names the workspace). Its checks
+  are unchanged (`projreq::check`): no user or password in a URL, no
+  `file://`, never a folder inside a private project or the workspaces' own
+  folder, one voice that does not say whether a folder exists. New refusals:
+  a folder inside a registered project's tree (its places and `.worktrees/`
+  included) and the ideas folder.
+- **It cannot be missed.**
+  - serve's poll reads `project-requests.json` (one `stat` a tick, a read
+    when it moved) and pushes `workspaces:requests`: every pending request,
+    with the workspace's and the asking chat's names. A request the window
+    has not seen before raises a notification: the system's while the window
+    is hidden, an in-app one otherwise. Its click opens the request.
+  - The request shows as a card inside the conversation that asked (the
+    workspace chat's view, the idea conversation's), and in the workspace's
+    Overview as before. (A count on the workspace's row was proposed here
+    and not built: the card in the asking conversation, the Overview and the
+    notification carry the request. Struck in review, 2026-12-06.)
+  - An older pending request is still a request: it is shown, and the first
+    snapshot a window sees is a baseline, so it does not raise a notification
+    on every launch (`notify.ts`'s rule).
+- **One click does the whole act.** Approve runs `project_request_approve`
+  (console only): the clone (into the app's default location, the rule of
+  `defaultLocation` in `App.tsx`, which the client sends), the `git init` with
+  its first commit, or the registration of the folder; then the registration
+  and the link to the workspace; then the answer `done`. All by the bodies the
+  dialogs use (`clone_project`, `init_repo`, `add_project`), so nothing
+  declared by the repository runs (ADR 0001). "Edit…" opens the old dialog,
+  filled in, for another name or folder. Decline stays.
+- **Records**: the workspace's project entry gets `added_by: {kind: "chat" |
+  "idea", id, title, at}` (a typed field of `ProjectRef`; an older build keeps
+  it in `extra`), shown as "added by Chat 1"; serve.log gets one line per
+  answer, the URL redacted.
+- **The asker learns without polling by hand**: `workspace` (and the idea
+  conversation's `idea`) list each request with its state and the project's
+  name once made, and `wait {until: "request", request}` returns when it is
+  answered. No line is typed into the chat for an answer: the wake path
+  (§10) is the only one. **It now names two senders**: a place, and an idea
+  conversation handing its idea on (`idea:<idea>/<conv>`). The owner said
+  yes on 2026-12-06 ("an idea conversation's message wakes an idle
+  workspace chat, under the wake's existing limits"): the one fixed line,
+  `WAKE_GAP_MS`, the Workspace chats beta, once per batch, the audit record.
+  No chain: an idea conversation has no inbox. Another chat's message still
+  wakes nothing (`workspacewake::wakes_for`).
+- **Checked twice** (review S1, M2): approve asks the ask's rules again on
+  the stored record (`projectrequests::vet`), because the record is a plain
+  file a shell can write; and an `add` must name a repository's own folder
+  (git's `main_root` for it IS the folder), or approve would link a bigger
+  repository, or the checkout behind a linked worktree, that the card never
+  named. One approve runs at a time per request and a decline waits for it;
+  a new repository whose setup failed is removed (only the folder it made).
+  Clone progress and cancel are not built yet (ROADMAP).
+- **Never**: a chat removing or unregistering a project; making the GitHub
+  repository stays the agent's own `gh`.
+
+### 11.2 Acts at once; reads by the launch's rules
+
+`answered` mixed two questions. Split:
+
+- **Acts** (`list_places`, `place_status`, `create_worktree`, `open_place`,
+  `close_session`, `send`, `set_*`, `report`, `wait`, the plan tools' project
+  checks) need only the project NOW: in the workspace, registered, not
+  private, not inside a private project of the workspace, its folder there.
+  No launch record is consulted, so a project added a minute ago, by the chat
+  or the person, is driven at once.
+- **Reads** (the chat's own file tools) are the launch's permission rules and
+  the live ones below. `workspace` says both per project: `acts: true|false`
+  with why, and `reads: true|false` with why. A project in the workspace's
+  live rules file reads `true`; one not there yet says, e.g., "added to the
+  workspace after this chat was launched: acts work now; its read rule
+  reaches this chat once the engine has written the workspace's live rules
+  (within seconds of the change), and until then Claude asks the person
+  before reading its files (or reads them in auto mode)" (review S6).
+
+**Measured** (Claude 2.1.337, scratch session, `--settings` as a chat's):
+
+- In auto mode (the owner's default), a Read of a folder no rule names was
+  read WITHOUT asking. In manual mode it brought a permission prompt ("Yes,
+  allow reading from <folder> during this session").
+- The inline `--settings` are fixed for the session. But a
+  `.claude/settings.local.json` in Claude's cwd is reloaded LIVE: written
+  mid-session with a `Read(<folder>/**)` allow, the next read went through in
+  manual mode with no prompt; removed, the next read prompted again.
+
+So reads are granted live: **the engine owns `<workspace folder>/.claude/
+settings.json`** (decided, §11.5). It holds the same project and document
+rules as the launch's `--settings`, rewritten (only when its text changes) at
+every chat start and resume, after an approved request, and by serve's poll
+when the workspace's projects or documents change. A second measurement
+showed the project `settings.json` reloads live just as `settings.local.json`
+does; the engine takes `settings.json` because Claude itself writes the
+person's "don't ask again" answers into `settings.local.json`, which stays
+Claude's. Denies still win over any allow, whatever file holds it.
+
+**Fixed with it**: a chat's Edit deny did not cover `<workspace folder>/
+.claude/`, so a chat could write its own rules (and hooks) there for every
+later launch of every chat of the workspace. Chats are now denied editing
+`.claude/` there. An idea conversation's launch carries a `--settings`
+denying Edit on the ideas folder's `.claude/`, its records
+(`.desk/*/sessions.json`, `.history/`) and the whole workspaces folder. Both
+fail closed: a folder no rule can name starts no chat or conversation, in
+words (review S3).
+
+These are `Edit` rules: they hold Claude's FILE tools (Edit, Write,
+NotebookEdit), not a shell. Measured on 2.1.337 (`claude -p`, `acceptEdits`,
+a deny of `Edit(/<ws>/.claude/**)`): a Write to `.claude/settings.json` and
+to a new file there is refused ("File is in a directory that is denied by
+your permission settings"); so is `.Claude/…` on case-insensitive APFS; and
+so is a write through a symlink to `.claude/` made in the cwd ("Permission
+to edit … has been denied"), while a write through a symlink to a folder no
+rule denies goes through. So the deny follows links and case. A Bash command
+is the agent's shell and is not governed by an Edit rule.
+
+The live file has three edges handled (review S8): the engine's record of
+its own rules is written BEFORE the settings file (naming old and new
+rules), so a failure between the two still leaves every engine rule known;
+with no record, a rule naming a registered project that is not in the
+workspace is taken as the engine's stale one and dropped; and a
+`settings.json` that is a symlink is refused, never written through. A
+person's rule identical to one of the engine's is not told apart from it.
+
+### 11.3 An idea conversation's own mode
+
+A `worktrees mcp` started in the ideas folder with
+`WORKTREES_IDEA_CONVERSATION=<conv>` (set by `ideasessions::launch`, beside
+`WORKTREES_IDEAS_DIR`) pins that conversation: the record
+`.desk/<idea>/sessions.json` must hold it (`ideasessions::find_at`), and its
+idea is the one whose folder holds it (`idea_of_conv`). No tool takes an idea
+id for scope, a conversation id or a path. Without the variable, or with one
+the record does not hold, it serves zero tools and says why. Its module is
+`crates/worktrees-cli/src/mcp/ideamode.rs`, beside `wsmode.rs`; the plain repo
+server is not widened.
+
+Scope, decided from the engine's own records on every call:
+
+- **Its idea** (by live id), **the ideas it made** (`made` in its
+  conversation's record, written by `idea_create`), and **the plans of its
+  idea** (`plan_of:` names it) are what it may edit.
+- **Its workspaces** are those whose `ideas` link its idea
+  (`workspaces.json`).
+
+| Group | Tools |
+|---|---|
+| Reading | `idea` (its idea, plans, workspaces with their projects, places and chats), `ideas_list`, `idea_read`, `idea_related`, `plan_read`, `list_places`, `place_status` |
+| Ideas and plans | `idea_write`, `idea_append`, `idea_create`, `plan_make` (a plan of its idea), `plan_write` |
+| Workspaces | `workspace_create` (made, its idea linked, its idea's one plan set when the plan has no workspace) |
+| Projects | `request_project` with `workspace` (one of its workspaces; optional when there is one), answered as §11.1 |
+| Hand-off | `create_worktree` (a lane in a project of its workspaces, brief with a provenance line naming the conversation), `report` (to a place, or to a chat of its workspaces), `send` |
+
+- **Messages are one way.** An idea conversation has no inbox: it posts as
+  `idea:<idea>/<conv>`, and the answer says a reply cannot reach it. A Claude
+  chat or lane is reached live with Claude's own SendMessage, by the session
+  `idea`/`place_status` names.
+- **Starting a workspace chat is not offered** (decided, §11.5). A chat's
+  start is serve's (its life lock, the memory's commit, the fold registry are
+  the engine's, one per host), and this server is not serve. The hand-off is
+  a message to a chat that exists, or a lane: when the workspace has no chat,
+  the conversation briefs lanes itself, and its start text says so.
+- No `remove_worktree`, no `close_session`, no plan Start (that writes a
+  workspace's plan line; the conversation briefs a lane directly).
+- `launched_by` is none (console), as a chat's: an idea conversation is
+  started only by console rows.
+
+### 11.4 What the agents are told
+
+- The chat's `start.md` §4 "Projects": `request_project` asks, the person gets
+  a notification and approves in one click, `workspace` (or `wait until:
+  request`) shows the answer, and every project of the workspace can be acted
+  on and read the moment it is in it, with no resume.
+- The idea conversation's `start.md`: it may edit its idea, the ideas it made
+  and its idea's plan, make a workspace, ask for projects and brief lanes,
+  message a workspace's chat, and never edit any other file in the ideas
+  folder; with no chat in the workspace, it briefs the lanes itself.
+- The server instructions of both modes list the same groups. The
+  transcripts' wording ("a chat can't add a project itself; you approve it in
+  the app"; "this conversation's instructions say I should only edit the idea
+  file") came from start.md §4 and `ideasessions::start_text` §3-4, which are
+  rewritten.
+
+### 11.5 Decided by the owner, 2026-12-06 (through `(main)`)
+
+1. **Live reads: yes.** The engine owns `<workspace folder>/.claude/
+   settings.json`, and chats are denied editing `.claude/` there; idea
+   conversations the same in their folder.
+2. **No new workspace chat from an MCP server.** The hand-off is an existing
+   chat or a lane.
+3. **Ask + notify** instead of a direct add (§11.1).

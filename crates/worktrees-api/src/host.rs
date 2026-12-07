@@ -203,6 +203,7 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     // The workspaces' memories: a `readdir` a folder and an `lstat` an entry a
     // tick, and a commit after a quiet minute (`memory::tick`).
     let mut memory_watch = crate::memory::MemoryWatch::default();
+    let mut requests_watch = crate::projectrequests::Watch::default();
     // One `Ctx` for the thread's whole life, and the registries out of it: the
     // dot poll is the hottest reader of both and must not re-resolve them 20
     // times a minute.
@@ -388,7 +389,11 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
         }
         // After the chats, so who is live is read in the same beat.
         let live = last_chats.as_ref().map(crate::watch::WorkspaceSessions::by_workspace).unwrap_or_default();
+        // Project requests: pushed when the file moves, and the live read
+        // rules of each workspace with a running chat kept with its projects.
+        let with_chats: Vec<String> = live.keys().cloned().collect();
         crate::memory::tick(&pollctx, &mut memory_watch, live);
+        crate::projectrequests::tick(&pollctx, &mut requests_watch, &with_chats);
         // Every harness without a probe file, read once each (`harness_feed`:
         // codex's rollouts, pi's session files).
         let lanes: Vec<(&'static str, LaneTick)> = provider::PROVIDERS
@@ -507,6 +512,21 @@ pub fn stop(ctx: &Ctx) {
     let keys: Vec<term::ShellKey> = ctx.shells.0.lock().unwrap().keys().cloned().collect();
     for k in &keys {
         term::kill_shell(&ctx.shells, k);
+    }
+    // `kill_shell` reaps on a thread now; the SIGHUP grace is 200 ms.
+    let busy = term::settle_reapers(Duration::from_secs(1));
+    if busy > 0 {
+        log::warn(&format!("exit: {busy} dock shell(s) not yet reaped"));
+    }
+    // What the user may not expect to outlive the app, said once: the tmux
+    // sessions (agents, lanes) keep running by design.
+    // Bounded: an exit must not wait on a server that stopped answering.
+    if let Some(n) = worktrees_core::tmux::tmux_within(&["list-sessions", "-F", "#{session_name}"], 2)
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().count())
+    {
+        log::info(&format!("exit: {n} tmux session(s) keep running (agents and their shells outlive the app by design)"));
     }
     viewer::kill(&ctx.viewer);
     let clones = workspace::CLONE_JOBS.cancel_all();

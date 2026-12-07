@@ -205,7 +205,7 @@ pub const WORKSPACE_DROPPED: &[&str] = &["plan", "ideas"];
 /// A member's: the registry's name for it and whether it still is registered.
 /// The device has both from `list_workspace`, for the projects it may see.
 #[cfg(test)]
-pub const WORKSPACE_PROJECT_DROPPED: &[&str] = &["name", "registered"];
+pub const WORKSPACE_PROJECT_DROPPED: &[&str] = &["name", "registered", "added_by"];
 
 /// `workspaces_list` (`worktrees_api::workspaces::Workspaces`) as `view` may
 /// see it. The console's answer is untouched: the desktop app reads every
@@ -300,6 +300,10 @@ pub const EVENTS: &[(&str, Event)] = &[
     // sessions, by name (`worktrees_api::watch::WorkspaceSessions`). Desktop
     // only.
     ("workspaces:sessions", Event::Console),
+    // `{requests}`: every pending project request of every workspace, with
+    // its workspace's name and its asker (`worktrees_api::projectrequests`,
+    // `workspace-chat-powers.md` §11.1). Desktop only, like their rows.
+    ("workspaces:requests", Event::Console),
     // `keepawake::State`: the host's sleep hold, which `get_keep_awake`
     // answers for any device (`read`, host-wide, no project in it).
     ("keep_awake:changed", Event::Everyone),
@@ -356,7 +360,7 @@ pub fn is_one_shot(event: &str) -> bool {
 /// `list_drafts`. `ideas:sessions` is the idea conversations' live, busy
 /// and waiting sets, the companion's dots: the same shape of state. `workspaces:sessions` is
 /// its twin for the workspaces' chats.
-pub const SNAPSHOT: &[&str] = &["sessions:busy", "ideas:sessions", "workspaces:sessions"];
+pub const SNAPSHOT: &[&str] = &["sessions:busy", "ideas:sessions", "workspaces:sessions", "workspaces:requests"];
 
 /// `event`'s row in [`SNAPSHOT`], for the `'static` name a cache keys on.
 pub fn snapshot(event: &str) -> Option<&'static str> {
@@ -582,12 +586,13 @@ mod tests {
     fn a_workspace_field_is_decided_before_it_reaches_a_device() {
         use worktrees_api::workspaces::{WsProject, WsRow};
         let keys = |v: Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
-        let member = WsProject { root: "/r/a".into(), name: Some("a".into()), registered: true };
+        let by = worktrees_core::workspaces::AddedBy { kind: "chat".into(), id: "c".into(), title: "Chat 1".into(), at: "t".into() };
+        let member = WsProject { root: "/r/a".into(), name: Some("a".into()), registered: true, added_by: Some(by.clone()) };
         let row = WsRow { id: "w".into(), name: "n".into(), projects: vec![member.clone()], color: Some("red".into()), plan: Some("p".into()), ideas: vec!["i".into()] };
         let store = worktrees_core::workspaces::Workspace {
             id: "w".into(),
             name: "n".into(),
-            projects: vec![worktrees_core::workspaces::ProjectRef { root: "/r/a".into(), extra: Default::default() }],
+            projects: vec![worktrees_core::workspaces::ProjectRef { root: "/r/a".into(), added_by: Some(by), ..Default::default() }],
             color: Some("red".into()),
             plan: Some("p".into()),
             ideas: vec!["i".into()],

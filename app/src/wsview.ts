@@ -4,8 +4,9 @@
  *  `scripts/wsview-check.mjs` loads this file alone. */
 import type { WsTab } from "./navHistory";
 
-/** The betas the view is drawn under. Each part asks its own (beta.ts): Plan
- *  and Ideas are Ideas', Memory and Chats are workspace chats'. */
+/** The betas the view is drawn under. Each part asks its own (beta.ts): Ideas
+ *  is Ideas', Memory and Chats are workspace chats'. (There is no Plan tab
+ *  since 2026-12-06: a plan document opens as any idea does.) */
 export type WsBetas = { ideas: boolean; chats: boolean };
 
 /** The frame is drawn with either on. Off with both: a workspace's name folds
@@ -14,7 +15,7 @@ export const wsFrameOn = (b: WsBetas): boolean => b.ideas || b.chats;
 
 /** The tabs, in order. Overview is always there: it always has Projects. */
 export function wsTabs(b: WsBetas): WsTab[] {
-  return ["overview", ...(b.chats ? ["memory" as const] : []), ...(b.ideas ? ["plan" as const, "ideas" as const] : []), ...(b.chats ? ["chats" as const] : [])];
+  return ["overview", ...(b.chats ? ["memory" as const] : []), ...(b.ideas ? ["ideas" as const] : []), ...(b.chats ? ["chats" as const] : [])];
 }
 /** The tabs of workspace `id`'s view: those of the betas, and the tab of a document of
  *  it whose text can be saved nowhere, whatever the betas say. */
@@ -26,8 +27,8 @@ export function tabsWith(base: readonly WsTab[], id: string, stuck: { ws: string
 export const tabOr = (t: WsTab, tabs: readonly WsTab[]): WsTab => (tabs.includes(t) ? t : "overview");
 
 /** The documents row in a workspace's nav card: the tabs that are documents. */
-export const docChips = (b: WsBetas): ("memory" | "plan" | "ideas")[] =>
-  wsTabs(b).filter((t): t is "memory" | "plan" | "ideas" => t === "memory" || t === "plan" || t === "ideas");
+export const docChips = (b: WsBetas): ("memory" | "ideas")[] =>
+  wsTabs(b).filter((t): t is "memory" | "ideas" => t === "memory" || t === "ideas");
 
 /** A card's dot for what is inside it: waiting on a person first, then working,
  *  then just finished. One working lane must not hide a waiting one. */
@@ -55,23 +56,18 @@ export function chatActivity(state: string): "busy" | "waiting" | "" {
 /** One line of what needs a person, over a workspace's Overview. */
 export type Attention =
   | { kind: "chat"; text: string; conv: string }
-  | { kind: "unsaved"; text: string }
-  | { kind: "plan"; text: string };
+  | { kind: "unsaved"; text: string };
 
 /** Only what needs somebody: a chat that waits (or whose fold failed), then a
- *  document whose text is saved nowhere, then a plan whose reader found problems (or that cannot be read). Nothing: []. */
+ *  document whose text is saved nowhere. Nothing: []. */
 export function attentionOf(a: {
   /** A document in the main window that is not saved, and the workspace it
    *  waits in when that is another one. */
   unsaved: { title: string; elsewhere: string | null } | null;
-  problems: readonly string[];
-  planError: string | null;
   chats?: readonly { conv: string; title: string; failed: boolean }[];
 }): Attention[] {
   const out: Attention[] = (a.chats ?? []).map((c) => ({ kind: "chat", conv: c.conv, text: c.failed ? `The fold of “${c.title}” did not finish.` : `“${c.title}” is waiting for an answer.` }));
   if (a.unsaved) out.push({ kind: "unsaved", text: `“${a.unsaved.title}”${a.unsaved.elsewhere ? `, in ${a.unsaved.elsewhere},` : ""} has text that is not saved.` });
-  if (a.planError) out.push({ kind: "plan", text: `The plan cannot be read: ${a.planError}.` });
-  else if (a.problems.length) out.push({ kind: "plan", text: a.problems.length === 1 ? `The plan has a problem. ${a.problems[0]}` : `The plan has ${a.problems.length} problems. ${a.problems[0]}` });
   return out;
 }
 
@@ -80,12 +76,14 @@ export function attentionOf(a: {
  *  anything may be in it. */
 export const LAST_VIEW_KEY = "wt.last.view";
 export type LastView = { id: string; tab: WsTab; doc?: string; chat?: string };
-const TABS: readonly string[] = ["overview", "memory", "plan", "ideas", "chats"];
+const TABS: readonly string[] = ["overview", "memory", "ideas", "chats"];
 export function lastView(raw: string | null): LastView | null {
   try {
     const v = JSON.parse(raw ?? "null") as Record<string, unknown> | null;
-    if (!v || typeof v.id !== "string" || !v.id || typeof v.tab !== "string" || !TABS.includes(v.tab)) return null;
-    return { id: v.id, tab: v.tab as WsTab, ...(typeof v.doc === "string" && v.doc ? { doc: v.doc } : {}), ...(typeof v.chat === "string" && v.chat ? { chat: v.chat } : {}) };
+    // A view saved on the Plan tab, which is gone, comes back on the Overview.
+    const tab = v?.tab === "plan" ? "overview" : v?.tab;
+    if (!v || typeof v.id !== "string" || !v.id || typeof tab !== "string" || !TABS.includes(tab)) return null;
+    return { id: v.id, tab: tab as WsTab, ...(typeof v.doc === "string" && v.doc && tab === v.tab ? { doc: v.doc } : {}), ...(typeof v.chat === "string" && v.chat ? { chat: v.chat } : {}) };
   } catch { return null; }
 }
 

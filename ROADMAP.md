@@ -5,6 +5,94 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Idea conversations: what the VM e2e found (macOS VM, branch build, 2026-12-06).**
+  - On a fresh install an idea conversation had NO worktrees tools: idea
+    conversations rely on the user-scope `worktrees mcp`, which was not
+    installed, and the app said nothing; the conversation itself said "check
+    the MCP server is set up". After `claude mcp add -s user` and a Resume,
+    everything worked. The app should warn (or offer the setup) before
+    starting one.
+  - Lanes an idea conversation starts cannot report back to it (no inbox), so
+    the conversation told the lane to leave its summary in
+    `.planning/brief.md`. A way back (an inbox, or the idea's own document)
+    is open.
+  - `create_worktree` warned that `.planning/` was not excluded in the
+    project (jf-site), and the conversation fixed it by hand in
+    `.git/info/exclude`. The engine could exclude it itself
+    (`Project::ensure_excluded` exists).
+  - Approving a `create` passed the identity check on git's GUESSED identity
+    (`user@host.shared`) on macOS: `git var` succeeds there, so the first
+    commit carries a host-derived author. Decide whether a guessed identity
+    should be refused too (`user.useConfigOnly`-style check).
+  _From: [2026-12-06 chat-project-powers](docs/sessions/2026-12-06-chat-project-powers/summary.md)_
+- **Project requests: what the review left open (feat/chat-project-powers).**
+  - Approve's clone has no progress and no cancel: a large clone reads
+    "Working…" until it ends. `clone_project` has `CLONE_JOBS` for both;
+    `approve_in` takes a cancel flag nobody can set yet.
+  - A person's rule in a workspace's `.claude/settings.json` identical to
+    one of the engine's is taken for the engine's and goes with it.
+  - The workspace row shows no count of pending requests (struck from §11.1).
+  _From: [2026-12-06 chat-project-powers](docs/sessions/2026-12-06-chat-project-powers/summary.md)_
+- **Leftovers and orphans: what is not proved (#778).**
+  - The booted-simulator line (`xcrun simctl shutdown <udid>`) was never seen
+    with a simulator booted: the UDID is read from the process's command and
+    checked against `simctl list devices booted`. Boot one in a lane and close it.
+  - The app's Close and Remove notice (`isLeftoverWarning` in `App.tsx`) was
+    type-checked only, never seen in the real app. Drive it on a Parallels VM.
+  - `close`/`rm` against a real tmux on Linux: only the unit tests ran there
+    (36 passed, the env marker through `/proc` included).
+  - The pane marker cannot see a daemon that is an Apple platform binary
+    (macOS 27 hides its environment); such a daemon is found only by the
+    pre-kill tree or its cwd.
+  - `reap` skipping an already-reaped child (review S3) has no dedicated test:
+    it needs a reused pid.
+  - Inside a pipeline, `worktrees run` does not hand over the terminal, so a
+    job that reads the terminal there is stopped (SIGTTIN), with a line saying
+    why. A deliberate trade (`run … | less` works), revisit if it bites.
+  - The run guard's liveness probe `kill(-pgid, 0)` could signal a reused
+    group id if the pid space wraps within `GUARD_GRACE` (5 s). Documented
+    in `slots.rs`, not guarded against.
+  - Ten `*-browser.mjs` scripts of another shape still close their browser
+    without a `finally`: groupchat-start, guest-ask, guest-image, guest-thread,
+    ideas-pane, lanetree, plan-usage, share-add, share-requests, usethese.
+  _From: [2026-12-06 orphan-processes](docs/sessions/2026-12-06-orphan-processes/summary.md)_
+- **Plan UI off: what #776 left open.**
+  - With Ideas on and workspace chats off, the dock can still be open on
+    Overview, and it is an empty panel with only its "OVERVIEW" header: the
+    reference column now stays in the centre (`WorkspaceOverview.tsx`,
+    `toDock`). Hide the Overview dock tab with chats off, or close the dock;
+    either changes how the dock opens.
+  - Three browser parts fail on main as well as on the branch, in both
+    engines: `workspace-view-browser.mjs` relaunch ("restore last on: the
+    workspace, its tab and its chat ([null,null,true])", "leaving it forgets
+    it", then a refused connection to the relaunched page);
+    `workspace-fold-browser.mjs` edits ("…and your document stays: no diff
+    over it"); `workspace-chats-browser.mjs` back (a 30 s `locator.click`
+    timeout). Run each with `ONLY=<part>`.
+  - The Ideas window's plan/idea drag check runs in Chromium only:
+    Playwright WebKit's synthetic mouse drag never opens the chooser, even
+    idea onto idea.
+  _From: [2026-12-06 plan-ui-off](docs/sessions/2026-12-06-plan-ui-off/summary.md)_
+- **Ideas in main: what the reviews left open (#771).**
+  - A hidden or covered window whose 5 s beat runs late past 15 s is taken
+    for dead (`doc/holders.ts`, `STALE_MS`): its list is dropped and an act
+    runs without asking it. Its unsaved text then meets the act as a
+    conflict, whose "Keep mine" writes the act away. Main knows which ideas
+    are popped out (`poppedRef`), so a stale list for a window that still
+    exists could refuse instead; or republish on `visibilitychange`/`focus`.
+  - The cross-window save, the shared Undo and the hidden window's timers
+    were driven only in the mock (Chromium and WebKit pages in one context),
+    never between real app windows. Drive them on the Parallels VM.
+  - The launch restore's second step leaving an open idea alone
+    (`App.tsx`, `ideaOpenRef` in the wsRestore guard) has no test: a mock
+    knob delaying `workspaces_list` passed with the fix reverted.
+  - Nits: a merge whose landing is a workspace's Ideas tab can open a second
+    editor of an idea that is popped out (`showWs` has no popped-out guard);
+    an act that throws after writing skips `adopt`; the act's own idea is not
+    drained in other windows; the carried notice can show late or nowhere.
+  - The `*-browser.mjs` suites are in no gate (they need a mock and
+    Playwright): a policy call.
+  _From: [2026-12-06 ideas-main-window](docs/sessions/2026-12-06-ideas-main-window/summary.md)_
 - **Pane windows: what the review left open (#767).**
   - N4: a second close of main while it is still ENTERING full screen after a
     reopen takes whichever branch `is_fullscreen()` answers mid-transition;
@@ -2370,20 +2458,6 @@ this repo's settings in `.claude/close-out.md`).
   the same tmux leaves the place unread. Not built: mark-unread / mark-all-read
   gestures, a Dock badge count, a notification when the window is hidden.
   _From: [2026-09-16 unread-afterglow session](docs/sessions/2026-09-16-unread-afterglow/summary.md)_
-
-- **Zombie children — real, unreproduced, and the obvious diagnosis is wrong.**
-  A 14-hour v0.9.0 instance accumulated 41 unreaped children. `term_close` /
-  `kill_shell` call `child.kill()` with no `wait()`, which looks like the bug and
-  is not: `portable_pty`'s `ChildKiller::kill` sends **SIGHUP** then polls
-  `try_wait()` five times over ~200 ms, and `try_wait` reaps. The genuine hole is
-  the fall-through — a child outliving that grace period gets `SIGKILL` and no
-  final wait. Four reproduction attempts failed (plain `sleep` via PTY,
-  `trap "" HUP`, enumerating all children, standalone outside the test harness),
-  so a written fix was reverted rather than shipped under a claim it hadn't
-  earned. ⚠ The regression test written for it passed identically with and
-  without the fix — verify any guard FAILS on the unfixed code first. Live check
-  in the session summary; grab a reproduction when the count climbs.
-  _From: [2026-08-07 power-consumption session](docs/sessions/2026-08-07-power-consumption/summary.md)_
 
 - **The nav is rebuilt, not re-rendered.** `PlaceRow`, `GroupHeader`,
   `ProjectNode` and `FlatLens` are defined inside `App()` (`app/src/App.tsx`), so

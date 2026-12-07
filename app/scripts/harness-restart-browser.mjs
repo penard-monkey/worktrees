@@ -58,6 +58,7 @@ const reachable = (locator) => locator.evaluate((el) => {
 
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
   const browser = await type.launch({ headless: true });
+  try {
 
   // ── the list, the confirms, an inactive restart with one failure ─────────
   let page = await browser.newPage({ viewport: { width: 1120, height: 800 } });
@@ -136,7 +137,9 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   await page.waitForTimeout(500);
   ok(await page.locator("[data-testid=harness-restart-claude]").count() === 0, `${engine}: no older sessions, no panel`);
   await page.close();
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 if (failures) { console.error(`${failures} harness restart browser failure(s)`); process.exit(1); }

@@ -117,7 +117,7 @@ function useHostSnap(open: boolean, cat: PageId, installed: VisCtx["installed"])
 
 export function SettingsSheet(props: SheetProps) {
   const {
-    open, at, settings, onChange, onClose, update, appStale, cliStale, cliMissing, onCatShown,
+    open, at, settings, onChange, onClose, update, oneUpdate, onCatShown,
     mcpStatus, guidance, crossProject, planning,
   } = props;
   // The page on screen — local, deliberately NOT persisted: the sheet opens
@@ -275,7 +275,7 @@ export function SettingsSheet(props: SheetProps) {
     return () => cancelAnimationFrame(id);
   }, [open, at, cat, focus, flash]);
 
-  const runs = useUpdateRuns({ open, update, onCheckUpdate: props.onCheckUpdate });
+  const runs = useUpdateRuns({ open, update, plan: oneUpdate, onCheckUpdate: props.onCheckUpdate });
 
   // Escape belongs to whatever is ON TOP. What's new opens FROM here and
   // stacks over it; the Escape stack orders by activation, so the notes take
@@ -295,7 +295,7 @@ export function SettingsSheet(props: SheetProps) {
 
   if (!open) return null;
 
-  const updatesBadge = cliStale || cliMissing || appStale || !!update?.harnesses?.some((h) => h.update_available);
+  const updatesBadge = oneUpdate.available || !!update?.harnesses?.some((h) => h.update_available);
   const View = PAGE_VIEW[cat];
   return (
     <div className="modal-scrim" onClick={onClose}>

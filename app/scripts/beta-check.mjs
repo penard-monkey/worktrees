@@ -10,7 +10,8 @@ import { appSource } from "./app-source.mjs";
 //     rail and takes no ⌘⇧I, turning it off closes the Ideas window, and the
 //     shim's launch rule reads the same key. The workspace view is drawn with
 //     Ideas OR workspace chats on, and each of its parts asks its own helper:
-//     Plan and Ideas are Ideas', Memory and Chats are workspace chats'. With
+//     Ideas is Ideas', Memory and Chats are workspace chats' (there is no Plan
+//     tab or card since 2026-12-06). With
 //     both off a workspace's name folds its card.
 //  3. Named workspaces LEFT the beta on 2026-11-14: no workspace surface sits
 //     behind a beta helper any more (the switch, the menus, the list's fetch,
@@ -153,9 +154,9 @@ ok(/const wsChatsOn = workspaceChatsBeta\(settings\);/.test(code) && /const fram
 const V = await load(read("../src/wsview.ts").replace(/^import type .*$/gm, ""), "wsview.ts");
 for (const [b, frame, tabs, chips] of [
   [{ ideas: false, chats: false }, false, "overview", ""],
-  [{ ideas: true, chats: false }, true, "overview,plan,ideas", "plan,ideas"],
+  [{ ideas: true, chats: false }, true, "overview,ideas", "ideas"],
   [{ ideas: false, chats: true }, true, "overview,memory,chats", "memory"],
-  [{ ideas: true, chats: true }, true, "overview,memory,plan,ideas,chats", "memory,plan,ideas"],
+  [{ ideas: true, chats: true }, true, "overview,memory,ideas,chats", "memory,ideas"],
 ]) ok(V.wsFrameOn(b) === frame && V.wsTabs(b).join() === tabs && V.docChips(b).join() === chips, `Ideas ${b.ideas ? "on" : "off"}, chats ${b.chats ? "on" : "off"}: the view ${frame ? `has ${tabs}` : "is not drawn"}, a place's dock ${chips || "nothing"}`);
 ok(/const tabsOn = wsTabs\(\{ ideas: ideasOn, chats: wsChatsOn \}\);[\s\S]{0,400}?const docRescue = docStuck !== null && mainDoc\?\.ws \? \{ ws: mainDoc\.ws, tab: mainDoc\.tab \} : null;\s*const viewOn = frameOn \|\| docRescue !== null;\s*const tabsOf = \(id: string \| null\) => \(id \? tabsWith\(tabsOn, id, docRescue\) : tabsOn\);\s*const wsTabNow = tabOr\(wsTab, tabsOf\(wsOpen\)\);/.test(code) && /tabsOf\(wsDock\)\.includes\(d\.key as WsTab\)/.test(code) && /tab=\{wsTabNow\}/.test(code), "its tabs are those, and a tab that is not drawn is never the one shown");
 ok(/const wsShown = !ideaShown && viewOn && !\(selected && sel\) && wsOpen \? wsById\(wsOpen\) : null;/.test(code) && /shown=\{\(wsShown !== null \|\| ideaShown\) && !diskOpen\}/.test(code), "the view is shown with either on, and with both off only for a text that is not saved (Disk over it hides it, kept mounted)");
@@ -166,8 +167,8 @@ ok(gatedFrame('data-testid="ws-overview-open"'), "a workspace menu's Overview re
 // (2026-11-26): the view's tabs are the one way to a document there.
 ok(!/<DocChips\b|ws-doc-(memory|plan|ideas)/.test(code) && !/export function DocChips/.test(read("../src/WorkspaceFrame.tsx")), "a workspace's nav card has no documents row");
 const overview = read("../src/WorkspaceOverview.tsx");
-ok(/const work = props\.ideasOn && <WorkCard/.test(overview) && /\{props\.ideasOn && <IdeasCard/.test(overview) && (overview.match(/<WorkCard|<IdeasCard/g) ?? []).length === 2, "the Overview's Work and Ideas are Ideas' alone");
-ok(/\{props\.chatsOn\s*\? <Card name="Memory"/.test(overview) && /\{props\.chatsOn && <Card name="Chats"/.test(overview) && (overview.match(/<Card name="(Memory|Chats)"/g) ?? []).length === 2, "…its Memory and Chats are workspace chats' alone");
+ok(/\{props\.ideasOn && <IdeasCard/.test(overview) && (overview.match(/<IdeasCard/g) ?? []).length === 1 && !/<WorkCard|function WorkCard|"Work"/.test(overview), "the Overview's Ideas are Ideas' alone, and it has no Work or Plan card");
+ok(/\{props\.chatsOn && \(\s*<div className="wsf-col wsf-col-main">\s*<Card name="Memory"/.test(overview) && /\{props\.chatsOn && <Card name="Chats"/.test(overview) && (overview.match(/<Card name="(Memory|Chats)"/g) ?? []).length === 2, "…its Memory and Chats are workspace chats' alone");
 ok(/<WorkspaceOverview[\s\S]{0,360}?ideasOn=\{ideasOn\}\s*chatsOn=\{wsChatsOn\}/.test(code), "…and it is told each by its own");
 // Chats are workspace chats' alone, wherever they show.
 ok(/const wsChats = useWsChats\(wsChatsOn && !!wsList,/.test(code) && /if \(!on\) return;\s*for \(const id of key/.test(read("../src/useWsChats.ts")), "workspace_chats is asked for, and workspaces:sessions heard, only with workspace chats on");

@@ -386,9 +386,22 @@ let dialogCount = 0;
 //   ?offline         the feed is unreachable (latest: null), as `curl` failing
 // and `__mock.release("v9.9.10")` / `__mock.release(null)` to publish (or go
 // offline) MID-SESSION, which is what the hourly poll exists to notice.
+// The one Update (oneupdate.ts) has its own:
+//   ?app=0.2.0        the app's version (check_update's and app_build's)
+//   ?clilink          the CLI is a link into a clone (`make install`)
+//   ?appinstall=deb   how the app was installed: macos (default), appimage,
+//                     deb, other (a Linux app the updater cannot replace)
+//   ?appdev           a build that is not an installed release
+//   ?updfail=download|cli|install|relaunch   that step of a run fails
+//   ?updfail=cli-cut  the CLI call is cut off (a lost connection) after the
+//                     installer moved the CLI: the page must hold Update off
+//   ?updslow          each step takes 900ms, to see "Updating…"
+//   ?remote           (main.tsx) a window driving the paired host "Studio"
 const mockReleaseQ = new URLSearchParams(location.search);
 let mockLatest: string | null = mockReleaseQ.has("offline") ? null : (mockReleaseQ.get("latest") ?? "v0.2.1");
 let mockCliVersion: string | null = mockReleaseQ.get("cli") === "none" ? null : (mockReleaseQ.get("cli") ?? "0.2.1"); // bumped by update_cli
+let mockAppVersion = mockReleaseQ.get("app") ?? "0.2.1"; // bumped by install_app_version's install
+let mockStagedApp: string | null = null;
 // `?harnessupdates=1` exposes an update, a current install and an unknown
 // method. `?harnessfail=pi&harnessslow=claude` exercises both update outcomes.
 const mockHarnessLatest: Record<string, string> = { claude: "2.1.320", codex: "0.166.0", kimi: "0.44.0", pi: "0.100.0" };
@@ -572,9 +585,17 @@ const MOCK_WS_COLORS = ["blue", "purple", "green", "amber", "orange", "red", "te
 let mockWsSeq = 0;
 const mockWsId = () => `01MOCK${String(++mockWsSeq).padStart(20, "0")}`;
 let mockWsDefs: MockWsDef[] | null = null;
-type MockProjReq = { id: string; ws: string; chat: string; at: string; kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; state: "pending" | "declined" | "partial" | "done"; root?: string };
+type MockProjReq = { id: string; ws: string; chat: string; at: string; kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; state: "pending" | "declined" | "partial" | "done"; root?: string; asker?: { kind: "chat" | "idea"; title: string; idea?: string } };
+/** serve's `workspaces:requests` push: every pending request, with its
+ *  workspace's name (`projectrequests::pending_view`). */
+function pushProjReqs() {
+  const names = new Map((mockWsDefs ?? []).map((w) => [w.id, w.name]));
+  emitEvent("workspaces:requests", { requests: mockProjReqs.filter((r) => r.state === "pending" && names.has(r.ws)).map((r) => ({ ...clone(r), workspace: names.get(r.ws) })) });
+}
 const mockProjReqs: MockProjReq[] = [];
 const mockReqAnswers: { id: string; answer: string; made?: string }[] = [];
+/** `ProjectRef.added_by`, by workspace and root: what an approval records. */
+const mockAddedBy = new Map<string, { kind: string; id: string; title: string; at: string }>();
 let mockReqSeq = 0;
 /** `__mock.refuseStarts(n)`: the next n idea conversation starts are refused at the live-agent cap. */
 let mockStartRefusals = 0;
@@ -650,7 +671,8 @@ const mockWsView = () => {
       id: w.id, name: w.name, color: w.color ?? null, plan: w.plan ?? null, ideas: w.ideas ?? [],
       projects: w.projects.map((root) => {
         const on = ws.projects.some((p) => p.root === root);
-        return { root, name: on ? projectName(root) : null, registered: on };
+        const by = mockAddedBy.get(`${w.id}\n${root}`);
+        return { root, name: on ? projectName(root) : null, registered: on, ...(by ? { added_by: by } : {}) };
       }),
     })),
   };
@@ -2853,8 +2875,6 @@ const mockPlanItem = (d: MockIdea, line: number, title: string) => {
   if (there) throw `“${title}” already has a place: ${item.place!.slug} in ${item.place!.project}`;
   return { item, state };
 };
-/** What `plan_start` was asked to write as each place's brief. */
-const mockBriefs: Record<string, string> = {};
 /** The mtime an outside act gives a file: later than anything before it,
  *  even inside one millisecond. */
 let mockIdeaClock = 0;
@@ -3997,6 +4017,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return null;
     case "plugin:process|restart":
       console.info("[mock] relaunch requested");
+      if (mockReleaseQ.get("updfail") === "relaunch") throw "failed to relaunch: no such file";
       return null;
 
     // app log — mirror to the browser console in the harness
@@ -5405,7 +5426,6 @@ Phase 3: Frontend pane and mock harness
         });
         result = { ok: false, code: 5, slug: r.slug, output: `═══ Worktree ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The place is ready; to launch anyway: worktrees open ${r.slug} --force` };
       }
-      mockBriefs[`${String(args.repo)}|${r.slug}`] = String(args.brief);
       const started = { project: args.repo as string, slug: r.slug, at: "2026-11-23 10:00" };
       mockSetStarted(d, item.line, `${started.project} · ${started.slug} · ${started.at}`);
       emitEvent("places:changed", {});
@@ -5501,6 +5521,7 @@ Phase 3: Frontend pane and mock harness
       if (args.answer === "decline") {
         if (r.state !== "pending") throw new Error(`request ${r.id} is already answered (${r.state})`);
         r.state = "declined";
+        pushProjReqs();
         return clone(r);
       }
       const made = String(args.made ?? "");
@@ -5510,7 +5531,33 @@ Phase 3: Frontend pane and mock harness
       r.root = made;
       r.state = w.projects.includes(made) ? "done" : "partial";
       mockReqAnswers.push({ id: r.id, answer: "done", made });
+      pushProjReqs();
       return clone(r);
+    }
+    // One click (workspace-chat-powers.md §11.1): the project is made (a clone
+    // or a new repository under `location`, or the folder as it is),
+    // registered, linked with who asked, and the request answered.
+    case "project_request_approve": {
+      mockWsView();
+      const w = mockWsDefs!.find((x) => x.id === args.id);
+      if (!w) throw new Error(`the workspace ${args.id} is no longer in the list: its requests are stale, and nothing was written`);
+      const r = mockProjReqs.find((x) => x.id === args.req && x.ws === args.id);
+      if (!r) throw new Error(`request ${args.req} is not one of this workspace's (answered and cleared, or never made)`);
+      if (r.state !== "pending" && r.state !== "partial") throw new Error(`request ${r.id} is already answered (${r.state})`);
+      const loc = String(args.location || "~/workspace").replace(/^~(?=\/|$)/, "/Users/demo").replace(/\/+$/, "");
+      const root = r.state === "partial" ? r.root!
+        : r.kind === "add" ? r.dir!
+        : `${loc}/${r.kind === "clone" ? (r.name || (r.url ?? "").replace(/\/+$/, "").split("/").pop()!.replace(/\.git$/, "")) : r.name}`;
+      if (r.state === "pending" && r.kind !== "add" && findProject(root)) throw new Error(`${root} already exists: pick another name or location`);
+      await mockInvoke("add_project", { dir: root });
+      if (!w.projects.includes(root)) w.projects.push(root);
+      mockAddedBy.set(`${w.id}\n${root}`, { kind: r.asker?.kind ?? "chat", id: r.chat, title: r.asker?.title ?? "", at: new Date().toISOString().replace(/\.\d+Z$/, "Z") });
+      r.root = root;
+      r.state = "done";
+      mockReqAnswers.push({ id: r.id, answer: "approve", made: root });
+      pushProjReqs();
+      emitEvent("places:changed", null);
+      return { request: clone(r), root, project: root.split("/").pop() };
     }
     case "workspace_idea_conversations": {
       mockWsView();
@@ -5895,9 +5942,10 @@ Phase 3: Frontend pane and mock harness
     // and button-disappear transitions are exercisable in the harness
     case "check_update":
       return {
-        app_version: "0.2.1",
+        app_version: mockAppVersion,
         cli_version: mockCliVersion,
         cli_path: mockCliVersion ? "/Users/demo/.local/bin/worktrees" : null,
+        cli_link: mockCliVersion && mockReleaseQ.has("clilink") ? "/Users/demo/src/worktrees/target/release/worktrees" : null,
         latest: mockLatest,
         harnesses: ["claude", "codex", "kimi", "pi"].map((tool) => ({
           tool, installed_version: mockHarnessVersions[tool],
@@ -5960,10 +6008,39 @@ Phase 3: Frontend pane and mock harness
         { tag: "v0.2.0", published: "2026-07-25" },
         { tag: "v0.1.0", published: "2026-07-20" },
       ];
-    case "install_app_version":
-      console.info("[mock] install_app_version", args.tag);
-      return (args.tag as string).replace(/^v/, "");
+    case "install_app_version": {
+      console.info("[mock] install_app_version", args.tag, args.step);
+      const v = (args.tag as string).replace(/^v/, "");
+      if (mockReleaseQ.has("updslow")) await sleep(900);
+      if (args.step === "download") {
+        if (mockReleaseQ.get("updfail") === "download") throw `${args.tag}: error sending request for url (https://github.com/…/latest.json)`;
+        mockStagedApp = v;
+        return v;
+      }
+      if (args.step === "install") {
+        if (mockStagedApp !== v) throw `no downloaded app ${args.tag} to install: download it first`;
+        mockStagedApp = null;
+        if (mockReleaseQ.get("updfail") === "install") throw `${args.tag}: Permission denied (os error 13)`;
+      }
+      mockAppVersion = v;
+      return v;
+    }
+    // The shim's `app_build` (oneupdate.ts): this app, how it was installed.
+    case "app_build":
+      return {
+        version: mockAppVersion,
+        install: mockReleaseQ.get("appinstall") ?? "macos",
+        dev: mockReleaseQ.has("appdev"),
+      };
     case "update_cli": {
+      if (mockReleaseQ.has("updslow")) await sleep(900);
+      if (mockReleaseQ.get("updfail") === "cli") {
+        return { ok: false, code: 1, output: "worktrees installer\nERROR: checksum verification FAILED" };
+      }
+      if (mockReleaseQ.get("updfail") === "cli-cut") {
+        mockCliVersion = (args.tag as string).replace(/^v/, "");
+        throw "the engine connection was lost";
+      }
       mockCliVersion = (args.tag as string).replace(/^v/, "");
       return {
         ok: true, code: 0,
@@ -7678,8 +7755,11 @@ const callbacks: Record<number, (v: unknown) => void> = {};
 const eventListeners: Record<string, Set<number>> = {};
 /** `scope::SNAPSHOT`: the change-gated state events whose last push serve
  *  projects to a socket that declares them late. */
-const SNAPSHOT_EVENTS = new Set(["sessions:busy", "ideas:sessions", "workspaces:sessions"]);
+const SNAPSHOT_EVENTS = new Set(["sessions:busy", "ideas:sessions", "workspaces:sessions", "workspaces:requests"]);
 const snapshotLast = new Map<string, unknown>();
+// serve's poll pushes the requests on its first tick, whatever they hold: the
+// client's baseline.
+snapshotLast.set("workspaces:requests", { requests: [] });
 function emitEvent(event: string, payload: unknown) {
   if (SNAPSHOT_EVENTS.has(event)) snapshotLast.set(event, payload);
   for (const id of eventListeners[event] ?? []) callbacks[id]?.({ event, id, payload });
@@ -8153,11 +8233,12 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
    *  `busy`, `waiting`, or `ended` (its session gone). */
   /** A workspace chat asks for a project (`request_project`): `chat`
    *  defaults to the workspace's first chat. Returns the request's id. */
-  projectRequest(ws: string, ask: { kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; chat?: string }): string {
+  projectRequest(ws: string, ask: { kind: "clone" | "create" | "add"; url?: string; name?: string; dir?: string; why: string; chat?: string; asker?: { kind: "chat" | "idea"; title: string; idea?: string } }): string {
     mockWsView();
     const id = `01JC9REQ${String(++mockReqSeq).padStart(18, "0")}`;
     const chat = ask.chat ?? mockChats.get(ws)?.[0]?.id ?? "01JC90A2000000000000000000";
-    mockProjReqs.push({ id, ws, chat, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: ask.kind, url: ask.url, name: ask.name, dir: ask.dir, why: ask.why, state: "pending" });
+    mockProjReqs.push({ id, ws, chat, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), kind: ask.kind, url: ask.url, name: ask.name, dir: ask.dir, why: ask.why, state: "pending", asker: ask.asker });
+    pushProjReqs();
     return id;
   },
   refuseStarts(n: number) { mockStartRefusals = n; },
@@ -8220,8 +8301,6 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   },
   /** A person drops a markdown file into the folder by hand. */
   ideaDrop(file: string, content: string) { mockIdeas.set(file, { id: null, file, content, mtime_ms: ideaNow(), created: null }); ideasTouched(); },
-  /** What `plan_start` wrote as each place's brief, by `root|slug`. */
-  placeBriefs: () => ({ ...mockBriefs }),
   /** A place is removed elsewhere (`worktrees rm`). */
   placeRemoveElsewhere(root: string, slug: string) {
     const snap = findProject(root)?.snapshot;

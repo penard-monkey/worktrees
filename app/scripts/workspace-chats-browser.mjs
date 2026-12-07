@@ -139,10 +139,10 @@ async function chat(page, tag, name) {
 
   // ── a draft in each ──
   await draft(page).fill("half a thought");
-  await tab(page, "plan");
+  await tab(page, "memory");
   ok(await colOf(page, "Release order") && await draft(page).inputValue() === "half a thought", `${tag} another document keeps the chat, and its draft`);
   await row(page, "Who can see what").click();
-  ok(await colOf(page, "Who can see what") && await isTab(page, "plan"), `${tag} another chat keeps the document's tab`);
+  ok(await colOf(page, "Who can see what") && await isTab(page, "memory"), `${tag} another chat keeps the document's tab`);
   ok(await until(page, () => !!document.querySelector("[data-testid=ws-chat-col] .chat-card")), `${tag} a waiting one shows its prompt`);
   await page.locator("[data-testid=ws-chat-col] textarea").last().fill("and here");
   await row(page, "Release order").click();
@@ -207,7 +207,7 @@ async function chat(page, tag, name) {
   ok(/Delete this chat\?/.test(await page.locator("[data-testid=ws-chat-delete]").innerText()) && (await page.evaluate((w) => window.__mock.wsChats(w).length, ws)) === 5, `${tag} Delete asks first`);
   await page.click("[data-testid=ws-chat-delete]");
   ok(await until(page, (w) => window.__mock.wsChats(w).length === 4, ws) && await until(page, () => !document.querySelector("[data-testid=ws-mid]")), `${tag} the second press deletes it and leaves the workspace open`);
-  ok(await page.locator(".ws-dock [data-testid=ws-no-plan]").isVisible(), `${tag} the Plan panel stays open after deleting the chat`);
+  ok(await until(page, () => document.querySelector("[data-testid=ws-dock]")?.dataset.panel === "memory"), `${tag} the Memory panel stays open after deleting the chat`);
 }
 
 /** A row's right-click menu: the header's acts, by the chat's state (wschats.ts `chatActs`). */
@@ -371,10 +371,10 @@ async function back(page, tag) {
   await page.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
   await step(); await row(page, "Release order").click(); await colOf(page, "Release order");
   await step(); await row(page, "Who can see what").click(); await colOf(page, "Who can see what");
-  await step(); await tab(page, "plan");
+  await step(); await tab(page, "memory");
   await step(); await page.locator("[data-testid=ws-group] li.row[data-slug]").first().click();
   await go("back");
-  ok(await colOf(page, "Who can see what") && await isTab(page, "plan"), `${tag} Back from a place is the chat and the tab`);
+  ok(await colOf(page, "Who can see what") && await isTab(page, "memory"), `${tag} Back from a place is the chat and the tab`);
   await go("back");
   ok(await colOf(page, "Who can see what") && await isTab(page, "overview"), `${tag} then the tab before`);
   await go("back");
@@ -561,6 +561,7 @@ async function attachments(page, tag) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [nav, chat, attachments, rowmenu, picker, start, narrow, back, trust, themes, model, notified, off]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -572,7 +573,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     ok(errors.length === 0, `${tag} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\nworkspace-chats-browser: ${failed} failure(s)` : "\nworkspace-chats-browser: all good");
 process.exit(failed ? 1 : 0);

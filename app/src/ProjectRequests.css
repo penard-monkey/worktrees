@@ -12,3 +12,12 @@
 .prq-acts { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
 .prq-note { flex: 1 1 auto; min-width: 0; color: var(--txt-dim); font-size: var(--fs-meta); }
 .prq-review { font-weight: var(--fw-med); }
+/* Inside the conversation that asked: the same card, above its transcript. */
+.wsf-card.prq-card.prq-here { margin: var(--s2) var(--s3) 0; }
+/* A request that just arrived: bottom right, like the guests' toasts. */
+.prq-toasts { position: fixed; right: var(--s4); bottom: var(--s4); z-index: 60; display: flex; flex-direction: column; gap: var(--s2); max-width: min(380px, calc(100vw - 32px)); }
+.prq-toast { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); background: var(--bg-panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r2, 6px); color: var(--txt); font-size: var(--fs-meta); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+.prq-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prq-toast-text b { color: var(--txt-hi); font-weight: var(--fw-med); }
+.prq-toast-x { flex: none; background: transparent; border: 0; cursor: pointer; color: var(--txt-dim); font-size: var(--fs-body); padding: 0 var(--s1); }
+.prq-toast-x:hover { color: var(--txt-hi); }

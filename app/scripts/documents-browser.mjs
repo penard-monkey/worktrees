@@ -14,8 +14,10 @@
 //     none, an idea opens in Edit; the last choice is remembered per kind; a
 //     fetch that fails says so, with Read and the tabs working; a change that
 //     arrives while it is out is what opens, and nothing is written;
-//   - the plan and an idea chip open it in the workspace view, on their tabs;
-//     the tabs are the way back (no Back in the pane), and a tab change saves;
+//   - an idea chip opens it in the workspace view, on the Ideas tab; the tabs
+//     are the way back (no Back in the pane), and a tab change saves;
+//   - a plan document (no Plan tab since 2026-12-06) opens from the Ideas
+//     drawer on its own, in Read, and is edited and saved like any idea;
 //   - the pane's own behaviours, with this window's rows: autosave, the heading
 //     naming the file, versions and restore, rename, Read, an edit elsewhere
 //     (clean, and dirty → Keep mine), `[[`, a followed idea: link;
@@ -68,9 +70,20 @@ const overview = async (page) => { await tab(page, "overview"); return until(pag
 const act = async (page, testId) => { await page.click("[data-testid=main-doc] [data-testid=doc-menu-open]"); await page.click(`[data-testid=doc-menu] [data-testid=${testId}]`); };
 /** The editor's module, from the dev server or as a built chunk. */
 const EDITOR = /\/doc\/editor\.ts|\/assets\/editor-/;
-const fetched = (page) => page.evaluate((re) => performance.getEntriesByType("resource").some((r) => new RegExp(re).test(r.name)), `codemirror|${EDITOR.source}`);
+/** Every URL a page has asked for, watched as requests: the page's resource
+ *  timing list stops at 250 entries, which the dev server's one request per
+ *  module fills before the editor is ever fetched (since #755). */
+const asked = new WeakMap();
+const watch = (page) => {
+  const seen = new Set(); asked.set(page, seen);
+  // A new document starts a new list, as the resource timing list did (a
+  // document request, not framenavigated, which a pushState fires too).
+  page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) seen.clear(); seen.add(r.url()); });
+};
+const fetched = async (page) => [...(asked.get(page) ?? [])].some((u) => /codemirror/.test(u) || EDITOR.test(u));
 
-/** A workspace with a plan and two ideas, its overview open. */
+/** A workspace with two ideas, its overview open, and a plan document (made
+ *  from one of them, linked nowhere: a plan is not drawn in a workspace). */
 async function setup(page, query = "") {
   await page.addInitScript((s) => {
     if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(s));
@@ -81,8 +94,6 @@ async function setup(page, query = "") {
   await page.waitForSelector("[data-testid=ws-overview]");
   const plan = (await call(page, "plan_make", { ideas: [JELLY], title: "Jellyfin plan" })).id;
   const ws = (await call(page, "workspaces_list", {})).workspaces.find((w) => w.name.startsWith("Everything") && w.id !== "everything-else")?.id;
-  await page.click("[data-testid=ws-ov-link-plan]");
-  await page.click(`[data-testid=ws-ov-plan-pick-row][data-doc='${plan}']`);
   for (const id of [JELLY, GPU]) {
     await page.waitForSelector("[data-testid=ws-ov-link-idea]");
     if (!(await page.$(`[data-testid=ws-ov-idea-pick-row][data-doc='${id}']`))) await page.click("[data-testid=ws-ov-link-idea]");
@@ -93,6 +104,13 @@ async function setup(page, query = "") {
 }
 /** Select a place in the nav, whatever is open. */
 const pickPlace = (page) => page.locator("[data-testid=ws-group] li.row[data-slug]").first().click();
+/** A document from the Ideas drawer: a plan opens there on its own. */
+const fromDrawer = async (page, id) => {
+  if (!(await page.$("[data-testid=ideas-drawer]"))) await page.click("[data-testid=ideas-rail]");
+  if (!(await page.$("[data-testid=ideas-drawer] [data-scope=all]"))) await page.click("[data-testid=drawer-all]");
+  await page.click(`[data-testid=ideas-drawer] [data-scope=all] [data-idea='${id}'] [data-testid=drawer-row-open]`);
+  return until(page, (d) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === d && !document.querySelector("[data-testid=main-doc]").hidden, id);
+};
 const pickWs = (page) => page.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
 
 async function flow(page, tag, name) {
@@ -118,9 +136,8 @@ async function flow(page, tag, name) {
   ok((await file(page, JELLY)).content.includes("server!?"), `${tag} …having saved, without waiting for the pause`);
   ok(await until(page, (id) => document.querySelector(`[data-testid=ws-ov-idea][data-idea='${id}']`)?.textContent.includes("server!?"), JELLY), `${tag} and its chip says the new title`);
 
-  // ── the plan ──
-  await page.click("[data-testid=ws-ov-plan]");
-  ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id && !!document.querySelector("[data-testid=main-doc] [data-testid=ideas-read] .md-h1"), plan) && await onTab(page, "plan"), `${tag} the plan's name opens it on the Plan tab, in Read`);
+  // ── a plan: a document like any other ──
+  ok(await fromDrawer(page, plan) && await until(page, () => !!document.querySelector("[data-testid=main-doc] [data-testid=ideas-read] .md-h1")) && !(await page.$("[data-testid=ws-tab][data-tab=plan], [data-workspace-panel=plan]")), `${tag} a plan opens from the drawer on its own, in Read; a workspace has no Plan tab`);
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
   ok(await until(page, () => !!document.activeElement?.closest("[data-testid=main-doc] .cm-content")), `${tag} Edit puts the cursor in it`);
   await page.locator("[data-testid=main-doc] .cm-content").click();
@@ -129,9 +146,7 @@ async function flow(page, tag, name) {
   await until(page, (id) => window.__mock.ideaFile(id).content.includes("plan's own"), plan, 3000);
   ok((await file(page, plan)).content.includes("A line of the plan's own."), `${tag} and it is edited and saved here`);
   await pickWs(page);
-  ok(await until(page, () => !!document.querySelector("[data-testid=ws-overview]") && document.querySelector("[data-testid=main-doc]")?.hidden === true), `${tag} the workspace's name in the nav returns to its overview too`);
-  await tab(page, "plan");
-  ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id && !document.querySelector("[data-testid=main-doc]").hidden && !!document.querySelector("[data-testid=main-doc] .cm-content"), plan), `${tag} and the Plan tab is back on the plan, as it was left`);
+  ok(await until(page, () => !!document.querySelector("[data-testid=ws-overview]")), `${tag} the workspace's name in the nav returns to its overview`);
 
   // ── history, rename, Read ──
   await openChip(page, JELLY);
@@ -169,7 +184,7 @@ async function flow(page, tag, name) {
   await page.keyboard.type(" MINE");
   await page.evaluate((a) => window.__mock.ideaEditElsewhere(a.id, a.c), { id: JELLY, c: theirs.replace("transcode", "THEIRS transcode") });
   ok(await until(page, () => !!document.querySelector("[data-testid=ideas-conflict]")) && (await editorText(page)).includes(" MINE") && (await file(page, JELLY)).content.includes("THEIRS"), `${tag} and is a conflict when it is not: both texts kept`);
-  for (const t of ["overview", "plan"]) {
+  for (const t of ["overview"]) {
     await tab(page, t);
     await page.waitForTimeout(200);
     ok(await shown(page) && await onTab(page, "ideas") && (await page.locator("[data-testid=main-doc] [data-testid=ideas-notice]").textContent()).includes("not saved"), `${tag} the ${t} tab is refused, and says why`);
@@ -247,10 +262,17 @@ async function flow(page, tag, name) {
   await page.click(`[data-testid=ws-idea-row][data-idea='${GPU}'] .wsf-idea-open`);
   ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, GPU), `${tag} another idea opens here as ever`);
   await overview(page);
-  await page.click("[data-testid=ws-ov-plan]");
+  // A document only this tab's mock has: made here, linked by the overview's picker.
+  const only = (await call(page, "idea_create", { title: "Only in this tab" })).id;
+  await until(page, () => !!document.querySelector("[data-testid=ws-ov-link-idea]"));
+  if (!(await page.$(`[data-testid=ws-ov-idea-pick-row][data-doc='${only}']`))) await page.click("[data-testid=ws-ov-link-idea]");
+  await page.click(`[data-testid=ws-ov-idea-pick-row][data-doc='${only}']`);
+  await page.waitForSelector(`[data-testid=ws-ov-idea][data-idea='${only}']`);
+  await page.click(`[data-testid=ws-ov-idea][data-idea='${only}'] .ws-ov-chip-open`);
+  await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, only);
   const [again] = await Promise.all([page.context().waitForEvent("page"), page.click("[data-testid=main-doc-float]")]);
-  // Another tab's mock has no such plan: it cannot open it, and nothing moves here.
-  ok(await until(page, () => /The Ideas window did not open it: .*no idea has the id/.test(document.querySelector("[data-testid=main-doc] [data-testid=ideas-notice]")?.textContent ?? ""), null, 15000) && await page.evaluate((id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, plan), `${tag} a document that window cannot open stays here, and says why`);
+  // Another tab's mock has no such idea: it cannot open it, and nothing moves here.
+  ok(await until(page, () => /The Ideas window did not open it: .*no idea has the id/.test(document.querySelector("[data-testid=main-doc] [data-testid=ideas-notice]")?.textContent ?? ""), null, 15000) && await page.evaluate((id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, only), `${tag} a document that window cannot open stays here, and says why`);
   // One that can: its answer, by name (documents-float-browser.mjs has two windows).
   await again.close();
   await page.evaluate(() => { const t = window.__TAURI_INTERNALS__, i = t.invoke; window.__openReal = i; t.invoke = (c, a) => { if (c !== "open_companion") return i(c, a); const k = JSON.parse(localStorage.getItem("wt.ideas.show")); localStorage.setItem("wt.ideas.shown", JSON.stringify({ ask: k.ask, at: Date.now(), ok: true, doc: k.doc })); return Promise.resolve(null); }; });
@@ -258,7 +280,7 @@ async function flow(page, tag, name) {
   ok(await until(page, () => !!document.querySelector("[data-testid=ws-floated-here]")), `${tag} and its tab says where it went`);
   await page.evaluate(() => { window.__TAURI_INTERNALS__.invoke = window.__openReal; localStorage.removeItem("wt.ideas.show"); });
   await page.click("[data-testid=ws-floated-here]");
-  ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, plan) && await until(page, () => !document.querySelector("[data-testid=ws-floated-here]")), `${tag} Open it here opens it, and the note goes`);
+  ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, only) && await until(page, () => !document.querySelector("[data-testid=ws-floated-here]")), `${tag} Open it here opens it, and the note goes`);
 
   // ── Float with a save that fails ──
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
@@ -378,22 +400,20 @@ async function broken(page, tag) {
 /** A document that is only read fetches no editor; the choice is kept per kind. */
 async function readFirst(page, tag) {
   const { plan } = await setup(page);
-  await page.click("[data-workspace-panel=plan]");
-  ok(await until(page, () => !!document.querySelector("[data-testid=main-doc] [data-testid=ideas-read] .md-h1")), `${tag} a plan opens in Read`);
+  ok(await fromDrawer(page, plan) && await until(page, () => !!document.querySelector("[data-testid=main-doc] [data-testid=ideas-read] .md-h1")), `${tag} a plan opens in Read`);
   await page.waitForTimeout(500);
   ok(!(await fetched(page)) && await page.locator("[data-testid=main-doc] [data-testid=ideas-editor]").count() === 0, `${tag} …which fetches no editor, and mounts none`);
   const theirs = (await file(page, plan)).content + "\nA line from elsewhere.\n";
   await page.evaluate((a) => window.__mock.ideaEditElsewhere(a.id, a.c), { id: plan, c: theirs });
   ok(await until(page, () => document.querySelector("[data-testid=main-doc] [data-testid=ideas-read]")?.textContent.includes("A line from elsewhere.")), `${tag} a change made elsewhere is read as it lands`);
   await page.locator("[data-testid=main-doc] [data-testid=ideas-read] a").first().click();
-  ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id && !!document.querySelector("[data-testid=main-doc] .cm-content"), JELLY) && await onTab(page, "ideas"), `${tag} its link to an idea opens the idea, on the Ideas tab, in Edit`);
+  ok(await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id && !!document.querySelector("[data-testid=main-doc] .cm-content"), JELLY), `${tag} its link to an idea opens the idea, in Edit`);
   ok(await fetched(page), `${tag} …and that is when the editor is fetched`);
-  await tab(page, "plan");
+  await fromDrawer(page, plan);
   ok(await until(page, () => !!document.querySelector("[data-testid=main-doc] [data-testid=ideas-read] .md-h1")), `${tag} the plan is in Read still`);
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
   ok(await until(page, () => document.querySelector("[data-testid=main-doc] .cm-content")?.innerText.includes("A line from elsewhere.")), `${tag} Edit has the text as it is now`);
-  await tab(page, "ideas");
-  await until(page, (id) => document.querySelector("[data-testid=main-doc]")?.dataset.doc === id, JELLY);
+  await fromDrawer(page, JELLY);
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-read]");
   await page.reload();
   await page.waitForSelector("[data-testid=ws-group]");
@@ -414,18 +434,22 @@ async function gate(page, tag) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [flow, readFirst, slow, broken, gate]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
+    watch(page);
     const errors = [];
-    // xterm throws this on ANY place selected in the dev harness (plans-browser.mjs).
+    // xterm throws this on ANY place selected in the dev harness.
     page.on("pageerror", (e) => { if (!/dimensions/.test(String(e))) errors.push(String(e)); });
     const tag = `[${name} ${part.name}]`;
     try { await part(page, tag, name); } catch (e) { ok(false, `${tag} ${String(e).split("\n").slice(0, 3).join(" ")}`); if (SHOTS) await page.screenshot({ path: `${SHOTS}/main-doc-${name}-${part.name}-FAIL.png` }).catch(() => {}); }
     ok(errors.length === 0, `${tag} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\ndocuments-browser: ${failed} failure(s)` : "\ndocuments-browser: all good");
 process.exit(failed ? 1 : 0);

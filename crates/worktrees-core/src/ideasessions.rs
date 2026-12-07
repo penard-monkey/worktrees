@@ -100,6 +100,11 @@ pub struct Conversation {
     pub started: String,
     /// The history copy taken as it started, relative to the ideas folder.
     pub started_from: String,
+    /// The ideas this conversation made with its MCP server's `idea_create`
+    /// (`workspace-chat-powers.md` §11.3): the documents it may edit beside
+    /// its own idea and that idea's plans.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<String>,
 }
 
 impl desk::Entry for Conversation {
@@ -201,7 +206,23 @@ pub fn start_text(idea: &str, file: &str, conv: &str) -> String {
          3. Change the idea's file only when they ask you to. Keep its frontmatter, and its\n\
             `id:` line exactly as it is.\n\
          4. Never write anywhere else in this folder, except inside `{DESK_DIR}/{idea}/{conv}/`,\n\
-            which is this conversation's own folder.\n"
+            which is this conversation's own folder.\n\
+         5. When the person wants the idea BUILT, the `worktrees` MCP server carries it on (its `idea`\n\
+            tool shows the idea, its plans and the workspaces it is linked to):\n\
+            - `plan_make` writes a plan of this idea; `plan_write` edits it. `idea_create` makes a new\n\
+              idea, which you may then edit with `idea_write` and `idea_append`.\n\
+            - `workspace_create` makes a workspace and links this idea to it.\n\
+            - `request_project` asks the person for a project a workspace needs (a url to clone, a new\n\
+              repository's name, or an existing folder). They get a notification and approve in one\n\
+              click; `wait` with until \"request\", or `idea`, tells you the answer. Making a GitHub\n\
+              repository is your own `gh` work, when the person wants one.\n\
+            - Hand the work on: when the workspace has a chat, `report` to its address (from `idea`),\n\
+              or reach a Claude chat live with SendMessage and its session name. When it has none, brief\n\
+              lanes yourself with `create_worktree` (project, branch, brief), and say in each brief whom\n\
+              to report to: you cannot receive messages. You never start a workspace chat; the person\n\
+              starts one in the app.\n\
+            Tell the person what you made, asked for or started. Ask first before anything you cannot\n\
+            undo.\n"
     )
 }
 
@@ -230,10 +251,74 @@ pub fn prepare_at(root: &Path, idea: &str) -> Result<Conversation, String> {
             title: format!("Conversation {}", rec.conversations.len() + 1),
             started: desk::now_iso(),
             started_from,
+            made: Vec::new(),
         };
         rec.conversations.push(c.clone());
         Ok(c)
     })
+}
+
+/// Record that conversation `conv` of `idea` made the idea `made`.
+pub fn record_made_at(root: &Path, idea: &str, conv: &str, made: &str) -> Result<(), String> {
+    check_conv(conv)?;
+    check_idea(made)?;
+    idea_desk(root, idea)?.edit(|rec: &mut Record| {
+        let c = rec.conversations.iter_mut().find(|c| c.id == conv).ok_or_else(|| format!("no conversation {conv} on the idea {idea}"))?;
+        if !c.made.iter().any(|m| m == made) {
+            c.made.push(made.to_string());
+        }
+        Ok(())
+    })
+}
+
+/// The variable an idea conversation's Claude is started with, naming the
+/// conversation: what its `worktrees mcp` pins (`workspace-chat-powers.md`
+/// §11.3). Never read from anything a model wrote.
+pub const CONV_ENV: &str = "WORKTREES_IDEA_CONVERSATION";
+
+/// The environment conversation `conv` is launched with: its name, and the
+/// folders the launching engine used, so its MCP server reads the same
+/// records whatever its own environment would have said.
+pub fn conv_env(root: &Path, conv: &str) -> Vec<(String, String)> {
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    vec![
+        (CONV_ENV.into(), conv.into()),
+        (ideas::OVERRIDE_ENV.into(), s(root)),
+        (crate::wsfolder::OVERRIDE_ENV.into(), s(&crate::wsfolder::root())),
+    ]
+}
+
+/// The session's own `--settings`: the files that decide a conversation's
+/// rules and reach are not its file tools' to write.
+/// - the ideas folder's `.claude/` (Claude reloads the rules there live,
+///   measured on 2.1.337);
+/// - every record the engine keeps in that folder: `.desk/<idea>/sessions.json`
+///   (a conversation's `made` list is its reach) and `.history/`;
+/// - the workspaces' folder whole: a chat's `.claude/settings.json` there is
+///   a RUNNING chat's rules, and the engine's state sits beside it.
+///
+/// Fails closed: a folder no rule can name refuses the launch, in words,
+/// rather than start a conversation without its denies. These are Edit
+/// rules, so they hold Claude's file tools; a shell command is the same
+/// agent's shell, as for every chat (`workspace-chat-powers.md` §11.5).
+pub fn conv_settings(root: &Path, workspaces: &Path) -> Result<String, String> {
+    let name = |p: &Path| {
+        crate::workspacechats::rule_path(p).map_err(|why| {
+            format!(
+                "{} cannot be named in a permission rule ({why}), so the conversation could not be kept from rewriting its own rules: \
+                 it was not started. Move it to a plain path (letters, digits, `/._-+@`), or point {} at one.",
+                p.display(),
+                if p.starts_with(crate::wsfolder::resolved(root)) { ideas::OVERRIDE_ENV } else { crate::wsfolder::OVERRIDE_ENV }
+            )
+        })
+    };
+    let ideas_at = crate::wsfolder::resolved(root);
+    let dot = name(&ideas_at.join(".claude"))?;
+    let desk = name(&ideas_at.join(DESK_DIR))?;
+    let history = name(&ideas_at.join(ideas::HISTORY_DIR))?;
+    let ws = name(&crate::wsfolder::resolved(workspaces))?;
+    let deny = [format!("Edit(/{dot}/**)"), format!("Edit(/{desk}/*/sessions.json)"), format!("Edit(/{history}/**)"), format!("Edit(/{ws}/**)")];
+    Ok(serde_json::json!({ "permissions": { "deny": deny } }).to_string())
 }
 
 /// Retitle conversation `conv`. A title is one line of at most 120 characters.
@@ -299,9 +384,9 @@ fn launch<'a>(root: &'a Path, idea: &str, c: &'a Conversation, session: &'a str,
         session_id: &c.session_id,
         how,
         opener: (how == Start::Fresh).then(|| opener(idea, &c.id)),
-        settings: None,
+        settings: Some(conv_settings(root, &crate::wsfolder::root())?),
         model: None,
-        env: Vec::new(),
+        env: conv_env(root, &c.id),
         noun: "conversation",
         a_kind: "an idea conversation",
         kinds: "idea conversations",
@@ -310,14 +395,14 @@ fn launch<'a>(root: &'a Path, idea: &str, c: &'a Conversation, session: &'a str,
 
 /// The `pane0` that runs Claude for conversation `c` of `idea` in tmux
 /// session `session` ([`Launch::pane0`]).
-pub fn pane0(ai_cmd: &str, idea: &str, c: &Conversation, session: &str, how: Start, prompt_hook: Vec<String>) -> Result<String, String> {
-    launch(Path::new(""), idea, c, session, how)?.pane0(ai_cmd, prompt_hook)
+pub fn pane0(root: &Path, ai_cmd: &str, idea: &str, c: &Conversation, session: &str, how: Start, prompt_hook: Vec<String>) -> Result<String, String> {
+    launch(root, idea, c, session, how)?.pane0(ai_cmd, prompt_hook)
 }
 
 /// [`pane0`]'s command line, before it is quoted for tmux: what the inner
 /// shell runs.
-pub fn launch_line(ai_cmd: &str, idea: &str, c: &Conversation, session: &str, how: Start, prompt_hook: Vec<String>) -> Result<String, String> {
-    launch(Path::new(""), idea, c, session, how)?.line(ai_cmd, prompt_hook)
+pub fn launch_line(root: &Path, ai_cmd: &str, idea: &str, c: &Conversation, session: &str, how: Start, prompt_hook: Vec<String>) -> Result<String, String> {
+    launch(root, idea, c, session, how)?.line(ai_cmd, prompt_hook)
 }
 
 /// Launch conversation `conv` of `idea` in `root` ([`Launch::run`]), refused
@@ -449,8 +534,9 @@ mod tests {
             title: "t".into(),
             started: String::new(),
             started_from: String::new(),
+            made: Vec::new(),
         };
-        assert!(pane0("claude", &crate::ulid::new(), &c, "s", Start::Fresh, vec![]).is_err());
+        assert!(pane0(Path::new("/r"), "claude", &crate::ulid::new(), &c, "s", Start::Fresh, vec![]).is_err());
         // A hand-edited record naming a path instead of an id is refused whole.
         let idea = crate::ulid::new();
         let desk = root.join(DESK_DIR).join(&idea);
@@ -481,18 +567,31 @@ mod tests {
             title: "Talk".into(),
             started: String::new(),
             started_from: String::new(),
+            made: Vec::new(),
         };
         let s = session_name(&c.id);
+        let root = Path::new("/r/ideas");
         let hook = vec!["--plugin-dir".to_string(), "'/data/claude-prompt'".to_string()];
-        let fresh = launch_line("claude", &idea, &c, &s, Start::Fresh, hook.clone()).unwrap();
-        let want = format!("claude --name '{s}' --session-id '{}' --plugin-dir '/data/claude-prompt' 'Read .desk/{idea}/{}/start.md and begin.'", c.session_id, c.id);
+        let fresh = launch_line(root, "claude", &idea, &c, &s, Start::Fresh, hook.clone()).unwrap();
+        // The conversation is named to its MCP server, which pins it (§11.3),
+        // and the ideas folder's `.claude/` is denied to it.
+        let env = format!("{CONV_ENV}='{}' WORKTREES_IDEAS_DIR='/r/ideas' WORKTREES_WORKSPACES_DIR='{}' ", c.id, crate::wsfolder::root().display());
+        let ws = crate::wsfolder::resolved(&crate::wsfolder::root()).display().to_string();
+        let settings = format!(r#"'{{"permissions":{{"deny":["Edit(//r/ideas/.claude/**)","Edit(//r/ideas/.desk/*/sessions.json)","Edit(//r/ideas/.history/**)","Edit(/{ws}/**)"]}}}}'"#);
+        let want = format!("{env}claude --name '{s}' --session-id '{}' --plugin-dir '/data/claude-prompt' --settings {settings} 'Read .desk/{idea}/{}/start.md and begin.'", c.session_id, c.id);
         assert_eq!(fresh, want);
         assert!(!fresh.contains("Talk"), "the title never reaches argv");
-        let resumed = launch_line("claude", &idea, &c, &s, Start::Resume, hook.clone()).unwrap();
-        assert_eq!(resumed, format!("claude --name '{s}' --resume '{}' --plugin-dir '/data/claude-prompt'", c.session_id), "no opener and no new id on a resume");
-        let pane = pane0("claude", &idea, &c, &s, Start::Fresh, hook).unwrap();
-        assert!(pane.starts_with("exec env DISABLE_AUTO_UPDATE=true \"${SHELL:-/bin/sh}\" -ic 'unset DISABLE_AUTO_UPDATE; exec claude --name"), "{pane}");
-        assert!(pane0("codex", &idea, &c, &s, Start::Fresh, vec![]).is_err(), "Claude only");
+        let resumed = launch_line(root, "claude", &idea, &c, &s, Start::Resume, hook.clone()).unwrap();
+        assert_eq!(resumed, format!("{env}claude --name '{s}' --resume '{}' --plugin-dir '/data/claude-prompt' --settings {settings}", c.session_id), "no opener and no new id on a resume");
+        let pane = pane0(root, "claude", &idea, &c, &s, Start::Fresh, hook).unwrap();
+        assert!(pane.starts_with("exec env DISABLE_AUTO_UPDATE=true \"${SHELL:-/bin/sh}\" -ic 'unset DISABLE_AUTO_UPDATE; exec env "), "{pane}");
+        assert!(pane0(root, "codex", &idea, &c, &s, Start::Fresh, vec![]).is_err(), "Claude only");
+        // Fails closed: a folder no rule can name starts nothing, and says so.
+        let odd = Path::new("/r/idé");
+        let e = launch_line(odd, "claude", &idea, &c, &s, Start::Fresh, vec![]).unwrap_err();
+        assert!(e.contains("/r/idé/.claude cannot be named in a permission rule") && e.contains("was not started") && e.contains("WORKTREES_IDEAS_DIR"), "{e}");
+        let e = conv_settings(root, Path::new("/w/peña")).unwrap_err();
+        assert!(e.contains("/w/peña") && e.contains("WORKTREES_WORKSPACES_DIR"), "{e}");
     }
 
     #[test]

@@ -7,12 +7,12 @@
 // would run the whole installer again.
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { check as checkAppUpdate } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { invoke, notGranted } from "../ipc";
 import { copyToClipboard } from "../clipboard";
 import type { HarnessManual, UpdateInfo } from "../settings";
 import { harnessPaneAction } from "../updatepoll";
+import { runUpdate, type Half, type OneUpdate } from "../oneupdate";
 import {
   forceConfirm, forceLabel, inactiveConfirm, inactiveLabel, outsideLine, restartPlan, resultLine, showForce, showInactive,
   summaryLine, tallyLine, type HarnessRestarted, type HarnessSessions,
@@ -35,17 +35,29 @@ function cmpVer(a: string, b: string): number {
 }
 
 /** Every update the sheet can be running, and the logs they write. */
-export function useUpdateRuns({ open, update, onCheckUpdate }: {
+export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   open: boolean;
   update: UpdateInfo | null;
+  /** The one Update's decision (oneupdate.ts). */
+  plan: OneUpdate;
   /** `force` (the Check for updates button) re-probes the agent CLIs. */
   onCheckUpdate: (keepLatest?: boolean, force?: boolean) => Promise<unknown> | void;
 }) {
   const [updating, setUpdating] = useState(false);
   const [updateLog, setUpdateLog] = useState("");
+  // The last run ended with a half not where it was meant to be: the by-hand
+  // route moves up beside the log that says so.
+  const [runFailed, setRunFailed] = useState(false);
+  // Until when Update stays off after a cut-off CLI call (ms epoch; 0: not held).
+  const [heldUntil, setHeldUntil] = useState(0);
+  const held = heldUntil > 0;
+  useEffect(() => {
+    if (!heldUntil) return;
+    const t = setTimeout(() => setHeldUntil(0), Math.max(0, heldUntil - Date.now()));
+    return () => clearTimeout(t);
+  }, [heldUntil]);
   const [harnessLogs, setHarnessLogs] = useState<Record<string, { running: boolean; output: string }>>({});
   const [checkState, setCheckState] = useState<"" | "checking" | "done">("");
-  const [appUpdating, setAppUpdating] = useState(false);
   const [releases, setReleases] = useState<Release[] | null>(null);
   const [releasesErr, setReleasesErr] = useState("");
   const [pickTag, setPickTag] = useState("");
@@ -72,15 +84,31 @@ export function useUpdateRuns({ open, update, onCheckUpdate }: {
     setCheckState("checking");
     try { await onCheckUpdate(false, true); } finally { setCheckState("done"); }
   };
+  // The ONE run, for Update and for "Install another version" alike: its
+  // steps, their order and every last line are oneupdate.ts's `runUpdate`;
+  // this only hands it the calls. A run whose CLI call was cut off holds
+  // Update off (`held`) for the installer's limit, re-check or not.
+  const runPair = async (tag: string, halves: Half[]) => {
+    const say = (line: string) => setUpdateLog((l) => l + line + "\n");
+    setUpdateLog("");
+    setRunFailed(false);
+    const r = await runUpdate(tag, halves, update?.app_version ?? "?", update?.cli_version ?? null, {
+      download: () => invoke<string>("install_app_version", { tag, step: "download" }),
+      cli: () => invoke<CmdResult>("update_cli", { tag }),
+      readCli: () => invoke<UpdateInfo>("check_update").then((u) => u.cli_version ?? null),
+      install: () => invoke<string>("install_app_version", { tag, step: "install" }),
+      relaunch: () => relaunch(),
+      say,
+      logError: (msg) => { invoke("log_event", { level: "error", msg }).catch(() => {}); },
+    });
+    if (r.failed) setRunFailed(true);
+    if (r.holdMs > 0) setHeldUntil(Date.now() + r.holdMs);
+  };
   const doUpdate = async () => {
-    if (!update?.latest || updating) return;
+    if (!plan.tag || !plan.steps.length || updating || pinning || held) return;
     setUpdating(true);
-    setUpdateLog(`$ install.sh @ ${update.latest}\n`);
     try {
-      const r = await invoke<CmdResult>("update_cli", { tag: update.latest });
-      setUpdateLog((l) => l + r.output + (r.ok ? "\n✓ done" : `\n✗ failed (exit ${r.code})`));
-    } catch (e) {
-      setUpdateLog((l) => l + `\n✗ ${String(e)}`);
+      await runPair(plan.tag, plan.steps);
     } finally {
       // versions re-read BEFORE re-enabling the button — a stale-enabled button
       // in the re-check window would re-run the whole installer on a click
@@ -88,34 +116,10 @@ export function useUpdateRuns({ open, update, onCheckUpdate }: {
       setUpdating(false);
     }
   };
-  // app self-update: signed bundle via tauri-plugin-updater (latest.json
-  // endpoint on the release). Verify → download → swap → relaunch.
-  const doAppUpdate = async () => {
-    if (appUpdating) return;
-    setAppUpdating(true);
-    setUpdateLog("checking for a signed app update…\n");
-    try {
-      const up = await checkAppUpdate();
-      if (!up) {
-        setUpdateLog((l) => l + "no newer signed build published.");
-        return;
-      }
-      setUpdateLog((l) => l + `downloading app ${up.version}…\n`);
-      await up.downloadAndInstall();
-      setUpdateLog((l) => l + "installed — relaunching…");
-      await relaunch();
-    } catch (e) {
-      const m = `app update failed: ${String(e)}`;
-      setUpdateLog((l) => l + `\n✗ ${m}`);
-      invoke("log_event", { level: "error", msg: m }).catch(() => {});
-    } finally {
-      setAppUpdating(false);
-    }
-  };
   // Install a specific release — the escape hatch for a release that broke
-  // something but left this sheet usable. CLI first (they share
-  // ~/.config/worktrees, so they should move together), then the app, then
-  // relaunch. The backend re-checks the tag against the published list.
+  // something but left this sheet usable. The same run as Update, with both
+  // halves at the chosen tag (a linked CLI is its clone's, and no CLI stays
+  // none). The backend re-checks the tag against the published list.
   const loadReleases = async () => {
     setReleasesErr("");
     try {
@@ -130,38 +134,22 @@ export function useUpdateRuns({ open, update, onCheckUpdate }: {
   const installVersion = async () => {
     setPinning(true);
     const tag = pickTag;
-    setUpdateLog(`installing ${tag}…\n`);
+    const halves: Half[] = update?.cli_version && !update.cli_link ? ["cli", "app"] : ["app"];
     try {
-      if (update?.cli_version) {
-        setUpdateLog((l) => l + `$ install.sh @ ${tag}\n`);
-        const r = await invoke<CmdResult>("update_cli", { tag });
-        setUpdateLog((l) => l + r.output + "\n");
-        if (!r.ok) {
-          setUpdateLog((l) => l + `✗ CLI install failed (exit ${r.code}) — app left as is.`);
-          return;
-        }
-      }
-      setUpdateLog((l) => l + `downloading app ${tag}…\n`);
-      await invoke<string>("install_app_version", { tag });
-      setUpdateLog((l) => l + "installed — relaunching…");
-      await relaunch();
-    } catch (e) {
-      const m = `install ${tag} failed: ${String(e)}`;
-      setUpdateLog((l) => l + `\n✗ ${m}`);
-      invoke("log_event", { level: "error", msg: m }).catch(() => {});
+      await runPair(tag, halves);
     } finally {
       await onCheckUpdate();
       setPinning(false);
     }
   };
   const doInstallVersion = () => {
-    if (!pickTag || pinning || updating || appUpdating) return;
+    if (!pickTag || pinning || updating || held) return;
     pickArm.confirm("install", () => void installVersion());
   };
   const choose = (tag: string) => { setPickTag(tag); pickArm.disarm(); };
   return {
-    updating, updateLog, harnessLogs, checkState, appUpdating, releases, releasesErr, pickTag, pinning,
-    pickArmed: pickArm.armed === "install", doHarnessUpdate, doCheck, doUpdate, doAppUpdate, loadReleases, doInstallVersion, choose,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning,
+    pickArmed: pickArm.armed === "install", doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   };
 }
 export type UpdateRuns = ReturnType<typeof useUpdateRuns>;
@@ -170,7 +158,7 @@ export type UpdateRuns = ReturnType<typeof useUpdateRuns>;
  *  app is too broken to press them. The version MUST ride in
  *  WORKTREES_INSTALL_VERSION on the `bash` side of the pipe: install.sh resolves
  *  latest otherwise, whatever tag the script's own URL names. */
-function ManualInstall({ tag, cliDir }: { tag: string; cliDir: string | null }) {
+function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | null; open?: boolean }) {
   const [copied, setCopied] = useState("");
   const script = `curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/${tag}/install.sh`;
   const dir = cliDir ? ` WORKTREES_INSTALL_DIR="${cliDir}"` : "";
@@ -181,7 +169,7 @@ function ManualInstall({ tag, cliDir }: { tag: string; cliDir: string | null }) 
   const copy = (id: string, cmd: string) =>
     copyToClipboard(cmd).then(() => { setCopied(id); setTimeout(() => setCopied(""), 2000); }).catch(() => {});
   return (
-    <details className="manual-install">
+    <details className="manual-install" open={open}>
       <summary>Install {tag} manually</summary>
       {rows.map((r) => (
         <div key={r.id} className="manual-row">
@@ -321,16 +309,15 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
 }
 
 export function UpdatesPage() {
-  const { settings, onChange, update, cliStale, cliMissing, appStale, onShowNotes, runs } = useSheet();
-  const actionable = cliStale || cliMissing;
+  const { settings, onChange, update, oneUpdate: plan, onShowNotes, runs } = useSheet();
   const {
-    updating, updateLog, harnessLogs, checkState, appUpdating, releases, releasesErr, pickTag, pinning, pickArmed,
-    doHarnessUpdate, doCheck, doUpdate, doAppUpdate, loadReleases, doInstallVersion, choose,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning, pickArmed,
+    doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   } = runs;
   return <Page page="updates">
     <Sec id="version">
-      <section className="setting">
-        <label>Version{actionable ? <span className="upd-tag">{cliMissing ? "cli not installed" : "update available"}</span> : null}</label>
+      <section className="setting" data-testid="one-update">
+        <label>Version{plan.available ? <span className="upd-tag">update available</span> : null}</label>
         <label className="tier-toggle setting-check">
           <input type="checkbox" checked={settings.update_auto_check}
             onChange={(e) => onChange({ update_auto_check: e.currentTarget.checked })} />
@@ -342,39 +329,40 @@ export function UpdatesPage() {
           <div className="ver-row">
             cli{" "}
             {update?.cli_version ? (
-              <><b>{update.cli_version}</b> <span className="ver-path" title={update.cli_path ?? ""}>{update.cli_path}</span></>
+              <><b>{update.cli_version}</b> <span className="ver-path" title={update.cli_link ? `${update.cli_path} → ${update.cli_link}` : update.cli_path ?? ""}>{update.cli_path}{update.cli_link ? " (link)" : ""}</span></>
             ) : (
               <i>not installed</i>
             )}
           </div>
           <div className="ver-row">latest {update?.latest ? <b>{update.latest}</b> : <i>unknown (offline?)</i>}</div>
         </div>
+        {update && <div className="one-update-summary" data-testid="one-update-summary">{plan.summary}</div>}
+        {update && plan.notes.map((n, i) => <div key={i} className="hint" data-testid="one-update-note">{n}</div>)}
         <div className="ver-actions">
+          {plan.label && (
+            <button className="ctrl sm" data-testid="one-update-button" disabled={updating || pinning || held} onClick={doUpdate}>
+              {updating ? "Updating…" : plan.label}
+            </button>
+          )}
           <button className="ctrl sm" disabled={checkState === "checking"} onClick={doCheck}>
             {checkState === "checking" ? "Checking…" : "Check for updates"}
           </button>
           <button className="ctrl sm" onClick={onShowNotes}>Release notes</button>
-          {actionable && update?.latest && (
-            <button className="ctrl sm" disabled={updating || appUpdating} onClick={doUpdate}>
-              {updating ? "Updating…" : `${cliMissing ? "Install" : "Update"} CLI → ${update.latest}`}
-            </button>
-          )}
-          {appStale && update?.latest && (
-            <button className="ctrl sm" disabled={appUpdating || updating} onClick={doAppUpdate}>
-              {appUpdating ? "Updating app…" : `Update app → ${update.latest}`}
-            </button>
-          )}
         </div>
         {checkState === "done" && (
           <div className="hint">
             {update?.latest || update?.harnesses?.some((h) => h.latest_version)
-              ? actionable || appStale || update?.harnesses?.some((h) => h.update_available)
+              ? plan.available || update?.harnesses?.some((h) => h.update_available)
                 ? "updates available"
                 : "✓ up to date"
               : "✗ couldn't reach the release feeds (offline?)"}
           </div>
         )}
-        {updateLog && <pre className="update-log">{updateLog}</pre>}
+        {updateLog && <pre className="update-log" data-testid="one-update-log">{updateLog}</pre>}
+        {(plan.manual || runFailed) && update?.latest && (
+          <ManualInstall open tag={plan.tag ?? update.latest}
+            cliDir={update.cli_path && !update.cli_link ? update.cli_path.replace(/\/[^/]*$/, "") : null} />
+        )}
       </section>
     </Sec>
 
@@ -429,7 +417,7 @@ export function UpdatesPage() {
     <Sec id="install-version">
       <section className="setting">
         <label>Install another version</label>
-        {releases === null ? (
+        {!plan.pinnable ? null : releases === null ? (
           <div className="ver-actions">
             <button className="ctrl sm" onClick={loadReleases}>Choose a version…</button>
           </div>
@@ -447,7 +435,7 @@ export function UpdatesPage() {
             </select>
             <button
               className={"ctrl sm" + (pickArmed ? " armed" : "")}
-              disabled={!pickTag || pinning || updating || appUpdating}
+              disabled={!pickTag || pinning || updating || held}
               onClick={doInstallVersion}
             >
               {pinning
@@ -460,8 +448,10 @@ export function UpdatesPage() {
         )}
         {releasesErr && <div className="hint">✗ {releasesErr}</div>}
         <div className="hint">
-          For when a release breaks something. Installs the app{update?.cli_version ? " and the CLI" : ""} at
-          that version and relaunches; “Update app” brings you back to the latest. Your places and settings are kept.
+          {plan.pinnable
+            ? <>For when a release breaks something. Installs the app{update?.cli_version && !update.cli_link ? " and the CLI" : ""} at
+              that version and relaunches, in the order Update uses; “Update” brings you back to the latest. Your places and settings are kept.</>
+            : "This window cannot install a release over its app (see Version above); the by-hand route below works in any terminal."}
         </div>
         <ManualInstall
           tag={pickTag || update?.latest || "vX.Y.Z"}

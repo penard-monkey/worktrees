@@ -106,6 +106,7 @@ const probe = () => {
 
 async function run(browserType, name) {
   const browser = await browserType.launch();
+  try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/`);
@@ -144,7 +145,9 @@ async function run(browserType, name) {
     }
     ok(seen > 0, `[${name}] ${theme}: the survey found fields (${seen})`);
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 await run(chromium, "chromium");

@@ -1298,6 +1298,12 @@ html[data-guides="off"] .kids > .places::after { display: none; }
 }
 .ver-rows { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-label); color: var(--txt); }
 .ver-row b { color: var(--txt-hi); }
+/* Settings → Updates' one Update (oneupdate.ts): the sentence about both
+   halves reads as words, so --txt-hi, never an accent; the notes are hints.
+   Long paths in a note wrap rather than widen the sheet. */
+.one-update-summary { margin-top: var(--s2); color: var(--txt-hi); font-size: var(--fs-label); overflow-wrap: anywhere; }
+[data-testid="one-update"] .hint { overflow-wrap: anywhere; }
+[data-testid="one-update"] .ver-actions { flex-wrap: wrap; }
 .harness-updates { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); }
 .harness-update { padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm); }
 .harness-update-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -4210,8 +4216,6 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .ws-dock-content > .wsf-side { flex: 1 1 auto; max-height: none; border-bottom: 0; }
 .wsf-rail-dot { position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .wsf-rail-dot.new { background: var(--done); }
-.wsf-side-h { display: flex; align-items: baseline; gap: var(--s2); color: var(--txt); font-size: var(--fs-meta); }
-.wsf-side-h > span { flex: 1 1 0; min-width: 0; }
 .wsf-ideas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .wsf-idea { display: flex; align-items: center; gap: var(--s1); padding: 3px var(--s2); border-radius: var(--r-sm); }
 .wsf-idea.on { background: var(--bg-elev); box-shadow: inset 3px 0 0 var(--ws-hue); }
@@ -4231,6 +4235,8 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .wsf-col { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .wsf-col-main { flex: 1 1 0; }
 .wsf-col-side { flex: 0 0 370px; }
+/* No memory beside it (the chats' beta is off): the one column takes the room. */
+.wsf-col-side.wsf-col-only { flex: 1 1 0; max-width: 640px; }
 .wsf-scroll[data-room="narrow"] .wsf-cols { flex-direction: column; align-items: stretch; }
 .wsf-scroll[data-room="narrow"] .wsf-col-side { flex: none; }
 .wsf-scroll[data-room="narrow"] .wsf-col-main { flex: none; }
@@ -4246,12 +4252,8 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .wsf-card-b { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); }
 .wsf-card .ws-ov-rows, .wsf-side .ws-ov-rows { border: 0; border-radius: 0; }
 .wsf-card .ws-ov-chip, .wsf-side .ws-ov-chip { background: var(--bg-elev); }
-.wsf-card .ws-ov-pick, .wsf-side .ws-ov-pick, .wsf-card .ws-ov-brief, .wsf-side .ws-ov-brief { background: var(--bg-abyss); }
+.wsf-card .ws-ov-pick, .wsf-side .ws-ov-pick { background: var(--bg-abyss); }
 .wsf-side .ws-ov-row { padding-left: 0; padding-right: 0; }
-/* A column too narrow for one line: the name first, what it is doing and its
-   buttons under it. */
-.wsf-side .ws-ov-row:has(> .ws-ov-state) > .ws-ov-item, .wsf-scroll[data-room="wide"] .wsf-col-side .ws-ov-work .ws-ov-item { flex-basis: 100%; }
-.wsf-side .ws-ov-state, .wsf-scroll[data-room="wide"] .wsf-col-side .ws-ov-work .ws-ov-state { flex: 1 1 auto; }
 .wsf-more { display: block; width: 100%; padding: 6px var(--s3); border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--txt-hi); font-size: var(--fs-meta); text-align: left; }
 .wsf-more:hover { background: var(--bg-elev); }
 .ws-ov-none { color: var(--txt); font-size: var(--fs-label); margin: 0; }
@@ -4302,24 +4304,12 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .ws-ov-merged { margin-left: var(--s1); color: var(--txt-dim); }
 .ws-ov-gone { color: var(--txt-dim); font-style: italic; font-size: var(--fs-meta); }
 .ws-ov-pick { list-style: none; margin: 0; padding: var(--s2); display: flex; flex-wrap: wrap; gap: var(--s2); border: 1px solid var(--line); border-radius: 8px; background: var(--bg-panel); }
-.ws-ov-problems { margin: 0; padding: var(--s2) var(--s3) var(--s2) var(--s5); border-left: 3px solid var(--warn); background: var(--bg-panel); color: var(--txt-hi); font-size: var(--fs-meta); }
 .ws-ov-rows { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .ws-ov-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); box-sizing: border-box; padding: var(--s1) var(--s3); border-top: 1px solid var(--line); font-size: var(--fs-meta); color: var(--txt-dim); width: 100%; }
 .ws-ov-rows > :first-child .ws-ov-row, .ws-ov-rows > .ws-ov-row:first-child { border-top: 0; }
 .ws-ov-item { display: flex; align-items: baseline; gap: var(--s2); flex: 1 1 11rem; min-width: 0; border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.ws-ov-work.on { box-shadow: inset 0 0 0 2px var(--accent); }
-.ws-ov-state.at-there::before { background: var(--ok); }
-.ws-ov-state.at-busy::before { background: var(--accent); }
-.ws-ov-state.at-waiting::before { background: var(--warn); }
-.ws-ov-state.at-gone::before, .ws-ov-state.at-unregistered::before { background: var(--danger); }
 .ws-ov-name { flex: 0 1 auto; min-width: 4ch; color: var(--txt-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-ov-state { flex: none; color: var(--txt-hi); }
-.ws-ov-state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--txt-dim); vertical-align: 1px; }
-.ws-ov-state.registered::before { background: var(--ok); }
-.ws-ov-state.not-registered::before { background: var(--danger); }
-.ws-ov-state.to-clone::before, .ws-ov-state.to-create::before { background: var(--warn); }
 .ws-ov-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-ov-brief { margin: 0 var(--s3) var(--s2); padding: var(--s2); white-space: pre-wrap; font-size: var(--fs-meta); background: var(--bg-panel); border: 1px solid var(--line); border-radius: 6px; color: var(--txt-hi); }
 
 /* ── Editable fields: one answer to "can I type here?" ─────────────────────
    Fill: --bg-field (lighter than the panel in the light themes). Edge:

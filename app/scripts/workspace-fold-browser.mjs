@@ -73,7 +73,7 @@ async function land(page, tag, name) {
   const rel = await id("Release order");
   await row(page, "Release order").click();
   await colOf(page, "Release order");
-  await tab(page, "plan");
+  await tab(page, "ideas");
   // (That the list's own word is drawn before a slower push is wschats-check.mjs's:
   // the mock pushes at once.)
   await page.click("[data-testid=ws-chat-menu]"); await page.click("[data-testid=ws-chat-close]");
@@ -97,7 +97,7 @@ async function land(page, tag, name) {
   await page.click("[data-testid=memory-hist-back]");
   ok(!(await page.locator("[data-testid=memory-history]").innerText()).includes(note), `${tag} …and History`);
   // ── the receipt's acts ──
-  await tab(page, "plan");
+  await tab(page, "ideas");
   await page.click("[data-testid=ws-receipt-diff]");
   ok(await isTab(page, "memory") && await until(page, () => !!document.querySelector("[data-testid=memory-change]")), `${tag} Show the diff`);
   await page.click("[data-testid=ws-receipt-note]");
@@ -143,7 +143,7 @@ async function edits(page, tag) {
   ok(await until(page, () => /^Closed and folded/.test(document.querySelector("[data-testid=ws-chat-ended]")?.textContent ?? "")), `${tag} a fold lands while you edit`);
   await page.waitForTimeout(500);
   ok(!(await page.$("[data-testid=memory-history]")) && await page.evaluate(() => document.querySelector("[data-testid=main-doc]").dataset.doc === "topics/nas-layout.md"), `${tag} …and your document stays: no diff over it`);
-  await tab(page, "plan");
+  await tab(page, "ideas");
   await fold(page, ws, rel, "folding");
   await until(page, () => !!document.querySelector("[data-testid=ws-chat-folding]"));
   // Away from the chat, it lands with the dot alone.
@@ -311,6 +311,7 @@ async function themes(page, tag, name) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [unsent, land, edits, states, terminal, lists, themes]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -322,7 +323,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     ok(errors.length === 0, `${tag} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\nworkspace-fold-browser: ${failed} failure(s)` : "\nworkspace-fold-browser: all good");
 process.exit(failed ? 1 : 0);

@@ -19,7 +19,6 @@ import { type WsTab } from "../navHistory";
 
 import { type WsDef } from "../workspaces";
 
-import { problemLine, type Overview } from "../plans";
 
 import { NoMemory, WorkspaceOverview, type DocLite, type WsParts } from "../WorkspaceOverview";
 import { WorkspaceFrame } from "../WorkspaceFrame";
@@ -85,7 +84,6 @@ export type WorkspaceContentProps = {
   ideasOn: boolean;
   docStuck: string | null;
   wsById: (id: string) => WsDef | null;
-  ovHere: Overview | null;
   showWs: (id: string, tab: WsTab, o?: { doc?: string; startIn?: "edit" | "title"; here?: boolean; chat?: string | null; dock?: "keep" | "panel" | "terminal"; }) => Promise<boolean>;
   wsMem: import("../useWsMemory").WsMemoryLive;
   memView: MemoryView | undefined;
@@ -96,8 +94,11 @@ export type WorkspaceContentProps = {
   showChange: (id: string, commit: string | null) => Promise<void>;
   followDoc: (to: DocTarget) => void;
   projReqs: { rows: ProjReq[]; refresh: () => Promise<void>; };
+  /** Every pending request, from serve's push. */
+  pendingReqs: { rows: ProjReq[] };
   reqBusy: string | null;
   reviewRequest: (r: ProjReq) => Promise<void>;
+  approveRequest: (r: ProjReq) => Promise<void>;
   declineRequest: (r: ProjReq) => Promise<void>;
   addRequestMember: (r: ProjReq) => Promise<void>;
   ws: Workspace | null;
@@ -180,7 +181,6 @@ export function WorkspaceContent({
   ideasOn,
   docStuck,
   wsById,
-  ovHere,
   showWs,
   wsMem,
   memView,
@@ -193,6 +193,8 @@ export function WorkspaceContent({
   projReqs,
   reqBusy,
   reviewRequest,
+  approveRequest,
+  pendingReqs,
   declineRequest,
   addRequestMember,
   ws,
@@ -264,11 +266,9 @@ export function WorkspaceContent({
                     chatsOn={wsChatsOn}
                     attention={attentionOf({
                       unsaved: docStuck !== null && mainDoc ? { title: docStuck, elsewhere: mainDoc.ws === wsShown.id ? null : (mainDoc.ws ? wsById(mainDoc.ws)?.name : null) ?? null } : null,
-                      problems: ovHere?.plan?.live ? ovHere.problems.map(problemLine) : [],
-                      planError: ovHere?.plan && !ovHere.plan.live ? ovHere.plan.error ?? "it is gone" : null,
                       chats: wsChatsOn ? wsChats.rows(wsShown.id).filter((x) => x.state === "waiting" || x.state === "fold-failed").map((x) => ({ conv: x.chat.id, title: x.chat.title, failed: x.state === "fold-failed" })) : [],
                     })}
-                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) { if (mainDoc.tab === "idea") void showIdea(mainDoc.name); else void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); } else void showWs(wsShown.id, "plan"); }}
+                    goTo={(a) => { if (a.kind === "chat") openChat(wsShown.id, a.conv); else if (a.kind === "unsaved" && mainDoc) { if (mainDoc.tab === "idea") void showIdea(mainDoc.name); else void showWs(wsById(mainDoc.ws) ? mainDoc.ws : wsShown.id, mainDoc.tab, { doc: mainDoc.name }); } }}
                     showTab={(t) => void showWs(wsShown.id, t)}
                     memory={!wsChatsOn ? null : wsMem.error(wsShown.id) ? <MemoryUnread why={wsMem.error(wsShown.id)!} retry={() => void wsMem.refresh(wsShown.id)} />
                       : !memView ? <p className="ws-ov-none">Reading…</p>
@@ -284,19 +284,19 @@ export function WorkspaceContent({
                       <IdeaConvLines rows={ideaNavRows(ideaConvs.rows(wsShown.id)).rows} ago={ago} open={openIdeaConv} />
                     </> : null}
                     chatCount={(wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length}
-                    requests={wsChatsOn ? <ProjectRequestsCard rows={projReqs.rows} wsName={wsShown.name} chatName={(c) => chatNavName(wsShown.id, c) ?? "A chat"}
-                      busy={reqBusy} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
+                    requests={wsChatsOn || ideasOn ? <ProjectRequestsCard rows={projReqs.rows} wsName={wsShown.name} chatName={(c) => chatNavName(wsShown.id, c) ?? "A chat"}
+                      busy={reqBusy} approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
                     newChat={() => void startChat(wsShown.id)}
                     projects={wsShown.projects.map((p) => {
                       const places = (ws?.projects.find((v) => v.root === p.root)?.snapshot?.places ?? []);
-                      return { root: p.root, name: basename(p.root), registered: p.registered, places: places.length,
+                      return { root: p.root, name: basename(p.root), registered: p.registered, places: places.length, addedBy: p.added_by?.title || null,
                         working: places.filter((x) => activityOf(x) === "busy").length, waiting: places.filter((x) => activityOf(x) === "waiting").length };
                     })}
                     takeOut={(root) => wsRemoveProject(wsShown.id, root)}
                     addProject={(e) => wsMenuAt(e, wsShown.id)}
                   />
                 )}
-                has={wsShown ? (wsTabNow === "plan" ? !!wsShown.plan : wsTabNow === "memory" ? madeHere : anyIdea) : false}
+                has={wsShown ? (wsTabNow === "memory" ? madeHere : anyIdea) : false}
                 memory={{
                   files: wsShown && memView?.made && !wsMem.error(wsShown.id) ? <MemoryFiles ws={wsShown.id} made={(path) => void (async () => { await wsMem.refresh(wsShown.id); void showWsRef.current(wsShown.id, "memory", { doc: path, startIn: "edit" }); })()} view={memView} on={memPath(wsShown.id)} ago={ago} open={(path) => openMemory(wsShown.id, path)} /> : null,
                   instead: !wsShown ? null
@@ -315,6 +315,11 @@ export function WorkspaceContent({
                 openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
                 doc={(mainDoc || ideaOpen) && (
                   <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
+                    requests={pendingReqs.rows.filter((r) => r.asker?.kind === "idea" && r.asker.idea === ideaOpen).length > 0 ? <ProjectRequestsCard here
+                      rows={pendingReqs.rows.filter((r) => r.asker?.kind === "idea" && r.asker.idea === ideaOpen)}
+                      wsName={pendingReqs.rows.find((r) => r.asker?.idea === ideaOpen)?.workspace ?? "its workspace"}
+                      chatName={() => "A conversation"} busy={reqBusy}
+                      approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
                     actions={ideaActions} documentId={ideasOn && docShown && !diskOpen && mainDoc && mainDoc.tab !== "memory" ? mainDoc.name : null}
                     documentOpen={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id); }}
                     documentLanded={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id, undefined, undefined, true); }}
