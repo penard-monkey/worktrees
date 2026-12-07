@@ -3651,7 +3651,14 @@ fn brief_arg(a: &serde_json::Value) -> Result<Option<String>, String> {
         Some(serde_json::Value::String(b)) if b.trim().is_empty() => {
             Err("brief is empty — leave it out, or say what the agent is to do".into())
         }
-        Some(serde_json::Value::String(b)) => Ok(Some(b.clone())),
+        // A bare path is not a brief: saved as one, the agent opens on a path
+        // (2026-12-06). An agent can read the file; it has no `--brief-file`.
+        Some(serde_json::Value::String(b)) => match ops::brief_names_a_file(b) {
+            Some(path) => Err(format!(
+                "brief takes the brief's text, not a file path: read {path} and pass its contents as brief"
+            )),
+            None => Ok(Some(b.clone())),
+        },
         Some(_) => Err("brief must be a string".into()),
     }
 }
@@ -4305,8 +4312,12 @@ mod tests {
         let sc = scratch("open-place-args");
         let wt = repo_with_worktree(&sc);
         let mut main = server_at(&sc.root, true);
+        let path_brief = sc.root.join("brief-x.md").to_str().unwrap().to_string();
+        std::fs::write(&path_brief, "# Task\n").unwrap();
+        let path_says = format!("brief takes the brief's text, not a file path: read {path_brief} and pass its contents as brief");
         for (args, says) in [
             (json!({ "slug": "feat", "brief": "  \n" }), "brief is empty"),
+            (json!({ "slug": "feat", "brief": path_brief.clone() }), path_says.as_str()),
             (json!({ "slug": "feat", "model": "x'; touch /tmp/pwned" }), "model"),
             (json!({ "slug": "nope" }), "no such place: nope"),
             (json!({ "slug": "--force" }), "slug"),
@@ -4316,6 +4327,11 @@ mod tests {
             assert!(text(&r).contains(says), "{args}: {}", text(&r));
         }
         assert!(!wt.join(ops::BRIEF_PATH).exists(), "nothing written");
+        // create_worktree shares the brief's rule, and refuses before core runs.
+        let r = call(&mut main, "create_worktree", json!({ "branch": "feat-path", "brief": path_brief.clone() }));
+        assert_eq!(r["isError"], json!(true), "accepted a path as the brief: {r}");
+        assert!(text(&r).contains(&path_says), "{}", text(&r));
+        assert!(!wt.with_file_name("feat-path").exists(), "no place was created");
         // The bad model is the safety net described above.
         let mut own = server_in(&sc.root, &wt, true);
         let r = call(&mut own, "open_place", json!({ "slug": "feat", "brief": "do x", "model": "x;y" }));

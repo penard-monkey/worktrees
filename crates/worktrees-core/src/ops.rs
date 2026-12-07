@@ -1726,11 +1726,16 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
 /// path, and saving the path as the brief starts the agent on nothing
 /// (2026-12-06, three lanes). The words say which flag reads a file.
 fn brief_text_is_a_path(text: &str) -> Option<String> {
-    let t = text.trim();
-    if t.is_empty() || t.contains('\n') || !Path::new(t).is_file() {
-        return None;
-    }
+    let t = brief_names_a_file(text)?;
     Some(format!("--brief takes the brief's text; {t} is a file: use --brief-file {t}"))
+}
+
+/// The path a brief's text is, when it is only that: one line, no newline,
+/// naming an existing regular file. The CLI and MCP each say it in their own
+/// words, because only the CLI has `--brief-file`.
+pub fn brief_names_a_file(text: &str) -> Option<&str> {
+    let t = text.trim();
+    (!t.is_empty() && !t.contains('\n') && Path::new(t).is_file()).then_some(t)
 }
 
 /// `open --brief <src>` and `new --brief-file <src>`: the file's text, or
