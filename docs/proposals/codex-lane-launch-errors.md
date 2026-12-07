@@ -222,6 +222,122 @@ terminal; do not retry").
    recommendation: yes, it is a few lines in `composer_on_screen`, plus
    fixtures and the words, and the owner is hitting both failures now).
 
+
+## Revision 3 (2026-12-06, later): the owner wants the durable fix — Stage 1, feasibility
+
+The owner declined the quick screen patch ("i want the durable fix for this issue
+as this will continue to happen in the future"). Principle: worktrees stops
+reading Codex's screen to drive or confirm anything it can reach through an
+interface Codex maintains for programs; screen-reading stays as the last
+resort, held by a contract test that fails on a Codex upgrade before the owner
+sees it. (Revision 2's "Slice 0" is therefore no longer a first PR: its border
+fix rides inside the build as the screen FALLBACK layer, with the 0.174
+fixtures and the duplicate-safe wording.)
+
+All of this on Codex 0.174.0, private app-servers only, each on its own socket
+in a 0700 temp dir, scratch repo, private tmux server (`-L`), scratch CODEX
+state untouched except Codex's own thread files under `~/.codex/sessions` for
+scratch cwds. **No model turn ran** (the owner's 5 h limit is under 5%): every
+check below is free. `~/.codex/config.toml` was hashed and stat'ed before and
+after: identical (SHA `9e8e8bdd…`, mtime 17:00:01).
+
+### Findings
+
+1. **One app-server per lane on a private unix socket works.**
+   `codex app-server --listen unix:///<dir>/x.sock` makes the socket (0600, in
+   Codex's own `/private/tmp/codex-daemon-501/<hash>` directory, 0700, with
+   our path a symlink to it); no TCP port, no daemon, no install, no setting.
+   Run from the lane's folder it takes that folder as the thread's cwd (a
+   server started elsewhere served `cwd` of ITS start folder: start it in the
+   place). The transport is **WebSocket over the unix socket** (HTTP 101
+   upgrade, JSON-RPC text frames, `initialize` → `initialized`), not JSON
+   lines; a ~60-line stdlib client sufficed (`probe/wsc.py` in the scratch dir).
+2. **The TUI runs against it and shows the live Codex.**
+   `codex --remote unix:///<sock> --no-alt-screen` draws the usual inline TUI
+   (history in tmux scrollback, composer, status row `GPT-6.2-Sol xhigh · …`).
+   **`--no-alt-screen` works in remote mode.**
+3. **Our `-c` goes on the SERVER and applies to every thread its TUIs start.**
+   `app-server -c model_reasoning_effort=xhigh -c 'projects={"<repo>"={trust_level="trusted"}}'
+   -c forced_login_method=chatgpt`, then a bare `codex --remote …`: status row
+   `GPT-6.2-Sol xhigh`, no folder-trust prompt. (The remote TUI takes its own
+   `-m`/`-c` too.) Not measured: the sandbox/`--approve-for-me` flags
+   (`Codex::permission_flags`) through the server (they are TUI options in
+   0.174's help; whether the server's `-c` equivalents match them needs one
+   approval to prove).
+4. **A second connection can see and drive the TUI's thread.** `thread/loaded/list`
+   names the TUI's thread; our client's `turn/start {threadId, input, model?,
+   effort?}` made the TUI draw `› ping` and run it. `turn/start` takes `model`
+   and `effort` per turn, `thread/start`/`thread/resume` take `model` and a
+   `config` object (our `-c`s); `turn/interrupt {threadId, turnId}` and
+   `turn/steer {threadId, expectedTurnId, input}` exist (schemas only; **interrupt
+   and steer need a running turn, so they were not exercised**).
+5. **A failed start is structured.** `turn/start` with model `astra` answered
+   `status: inProgress`, then `thread/status/changed` → `{"type":"systemError"}`
+   (pushed to every connection, no subscription needed), and after the fact
+   `thread/turns/list` gives `status: "failed"`, `error: {message: "The 'astra'
+   model is not supported …", codexErrorInfo: "modelNotFound"}` (camelCase here;
+   `model_not_found` in the rollout). Message word for word, code as the key.
+6. **`model/list` replaces reading `models_cache.json`.** Structured:
+   `model`, `displayName`, `hidden`, `upgrade`/`upgradeInfo`, `isDefault`,
+   `supportedReasoningEfforts[]`, `defaultReasoningEffort`. (`isDefault` was the
+   owner's saved model, `gpt-6.2-sol`.) The file stays the fallback when no
+   server is up (the catalog reader of Revision 2).
+7. **`codex queue --thread <id> --message <text> --remote unix://…` delivers and
+   acknowledges.** Output `Queued message <id> for thread <id>.`, rc 0, 0.03 s.
+   To an IDLE thread the TUI took it at once and ran it (`› queued hello`, then
+   the model error). So it is a real fallback for `send` where our own protocol
+   client is not available, and it needs no screen. Not measured: to a BUSY
+   thread (does it queue behind the turn? `thread/queue/changed` suggests so).
+8. **The config file is not written** by any of the above (hash and mtime
+   identical).
+9. **Side effects to know.** A first turn also starts an ephemeral side thread
+   (a title generator; it showed as `thread/started … ephemeral: true`), which a
+   thread listing must filter. A thread with no turn has no rollout, so
+   `thread/resume` of it fails ("no rollout found"): a lane is found by
+   `thread/loaded/list`, then by its first turn. A Codex-owned rate-limit modal
+   ("Approaching rate limits — Switch to gpt-6-luna?") appeared in the TUI when
+   the account was low; nothing on the protocol said so in what I drained.
+
+### Not proven (and why), which decides go/no-go
+
+- **Approvals and questions.** The protocol has them as typed server→client
+  requests (`item/commandExecution/requestApproval`,
+  `item/fileChange/requestApproval`, `item/permissions/requestApproval`,
+  `item/tool/requestUserInput`, `mcpServer/elicitation/request`, resolved by
+  `serverRequest/resolved`). **Producing one needs a model turn**, and the
+  question that matters is **which connection receives the request when the TUI
+  and worktrees are both attached, and whether the TUI still shows the approval
+  in the terminal.** Unmeasured. If the request goes only to the client that
+  started the turn, worktrees can answer the chat's own turns but not a TUI
+  turn (then those approvals stay the terminal's, as today); if it goes to every
+  subscriber, both can answer and the first wins.
+- **Protocol stability.** The surface is large (110 client requests, 10 server
+  requests, ~120 notifications) and labelled `[experimental]`. I tried to
+  generate 0.160.1's schema from its npm package to diff it against 0.174's;
+  **the permission system refused running the downloaded binary**, so that
+  comparison was not made. What exists: `codex app-server generate-json-schema`
+  on 0.174.0 (4.9 MB, 39 files). Stability is therefore unmeasured; the contract
+  test below is what makes it safe to bet on.
+- Interrupt, steer, a real turn through the protocol, the permission flags,
+  `queue` to a busy thread, and a server's behaviour when the TUI exits first.
+
+### Go / no-go
+
+**Conditional go.** Nothing found costs the owner anything visible: the lane's
+terminal view is the live TUI, there is no daemon, setting or credential, and
+nothing writes the config. The stop conditions are not met. Two things are
+unproven and are the bet: approval routing with two connections, and the
+protocol's stability across versions. Proposed to settle both before building
+past the read-only half: one tiny real turn (a prompt that asks Codex to run
+`echo hi`, which raises an approval) when the owner's limit allows, and the
+0.160.1 schema comparison run by someone allowed to execute a pinned download,
+or from a schema Codex's own repository publishes.
+
+**What can be built without either**: the model/effort/catalog resolution,
+failed-start detection (`thread/status`, `modelNotFound`), the launch wait, the
+`resume`-by-flags model control, and the `queue` fallback do not depend on
+approval routing, and the contract test makes the schema a pinned fixture.
+
 ## What happened
 
 `create_worktree {provider: "codex", model: "astra", brief}` answered success:
