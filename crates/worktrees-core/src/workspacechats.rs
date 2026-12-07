@@ -1466,35 +1466,53 @@ pub fn pin_at(root: &Path, ws_file: &Path, ws: &str, conv: Option<&str>) -> Resu
 }
 
 /// One of the workspace's projects as a workspace-mode server answers for
-/// it: whether it does, and why not.
+/// it: whether it is ACTED on (driven through MCP) and whether its files are
+/// READ (the launch's permission rules), each with why not.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Answered {
     #[serde(flatten)]
     pub read: ProjectRead,
-    /// It is answered for: read now, and read by this chat's launch.
+    /// It is acted on: in the workspace now, registered, not private, not
+    /// inside a private project of it, its folder there. No launch record is
+    /// asked (owner, 2026-12-06).
     pub answered: bool,
     /// Why not, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_answered: Option<String>,
+    /// Its files are read by this chat's own rules: read now, and read by
+    /// this chat's launch.
+    pub reads: bool,
+    /// Why its files are not read, in words that say acts work if they do.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_read: Option<String>,
 }
 
-/// The rule: a project is answered for only when a launch now would read it
-/// AND this chat's launch did. What the chat's own rules cannot read, its
-/// server does not tell it either; what a launch would no longer read is not
-/// told, whatever the chat's rules still allow.
+/// Why a project's files are not read by this chat, when a launch now would
+/// read them: what is missing is a resume, and acts work already.
+const READ_AFTER: &str = "acts work now; Claude asks the person before reading its files (or reads them in auto mode), and a resume of this chat gives it the rule to read them";
+
+/// The rule. ACTS: what the workspace and the registry say now (a project
+/// added after the launch is driven at once). READS: a launch now would read
+/// it AND this chat's launch did; what the chat's own rules cannot read is
+/// said, never claimed.
 pub fn answered(now: Vec<ProjectRead>, given: Option<&Access>) -> Vec<Answered> {
     now.into_iter()
         .map(|read| {
-            let why = match (read.reads, given) {
+            let not_read = match (read.reads, given) {
                 (Reads::No, _) => Some(read.why.unwrap_or("not read").to_string()),
-                (Reads::Yes, None) => Some("this chat was launched by an earlier build, which kept no record of what it reads: resume it".into()),
+                (Reads::Yes, None) => Some(format!("this chat was launched by an earlier build, which kept no record of what it reads: {READ_AFTER}")),
                 (Reads::Yes, Some(g)) => match g.projects.iter().find(|p| p.root == read.root) {
                     Some(p) if p.read => None,
-                    Some(p) => Some(format!("not read when this chat was launched ({}): resume the chat to read it", p.why.as_deref().unwrap_or("no"))),
-                    None => Some("added to the workspace after this chat was launched: resume the chat to read it".into()),
+                    Some(p) => Some(format!("not read when this chat was launched ({}): {READ_AFTER}", p.why.as_deref().unwrap_or("no"))),
+                    None => Some(format!("added to the workspace after this chat was launched: {READ_AFTER}")),
                 },
             };
-            Answered { answered: why.is_none(), not_answered: why, read }
+            // A path no rule can hold is a READ question only.
+            let not_answered = match read.why {
+                None | Some(WHY_PATH) | Some(WHY_INSIDE) if read.registered && !read.private => None,
+                why => Some(why.unwrap_or("not registered").to_string()),
+            };
+            Answered { answered: not_answered.is_none(), not_answered, reads: not_read.is_none(), not_read, read }
         })
         .collect()
 }
@@ -2473,23 +2491,40 @@ mod tests {
         let _ = fs::remove_dir_all(&top);
     }
 
-    /// Answered only for what a launch now reads AND this chat's did.
+    /// Acts are answered for by what the workspace holds NOW (owner,
+    /// 2026-12-06): a project added after the launch is driven at once. Reads
+    /// stay the launch's rules, and the answer says which of the two is missing.
     #[test]
-    fn a_project_is_answered_for_only_when_both_launches_read_it() {
-        let pr = |root: &str, yes: bool, why: Option<&'static str>| ProjectRead { root: root.into(), name: Some(root.trim_start_matches('/').into()), registered: true, private: why == Some(WHY_PRIVATE), reads: if yes { Reads::Yes } else { Reads::No }, why };
+    fn a_project_is_acted_on_by_the_workspace_now_and_read_by_the_launch() {
+        let pr = |root: &str, yes: bool, why: Option<&'static str>| ProjectRead { root: root.into(), name: Some(root.trim_start_matches('/').into()), registered: why != Some(WHY_UNREGISTERED), private: why == Some(WHY_PRIVATE), reads: if yes { Reads::Yes } else { Reads::No }, why };
         let ap = |root: &str, read: bool| AccessProject { root: root.into(), name: root.trim_start_matches('/').into(), read, why: None };
-        let given = Access { projects: vec![ap("/a", true), ap("/p", true), ap("/n", false), ap("/gone", true)], ..Default::default() };
-        let now = vec![pr("/a", true, None), pr("/p", false, Some(WHY_PRIVATE)), pr("/n", true, None), pr("/new", true, None)];
+        let given = Access { projects: vec![ap("/a", true), ap("/p", true), ap("/n", false), ap("/gone", true), ap("/in", true)], ..Default::default() };
+        let now = vec![
+            pr("/a", true, None),
+            pr("/p", false, Some(WHY_PRIVATE)),
+            pr("/n", true, None),
+            pr("/new", true, None),
+            pr("/in", false, Some(WHY_WITHIN)),
+            pr("/u", false, Some(WHY_UNREGISTERED)),
+            pr("/odd", false, Some(WHY_PATH)),
+        ];
         let got = answered(now.clone(), Some(&given));
         let by = |r: &str| got.iter().find(|a| a.read.root == r).unwrap().clone();
-        assert!(by("/a").answered && by("/a").not_answered.is_none());
-        assert!(!by("/p").answered && by("/p").not_answered.as_deref() == Some(WHY_PRIVATE), "private now: not told, whatever the chat's rules say");
-        assert!(!by("/n").answered && by("/n").not_answered.unwrap().contains("resume"), "readable now, not by this chat's rules");
-        assert!(!by("/new").answered && by("/new").not_answered.unwrap().contains("added"), "added since the launch");
-        assert_eq!(got.len(), 4, "a project taken out of the workspace is not named at all");
+        assert!(by("/a").answered && by("/a").not_answered.is_none() && by("/a").reads && by("/a").not_read.is_none());
+        assert!(!by("/p").answered && by("/p").not_answered.as_deref() == Some(WHY_PRIVATE), "private now: neither acted on nor told");
+        assert!(!by("/p").reads);
+        assert!(by("/n").answered, "acts need no read rule");
+        assert!(!by("/n").reads && by("/n").not_read.as_deref().unwrap().contains("resume"), "not read by this chat's rules");
+        assert!(by("/new").answered, "added since the launch: driven at once");
+        let why = by("/new").not_read.unwrap();
+        assert!(!by("/new").reads && why.contains("added") && why.contains("acts work now"), "{why}");
+        assert!(!by("/in").answered && by("/in").not_answered.as_deref() == Some(WHY_WITHIN), "inside a private project: no acts");
+        assert!(!by("/u").answered, "not registered: nothing to drive");
+        assert!(by("/odd").answered && !by("/odd").reads, "a path no rule can hold is still a project to act on");
+        assert_eq!(got.len(), 7, "a project taken out of the workspace is not named at all");
         let old = answered(now, None);
-        assert!(old.iter().all(|a| !a.answered), "no record: nothing is answered for");
-        assert!(old.iter().filter(|a| a.read.reads == Reads::Yes).all(|a| a.not_answered.as_deref().is_some_and(|w| w.contains("earlier build"))));
+        assert!(old.iter().filter(|a| a.read.reads == Reads::Yes).all(|a| a.answered && !a.reads), "no record: acts by the workspace, reads by none");
+        assert!(old.iter().filter(|a| a.read.reads == Reads::Yes).all(|a| a.not_read.as_deref().is_some_and(|w| w.contains("earlier build"))));
     }
 
     /// A private project of the workspace is DENIED, not only unlisted: in

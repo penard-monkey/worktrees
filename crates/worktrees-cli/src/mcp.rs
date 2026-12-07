@@ -6747,10 +6747,11 @@ mod tests {
     }
 
     /// The workspace changed since the chat was launched: a project added is
-    /// not answered for until the chat is resumed; one made private, or taken
-    /// out, at once; a workspace removed answers nothing.
+    /// ACTED on at once (owner, 2026-12-06), and its files are said not read
+    /// until a resume; one made private, or taken out, is refused at once; a
+    /// workspace removed answers nothing.
     #[test]
-    fn a_chat_whose_access_went_stale_is_answered_by_the_stricter_of_the_two() {
+    fn a_chat_acts_at_once_on_a_project_added_since_its_launch() {
         let f = ws_fix("ws-stale");
         let mut s = ws_server(&f, Some(&f.conv), false);
         let roots: Vec<String> = worktrees_core::workspaces::read_at(&f.ws_file).unwrap().workspaces[0].projects.iter().map(|p| p.root.clone()).chain([f.outside.to_string_lossy().into_owned()]).collect();
@@ -6758,9 +6759,14 @@ mod tests {
         let v = body(&call(&mut s, "workspace", serde_json::json!({})));
         assert_eq!(v["access"], serde_json::json!("stale"), "{v}");
         let added = v["projects"].as_array().unwrap().iter().find(|p| p["project"] == "outside").unwrap().clone();
-        assert_eq!(added["answered"], serde_json::json!(false));
-        assert!(added["not_answered"].as_str().unwrap().contains("added to the workspace after"), "{added}");
-        assert!(says(&call(&mut s, "place_status", serde_json::json!({ "place": "outside:(main)" }))).contains("resume"));
+        assert_eq!((added["acts"].clone(), added["reads"].clone()), (serde_json::json!(true), serde_json::json!(false)), "{added}");
+        assert!(added.get("not_acted_on").is_none(), "{added}");
+        let why = added["not_read"].as_str().unwrap();
+        assert!(why.contains("added to the workspace after") && why.contains("acts work now"), "{added}");
+        let r = call(&mut s, "place_status", serde_json::json!({ "place": "outside:(main)" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "driven at once: {}", says(&r));
+        let r = call(&mut s, "list_places", serde_json::json!({ "project": "outside" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
         worktrees_core::registry::set_private_at(&f.reg, "proj", true).unwrap();
         let r = call(&mut s, "place_status", serde_json::json!({ "place": "proj:(main)" }));
         assert!(says(&r).contains("private"), "made private since: refused at once: {}", says(&r));
@@ -7087,9 +7093,10 @@ mod tests {
         assert_eq!(done.state, worktrees_core::projreq::State::Done);
         let listed = body(&call(&mut s, "workspace", serde_json::json!({})))["project_requests"].clone();
         assert!(listed.as_array().unwrap().iter().any(|q| q["id"] == serde_json::json!(id) && q["state"] == "done" && q["project"] == "outside"), "{listed}");
-        // This chat's projects were fixed at its launch: `outside` stays out.
+        // Acts follow the workspace now: the project it asked for is driven
+        // at once, with no resume (owner, 2026-12-06).
         let r = call(&mut s, "list_places", serde_json::json!({ "project": "outside" }));
-        assert!(says(&r).contains("not answered for this chat"), "{}", says(&r));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
     }
 
     /// Ideas: a chat creates one (made by it, recorded in the engine's

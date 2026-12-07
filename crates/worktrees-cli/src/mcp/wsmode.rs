@@ -609,10 +609,14 @@ impl WsMode {
                 let mut v = json!({
                     "project": p.read.name.as_deref().map(|n| clip(n, 80)),
                     "root": p.read.root,
-                    "answered": p.answered,
+                    "acts": p.answered,
+                    "reads": p.reads,
                 });
                 if let Some(why) = &p.not_answered {
-                    v["not_answered"] = json!(why);
+                    v["not_acted_on"] = json!(why);
+                }
+                if let Some(why) = &p.not_read {
+                    v["not_read"] = json!(why);
                 }
                 if p.answered {
                     v["places"] = match chats::places(&p.read.root, panes.as_ref(), &probes) {
@@ -677,7 +681,7 @@ impl WsMode {
         let all = chats::answered(chats::project_reads(w, &self.registry(w)?), c.access.as_ref());
         match all.into_iter().find(|a| a.read.name.as_deref() == Some(name)) {
             Some(a) if a.read.private => Err(format!("{name} is private: this chat is not answered for it")),
-            Some(a) if !a.answered => Err(format!("{name} is not answered for this chat: {}", a.not_answered.unwrap_or_default())),
+            Some(a) if !a.answered => Err(format!("{name} cannot be acted on from this chat: {}", a.not_answered.unwrap_or_default())),
             Some(a) => Ok(a),
             None => Err(format!("{name} is not one of this workspace's projects: this server answers for those only")),
         }
