@@ -1669,6 +1669,17 @@ impl Audit {
         ));
     }
 
+    /// The engine's wake line into an idle idea conversation (`ideawake`):
+    /// kind `idea`, the ids, the count, the line's length and hash, never
+    /// the line.
+    pub fn idea_wake(&self, n: &worktrees_api::ideawake::IdeaWakeNote) {
+        let id = |s: &str| worktrees_core::ulid::is_valid(s).then(|| s.to_string());
+        self.record(Record::new(
+            "wake",
+            json!({ "event": n.event, "kind": "idea", "idea": id(&n.idea), "conversation": id(&n.conv), "count": n.count, "len": n.line.len(), "sha256": sha256_hex(n.line.as_bytes()) }),
+        ));
+    }
+
     /// A Codex lane's helper applied a queued model switch: the host's act,
     /// on the ask a request made (`agent_model_switch`, audited then).
     pub fn switched(&self, session: &str, a: &worktrees_core::codexlane::Applied) {
@@ -4456,6 +4467,26 @@ mod tests {
         assert_eq!(l[1]["principal"], Value::Null, "no caller made it");
         assert_eq!(verify(&d).broken, None);
         let _ = (chat, std::fs::remove_dir_all(&d));
+    }
+
+    /// The idea-conversation wake is a record of its own too, kind `idea`,
+    /// and never the line.
+    #[test]
+    fn an_idea_wake_the_poll_typed_is_a_record_without_its_line() {
+        let d = dir("ideawake");
+        let (a, _) = Audit::open(&d, None, Fleet::none());
+        let (idea, conv) = (worktrees_core::ulid::new(), worktrees_core::ulid::new());
+        let line = worktrees_api::ideawake::line(1, &["jf-site:kid".into()]);
+        a.idea_wake(&worktrees_api::ideawake::IdeaWakeNote { idea: idea.clone(), conv: conv.clone(), event: "woke", count: 1, line: line.clone() });
+        let l = live(&d);
+        assert_eq!(
+            (l[1]["kind"].as_str(), &l[1]["detail"]),
+            (Some("wake"), &json!({ "event": "woke", "kind": "idea", "idea": idea, "conversation": conv, "count": 1, "len": line.len(), "sha256": sha256_hex(line.as_bytes()) }))
+        );
+        assert!(!std::fs::read_to_string(d.join(FILE)).unwrap().contains("jf-site:kid"), "never the line");
+        assert_eq!(l[1]["principal"], Value::Null, "no caller made it");
+        assert_eq!(verify(&d).broken, None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Idea board phase 5: a plan's Start is a console act whose brief reaches

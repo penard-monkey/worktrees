@@ -1167,6 +1167,7 @@ pub fn record_origin(p: &Project, ui: &mut dyn Ui, slug: &str) {
         StartedFrom::Place { slug: from, project } => (from != crate::lineage::MAIN && (project.is_some() || from != slug))
             .then(|| crate::store::Link { project, ..crate::store::Link::to(&from, now) }),
         StartedFrom::Chat { conv, address } => Some(crate::store::Link { chat: Some(address), ..crate::store::Link::to(&conv, now) }),
+        StartedFrom::Idea { conv, address } => Some(crate::store::Link { idea: Some(address), ..crate::store::Link::to(&conv, now) }),
     };
     let stale = crate::store::read_lenient(&p.main_root)
         .places
@@ -1177,6 +1178,7 @@ pub fn record_origin(p: &Project, ui: &mut dyn Ui, slug: &str) {
     }
     let said = starter.as_ref().map(|l| match (&l.chat, &l.project) {
         (Some(addr), _) => format!("the workspace chat {addr}"),
+        _ if l.idea.is_some() => format!("the idea conversation {}", l.idea.as_deref().unwrap_or_default()),
         (None, Some(pn)) => format!("{pn}:{}", l.place),
         (None, None) => l.place.clone(),
     });

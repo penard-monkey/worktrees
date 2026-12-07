@@ -101,6 +101,9 @@ pub struct Hooks {
     /// The engine typed its wake line into an idle workspace chat
     /// (`workspacewake`): no request did. Serve writes it to its audit log.
     pub on_wake: Option<Box<dyn Fn(&crate::workspacewake::WakeNote) + Send + 'static>>,
+    /// The engine typed its wake line into an idle idea conversation
+    /// (`ideawake`). Serve writes it to its audit log.
+    pub on_idea_wake: Option<Box<dyn Fn(&crate::ideawake::IdeaWakeNote) + Send + 'static>>,
     /// A Codex lane's helper applied a queued model switch (`codexlane`):
     /// the request was audited when it was made, the switch is when it lands.
     pub on_switch: Option<Box<dyn Fn(&str, &worktrees_core::codexlane::Applied) + Send + 'static>>,
@@ -172,6 +175,7 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     let mut last_ideas: Option<crate::watch::IdeaSessions> = None;
     let mut last_chats: Option<crate::watch::WorkspaceSessions> = None;
     let mut wakes = crate::workspacewake::Wakes::default();
+    let mut idea_wakes = crate::ideawake::IdeaWakes::default();
     let mut switches_seen = std::collections::HashSet::new();
     let started_at = worktrees_core::sysclock::now_epoch();
     let mut last_models: Option<Vec<(i32, Option<String>)>> = None;
@@ -392,6 +396,15 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
         if last_ideas.as_ref() != Some(&idea_sessions) {
             pollctx.emit("ideas:sessions", payload(&idea_sessions));
             last_ideas = Some(idea_sessions);
+        }
+        // An idle idea conversation with a place's new report gets the
+        // engine's one line (`ideawake`), read off the sessions just pushed.
+        if let Some(now) = last_ideas.as_ref() {
+            for note in crate::ideawake::tick(&pollctx, now, &mut idea_wakes, worktrees_core::messages::now_ms()) {
+                if let Some(f) = &hooks.on_idea_wake {
+                    f(&note);
+                }
+            }
         }
         for note in crate::workspacechats::tick(&pollctx, chats, &mut last_chats) {
             if let Some(f) = &hooks.on_fold {
