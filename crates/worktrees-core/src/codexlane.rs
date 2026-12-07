@@ -184,6 +184,28 @@ pub struct Switch {
     pub by: String,
 }
 
+impl Switch {
+    /// The words a switch may carry onto Codex's command line: a model by the
+    /// launch's own rule (`choice::validate_model`: no leading `-`, letters,
+    /// digits and `. _ / : -`) and an effort of one word of letters and
+    /// digits. Checked where the record is written AND where the helper reads
+    /// it, so a record that did not come through the row is never applied.
+    pub fn check(&self) -> Result<(), String> {
+        if let Some(m) = &self.model {
+            crate::choice::validate_model(m)?;
+        }
+        if let Some(e) = &self.effort {
+            if e.is_empty() || e.len() > 20 || !e.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Err("effort must be one word of letters and digits".into());
+            }
+        }
+        if self.model.is_none() && self.effort.is_none() {
+            return Err("a switch names a model, an effort or both".into());
+        }
+        Ok(())
+    }
+}
+
 /// A switch the helper applied: what it was, what it replaced, and when.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Applied {
@@ -215,14 +237,18 @@ pub fn request_switch(session: &str, sw: &Switch) -> Result<(), String> {
     if !matches!(mode(session), Some(Mode::AppServer { .. })) {
         return Err("this Codex lane is not on its own app-server, so its model cannot be switched from here".into());
     }
+    sw.check()?;
     let body = serde_json::to_vec(sw).map_err(|e| e.to_string())?;
     crate::fsx::write_atomic(&switch_path(session), &body, Some(std::os::unix::fs::PermissionsExt::from_mode(0o600))).map_err(|e| format!("could not record the switch: {e}"))
 }
 
-/// The lane's pending switch, if one is asked for and not yet applied.
+/// The lane's pending switch, if one is asked for and not yet applied. A
+/// record that fails [`Switch::check`] is no switch: the helper never puts its
+/// words on a command line.
 pub fn pending_switch(session: &str) -> Option<Switch> {
     secure_base().ok()?;
-    serde_json::from_str(&std::fs::read_to_string(switch_path(session)).ok()?).ok()
+    let sw: Switch = serde_json::from_str(&std::fs::read_to_string(switch_path(session)).ok()?).ok()?;
+    sw.check().is_ok().then_some(sw)
 }
 
 /// Cancel the lane's pending switch; whether there was one.
@@ -301,7 +327,8 @@ fn resume_words(base: &[String], thread: &str, model: Option<&str>, effort: Opti
     }
     out.extend(["resume".to_string(), thread.to_string()]);
     if let Some(m) = model {
-        out.extend(["-m".to_string(), m.to_string()]);
+        // One word, `--model=<m>`: never a value a parser could take for a flag.
+        out.push(format!("--model={m}"));
     }
     if let Some(e) = effort {
         out.extend(["-c".to_string(), format!("model_reasoning_effort={}", serde_json::to_string(e).unwrap_or_default())]);
@@ -829,13 +856,25 @@ mod tests {
         let base = w(&["--remote", "unix:///tmp/x/s", "--no-alt-screen", "--approve-for-me", "-m", "gpt-old", "Read .planning/brief.md and begin."]);
         assert_eq!(
             resume_words(&base, "t-1", Some("gpt-new"), Some("high")),
-            w(&["--remote", "unix:///tmp/x/s", "--no-alt-screen", "--approve-for-me", "resume", "t-1", "-m", "gpt-new", "-c", "model_reasoning_effort=\"high\""])
+            w(&["--remote", "unix:///tmp/x/s", "--no-alt-screen", "--approve-for-me", "resume", "t-1", "--model=gpt-new", "-c", "model_reasoning_effort=\"high\""])
         );
         let again = w(&["--remote", "unix:///tmp/x/s", "--no-alt-screen", "resume", "t-0", "--model=gpt-x"]);
         assert_eq!(resume_words(&again, "t-1", None, None), w(&["--remote", "unix:///tmp/x/s", "--no-alt-screen", "resume", "t-1"]));
         let sw = Switch { model: Some("gpt-new".into()), effort: None, at: 0, by: "chat".into() };
         let cs = switched_overrides(&w(&["forced_login_method=chatgpt", "model=\"gpt-old\"", "model_reasoning_effort=low"]), &sw);
         assert_eq!(cs, w(&["forced_login_method=chatgpt", "model_reasoning_effort=low", "model=\"gpt-new\""]));
+    }
+
+    /// A switch record carries words onto Codex's command line, so it is held
+    /// to the launch's rule where it is written and again where it is read.
+    #[test]
+    fn a_switch_never_carries_a_flag() {
+        let sw = |m: Option<&str>, e: Option<&str>| Switch { model: m.map(String::from), effort: e.map(String::from), at: 1, by: "chat".into() };
+        assert!(sw(Some("gpt-6-luna"), Some("high")).check().is_ok());
+        assert!(sw(Some("openai/gpt-x:1.5"), None).check().is_ok());
+        for bad in [sw(Some("--dangerously-bypass-approvals-and-sandbox"), None), sw(Some("-c"), None), sw(Some("a b"), None), sw(None, Some("x\" -c y")), sw(None, Some("")), sw(None, None)] {
+            assert!(bad.check().is_err(), "{bad:?}");
+        }
     }
 
     #[test]

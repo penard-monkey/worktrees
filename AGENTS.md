@@ -1520,10 +1520,13 @@ captured), and approvals. Five traps, all measured on 0.174.0:
   settings-only request.** A model or effort switch (`agent_model_switch`) is
   QUEUED in the lane (`switch.json`, last pick wins) and the helper applies it
   when the turn ends: it restarts server and terminal and resumes the thread
-  with `-m` and `-c model_reasoning_effort=` on the TERMINAL (a fresh load
+  with `--model=` and `-c model_reasoning_effort=` on the TERMINAL (a fresh load
   takes the resume's, not the server's `-c`) and BOTH values always (a resume
   with any override rebuilds the pair from config). Applied switches land in
-  `switched.jsonl`; serve's poll audits each once (`Hooks::on_switch`).
+  `switched.jsonl`; serve's poll audits each once (`Hooks::on_switch`). A
+  switch's words reach Codex's argv, so `Switch::check` holds them to the
+  launch's rule (`choice::validate_model`, an alphanumeric effort) where the
+  record is written AND where the helper reads it, catalog or none.
 - **`codex queue` messages run after a normal turn end but NOT after an
   interrupt**, which is one reason a busy send steers instead.
 - A lane started before this, or with `WORKTREES_CODEX_APPSERVER=0`, or whose

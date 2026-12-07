@@ -1897,6 +1897,9 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
     let model = match model {
         Some(word) => {
             let r = worktrees_core::codexmodels::resolve(&word, &cat)?;
+            // The launch's own rule: with no catalog the word passes through
+            // as given, and it must still never read as a flag.
+            worktrees_core::choice::validate_model(&r.slug)?;
             if let Some(n) = r.note {
                 said.push(n);
             }
@@ -3078,6 +3081,16 @@ mod tests {
         fake.drive.lock().unwrap().as_mut().unwrap().info.as_mut().unwrap().status = codexdrive::Status::Idle;
         assert_eq!(sw(Some("gpt-6.2-sol"), Some("low"), None).unwrap()["applies"], json!("now"), "idle: applied at once");
         assert!(fake.drive.lock().unwrap().as_ref().unwrap().switch.is_some());
+        // With no catalog the word passes through as given (never blocked on a
+        // missing list), but by the launch's rule: it never reaches Codex's
+        // command line as a flag.
+        fake.drive.lock().unwrap().as_mut().unwrap().catalog.clear();
+        fake.drive.lock().unwrap().as_mut().unwrap().switch = None;
+        for bad in ["--dangerously-bypass-approvals-and-sandbox", "-c", "gpt 6", "x;y"] {
+            assert!(sw(Some(bad), None, None).is_err(), "{bad} is refused");
+        }
+        assert!(fake.drive.lock().unwrap().as_ref().unwrap().switch.is_none(), "nothing recorded");
+        assert_eq!(sw(Some("gpt-7-nova"), None, None).unwrap()["pending"]["model"], json!("gpt-7-nova"), "an unlisted word still passes");
     }
 
     #[test]
