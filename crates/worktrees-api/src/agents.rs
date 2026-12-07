@@ -1308,7 +1308,7 @@ fn command_note(o: &SendOutcome, opened: bool) -> String {
     match o {
         _ if opened => "Run: it opened a prompt, which agent_prompt reads.".into(),
         SendOutcome::Modal => "Run: it opened a screen this host does not read; answer or close it at the host.".into(),
-        SendOutcome::Unconfirmed => "Submitted, but nothing could be seen to change: it may have opened a screen this host does not read — look at the host before running it again.".into(),
+        SendOutcome::Unconfirmed => "Not confirmed: nothing could be seen to change, and it may have opened a screen this host does not read. Look at the terminal; if the command already ran or its screen is up, do not run it again.".into(),
         o => send_note(o),
     }
 }
@@ -2175,7 +2175,7 @@ impl AgentIo for Live {
             }
         }
         if !ready {
-            return Err(format!("/{name} was typed but could not be seen in the agent's prompt: nothing was submitted — look at the host"));
+            return Err(format!("/{name} was typed but could not be seen in the agent's input, so it was not submitted. Look at the terminal: if /{name} is still typed there, press Ctrl+C once to clear it, then try again; if the input is empty, just try again"));
         }
         if claude {
             let t0 = std::time::Instant::now();

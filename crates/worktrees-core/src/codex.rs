@@ -588,6 +588,11 @@ pub fn composer_on_screen(screen: &str) -> Option<Composer> {
     }
     // All rows below the footer are hints; they do not belong to the input.
     for line in &below[..footer] {
+        // 0.174 closes the composer with a full-width rule above the status
+        // row; it is the composer's border, not a hint and not input.
+        if is_rule(line) {
+            continue;
+        }
         if !line.is_empty() && !line.starts_with("  ") {
             return None;
         }
@@ -597,6 +602,13 @@ pub fn composer_on_screen(screen: &str) -> Option<Composer> {
         }
     }
     Some(Composer::Text(content))
+}
+
+/// A row that is only a horizontal rule (`─`, at least 8 wide): the border
+/// Codex 0.174 draws above and below its composer.
+fn is_rule(line: &str) -> bool {
+    let l = line.trim();
+    l.chars().count() >= 8 && l.chars().all(|c| c == '─')
 }
 
 /// A paste chip belongs to the live composer, not to a message in history.
@@ -677,6 +689,23 @@ mod tests {
         let history = format!("{RUN_APPROVAL}\n{pasted}\n{submitted}");
         assert!(composer_submitted(&history));
         assert!(!composer_has_paste(&history));
+    }
+
+    /// Codex 0.174.0 draws the composer BETWEEN two full-width `─` rules; the
+    /// lower one sits between the input and the status row. 0.160.1 drew none.
+    /// Typed text read `None` there, so no send was ever armed and `/model`
+    /// was never proved (2026-12-06: "Typed, but not confirmed", 8129 ms).
+    #[test]
+    fn the_0_174_composer_with_its_rules_still_reads() {
+        let empty = include_str!("../tests/fixtures/codex-inline/0.174.0/composer-empty.txt");
+        let typed = include_str!("../tests/fixtures/codex-inline/0.174.0/composer-typed.txt");
+        let slash = include_str!("../tests/fixtures/codex-inline/0.174.0/slash-model-typed.txt");
+        assert_eq!(composer_on_screen(empty), Some(Composer::Empty));
+        assert_eq!(composer_on_screen(typed), Some(Composer::Text("re-run the search NOT WITH THOSE NAMES".into())));
+        assert_eq!(composer_on_screen(slash), Some(Composer::Text("/model".into())));
+        assert!(composer_settled(typed, typed), "a typed line can settle, so Enter is armed");
+        assert!(!composer_submitted(typed));
+        assert!(composer_submitted(empty));
     }
 
     #[test]

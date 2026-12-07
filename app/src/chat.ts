@@ -413,7 +413,7 @@ export function answerWords(err: string): Words {
 }
 
 /** The words for a send that typed the line and could not see it submitted. */
-export const UNCONFIRMED = "Typed, but not confirmed. Look at the terminal before sending it again.";
+export const UNCONFIRMED = "Not confirmed: look at the terminal. If your message is in the agent’s input or is already being answered, don’t send it again; if the input is empty, send it once more.";
 
 /** What a stop says under the field: done, refused, or pressed and not
  *  seen to land. `terminal` offers the way back, where it can be stopped by
