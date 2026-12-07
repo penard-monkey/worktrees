@@ -1471,6 +1471,30 @@ that each cost a measurement, all on 0.157.1:
 `agent-setup fix` from the suite's cwd, this checkout, and pushed a real branch
 to the real remote: `cd "$REPO"`, and refuse unless origin is `$ORIGIN`.
 
+**Prefer Codex's program interface to its screen, and hold no model name
+(`fix/codex-lane-model-errors`, 2026-12-06).** A lane launched with `astra`
+(a family word, not a slug) died in two seconds with a message only its pane
+showed, and the launch answered "Session ready". (1) **Models come from
+Codex's own list** (`codexmodels`, `models_cache.json`; never a table here):
+a family word resolves to its best visible model and is SAID, a hidden model
+follows its `upgrade`, an unknown one is refused naming the offered ones, a
+missing list never blocks. `effort` rides `-c model_reasoning_effort=` per
+launch (never config) and is checked against the model's levels. (2) **A
+failed turn is `codex::Turn::Failed`** (`task_complete.error`), not `Done`:
+the launch waits about 6 s (`activity::wait_for_start`,
+`WORKTREES_LAUNCH_WAIT_MS`; bats sets 0) and answers with Codex's message,
+`place_status`/`wait` say `failed:`, and a failed-only rollout is not a
+session (`codex::only_failed`), so the brief is sent again. The error CODE is
+a refinement only: `modelNotFound` did not exist in 0.160.1. (3) `codex
+app-server` (unix socket, WebSocket framing; `thread/resume` first, or a
+connection hears only `thread/status/changed`, never the approval request)
+is the interface for programs; its used shape is pinned in
+`tests/fixtures/codex-appserver/<ver>/schema-digest.json` and
+`codexproto::drift` fails an upgrade that removes any of it
+(`docs/codex-manual-checks.md` §10). Lanes are NOT moved onto it yet; see the
+proposal. (4) Codex 0.174 draws the composer between two `─` rules; the screen
+proofs skip them (`codex::is_rule`).
+
 **Codex lanes are trusted by an allowance, one `-c` per launch, and
 `~/.codex/config.toml` is never written** (`feat/codex-folder-trust`, the
 owner's ask of 2026-11-24). A repo in `[trust] codex` (`trust::codex_launch_trust`,

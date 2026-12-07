@@ -26,6 +26,7 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 | folder-trust screens | 0.160.1 | fixtures `codex-trust/0.160.1/` |
 | §3 auto-review in a linked worktree (both holes still needed; a TUI lane asked nothing in a 10-step run), §8 hooks review | 0.172.0, 2026-11-27 | by hand, scratch repo, own tmux server (`docs/proposals/harness-permission-modes.md`) |
 | §9 a marked image in an `[attached: path]` line | 0.174.0, 2026-12-06 | `codex exec -s read-only`, scratch folder, no repo |
+| §10 app-server protocol pin, composer with the 0.174 rules, failed-start rollout, model list | 0.174.0, 2026-12-06 | `cargo test -p worktrees-core installed_codex -- --ignored`; by hand on a private `codex app-server` (unix socket), scratch repo, Luna at low effort |
 | everything else here | 0.157.1, 2026-09-26 | by hand; **not re-run since** |
 
 Use a SCRATCH repo for everything (e.g. `~/.cache/worktrees/worktrees/<tree>/probe`),
@@ -170,3 +171,29 @@ repos' entries by hand when you are done.
       tool from the path alone: the line is enough, no `-i` flag needed (0.174.0).
       `codex exec -i/--image FILE` also exists and was not needed. Re-run when codex
       is upgraded; a model that cannot see images would answer from the words alone.
+
+## 10. Upgrade checks (the app-server protocol and the screens)
+
+Run on EVERY Codex upgrade. worktrees prefers Codex's program interface to its
+screen, and these are the contracts that keep that true.
+
+- [ ] `cargo test -p worktrees-core installed_codex -- --ignored` passes: the
+      installed Codex still offers every method and property pinned in
+      `tests/fixtures/codex-appserver/<version>/schema-digest.json`. A failure
+      names what went; fix the code that uses it, then re-pin the digest from
+      `codex app-server generate-json-schema`.
+- [ ] A refused model still ends its turn in `task_complete.error` in the
+      rollout (`fixtures/codex-rollout/`): launch `-m <bogus>` with a brief in a
+      scratch repo and look. It costs no tokens.
+- [ ] `~/.codex/models_cache.json` still has `slug`, `display_name`,
+      `visibility`, `priority`, `upgrade.model` and
+      `supported_reasoning_levels[].effort` (`codexmodels.rs` reads only these).
+- [ ] The composer still reads (`fixtures/codex-inline/<version>/`): capture an
+      empty and a typed composer in an inline lane and compare with the fixtures.
+- [ ] On a private `codex app-server --listen unix://…`: a connection that
+      `thread/resume`s a thread receives `item/commandExecution/requestApproval`
+      and can answer it (the TUI shows the result); a connection that only
+      `turn/start`ed gets `thread/status/changed` with `waitingOnApproval`;
+      `turn/steer`, `turn/interrupt` and `codex queue --remote` work on a busy
+      thread (measured 0.174.0, 2026-12-06; the numbers are in
+      `docs/proposals/codex-lane-launch-errors.md`).

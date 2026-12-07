@@ -338,6 +338,54 @@ failed-start detection (`thread/status`, `modelNotFound`), the launch wait, the
 `resume`-by-flags model control, and the `queue` fallback do not depend on
 approval routing, and the contract test makes the schema a pinned fixture.
 
+## Revision 4 (2026-12-06, evening): approval routing settled, stability measured, and what was built
+
+### Approval routing (0.174.0, a real `gpt-6-luna` turn at low effort, a private `codex app-server --listen unix://…`, a remote TUI in a private tmux server)
+
+Setup: the lane's TUI is `codex --remote unix://… --no-alt-screen`; a second program connects to the same socket. The thread was found with `thread/loaded/list`. Account limit read first (`account/rateLimits/read`: 3 % left, so Luna, one-line prompts).
+
+| Question | Measured |
+|---|---|
+| Does an approval reach the lane's TUI? | **Yes.** The terminal drew the ordinary modal ("Would you like to run the following command? $ mkdir probe_dir … Press enter to confirm or esc to cancel"). Nothing about the lane's terminal changed. |
+| Does a second connection that only called `turn/start` receive the request? | **No.** It got `thread/status/changed` with `activeFlags: ["waitingOnApproval"]` (a structured "waiting" signal that today needs a screen read) and nothing else, for 60 s. |
+| Does a second connection that first called `thread/resume` on the thread receive it? | **Yes.** `item/commandExecution/requestApproval` arrived with `command`, `cwd`, `commandActions`, `proposedExecpolicyAmendment` and `availableDecisions: ["accept", {"acceptWithExecpolicyAmendment": …}, "cancel"]` (`fixtures/codex-appserver/0.174.0/approval-request.json`). |
+| Can worktrees answer it, and does the TUI show the result? | **Yes.** `{id, result: {decision: "accept"}}` → `serverRequest/resolved`, the command ran, the turn completed, and the TUI redrew to `• Ran mkdir probe_dir … • Done.` with the modal gone. The TUI and the second connection saw the same events. |
+| `turn/steer` on a running turn | Answers `{turnId}`; the text became a user item in the running turn and the TUI drew it (`› Also add the word steered…`). |
+| `turn/interrupt` | Answers `{}`; the turn completed with `status: "interrupted"`, the thread went `idle`, the TUI drew "■ Conversation interrupted". The command it was running (a `sleep 40`) finished on its own about 23 s later, as with Esc. |
+| `codex queue --thread … --message … --remote unix://…` on a busy thread | `Queued message … for thread …`, rc 0; `thread/queue/changed` fired on every connection. It did not run before the interrupt (the queue is drained by the owning TUI when the turn ends). |
+| Config | `~/.codex/config.toml`'s hash and mtime were unchanged across every run. |
+
+So the open question of Revision 3 has an answer: **a program that subscribes (`thread/resume`) hears approvals alongside the TUI and can answer them; one that only starts turns does not.** Which one answers first wins, and the other's modal disappears (the TUI's closed when the protocol answer landed). A worktrees client that answers must therefore keep the same compare-and-swap discipline `agent_answer` has: re-read the pending request, answer by its id, and treat `serverRequest/resolved` as the proof, not a screen.
+
+### Stability
+
+Source diff of the public tags `rust-v0.160.1` and `rust-v0.174.0` (no binary was run): client requests 104 → 110, notifications 83 → 87, server requests 10 → 10, 651 → 720 schema definitions, **nothing removed**. One reshaping: `CodexErrorInfo` changed from a `oneOf` to an `anyOf`, and `modelNotFound` and six other codes were ADDED after 0.160.1. Consequence, now in the code: failure detection keys on "the turn carries an error" and uses the code only to refine (`Turn::Failed.kind`); a code list is never the gate.
+
+### Go / no-go on moving lanes onto the app-server
+
+**No-go for now, and the stop conditions are not why.** Nothing found costs the owner anything visible, needs credentials, or is unstable enough to refuse. The reasons not to move lanes yet:
+
+1. The gain that matters (no model or effort change through the screen; a structured failure signal; approvals and `waitingOnApproval` without capture-pane) is available TODAY without moving anything: `resume -m/-c` for model and effort, the rollout's `task_complete.error` for failure, the pinned schema as the contract. That is what was built.
+2. Moving a lane means worktrees owns a long-lived `codex app-server` per lane (or per host) and every lane's TUI becomes `--remote`. That adds a process whose death takes the lane's thread host with it, a socket path under a 104-byte limit, and a second subscriber whose answer races the TUI's. Each is solvable, none is needed for the incident, and the approval race needs the `agent_answer` machinery rebuilt on request ids.
+3. The protocol is labelled experimental. The pin and the upgrade check make it safe to USE in the places we choose to; they do not make it wise to make it the only path.
+
+Recommended next step, if the owner wants it: a `--remote` lane behind a beta flag of its own (`beta_codex_appserver`, AGENTS.md's own rule), starting with Stop (`turn/interrupt`) and the queued model switch, both of which the screen does poorly.
+
+### What was built (all committed on this branch, gates below)
+
+- `codexmodels`: reads Codex's own list; family words, display names, `upgrade` successors, refusal naming the offered models, a missing list never blocks. No model name in worktrees.
+- `effort` for Codex (`-c model_reasoning_effort=`, per launch, checked against the model's levels) and Claude (`--effort`), on MCP `create_worktree`/`open_place` and the CLI. **Not done: the app's new-place dialog** (a separate surface with its own argv plumbing).
+- `Turn::Failed`; a failed-only rollout is not a session; the launch waits up to 6 s and answers with Codex's message; `place_status` and `wait` say `failed:`.
+- `codexproto`: the pinned schema digest and the upgrade check.
+- The 0.174 composer fix, the duplicate-safe not-confirmed wording, and `close_session`'s contradictory line.
+
+### Not built, and why
+
+- The queued model/effort change on a busy lane (needs the pending-change record, its audit line and the chat's "Switches when this turn ends" row; the design is in the owner's decision above and the mechanism is `resume -m/-c`).
+- The `queue` fallback for sends, and any lane on the app-server (see the no-go).
+- `lanefinish` still says nothing for a failed lane (it previously said "went idle", which was wrong; now it is silent). A "did not start" notice is the next small slice.
+- Claude's own bad-`--model` start was not measured interactively.
+
 ## What happened
 
 `create_worktree {provider: "codex", model: "astra", brief}` answered success:
