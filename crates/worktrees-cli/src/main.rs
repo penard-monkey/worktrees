@@ -202,6 +202,9 @@ fn run() -> i32 {
         Some("run-guard") => return worktrees_core::slots::cmd_run_guard(args.get(1..).unwrap_or(&[])),
         // Started by a kimi lane's own pane (`ops::deferred_opener`); needs no repo.
         Some("kimi-opener") => return worktrees_core::kimi::cmd_opener(args.get(1..).unwrap_or(&[])),
+        // A Codex lane's pane runs its private app-server and `--remote`
+        // terminal through this (`codexlane`); needs no repo.
+        Some("codex-lane") => return worktrees_core::codexlane::cmd_lane(args.get(1..).unwrap_or(&[])),
         Some("slots") => return worktrees_core::slots::cmd_slots(args.get(1..).unwrap_or(&[])),
         Some("plan") => return worktrees_core::plancmd::cmd_plan(args.get(1..).unwrap_or(&[])),
         // Also ahead of the guards: a `pull` that ADOPTS a project, and a

@@ -86,11 +86,33 @@ pub fn drift(pinned: &Value, current: &Value) -> Vec<String> {
     out
 }
 
+/// The newest pinned digest (the version a launch is checked against).
+pub const PINNED_DIGEST: &str = include_str!("../tests/fixtures/codex-appserver/0.174.0/schema-digest.json");
+
+/// Ask the INSTALLED codex (`bin`) for its schema, never the network, and say
+/// what it no longer offers a client written against the pin. `Err` when the
+/// schema could not be produced: a launch then falls back to the screen path,
+/// saying so.
+pub fn installed_drift(bin: &str) -> Result<Vec<String>, String> {
+    let pinned: Value = serde_json::from_str(PINNED_DIGEST).map_err(|e| e.to_string())?;
+    let dir = std::env::temp_dir().join(format!("wt-codexproto-{}-{}", std::process::id(), crate::sysclock::now_epoch()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = crate::childenv::command(bin).args(["app-server", "generate-json-schema", "--out"]).arg(&dir).output();
+    let res = match out {
+        Ok(o) if o.status.success() => digest_of(&dir, &pinned).map(|now| drift(&pinned, &now)),
+        Ok(o) => Err(format!("schema: {}", String::from_utf8_lossy(&o.stderr).trim())),
+        Err(e) => Err(format!("schema: {e}")),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    res
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const PINNED: &str = include_str!("../tests/fixtures/codex-appserver/0.174.0/schema-digest.json");
+    const PINNED: &str = PINNED_DIGEST;
 
     fn pinned() -> Value {
         serde_json::from_str(PINNED).unwrap()

@@ -779,6 +779,34 @@ impl AiLaunch {
     }
 }
 
+impl AiLaunch {
+    /// `pane0_body_for` for a Codex lane on its OWN app-server: the same command,
+    /// run through `worktrees codex-lane` (`codexlane`), which starts the
+    /// server, waits for its socket and runs the `--remote` terminal — or the
+    /// usual launch, saying why, when it cannot. `None` for any other
+    /// launch (not Codex's own executable, or turned off with
+    /// `WORKTREES_CODEX_APPSERVER=0`, which the bats suite's fake Codex needs).
+    pub fn pane0_body_lane(&self, keep: &str, session: &str, wt: &str, helper: &str) -> Option<String> {
+        if std::env::var("WORKTREES_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
+            return None;
+        }
+        let adapter = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty())?;
+        let first = self.cmd.split_whitespace().next()?;
+        if adapter.provider().id != crate::provider::CODEX.id || std::path::Path::new(first).file_name()?.to_str()? != "codex" {
+            return None;
+        }
+        Some(format!(
+            "{}{} codex-lane --session {} --dir {} -- {}; {}",
+            self.shell_prefix(),
+            shell_quote(helper),
+            shell_quote(session),
+            shell_quote(wt),
+            self.launch_cmd(session),
+            keep
+        ))
+    }
+}
+
 /// The `-c` value that lets Codex fall back to CLAUDE.md (see `launch_cmd`).
 pub const CODEX_DOC_FALLBACK: &str = r#"project_doc_fallback_filenames=["CLAUDE.md"]"#;
 
@@ -1670,6 +1698,20 @@ pub fn record_keychain_service(id: &str, service: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    /// A Codex lane runs through the helper (its words, the keep-alive after
+    /// it); Claude and a non-`codex` wrapper never do, and the kill switch is
+    /// honoured.
+    #[test]
+    fn only_a_plain_codex_launch_runs_on_its_own_app_server() {
+        let codex = AiLaunch::plain("codex");
+        let body = codex.pane0_body_lane("exec sh", "proj-feat", "/w/t", "/bin/worktrees").unwrap();
+        assert!(body.starts_with("'/bin/worktrees' codex-lane --session 'proj-feat' --dir '/w/t' -- codex -c forced_login_method=chatgpt "), "{body}");
+        assert!(body.ends_with("; exec sh"), "{body}");
+        assert_eq!(AiLaunch::plain("claude").pane0_body_lane("k", "s", "/w", "/b"), None);
+        assert_eq!(AiLaunch::plain("env X=1 codex").pane0_body_lane("k", "s", "/w", "/b"), None, "a wrapper is not Codex's own executable");
+        assert!(AiLaunch::plain("/opt/bin/codex").pane0_body_lane("k", "s", "/w", "/b").is_some());
+    }
+
     use super::*;
 
     #[test]

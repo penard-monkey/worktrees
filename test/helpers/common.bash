@@ -48,6 +48,7 @@ common_setup() {
   # which is the fail-open answer; the tests that exercise the gate point this
   # at a fixture instead (test/quota.bats).
   export WORKTREES_USAGE_PROBE=off
+  export WORKTREES_CODEX_APPSERVER=0   # the suite's fake Codex has no app-server
   export WORKTREES_LAUNCH_WAIT_MS=0   # no real agent here: never wait for a rollout
   # The launch guard's memory reading (guard.rs) for the same reason: a busy
   # developer machine must not refuse the suite's launches. `off` reads

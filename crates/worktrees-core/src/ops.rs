@@ -754,7 +754,12 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
 fn pane0_command(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch, session: &str) -> String {
     let keep = "exec \"${SHELL:-/bin/sh}\"";
     let helper = deferred_opener(ui, wt, ai);
-    tmux::rc_launch(&format!("{helper}{}", ai.pane0_body_for(keep, session)))
+    // A Codex lane runs on its own app-server through the CLI's `codex-lane`
+    // helper; any other launch, or a machine with no such CLI, is the plain one.
+    let body = crate::codexlane::lane_bin()
+        .and_then(|bin| ai.pane0_body_lane(keep, session, wt, &bin.to_string_lossy()))
+        .unwrap_or_else(|| ai.pane0_body_for(keep, session));
+    tmux::rc_launch(&format!("{helper}{body}"))
 }
 
 /// The command that relaunches the `harness` agent of the place at `wt`
