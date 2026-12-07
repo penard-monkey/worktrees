@@ -8,12 +8,12 @@ const A = "01JC8Z4K3M9QX2T7VB00000901";
 const call = (p, cmd, args = {}) => p.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [cmd, args]);
 const drawer = (p) => p.getByTestId("ideas-drawer");
 const row = (p, id, scope = "unlinked") => drawer(p).locator(`[data-scope=${scope}] [data-testid=drawer-idea][data-idea='${id}']`);
-async function boot(page, extra = {}) {
+async function boot(page, extra = {}, query = "") {
   page.setDefaultTimeout(3500);
   await page.addInitScript((st) => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(st)), {
     settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: true, restore_last: false, ...extra,
   });
-  await page.goto(`${base}/?ideas=seed&workspaces=1&folding=0`);
+  await page.goto(`${base}/?ideas=seed&workspaces=1&folding=0${query}`);
   await page.locator(".nav .row, .nav [data-testid=ws-name]").first().waitFor();
 }
 async function open(page) { await page.getByTestId("ideas-rail").click(); await drawer(page).waitFor(); }
@@ -61,7 +61,7 @@ async function listing(page) {
   await row(page, A, "all").waitFor();
   assert.match(await row(page, A, "all").innerText(), /Everything/);
   await row(page, A, "all").getByTestId("drawer-row-open").click({ modifiers: ["Alt"] });
-  await page.getByTestId("idea-view").waitFor();
+  await inWorkspace(page, "Everything", A);
   assert.ok(await drawer(page).isVisible(), "Alt-pick keeps drawer open");
   await row(page, A, "all").getByTestId("drawer-row-open").click();
   assert.equal(await drawer(page).count(), 0);
@@ -141,7 +141,58 @@ async function mirroredAndProjects(page) {
   assert.deepEqual(await page.locator(".space").boundingBox(), before);
   await row(page, A).getByTestId("drawer-row-open").click();
   await page.getByTestId("idea-view").waitFor();
+  assert.ok(await drawer(page).isVisible(), "an unlinked idea keeps the list open");
+}
+/** The workspace view of `name`, on its Ideas tab, with `doc` open there. */
+async function inWorkspace(page, name, doc) {
+  await page.waitForFunction(([n, d]) => document.querySelector("[data-testid=ws-frame-name]")?.textContent === n
+    && document.querySelector("[data-testid=main-doc]:not([hidden])")?.getAttribute("data-doc") === d
+    && !!document.querySelector(`[data-testid=ws-idea-row][data-idea='${d}']`), [name, doc]);
+  assert.equal(await page.getByTestId("idea-view").count(), 0, "not the free-standing idea view");
+}
+// Rule 1: linked to a workspace, it opens there; linked to several, in the
+// one shown last, which the row marks.
+async function linkedOpensInWorkspace(page) {
+  await boot(page, {}, "&ideaconvs=1");
+  await open(page);
+  await drawer(page).getByTestId("drawer-all").click();
+  assert.equal(await drawer(page).getByTestId("drawer-opens-in").filter({ hasText: "Everything" }).count() > 0, true, "no workspace used yet: the first in order");
+  await row(page, A, "all").getByTestId("drawer-row-open").click();
+  await inWorkspace(page, "Everything", A);
+  assert.equal(await drawer(page).count(), 0, "going to a workspace closes the list");
+  await page.getByTestId("ws-name").filter({ hasText: "Tools" }).first().click();
+  await page.waitForFunction(() => document.querySelector("[data-testid=ws-frame-name]")?.textContent === "Tools");
+  await open(page);
+  await drawer(page).getByTestId("drawer-all").click();
+  assert.match(await row(page, A, "all").getByTestId("drawer-opens-in").innerText(), /Tools/, "the row says which one it opens in");
+  await row(page, A, "all").getByTestId("drawer-row-open").click();
+  await inWorkspace(page, "Tools", A);
+}
+// Rule 2: linked to nothing, it opens on its own and the list stays open.
+async function unlinkedKeepsList(page) {
+  await boot(page);
+  await open(page);
+  const B = "01JC8Z4K3M9QX2T7VB00000902";
+  await row(page, A).getByTestId("drawer-row-open").click();
+  await page.waitForFunction((d) => document.querySelector("[data-testid=main-doc]")?.getAttribute("data-doc") === d, A);
+  await page.getByTestId("idea-view").waitFor();
+  assert.ok(await drawer(page).isVisible(), "the list stays open");
+  await row(page, B).getByTestId("drawer-row-open").click();
+  await page.waitForFunction((d) => document.querySelector("[data-testid=main-doc]")?.getAttribute("data-doc") === d, B);
+  assert.ok(await drawer(page).isVisible(), "and stays for the next one");
+  await drawer(page).getByRole("button", { name: "Close Ideas" }).click();
   assert.equal(await drawer(page).count(), 0);
+}
+// Rule 3: a workspace's plan opens in that workspace, as a plan (no Link).
+async function planOpensInWorkspace(page) {
+  const P = "01JC8Z4K3M9QX2T7VB00000904";
+  await boot(page, {}, "&proposed=1");
+  await open(page);
+  await drawer(page).getByTestId("drawer-all").click();
+  await row(page, P, "all").getByTestId("drawer-row-open").click();
+  await inWorkspace(page, "Everything", P);
+  await page.getByTestId("ws-idea-plan").waitFor();
+  assert.equal(await page.getByTestId("ws-idea-link").count(), 0, "a plan is not offered as an idea to link");
 }
 async function betaOff(page) {
   await boot(page, { beta_ideas: false });
@@ -152,7 +203,7 @@ async function betaOff(page) {
 let failures = 0;
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
-  for (const test of [geometry, listing, newAdoptAndMenu, dragLink, combineSelected, menuNewIdea, mirroredAndProjects, betaOff]) {
+  for (const test of [geometry, listing, newAdoptAndMenu, dragLink, combineSelected, menuNewIdea, mirroredAndProjects, linkedOpensInWorkspace, unlinkedKeepsList, planOpensInWorkspace, betaOff]) {
     if (process.env.DRAWER_CASES && !process.env.DRAWER_CASES.split(",").includes(test.name)) continue;
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try { await test(page, name); console.log(`ok [${name}] ${test.name}`); }

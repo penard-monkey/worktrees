@@ -269,7 +269,8 @@ async function staleSplit(p) {
  assert.equal((await call(p,'ideas_list')).ideas.length,before);
 }
 async function drawerAction(p,name) {
- await boot(p); await p.getByTestId('ideas-rail').click();
+ // boot opened an unlinked idea from the list, which stays open (opento.ts).
+ await boot(p); assert.ok(await p.getByTestId('ideas-drawer').isVisible(),'the list stays open');
  const box=await p.getByTestId('ideas-drawer').boundingBox(), top=await p.getByTestId('idea-topbar').boundingBox();
  console.log(`${name} geometry ${JSON.stringify({drawer:box,topbar:top})}`);
  if(process.env.IDEAS_SCREENSHOTS) await p.screenshot({path:`${process.env.IDEAS_SCREENSHOTS}/ideas-drawer-step4-${name}.png`});
