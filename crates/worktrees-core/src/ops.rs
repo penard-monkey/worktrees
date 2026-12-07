@@ -4896,11 +4896,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// `open`'s opener: a re-brief always sends it; otherwise only a fresh
-    /// launch, of a known agent, in a place with a brief, that the harness has
-    /// never run in — and the same launch where it HAS run is the one that
-    /// must say it is not sending it (four lanes sat blank for an hour when it
-    /// did not). The costly questions are not asked when the answer is known.
     /// `new --brief` given a file's path is refused; any real brief is not.
     #[test]
     fn a_brief_that_is_only_a_files_path_is_refused() {
@@ -4919,6 +4914,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// `open`'s opener: a re-brief always sends it; otherwise only a fresh
+    /// launch, of a known agent, in a place with a brief, that the harness has
+    /// never run in — and the same launch where it HAS run is the one that
+    /// must say it is not sending it (four lanes sat blank for an hour when it
+    /// did not). The costly questions are not asked when the answer is known.
     #[test]
     fn the_opener_goes_to_a_rebrief_or_a_first_launch_and_a_skip_is_said() {
         use OpenerPlan::{Send, Skip, Warn};
