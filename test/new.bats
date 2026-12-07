@@ -497,3 +497,43 @@ setup() {
   [ -d "$REPO/.worktrees/rb3" ]
   [ "$(git -C "$REPO/.worktrees/rb3" rev-parse --abbrev-ref '@{u}')" = "origin/rb3" ]
 }
+
+# ── --brief-file, and a path passed to --brief ───────────────────────────────
+# 2026-12-06: `new --brief <file>` saved the PATH as the brief, three lanes in
+# a row, because `new --brief` takes text and `open --brief` a file.
+# String checks are `grep -qF`: a mid-test `[[ ]]` asserts nothing (AGENTS.md).
+
+@test "new --brief-file: reads the brief from a file, and from stdin for -" {
+  printf '# Task\n- do x\n' > "$BATS_TEST_TMPDIR/b.md"
+  WORKTREES_AI_CMD=claude run_wt new feat-bff --brief-file "$BATS_TEST_TMPDIR/b.md"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$REPO/.worktrees/feat-bff/.planning/brief.md")" = $'# Task\n- do x' ]
+  grep -qF "Read .planning/brief.md and begin." <<<"$(tmux_pane0_cmd repo-feat-bff)"
+  run bash -c 'cd "$1" && "$2" new feat-bfs --brief-file - < "$3"' _ "$REPO" "$WT_BIN" "$BATS_TEST_TMPDIR/b.md"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$REPO/.worktrees/feat-bfs/.planning/brief.md")" = $'# Task\n- do x' ]
+  # a missing file is refused before anything is created
+  run_wt new feat-bfm --brief-file "$BATS_TEST_TMPDIR/nope.md"
+  [ "$status" -eq 1 ]
+  grep -qF "could not read the brief $BATS_TEST_TMPDIR/nope.md" <<<"$output"
+  [ ! -e "$REPO/.worktrees/feat-bfm" ]
+  ! git -C "$REPO" rev-parse --verify -q refs/heads/feat-bfm || false
+}
+
+@test "new --brief: a path to a file is refused, and nothing is created" {
+  printf '# Task\n' > "$BATS_TEST_TMPDIR/b.md"
+  run_wt new feat-bp --brief "$BATS_TEST_TMPDIR/b.md"
+  [ "$status" -eq 1 ]
+  grep -qF -- "--brief takes the brief's text; $BATS_TEST_TMPDIR/b.md is a file: use --brief-file $BATS_TEST_TMPDIR/b.md" <<<"$output"
+  [ ! -e "$REPO/.worktrees/feat-bp" ]
+  ! git -C "$REPO" rev-parse --verify -q refs/heads/feat-bp || false
+  ! tmux_session_exists repo-feat-bp || false
+  # glued, too
+  run_wt new feat-bp --brief="$BATS_TEST_TMPDIR/b.md"
+  [ "$status" -eq 1 ]
+  [ ! -e "$REPO/.worktrees/feat-bp" ]
+  # a path that names no file is text, and a multi-line brief naming one is too
+  run_wt new feat-bt --brief "$BATS_TEST_TMPDIR/b.md"$'\nthen read it'
+  [ "$status" -eq 0 ]
+  [ -f "$REPO/.worktrees/feat-bt/.planning/brief.md" ]
+}
