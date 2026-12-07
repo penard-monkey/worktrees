@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.174.0)
+     ~/.cache/worktrees/worktrees/fix-codex-lane-model-errors/repo
+
+  Tip: Use the desktop app. Run codex app to open it. It installs automatically if needed.
+
+⚠ Your ChatGPT model list doesn't include `astra`. Check the spelling or use /model to choose another model.
+
+⚠ Heads up, you have less than 10% of your 5h limit left. Run /status for a breakdown.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› re-run the search NOT WITH THOSE NAMES
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  astra high · ~/.cache/worktrees/worktrees/fix-codex-lane-model-errors/repo
+                                                                                              ⚠ 3 warnings · f2 to view
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

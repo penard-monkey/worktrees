@@ -11,6 +11,217 @@ Measured on Codex 0.174.0, Claude Code 2.1.337, worktrees 0.57.0, macOS. pi and
 kimi are not installed on this machine, so what is said of them is from reading
 code only (see "Not measured").
 
+
+## Revision 2 (2026-12-06, later): two screen proofs drifted, and no model name in worktrees
+
+Three additions from `(main)`, in order of urgency. This revision **supersedes**
+Slice 1's "exact slug + did you mean" and decisions 1 and 2 below; the rest of
+the document stands. Slice numbers: **slice 0 is new and goes first.**
+
+### A. What drifted on Codex 0.174.0 (measured; same root for both proofs)
+
+**0.174 draws the composer between two full-width `─` rules; 0.160.1 drew none.**
+Typed text now looks like:
+
+```
+09|› /model  choose what model and reasoning effort to use     <- popup row
+10|──────────────…                                              <- NEW: rule
+11|› /model                                                     <- the composer
+12|──────────────…                                              <- NEW: rule
+13|  GPT-6.2-Sol high · ~/…/repo                                 <- status row
+```
+
+(`crates/worktrees-core/tests/fixtures/codex-inline/0.174.0/`, with a README.)
+
+`codex::composer_on_screen` (`codex.rs:564-600`) walks the rows between the
+composer line and the status row and returns `None` on any row that is non-empty
+and does not start with two spaces ("hints do not belong to the input"). The
+rule below the composer is such a row. So:
+
+- **An empty composer still reads `Empty`** (it returns before that loop), and
+  **any typed or pasted text reads `None`**, never `Composer::Text`.
+- **`/model` from the chat** (`agents::command`, `agents.rs:2149-2180`): the
+  proof `command_ready` needs `Composer::Text(t)` equal to the line
+  (`prompt.rs:846-849`), gets `None` → `NotYet` for every poll, and gives up
+  with "/model was typed but could not be seen in the agent's prompt: nothing
+  was submitted — look at the host" (the owner's screenshot; audit seq 25919,
+  2330 ms). The popup row (`› /model  choose …`) is not the problem: it is
+  still found above the composer.
+- **A plain send** (`harness::submit_codex`, `harness.rs:1160-1206`): Enter is
+  armed only when `composer_settled` (two identical `Composer::Text` captures).
+  With text it is never true, so Enter is never pressed by worktrees and the
+  function returns `Unconfirmed` at `SEND_TIMEOUT_MS`. That matches the
+  owner's audit record (`agent_send`, ok, **8129 ms**, 68 bytes) and the chat's
+  "Typed, but not confirmed. Look at the terminal before sending it again."
+- **Both proofs drifted from the same cause.** Everything else that calls
+  `composer_on_screen` shares it: `composer_has_paste`, `prompt.rs:2195` and
+  `:2663` (the turn-shown and draft checks), `files.rs:844`.
+- **Not explained:** the lane DID take the message (the owner's screenshot).
+  In my scratch Codex a bracketed paste does not submit itself (three captures
+  over 4.5 s: the text sits in the composer, no turn starts), and worktrees
+  never presses Enter on this path. So something else pressed Enter or the pane
+  was in a state I did not reproduce (mid-turn: the status row is replaced by
+  `tab to queue message`; I did not run a turn). I do not know which. The
+  consequence is the same either way: **a "not confirmed" that tells the owner to
+  send again can double-deliver**, and the fix must not depend on my guess.
+- **A failed `/model` leaves `/model` in Codex's composer.** Measured: after the
+  proof fails, the text is still there; Esc closes only the popup; a second Esc
+  does nothing; Ctrl+C on that non-empty composer clears it (and on an EMPTY
+  composer would arm "quit", AGENTS.md's trap). The chat's "nothing was
+  submitted" is true but the line is not cleaned up, so the next `agent_send`
+  meets a drafted composer (and, with the proof broken, cannot read it).
+- **The `/model` trap, observed on the owner's own pane (not measured by me).**
+  Codex 0.174.0's effort list footer reads `enter default · s session · esc
+  back`. `~/.codex/config.toml` was rewritten at 16:47:48 and again at 17:00:01
+  local, right after the owner used `/model` in the pane (to `model =
+  "gpt-6.2-sol"`, `model_reasoning_effort = "high"`; Codex printed "Model changed
+  to gpt-6.2-sol high"). So Enter still SAVES the default and `s` is
+  session-only, as AGENTS.md says of 0.160.1. That also accounts for the mtime
+  I could not explain earlier.
+
+### Slice 0 (new, first, smallest, no owner decision): the chat's Codex screen proofs on 0.174
+
+- `codex::composer_on_screen` treats a row made only of `─` (or the box-drawing
+  rules, any length ≥ 8) between the composer and the footer as a border, not a
+  hint. Nothing else changes; rows above the composer are untouched, and a
+  0.160.1 screen, which has no rule, reads as before.
+- Fixtures: the `0.174.0/` captures (empty, typed, slash popup) as tests beside
+  the `0.160.1/` ones, both versions green. A mid-turn capture on 0.174 (the
+  `tab to queue message` status row, and a send that queues) is the one fixture
+  I could not take without a real turn; the slice's lane takes it with one tiny
+  prompt.
+- `docs/codex-manual-checks.md`: a row "composer proof: type, paste, `/model`
+  popup, send, queue" with the version it was last run on, re-run on every
+  Codex upgrade.
+- **How a future drift fails (fail-closed, but never invites a duplicate).**
+  `Unconfirmed` and every "could not be seen" refusal say what to do in the order
+  that prevents a double send: `Not confirmed: look at the terminal. If your
+  message is in the agent's input or is already being answered, do NOT send it
+  again; if the input is empty, send it once more.` The `/model` refusal becomes
+  `Codex's input could not be read, so /model was not run. Press Ctrl+C once in
+  the terminal to clear what is typed there, then try again — or change the
+  model with <the close-and-resume control, below>.` Both words are in
+  `prompt.rs`/`agents.rs`; one test pins that neither string contains "send it
+  again" without the "if … empty" condition.
+- Clean up on refusal: after a failed Codex command proof, worktrees clears
+  the draft it typed, by the same rule `agent_interrupt` uses for a restored
+  message (`Key::ClearInput`, only on a box proved non-empty and equal to the
+  line it typed; never on an empty box). Otherwise it says the line is still
+  there.
+
+### B. Future-proofing: no model name in worktrees
+
+Codex changes model names every few months (the incident: `astra` against
+`gpt-6.2-astra`; 5.6 retiring on 2026-12-23). worktrees will hold **no model or
+effort name**: not in code tables, not in tool descriptions, not in tests as
+live data. Its one source is Codex's own `~/.codex/models_cache.json`, which
+Codex refreshes itself (it rewrote itself during this session), read at every
+launch. Fields it has (measured): `slug`, `display_name`, `priority` (the
+picker's order), `visibility` (`list`/`hide`), `upgrade` (a retiring model's
+successor, e.g. `gpt-5.6-sol` → `gpt-6.2-sol`), `supported_reasoning_levels`,
+`default_reasoning_level`.
+
+**Resolution (replaces Slice 1's rule and decisions 1–2; this is now the
+recommendation):**
+
+1. An exact slug, or a display name case-insensitively → that model.
+2. A word that is a **family** (the `-`-separated token a slug ends with:
+   `astra`, `sol`, `luna`, `terra`) → the best-`priority` **visible** model in
+   that family. Always printed: `astra → gpt-6.2-astra (Codex's top GPT Astra)`,
+   in the tool result, the CLI and the app, so the caller sees what ran.
+3. A hidden model with an `upgrade` → follow it and say so: `gpt-5.6-sol is
+   retiring; using gpt-6.2-sol`. A hidden model with no successor → refused,
+   naming the visible ones.
+4. Anything else → refused with the visible ones named, nearest family first.
+
+**The trade-off.** The earlier recommendation (exact slug, "did you mean")
+guessed nothing, at the price of an agent's retry on every family word, and of
+every orchestrator carrying slugs that rot. The family rule costs one risk: the
+word moves when Codex ships a new Astra, so an unattended lane may run a newer
+model than the caller pictured. That is bounded by (a) it always being
+printed, (b) it being the model Codex itself ranks first for that family, which
+is what the owner's own picker would pick, and (c) an exact slug always pinning.
+Given the owner's concern that Codex will keep renaming, the cost of pinning
+everything is higher than the cost of drift, so the family rule is the
+recommendation; the exact-only rule stays available as a setting if the owner
+wants a pin-everything mode.
+
+**Never block on a bad catalog.** Missing, unparsable, stale or empty
+`models_cache.json` → launch with the word as given and a warning ("worktrees
+could not read Codex's model list; Codex will say if it refuses"), and let slice
+2's failed-start check catch a refusal. That check reads Codex's structured
+error **code** (`task_complete.error.codex_error_info == "model_not_found"`), not
+its wording, and relays Codex's message **word for word**. A catalog that parses
+but lacks the field a rule needs (no `priority`, no `upgrade`) degrades the
+same way: skip that rule, never refuse.
+
+**No names in descriptions or tables.** `choice::options_for("codex")` is filled
+from the catalog at runtime (visible models, in `priority` order, each with its
+levels). The MCP descriptions say "a model slug, display name or family word from
+Codex's own list; omit it for the user's Codex default" and show no example
+that is a model name. The effort levels are likewise read, never listed. Tests
+run on **copied catalogs pinned to their Codex version** (`tests/fixtures/
+codex-models/0.174.0.json`, the cache as captured), never on a hand-written
+list; `docs/codex-manual-checks.md` gets a re-run-on-upgrade row (recopy the
+cache, re-run the resolution tests, read the diff).
+
+### C. Change a running lane's model or effort by flags, not by screen (measured)
+
+Measured on 0.174.0 in the scratch repo, on the refused-start thread
+(`01a24dc0-db44-…`): `codex resume <thread> -m gpt-6.2-astra -c
+model_reasoning_effort=xhigh` (the argv worktrees builds, plus the trust `-c`):
+
+- the status row reads `GPT-6.2-Astra xhigh`;
+- the rollout appends `thread_settings_applied` with `model: gpt-6.2-astra`,
+  `reasoning_effort: xhigh` (the next turn will use them; a turn was not run);
+- the old turn history is intact above it;
+- **`~/.codex/config.toml` was identical before and after (same SHA, same
+  mtime, 17:00:01)**, so it saves nothing.
+
+So a chat model/effort control for Codex can be: wait for the lane to be idle
+(or at a turn boundary), close the sidecar, relaunch with `resume <thread> -m
+<slug> -c model_reasoning_effort=<x>` (`Codex::prepare` already resolves the
+thread id), and say "Codex restarted on gpt-6.2-astra xhigh; its conversation
+continues". It reads no Codex screen, drives no picker and cannot save a
+default. **Comparison with fixing the picker path:** driving `/model` means
+reading three screens (list, effort list, "Switch model?") that Codex redraws
+every release, pressing `s` (never Enter) on each, and proving each step; that
+is what broke here and costs a fixture per release. The restart costs the
+running turn (so it is offered only at idle, never mid-turn) and about the
+launch time. **Recommendation: build the restart as the chat's Codex model
+control, keep the `/model` picker path but behind Slice 0's fixed proofs and a
+`host_only` label, and stop extending it.** (`s` stays the only key worktrees
+presses in any Codex picker; AGENTS.md's trap is unchanged.) Not measured:
+whether a resumed thread mid-conversation (with tool history) accepts a model
+change without an error on its next turn.
+
+### D. Every screen-reading path that remains (principle 5)
+
+Each of these gets a version-pinned fixture directory (`<harness>/<version>/`),
+a row in `docs/codex-manual-checks.md` (or the harness's own file) with the
+version last run, and a refusal that says what to do, not "look at the host":
+the composer proof (type, paste, queue), the `/` popup, Codex's approval and
+question modals and trust prompt, the retirement modal, `Composer` empty/text,
+the status row's model+path parse (`composer_on_screen`'s footer finder, which
+also keys on `~/`-paths and breaks if the footer is reworded), and the effort
+list. A **drift test** per fixture dir: when Codex's version changes, a
+fixture-less version fails the manual-check row, not the user. Where a proof
+cannot be made, the refusal names the action ("ask the user to answer in the
+terminal; do not retry").
+
+### Decisions changed by this revision
+
+1. **Short names:** now **family resolution, always printed** (B). Exact-only
+   becomes an opt-in setting.
+2. **Hidden or retiring models:** follow `upgrade` and say so; refuse only when
+   there is no successor.
+3. **New:** the chat's Codex model control becomes close-and-resume by flags
+   (C). The owner decides whether a mid-turn lane is refused (my proposal) or
+   queued until idle.
+4. **New:** whether Slice 0 ships alone and first as its own PR (my
+   recommendation: yes, it is a few lines in `composer_on_screen`, plus
+   fixtures and the words, and the owner is hitting both failures now).
+
 ## What happened
 
 `create_worktree {provider: "codex", model: "astra", brief}` answered success:
@@ -214,7 +425,7 @@ model turn ran except the refused ones (they cost nothing).
 
 Each slice is separable; 1 and 2 fix the owner's report, 3 closes the effort gap.
 
-### Slice 1 — refuse an unknown Codex model, naming the real ones
+### Slice 1 — resolve or refuse a Codex model from Codex's own list (see Revision 2: family resolution replaces the exact-slug rule below)
 
 - A reader in `worktrees_core::codex` beside `model_efforts`:
   `models() -> Vec<CodexModel { slug, display_name, visible, efforts: Vec<String>, default_effort }>`
