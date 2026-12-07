@@ -174,11 +174,15 @@ impl Dir {
     }
 }
 
-#[cfg(target_os = "macos")]
+// Every Apple target (macOS, iOS and its simulator, tvOS, watchOS, visionOS)
+// spells it `__error`; `__errno_location` is Linux's. Keyed on the OS alone,
+// iOS fell to the Linux arm and worktrees-core stopped compiling for the
+// iPhone app, which depends on worktrees-remote.
+#[cfg(target_vendor = "apple")]
 unsafe fn errno() -> *mut libc::c_int {
     unsafe { libc::__error() }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_vendor = "apple"))]
 unsafe fn errno() -> *mut libc::c_int {
     unsafe { libc::__errno_location() }
 }

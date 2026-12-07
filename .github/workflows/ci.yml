@@ -72,6 +72,17 @@ jobs:
           # Without this line they compile only when someone runs cargo test by
           # hand — a broken test module shipped once because of exactly that.
           cargo test -p worktrees-cli --locked
+      # The iPhone app (worktrees-ios) depends on worktrees-remote by git, so
+      # worktrees-core must compile for iOS as well. Nothing else here builds
+      # for it, and an errno gate that sent iOS down Linux's
+      # `__errno_location` (#706) broke it from 0.54.0 to 0.58.0 without a
+      # red run. `check` is enough: what breaks there is a compile error.
+      - name: worktrees-remote compiles for iOS (device + simulator)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo check -p worktrees-remote --locked --target aarch64-apple-ios
+          cargo check -p worktrees-remote --locked --target aarch64-apple-ios-sim
 
   # Default gate: the bats suite against the Rust binary (the shipped engine).
   test:
