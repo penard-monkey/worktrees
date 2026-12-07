@@ -1,4 +1,4 @@
-//! The 334 commands, each with its exposure, capability and objects, in ONE
+//! The 335 commands, each with its exposure, capability and objects, in ONE
 //! table.
 //!
 //! A row is `name: Exposure [capability, object, …] => body`, and the macro
@@ -1603,7 +1603,7 @@ mod tests {
         Args(v.as_object().cloned().unwrap_or_default())
     }
 
-    /// 334 rows, no duplicates: the command layer's (143 at the extraction;
+    /// 335 rows, no duplicates: the command layer's (143 at the extraction;
     /// host policy's three getters, Kimi's six, the slots pair and
     /// `privacy_denial` since),
     /// Phase 2 slice 5's sixteen — the device rows, pairing and step-up —
@@ -1644,7 +1644,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 334, "the table has 334 commands");
+        assert_eq!(TABLE.len(), 335, "the table has 335 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -1966,6 +1966,7 @@ mod tests {
         ("set_default_profile", "id", "a profile id (a console act)"),
         ("set_project_profile", "id", "a profile id; the project is `repo`, declared"),
         ("skill_install_local", "path", "any directory the user picks to install a skill FROM (a console act)"),
+        ("project_request_approve", "location", "the folder a clone or a new repository goes into (a console act): the body refuses one in a project's tree, a private project, the workspaces' or the ideas folder, and a target that exists (`projectrequests::new_target`)"),
         ("open_docs_viewer", "place", "the place's branch and dirty state for the page header; addresses nothing"),
         ("workspace_rename", "id", "a named workspace's id: workspaces.json is the host's (a console act)"),
         ("workspace_remove", "id", "a named workspace's id (a console act)"),
@@ -2089,7 +2090,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 146), ("stream", 10), ("instruct", 8), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 147), ("stream", 10), ("instruct", 8), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();
