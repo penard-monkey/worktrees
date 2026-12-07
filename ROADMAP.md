@@ -5,6 +5,14 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Project requests: what the review left open (feat/chat-project-powers).**
+  - Approve's clone has no progress and no cancel: a large clone reads
+    "Working…" until it ends. `clone_project` has `CLONE_JOBS` for both;
+    `approve_in` takes a cancel flag nobody can set yet.
+  - A person's rule in a workspace's `.claude/settings.json` identical to
+    one of the engine's is taken for the engine's and goes with it.
+  - The workspace row shows no count of pending requests (struck from §11.1).
+  _From: the review of feat/chat-project-powers, 2026-12-06_
 - **Leftovers and orphans: what is not proved (#778).**
   - The booted-simulator line (`xcrun simctl shutdown <udid>`) was never seen
     with a simulator booted: the UDID is read from the process's command and

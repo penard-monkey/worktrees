@@ -82,6 +82,36 @@ pub struct Request {
     pub root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<String>,
+    /// Who asked, as the app names it: a workspace chat (`chat` is its id) or
+    /// an idea conversation (`chat` is the conversation's id). Absent in a
+    /// request an older build filed: a chat, by an unknown title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asker: Option<Asker>,
+}
+
+/// The conversation that asked.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub struct Asker {
+    /// `chat` or `idea`.
+    pub kind: String,
+    /// Its title when it asked.
+    pub title: String,
+    /// For an idea conversation, its idea's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idea: Option<String>,
+}
+
+impl Request {
+    /// What a workspace's project entry records of this request's asker.
+    pub fn added_by(&self) -> crate::workspaces::AddedBy {
+        let a = self.asker.clone().unwrap_or_default();
+        crate::workspaces::AddedBy {
+            kind: if a.kind.is_empty() { "chat".into() } else { a.kind },
+            id: self.chat.clone(),
+            title: a.title,
+            at: crate::desksessions::now_iso(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq, Eq)]
@@ -102,6 +132,19 @@ pub fn read_at(p: &Path) -> Result<RequestsFile, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(RequestsFile::default()),
         Err(e) => Err(format!("{}: {e}", p.display())),
     }
+}
+
+/// Every workspace's pending requests, oldest first: what the app shows and
+/// announces.
+pub fn pending_at(ws_file: &Path) -> Result<Vec<Request>, String> {
+    let mut v: Vec<Request> = read_at(&path_beside(ws_file))?.requests.into_iter().filter(|r| r.state == State::Pending).collect();
+    v.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(v)
+}
+
+/// One request of `ws`, by id.
+pub fn find_at(ws_file: &Path, ws: &str, id: &str) -> Result<Request, String> {
+    list_at(ws_file, ws)?.into_iter().find(|r| r.id == id).ok_or_else(|| format!("request {id} is not one of this workspace's (answered and cleared, or never made)"))
 }
 
 /// One workspace's requests, newest first.
@@ -239,6 +282,12 @@ pub fn check(ask: &Ask, refused: &[PathBuf]) -> Result<(What, String), String> {
 /// Record a checked request from `chat` for `ws`. The same pending request
 /// asked again is the one already there (a retried call makes no second).
 pub fn add_at(ws_file: &Path, ws: &str, chat: &str, what: What, why: String) -> Result<(Request, bool), String> {
+    add_by_at(ws_file, ws, chat, None, what, why)
+}
+
+/// [`add_at`], saying who asked.
+pub fn add_by_at(ws_file: &Path, ws: &str, chat: &str, asker: Option<Asker>, what: What, why: String) -> Result<(Request, bool), String> {
+    let asker = asker.map(|a| Asker { title: one_line(&a.title, 120), ..a });
     edit_at(ws_file, |f| {
         if let Some(r) = f.requests.iter().find(|r| r.ws == ws && r.state == State::Pending && r.what == what) {
             return Ok((r.clone(), false));
@@ -259,6 +308,7 @@ pub fn add_at(ws_file: &Path, ws: &str, chat: &str, what: What, why: String) -> 
             state: State::Pending,
             root: None,
             answered: None,
+            asker,
         };
         f.requests.push(r.clone());
         Ok((r, true))

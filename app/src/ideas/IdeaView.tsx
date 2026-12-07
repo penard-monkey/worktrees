@@ -23,6 +23,9 @@ export function IdeaView(props: {
   rows: readonly DocLite[];
   workspaces: readonly Workspace[];
   navButtons: ReactNode;
+  /** The project requests this idea's conversations made that wait on the
+   *  person (ProjectRequests.tsx), above the conversation. */
+  requests?: ReactNode;
   children: ReactNode | ((tools: IdeaDocTools) => ReactNode);
   actions: IdeaActsHost;
   documentId: string | null;
@@ -104,6 +107,7 @@ export function IdeaView(props: {
         </div>
       </header>}
       {props.active && notice && <p className="idraw-notice" role="status">{notice}</p>}
+      {props.active && props.requests}
       <div className={props.active ? "idea-room" : "idea-view-pass"}>
         <div className={props.active ? `idea-work${props.talk ? " with-chat" : ""} doc-${props.chatPrefs.dockSide}` : "idea-view-pass"}>
           {props.active && props.id && props.talk && <IdeaChat key={props.id} ideaId={props.id} dir={dir} sessions={sessions}

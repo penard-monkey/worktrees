@@ -34,7 +34,7 @@ export type WsParts = {
 };
 
 /** One of the workspace's projects, as the Overview lists it. */
-export type WsProjectRow = { root: string; name: string; registered: boolean; places: number; working: number; waiting: number };
+export type WsProjectRow = { root: string; name: string; registered: boolean; places: number; working: number; waiting: number; addedBy?: string | null };
 
 /** "Link an idea ▸" and its list, and New idea beside it. */
 export function LinkIdea(props: Pick<WsParts, "linkable" | "arm" | "linkIdea" | "newIdea">) {
@@ -110,7 +110,7 @@ function ProjectsCard(props: { projects: WsProjectRow[]; takeOut(root: string): 
           <div key={p.root} className="ws-ov-row" data-testid="ws-ov-here" data-root={p.root} data-registered={p.registered || undefined}>
             <span className="ws-ov-item">
               <span className="ws-ov-name" title={p.root}>{p.name}</span>
-              <span className="ws-ov-detail">{p.registered ? placeWords(p) : "not registered"}</span>
+              <span className="ws-ov-detail">{p.registered ? placeWords(p) : "not registered"}{p.addedBy ? <span data-testid="ws-ov-added-by"> · added by {p.addedBy}</span> : null}</span>
             </span>
             {!p.registered && <button className="ctrl sm" data-testid="ws-ov-take-out" title="Take it out of this workspace" onClick={() => props.takeOut(p.root)}>Take it out</button>}
           </div>

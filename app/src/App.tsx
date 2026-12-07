@@ -83,7 +83,7 @@ import { type DocLite, type WsParts } from "./WorkspaceOverview";
 
 import { ChatDot, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
 import { NavIdeaConvs } from "./IdeaConv";
-import { useProjectRequests, type ProjReq } from "./ProjectRequests";
+import { askerName, ProjectRequestsCard, RequestToasts, usePendingRequests, useProjectRequests, type ProjReq } from "./ProjectRequests";
 import { ideaNavRows, liveIdeaConvs, useIdeaConvs, type IdeaConvRow } from "./ideaconvs";
 import { PickPlaceWs, WorkspaceDock, type DockDoc } from "./WorkspaceDock";
 import { useWsChats } from "./useWsChats";
@@ -6181,7 +6181,7 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ideasOn]);
   // ── a workspace chat's project requests (slice 3) ──
-  const projReqs = useProjectRequests(wsChatsOn && !!wsShown, wsShown?.id ?? null);
+  const projReqs = useProjectRequests((wsChatsOn || ideasOn) && !!wsShown, wsShown?.id ?? null);
   const [reqBusy, setReqBusy] = useState<string | null>(null);
   // A dialog closed without its work done leaves the request pending.
   useEffect(() => { if (!npOpen && !cloneOpen && !addAsk) setReqFor(null); }, [npOpen, cloneOpen, addAsk]);
@@ -6209,11 +6209,37 @@ function App() {
       setReqFor({ ws: r.ws, id: r.id });
     } catch (e) { fail(e); }
   };
+  /** Approve: the whole act in one click (`project_request_approve`), into the
+   *  folder a new project would go to. */
+  const approveRequest = async (r: ProjReq) => {
+    setReqBusy(r.id);
+    try {
+      const done = await invoke<{ root: string; project?: string | null }>("project_request_approve", { id: r.ws, req: r.id, location: defaultLocation });
+      setNotice(`${done.project ?? done.root} is in ${wsById(r.ws)?.name ?? "the workspace"}: its chats can act on it and read it now.`);
+      setWsList(await invoke<WsList>("workspaces_list"));
+      void refresh();
+    } catch (e) { fail(e); }
+    setReqBusy(null);
+    void projReqs.refresh();
+  };
   const declineRequest = async (r: ProjReq) => {
     setReqBusy(r.id);
     try { await invoke("project_request_answer", { id: r.ws, req: r.id, answer: "decline" }); } catch (e) { fail(e); }
     setReqBusy(null);
     void projReqs.refresh();
+  };
+  // Every pending request, pushed by serve; a new one is announced: the
+  // system's notification while the window is hidden, a toast either way.
+  const reqName = (r: ProjReq) => askerName(r, (c) => chatNavName(r.ws, c));
+  const pendingReqs = usePendingRequests(wsChatsOn || ideasOn, (r) => {
+    if (notifyMode.current !== "off" && document.visibilityState === "hidden") notify("A project is asked for", `${reqName(r)}: ${r.why}`);
+    void projReqs.refresh();
+  });
+  /** Open a request where it was asked: its chat, else its workspace's Overview. */
+  const openRequest = (r: ProjReq) => {
+    pendingReqs.dismiss(r.id);
+    if (r.asker?.kind !== "idea" && wsChats.of(r.ws)?.chats.some((c) => c.id === r.chat)) openChat(r.ws, r.chat);
+    else void showWs(r.ws, "overview");
   };
   /** A partial request: the project exists, only the membership is left. */
   const addRequestMember = async (r: ProjReq) => {
@@ -8643,6 +8669,9 @@ function App() {
           memoryChanged={() => void wsMem.refresh(wsShown.id)}
           openTerminalApp={(session) => { invoke("open_terminal", { cmd: settings.terminal_cmd, session }).catch((e) => fail(e)); }}
           mcp={(() => { const words = mcpWords(mcpStatus?.state); return words ? { words, setUp: () => openSettings({ cat: "claude", focus: "mcp-server" }) } : null; })()}
+          requests={<ProjectRequestsCard here rows={pendingReqs.rows.filter((r) => r.ws === wsShown.id && r.chat === wsConv)} wsName={wsShown.name}
+            chatName={(c) => chatNavName(wsShown.id, c) ?? "This chat"} busy={reqBusy}
+            approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} />}
           onError={fail} />
       ) : null;
   /** What the workspace view's tabs do with its ideas. */
@@ -10020,6 +10049,8 @@ function App() {
           projReqs={projReqs}
           reqBusy={reqBusy}
           reviewRequest={reviewRequest}
+          approveRequest={approveRequest}
+          pendingReqs={pendingReqs}
           declineRequest={declineRequest}
           addRequestMember={addRequestMember}
           ws={ws}
@@ -10133,6 +10164,7 @@ function App() {
           same coordinates the undo banner sat exactly on top of the note it
           was supposed to accompany. Undo first in DOM = above on screen. */}
       {groupChatOn && <GuestToasts />}
+      <RequestToasts rows={pendingReqs.fresh} chatName={reqName} open={openRequest} dismiss={pendingReqs.dismiss} />
       {groupChatOn && <ShareDialogHost />}
       {groupChatOn && joining && <JoinDialog groupChat={groupChatOn} onClose={() => setJoining(false)} />}
       {(err || notice || undo || planHint || wsMoved) && (

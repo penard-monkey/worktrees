@@ -94,8 +94,11 @@ export type WorkspaceContentProps = {
   showChange: (id: string, commit: string | null) => Promise<void>;
   followDoc: (to: DocTarget) => void;
   projReqs: { rows: ProjReq[]; refresh: () => Promise<void>; };
+  /** Every pending request, from serve's push. */
+  pendingReqs: { rows: ProjReq[] };
   reqBusy: string | null;
   reviewRequest: (r: ProjReq) => Promise<void>;
+  approveRequest: (r: ProjReq) => Promise<void>;
   declineRequest: (r: ProjReq) => Promise<void>;
   addRequestMember: (r: ProjReq) => Promise<void>;
   ws: Workspace | null;
@@ -190,6 +193,8 @@ export function WorkspaceContent({
   projReqs,
   reqBusy,
   reviewRequest,
+  approveRequest,
+  pendingReqs,
   declineRequest,
   addRequestMember,
   ws,
@@ -279,12 +284,12 @@ export function WorkspaceContent({
                       <IdeaConvLines rows={ideaNavRows(ideaConvs.rows(wsShown.id)).rows} ago={ago} open={openIdeaConv} />
                     </> : null}
                     chatCount={(wsChats.of(wsShown.id)?.chats.length ?? 0) + ideaConvs.rows(wsShown.id).length}
-                    requests={wsChatsOn ? <ProjectRequestsCard rows={projReqs.rows} wsName={wsShown.name} chatName={(c) => chatNavName(wsShown.id, c) ?? "A chat"}
-                      busy={reqBusy} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
+                    requests={wsChatsOn || ideasOn ? <ProjectRequestsCard rows={projReqs.rows} wsName={wsShown.name} chatName={(c) => chatNavName(wsShown.id, c) ?? "A chat"}
+                      busy={reqBusy} approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
                     newChat={() => void startChat(wsShown.id)}
                     projects={wsShown.projects.map((p) => {
                       const places = (ws?.projects.find((v) => v.root === p.root)?.snapshot?.places ?? []);
-                      return { root: p.root, name: basename(p.root), registered: p.registered, places: places.length,
+                      return { root: p.root, name: basename(p.root), registered: p.registered, places: places.length, addedBy: p.added_by?.title || null,
                         working: places.filter((x) => activityOf(x) === "busy").length, waiting: places.filter((x) => activityOf(x) === "waiting").length };
                     })}
                     takeOut={(root) => wsRemoveProject(wsShown.id, root)}
@@ -310,6 +315,11 @@ export function WorkspaceContent({
                 openTab={() => { if (wsShown) void showWs(wsShown.id, wsTabNow, wsTabNow === "memory" ? { doc: "MEMORY.md" } : { here: true }); }}
                 doc={(mainDoc || ideaOpen) && (
                   <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
+                    requests={pendingReqs.rows.filter((r) => r.asker?.kind === "idea" && r.asker.idea === ideaOpen).length > 0 ? <ProjectRequestsCard here
+                      rows={pendingReqs.rows.filter((r) => r.asker?.kind === "idea" && r.asker.idea === ideaOpen)}
+                      wsName={pendingReqs.rows.find((r) => r.asker?.idea === ideaOpen)?.workspace ?? "its workspace"}
+                      chatName={() => "A conversation"} busy={reqBusy}
+                      approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} /> : null}
                     actions={ideaActions} documentId={ideasOn && docShown && !diskOpen && mainDoc && mainDoc.tab !== "memory" ? mainDoc.name : null}
                     documentOpen={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id); }}
                     documentLanded={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id, undefined, undefined, true); }}

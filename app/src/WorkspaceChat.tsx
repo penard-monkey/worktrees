@@ -314,6 +314,9 @@ export function WorkspaceChatColumn(props: {
   /** Why this chat has no worktrees tools (`mcpWords`), and the way to set
    *  the server up; null when it has them. */
   mcp?: { words: string; setUp(): void } | null;
+  /** The project requests this chat made that wait on the person
+   *  (ProjectRequests.tsx), shown above its transcript. */
+  requests?: React.ReactNode;
 }) {
   const { ws, info, conv, live } = props;
   const row = props.rows.find((r) => r.chat.id === conv) ?? null;
@@ -413,6 +416,7 @@ export function WorkspaceChatColumn(props: {
           {term && running && now && <span>{now.state === "waiting" ? "The fold is waiting on your answer." : now.state === "checking" ? "Checking the fold…" : "Folding into memory…"}</span>}
         </div>
       )}
+      {props.requests}
       {said && (
         <div className="wsc-said" role="alert" data-testid="ws-chat-said">
           <span>{said.replace(/^./, (x) => x.toUpperCase()).replace(/([^.!?])$/, "$1.")}</span>

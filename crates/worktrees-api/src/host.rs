@@ -203,6 +203,7 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     // The workspaces' memories: a `readdir` a folder and an `lstat` an entry a
     // tick, and a commit after a quiet minute (`memory::tick`).
     let mut memory_watch = crate::memory::MemoryWatch::default();
+    let mut requests_watch = crate::projectrequests::Watch::default();
     // One `Ctx` for the thread's whole life, and the registries out of it: the
     // dot poll is the hottest reader of both and must not re-resolve them 20
     // times a minute.
@@ -388,7 +389,11 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
         }
         // After the chats, so who is live is read in the same beat.
         let live = last_chats.as_ref().map(crate::watch::WorkspaceSessions::by_workspace).unwrap_or_default();
+        // Project requests: pushed when the file moves, and the live read
+        // rules of each workspace with a running chat kept with its projects.
+        let with_chats: Vec<String> = live.keys().cloned().collect();
         crate::memory::tick(&pollctx, &mut memory_watch, live);
+        crate::projectrequests::tick(&pollctx, &mut requests_watch, &with_chats);
         // Every harness without a probe file, read once each (`harness_feed`:
         // codex's rollouts, pi's session files).
         let lanes: Vec<(&'static str, LaneTick)> = provider::PROVIDERS
