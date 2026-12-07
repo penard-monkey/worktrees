@@ -618,7 +618,6 @@ export function Companion() {
   type IdeaDrag = { kind: "idea"; id: string } | { kind: "ideas"; ids: string[] };
   type IdeaTarget = { kind: "onto"; id: string } | { kind: "new"; ids: string[] };
   const ideaRows = listing?.ideas ?? [];
-  const rowOf = (id: string) => ideaRows.find((i) => i.id === id) ?? null;
   const { drag, arm: armDrag } = useNavDrag<IdeaTarget, IdeaDrag>({
     scrollRef: listRef,
     resolve: (item, x, y) => {
@@ -628,11 +627,11 @@ export function Companion() {
         const c = el?.closest("[data-drop-new]") ? combineDrop(item.ids) : null;
         return c ? { kind: "new", ids: c } : null;
       }
-      // Relate / merge are between ideas: a plan is neither side of them.
-      if (rowOf(item.id)?.kind === "plan") return null;
+      // A plan is a document like any other here (no Plan panel since
+      // 2026-12-06): either side of the same Relate / Merge chooser.
       const row = el?.closest<HTMLElement>("[data-idea]");
       const ontoRow = row ? ideaRows.find((i) => i.id === row.dataset.idea) ?? null : null;
-      const onto = ontoRow && ontoRow.kind !== "plan" ? ideaDrop(item.id, ontoRow) : null;
+      const onto = ontoRow ? ideaDrop(item.id, ontoRow) : null;
       return onto ? { kind: "onto", id: onto } : null;
     },
     commit: (item, target) => {

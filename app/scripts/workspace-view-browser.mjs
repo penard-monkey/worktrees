@@ -435,6 +435,23 @@ async function relaunch(page, tag) {
   }
 }
 
+/** Ideas on, chats off, the dock open on the Overview: with no Memory beside
+ *  it, the ideas and projects stay in the centre and do not move to the dock. */
+async function ideasOnly(page, tag, name) {
+  await boot(page, ["beta_ideas"]);
+  await pickWs(page);
+  await page.waitForSelector("[data-testid=ws-overview]");
+  await page.click("[data-dock-tab=ideas]");
+  await tab(page, "overview");
+  ok(await until(page, () => document.querySelector("[data-testid=ws-dock]")?.dataset.panel === "overview"), `${tag} the dock is open on the Overview`);
+  const where = await page.evaluate(() => ["ws-ov-card-ideas", "ws-ov-card-projects"].map((t) => {
+    const e = document.querySelector(`[data-testid=${t}]`);
+    return !e ? "none" : e.closest("[data-testid=ws-dock]") ? "dock" : e.closest("[data-testid=ws-overview]") ? "centre" : "elsewhere";
+  }));
+  ok(where.join() === "centre,centre", `${tag} chats off: Ideas and Projects stay in the centre (${where.join()})`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsv-ideas-only-dock-${name}.png` });
+}
+
 async function layout(page, tag, name) {
   await setup(page, ["beta_ideas", "beta_workspace_chats"]);
   for (const [w, h] of [[1600, 1000], [1440, 900], [1200, 800], [900, 700]]) {
@@ -496,7 +513,7 @@ async function themes(page, tag, name) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
-  for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, layout, themes]) {
+  for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, ideasOnly, layout, themes]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     const errors = [];

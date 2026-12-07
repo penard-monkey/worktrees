@@ -174,6 +174,7 @@ export function WorkspaceOverview(props: WsParts & {
       <ProjectsCard projects={props.projects} takeOut={props.takeOut} addProject={props.addProject} />
     </div>
   );
+  const toDock = props.chatsOn ? props.dock : null;
   return (
     <div className="wsf-ov" data-testid="ws-overview">
       {props.error && <p className="ws-ov-err" role="alert">{props.error}</p>}
@@ -190,8 +191,10 @@ export function WorkspaceOverview(props: WsParts & {
             <Card name="Memory" testId="ws-ov-card-memory" className="wsf-card-tall" side={props.memorySide} act={<button className="ctrl sm" data-testid="ws-ov-memory-open" onClick={() => props.showTab("memory")}>Open ▸</button>}>{props.memory}</Card>
           </div>
         )}
-        {!props.dock && reference}
-        {props.dock && createPortal(<div className="wsf-scroll wsf-ov-reference">{reference}</div>, props.dock)}
+        {/* The reference moves to an open dock only beside Memory: with chats
+            off it is all the Overview has, and the centre would be empty. */}
+        {!toDock && reference}
+        {toDock && createPortal(<div className="wsf-scroll wsf-ov-reference">{reference}</div>, toDock)}
       </div>
     </div>
   );

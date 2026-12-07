@@ -85,9 +85,6 @@ const fetched = async (page) => [...(asked.get(page) ?? [])].some((u) => /codemi
 /** A workspace with two ideas, its overview open, and a plan document (made
  *  from one of them, linked nowhere: a plan is not drawn in a workspace). */
 async function setup(page, query = "") {
-  // The dev server loads every module as its own resource, past the default
-  // buffer of 250 entries, after which `fetched` could see no editor arrive.
-  await page.addInitScript(() => performance.setResourceTimingBufferSize(100000));
   await page.addInitScript((s) => {
     if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(s));
   }, { places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, nav_view: "workspaces", beta_ideas: true });

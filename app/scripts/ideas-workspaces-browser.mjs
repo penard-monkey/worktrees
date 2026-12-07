@@ -91,6 +91,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.keyboard.press("Escape");
     if (screenshots) await page.screenshot({ path: `${screenshots}/companion-plan-doc-${name}.png` });
   });
+  // Chromium only: Playwright's WebKit mouse never brings the chooser up in
+  // this window, between two plain ideas either (measured 2026-12-06), so it
+  // cannot say anything about a plan.
+  if (name === "chromium") await check("a plan and an idea dragged onto each other ask Relate / Merge, as two ideas do", async () => {
+    const plan = await call(page, "plan_make", { ideas: [idea], title: "Dragged plan" });
+    const other = "01JC8Z4K3M9QX2T7VB00000902";
+    await page.locator(`[data-idea="${plan.id}"]`).waitFor();
+    const drag = async (from, onto) => {
+      const a = await page.locator(`[data-idea="${from}"] .ix-row-main`).boundingBox();
+      const b = await page.locator(`[data-idea="${onto}"] .ix-row-main`).boundingBox();
+      await page.mouse.move(a.x + 20, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 20, b.y + b.height / 2, { steps: 12 });
+      await page.mouse.up();
+    };
+    for (const [from, onto, what] of [[plan.id, other, "a plan onto an idea"], [other, plan.id, "an idea onto a plan"]]) {
+      await drag(from, onto);
+      const chooser = page.getByTestId("ideas-chooser");
+      await chooser.waitFor().catch(() => { throw new Error(`${what}: no chooser`); });
+      assert.equal(await chooser.getByTestId("ideas-choose-relate").count() + await chooser.getByTestId("ideas-choose-merge").count(), 2, `${what}: Relate and Merge`);
+      await page.keyboard.press("Escape");
+      await chooser.waitFor({ state: "detached" });
+    }
+  });
   await check("shows the idea's workspaces as chips: open in the main window, unlink", async () => {
     const [everything, tools] = await list(page);
     // Everything holds the idea; Tools holds nothing.
