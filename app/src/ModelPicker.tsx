@@ -18,8 +18,35 @@ export type ModelOption = {
   ready: boolean;
   reason: ModelReason | null;
   source: string;
-  meta: { context?: string; max_out?: string; thinking?: boolean; images?: boolean };
+  meta: { context?: string; max_out?: string; thinking?: boolean; images?: boolean; efforts?: string[]; default_effort?: string };
 };
+
+/** The reasoning efforts `model` takes (`--effort`): its own row's list; for
+ *  the CLI's default model, Claude's levels (the same for every alias) and
+ *  none for Codex, whose default model the client does not know. */
+export function effortsFor(opts: ModelOption[] | null, model: string, harness: Harness): { levels: string[]; dflt?: string } {
+  if (!opts) return { levels: [] };
+  const row = model ? opts.find((o) => modelArg(o) === model) : harness === "claude" ? opts[0] : undefined;
+  return { levels: row?.meta.efforts ?? [], dflt: row?.meta.default_effort };
+}
+
+/** An effort `<select>`: "the model's default", then its levels. */
+export function EffortPicker({ levels, dflt, value, onChange, testid, disabled }: {
+  levels: string[];
+  dflt?: string;
+  value: string;
+  onChange: (e: string) => void;
+  testid?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <select className="np-input" data-testid={testid} disabled={disabled} aria-label="reasoning effort"
+      value={levels.includes(value) ? value : ""} onChange={(e) => onChange(e.currentTarget.value)}>
+      <option value="">{dflt ? `the model's default (${dflt})` : "the model's default"}</option>
+      {levels.map((l) => <option key={l} value={l}>{l}</option>)}
+    </select>
+  );
+}
 
 export const REASON_TEXT: Record<ModelReason, string> = {
   no_credentials: "not signed in",

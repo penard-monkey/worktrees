@@ -852,6 +852,10 @@ pub fn codex_tick(watch: &Watch, sessions: &str) -> LaneTick {
         &mut watched,
         |cwd| worktrees_core::codex::latest_rollout(cwd).map(|r| codex_tail(&r)).unwrap_or_default(),
         |targets| activity::codex_panes(sessions, targets),
+        |session| match worktrees_core::codexlane::mode(session) {
+            Some(worktrees_core::codexlane::Mode::AppServer { .. }) => worktrees_core::codexdrive::info(session),
+            _ => None,
+        },
     );
     // Keep the models this tick read, but never over an entry a snapshot
     // changed meanwhile (a session that went down, a new one recorded).
@@ -870,6 +874,7 @@ fn codex_tick_in(
     watched: &mut HashMap<String, CodexWatched>,
     read: impl Fn(&str) -> (Option<String>, Option<worktrees_core::codex::Turn>),
     capture: impl FnOnce(&[(String, String)]) -> Vec<(String, activity::CodexPane)>,
+    drive: impl Fn(&str) -> Option<worktrees_core::codexdrive::Info>,
 ) -> LaneTick {
     let mut out = LaneTick::default();
     let mut turns: Vec<(String, Option<worktrees_core::codex::Turn>)> = Vec::new();
@@ -879,6 +884,19 @@ fn codex_tick_in(
         if model != w.model {
             w.model = model;
             out.models_moved = true;
+        }
+        // A lane on its own app-server: its thread's status, never its
+        // screen (`activity::codex_activity` reads it the same way).
+        if let Some(i) = drive(&w.session) {
+            match (&i.status, i.status.waiting()) {
+                (_, Some(_)) => out.waiting.push(cwd.clone()),
+                (worktrees_core::codexdrive::Status::Active { .. }, None) => out.busy.push(cwd.clone()),
+                _ => {}
+            }
+            if let (worktrees_core::codexdrive::Status::Idle, (_, Some(at))) = (&i.status, activity::codex_state(turn.as_ref(), None)) {
+                out.done.push((cwd.clone(), at));
+            }
+            continue;
         }
         if activity::codex_needs_pane(turn.as_ref()) {
             wanted.push((cwd.clone(), w.session.clone()));
@@ -1632,11 +1650,37 @@ mod tests {
             names.sort();
             assert_eq!(names, ["busy", "fresh", "metadata"], "only busy and turnless sessions cost captures");
             targets.iter().map(|(cwd, _)| (cwd.clone(), activity::CodexPane::Waiting)).collect()
-        });
+        }, |_| None);
         let merged = merge_activity(vec![], vec![], [&tick]);
         assert_eq!(merged.waiting, ["busy", "fresh", "metadata"]);
         assert_eq!(tick.done, [("done".into(), 12)]);
         assert!(merged.busy.is_empty());
+    }
+
+    /// A lane on its own app-server is read from its thread's status: its
+    /// screen is never captured, a waiting flag is amber, and an idle thread
+    /// dates its last turn from the rollout.
+    #[test]
+    fn a_driven_codex_lane_dots_from_its_server_and_is_never_captured() {
+        use worktrees_core::codex::Turn;
+        use worktrees_core::codexdrive::{Info, Status};
+        let mut watched = HashMap::from_iter(["asking", "working", "idle"].map(|cwd| (cwd.into(), CodexWatched { session: format!("repo-{cwd}"), model: None })));
+        let info = |status| Some(Info { thread: "t".into(), status, model: None, effort: None });
+        let tick = codex_tick_in(
+            &mut watched,
+            |cwd| (None, if cwd == "idle" { Some(Turn::Done { at: Some(7), turn_id: None }) } else { Some(Turn::Busy) }),
+            |targets| {
+                assert!(targets.is_empty(), "captured {targets:?}");
+                vec![]
+            },
+            |session| match session {
+                "repo-asking" => info(Status::Active { flags: vec!["waitingOnApproval".into()] }),
+                "repo-working" => info(Status::Active { flags: vec![] }),
+                _ => info(Status::Idle),
+            },
+        );
+        assert_eq!((tick.waiting.clone(), tick.busy.clone()), (vec!["asking".to_string()], vec!["working".to_string()]));
+        assert_eq!(tick.done, [("idle".into(), 7)]);
     }
 
     /// The dwell guard: a place must be seen busy on two consecutive ticks

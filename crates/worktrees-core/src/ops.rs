@@ -327,6 +327,8 @@ fn ai_launch_inner(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> crat
                 planning: Vec::new(),
                 prompt_hook: Vec::new(),
                 model: None,
+                effort: None,
+                notes: Vec::new(),
                 resume: false,
                 resume_id: None,
                 session_id: None,
@@ -484,6 +486,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
     // Held from the deciding live-agent count until `new-session` returns, so
     // parallel launches from any process count each other's sessions (`guard`).
     let mut machine_lock: Option<std::fs::File> = None;
+    let mut launched_at: i64 = 0;
     // The harness's last word on a launch that will CREATE its session — before
     // the other agent is closed below, so a refused launch (pi's model host is
     // down, its node is too old) leaves whatever was running exactly as it was.
@@ -517,7 +520,11 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         //    15s on a network, and every launch on the machine would wait too.
         if let Some(adapter) = crate::harness::by_word(&ai_word) {
             match adapter.prepare(p, &place_slug, wt, &mut ai) {
-                Ok(()) => {}
+                Ok(()) => {
+                    for note in &ai.notes {
+                        ui.info(note);
+                    }
+                }
                 Err(crate::harness::Refusal::Hard(why)) => {
                     ui.error(&format!("{} not started: {why}", adapter.provider().label));
                     return 1;
@@ -645,6 +652,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                 ui.warn(&format!("could not record who launched this agent: {e}"));
             }
         }
+        launched_at = crate::sysclock::now_epoch();
         match tmux::new_session(&session, wt, &pane0) {
             Ok(pid) => {
                 tmux::tune_session(&session);
@@ -718,6 +726,18 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
     drop(machine_lock);
     drop(_switch_lock);
     if !do_attach {
+        // A Codex lane started on a brief that Codex refuses (a model it does
+        // not offer, an account over its limit) fails in about two seconds and
+        // then sits at an empty prompt. Say so now, in the launch's own answer,
+        // rather than "Session ready" for a lane that never ran.
+        if ai_word == "codex" && ai.opener.is_some() && !ai.resume && launched_at > 0 {
+            if let crate::activity::StartOutcome::Failed(why) = crate::activity::codex_start_outcome(wt, launched_at) {
+                ui.error(&format!(
+                    "Codex refused to start: {why} The place exists and the brief is written; nothing is running. Fix the cause and open the place again."
+                ));
+                return 1;
+            }
+        }
         ui.info(&format!("Session ready (detached). Attach with: tmux attach -t {session}"));
         return 0;
     }
@@ -734,7 +754,12 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
 fn pane0_command(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch, session: &str) -> String {
     let keep = "exec \"${SHELL:-/bin/sh}\"";
     let helper = deferred_opener(ui, wt, ai);
-    tmux::rc_launch(&format!("{helper}{}", ai.pane0_body_for(keep, session)))
+    // A Codex lane runs on its own app-server through the CLI's `codex-lane`
+    // helper; any other launch, or a machine with no such CLI, is the plain one.
+    let body = crate::codexlane::lane_bin()
+        .and_then(|bin| ai.pane0_body_lane(keep, session, wt, &bin.to_string_lossy()))
+        .unwrap_or_else(|| ai.pane0_body_for(keep, session));
+    tmux::rc_launch(&format!("{helper}{body}"))
 }
 
 /// The command that relaunches the `harness` agent of the place at `wt`
@@ -1170,6 +1195,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let (mut do_install, mut do_tmux, mut do_attach, mut do_fetch, mut resume) = (true, true, true, true, false);
     let (mut branch, mut base, mut name, mut ai_flag) = (String::new(), String::new(), None::<String>, None::<String>);
     let (mut model, mut force) = (None::<String>, false);
+    let mut effort: Option<String> = None;
     // `--brief <text>`: the agent's task, written to BRIEF_PATH in the new
     // worktree; claude then opens on BRIEF_OPENER. This is how an orchestrator
     // (the MCP `create_worktree` tool) hands a place its work.
@@ -1205,6 +1231,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
                 "name" => name = Some(arg.clone()),
                 "ai" => ai_flag = Some(arg.clone()),
                 "model" => model = Some(arg.clone()),
+                "effort" => effort = Some(arg.clone()),
                 "brief" => brief = Some(arg.clone()),
                 "brief-file" => brief_src = Some(arg.clone()),
                 _ => {}
@@ -1226,6 +1253,8 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s if s.starts_with("--ai=") => ai_flag = Some(s["--ai=".len()..].to_string()),
             "--model" => expect = "model",
             s if s.starts_with("--model=") => model = Some(s["--model=".len()..].to_string()),
+            "--effort" => expect = "effort",
+            s if s.starts_with("--effort=") => effort = Some(s["--effort=".len()..].to_string()),
             "--force" => force = true,
             "--brief" => expect = "brief",
             s if s.starts_with("--brief=") => brief = Some(s["--brief=".len()..].to_string()),
@@ -1277,6 +1306,10 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     // A bad --model is refused before anything is created.
     if let Err(e) = check_model(model.as_deref(), &crate::config::resolve_ai_cmd(ai_flag.as_deref())) {
+        ui.error(&e);
+        return 1;
+    }
+    if let Err(e) = check_effort(effort.as_deref(), model.as_deref(), &crate::config::resolve_ai_cmd(ai_flag.as_deref())) {
         ui.error(&e);
         return 1;
     }
@@ -1515,6 +1548,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let pane1_install = if spare_shell { install_cmd.as_str() } else { "" };
     let mut ai = ai_launch_for(p, ui, &wt, &ai_cmd);
     (ai.model, ai.resume, ai.force) = (model, resume, force);
+    ai.effort = effort;
     ai.resume_id = resume_id;
     let session = agent_session_name(&session, &ai.match_word);
     if brief.is_some() && !ai.cmd.is_empty() {
@@ -1641,6 +1675,8 @@ pub struct OpenRequest {
     /// `--ai`: a provider word; `None` is the project's AI command.
     pub ai: Option<String>,
     pub model: Option<String>,
+    /// `--effort`: the reasoning effort for this launch (Codex, Claude).
+    pub effort: Option<String>,
     pub force: bool,
     pub resume: bool,
     pub attach: bool,
@@ -1671,6 +1707,7 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             match expect {
                 "ai" => req.ai = Some(a.clone()),
                 "brief" => brief_src = Some(a.clone()),
+                "effort" => req.effort = Some(a.clone()),
                 _ => req.model = Some(a.clone()),
             }
             expect = "";
@@ -1686,6 +1723,8 @@ pub fn cmd_open(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             s if s.starts_with("--ai=") => req.ai = Some(s["--ai=".len()..].to_string()),
             "--model" => expect = "model",
             s if s.starts_with("--model=") => req.model = Some(s["--model=".len()..].to_string()),
+            "--effort" => expect = "effort",
+            s if s.starts_with("--effort=") => req.effort = Some(s["--effort=".len()..].to_string()),
             "--brief" | "--brief-file" => expect = "brief",
             s if s.starts_with("--brief=") => brief_src = Some(s["--brief=".len()..].to_string()),
             s if s.starts_with("--brief-file=") => brief_src = Some(s["--brief-file=".len()..].to_string()),
@@ -1822,6 +1861,10 @@ pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
         ui.error(&e);
         return 1;
     }
+    if let Err(e) = check_effort(req.effort.as_deref(), req.model.as_deref(), &ai_cmd) {
+        ui.error(&e);
+        return 1;
+    }
     if let Some(text) = req.brief.as_deref() {
         if let Some(why) = rebrief_refusal(p, &slug, &wt, &session, &ai_cmd, req.resume, text) {
             ui.error(&why);
@@ -1842,6 +1885,7 @@ pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
     }
     let mut ai = ai_launch_for(p, ui, &wt, &ai_cmd);
     (ai.model, ai.resume, ai.force) = (req.model.clone(), resume, req.force);
+    ai.effort = req.effort.clone();
     ai.resume_id = resume_id;
     let session = agent_session_name(&session, &ai.match_word);
     // Without `--brief`: `new --brief` whose launch was REFUSED (pi's model
@@ -1893,12 +1937,40 @@ fn plan_opener(
     }
 }
 
+/// `--effort` is data for a harness that takes one per launch (Codex's `-c`,
+/// Claude's `--effort`); the word's shape is checked here, and Codex's
+/// `prepare` checks it against the model's own levels.
+fn check_effort(effort: Option<&str>, model: Option<&str>, ai_cmd: &str) -> Result<(), String> {
+    let Some(e) = effort else { return Ok(()) };
+    if e.is_empty() || e.len() > 20 || !e.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("--effort must be one word of letters and digits".into());
+    }
+    match crate::harness::for_cmd(ai_cmd).map(|a| a.provider().id) {
+        Some("codex") => {
+            let cat = crate::codexmodels::catalog();
+            let slug = match model {
+                Some(m) => crate::codexmodels::resolve(m, &cat).map(|r| r.slug)?,
+                None => crate::codex::configured_model().unwrap_or_default(),
+            };
+            crate::codexmodels::check_effort(&slug, e, &cat)
+        }
+        Some("claude") if crate::harness::CLAUDE_EFFORTS.contains(&e) => Ok(()),
+        Some("claude") => Err(format!("Claude's effort levels are {}; not '{e}'", crate::harness::CLAUDE_EFFORTS.join(", "))),
+        _ => Err(format!("--effort needs Codex or Claude; the AI command here is `{ai_cmd}`")),
+    }
+}
+
 /// `--model` is data for a harness's `model_arg`: it must pass
 /// `choice::validate_model`, and it needs a harness that takes one.
 fn check_model(model: Option<&str>, ai_cmd: &str) -> Result<(), String> {
     let Some(m) = model else { return Ok(()) };
     crate::choice::validate_model(m)?;
     match crate::harness::for_cmd(ai_cmd).filter(|_| !ai_cmd.is_empty()) {
+        // Codex's own list decides, before anything is created: a word it does
+        // not offer is refused here, naming the ones it does.
+        Some(a) if a.provider().id == "codex" => {
+            crate::codexmodels::resolve(m, &crate::codexmodels::catalog()).map(|_| ())
+        }
         Some(a) if a.provider().model_arg.is_some() => Ok(()),
         _ => Err(format!("--model needs an agent that takes one ({}); the AI command here is `{ai_cmd}`", crate::provider::choices())),
     }
@@ -2165,7 +2237,12 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         // No AI session, but the dock may still hold scratch shells for this
         // place (canonical-named) — sweep them so `close` leaves nothing behind.
         tmux::kill_shell_sidecars(&canonical, &dir, p.place_exclude(&slug));
-        ui.info(&format!("no live session for '{slug}' ({canonical}) — nothing to close."));
+        // A provider's sidecar session (`…~agent~codex`) is closed by the sweep
+        // in `cmd_close`, right after this: saying "nothing to close" first
+        // contradicted the "closed …" line that followed it (2026-12-06).
+        if own_sidecars(p, &slug).is_empty() {
+            ui.info(&format!("no live session for '{slug}' ({canonical}) — nothing to close."));
+        }
         return Ok(Closed { slug, before: Some(crate::leftovers::Before::default()) });
     };
     // The consent is bound to a NAME. If what is living here now is not the

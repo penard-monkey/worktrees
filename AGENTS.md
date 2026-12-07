@@ -1471,6 +1471,67 @@ that each cost a measurement, all on 0.157.1:
 `agent-setup fix` from the suite's cwd, this checkout, and pushed a real branch
 to the real remote: `cd "$REPO"`, and refuse unless origin is `$ORIGIN`.
 
+**Prefer Codex's program interface to its screen, and hold no model name
+(`fix/codex-lane-model-errors`, 2026-12-06).** A lane launched with `astra`
+(a family word, not a slug) died in two seconds with a message only its pane
+showed, and the launch answered "Session ready". (1) **Models come from
+Codex's own list** (`codexmodels`, `models_cache.json`; never a table here):
+a family word resolves to its best visible model and is SAID, a hidden model
+follows its `upgrade`, an unknown one is refused naming the offered ones, a
+missing list never blocks. `effort` rides `-c model_reasoning_effort=` per
+launch (never config) and is checked against the model's levels. (2) **A
+failed turn is `codex::Turn::Failed`** (`task_complete.error`), not `Done`:
+the launch waits about 6 s (`activity::wait_for_start`,
+`WORKTREES_LAUNCH_WAIT_MS`; bats sets 0) and answers with Codex's message,
+`place_status`/`wait` say `failed:`, and a failed-only rollout is not a
+session (`codex::only_failed`), so the brief is sent again. The error CODE is
+a refinement only: `modelNotFound` did not exist in 0.160.1. (3) `codex
+app-server` (unix socket, WebSocket framing; `thread/resume` first, or a
+connection hears only `thread/status/changed`, never the approval request)
+is the interface for programs; its used shape is pinned in
+`tests/fixtures/codex-appserver/<ver>/schema-digest.json` and
+`codexproto::drift` fails an upgrade that removes any of it
+(`docs/codex-manual-checks.md` §10). (4) Codex 0.174 draws the composer
+between two `─` rules; the screen proofs skip them (`codex::is_rule`).
+
+**Every Codex lane runs on its OWN app-server, and worktrees drives it through
+the protocol** (owner, 2026-12-06: "do the full move now"). Pane 0 runs
+`worktrees codex-lane` (`codexlane`), which starts `codex app-server` on a
+private socket (`/tmp/wt-cx-<uid>/<hash>/s`, 0700, `secure_base`), gives it
+EVERY `-c` (a `--remote` terminal refuses some), and runs the terminal as
+`codex --remote unix://…`. `state.json` there says `appserver` or `screen` and
+why; `codexlane::driver` is what `place_status`, the agent rows and the chat
+say. Everything else goes through `codexdrive`, one fresh connection per act:
+send (`turn/start`; while busy `turn/steer`, which is what Enter in a busy
+0.174 composer does), stop (`turn/interrupt`, proved on `thread/read`), status
+for the dots and `wait` (`thread/read`'s `activeFlags`; the screen is never
+captured), and approvals. Five traps, all measured on 0.174.0:
+- **The terminal must be the pane's FOREGROUND job** (`spawn_foreground`: own
+  process group, `tcsetpgrp`). tmux names a pane by its tty's foreground
+  process; with the helper in front every lane read `worktrees`, and serve, the
+  chat and the nav saw no agent at all.
+- **A pending approval is REPLAYED, same id, to every connection that calls
+  `thread/resume`**, and answering on any connection resolves it everywhere
+  (`serverRequest/resolved`; the terminal's modal closes). So no long-lived
+  subscriber is needed. An `accept` that grants more than its act (`grantRoot`,
+  a network approval, or any field the build does not know) is console-only,
+  like the amendments (`codexdrive::lasting_grant`).
+- **`thread/resume` with a model on a LOADED thread ignores it, and there is no
+  settings-only request.** A model or effort switch (`agent_model_switch`) is
+  QUEUED in the lane (`switch.json`, last pick wins) and the helper applies it
+  when the turn ends: it restarts server and terminal and resumes the thread
+  with `--model=` and `-c model_reasoning_effort=` on the TERMINAL (a fresh load
+  takes the resume's, not the server's `-c`) and BOTH values always (a resume
+  with any override rebuilds the pair from config). Applied switches land in
+  `switched.jsonl`; serve's poll audits each once (`Hooks::on_switch`). A
+  switch's words reach Codex's argv, so `Switch::check` holds them to the
+  launch's rule (`choice::validate_model`, an alphanumeric effort) where the
+  record is written AND where the helper reads it, catalog or none.
+- **`codex queue` messages run after a normal turn end but NOT after an
+  interrupt**, which is one reason a busy send steers instead.
+- A lane started before this, or with `WORKTREES_CODEX_APPSERVER=0`, or whose
+  server died, is on the screen path, and every surface says so.
+
 **Codex lanes are trusted by an allowance, one `-c` per launch, and
 `~/.codex/config.toml` is never written** (`feat/codex-folder-trust`, the
 owner's ask of 2026-11-24). A repo in `[trust] codex` (`trust::codex_launch_trust`,

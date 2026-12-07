@@ -1,4 +1,4 @@
-//! The 335 commands, each with its exposure, capability and objects, in ONE
+//! The 336 commands, each with its exposure, capability and objects, in ONE
 //! table.
 //!
 //! A row is `name: Exposure [capability, object, …] => body`, and the macro
@@ -920,7 +920,7 @@ commands! { cx, a;
     touch_place: Engine [write, place(repo, slug)] => ops::touch_place(a.get("repo")?, a.get("slug")?),
     mark_seen: Engine [write, place(repo, slug)] => ops::mark_seen(a.get("repo")?, a.get("slug")?, a.get("epoch")?),
     new_place: Engine [write, project(repo)] => ops::new_place(
-        &cx.ctx, a.get("repo")?, a.get("branch")?, a.get("base")?, a.get("name")?, a.get("provider")?, a.get("model")?, a.get("force")?,
+        &cx.ctx, a.get("repo")?, a.get("branch")?, a.get("base")?, a.get("name")?, a.get("provider")?, a.get("model")?, a.get("effort")?, a.get("force")?,
     ),
     switch_place: Engine [write, place(repo, slug)] => ops::switch_place(a.get("repo")?, a.get("slug")?, a.get("branch")?, a.get("base")?),
     list_branches: Engine [read, place(repo, slug)] => ops::list_branches(a.get("repo")?, a.get("slug")?),
@@ -1192,6 +1192,12 @@ commands! { cx, a;
     // Stopping a running turn is one KEY, Esc, never text: `instruct`
     // (drive-class, like a line), pressed only on a turn seen running.
     agent_interrupt: Engine [instruct, place(repo, slug)] => agents::agent_interrupt(&cx.ctx, a.get("repo")?, a.get("slug")?),
+    // A Codex lane's model or effort, queued until its running turn ends
+    // (owner, 2026-12-06): `instruct`, like a line — it changes what the
+    // agent runs — and never a config write.
+    agent_model_switch: Engine [instruct, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_model_switch(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?, a.get("model")?, a.get("effort")?, a.get("cancel")?,
+    ),
     agent_turns: Engine [read, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_turns(
         &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?, a.get("n")?,
     ),
@@ -1603,7 +1609,7 @@ mod tests {
         Args(v.as_object().cloned().unwrap_or_default())
     }
 
-    /// 335 rows, no duplicates: the command layer's (143 at the extraction;
+    /// 336 rows, no duplicates: the command layer's (143 at the extraction;
     /// host policy's three getters, Kimi's six, the slots pair and
     /// `privacy_denial` since),
     /// Phase 2 slice 5's sixteen — the device rows, pairing and step-up —
@@ -1638,13 +1644,14 @@ mod tests {
     /// `disk_place_tree`, `disk_delete`), a workspace's memory's nine
     /// console rows (`workspace_memory*`), lane children's adoption
     /// (`set_place_under`), Kimi's permission mode (`get_kimi_permissions`,
-    /// `set_kimi_permissions`), and the "where you left off" `digest`; the check scripts
+    /// `set_kimi_permissions`), the "where you left off" `digest`, and a Codex
+    /// lane's queued model switch (`agent_model_switch`); the check scripts
     /// hold the page's commands against them.
     #[test]
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 335, "the table has 335 commands");
+        assert_eq!(TABLE.len(), 336, "the table has 336 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2090,7 +2097,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 147), ("stream", 10), ("instruct", 8), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 147), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

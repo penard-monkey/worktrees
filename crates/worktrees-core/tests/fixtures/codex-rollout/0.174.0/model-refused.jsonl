@@ -1,0 +1,5 @@
+{"timestamp":"2026-12-06T23:22:00.100Z","type":"session_meta","payload":{"id":"01a24dd4-eda4-70b2-84bb-f8a2261c2931","timestamp":"2026-12-06T23:22:00.000Z","cwd":"/scratch/repo","originator":"codex-tui","cli_version":"0.174.0","source":"cli"}}
+{"timestamp":"2026-12-06T23:22:00.900Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1","started_at":1796599320}}
+{"timestamp":"2026-12-06T23:22:00.910Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"/scratch/repo","model":"astra"}}
+{"timestamp":"2026-12-06T23:22:00.920Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Read brief and begin"}]}}
+{"timestamp":"2026-12-06T23:22:02.600Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","last_agent_message":null,"error":{"message":"The 'astra' model is not supported when using Codex with a ChatGPT account.","codex_error_info":"model_not_found"},"completed_at":1796599322,"duration_ms":1653}}

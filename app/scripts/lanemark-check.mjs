@@ -30,6 +30,14 @@ const idle = { finished: 100, ended: false, ahead: 2, reports_to: "orchestrator"
 eq(unreportedTitle(idle, "12m"), "Finished 12m ago (2 commits ahead) and has not reported to orchestrator", "idle, two commits");
 eq(unreportedTitle({ ...idle, ahead: 1 }, "now"), "Finished just now (1 commit ahead) and has not reported to orchestrator", "now, one commit");
 eq(unreportedTitle({ ...idle, ended: true, ahead: 0, reports_to: "(main)" }, "3h"), "Its session ended 3h ago and has not reported to (main)", "ended, no commits");
+// A failed start (fix/codex-lane-model-errors): Codex's words, and its own label.
+const { unreportedLabel } = M;
+const why = "Codex stopped with an error: The 'astra' model is not supported";
+eq(unreportedTitle({ ...idle, ahead: 0, failed: why, never_started: true }, "2m"), `Did not start 2m ago: ${why}. It has not reported to orchestrator`, "a failed start");
+// Codex's real messages end with a period of their own: one, never two.
+eq(unreportedTitle({ ...idle, failed: `${why} when using Codex with a ChatGPT account.` }, "now"), `Stopped on an error just now: ${why} when using Codex with a ChatGPT account. It has not reported to orchestrator`, "Codex's own period");
+eq(unreportedTitle({ ...idle, failed: why }, "now"), `Stopped on an error just now: ${why}. It has not reported to orchestrator`, "a later failure");
+eq([unreportedLabel(idle), unreportedLabel({ ...idle, failed: why }), unreportedLabel({ ...idle, failed: why, never_started: true })], ["unreported", "failed", "did not start"], "the labels");
 for (const bad of [undefined, null, {}, { finished: "x", reports_to: "a" }, { finished: 1, reports_to: "" }]) {
   if (hasUnreported(bad)) fail(`hasUnreported accepted ${JSON.stringify(bad)}`);
 }
@@ -41,8 +49,8 @@ const rust = /pub struct Mark \{([\s\S]*?)\n\}/.exec(core)?.[1];
 if (!rust) fail("could not find `pub struct Mark` in lanefinish.rs");
 else {
   const fields = [...rust.matchAll(/pub (\w+):/g)].map((m) => m[1]).sort();
-  const ts = /export type UnreportedFinish = \{([\s\S]*?)\};/.exec(read("../src/lanemark.ts"))?.[1] ?? "";
-  eq([...ts.matchAll(/(\w+):/g)].map((m) => m[1]).sort(), fields, "UnreportedFinish fields vs core's Mark");
+  const ts = (/export type UnreportedFinish = \{([\s\S]*?)\};/.exec(read("../src/lanemark.ts"))?.[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "");
+  eq([...ts.matchAll(/(\w+)\??:/g)].map((m) => m[1]).sort(), fields, "UnreportedFinish fields vs core's Mark");
   if (/commits|lane\b/.test(rust)) fail("core's Mark carries commit names or a lane: it rides on rows that reach paired devices");
 }
 

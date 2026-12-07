@@ -65,7 +65,9 @@ pub struct SendRequest<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Delivery {
     /// Delivered into `session`; `outcome` says whether it was confirmed.
-    Typed { session: String, outcome: SendOutcome },
+    /// `fallback` is why a lane that has an app-server was typed into on its
+    /// screen instead (`codexdrive` did not answer): said, never silent.
+    Typed { session: String, outcome: SendOutcome, fallback: Option<String> },
     /// Refused outright: the reason, to hand back unchanged.
     Refused(String),
     /// This harness has its own bus and is not typed into. Used only when no
@@ -109,6 +111,13 @@ pub enum ResumeTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendOutcome {
     Submitted,
+    /// Codex on its app-server was idle: the message STARTED a turn
+    /// (`turn/start`), typed into no screen (`codexdrive::Sent::Started`).
+    Started,
+    /// Codex on its app-server was working: the message JOINED the running
+    /// turn (`turn/steer`), as a line typed into its terminal then does; Codex
+    /// reads it at its next step (`codexdrive::Sent::Steered`).
+    Steered,
     /// pi was mid-turn: the text left the composer and sits in pi's steering
     /// queue, delivered when the current step ends. Consumed, not yet read.
     Queued,
@@ -134,7 +143,7 @@ impl SendOutcome {
     /// The harness took the text: it is in the conversation or in its queue,
     /// and a retry would deliver it twice.
     pub fn confirmed(&self) -> bool {
-        matches!(self, Self::Submitted | Self::Queued)
+        matches!(self, Self::Submitted | Self::Queued | Self::Started | Self::Steered)
     }
 
     /// `note`, in the words of the harness that was typed into.
@@ -160,6 +169,8 @@ impl SendOutcome {
 
     pub fn note(&self) -> String {
         match self {
+            Self::Started => "Sent through Codex's app-server (no screen was typed into): it started a turn with it. Ask it to report back, then wait until: message.".into(),
+            Self::Steered => "Codex was working, so the message joined its running turn through its app-server (turn/steer), as a line typed into its terminal does: Codex reads it at its next step. Ask it to report back, then wait until: message.".into(),
             Self::Submitted => "Typed into its prompt and confirmed submitted; Codex queues it if a turn is running. Ask it to report back, then wait until: message.".into(),
             Self::Queued => "Typed while the agent was working and confirmed queued; it is delivered when the current step ends. Ask it to report back, then wait until: message.".into(),
             Self::Modal => "Codex opened an approval or a question while sending. No Enter was pressed into that prompt. The text may be sitting in its input; the user has to answer the prompt. Submission is not confirmed; the message copy is left unread if recorded. Submitting the composer later and reading messages can deliver the same instruction twice; check the composer and inbox before resending.".into(),
@@ -323,6 +334,8 @@ pub trait Adapter: Sync {
                     "state": x.state,
                     "tmux": x.session,
                     "last_done": x.last_done,
+                    // Why the state alone would mislead (a lane whose turn failed).
+                    "reason": x.reason,
                 })
             })
             .into_iter()
@@ -342,6 +355,28 @@ pub const CLAUDE: &Claude = &Claude;
 pub const CODEX: &Codex = &Codex;
 pub const PI: &Pi = &Pi;
 pub const KIMI: &Kimi = &Kimi;
+
+/// Resolve a Codex launch's model word and check its effort against Codex's
+/// own list (`catalog`; `default_model` is the user's, for a launch that names
+/// none). A fresh launch only for the model: a resume keeps its thread's.
+fn codex_choices(launch: &mut AiLaunch, catalog: &[crate::codexmodels::CodexModel], default_model: Option<String>) -> Result<(), String> {
+    if !launch.resume {
+        if let Some(word) = launch.model.clone().filter(|m| !m.trim().is_empty()) {
+            let r = crate::codexmodels::resolve(&word, catalog)?;
+            launch.notes.extend(r.note);
+            launch.model = Some(r.slug);
+        }
+    }
+    if let Some(effort) = launch.effort.clone() {
+        let model = launch.model.clone().or(default_model);
+        crate::codexmodels::check_effort(model.as_deref().unwrap_or_default(), &effort, catalog)?;
+    }
+    Ok(())
+}
+
+/// The effort levels `claude --effort` takes (its `--help` lists them; an
+/// unknown value is only a warning there, which a lane's pane would hide).
+pub const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 /// Codex's flag for its inline TUI (see `Codex::launch_args`). Needs
 /// codex-cli >= 0.81.0; an older one rejects it and the lane falls to the shell.
@@ -406,6 +441,11 @@ impl Adapter for Claude {
             // A fresh conversation whose id the caller chose and recorded
             // first (an idea session): its transcript is then known by path.
             tail.extend(["--session-id".to_string(), shell_quote(id)]);
+        }
+        // Claude's own levels (`claude --help`): a word it does not know is
+        // refused up front, since Claude only warns and uses its default.
+        if let Some(e) = launch.effort.as_deref().filter(|e| CLAUDE_EFFORTS.contains(e)) {
+            tail.extend(["--effort".to_string(), shell_quote(e)]);
         }
         LaunchArgs { head: model_words(self.provider(), launch), tail }
     }
@@ -520,6 +560,11 @@ impl Adapter for Codex {
         }
         head.extend(launch.place_flags.iter().cloned());
         head.extend(model_words(self.provider(), launch));
+        // Per launch, resume included (a resumed thread keeps its model but a
+        // launch can still set the effort it runs at); never written to config.
+        if let Some(e) = launch.effort.as_deref().filter(|e| !e.is_empty()) {
+            head.extend(["-c".to_string(), shell_quote(&format!("model_reasoning_effort={e}"))]);
+        }
         LaunchArgs { head, tail: Vec::new() }
     }
 
@@ -560,6 +605,9 @@ impl Adapter for Codex {
                 Refusal::Soft(format!("{why}, then: {then}"))
             })?;
         }
+        // The model comes from Codex's own list, never from a name kept here;
+        // a fresh launch only (a resume keeps its thread's model).
+        codex_choices(launch, &crate::codexmodels::catalog(), crate::codex::configured_model()).map_err(Refusal::Hard)?;
         crate::quota::gate(self, launch, crate::sysclock::now_epoch())?;
         if launch.resume {
             match launch.resume_id.as_deref() {
@@ -604,6 +652,32 @@ impl Adapter for Codex {
         crate::codex::latest_rollout(path).and_then(|r| activity::codex_tail(&r).0)
     }
 
+    /// The default row, plus how worktrees drives this lane: `driver`
+    /// `app-server` or `screen`, and `driver_reason` when it is the screen
+    /// (`codexlane::driver`): a fallback is said, never silent.
+    fn agents(&self, _scan: &Scan, _path: &str, reading: Option<&Activity>) -> Vec<serde_json::Value> {
+        reading
+            .map(|x| {
+                let mut v = serde_json::json!({
+                    "provider": self.provider().id,
+                    "state": x.state,
+                    "tmux": x.session,
+                    "last_done": x.last_done,
+                    "reason": x.reason,
+                });
+                if let Some(s) = &x.session {
+                    let d = crate::codexlane::driver(s);
+                    v["driver"] = serde_json::json!(d.word());
+                    if let Some(f) = d.fallback() {
+                        v["driver_reason"] = serde_json::json!(f);
+                    }
+                }
+                v
+            })
+            .into_iter()
+            .collect()
+    }
+
     fn send(&self, req: &SendRequest) -> Delivery {
         let codex = activity::codex_session_for(req.panes, req.canonical);
         // A modal (an approval, a plan-mode question) takes typed keys as its
@@ -612,6 +686,19 @@ impl Adapter for Codex {
         // into, and neither is one that has exited.
         if let Err(e) = may_type(self.provider().label, req.reading.state) {
             return Delivery::Refused(e);
+        }
+        // A lane on its own app-server is sent to through it: no screen is
+        // read or typed into. The screen stays the fallback, and says so.
+        let mut fallback = None;
+        if let Some(crate::codexlane::Mode::AppServer { .. }) = crate::codexlane::mode(&codex) {
+            match crate::codexdrive::send(&codex, req.typed, None, None) {
+                Ok(crate::codexdrive::Sent::Started { .. }) => return Delivery::Typed { session: codex, outcome: SendOutcome::Started, fallback: None },
+                Ok(crate::codexdrive::Sent::Steered { .. }) => return Delivery::Typed { session: codex, outcome: SendOutcome::Steered, fallback: None },
+                Err(e) if e == crate::codexdrive::ERR_WAITING => {
+                    return Delivery::Refused(format!("{codex}: {e}; a line would not answer it. Ask the user to answer it."));
+                }
+                Err(e) => fallback = Some(format!("its app-server did not take the message ({e}), so it was typed into the terminal")),
+            }
         }
         // Ownership by what the pane IS, not by its session's name: in this
         // place, and running codex. No fallback.
@@ -636,7 +723,7 @@ impl Adapter for Codex {
             || t0.elapsed().as_millis() as u64,
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         );
-        Delivery::Typed { session: codex, outcome }
+        Delivery::Typed { session: codex, outcome, fallback }
     }
 }
 
@@ -862,7 +949,7 @@ impl Adapter for Pi {
             || t0.elapsed().as_millis() as u64,
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         );
-        Delivery::Typed { session, outcome }
+        Delivery::Typed { session, outcome, fallback: None }
     }
 
 }
@@ -1037,7 +1124,7 @@ impl Adapter for Kimi {
             || t0.elapsed().as_millis() as u64,
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         );
-        Delivery::Typed { session, outcome }
+        Delivery::Typed { session, outcome, fallback: None }
     }
 }
 
@@ -1739,6 +1826,52 @@ mod tests {
         assert_eq!(l.cmd, before, "no resume words may be appended without an id");
         assert!(!l.resume, "the launch must stop calling itself a resume");
         assert!(!l.launch_cmd("s").contains("resume"), "{}", l.launch_cmd("s"));
+    }
+
+    fn models_174() -> Vec<crate::codexmodels::CodexModel> {
+        crate::codexmodels::parse(include_str!("../tests/fixtures/codex-models/0.174.0/models_cache.json"))
+    }
+
+    /// The incident: `astra` is a family word, not a slug. It resolves from
+    /// Codex's own list, is announced, and lands in argv as the slug.
+    #[test]
+    fn a_codex_family_word_resolves_before_it_reaches_argv() {
+        let cat = models_174();
+        let mut l = AiLaunch::plain("codex");
+        l.model = Some("astra".into());
+        codex_choices(&mut l, &cat, None).unwrap();
+        let slug = l.model.clone().unwrap();
+        assert!(slug.ends_with("-astra") && slug != "astra", "{slug}");
+        assert!(l.notes[0].starts_with("astra → "), "{:?}", l.notes);
+        assert!(l.launch_cmd("s").contains(&format!("--model {slug}")) || l.launch_cmd("s").contains(&slug), "{}", l.launch_cmd("s"));
+        let mut bad = AiLaunch::plain("codex");
+        bad.model = Some("nonesuch".into());
+        assert!(codex_choices(&mut bad, &cat, None).unwrap_err().contains("Offered:"));
+    }
+
+    #[test]
+    fn a_codex_resume_keeps_its_threads_model_and_effort_rides_as_a_c_flag() {
+        let cat = models_174();
+        let mut l = AiLaunch::plain("codex");
+        l.resume = true;
+        l.model = Some("nonesuch".into());
+        l.effort = Some("high".into());
+        codex_choices(&mut l, &cat, Some("gpt-6.2-sol".into())).unwrap();
+        assert_eq!(l.model.as_deref(), Some("nonesuch"), "a resume does not re-resolve");
+        let cmd = l.launch_cmd("s");
+        assert!(cmd.contains("-c 'model_reasoning_effort=high'"), "{cmd}");
+        let mut bogus = AiLaunch::plain("codex");
+        bogus.effort = Some("ultra".into());
+        assert!(codex_choices(&mut bogus, &cat, Some("gpt-6-luna".into())).unwrap_err().contains("offers effort"));
+    }
+
+    #[test]
+    fn claude_takes_effort_as_its_own_flag_and_only_a_known_level() {
+        let mut l = AiLaunch::plain("claude");
+        l.effort = Some("xhigh".into());
+        assert!(l.launch_cmd("s").contains("--effort 'xhigh'"), "{}", l.launch_cmd("s"));
+        l.effort = Some("bogus".into());
+        assert!(!l.launch_cmd("s").contains("--effort"), "an unknown level never reaches claude");
     }
 
     /// The trust `-c` rides on a Codex launch only for an allowed repo, quoted

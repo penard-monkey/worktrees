@@ -20,3 +20,8 @@ sha2 = { version = "0.10", default-features = false }
 # already in Cargo.lock via tauri-utils/tauri-plugin-fs — it ships in the app
 # today. It buys `serde_spanned` line numbers, which are the whole reason
 # `.worktrees.toml` diagnostics can say `file:line:` instead of shrugging.
+
+# Codex's app-server speaks WebSocket over a unix socket (`codexrpc`). The same
+# sync client, with only `handshake`, that the app shim already carries: it adds
+# nothing to the lock.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

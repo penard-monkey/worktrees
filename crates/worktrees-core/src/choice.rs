@@ -81,6 +81,13 @@ pub struct ModelMeta {
     pub thinking: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub images: Option<bool>,
+    /// The reasoning efforts the model takes (`--effort`): Codex's own list
+    /// per model, Claude's levels for every alias. Empty: none to choose.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
+    /// The effort the model runs at when none is named (Codex's list).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
 }
 
 /// One row a picker lists: derived, cached, recomputed.
@@ -137,7 +144,18 @@ pub fn options_for(harness: &str) -> Vec<ModelOption> {
                 ready: true,
                 reason: None,
                 source: "claude-aliases".into(),
-                meta: ModelMeta::default(),
+                meta: ModelMeta { efforts: crate::harness::CLAUDE_EFFORTS.iter().map(|e| e.to_string()).collect(), ..ModelMeta::default() },
+            })
+            .collect(),
+        "codex" => crate::codexmodels::catalog()
+            .into_iter()
+            .filter(|m| m.visible)
+            .map(|m| ModelOption {
+                model: ModelRef::parse("codex", &m.slug),
+                ready: true,
+                reason: None,
+                source: "codex-models".into(),
+                meta: ModelMeta { efforts: m.levels.clone(), default_effort: m.default_level.clone(), ..ModelMeta::default() },
             })
             .collect(),
         "pi" => crate::pimodels::options(),

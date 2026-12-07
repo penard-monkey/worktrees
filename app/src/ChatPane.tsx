@@ -28,6 +28,8 @@ import { announcement, gather, hear, promptKeyOf, type Bundle, type ChatView, ty
 // Attachments (docs/proposals/chat-attachments.md): their own line, for the same reason.
 import { addAttachments, attachProblem, removeAttachment, sizeWords, attachmentPrefix, isDesk, type Attachment, type IdeaConv } from "./chat";
 import { loadCommands, ranItems, sendCommand, type SlashCommand } from "./chat";
+import { switchModel, switchWords, type AgentTurns } from "./chat";
+import { EffortPicker, ModelPicker, effortsFor, useAgentModels } from "./ModelPicker";
 import { chatLinkAction } from "./chatlink";
 import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands, menuFor, slashDraft, sourceWord, type Armed } from "./slash";
 import { HARNESS_LABEL, isHarness, type Harness } from "./harness";
@@ -304,6 +306,7 @@ export function ChatPane(props: ChatPaneProps) {
           {desk ? " " : " Type / for the agent’s commands. "}Tool output and diffs are in the{" "}
           <button className="chat-linkbtn" onClick={props.onTerminal}>terminal</button>.
         </p>
+        {data.driver && !desk && <CodexLane data={data} target={target} busy={busy} onError={props.onError} />}
         {items.length === 0 && !prompt && <p className="chat-note" data-testid="chat-empty">No messages in this session yet.</p>}
         <ol className="chat-list" data-testid="chat-list">
           {items.slice(0, cut).map(draw)}
@@ -1232,6 +1235,79 @@ function DiffRows(props: { a: string; b: string }) {
           <span className="chat-diff-k" aria-hidden="true">{r.k}</span>{r.text || " "}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** How worktrees drives this Codex lane, said aloud: its own app-server (the
+ *  model control, a queued switch and the last one applied) or its screen and
+ *  why. A switch is queued, never refused, and applied when the running turn
+ *  ends (owner, 2026-12-06); nothing is written to Codex's settings. */
+function CodexLane({ data, target, busy, onError }: { data: AgentTurns; target: Target; busy: boolean; onError: (m: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  if (data.driver === "screen") {
+    return (
+      <p className="chat-note" role="status" data-testid="chat-driver-screen">
+        Codex is driven through its screen here{data.driver_reason ? `: ${data.driver_reason}` : ""}.
+      </p>
+    );
+  }
+  const pending = data.switch_pending ?? null;
+  const last = data.switched ?? null;
+  const go = async (pick: { model?: string; effort?: string; cancel?: boolean }) => {
+    setSending(true);
+    try {
+      setNote(await switchModel(target, pick));
+      if (!pick.cancel) setOpen(false);
+    } catch (e) {
+      onError(`model switch: ${String(e)}`);
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="chat-note chat-codex-lane" data-testid="chat-driver-appserver">
+      {pending ? (
+        <p data-testid="chat-switch-pending">
+          {busy ? `Switches to ${switchWords(pending)} when this turn ends.` : `Switching to ${switchWords(pending)}…`}{" "}
+          <button className="chat-linkbtn" disabled={sending} onClick={() => void go({ cancel: true })}>Cancel</button>
+        </p>
+      ) : last ? (
+        <p data-testid="chat-switched">
+          Switched to {switchWords(last)}{last.from_model ? ` (was ${switchWords({ model: last.from_model, effort: last.from_effort })})` : ""} · {clockOf(last.at)}
+        </p>
+      ) : null}
+      {note && !pending && <p className="chat-hint">{note}</p>}
+      {open ? (
+        <CodexModelForm model={model} effort={effort} sending={sending} busy={busy}
+          onModel={(m) => { setModel(m); setEffort(""); }} onEffort={setEffort} onError={onError}
+          onApply={() => void go({ model, effort })} onClose={() => setOpen(false)} />
+      ) : (
+        <button className="chat-linkbtn" data-testid="chat-switch-open" onClick={() => setOpen(true)}>
+          {pending ? "Pick another model…" : "Change model…"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CodexModelForm(p: { model: string; effort: string; sending: boolean; busy: boolean; onModel: (m: string) => void; onEffort: (e: string) => void; onApply: () => void; onClose: () => void; onError: (m: string) => void }) {
+  const models = useAgentModels("codex", (e) => p.onError(`Codex's models: ${String(e)}`));
+  const efforts = effortsFor(models, p.model, "codex");
+  return (
+    <div className="chat-switch-form" data-testid="chat-switch-form">
+      <ModelPicker harness="codex" value={p.model} options={models} testid="chat-switch-model" disabled={p.sending} onChange={p.onModel} />
+      {efforts.levels.length > 1 && (
+        <EffortPicker levels={efforts.levels} dflt={efforts.dflt} value={p.effort} testid="chat-switch-effort" disabled={p.sending} onChange={p.onEffort} />
+      )}
+      <button className="ctrl sm" data-testid="chat-switch-apply" disabled={p.sending || (!p.model && !p.effort)} onClick={p.onApply}>
+        {p.busy ? "Switch when this turn ends" : "Switch"}
+      </button>
+      <button className="ctrl sm" onClick={p.onClose}>Close</button>
     </div>
   );
 }

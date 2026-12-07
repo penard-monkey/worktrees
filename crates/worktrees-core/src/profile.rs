@@ -512,6 +512,15 @@ pub struct AiLaunch {
     /// keeps the session's own model. `None`: the harness's default, which pi
     /// does not have (`harness::Pi::prepare` resolves one or refuses).
     pub model: Option<String>,
+    /// The reasoning effort chosen for THIS launch (Codex: `-c
+    /// model_reasoning_effort=<x>`, Claude: `--effort <x>`), validated by the
+    /// adapter's `prepare` against the model's own levels where the harness
+    /// publishes them. Per launch, resume included; never written to a config.
+    pub effort: Option<String>,
+    /// What the launch decided that the caller should be told (a family word
+    /// resolved to a model, a retiring one replaced): printed by `ops` after
+    /// `prepare`, so every surface (CLI, MCP, the app) says it.
+    pub notes: Vec<String>,
     /// This launch resumes the place's conversation. Claude carries its resume
     /// words in `cmd`; Codex resolves an exact UUID in `prepare`, and pi derives
     /// its session id. Also tells the adapter not to replace the resumed model.
@@ -593,6 +602,8 @@ pub fn claude_launch(base: &AiLaunch, p: &Profile, m: &Materialized) -> AiLaunch
         planning: base.planning.clone(),
         prompt_hook: base.prompt_hook.clone(),
         model: base.model.clone(),
+        effort: base.effort.clone(),
+        notes: Vec::new(),
         resume: base.resume,
         resume_id: base.resume_id.clone(),
         session_id: base.session_id.clone(),
@@ -668,6 +679,8 @@ impl AiLaunch {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -763,6 +776,34 @@ impl AiLaunch {
     /// `pane0_body` for a NAMED session: what `ops::launch` actually runs.
     pub fn pane0_body_for(&self, keep: &str, session: &str) -> String {
         format!("{}{}; {}", self.shell_prefix(), self.launch_cmd(session), keep)
+    }
+}
+
+impl AiLaunch {
+    /// `pane0_body_for` for a Codex lane on its OWN app-server: the same command,
+    /// run through `worktrees codex-lane` (`codexlane`), which starts the
+    /// server, waits for its socket and runs the `--remote` terminal — or the
+    /// usual launch, saying why, when it cannot. `None` for any other
+    /// launch (not Codex's own executable, or turned off with
+    /// `WORKTREES_CODEX_APPSERVER=0`, which the bats suite's fake Codex needs).
+    pub fn pane0_body_lane(&self, keep: &str, session: &str, wt: &str, helper: &str) -> Option<String> {
+        if std::env::var("WORKTREES_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
+            return None;
+        }
+        let adapter = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty())?;
+        let first = self.cmd.split_whitespace().next()?;
+        if adapter.provider().id != crate::provider::CODEX.id || std::path::Path::new(first).file_name()?.to_str()? != "codex" {
+            return None;
+        }
+        Some(format!(
+            "{}{} codex-lane --session {} --dir {} -- {}; {}",
+            self.shell_prefix(),
+            shell_quote(helper),
+            shell_quote(session),
+            shell_quote(wt),
+            self.launch_cmd(session),
+            keep
+        ))
     }
 }
 
@@ -1657,6 +1698,20 @@ pub fn record_keychain_service(id: &str, service: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    /// A Codex lane runs through the helper (its words, the keep-alive after
+    /// it); Claude and a non-`codex` wrapper never do, and the kill switch is
+    /// honoured.
+    #[test]
+    fn only_a_plain_codex_launch_runs_on_its_own_app_server() {
+        let codex = AiLaunch::plain("codex");
+        let body = codex.pane0_body_lane("exec sh", "proj-feat", "/w/t", "/bin/worktrees").unwrap();
+        assert!(body.starts_with("'/bin/worktrees' codex-lane --session 'proj-feat' --dir '/w/t' -- codex -c forced_login_method=chatgpt "), "{body}");
+        assert!(body.ends_with("; exec sh"), "{body}");
+        assert_eq!(AiLaunch::plain("claude").pane0_body_lane("k", "s", "/w", "/b"), None);
+        assert_eq!(AiLaunch::plain("env X=1 codex").pane0_body_lane("k", "s", "/w", "/b"), None, "a wrapper is not Codex's own executable");
+        assert!(AiLaunch::plain("/opt/bin/codex").pane0_body_lane("k", "s", "/w", "/b").is_some());
+    }
+
     use super::*;
 
     #[test]
@@ -1764,6 +1819,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1803,6 +1860,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1851,6 +1910,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1926,6 +1987,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
