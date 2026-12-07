@@ -323,6 +323,8 @@ pub trait Adapter: Sync {
                     "state": x.state,
                     "tmux": x.session,
                     "last_done": x.last_done,
+                    // Why the state alone would mislead (a lane whose turn failed).
+                    "reason": x.reason,
                 })
             })
             .into_iter()

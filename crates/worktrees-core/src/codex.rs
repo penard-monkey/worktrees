@@ -101,6 +101,10 @@ fn resume_id_in(root: &Path, cwd: &str) -> Option<String> {
                 let Some(meta) = session_meta(&path) else { continue };
                 if !is_user_thread(&meta, cwd) { continue; }
                 let Some(id) = meta.get("id").and_then(|v| v.as_str()) else { continue };
+                // A thread whose every turn failed (Codex refused its model)
+                // is not a session: resuming it would resume nothing, and it
+                // must not stop the brief opener from being sent again.
+                if only_failed(&path) { continue; }
                 // Only UUIDs: Codex also accepts names, whose lookup need not
                 // identify this rollout. Never pass arbitrary metadata as argv.
                 if is_uuid(id) { return Some(id.to_string()); }
@@ -109,6 +113,26 @@ fn resume_id_in(root: &Path, cwd: &str) -> Option<String> {
         None
     }
     walk(root, 0, cwd)
+}
+
+/// A rollout that holds turns and every one of them failed. Only a small file
+/// can be one (a refused start is about ten lines), so a large one is never
+/// read for this.
+fn only_failed(path: &Path) -> bool {
+    const MAX: u64 = 64 * 1024;
+    if std::fs::metadata(path).map(|m| m.len() > MAX).unwrap_or(true) {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else { return false };
+    let (mut done, mut failed) = (0, 0);
+    for l in text.lines().filter(|l| l.contains("\"task_complete\"")) {
+        match rollout_turn(&[l.to_string()]) {
+            Some(Turn::Failed { .. }) => failed += 1,
+            Some(_) => done += 1,
+            None => {}
+        }
+    }
+    failed > 0 && done == 0
 }
 
 /// A canonical 8-4-4-4-12 hex UUID: the only session id that may reach argv.
@@ -446,6 +470,22 @@ pub enum Turn {
     /// The last turn was interrupted. Not work to be told about: the user was
     /// at the prompt when it stopped.
     Aborted,
+    /// The last turn ended in an ERROR (`task_complete.error`): Codex refused
+    /// the model, the account is over its limit, the login lapsed. Nothing ran,
+    /// so it is neither finished work nor idle-by-choice. `kind` is
+    /// `codex_error_info` where Codex gives one — a refinement only, since the
+    /// code's spelling changed between releases (`model_not_found` in a
+    /// 0.174.0 rollout, `modelNotFound` over its protocol, absent in 0.160.1's
+    /// protocol): the failure is "the turn carries an error".
+    Failed { at: Option<i64>, message: String, kind: Option<String> },
+}
+
+/// An error message as one bounded line: it is Codex's text and reaches a
+/// notice, a tool answer and the chat.
+fn one_line(s: &str) -> String {
+    let flat: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    flat.chars().take(300).collect()
 }
 
 /// The state of the newest turn among rollout `lines` (oldest first), or
@@ -466,6 +506,22 @@ pub fn rollout_turn(lines: &[String]) -> Option<Turn> {
         let p = v.get("payload")?;
         match p.get("type")?.as_str()? {
             "task_started" => Some(Turn::Busy),
+            "task_complete" if p.get("error").is_some_and(|e| !e.is_null()) => {
+                let e = &p["error"];
+                // A string, or `{message, codex_error_info}`; the info is a
+                // string (`model_not_found`) or a one-key object.
+                let message = e.as_str().or_else(|| e.get("message").and_then(|m| m.as_str())).unwrap_or("Codex reported an error").to_string();
+                let kind = e.get("codex_error_info").and_then(|k| match k {
+                    serde_json::Value::String(s) => Some(s.clone()),
+                    serde_json::Value::Object(o) => o.keys().next().cloned(),
+                    _ => None,
+                });
+                Some(Turn::Failed {
+                    at: p.get("completed_at").and_then(|c| c.as_i64()).or_else(|| v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::sysclock::parse_iso8601)),
+                    message: one_line(&message),
+                    kind,
+                })
+            }
             "task_complete" => Some(Turn::Done {
                 at: p.get("completed_at").and_then(|c| c.as_i64()).or_else(|| {
                     v.get("timestamp").and_then(|t| t.as_str()).and_then(crate::sysclock::parse_iso8601)
@@ -714,6 +770,48 @@ mod tests {
         let history = format!("{RUN_APPROVAL}\n{pasted}\n{submitted}");
         assert!(composer_submitted(&history));
         assert!(!composer_has_paste(&history));
+    }
+
+    const REFUSED: &str = include_str!("../tests/fixtures/codex-rollout/0.174.0/model-refused.jsonl");
+
+    /// The incident: a refused model ends its turn in `task_complete.error`.
+    /// It used to read as `Done`, so the lane "went idle".
+    #[test]
+    fn a_turn_that_ended_in_an_error_is_failed_not_done() {
+        let lines: Vec<String> = REFUSED.lines().map(str::to_string).collect();
+        match rollout_turn(&lines) {
+            Some(Turn::Failed { at, message, kind }) => {
+                assert_eq!(at, Some(1796599322));
+                assert!(message.starts_with("The 'astra' model is not supported"), "{message}");
+                assert_eq!(kind.as_deref(), Some("model_not_found"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // The protocol's camelCase spelling and a bare-string error read too.
+        let camel = r#"{"timestamp":"2026-12-06T23:22:02Z","type":"event_msg","payload":{"type":"task_complete","error":{"message":"m","codex_error_info":{"usageLimitExceeded":{}}}}}"#;
+        assert!(matches!(rollout_turn(&[camel.into()]), Some(Turn::Failed { kind: Some(k), .. }) if k == "usageLimitExceeded"));
+        let bare = r#"{"type":"event_msg","payload":{"type":"task_complete","error":"boom\nnext"}}"#;
+        assert!(matches!(rollout_turn(&[bare.into()]), Some(Turn::Failed { message, kind: None, .. }) if message == "boom next"));
+        // A null error is an ordinary completion.
+        let ok = r#"{"type":"event_msg","payload":{"type":"task_complete","error":null,"completed_at":5}}"#;
+        assert!(matches!(rollout_turn(&[ok.into()]), Some(Turn::Done { at: Some(5), .. })));
+    }
+
+    /// A refused start is not a session: the next launch sends the opener
+    /// again and never resumes a dead thread; a thread that ever worked is one.
+    #[test]
+    fn a_rollout_of_only_failed_turns_is_not_a_session() {
+        let root = std::env::temp_dir().join(format!("wt-failed-roll-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let day = root.join("2026/12/06");
+        std::fs::create_dir_all(&day).unwrap();
+        let f = day.join("rollout-2026-12-06T23-22-00-01a24dd4-eda4-70b2-84bb-f8a2261c2931.jsonl");
+        std::fs::write(&f, REFUSED.replace("/scratch/repo", "/r")).unwrap();
+        assert_eq!(resume_id_in(&root, "/r"), None, "failed-only");
+        let worked = format!("{REFUSED}{}", r#"{"type":"event_msg","payload":{"type":"task_complete","error":null,"completed_at":9}}"#);
+        std::fs::write(&f, worked.replace("/scratch/repo", "/r")).unwrap();
+        assert_eq!(resume_id_in(&root, "/r").as_deref(), Some("01a24dd4-eda4-70b2-84bb-f8a2261c2931"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Codex 0.174.0 draws the composer BETWEEN two full-width `─` rules; the

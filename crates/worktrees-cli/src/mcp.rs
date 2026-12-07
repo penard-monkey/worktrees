@@ -2575,6 +2575,11 @@ impl Server {
                         "note": "still busy — call wait again to keep waiting",
                     }),
                 };
+                // A lane that is idle because its turn FAILED did not finish: say so.
+                if let Some(r) = v["activity"]["reason"].as_str().filter(|r| r.starts_with("failed:")) {
+                    v["failed"] = serde_json::json!(r);
+                    v["note"] = serde_json::json!("The lane is idle because Codex refused or failed its turn; it did not do the work. Fix the cause and open_place again.");
+                }
                 // A foreign place says which one, as place_status does.
                 if let Some(a) = address {
                     v["address"] = serde_json::json!(a);

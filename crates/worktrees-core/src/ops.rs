@@ -486,6 +486,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
     // Held from the deciding live-agent count until `new-session` returns, so
     // parallel launches from any process count each other's sessions (`guard`).
     let mut machine_lock: Option<std::fs::File> = None;
+    let mut launched_at: i64 = 0;
     // The harness's last word on a launch that will CREATE its session — before
     // the other agent is closed below, so a refused launch (pi's model host is
     // down, its node is too old) leaves whatever was running exactly as it was.
@@ -651,6 +652,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                 ui.warn(&format!("could not record who launched this agent: {e}"));
             }
         }
+        launched_at = crate::sysclock::now_epoch();
         match tmux::new_session(&session, wt, &pane0) {
             Ok(pid) => {
                 tmux::tune_session(&session);
@@ -724,6 +726,18 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
     drop(machine_lock);
     drop(_switch_lock);
     if !do_attach {
+        // A Codex lane started on a brief that Codex refuses (a model it does
+        // not offer, an account over its limit) fails in about two seconds and
+        // then sits at an empty prompt. Say so now, in the launch's own answer,
+        // rather than "Session ready" for a lane that never ran.
+        if ai_word == "codex" && ai.opener.is_some() && !ai.resume && launched_at > 0 {
+            if let crate::activity::StartOutcome::Failed(why) = crate::activity::codex_start_outcome(wt, launched_at) {
+                ui.error(&format!(
+                    "Codex refused to start: {why} The place exists and the brief is written; nothing is running. Fix the cause and open the place again."
+                ));
+                return 1;
+            }
+        }
         ui.info(&format!("Session ready (detached). Attach with: tmux attach -t {session}"));
         return 0;
     }
@@ -2218,7 +2232,12 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         // No AI session, but the dock may still hold scratch shells for this
         // place (canonical-named) — sweep them so `close` leaves nothing behind.
         tmux::kill_shell_sidecars(&canonical, &dir, p.place_exclude(&slug));
-        ui.info(&format!("no live session for '{slug}' ({canonical}) — nothing to close."));
+        // A provider's sidecar session (`…~agent~codex`) is closed by the sweep
+        // in `cmd_close`, right after this: saying "nothing to close" first
+        // contradicted the "closed …" line that followed it (2026-12-06).
+        if own_sidecars(p, &slug).is_empty() {
+            ui.info(&format!("no live session for '{slug}' ({canonical}) — nothing to close."));
+        }
         return Ok(Closed { slug, before: Some(crate::leftovers::Before::default()) });
     };
     // The consent is bound to a NAME. If what is living here now is not the

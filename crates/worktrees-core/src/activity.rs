@@ -157,7 +157,73 @@ pub fn codex_state(turn: Option<&Turn>, pane: Option<CodexPane>) -> (State, Opti
     match turn {
         Some(Turn::Busy) => (State::Busy, None),
         Some(Turn::Done { at, .. }) => (State::Idle, *at),
-        Some(Turn::Aborted) | None => (State::Idle, None),
+        // A failed turn is not finished work: no completion stamp, so no
+        // "went idle" notice. `codex_failure` says why it is idle.
+        Some(Turn::Aborted | Turn::Failed { .. }) | None => (State::Idle, None),
+    }
+}
+
+/// How a just-launched Codex lane's first turn went, within the wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartOutcome {
+    /// The turn is running or finished: it started.
+    Started,
+    /// The turn ended in an error: Codex's own words.
+    Failed(String),
+    /// Nothing said either way in time. Not a failure: Codex may be slow.
+    Unknown,
+}
+
+/// Poll `turn` (the lane's newest turn since the launch) every `step_ms` for up
+/// to `total_ms`. Pure over its clock and sleep, so a test drives it with a
+/// script. A refusal landed 1.7 s after launch in the 2026-12-06 measurement.
+pub fn wait_for_start(total_ms: u64, step_ms: u64, mut turn: impl FnMut() -> Option<Turn>, mut sleep: impl FnMut(u64)) -> StartOutcome {
+    let mut waited = 0;
+    loop {
+        match turn() {
+            Some(Turn::Failed { message, .. }) => return StartOutcome::Failed(message),
+            Some(Turn::Busy | Turn::Done { .. }) => return StartOutcome::Started,
+            Some(Turn::Aborted) | None => {}
+        }
+        if waited >= total_ms {
+            return StartOutcome::Unknown;
+        }
+        sleep(step_ms);
+        waited += step_ms;
+    }
+}
+
+/// The wait a launch gives Codex to start (`WORKTREES_LAUNCH_WAIT_MS` overrides;
+/// 0 turns it off, which the bats suite does: its agents are fakes).
+pub fn launch_wait_ms() -> u64 {
+    std::env::var("WORKTREES_LAUNCH_WAIT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(6000)
+}
+
+/// Watch a Codex lane just launched in `path` (after `since`, epoch seconds)
+/// for its first turn.
+pub fn codex_start_outcome(path: &str, since: i64) -> StartOutcome {
+    let total = launch_wait_ms();
+    if total == 0 {
+        return StartOutcome::Unknown;
+    }
+    wait_for_start(
+        total,
+        300,
+        || {
+            let r = codex::latest_rollout(path)?;
+            let m = std::fs::metadata(&r).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+            (m >= since - 1).then(|| codex_tail(&r).1).flatten()
+        },
+        |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+    )
+}
+
+/// What to say about a lane whose newest turn failed: Codex's own words, so an
+/// idle lane that never ran is not mistaken for one that finished.
+pub fn codex_failure(turn: Option<&Turn>) -> Option<String> {
+    match turn {
+        Some(Turn::Failed { message, .. }) => Some(format!("failed: Codex stopped with an error: {message}")),
+        _ => None,
     }
 }
 
@@ -423,7 +489,11 @@ pub fn codex_activity(panes: &tmux::PaneList, canonical: &str, path: &str) -> Op
     };
     let pane = capture.as_ref().map(|(_, cmd, screen)| codex_pane(cmd, screen));
     let (state, last_done) = codex_state(turn.as_ref(), pane);
-    let reason = capture.as_ref().filter(|_| state == State::Waiting).and_then(|(_, _, screen)| waiting_reason("codex", screen));
+    let reason = capture
+        .as_ref()
+        .filter(|_| state == State::Waiting)
+        .and_then(|(_, _, screen)| waiting_reason("codex", screen))
+        .or_else(|| codex_failure(turn.as_ref()));
     Some(Activity { provider: Some("codex"), state, last_done, session: Some(name), reason })
 }
 
@@ -533,6 +603,19 @@ mod tests {
         );
         assert_eq!(codex_state(Some(&done), None), (State::Idle, Some(100)));
         assert_eq!(codex_state(Some(&Turn::Aborted), None), (State::Idle, None), "an Esc is not finished work");
+        // The launch's own wait (a clock-free script).
+        let failed = Turn::Failed { at: Some(100), message: "The 'x' model is not supported".into(), kind: None };
+        let mut script = vec![None, None, Some(failed.clone())].into_iter();
+        let mut slept = 0;
+        assert_eq!(wait_for_start(6000, 300, || script.next().flatten(), |ms| slept += ms), StartOutcome::Failed("The 'x' model is not supported".into()));
+        assert_eq!(slept, 600, "stops at the first answer");
+        assert_eq!(wait_for_start(6000, 300, || Some(Turn::Busy), |_| panic!("no wait once it runs")), StartOutcome::Started);
+        let mut total = 0;
+        assert_eq!(wait_for_start(900, 300, || None, |ms| total += ms), StartOutcome::Unknown);
+        assert_eq!(total, 900, "gives up at the bound and says nothing");
+        assert_eq!(codex_state(Some(&failed), None), (State::Idle, None), "a failed turn has no completion stamp");
+        assert!(codex_failure(Some(&failed)).unwrap().starts_with("failed: Codex stopped with an error: The 'x' model"));
+        assert_eq!(codex_failure(Some(&done)), None);
         assert_eq!(codex_state(None, None), (State::Idle, None), "a fresh session is idle");
     }
 
