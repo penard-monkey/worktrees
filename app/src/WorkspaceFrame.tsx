@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import * as Icons from "./icons";
 import type { WsTab } from "./navHistory";
-import { LinkIdea, NoChats, NoPlan, PlanProblems, PlanProjects, WorkList, type WsParts } from "./WorkspaceOverview";
+import { LinkIdea, NoChats, type WsParts } from "./WorkspaceOverview";
 import { createPortal } from "react-dom";
 import { CtxMenu } from "./CtxMenu";
 import { useTier } from "./doc/useTier";
@@ -10,29 +10,6 @@ const ROOM = [900] as const;
 
 /** A document that was floated: where it went, in its place. */
 export type Floated = { title: string; show(): void; here(): void };
-
-/** The Plan tab's side: what the reader could not take, its Projects and Work. */
-function PlanSide(props: WsParts) {
-  const { ov } = props;
-  const plan = ov?.plan ?? null;
-  return (
-    <>
-      <div className="wsf-side-h">
-        <span>What the plan says</span>
-        {plan && <button className="wsf-link" data-testid="ws-ov-plan-unlink" title="Unlink the plan (the plan stays)" onClick={() => props.setPlan(null)}>Unlink</button>}
-      </div>
-      {!ov ? <p className="ws-ov-none">{props.error ?? "Reading…"}</p> : !plan?.live ? null : (
-        <>
-          <PlanProblems ov={ov} />
-          <div className="wsf-card-name">Projects</div>
-          <PlanProjects {...props} ov={ov} />
-          <div className="wsf-card-name">Work</div>
-          <WorkList {...props} ov={ov} />
-        </>
-      )}
-    </>
-  );
-}
 
 /** The Ideas tab's side: the linked ideas, the one open marked, and one that is
  *  open and not linked (a followed link). */
@@ -122,9 +99,8 @@ export function WorkspaceFrame(props: {
     el.className = "wsf-slot";
     return el;
   });
-  const pane = tab === "plan" || tab === "ideas" || tab === "memory";
+  const pane = tab === "ideas" || tab === "memory";
   const side = !ws ? null
-    : tab === "plan" && props.has ? <PlanSide {...parts} />
     : tab === "memory" ? props.memory.files
     : tab === "ideas" && (props.has || props.docShown) ? <IdeasSide {...parts} openId={props.openId} openTitle={props.openTitle} /> : null;
   const dockHasBody = !!dock && (!!middle || (!side && tab !== "overview"));
@@ -160,13 +136,7 @@ export function WorkspaceFrame(props: {
                   </div>
                 </div>
               ) : tab === "memory" ? <div className="wsf-empty"><p>{props.has ? "Pick a file to open it here." : "Reading…"}</p>{props.has && <button className="ctrl sm" data-testid="ws-open-tab" onClick={props.openTab}>Open the index</button>}</div>
-              : tab === "plan" ? (
-                props.has
-                  ? (parts.ov?.plan && !parts.ov.plan.live
-                    ? <div className="wsf-empty"><p>The plan cannot be read: {parts.ov.plan.error ?? "it is gone"}.</p><button className="ctrl sm" onClick={() => parts.setPlan(null)}>Unlink it</button></div>
-                    : <div className="wsf-empty"><p>The plan is not open.</p><button className="ctrl sm" data-testid="ws-open-tab" onClick={props.openTab}>Open it</button></div>)
-                  : <div className="wsf-empty" data-testid="ws-no-plan"><NoPlan {...parts} /></div>
-              ) : props.has
+              : props.has
                 ? <div className="wsf-empty"><p>Pick an idea to open it here.</p></div>
                 : <div className="wsf-empty" data-testid="ws-no-ideas"><div className="ws-ov-line"><span className="ws-ov-none">None linked.</span><LinkIdea {...parts} /></div></div>}
             </div>

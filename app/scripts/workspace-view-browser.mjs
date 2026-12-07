@@ -13,7 +13,9 @@
 //   - the frame: Overview first, the counts, Home not lit, the card's dot
 //     waiting before working, no documents row in the nav card (the owner took
 //     it out, 2026-11-26), and a tab marked for text that is not saved;
-//   - the attention line, the empty states, every act of the old overview;
+//   - the attention line, the empty states, every act of the old overview; a
+//     workspace with a plan draws no plan (no tab, card or line: the owner,
+//     2026-12-06);
 //   - Back and Forward through tabs, ideas, workspaces and places, and a Back
 //     that a text which cannot be saved refuses;
 //   - the document's section is ONE element with ONE parent through tabs,
@@ -81,21 +83,20 @@ async function boot(page, betas, extra = {}) {
   await page.goto(`${BASE}/?ideas=seed&workspaces=1&folding=0`);
   await page.waitForSelector("[data-testid=ws-group]");
 }
-/** The workspace with a plan and two ideas linked, its Overview up. */
+/** The workspace with a plan (set by the engine, as a chat would: none of it
+ *  is drawn) and two ideas linked, its Overview up. */
 async function setup(page, betas = ["beta_ideas"], extra = {}) {
   await boot(page, betas, extra);
   const plan = (await call(page, "plan_make", { ideas: [JELLY], draft: BODY })).id;
   const ws = (await call(page, "workspaces_list", {})).workspaces.find((w) => w.name.startsWith("Everything"));
+  await call(page, "workspace_set_plan", { id: ws.id, plan });
   await pickWs(page);
   await page.waitForSelector("[data-testid=ws-overview]");
-  await page.click("[data-testid=ws-ov-link-plan]");
-  await page.click(`[data-testid=ws-ov-plan-pick-row][data-doc='${plan}']`);
   for (const id of [JELLY, GPU]) {
     await page.click("[data-testid=ws-ov-link-idea]");
     await page.click(`[data-testid=ws-ov-idea-pick-row][data-doc='${id}']`);
     await page.waitForSelector(`[data-testid=ws-ov-idea][data-idea='${id}']`);
   }
-  await page.waitForSelector("[data-testid=ws-ov-work]");
   return { plan, ws: ws.id };
 }
 
@@ -133,7 +134,7 @@ async function gates(page, tag) {
 
 async function frame(page, tag, name) {
   const { plan, ws } = await setup(page, ["beta_ideas", "beta_workspace_chats"]);
-  ok(await tabs(page) === "overview,memory,plan,ideas,chats,terminal" && await isTab(page, "overview"), `${tag} a workspace opens on Overview, with six rail choices`);
+  ok(await tabs(page) === "overview,memory,ideas,chats,terminal" && await isTab(page, "overview"), `${tag} a workspace opens on Overview, with five rail choices: no Plan, though it has one`);
   ok(await page.locator("[data-testid=ws-frame-name]").innerText() === "Everything" && /^3 projects · 2 chats live$/.test(await page.locator(".wsf-counts").innerText()) && await page.locator("[data-testid=ws-frame-new-chat]").count() === 1, `${tag} its bar: the name, its projects and live chats, New chat`);
   ok(!(await homeLit(page)), `${tag} Home is not lit while a workspace is shown`);
   ok(await group(page, "Everything").locator(".ws-icon").first().evaluate((e) => e.classList.contains("waiting")), `${tag} the card's dot is waiting, though lanes work in it too`);
@@ -145,11 +146,7 @@ async function frame(page, tag, name) {
   // ── the overview's acts ──
   await tab(page, "overview");
   ok(await page.locator("[data-testid=ws-attention]").evaluateAll((a) => a.map((x) => x.dataset.kind).join()) === "chat", `${tag} a chat waits, and nothing else needs anybody: one attention line`);
-  ok(await page.locator("[data-testid=ws-ov-card-work] [data-testid=ws-ov-review]").count() === 2 && await page.locator("[data-testid=ws-ov-card-work] [data-testid=ws-ov-link-place]").count() === 2, `${tag} the plan's work has Review… and Link a place…`);
-  await page.locator("[data-testid=ws-ov-review]").first().click();
-  ok(await page.waitForSelector("[data-testid=start-review]").then(() => true, () => false), `${tag} Review… opens the review`);
-  await page.click("[data-testid=start-edit]");
-  ok(await isDoc(page, plan) && await isTab(page, "plan") && await until(page, () => !!document.querySelector("[data-testid=main-doc] .cm-content")), `${tag} its Edit the plan opens the plan in Edit, whatever plans open in`);
+  ok(!(await page.$("[data-testid=ws-ov-card-work], [data-testid=ws-ov-card-plan], [data-testid=ws-ov-plan], [data-testid=ws-ov-link-plan], [data-testid=ws-ov-make-plan]")), `${tag} no Work or Plan card, and no plan act`);
   await tab(page, "overview");
   ok(await page.locator("[data-testid=ws-ov-here]").count() === 3 && /\d+ places?/.test(await page.locator("[data-testid=ws-ov-here]").first().innerText()), `${tag} its projects, with their places`);
   const gone = page.locator("[data-testid=ws-ov-here]:not([data-registered])");
@@ -162,13 +159,6 @@ async function frame(page, tag, name) {
   await page.click("[data-testid=ws-frame-menu]");
   ok(!!(await page.$("[data-testid=ws-add-project]")), `${tag} and so does the bar's ⋯`);
   await page.keyboard.press("Escape");
-  await page.click("[data-testid=ws-ov-plan-projects]");
-  ok(await isTab(page, "plan") && await isDoc(page, plan), `${tag} a project that is not here yet leads to the Plan tab`);
-  await page.click("[data-testid=ws-ov-bring][data-name=ans]");
-  ok(await page.waitForSelector("[data-testid=clone-dialog]").then(() => true, () => false) && await page.inputValue("[data-testid=clone-url]") === "https://github.com/demo/ans.git", `${tag} …where Clone… opens the dialog, filled in`);
-  await page.keyboard.press("Escape");
-  await until(page, () => !document.querySelector("[data-testid=clone-dialog]"));
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsv-plan-${name}.png` });
 
   // ── the Ideas tab ──
   await tab(page, "ideas");
@@ -176,36 +166,27 @@ async function frame(page, tag, name) {
   await page.click(`[data-testid=ws-idea-row][data-idea='${GPU}'] .wsf-idea-open`);
   ok(await isDoc(page, GPU) && await page.evaluate((id) => document.querySelector("[data-testid=ws-idea-row].on")?.dataset.idea === id, GPU), `${tag} another is picked in the list, which marks it`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsv-ideas-${name}.png` });
-  await tab(page, "plan");
+  await tab(page, "memory");
   await tab(page, "ideas");
   ok(await isDoc(page, GPU), `${tag} and it is the one the tab comes back to`);
 
-  // ── problems ──
+  // ── a plan with a problem asks nobody: the window draws no plan ──
   const broken = (await page.evaluate((id) => window.__mock.ideaFile(id).content, plan)).replace("### NAS mount unit", "loose words\n\n### NAS mount unit");
   await page.evaluate((a) => window.__mock.ideaEditElsewhere(a.id, a.c), { id: plan, c: broken });
   await tab(page, "overview");
-  ok(await until(page, () => /The plan has a problem/.test(document.querySelector("[data-testid=ws-attention][data-kind=plan]")?.textContent ?? "")), `${tag} a plan with a problem is the attention line`);
-  await page.click("[data-testid=ws-attention][data-kind=plan] [data-testid=ws-attention-go]");
-  ok(await isTab(page, "plan") && await isDoc(page, plan), `${tag} …which opens the plan`);
+  await page.waitForTimeout(500);
+  ok(await page.locator("[data-testid=ws-attention][data-kind=plan]").count() === 0 && !/plan/i.test(await page.locator("[data-testid=ws-attention]").allInnerTexts().then((t) => t.join(" "))), `${tag} a plan with a problem is no attention line`);
 
-  // ── unlink, the empty states, Make a plan ──
-  await tab(page, "overview");
-  await page.click("[data-testid=ws-ov-plan-unlink]");
-  ok(await until(page, () => !!document.querySelector("[data-testid=ws-ov-card-work] [data-testid=ws-ov-link-plan]")), `${tag} Unlink leaves No plan, Link a plan, Make a plan`);
-  await tab(page, "plan");
-  ok(await until(page, () => !!document.querySelector("[data-testid=ws-no-plan]") && !document.querySelector("[data-testid=main-doc]")), `${tag} the Plan tab with none says so, and holds no document`);
-  await page.click("[data-testid=ws-ov-make-plan]");
-  ok(await until(page, () => /^Plan:/.test(document.querySelector("[data-testid=main-doc] .ix-title")?.textContent ?? "")), `${tag} Make a plan makes one from the linked ideas, and opens it there`);
-  ok((await call(page, "workspaces_list", {})).workspaces.find((w) => w.id === ws).plan !== plan, `${tag} …as this workspace's`);
+  // ── unlink, the empty state ──
   await tab(page, "ideas");
   for (const id of [JELLY, GPU]) await page.locator(`[data-testid=ws-idea-row][data-idea='${id}'] [data-testid=ws-ov-idea-unlink]`).click();
   ok(await until(page, () => /None linked/.test(document.querySelector("[data-testid=ws-no-ideas], [data-testid=ws-side]")?.textContent ?? "")), `${tag} the Ideas tab with none says so`);
 }
 
 async function history(page, tag) {
-  const { plan } = await setup(page);
+  await setup(page, ["beta_ideas", "beta_workspace_chats"]);
   const step = async () => page.waitForTimeout(700); // past the coalesce window
-  await step(); await tab(page, "plan"); await isDoc(page, plan);
+  await step(); await tab(page, "memory"); await isTab(page, "memory");
   await step(); await tab(page, "ideas"); await isDoc(page, JELLY);
   await step(); await page.click(`[data-testid=ws-idea-row][data-idea='${GPU}'] .wsf-idea-open`); await isDoc(page, GPU);
   await step(); await pickPlace(page); await until(page, () => !!document.querySelector(".space > .topbar .slug"));
@@ -219,7 +200,7 @@ async function history(page, tag) {
   await step(); await back(page);
   ok(await isTab(page, "ideas") && await isDoc(page, JELLY), `${tag} Back again is the idea before it`);
   await step(); await back(page);
-  ok(await isTab(page, "plan") && await isDoc(page, plan), `${tag} then the plan`);
+  ok(await isTab(page, "memory"), `${tag} then Memory`);
   await step(); await back(page);
   ok(await isTab(page, "overview"), `${tag} then the Overview`);
   await step(); await forward(page); await step(); await forward(page);
@@ -242,7 +223,7 @@ async function history(page, tag) {
   await page.locator("[data-testid=ideas-error] button").click();
   await until(page, () => document.querySelector("[data-testid=main-doc] [data-testid=ideas-save]")?.dataset.state === "clean");
   await back(page);
-  ok(await isTab(page, "plan"), `${tag} saved, it goes`);
+  ok(await isTab(page, "memory"), `${tag} saved, it goes`);
 
   // ── Home is gone to, and a removed workspace is skipped ──
   await step(); await page.click(".home-item"); await step();
@@ -256,21 +237,21 @@ async function history(page, tag) {
 }
 
 async function life(page, tag) {
-  const { plan } = await setup(page, ["beta_ideas", "beta_workspace_chats"]);
-  await docTab(page, "plan");
-  await isDoc(page, plan);
+  await setup(page, ["beta_ideas", "beta_workspace_chats"]);
+  await docTab(page, "ideas");
+  await isDoc(page, JELLY);
   await page.evaluate(() => { window.__sec = document.querySelector("[data-testid=main-doc]"); window.__slot = window.__sec.parentElement; });
   const same = () => page.evaluate(() => { const s = document.querySelector("[data-testid=main-doc]"); return s === window.__sec && s.parentElement === window.__slot && s.isConnected; });
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
   await page.locator("[data-testid=main-doc] .cm-content").click();
-  await page.keyboard.type("Typed in the plan.");
+  await page.keyboard.type("Typed in the idea.");
   await pickPlace(page);
-  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes("Typed in the plan."), plan, 1000), `${tag} typed in a plan, then a place picked: it is saved at once`);
+  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes("Typed in the idea."), JELLY, 1000), `${tag} typed in an idea, then a place picked: it is saved at once`);
   ok(await same() && await page.evaluate(() => window.__sec.closest("[data-testid=ws-frame]").hidden), `${tag} the same section, in the same parent, hidden`);
   ok(await page.evaluate(() => { const f = document.querySelector("[data-testid=ws-frame]").getBoundingClientRect(); return f.width === 0 && f.height === 0; }), `${tag} …and the place has the whole room`);
-  await docTab(page, "plan");
-  ok(await isDoc(page, plan) && await same() && (await page.locator("[data-testid=main-doc] .cm-content").innerText()).includes("Typed in the plan."), `${tag} back on the Plan tab it is there, as it was left`);
-  for (const t of ["overview", "memory", "ideas", "chats", "plan"]) { await tab(page, t); await isTab(page, t); if (!(await same())) ok(false, `${tag} the section moved on the ${t} tab`); }
+  await docTab(page, "ideas");
+  ok(await isDoc(page, JELLY) && await same() && (await page.locator("[data-testid=main-doc] .cm-content").innerText()).includes("Typed in the idea."), `${tag} back on the Ideas tab it is there, as it was left`);
+  for (const t of ["overview", "memory", "ideas", "chats"]) { await tab(page, t); await isTab(page, t); if (!(await same())) ok(false, `${tag} the section moved on the ${t} tab`); }
   ok(await same(), `${tag} through every tab it is one element with one parent`);
   await page.click(".home-item");
   ok(await same(), `${tag} …through Home`);
@@ -279,30 +260,30 @@ async function life(page, tag) {
   ok(await until(page, (n) => document.querySelector("[data-testid=ws-frame-name]")?.textContent === n, other) && await same(), `${tag} …and through another workspace (${other})`);
 
   // ── unsavable first ──
-  await docTab(page, "plan");
-  await isDoc(page, plan);
+  await docTab(page, "ideas");
+  await isDoc(page, JELLY);
   await page.locator("[data-testid=main-doc] .cm-content").click();
-  await page.evaluate((id) => { const c = window.__mock.ideaFile(id).content; window.__theirs = c + "\nTheirs.\n"; }, plan);
+  await page.evaluate((id) => { const c = window.__mock.ideaFile(id).content; window.__theirs = c + "\nTheirs.\n"; }, JELLY);
   await page.keyboard.type(" MINE");
-  await page.evaluate((id) => window.__mock.ideaEditElsewhere(id, window.__theirs), plan);
+  await page.evaluate((id) => window.__mock.ideaEditElsewhere(id, window.__theirs), JELLY);
   ok(await until(page, () => !!document.querySelector("[data-testid=ideas-conflict]")), `${tag} a conflict: it cannot be saved`);
   await tab(page, "overview");
   await page.waitForTimeout(200);
-  ok(await isTab(page, "plan"), `${tag} its tab does not change`);
+  ok(await isTab(page, "ideas"), `${tag} its tab does not change`);
   await pickPlace(page);
   ok(await until(page, () => /is still open in its workspace/i.test(document.body.innerText)) && await same(), `${tag} a place is not refused: the text waits behind it, and the window says so`);
   await pickWs(page, other);
   ok(await until(page, () => /has text that is not saved/.test(document.querySelector("[data-testid=ws-attention][data-kind=unsaved]")?.textContent ?? "")) && /in Everything/.test(await page.locator("[data-testid=ws-attention][data-kind=unsaved]").innerText()), `${tag} another workspace's Overview says which document, and where`);
   await page.click("[data-testid=ws-attention-go]");
-  ok(await isDoc(page, plan) && !!(await page.$("[data-testid=ideas-conflict]")) && (await page.locator("[data-testid=main-doc] .cm-content").innerText()).includes(" MINE") && await same(), `${tag} …and goes to it: the banner, and the text`);
+  ok(await isDoc(page, JELLY) && !!(await page.$("[data-testid=ideas-conflict]")) && (await page.locator("[data-testid=main-doc] .cm-content").innerText()).includes(" MINE") && await same(), `${tag} …and goes to it: the banner, and the text`);
   await pickPlace(page);
   await pickWs(page);
-  ok(await isDoc(page, plan) && await isTab(page, "plan") && !!(await page.$("[data-testid=ideas-conflict]")), `${tag} its workspace's name goes to it too`);
+  ok(await isDoc(page, JELLY) && await isTab(page, "ideas") && !!(await page.$("[data-testid=ideas-conflict]")), `${tag} its workspace's name goes to it too`);
   await tab(page, "overview");
-  ok(await until(page, () => !!document.querySelector("[data-workspace-panel=plan] .wsf-rail-dot:not(.new)")), `${tag} from another tab, the Plan tab is marked`);
-  await tab(page, "plan");
+  ok(await until(page, () => !!document.querySelector("[data-workspace-panel=ideas] .wsf-rail-dot:not(.new)")), `${tag} from another tab, the Ideas tab is marked`);
+  await tab(page, "ideas");
   await page.click("[data-testid=ideas-keep-mine]");
-  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes(" MINE"), plan) && await until(page, () => !document.querySelector(".wsf-rail-dot:not(.new)")), `${tag} Keep mine saves it, and the mark goes`);
+  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes(" MINE"), JELLY) && await until(page, () => !document.querySelector(".wsf-rail-dot:not(.new)")), `${tag} Keep mine saves it, and the mark goes`);
 
   // ── a slow save, and a newer click: the newer one wins ──
   await page.evaluate(() => window.__mock.ideaSlowWrites(1200));
@@ -311,9 +292,9 @@ async function life(page, tag) {
   await tab(page, "overview");
   await pickPlace(page);
   await page.waitForTimeout(2000);
-  ok(await page.locator(".space > .topbar .slug").isVisible() && !(await page.locator("[data-testid=ws-frame]").isVisible()) && (await page.evaluate((id) => window.__mock.ideaFile(id).content, plan)).includes(" SLOW"), `${tag} a tab asked for, then a place while its save is out: the place stays, and it is saved`);
-  await docTab(page, "plan");
-  await isDoc(page, plan);
+  ok(await page.locator(".space > .topbar .slug").isVisible() && !(await page.locator("[data-testid=ws-frame]").isVisible()) && (await page.evaluate((id) => window.__mock.ideaFile(id).content, JELLY)).includes(" SLOW"), `${tag} a tab asked for, then a place while its save is out: the place stays, and it is saved`);
+  await docTab(page, "ideas");
+  await isDoc(page, JELLY);
   await page.evaluate(() => window.__mock.ideaSlowWrites(0));
 
   // ── removing the workspace of a text that cannot be saved ──
@@ -324,13 +305,13 @@ async function life(page, tag) {
   await pickPlace(page);
   const removeWs = async () => { await group(page, "Everything").locator("[data-testid=ws-menu]").click(); await page.click("[data-testid=ws-remove]"); await page.click("[data-testid=ws-remove]"); };
   await removeWs();
-  ok(await isDoc(page, plan) && (await call(page, "workspaces_list", {})).workspaces.some((w) => w.name === "Everything"), `${tag} removing the workspace of a text that cannot be saved goes to the text instead`);
+  ok(await isDoc(page, JELLY) && (await call(page, "workspaces_list", {})).workspaces.some((w) => w.name === "Everything"), `${tag} removing the workspace of a text that cannot be saved goes to the text instead`);
 }
 
 async function removed(page, tag) {
-  const { plan } = await setup(page);
-  await docTab(page, "plan");
-  await isDoc(page, plan);
+  await setup(page);
+  await docTab(page, "ideas");
+  await isDoc(page, JELLY);
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
   // ── a workspace removed with a document of it open ──
   await page.locator("[data-testid=main-doc] .cm-content").click();
@@ -338,14 +319,14 @@ async function removed(page, tag) {
   await group(page, "Everything").locator("[data-testid=ws-menu]").click();
   await page.click("[data-testid=ws-remove]");
   await page.click("[data-testid=ws-remove]");
-  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes(" LAST") && !document.querySelector("[data-testid=main-doc]") && !document.querySelector("[data-testid=ws-frame]"), plan) && await homeLit(page), `${tag} its workspace removed: the document is saved, then closed, and Home is shown`);
+  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes(" LAST") && !document.querySelector("[data-testid=main-doc]") && !document.querySelector("[data-testid=ws-frame]"), JELLY) && await homeLit(page), `${tag} its workspace removed: the document is saved, then closed, and Home is shown`);
 }
 
 /** …and removed elsewhere (another window) while its text cannot be saved. */
 async function orphan(page, tag) {
-  const { plan, ws } = await setup(page);
-  await docTab(page, "plan");
-  await isDoc(page, plan);
+  const { ws } = await setup(page);
+  await docTab(page, "ideas");
+  await isDoc(page, JELLY);
   await page.click("[data-testid=main-doc] [data-testid=ideas-mode-edit]");
   await page.locator("[data-testid=main-doc] .cm-content").click();
   await page.evaluate(() => window.__mock.ideaFailWrites("the disk is full"));
@@ -361,17 +342,15 @@ async function orphan(page, tag) {
   ok(await until(page, () => ![...document.querySelectorAll("[data-testid=ws-name]")].some((e) => e.textContent === "Everything")), `${tag} its workspace is gone`);
   await page.keyboard.press("Escape");
   await page.locator("[data-testid=ws-attention][data-kind=unsaved] [data-testid=ws-attention-go]").click();
-  ok(await isDoc(page, plan) && !!(await page.$("[data-testid=ideas-error]")) && (await page.locator("[data-testid=main-doc] .cm-content").innerText()).includes(" HELD"), `${tag} the text is still reachable, with its banner, in the workspace shown`);
+  ok(await isDoc(page, JELLY) && !!(await page.$("[data-testid=ideas-error]")) && (await page.locator("[data-testid=main-doc] .cm-content").innerText()).includes(" HELD"), `${tag} the text is still reachable, with its banner, in the workspace shown`);
   await page.evaluate(() => window.__mock.ideaFailWrites(null));
   await page.locator("[data-testid=ideas-error] button").click();
-  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes(" HELD"), plan), `${tag} and is saved from there`);
+  ok(await until(page, (id) => window.__mock.ideaFile(id).content.includes(" HELD"), JELLY), `${tag} and is saved from there`);
 }
 
 /** A workspace changed in the Ideas window (or by anybody else). */
 async function elsewhere(page, tag) {
   await boot(page, ["beta_ideas"]);
-  await docTab(page, "plan");
-  ok(await until(page, () => /A plan is made from ideas: link one first\./.test(document.querySelector("[data-testid=ws-no-plan]")?.textContent ?? "")) && await page.locator("[data-testid=ws-ov-make-plan]").isDisabled(), `${tag} Make a plan with no idea linked says why, in words`);
   const ws = (await call(page, "workspaces_list", {})).workspaces.find((w) => w.name === "Everything").id;
   await pickWs(page);
   await page.waitForSelector("[data-testid=ws-overview]");
@@ -456,11 +435,28 @@ async function relaunch(page, tag) {
   }
 }
 
+/** Ideas on, chats off, the dock open on the Overview: with no Memory beside
+ *  it, the ideas and projects stay in the centre and do not move to the dock. */
+async function ideasOnly(page, tag, name) {
+  await boot(page, ["beta_ideas"]);
+  await pickWs(page);
+  await page.waitForSelector("[data-testid=ws-overview]");
+  await page.click("[data-dock-tab=ideas]");
+  await tab(page, "overview");
+  ok(await until(page, () => document.querySelector("[data-testid=ws-dock]")?.dataset.panel === "overview"), `${tag} the dock is open on the Overview`);
+  const where = await page.evaluate(() => ["ws-ov-card-ideas", "ws-ov-card-projects"].map((t) => {
+    const e = document.querySelector(`[data-testid=${t}]`);
+    return !e ? "none" : e.closest("[data-testid=ws-dock]") ? "dock" : e.closest("[data-testid=ws-overview]") ? "centre" : "elsewhere";
+  }));
+  ok(where.join() === "centre,centre", `${tag} chats off: Ideas and Projects stay in the centre (${where.join()})`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsv-ideas-only-dock-${name}.png` });
+}
+
 async function layout(page, tag, name) {
   await setup(page, ["beta_ideas", "beta_workspace_chats"]);
   for (const [w, h] of [[1600, 1000], [1440, 900], [1200, 800], [900, 700]]) {
     await page.setViewportSize({ width: w, height: h });
-    for (const t of ["overview", "memory", "plan", "ideas", "chats"]) {
+    for (const t of ["overview", "memory", "ideas", "chats"]) {
       await tab(page, t);
       await page.waitForTimeout(250);
       const miss = await page.evaluate(() => {
@@ -490,7 +486,7 @@ async function themes(page, tag, name) {
   await setup(page, ["beta_ideas", "beta_workspace_chats"]);
   for (const theme of THEMES) {
     await page.evaluate((t) => { if (t === "tokyo-night") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }, theme);
-    for (const t of ["overview", "plan", "ideas"]) {
+    for (const t of ["overview", "ideas"]) {
       await tab(page, t);
       await page.waitForTimeout(150);
       const low = await page.evaluate(() => {
@@ -505,7 +501,7 @@ async function themes(page, tag, name) {
         const bgOf = (el) => { const st = []; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c[3] > 0) st.push(c); if (c[3] >= 1) break; } let acc = [255, 255, 255, 1]; for (const c of st.reverse()) acc = over(c, acc); return acc; };
         const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
         const ratio = (el) => { const bg = bgOf(el); const [a, b] = [lum(over(parse(getComputedStyle(el).color), bg)), lum(bg)].sort((p, q) => q - p); return (a + 0.05) / (b + 0.05); };
-        return [...document.querySelectorAll("[data-workspace-panel], .wsf-name-t, .wsf-counts, .wsf-card-name, .wsf-attn-t, .wsf-more, .wsf-link, .ws-ov-none, .ws-ov-name, .ws-ov-state, .wsf-idea-open, [data-testid=ws-frame] .ctrl:not(:disabled), .wsf-empty p")]
+        return [...document.querySelectorAll("[data-workspace-panel], .wsf-name-t, .wsf-counts, .wsf-card-name, .wsf-attn-t, .wsf-more, .wsf-link, .ws-ov-none, .ws-ov-name, .wsf-idea-open, [data-testid=ws-frame] .ctrl:not(:disabled), .wsf-empty p")]
           .filter((e) => e.textContent.trim() && e.getBoundingClientRect().width).map((e) => [e.className + ": " + e.textContent.trim().slice(0, 20), ratio(e)]).filter(([, r]) => r < 4.5);
       });
       ok(low.length === 0, `${tag} ${theme} ${t}: its words read ≥ 4.5:1${low.length ? `: ${low.map(([a, r]) => `${a} ${r.toFixed(2)}`).join("; ")}` : ""}`);
@@ -518,11 +514,11 @@ const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
   try {
-  for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, layout, themes]) {
+  for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, ideasOnly, layout, themes]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     const errors = [];
-    // xterm throws this on ANY place selected in the dev harness (plans-browser.mjs).
+    // xterm throws this on ANY place selected in the dev harness.
     page.on("pageerror", (e) => { if (!/dimensions/.test(String(e))) errors.push(String(e)); });
     page.on("console", (m) => { if (m.type() === "error" && /Maximum update depth|Cannot update a component|unique "key"/.test(m.text())) errors.push(m.text().slice(0, 200)); });
     const tag = `[${name} ${part.name}]`;

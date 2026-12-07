@@ -19,12 +19,13 @@ worktrees — one git worktree per branch, one active agent per worktree.
 
   worktrees new <branch> [base]         create a worktree + tmux (one AI pane)
                                         (--spare: + a shell pane, which runs the detected install)
+                                        (--brief <text> | --brief-file <file>|-: the agent's brief, in .planning/brief.md)
   worktrees co  <branch>                checkout a REMOTE branch (fetch if needed)
   worktrees switch [<worktree>] <branch> [base]   move a worktree to another branch
   worktrees open <name> [--ai claude|codex|pi|kimi]  open or switch the active agent
                                         (--model <m>: pi takes backend/id, kimi an alias; --force: launch despite an advisory refusal)
                                         (--spare: + a shell pane beside the agent)
-                                        (--brief <file>|-: re-brief — rewrite .planning/brief.md and start the
+                                        (--brief[-file] <file>|-: re-brief — rewrite .planning/brief.md and start the
                                         agent on it, even where it has run; refused while its session runs)
   worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
                                         (-y to kill an adopted session; --session <s> binds that answer)

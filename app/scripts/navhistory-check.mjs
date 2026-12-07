@@ -99,28 +99,28 @@ eq("label: a bare Files tab is the default and goes unsaid", H.label(P("a", { ta
 // ── the workspace view ──────────────────────────────────────────────────────
 const V = (tab, doc, id = "w1") => ({ place: null, ws: { id, tab, ...(doc ? { doc } : {}) } });
 eq("a workspace is not Home", H.locKey(V("overview")) === H.locKey(HOME), false);
-eq("two tabs of it are two locations", H.locKey(V("plan")) === H.locKey(V("overview")), false);
+eq("two tabs of it are two locations", H.locKey(V("chats")) === H.locKey(V("overview")), false);
 eq("…and two ideas on one tab", H.locKey(V("ideas", "a")) === H.locKey(V("ideas", "b")), false);
 eq("a file on the Memory tab is its own location", H.locKey(V("memory", "a.md")) === H.locKey(V("memory", "b.md")), false);
-eq("an idea means nothing off the Ideas tab", H.locKey(V("plan", "a")), H.locKey(V("plan")));
-eq("a place drops a workspace left beside it", H.normalize({ ...P("a"), ws: { id: "w1", tab: "plan" } }), P("a"));
+eq("an idea means nothing off the Ideas tab", H.locKey(V("chats", "a")), H.locKey(V("chats")));
+eq("a place drops a workspace left beside it", H.normalize({ ...P("a"), ws: { id: "w1", tab: "chats" } }), P("a"));
 let v = H.record(H.empty(), HOME, 1000);
 v = H.record(v, V("overview"), 1000 + W);
-v = H.record(v, V("plan"), 1000 + 2 * W);
+v = H.record(v, V("chats"), 1000 + 2 * W);
 v = H.record(v, P("a"), 1000 + 3 * W);
-eq("Home, Overview, Plan and a place stack", v.entries.length, 4);
-eq("Back from the place lands on the Plan tab", H.current(H.step(v, -1)), V("plan"));
+eq("Home, Overview, Chats and a place stack", v.entries.length, 4);
+eq("Back from the place lands on the Chats tab", H.current(H.step(v, -1)), V("chats"));
 eq("…skipping a workspace that is gone", H.current(H.step(v, -1, (l) => !l.ws)), HOME);
 eq("a removed workspace's entries are pruned", H.prune(v, (l) => l.ws?.id === "w1").entries, [HOME, P("a")]);
-eq("where: a tab of the same workspace is the same where", H.whereKey(V("plan")) === H.whereKey(V("ideas", "a")), true);
-eq("…another workspace, Home and a place are not", new Set([V("plan"), V("plan", null, "w2"), HOME, P("a")].map(H.whereKey)).size, 4);
-eq("its label is the workspace's name and the tab", H.label(V("plan"), undefined, () => "Jellyfin"), "Jellyfin · Plan");
+eq("where: a tab of the same workspace is the same where", H.whereKey(V("chats")) === H.whereKey(V("ideas", "a")), true);
+eq("…another workspace, Home and a place are not", new Set([V("chats"), V("chats", null, "w2"), HOME, P("a")].map(H.whereKey)).size, 4);
+eq("its label is the workspace's name and the tab", H.label(V("chats"), undefined, () => "Jellyfin"), "Jellyfin · Chats");
 eq("…and never Home", H.label(V("overview")), "A workspace · Overview");
 const C = (tab, chat) => ({ place: null, ws: { id: "w1", tab, chat } });
-eq("a chat beside a tab is another location", H.locKey(C("plan", "c1")) === H.locKey(V("plan")), false);
-eq("…and two chats are two", H.locKey(C("plan", "c1")) === H.locKey(C("plan", "c2")), false);
-eq("…in the same where", H.whereKey(C("plan", "c1")), H.whereKey(V("ideas", "a")));
-eq("its label names the chat", H.label(C("plan", "c1"), undefined, () => "Jellyfin", () => "Release order"), "Jellyfin · Release order · Plan");
+eq("a chat beside a tab is another location", H.locKey(C("chats", "c1")) === H.locKey(V("chats")), false);
+eq("…and two chats are two", H.locKey(C("chats", "c1")) === H.locKey(C("chats", "c2")), false);
+eq("…in the same where", H.whereKey(C("chats", "c1")), H.whereKey(V("ideas", "a")));
+eq("its label names the chat", H.label(C("chats", "c1"), undefined, () => "Jellyfin", () => "Release order"), "Jellyfin · Release order · Chats");
 
 // ── Disk ────────────────────────────────────────────────────────────────────
 const D = (scope, path, under = HOME) => ({ ...under, disk: { scope, ...(path ? { path } : {}) } });
@@ -180,7 +180,7 @@ eq("History open is its own location", H.locKey(M("a.md", {})) === H.locKey(M("a
 eq("…and one change in it another", H.locKey(M("a.md", { at: "c1" })) === H.locKey(M("a.md", {})), false);
 eq("…and two changes are two", H.locKey(M("a.md", { at: "c1" })) === H.locKey(M("a.md", { at: "c2" })), false);
 eq("…all in the same where", new Set([M("a.md"), M("a.md", {}), M("a.md", { at: "c1" })].map(H.whereKey)).size, 1);
-eq("History means nothing off the Memory tab", H.locKey({ place: null, ws: { id: "w1", tab: "plan", hist: { at: "c1" } } }), H.locKey(V("plan")));
+eq("History means nothing off the Memory tab", H.locKey({ place: null, ws: { id: "w1", tab: "chats", hist: { at: "c1" } } }), H.locKey(V("chats")));
 eq("stray History fields are dropped", H.normalize(M("a.md", { at: "", junk: 1 })), M("a.md", {}));
 eq("labels: History", H.label(M("a.md", {}), undefined, () => "Jellyfin"), "Jellyfin · Memory · History");
 eq("…and a change in it", H.label(M("a.md", { at: "c1" }), undefined, () => "Jellyfin"), "Jellyfin · Memory · A change in History");

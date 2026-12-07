@@ -104,6 +104,7 @@ async function which(page, tag) {
 async function dock(page, tag, name) {
   const { all, other, root } = await boot(page);
   await call(page, "workspace_set_projects", { id: other.id, roots: [] });
+  // A workspace with a plan draws none (the owner, 2026-12-06): the dock has no Plan tab.
   const plan = (await call(page, "plan_make", { ideas: [JELLY], title: "Jellyfin plan" })).id;
   await call(page, "workspace_set_plan", { id: all.id, plan });
   for (const i of [JELLY, GPU]) await call(page, "workspace_link_idea", { id: all.id, idea: i });
@@ -112,7 +113,7 @@ async function dock(page, tag, name) {
   await isCrumb(page, "Everything");
   await rail(page).click();
   ok(await until(page, () => document.querySelector("[data-testid=dock-ws]")?.dataset.tab === "memory" && /What this workspace is for/.test(document.querySelector("[data-testid=dock-ws-read]")?.innerText ?? "")), `${tag} the dock tab reads the workspace's memory`);
-  ok(await page.locator("[data-testid=dock-ws-tab]").evaluateAll((b) => b.map((x) => x.textContent).join()) === "Memory,Plan,Ideas 2", `${tag} Memory, Plan, Ideas`);
+  ok(await page.locator("[data-testid=dock-ws-tab]").evaluateAll((b) => b.map((x) => x.textContent).join()) === "Memory,Ideas 2", `${tag} Memory and Ideas; no Plan, though the workspace has one`);
   ok(await page.evaluate(() => !document.querySelector("[data-testid=dock-ws] .cm-content, [data-testid=dock-ws] textarea, [data-testid=dock-ws] [data-testid=ideas-mode-edit], [data-testid=ws-chat-col]") && !performance.getEntriesByType("resource").some((r) => /codemirror|\/doc\/editor\.ts/.test(r.name))), `${tag} to read: no editor, none fetched, and no chat`);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/wsp-dock-${name}.png` });
   // ── memory ──
@@ -129,11 +130,9 @@ async function dock(page, tag, name) {
   ok(await until(page, () => document.querySelector("[data-testid=memory-preview] img")?.naturalWidth > 0), `${tag} an image has its preview`);
   await page.click("[data-testid=dock-ws-files]");
   await page.click("[data-testid=dock-ws] [data-testid=memory-file][data-path='topics/nas-layout.md']");
-  // ── plan, ideas ──
-  await page.click("[data-testid=dock-ws-tab][data-tab=plan]");
-  ok(await until(page, () => /Plan: Jellyfin plan/.test(document.querySelector("[data-testid=dock-ws-read]")?.innerText ?? "")), `${tag} the plan`);
-  await page.locator("[data-testid=dock-ws-read] a").first().click();
-  ok(await until(page, (id) => document.querySelector("[data-testid=dock-ws]")?.dataset.tab === "ideas" && document.querySelector("[data-testid=dock-ws-read]")?.dataset.doc === id, JELLY), `${tag} its link to an idea is read on Ideas`);
+  // ── ideas ──
+  await page.click("[data-testid=dock-ws-tab][data-tab=ideas]");
+  ok(await until(page, (id) => document.querySelector("[data-testid=dock-ws]")?.dataset.tab === "ideas" && document.querySelector("[data-testid=dock-ws-read]")?.dataset.doc === id, JELLY), `${tag} Ideas reads the first linked idea`);
   await page.click("[data-testid=dock-ws-ideas]");
   await page.click(`[data-testid=dock-ws-idea][data-idea='${GPU}']`);
   ok(await until(page, (id) => document.querySelector("[data-testid=dock-ws-read]")?.dataset.doc === id, GPU), `${tag} another idea`);
@@ -166,14 +165,14 @@ async function dock(page, tag, name) {
   ok(await until(page, () => !!document.querySelector("[data-testid=ws-chat-col]")), `${tag} …and the crumb brings it back`);
   // ── Float ── (the hand-off is documents-float-browser.mjs's)
   await rowIn(page, "Everything", root).click();
-  for (const t of ["memory", "plan"]) {
+  for (const t of ["memory", "ideas"]) {
     await page.click(`[data-testid=dock-ws-tab][data-tab=${t}]`);
     ok(await page.locator("[data-testid=dock-ws-float]").count() === 1, `${tag} ${t} floats from here`);
   }
 }
 
 async function betas(page, tag) {
-  for (const [on, tabs] of [[["beta_ideas"], "Plan,Ideas"], [["beta_workspace_chats"], "Memory"], [[], null]]) {
+  for (const [on, tabs] of [[["beta_ideas"], "Ideas"], [["beta_workspace_chats"], "Memory"], [[], null]]) {
     const p = await page.context().newPage();
     await boot(p, on);
     await p.locator("[data-testid=ws-group] li.row[data-slug]").nth(1).click();

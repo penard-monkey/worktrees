@@ -1,5 +1,5 @@
 /** A place's workspace in the dock, to READ (docs/proposals/workspace-view-design.md
- *  §6): its Memory, Plan and Ideas, each under its own beta. Editing is the
+ *  §6): its Memory and Ideas, each under its own beta. Editing is the
  *  workspace view's: there is one editor per window, and it is there. No chat:
  *  a workspace's chats are never inside a place's view. */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,7 +12,7 @@ import { MemoryFiles, MemoryPreview, MemoryUnread } from "./WorkspaceMemory";
 import { fileOf, nameAt } from "./wsmemory";
 
 const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
-export type DockDoc = "memory" | "plan" | "ideas";
+export type DockDoc = "memory" | "ideas";
 
 /** One document, read as it is: read again when its source says it changed. */
 function Reader(props: { target: DocTarget; follow(to: DocTarget): void; linkNote?: (from: string, href: string) => string | null }) {
@@ -36,8 +36,7 @@ export function WorkspaceDock(props: {
   tabs: readonly DockDoc[];
   tab: DockDoc;
   setTab(t: DockDoc): void;
-  /** The workspace's plan, and its linked ideas with their titles. */
-  plan: DocTarget | null;
+  /** The workspace's linked ideas, with their titles. */
   ideas: readonly { id: string; title: string }[];
   idea: string | null;
   setIdea(id: string): void;
@@ -54,11 +53,10 @@ export function WorkspaceDock(props: {
   useEffect(() => setList(false), [tab, ws.id]);
   const file = tab === "memory" ? fileOf(memory.view, memory.path) : null;
   const picture = !!file && file.kind !== "text";
-  const target: DocTarget | null = tab === "plan" ? props.plan
-    : tab === "ideas" ? (props.idea ? props.ideaTarget(props.idea) : null)
+  const target: DocTarget | null = tab === "ideas" ? (props.idea ? props.ideaTarget(props.idea) : null)
     : memory.view?.made && !picture ? { source: memoryDocs(ws.id), name: memory.path } : null;
   const name = tab === "memory" ? memory.path.startsWith("notes/") ? nameAt(memory.view, memory.path) : memory.path.slice(memory.path.lastIndexOf("/") + 1)
-    : tab === "plan" ? "Plan" : props.ideas.find((i) => i.id === props.idea)?.title ?? (props.idea ? "Idea" : "");
+    : props.ideas.find((i) => i.id === props.idea)?.title ?? (props.idea ? "Idea" : "");
   return (
     <div className="wsd" data-testid="dock-ws" data-ws={ws.id} data-tab={tab}>
       <div className="wsd-h">
@@ -90,7 +88,7 @@ export function WorkspaceDock(props: {
         : tab === "memory" && !memory.view!.made ? <p className="wsd-none" data-testid="dock-ws-none">No memory yet. It starts with the workspace's first chat.</p>
         : picture ? <MemoryPreview ws={ws.id} file={file!} tick={memory.tick} reveal={() => props.reveal(`${memory.view!.dir}/${file!.path}`)} />
         : target ? <Reader key={target.name} target={target} follow={props.follow} linkNote={tab === "memory" ? memory.linkNote : undefined} />
-        : <p className="wsd-none" data-testid="dock-ws-none">{tab === "plan" ? "No plan." : props.ideas.length ? "Pick an idea to read it here." : "No linked ideas."}</p>}
+        : <p className="wsd-none" data-testid="dock-ws-none">{props.ideas.length ? "Pick an idea to read it here." : "No linked ideas."}</p>}
     </div>
   );
 }
