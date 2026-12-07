@@ -350,6 +350,10 @@ const isBareArm = (k: string | null) =>
   !!k && (k.startsWith("hdr|") || k.startsWith("close|") || k.startsWith("closectx|"));
 /** core's `diag::EXIT_NEEDS_CONFIRM` — "I stopped to ask", never a failure. */
 const EXIT_NEEDS_CONFIRM = 4;
+/// The warnings core's `leftovers::report` gives (its summary line and its
+/// "tmux did not list" line): the only ones a Close or Remove shows as a
+/// notice. Words from `crates/worktrees-core/src/leftovers.rs`.
+const isLeftoverWarning = (w: string) => w.includes(" still running from ") || w.startsWith("tmux did not list its live panes");
 /** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
  *  host, a nearly spent plan window); offer "Launch anyway". */
 const EXIT_LAUNCH_REFUSED = 5;
@@ -6642,7 +6646,7 @@ function App() {
     // Nothing to close any more — the refresh runCmd already did shows that.
     if (r?.code === EXIT_NEEDS_CONFIRM) setNotice(`${expect || "That session"} is already gone — nothing to close.`);
     // What the place left running (core's `leftovers`): said, never killed here.
-    else if (r?.ok && r.warnings?.length) setNotice(r.warnings.join(" · "));
+    else if (r?.ok && r.warnings?.some(isLeftoverWarning)) setNotice(r.warnings.filter(isLeftoverWarning).join(" · "));
     setConfirmRm((c) => (c === key ? null : c));
     return true;
   };
@@ -6805,8 +6809,8 @@ function App() {
         commitHist((h) => pruneNav(h, (l) => l.place?.repo === repo && l.place.slug === slug));
         if (sel?.repo === repo && sel?.slug === slug) setSel(null);
         setRm(null);
-        // What the place left running (core's `leftovers`), or any other warning.
-        if (r.warnings?.length) setNotice(r.warnings.join(" · "));
+        // What the place left running (core's `leftovers`): said, never killed here.
+        if (r.warnings?.some(isLeftoverWarning)) setNotice(r.warnings.filter(isLeftoverWarning).join(" · "));
       } else {
         setRmErr(r?.output?.trim() || `remove failed${r ? ` (exit ${r.code})` : ""}`);
       }

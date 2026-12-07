@@ -422,20 +422,37 @@ EOF
 }
 
 # A process with its cwd inside the place that no pane owns (`nohup … &` from
-# elsewhere, a daemon): `close` names it after the session is gone, and only
-# `--kill-leftovers` stops it, exactly that pid. Real processes; the fake tmux
-# has no panes, so the cwd is the only thing tying the sleeper to the place.
+# elsewhere, a terminal or an editor cd'd there): `close` names it after the
+# session is gone, with a `kill` line to CHECK, and never signals it, flag or
+# not. Real processes; every one is killed in teardown.
 start_sleeper_in() {
   ( cd "$1" && exec nohup sleep 300 >/dev/null 2>&1 ) &
   SLEEPER=$!
   disown "$SLEEPER"
   KILL_ME="${KILL_ME:-} $SLEEPER"
 }
+# A pane that started a daemon: the pane's process (its pid given to the fake
+# tmux as the pane's) starts `setsid sleep` with its cwd at `/`, then waits.
+# The fake kill-session hangs the pane up, as tmux does; the daemon, in its
+# own session, lives on, reparented to init. DAEMON is its pid.
+start_pane_daemon() {
+  local f="$TMUX_STATE/$1" i
+  bash -c '(cd / && exec perl -e '\''use POSIX; setsid() or die; exec "sleep", "302"'\'') & echo $! > "$0"; exec sleep 303' "$BATS_TEST_TMPDIR/daemon" >/dev/null 2>&1 &
+  local pane=$!
+  disown "$pane"
+  for i in $(seq 1 50); do [ -s "$BATS_TEST_TMPDIR/daemon" ] && break; sleep 0.1; done
+  DAEMON="$(cat "$BATS_TEST_TMPDIR/daemon")"
+  [ -n "$DAEMON" ]
+  KILL_ME="${KILL_ME:-} $pane $DAEMON"
+  echo "pane_pid=$pane" >> "$f"
+  for i in $(seq 1 30); do alive "$DAEMON" && [ "$(/bin/ps -o comm= -p "$DAEMON")" != perl ] && break; sleep 0.1; done
+}
 teardown() {
   local p
   for p in ${KILL_ME:-}; do kill -9 "$p" 2>/dev/null || true; done
 }
 alive() { [ -n "$(/bin/ps -o stat= -p "$1" 2>/dev/null | grep -v '^Z')" ]; }
+gone_within() { local i; for i in $(seq 1 "$2"); do alive "$1" || return 0; sleep 0.1; done; ! alive "$1"; }
 
 @test "close: names a process still running inside the place, and leaves it" {
   mk_wt feat-l
@@ -447,32 +464,50 @@ alive() { [ -n "$(/bin/ps -o stat= -p "$1" 2>/dev/null | grep -v '^Z')" ]; }
   [ "$status" -eq 0 ]
   grep -qF "1 process still running from 'feat-l'" <<<"$output"
   grep -qE "^ +$SLEEPER +.*cwd inside +sleep 300" <<<"$output"
-  grep -qF "worktrees close --kill-leftovers feat-l" <<<"$output"
+  grep -qE "check before stopping: kill $SLEEPER\$" <<<"$output"
+  ! grep -qF "stop them" <<<"$output" || false
   ! grep -qF "sleep 301" <<<"$output" || false
   alive "$SLEEPER"
 }
 
-@test "close --kill-leftovers: stops exactly the listed pid" {
+@test "close: the remedy it prints stops the daemon a pane left, cwd elsewhere" {
+  mk_wt feat-p
+  start_pane_daemon repo-feat-p
+  alive "$DAEMON"
+  run_wt close feat-p
+  [ "$status" -eq 0 ]
+  grep -qE "^ +$DAEMON +.*from a pane +sleep 302" <<<"$output"
+  local fix; fix="$(sed -n 's/^  stop them: //p' <<<"$output")"
+  [ "$fix" = "kill $DAEMON" ]
+  alive "$DAEMON"        # named, not touched
+  $fix
+  gone_within "$DAEMON" 30
+}
+
+@test "close --kill-leftovers: stops the pane's daemon, never a cwd-only process" {
   mk_wt feat-k
+  start_pane_daemon repo-feat-k
   start_sleeper_in "$REPO/.worktrees/feat-k"
-  local other; ( cd "$REPO" && exec nohup sleep 301 >/dev/null 2>&1 ) & other=$!; disown "$other"
-  KILL_ME="$KILL_ME $other"
   sleep 0.3
   run_wt close --kill-leftovers feat-k
   [ "$status" -eq 0 ]
+  grep -qE "^ +$SLEEPER +.*cwd inside" <<<"$output"
   grep -qF "stopped 1 leftover process" <<<"$output"
-  local i; for i in $(seq 1 30); do alive "$SLEEPER" || break; sleep 0.1; done
-  ! alive "$SLEEPER" || false
-  alive "$other"    # (main)'s cwd, not this place's
+  grep -qE "check before stopping: kill $SLEEPER\$" <<<"$output"
+  gone_within "$DAEMON" 50
+  alive "$SLEEPER"
 }
 
-@test "close (main): a process in another place's tree is not (main)'s" {
+@test "close (main): its root counts, another place's tree is not (main)'s" {
   mk_wt feat-m
   start_sleeper_in "$REPO/.worktrees/feat-m"
+  local mine; ( cd "$REPO" && exec nohup sleep 304 >/dev/null 2>&1 ) & mine=$!; disown "$mine"
+  KILL_ME="$KILL_ME $mine"
   sleep 0.3
   run_wt close main
   [ "$status" -eq 0 ]
-  ! grep -qF "still running from" <<<"$output" || false
+  grep -qE "^ +$mine +.*cwd inside +sleep 304" <<<"$output"
+  ! grep -qE "^ +$SLEEPER " <<<"$output" || false
 }
 
 @test "rm: names what was running inside the tree before it went; doctor <place> too" {
@@ -485,5 +520,5 @@ alive() { [ -n "$(/bin/ps -o stat= -p "$1" 2>/dev/null | grep -v '^Z')" ]; }
   run_wt rm -y feat-r
   [ "$status" -eq 0 ]
   grep -qF "1 process still running from 'feat-r'" <<<"$output"
-  grep -qF "stop them: kill $SLEEPER" <<<"$output"
+  grep -qF "check before stopping: kill $SLEEPER" <<<"$output"
 }

@@ -60,16 +60,25 @@
 //!
 //! The command runs in its own process group, and every signal `run` passes
 //! on goes to that group, so a `sh -c 'a & b'` gate's `a` is not left behind
-//! by a TERM that only reached `sh`. Under a terminal `run` hands the group
-//! the terminal, as a shell does for a job, so ^C and ^Z reach it directly
-//! and a job that reads the tty is not stopped by SIGTTIN; ^Z is passed up
-//! (`run` stops too, so the shell's job control still works).
+//! by a TERM that only reached `sh`. When `run` is the terminal's foreground
+//! job with stdin AND stdout on the terminal, it hands the group the
+//! terminal, as a shell does for a job, so ^C and ^Z reach it directly and a
+//! job that reads the tty is not stopped by SIGTTIN; ^Z is passed up (`run`
+//! stops itself, and only itself, so the shell's job control still works).
+//! In a pipeline (`run … | less`) it does not: `less` shares `run`'s group,
+//! and handing the terminal away from that group stopped `less` on its first
+//! key read. There the job keeps a group of its own for signals and never
+//! holds the terminal, so a job that READS the terminal is stopped by
+//! SIGTTIN, and `run` says so.
 //!
 //! A job of its own group no longer dies with a kill aimed at `run`'s group,
 //! so a GUARD does that: `worktrees run-guard <pgid>`, in its own session,
 //! reading a pipe only `run` holds. `run` writes one byte when it finishes
 //! normally; EOF without it means `run` died (SIGKILL included), and the
-//! guard sends the group TERM, then KILL after `GUARD_GRACE`.
+//! guard sends the group TERM, then KILL after `GUARD_GRACE`. Residual: the
+//! guard's liveness probe is `kill(-pgid, 0)`, so a group that emptied and
+//! whose id was reused within the grace would be signalled. That needs the
+//! pid space to wrap in under `GUARD_GRACE`; it is not guarded against.
 //!
 //! When the command exits, members of its group still running are NAMED
 //! (pid, age, command) and the slot is freed anyway. It is NOT held until
@@ -1268,7 +1277,8 @@ pub fn cmd_run(args: &[String]) -> i32 {
     // A terminal's foreground job hands the terminal to its command's group,
     // as a shell would (module doc).
     // SAFETY: plain queries on fd 0 and our own group.
-    let fg = unsafe { libc::isatty(0) == 1 && libc::tcgetpgrp(0) == libc::getpgrp() };
+    let fg = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 && libc::tcgetpgrp(0) == libc::getpgrp() };
+    let mut said_ttin = false;
     let mut cmd = crate::childenv::command(&ra.cmd[0]);
     cmd.args(&ra.cmd[1..]);
     {
@@ -1324,12 +1334,18 @@ pub fn cmd_run(args: &[String]) -> i32 {
         if libc::WIFSTOPPED(st) {
             // ^Z stopped the job: take the terminal back and stop as well, so
             // the shell sees its job stopped; on `fg`/`bg` resume the group.
+            let why = libc::WSTOPSIG(st);
+            if !fg && (why == libc::SIGTTIN || why == libc::SIGTTOU) && !std::mem::replace(&mut said_ttin, true) {
+                eprintln!("worktrees: run: the command wants the terminal, which it does not hold inside a pipeline; run it without the pipe");
+            }
             if fg {
                 // SAFETY: our own group.
                 hand_tty(unsafe { libc::getpgrp() });
             }
-            // SAFETY: stopping ourselves; SIGCONT resumes us here.
-            unsafe { libc::kill(0, libc::SIGTSTP) };
+            // SAFETY: stopping this process alone (never `kill(0, …)`: under
+            // a script or `make -j` our group holds our siblings too);
+            // SIGCONT resumes us here.
+            unsafe { libc::raise(libc::SIGTSTP) };
             // SAFETY: as above.
             if fg && unsafe { libc::tcgetpgrp(0) == libc::getpgrp() } {
                 hand_tty(pid);
@@ -1340,6 +1356,8 @@ pub fn cmd_run(args: &[String]) -> i32 {
         }
         break st;
     };
+    // The job's leader is reaped: a late signal must not go to a reused id.
+    CHILD.store(0, Ordering::SeqCst);
     if fg {
         // SAFETY: our own group.
         hand_tty(unsafe { libc::getpgrp() });

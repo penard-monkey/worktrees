@@ -88,7 +88,7 @@ list_stacks() {
     fi
     printf '%-14s %s  %s\n' "$(basename "$d")" "$state" "$d/serve-config"
   done
-  ps -A -o pid=,etime=,command= | while read -r pid age cmd; do
+  ps -A -ww -o pid=,etime=,command= | while read -r pid age cmd; do
     case "$cmd" in
       *worktrees\ serve*--config-dir\ "$root"/*) ;;
       *) continue ;;

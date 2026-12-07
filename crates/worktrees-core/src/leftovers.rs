@@ -24,9 +24,23 @@
 //! and is none of these: a process under a pane that is still live (another
 //! session's), an ancestor of one (the tmux server), this process, its
 //! ancestors or descendants (serve's dock shells, which serve ends itself),
-//! a `worktrees serve` and what it runs. Never by name and never by pattern:
-//! a process is in the list for one of the two reasons above, and only the
-//! listed pids are ever signalled (`stop`).
+//! a `worktrees serve` and what it runs, and the tmux server the place ran
+//! on. Never by name and never by pattern: a process is in the list for one
+//! of the reasons above.
+//!
+//! **Only what is traced to the place's panes is ever signalled** (`Why::Pane`,
+//! by `--kill-leftovers`), and then only the listed pids, each re-read by pid,
+//! command and start time first (`stop`). A process that is on the list for
+//! its cwd alone is NAMED, with a `kill` line for a person to run: a Terminal
+//! shell, an editor, its language server or another tmux server's pane cd'd
+//! into the place look exactly like a forgotten daemon from here.
+//!
+//! **And nothing is signalled unless tmux answered** (`Found::sure`): the
+//! protection of other sessions' processes is the live pane list, so a
+//! `list-panes` that fails leaves the list unprotected. tmux says "no server
+//! running" both when there is none and when a busy server refuses a
+//! connection, so that answer counts as "no live pane" only once the server
+//! the place ran on (`Before`'s server pid) is gone too.
 //!
 //! Every read is the real `ps` by absolute path (the bats suite shims `ps`
 //! for tmux's tty queries) and `procinfo::cwd`, which needs no spawn.
@@ -173,6 +187,11 @@ impl Before {
     pub fn is_empty(&self) -> bool {
         self.tree.is_empty() && self.panes.is_empty()
     }
+
+    /// The pid of the tmux server the place's panes ran on.
+    fn server_pid(&self) -> Option<u32> {
+        self.socket.as_deref()?.rsplit(',').next()?.parse().ok()
+    }
 }
 
 /// Why a process is on the list.
@@ -197,10 +216,29 @@ pub struct Leftover {
     /// id. Never `all`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub simulator: Option<String>,
+    /// When it started (epoch seconds): with `cmd`, what `stop` checks the
+    /// pid still is before it signals.
+    #[serde(skip)]
+    pub start: Option<i64>,
+}
+
+/// What `find` saw.
+#[derive(Debug, Default, Clone)]
+pub struct Found {
+    pub list: Vec<Leftover>,
+    /// tmux answered for its live panes (or is certainly gone), so the
+    /// protected set is whole. Nothing is signalled otherwise.
+    pub sure: bool,
+}
+
+impl Found {
+    fn pids(&self, why: Why) -> Vec<String> {
+        self.list.iter().filter(|l| l.why == why).map(|l| l.pid.to_string()).collect()
+    }
 }
 
 /// What is protected whatever its cwd or ancestry: see the module doc.
-fn protected(procs: &[Proc], live_pane_pids: &HashSet<u32>) -> HashSet<u32> {
+fn protected(procs: &[Proc], live_pane_pids: &HashSet<u32>, server: Option<u32>) -> HashSet<u32> {
     let me = std::process::id();
     let mut keep = descendants(procs, live_pane_pids);
     keep.extend(ancestors(procs, live_pane_pids));
@@ -210,6 +248,9 @@ fn protected(procs: &[Proc], live_pane_pids: &HashSet<u32>) -> HashSet<u32> {
     let serves: HashSet<u32> = procs.iter().filter(|p| is_serve(&p.cmd)).map(|p| p.pid).collect();
     keep.extend(descendants(procs, &serves));
     keep.insert(1);
+    // The server the place ran on: an ancestor of every live pane, so
+    // protected above whenever tmux answers, and here when it does not.
+    keep.extend(server);
     keep
 }
 
@@ -237,7 +278,7 @@ pub fn judge(
     cwd_of: impl Fn(u32) -> Option<PathBuf>,
     env_of: impl Fn(u32, &str) -> Option<String>,
 ) -> Vec<Leftover> {
-    let keep = protected(procs, live_pane_pids);
+    let keep = protected(procs, live_pane_pids, before.server_pid());
     let mut out: Vec<Leftover> = procs
         .iter()
         .filter(|p| !p.zombie && !keep.contains(&p.pid))
@@ -249,7 +290,7 @@ pub fn judge(
             } else {
                 return None;
             };
-            Some(Leftover { pid: p.pid, age: p.age.clone(), cmd: p.cmd.clone(), why, simulator: None })
+            Some(Leftover { pid: p.pid, age: p.age.clone(), cmd: p.cmd.clone(), why, simulator: None, start: None })
         })
         .collect();
     out.sort_by_key(|l| l.pid);
@@ -263,7 +304,7 @@ const SETTLE: Duration = Duration::from_millis(1500);
 /// The leftovers of the place at `root` (`except`: `(main)`'s `.worktrees/`)
 /// now, `before` being its pre-kill tree. Waits up to `SETTLE` for the
 /// killed panes' processes to go, then reads once more.
-pub fn find(before: &Before, root: &Path, except: Option<&Path>) -> Vec<Leftover> {
+pub fn find(before: &Before, root: &Path, except: Option<&Path>) -> Found {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let except = except.map(|e| std::fs::canonicalize(e).unwrap_or_else(|_| e.to_path_buf()));
     if !before.is_empty() {
@@ -283,13 +324,27 @@ pub fn find(before: &Before, root: &Path, except: Option<&Path>) -> Vec<Leftover
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    let live: HashSet<u32> = crate::tmux::PaneList::fetch_unnamed()
-        .map(|pl| pl.panes().iter().filter_map(|p| p.pid.as_deref()?.parse().ok()).collect())
-        .unwrap_or_default();
+    let live = crate::tmux::PaneList::fetch_unnamed().map(|pl| pl.panes().iter().filter_map(|p| p.pid.as_deref()?.parse().ok()).collect());
+    let procs = snapshot();
+    let (live, sure) = settle_live(live, crate::tmux::sessions_up(), before.server_pid(), &procs);
     let env = |pid: u32, name: &str| crate::procinfo::env_var(pid as i32, name);
-    let mut out = judge(&snapshot(), before, &root, except.as_deref(), &live, crate::procinfo::cwd, env);
-    name_simulators(&mut out);
-    out
+    let mut list = judge(&procs, before, &root, except.as_deref(), &live, crate::procinfo::cwd, env);
+    for l in list.iter_mut() {
+        l.start = crate::procinfo::start_epoch(l.pid as i32);
+    }
+    name_simulators(&mut list);
+    Found { list, sure }
+}
+
+/// The live panes' pids, and whether they are known: tmux's list, or none
+/// when tmux says there is no server AND the place's server (`server`) is
+/// not in `procs` any more; otherwise none, not known (module doc).
+pub fn settle_live(live: Option<HashSet<u32>>, up: crate::tmux::Up, server: Option<u32>, procs: &[Proc]) -> (HashSet<u32>, bool) {
+    if let Some(l) = live {
+        return (l, true);
+    }
+    let server_gone = server.is_none_or(|s| !procs.iter().any(|p| p.pid == s && !p.zombie));
+    (HashSet::new(), up == crate::tmux::Up::NoServer && server_gone)
 }
 
 /// The first UUID-shaped word in `s` (8-4-4-4-12 hex), uppercased.
@@ -343,9 +398,14 @@ fn name_simulators(out: &mut [Leftover]) {
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
 /// TERM exactly these pids, then KILL whichever of them is still the same
-/// process after `STOP_GRACE`. Answers the pids still running at the end.
+/// process (pid, command and start time) after `STOP_GRACE`. Answers the
+/// pids still running at the end.
 pub fn stop(list: &[Leftover]) -> Vec<u32> {
-    let same = |procs: &[Proc], l: &Leftover| procs.iter().any(|p| p.pid == l.pid && p.cmd == l.cmd && !p.zombie);
+    let same = |procs: &[Proc], l: &Leftover| {
+        l.start.is_some()
+            && procs.iter().any(|p| p.pid == l.pid && p.cmd == l.cmd && !p.zombie)
+            && crate::procinfo::start_epoch(l.pid as i32) == l.start
+    };
     let now = snapshot();
     let targets: Vec<&Leftover> = list.iter().filter(|l| same(&now, l)).collect();
     for l in &targets {
@@ -386,10 +446,12 @@ fn program(cmd: &str) -> &str {
     w.rsplit('/').next().unwrap_or(w)
 }
 
-/// Say what `list` is, to a person: one warning (the line the app shows),
-/// then a row per process and a line per booted simulator. `fix` is the
-/// command that stops them, when there is one to give.
-pub fn report(ui: &mut dyn Ui, what: &str, list: &[Leftover], fix: Option<&str>) {
+/// Say what `found` is, to a person: one warning (the line the app shows),
+/// a row per process, a line per booted simulator, then the `kill` lines a
+/// person can run: the pane-traced pids (left out when `stopping`, which
+/// `stop_and_say` then does) and, apart, the ones to check first.
+pub fn report(ui: &mut dyn Ui, what: &str, found: &Found, stopping: bool) {
+    let list = &found.list;
     if list.is_empty() {
         return;
     }
@@ -410,17 +472,32 @@ pub fn report(ui: &mut dyn Ui, what: &str, list: &[Leftover], fix: Option<&str>)
     for u in sims {
         ui.plain(&format!("  a booted simulator: xcrun simctl shutdown {u}"));
     }
-    if let Some(f) = fix {
-        ui.plain(&format!("  stop them: {f}"));
+    let (pane, cwd) = (found.pids(Why::Pane), found.pids(Why::Cwd));
+    if !found.sure {
+        ui.warn("tmux did not list its live panes, so another session's processes cannot be told apart here: nothing is stopped");
+        let all: Vec<String> = list.iter().map(|l| l.pid.to_string()).collect();
+        ui.plain(&format!("  check each before stopping: kill {}", all.join(" ")));
+        return;
+    }
+    if !pane.is_empty() && !stopping {
+        ui.plain(&format!("  stop them: kill {}", pane.join(" ")));
+    }
+    if !cwd.is_empty() {
+        ui.plain(&format!("  not traced to its panes (a terminal or editor open there looks the same), check before stopping: kill {}", cwd.join(" ")));
     }
 }
 
-/// `stop`, said: what was stopped and what refused to go.
-pub fn stop_and_say(ui: &mut dyn Ui, list: &[Leftover]) {
+/// `stop` the pane-traced leftovers, said: what was stopped and what refused
+/// to go. Nothing when tmux did not answer (`Found::sure`).
+pub fn stop_and_say(ui: &mut dyn Ui, found: &Found) {
+    if !found.sure {
+        return;
+    }
+    let list: Vec<Leftover> = found.list.iter().filter(|l| l.why == Why::Pane).cloned().collect();
     if list.is_empty() {
         return;
     }
-    let left = stop(list);
+    let left = stop(&list);
     let done = list.len() - left.len();
     if done > 0 {
         ui.info(&format!("stopped {done} leftover process{}", if done == 1 { "" } else { "es" }));
@@ -542,6 +619,88 @@ mod tests {
         assert_eq!(got.as_deref(), Some("%42"));
     }
 
+    /// Fail closed: a pane list tmux did not give is "known empty" only when
+    /// tmux says there is no server AND the place's own server is gone.
+    #[test]
+    fn a_pane_list_tmux_did_not_give_is_not_known() {
+        use crate::tmux::Up;
+        let procs = vec![p(77, 1, "tmux")];
+        assert_eq!(settle_live(Some([5].into()), Up::Unknown, None, &procs), ([5].into(), true));
+        assert!(!settle_live(None, Up::Unknown, None, &procs).1, "tmux did not say");
+        assert!(!settle_live(None, Up::NoServer, Some(77), &procs).1, "its server is still there: a refusal");
+        assert!(settle_live(None, Up::NoServer, Some(78), &procs).1, "server gone, none running");
+        assert!(settle_live(None, Up::NoServer, None, &procs).1);
+    }
+
+    /// The tmux server the place ran on is never a leftover, even with no
+    /// live pane to make it an ancestor (its cwd is often inside the repo).
+    #[test]
+    fn the_places_tmux_server_is_protected_without_a_pane_list() {
+        let procs = vec![p(77, 1, "tmux new-session -d"), p(78, 1, "node dev")];
+        let before = Before::default().with_marker(&["%1"], "/tmp/tmux-501/default,77");
+        let got = judge(&procs, &before, Path::new("/w/r"), None, &HashSet::new(), |_| Some(PathBuf::from("/w/r")), |_, _| None);
+        assert_eq!(got.iter().map(|l| l.pid).collect::<Vec<_>>(), vec![78]);
+    }
+
+    /// `--kill-leftovers` signals what is traced to the panes and nothing
+    /// that is listed for its cwd alone, and nothing at all when tmux did
+    /// not answer. Real children of this test.
+    #[test]
+    fn only_pane_traced_rows_are_stopped_and_only_when_sure() {
+        let row = |c: &std::process::Child, why: Why| {
+            let r = snapshot().into_iter().find(|p| p.pid == c.id()).expect("listed");
+            Leftover { pid: r.pid, age: r.age, cmd: r.cmd, why, simulator: None, start: crate::procinfo::start_epoch(r.pid as i32) }
+        };
+        let mut pane = crate::childenv::command("/bin/sh").args(["-c", "sleep 30"]).spawn().unwrap();
+        let mut cwd = crate::childenv::command("/bin/sh").args(["-c", "sleep 31"]).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let list = vec![row(&pane, Why::Pane), row(&cwd, Why::Cwd)];
+        stop_and_say(&mut crate::ui::CaptureUi::default(), &Found { list: list.clone(), sure: false });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(pane.try_wait().unwrap().is_none(), "not sure: nothing signalled");
+        stop_and_say(&mut crate::ui::CaptureUi::default(), &Found { list, sure: true });
+        let gone = (0..30).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            pane.try_wait().unwrap().is_some()
+        });
+        let cwd_alive = cwd.try_wait().unwrap().is_none();
+        let _ = (pane.kill(), cwd.kill(), pane.wait(), cwd.wait());
+        assert!(gone, "the pane-traced one was stopped");
+        assert!(cwd_alive, "the cwd-only one was not touched");
+    }
+
+    /// The printed remedy is `kill` of the pane-traced pids, the cwd-only
+    /// ones apart, and when tmux did not answer, everything "to check".
+    #[test]
+    fn the_remedy_is_kill_with_the_cwd_rows_apart() {
+        let l = |pid, why| Leftover { pid, age: "00:01".into(), cmd: "sleep 9".into(), why, simulator: None, start: None };
+        let mut ui = crate::ui::CaptureUi::default();
+        report(&mut ui, "'x'", &Found { list: vec![l(5, Why::Pane), l(6, Why::Cwd)], sure: true }, false);
+        let out = ui.lines.join("\n");
+        assert!(out.contains("stop them: kill 5\n"), "{out}");
+        assert!(out.contains("check before stopping: kill 6"), "{out}");
+        let mut ui = crate::ui::CaptureUi::default();
+        report(&mut ui, "'x'", &Found { list: vec![l(5, Why::Pane)], sure: false }, true);
+        let out = ui.lines.join("\n");
+        assert!(!out.contains("stop them"), "{out}");
+        assert!(out.contains("nothing is stopped") && out.contains("check each before stopping: kill 5"), "{out}");
+    }
+
+    /// The app shows a Close's or Remove's warnings only when they are these
+    /// (`isLeftoverWarning` in App.tsx): the words must stay the same.
+    #[test]
+    fn the_apps_filter_knows_the_report_lines() {
+        let l = Leftover { pid: 5, age: "00:01".into(), cmd: "sleep 9".into(), why: Why::Pane, simulator: None, start: None };
+        let mut ui = crate::ui::CaptureUi::default();
+        report(&mut ui, "'x'", &Found { list: vec![l], sure: false }, false);
+        let warns = ui.warnings();
+        let app = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/src/App.tsx")).unwrap();
+        let line = app.lines().find(|l| l.contains("const isLeftoverWarning")).expect("App.tsx has the filter");
+        assert_eq!(warns.len(), 2, "{warns:?}");
+        assert!(warns[0].contains(" still running from ") && line.contains("\" still running from \""), "{line}");
+        assert!(warns[1].starts_with("tmux did not list its live panes") && line.contains("\"tmux did not list its live panes\""), "{line}");
+    }
+
     #[test]
     fn inside_is_by_component_not_by_prefix() {
         assert!(inside(Path::new("/w/a"), Path::new("/w/a"), None));
@@ -566,7 +725,8 @@ mod tests {
         let mut stubborn = crate::childenv::command("/bin/sh").args(["-c", "trap '' TERM; while :; do sleep 0.1; done"]).spawn().unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let row = snapshot().into_iter().find(|p| p.pid == stubborn.id()).expect("listed");
-        let list = vec![Leftover { pid: row.pid, age: row.age, cmd: row.cmd, why: Why::Cwd, simulator: None }];
+        let start = crate::procinfo::start_epoch(row.pid as i32);
+        let list = vec![Leftover { pid: row.pid, age: row.age, cmd: row.cmd, why: Why::Pane, simulator: None, start }];
         assert!(stop(&list).is_empty(), "it is gone");
         assert!(stubborn.wait().is_ok());
         assert!(keep.try_wait().unwrap().is_none(), "the unlisted child was not touched");

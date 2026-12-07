@@ -30,6 +30,8 @@ pub struct Term {
     pub writer: Box<dyn Write + Send>,
     pub child: Box<dyn Child + Send + Sync>,
     pub stop: Arc<AtomicBool>,
+    /// Set by `reap` once the child is gone: the reader's cue to let the pty go.
+    pub reaped: Arc<AtomicBool>,
     /// The session this client is attached to — what `term_wheel` resolves to
     /// a pane.
     pub session: String,
@@ -160,7 +162,8 @@ fn spawn_term(
     })?;
     drop(pair.slave); // parent doesn't need the slave handle after spawn
 
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let reaped = Arc::new(AtomicBool::new(false));
+    let mut reader = PtyReader::new(&*pair.master, reaped.clone())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
     let id = next_term_id();
@@ -170,25 +173,17 @@ fn spawn_term(
     // Reader thread → frontend. Raw binary (no JSON eval of the byte stream).
     thread::spawn(move || {
         let mut buf = [0u8; 16384];
-        // Read to EOF even once closed or once the frontend is gone: a child
-        // exiting with output queued on an undrained pty can wedge mid-exit,
-        // and then nothing reaps it (`reap`). After a close the bytes go
-        // nowhere.
+        // Read on once closed or once the frontend is gone, until the child
+        // is reaped (`PtyReader`). After a close the bytes go nowhere.
         let mut live = true;
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break, // EOF: the tmux client exited (detached)
-                Ok(n) => {
-                    if live && !stop_reader.load(Ordering::Relaxed) && on_bytes.send(&buf[..n]).is_err() {
-                        live = false; // frontend gone
-                    }
-                }
-                Err(_) => break,
+        while let Some(n) = reader.next(&mut buf) {
+            if live && !stop_reader.load(Ordering::Relaxed) && on_bytes.send(&buf[..n]).is_err() {
+                live = false; // frontend gone
             }
         }
     });
 
-    terms.0.lock().unwrap().insert(id, Term { master: pair.master, writer, child, stop, session, scrolled });
+    terms.0.lock().unwrap().insert(id, Term { master: pair.master, writer, child, stop, reaped, session, scrolled });
     Ok(id)
 }
 
@@ -351,10 +346,10 @@ pub fn term_resize(id: u32, cols: u16, rows: u16, terms: &Terminals) -> Result<(
 /// thread hits EOF and exits.
 pub fn term_close(id: u32, terms: &Terminals) -> Result<(), String> {
     let term = terms.0.lock().unwrap().remove(&id);
-    if let Some(Term { master, writer, child, stop, session, .. }) = term {
+    if let Some(Term { master, writer, child, stop, reaped, session, .. }) = term {
         stop.store(true, Ordering::Relaxed);
         // kills the CLIENT = detach, not the session
-        reap(format!("term {id} ({session})"), child, (master, writer));
+        reap(format!("term {id} ({session})"), child, (master, writer), reaped);
     }
     Ok(())
 }
@@ -376,13 +371,21 @@ const REAP_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
 ///
 /// `hold` is the pty's master side (and anything else that must outlive the
 /// kill): dropped after the signal, so the child meets a closed pty only once
-/// it has been told to go. The reader thread keeps draining until EOF, so a
-/// child exiting with output queued cannot wedge on a full pty (AGENTS.md).
-pub fn reap<H: Send + 'static>(what: String, mut child: Box<dyn Child + Send + Sync>, hold: H) {
+/// it has been told to go. The reader keeps draining until `reaped` is set at
+/// the end here, so a child exiting with output queued cannot wedge on a full
+/// pty (AGENTS.md); then it closes its own copy of the master, the last one,
+/// and whatever else still holds the pty (a disowned job) is hung up.
+///
+/// A child already reaped is not signalled: its pid may be anyone's by now
+/// (portable-pty's `kill` signals the raw pid with no check), and a shell
+/// that exited on its own is reaped by `list_shell_sessions`'s `try_wait`.
+pub fn reap<H: Send + 'static>(what: String, mut child: Box<dyn Child + Send + Sync>, hold: H, reaped: Arc<AtomicBool>) {
     REAPING.fetch_add(1, Ordering::SeqCst);
     thread::spawn(move || {
         let pid = child.process_id();
-        let _ = child.kill();
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            let _ = child.kill();
+        }
         drop(hold);
         let until = std::time::Instant::now() + REAP_BOUND;
         loop {
@@ -395,8 +398,73 @@ pub fn reap<H: Send + 'static>(what: String, mut child: Box<dyn Child + Send + S
                 Ok(None) => thread::sleep(std::time::Duration::from_millis(50)),
             }
         }
+        reaped.store(true, Ordering::SeqCst);
         REAPING.fetch_sub(1, Ordering::SeqCst);
     });
+}
+
+/// A pty master's reader that can stop without a byte or an EOF to wake it.
+///
+/// portable-pty's `try_clone_reader` blocks in `read`, so a reader that must
+/// drain until its child is reaped (`reap`) then sat until EOF, which comes
+/// only once EVERY holder of the slave is gone: a `nohup` job from a dock tab
+/// kept a thread and the master's fd in serve for its whole life, and never
+/// saw a hangup. This reads its own `dup` of the master through `poll`, and
+/// ends at EOF, on an error, or within `POLL_MS` of `reaped`.
+pub struct PtyReader {
+    fd: std::os::fd::OwnedFd,
+    reaped: Arc<AtomicBool>,
+}
+
+const POLL_MS: libc::c_int = 200;
+
+impl PtyReader {
+    pub fn new(master: &dyn MasterPty, reaped: Arc<AtomicBool>) -> Result<PtyReader, String> {
+        use std::os::fd::FromRawFd;
+        let raw = master.as_raw_fd().ok_or("the pty has no fd")?;
+        // SAFETY: dup of an fd the master holds open; the result is owned here.
+        let fd = unsafe { libc::fcntl(raw, libc::F_DUPFD_CLOEXEC, 0) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // SAFETY: `fd` is a fresh descriptor nothing else owns.
+        Ok(PtyReader { fd: unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) }, reaped })
+    }
+
+    /// The next chunk's length; `None` at EOF, on an error, or once reaped.
+    pub fn next(&mut self, buf: &mut [u8]) -> Option<usize> {
+        use std::os::fd::AsRawFd;
+        let fd = self.fd.as_raw_fd();
+        loop {
+            if self.reaped.load(Ordering::SeqCst) {
+                return None;
+            }
+            let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            // SAFETY: one valid pollfd.
+            let r = unsafe { libc::poll(&mut p, 1, POLL_MS) };
+            if r == 0 {
+                continue;
+            }
+            if r < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return None;
+            }
+            // SAFETY: reads into `buf`, within its length.
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n > 0 {
+                return Some(n as usize);
+            }
+            if n == 0 {
+                return None;
+            }
+            match std::io::Error::last_os_error().kind() {
+                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock => continue,
+                _ => return None, // EIO: the slave side is gone
+            }
+        }
+    }
 }
 
 /// Reapers still at work (`reap`).
@@ -443,6 +511,8 @@ pub struct Shell {
     /// Has the ring moved since it was last persisted? Lets the slow sampler
     /// skip a tab nobody is using, which is most tabs most of the time.
     pub dirty: Arc<AtomicBool>,
+    /// Set by `reap` once the child is gone: the reader's cue to let the pty go.
+    pub reaped: Arc<AtomicBool>,
 }
 
 /// The size to hand `MasterPty::resize`, or `None` when the pty is already
@@ -508,10 +578,10 @@ pub struct Shells(pub Mutex<HashMap<ShellKey, Shell>>);
 
 pub fn kill_shell(shells: &Shells, key: &ShellKey) {
     let sh = shells.0.lock().unwrap().remove(key);
-    if let Some(Shell { master, writer, child, stop, sink, .. }) = sh {
+    if let Some(Shell { master, writer, child, stop, sink, reaped, .. }) = sh {
         stop.store(true, Ordering::Relaxed);
         let (repo, slug, index) = key;
-        reap(format!("shell {slug}#{index} ({repo})"), child, (master, writer, sink));
+        reap(format!("shell {slug}#{index} ({repo})"), child, (master, writer, sink), reaped);
     }
 }
 
@@ -668,7 +738,8 @@ pub fn shell_open(
     })?;
     drop(pair.slave);
 
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let reaped = Arc::new(AtomicBool::new(false));
+    let mut reader = PtyReader::new(&*pair.master, reaped.clone())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
     // A tab that ran before this app did starts with its own history: the ring
@@ -711,11 +782,11 @@ pub fn shell_open(
     thread::spawn(move || {
         let mut buf = [0u8; 16384];
         loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                // Closed deliberately: keep draining to EOF so the killed
-                // shell cannot wedge mid-exit on a full pty (`reap`), and
-                // record nothing.
+            match reader.next(&mut buf).ok_or(()) {
+                Err(()) => break,
+                // Closed deliberately: keep draining until the shell is
+                // reaped, so it cannot wedge mid-exit on a full pty (`reap`),
+                // and record nothing.
                 Ok(_) if r_stop.load(Ordering::Relaxed) => continue,
                 Ok(n) => {
                     let chunk = &buf[..n];
@@ -736,7 +807,6 @@ pub fn shell_open(
                         *sink = None;
                     }
                 }
-                Err(_) => break,
             }
         }
         // The shell itself exited (`exit`, or it died). The tab stays — the
@@ -754,7 +824,7 @@ pub fn shell_open(
     });
 
     let gen = next_gen();
-    map.insert(key, Shell { master: pair.master, writer, child, stop, ring, sink, gen, size, dirty });
+    map.insert(key, Shell { master: pair.master, writer, child, stop, ring, sink, gen, size, dirty, reaped });
     Ok(ShellAttach { gen, replay, replay_cols })
 }
 
@@ -2007,6 +2077,7 @@ mod tests {
             gen: 1,
             size,
             dirty: Arc::new(AtomicBool::new(false)),
+            reaped: Arc::new(AtomicBool::new(false)),
         };
         // Poll rather than sleep a guessed amount; bounded so a shell that never
         // answers fails the test instead of hanging it.
@@ -2682,6 +2753,7 @@ mod tests {
             gen: 1,
             size,
             dirty: Arc::new(AtomicBool::new(true)),
+            reaped: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -2905,19 +2977,20 @@ mod tests {
         Some((f.next()?.parse().ok()?, f.next()?.to_string()))
     }
 
-    /// Of `pids`, the ones that are a zombie of THIS process. Polls until each
-    /// is gone or `bound` passes, so a reap that is merely late is not counted.
-    fn zombies_of_mine(pids: &[u32], bound: Duration) -> Vec<u32> {
+    /// Of `pids`, the ones still in `ps` as children of THIS process, alive
+    /// or a zombie, once every one is gone or `bound` passes. The kill is on
+    /// a thread, so right after the call a stubborn child is still ALIVE: a
+    /// zombie count taken then is empty and proves nothing.
+    fn left_of_mine(pids: &[u32], bound: Duration) -> Vec<(u32, String)> {
         let me = std::process::id();
         let until = std::time::Instant::now() + bound;
         loop {
-            let z: Vec<u32> = pids
+            let left: Vec<(u32, String)> = pids
                 .iter()
-                .copied()
-                .filter(|p| ps_row(*p).is_some_and(|(pp, st)| pp == me && st.starts_with('Z')))
+                .filter_map(|p| ps_row(*p).filter(|(pp, _)| *pp == me).map(|(_, st)| (*p, st)))
                 .collect();
-            if z.is_empty() || std::time::Instant::now() >= until {
-                return z;
+            if left.is_empty() || std::time::Instant::now() >= until {
+                return left;
             }
             thread::sleep(Duration::from_millis(50));
         }
@@ -2967,9 +3040,9 @@ mod tests {
         thread::sleep(Duration::from_millis(150));
         term_close(id, &terms).unwrap();
 
-        let z = zombies_of_mine(&pids, Duration::from_secs(3));
+        let z = left_of_mine(&pids, Duration::from_secs(3));
         let _ = tm(&["kill-server"]);
-        assert!(z.is_empty(), "zombies left by term_close: {z:?} of {pids:?} (stubborn {stubborn})");
+        assert!(z.is_empty(), "left by term_close (pid, stat): {z:?} of {pids:?} (stubborn {stubborn})");
     }
 
     /// The dock-shell twin: `kill_shell` (a tab's ✕, a place closed or
@@ -3004,11 +3077,78 @@ mod tests {
                 gen: next_gen(),
                 size: PtySize::default(),
                 dirty: Arc::new(AtomicBool::new(false)),
+                reaped: Arc::new(AtomicBool::new(false)),
             },
         );
         thread::sleep(Duration::from_millis(100));
         kill_shell(&shells, &key);
-        let z = zombies_of_mine(&[pid], Duration::from_secs(3));
-        assert!(z.is_empty(), "kill_shell left a zombie: {pid}");
+        let z = left_of_mine(&[pid], Duration::from_secs(3));
+        assert!(z.is_empty(), "kill_shell left it (pid, stat): {z:?}");
+    }
+
+    /// A closed dock tab lets its pty go once the shell is reaped, so a job
+    /// the shell left holding the pty is hung up rather than kept by serve's
+    /// reader. The job here ignores SIGHUP and writes until a write fails:
+    /// it ends only when the master is closed for good.
+    #[test]
+    fn a_closed_shells_pty_is_let_go_once_the_shell_is_reaped() {
+        let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let dir = std::env::temp_dir().join(format!("wt-letgo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pidf = dir.join("job");
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "sh -c 'echo $$ > \"$0\"; trap \"\" HUP; while echo x; do sleep 0.2; done' \"$0\" & exec sleep 30",
+            pidf.to_str().unwrap(),
+        ]);
+        let child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let reaped = Arc::new(AtomicBool::new(false));
+        let mut reader = PtyReader::new(&*pair.master, reaped.clone()).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let r_done = done.clone();
+        thread::spawn(move || {
+            let mut b = [0u8; 4096];
+            while reader.next(&mut b).is_some() {}
+            r_done.store(true, Ordering::SeqCst);
+        });
+        let writer = pair.master.take_writer().unwrap();
+        let shells = Shells::default();
+        let key: ShellKey = ("r".into(), "s".into(), 2);
+        shells.0.lock().unwrap().insert(
+            key.clone(),
+            Shell {
+                master: pair.master,
+                writer,
+                child,
+                stop: Arc::new(AtomicBool::new(false)),
+                ring: Arc::new(Mutex::new(VecDeque::new())),
+                sink: Arc::new(Mutex::new(None)),
+                gen: next_gen(),
+                size: PtySize::default(),
+                dirty: Arc::new(AtomicBool::new(false)),
+                reaped,
+            },
+        );
+        let job: u32 = (0..50)
+            .find_map(|_| {
+                thread::sleep(Duration::from_millis(50));
+                std::fs::read_to_string(&pidf).ok()?.trim().parse().ok()
+            })
+            .expect("the job started");
+        kill_shell(&shells, &key);
+        let alive = |p: u32| ps_row(p).is_some_and(|(_, st)| !st.starts_with('Z'));
+        let gone = (0..60).any(|_| {
+            thread::sleep(Duration::from_millis(50));
+            !alive(job)
+        });
+        if !gone {
+            // SAFETY: the job this test started, read back from its own file.
+            unsafe { libc::kill(job as libc::pid_t, libc::SIGKILL) };
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone, "the job kept the pty, so serve kept reading it: {job}");
+        assert!((0..20).any(|_| done.load(Ordering::SeqCst) || { thread::sleep(Duration::from_millis(50)); false }), "the reader ended");
     }
 }

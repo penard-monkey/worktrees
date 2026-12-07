@@ -1973,7 +1973,7 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
                 // After EVERY session of the place is gone, not just the first:
                 // a process under a sidecar's still-live pane is protected.
                 if let Some(before) = closed.before {
-                    leftovers_after(p, ui, &closed.slug, &before, kill_leftovers, "close");
+                    leftovers_after(p, ui, &closed.slug, &before, kill_leftovers);
                 }
             }
         }
@@ -2072,20 +2072,16 @@ struct Closed {
 
 /// Name what the place at `slug` left running now that its sessions are
 /// gone (`leftovers`), and stop exactly those when asked (`--kill-leftovers`).
-fn leftovers_after(p: &Project, ui: &mut dyn Ui, slug: &str, before: &crate::leftovers::Before, kill: bool, verb: &str) {
+/// Name what the place left running; with `kill`, stop the pane-traced part
+/// of it (`leftovers` module doc). The remedy printed is `kill <pids>`, never
+/// a rerun: the session is gone by then, and with it the trace that made a
+/// daemon the place's.
+fn leftovers_after(p: &Project, ui: &mut dyn Ui, slug: &str, before: &crate::leftovers::Before, kill: bool) {
     let dir = p.place_dir(slug);
-    let list = crate::leftovers::find(before, Path::new(&dir), p.place_exclude(slug).map(Path::new));
+    let found = crate::leftovers::find(before, Path::new(&dir), p.place_exclude(slug).map(Path::new));
+    crate::leftovers::report(ui, &format!("'{slug}'"), &found, kill);
     if kill {
-        crate::leftovers::report(ui, &format!("'{slug}'"), &list, None);
-        crate::leftovers::stop_and_say(ui, &list);
-    } else {
-        // `rm` cannot be run again once the tree is gone, so it names the pids.
-        let fix = if verb == "close" {
-            format!("worktrees close --kill-leftovers {slug}")
-        } else {
-            format!("kill {}", list.iter().map(|l| l.pid.to_string()).collect::<Vec<_>>().join(" "))
-        };
-        crate::leftovers::report(ui, &format!("'{slug}'"), &list, Some(&fix));
+        crate::leftovers::stop_and_say(ui, &found);
     }
 }
 
@@ -2320,7 +2316,7 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     tmux::kill_shell_sidecars(&session, &path, None); // dock shells die with the worktree (past the refusal guards)
     // Read while the tree still exists: a cwd inside a deleted directory
     // names nothing.
-    leftovers_after(p, ui, &slug, &before, kill_leftovers, "rm");
+    leftovers_after(p, ui, &slug, &before, kill_leftovers);
     if reg {
         if git::git_status(&p.main_root, &["worktree", "remove", "--force", &path]) {
             ui.info(&format!("removed worktree {slug}"));
@@ -2991,13 +2987,15 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // every process's cwd once per place.
     let named = opts.iter().chain(rest).find(|a| !a.starts_with('-') || rest.contains(a));
     if let (false, false, Some(n)) = (json, rc == 1, named) {
+        // No `except`: `resolve_place` refuses `(main)`, whose root holds
+        // every other place's tree. Lift that and this needs place_exclude.
         if let Ok(dir) = resolve_place(p, &mut crate::ui::CaptureUi::default(), n) {
             let slug = basename(&dir);
-            let list = crate::leftovers::find(&crate::leftovers::Before::default(), Path::new(&dir), None);
-            if !list.is_empty() {
+            let found = crate::leftovers::find(&crate::leftovers::Before::default(), Path::new(&dir), None);
+            if !found.list.is_empty() {
                 ui.plain("");
                 ui.header("leftovers");
-                crate::leftovers::report(ui, &format!("'{slug}' outside its session"), &list, None);
+                crate::leftovers::report(ui, &format!("'{slug}' outside its session"), &found, false);
             }
         }
     }

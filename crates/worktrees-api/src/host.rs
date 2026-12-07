@@ -515,12 +515,12 @@ pub fn stop(ctx: &Ctx) {
     }
     // What the user may not expect to outlive the app, said once: the tmux
     // sessions (agents, lanes) keep running by design.
-    if let Some(n) = worktrees_core::tmux::PaneList::fetch_unnamed().map(|pl| {
-        let mut s: Vec<&str> = pl.panes().iter().map(|p| p.session.as_str()).collect();
-        s.sort_unstable();
-        s.dedup();
-        s.len()
-    }) {
+    // Bounded: an exit must not wait on a server that stopped answering.
+    if let Some(n) = worktrees_core::tmux::tmux_within(&["list-sessions", "-F", "#{session_name}"], 2)
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().count())
+    {
         log::info(&format!("exit: {n} tmux session(s) keep running (agents and their shells outlive the app by design)"));
     }
     viewer::kill(&ctx.viewer);

@@ -12,7 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Changed
 
 - **Agents are told to shut down what they booted.** Before reporting done, an agent shuts down any simulator or emulator it started, by its own id and never `all`, and stops the dev servers, daemons and watchers it started in the background. You can change or remove the rule in **Settings → Guidance → The skill**.
-- **`worktrees run` runs its command as a process group.** A TERM, HUP or INT reaches the whole job, not only its first process. If `run` is killed, even with `kill -9`, its job is stopped too. When the command exits and something it started is still running, `run` names it, and the slot is freed anyway. In a terminal the job gets the terminal, so ^C, ^Z and `fg` work as before.
+- **`worktrees run` runs its command as a process group.** A TERM, HUP or INT reaches the whole job, not only its first process. If `run` is killed, even with `kill -9`, its job is stopped too. When the command exits and something it started is still running, `run` names it, and the slot is freed anyway. When `run` is a terminal's foreground job, the job gets the terminal, so ^C, ^Z and `fg` work as before; inside a pipeline (`worktrees run … | less`) it does not, and a command there that reads the terminal is stopped, with a line saying why.
 
 ### Fixed
 
