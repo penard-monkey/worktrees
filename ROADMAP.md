@@ -5,6 +5,26 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Idea conversations: what the VM e2e found (macOS VM, branch build, 2026-12-06).**
+  - On a fresh install an idea conversation had NO worktrees tools: idea
+    conversations rely on the user-scope `worktrees mcp`, which was not
+    installed, and the app said nothing; the conversation itself said "check
+    the MCP server is set up". After `claude mcp add -s user` and a Resume,
+    everything worked. The app should warn (or offer the setup) before
+    starting one.
+  - Lanes an idea conversation starts cannot report back to it (no inbox), so
+    the conversation told the lane to leave its summary in
+    `.planning/brief.md`. A way back (an inbox, or the idea's own document)
+    is open.
+  - `create_worktree` warned that `.planning/` was not excluded in the
+    project (jf-site), and the conversation fixed it by hand in
+    `.git/info/exclude`. The engine could exclude it itself
+    (`Project::ensure_excluded` exists).
+  - Approving a `create` passed the identity check on git's GUESSED identity
+    (`user@host.shared`) on macOS: `git var` succeeds there, so the first
+    commit carries a host-derived author. Decide whether a guessed identity
+    should be refused too (`user.useConfigOnly`-style check).
+  _From: [2026-12-06 chat-project-powers](docs/sessions/2026-12-06-chat-project-powers/summary.md)_
 - **Project requests: what the review left open (feat/chat-project-powers).**
   - Approve's clone has no progress and no cancel: a large clone reads
     "Working…" until it ends. `clone_project` has `CLONE_JOBS` for both;
@@ -12,7 +32,7 @@ this repo's settings in `.claude/close-out.md`).
   - A person's rule in a workspace's `.claude/settings.json` identical to
     one of the engine's is taken for the engine's and goes with it.
   - The workspace row shows no count of pending requests (struck from §11.1).
-  _From: the review of feat/chat-project-powers, 2026-12-06_
+  _From: [2026-12-06 chat-project-powers](docs/sessions/2026-12-06-chat-project-powers/summary.md)_
 - **Leftovers and orphans: what is not proved (#778).**
   - The booted-simulator line (`xcrun simctl shutdown <udid>`) was never seen
     with a simulator booted: the UDID is read from the process's command and
