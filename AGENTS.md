@@ -1491,9 +1491,43 @@ connection hears only `thread/status/changed`, never the approval request)
 is the interface for programs; its used shape is pinned in
 `tests/fixtures/codex-appserver/<ver>/schema-digest.json` and
 `codexproto::drift` fails an upgrade that removes any of it
-(`docs/codex-manual-checks.md` §10). Lanes are NOT moved onto it yet; see the
-proposal. (4) Codex 0.174 draws the composer between two `─` rules; the screen
-proofs skip them (`codex::is_rule`).
+(`docs/codex-manual-checks.md` §10). (4) Codex 0.174 draws the composer
+between two `─` rules; the screen proofs skip them (`codex::is_rule`).
+
+**Every Codex lane runs on its OWN app-server, and worktrees drives it through
+the protocol** (owner, 2026-12-06: "do the full move now"). Pane 0 runs
+`worktrees codex-lane` (`codexlane`), which starts `codex app-server` on a
+private socket (`/tmp/wt-cx-<uid>/<hash>/s`, 0700, `secure_base`), gives it
+EVERY `-c` (a `--remote` terminal refuses some), and runs the terminal as
+`codex --remote unix://…`. `state.json` there says `appserver` or `screen` and
+why; `codexlane::driver` is what `place_status`, the agent rows and the chat
+say. Everything else goes through `codexdrive`, one fresh connection per act:
+send (`turn/start`; while busy `turn/steer`, which is what Enter in a busy
+0.174 composer does), stop (`turn/interrupt`, proved on `thread/read`), status
+for the dots and `wait` (`thread/read`'s `activeFlags`; the screen is never
+captured), and approvals. Five traps, all measured on 0.174.0:
+- **The terminal must be the pane's FOREGROUND job** (`spawn_foreground`: own
+  process group, `tcsetpgrp`). tmux names a pane by its tty's foreground
+  process; with the helper in front every lane read `worktrees`, and serve, the
+  chat and the nav saw no agent at all.
+- **A pending approval is REPLAYED, same id, to every connection that calls
+  `thread/resume`**, and answering on any connection resolves it everywhere
+  (`serverRequest/resolved`; the terminal's modal closes). So no long-lived
+  subscriber is needed. An `accept` that grants more than its act (`grantRoot`,
+  a network approval, or any field the build does not know) is console-only,
+  like the amendments (`codexdrive::lasting_grant`).
+- **`thread/resume` with a model on a LOADED thread ignores it, and there is no
+  settings-only request.** A model or effort switch (`agent_model_switch`) is
+  QUEUED in the lane (`switch.json`, last pick wins) and the helper applies it
+  when the turn ends: it restarts server and terminal and resumes the thread
+  with `-m` and `-c model_reasoning_effort=` on the TERMINAL (a fresh load
+  takes the resume's, not the server's `-c`) and BOTH values always (a resume
+  with any override rebuilds the pair from config). Applied switches land in
+  `switched.jsonl`; serve's poll audits each once (`Hooks::on_switch`).
+- **`codex queue` messages run after a normal turn end but NOT after an
+  interrupt**, which is one reason a busy send steers instead.
+- A lane started before this, or with `WORKTREES_CODEX_APPSERVER=0`, or whose
+  server died, is on the screen path, and every surface says so.
 
 **Codex lanes are trusted by an allowance, one `-c` per launch, and
 `~/.codex/config.toml` is never written** (`feat/codex-folder-trust`, the

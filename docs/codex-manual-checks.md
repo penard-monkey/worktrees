@@ -27,6 +27,7 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 | §3 auto-review in a linked worktree (both holes still needed; a TUI lane asked nothing in a 10-step run), §8 hooks review | 0.172.0, 2026-11-27 | by hand, scratch repo, own tmux server (`docs/proposals/harness-permission-modes.md`) |
 | §9 a marked image in an `[attached: path]` line | 0.174.0, 2026-12-06 | `codex exec -s read-only`, scratch folder, no repo |
 | §10 app-server protocol pin, composer with the 0.174 rules, failed-start rollout, model list | 0.174.0, 2026-12-06 | `cargo test -p worktrees-core installed_codex -- --ignored`; by hand on a private `codex app-server` (unix socket), scratch repo, Luna at low effort |
+| §11 a lane on its own app-server end to end (send, steer, approval, stop, queued switch, MCP) | 0.174.0, 2026-12-06 | by hand through an isolated serve on a private tmux server, scratch repo, Luna |
 | everything else here | 0.157.1, 2026-09-26 | by hand; **not re-run since** |
 
 Use a SCRATCH repo for everything (e.g. `~/.cache/worktrees/worktrees/<tree>/probe`),
@@ -197,3 +198,44 @@ screen, and these are the contracts that keep that true.
       `turn/steer`, `turn/interrupt` and `codex queue --remote` work on a busy
       thread (measured 0.174.0, 2026-12-06; the numbers are in
       `docs/proposals/codex-lane-launch-errors.md`).
+
+## 11. A lane on its own app-server, end to end
+
+Every Codex lane is `worktrees codex-lane` in pane 0 (`codexlane.rs`). Drive
+one in a scratch repo on a PRIVATE tmux server (`tmux -S …` on every call),
+with Ask permissions (`WORKTREES_CODEX_PERMISSIONS=ask`), through an isolated
+`worktrees serve --config-dir <scratch>` and a handshake-v1 client (copy
+`serve_bin.rs::connect`; the origin `tauri://localhost`). Last run: 0.174.0,
+2026-12-06, every box below.
+
+- [ ] The pane names Codex: `tmux list-panes -F '#{pane_current_command}'`
+      says `codex` (or `node` for npm's), never `worktrees`, and
+      `agent_turns` answers `driver: "app-server"`. A pane that reads
+      `worktrees` hides the lane from serve, the chat and the nav.
+- [ ] `worktrees codex-lane status <session>` shows `AppServer` and the
+      thread's model and effort.
+- [ ] `agent_send` while idle: `via: "app-server"`, a turn starts; while busy:
+      `steered: true`, and the reply shows the line was read.
+- [ ] An approval (a command Ask mode asks about): `agent_prompt` lists Codex's
+      own decisions, the amendment `host_only: "widens"`; `agent_answer` 1
+      answers it and the terminal's modal closes.
+- [ ] `agent_interrupt` during an approval: `interrupted: true`, the prompt
+      cancelled with the turn, the terminal shows "Conversation interrupted".
+      So does `agent_answer` on "No, and tell Codex what to do differently".
+      **The terminal still draws `• Ran <command>` above that line, and the
+      command did NOT run** (0.174.0: `touch probe4.txt`, no file): check
+      the file system, not the transcript.
+- [ ] The nav's amber dot comes from the protocol: with an approval waiting,
+      serve's `sessions:busy` push (declare it with `{"listen":
+      ["sessions:busy"]}`) names the lane under `waiting_by.codex`, and the
+      next push after the answer drops it. A fresh serve's poll knows a lane
+      only once something has listed the workspace (`list_workspace`), as the
+      app does at start.
+- [ ] `agent_model_switch {effort}` mid-turn: `applies: "turn_end"`; after the
+      turn the terminal's status row shows the new effort, `agent_turns` has
+      `switched`, and the scratch serve's `audit.jsonl` has a `switch` record.
+      Then a model switch while idle: applied at once, same thread, one turn
+      on it works.
+- [ ] MCP `place_status` lists the agent with `driver`; MCP `send` answers
+      `via: "app-server"`.
+- [ ] `~/.codex/config.toml` is byte-identical before and after (`shasum`).

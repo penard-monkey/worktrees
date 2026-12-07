@@ -1,6 +1,8 @@
 # A Codex lane that cannot start must say so, and a launch can set its effort
 
-Status: **investigation, 2026-12-06; nothing built.** Branch
+Status: **investigation, 2026-12-06; built: revision 4 (failed starts, models,
+effort) and revision 5 (every lane on its own app-server); what is still not
+built is listed at the end of revision 5.** Branch
 `fix/codex-lane-model-errors`. Owner's report: a Codex lane launched with a
 model Codex refused sat at an empty prompt for twelve minutes while every
 surface said the launch had worked, and "worktrees should have told me that
@@ -381,10 +383,56 @@ Recommended next step, if the owner wants it: a `--remote` lane behind a beta fl
 
 ### Not built, and why
 
+(Superseded by Revision 5, below: everything here but the last item is built.)
+
 - The queued model/effort change on a busy lane (needs the pending-change record, its audit line and the chat's "Switches when this turn ends" row; the design is in the owner's decision above and the mechanism is `resume -m/-c`).
 - The `queue` fallback for sends, and any lane on the app-server (see the no-go).
 - `lanefinish` still says nothing for a failed lane (it previously said "went idle", which was wrong; now it is silent). A "did not start" notice is the next small slice.
 - Claude's own bad-`--model` start was not measured interactively.
+
+## Revision 5 (2026-12-06, night): the full move, built and driven
+
+The owner: "do the full move now for the codex app-server", no beta flag, and
+a mid-turn model change "should be queued not refused". Built on
+`fix/codex-lane-model-errors` and driven end to end on 0.174.0 through an
+isolated serve (handshake-v1 client) and MCP, on a private tmux server:
+
+| Surface | Path | Seen |
+|---|---|---|
+| send, idle / busy | `turn/start` / `turn/steer {expectedTurnId}` | `via: app-server`; `steered: true`, the reply honoured the steered line |
+| approval read | `thread/resume` on a fresh connection; the request is replayed | lines + Codex's own decisions; amendment `host_only` |
+| approval answer | respond by id, `serverRequest/resolved` | `confirmed: true`; the terminal's modal closed |
+| stop | `turn/interrupt`, proved on `thread/read` | `interrupted: true`, the waiting prompt cancelled with it |
+| model/effort switch | queued `switch.json`, applied by the helper at turn end | `applies: turn_end`; status row `GPT-6-Luna low`; `switched` in `agent_turns`; audit `switch`/`applied` |
+| dots, `place_status`, `wait` | `thread/read` status and `activeFlags` | no capture of a driven pane |
+| MCP | `place_status` `driver`; `send` | `via: app-server` |
+
+**Measured this revision (0.174.0):**
+- A remote terminal accepts `resume <id> -m <slug>` on a FRESH server, and the
+  next turn runs on it. An effort passed only to the server's `-c` is NOT
+  taken: a fresh load restores the thread's saved settings, so the effort
+  rides the terminal's resume (`-c model_reasoning_effort=`).
+- A resume that carries ANY override rebuilds model AND effort from config:
+  an effort-only switch moved the thread from `gpt-6-luna` to the configured
+  `gpt-6.2-sol`. The helper therefore always passes both, keeping what the
+  switch does not change (`codexlane::effective`).
+- With the helper as the pane's foreground process, tmux names the pane
+  `worktrees` and every reader that keys on the pane's program (serve's agent
+  rows, the chat, the nav) saw no agent. The terminal now runs as the pane's
+  foreground job in its own process group.
+- The TUI's own label for `cancel` is "No, and tell Codex what to do
+  differently"; the chat uses it.
+
+**Built besides:** `lanefinish` gives a failed Codex turn a notice with
+Codex's words ("did not start" when every turn failed), shown in the nav;
+effort in the app's new-place dialog (`ModelMeta.efforts`); the chat says
+when a lane is on its screen and why.
+
+**Still not built:** a question (`item/tool/requestUserInput`) and an MCP
+elicitation are shown as "answer in the terminal" (read-only); a file change's
+diff is not fetched for its approval (`thread/items/list` unmeasured).
+Claude's own bad-`--model` start is still unmeasured. A switch restarts the
+terminal, so the pane redraws and reads `worktrees` for about a second.
 
 ## What happened
 
