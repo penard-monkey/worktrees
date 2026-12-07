@@ -186,8 +186,9 @@ impl WsMode {
             if mutations {
                 "It may start, open, close and message lanes in those projects (create_worktree, open_place, \
                  close_session, send), make and edit the workspace's plan (plan_make, plan_add_work, plan_write, \
-                 plan_start_work) and its ideas (idea_create, idea_write, idea_append, workspace_link_idea). It \
-                 never removes a place."
+                 plan_start_work) and its ideas (idea_create, idea_write, idea_append, workspace_link_idea), and \
+                 ask the person for a project the workspace needs (request_project: they approve in one click, \
+                 and the project can then be acted on at once). It never removes a place."
             } else {
                 "This server was started without --mutations: it reads, reports and waits, and starts or \
                  writes nothing."

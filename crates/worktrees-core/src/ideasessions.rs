@@ -206,7 +206,23 @@ pub fn start_text(idea: &str, file: &str, conv: &str) -> String {
          3. Change the idea's file only when they ask you to. Keep its frontmatter, and its\n\
             `id:` line exactly as it is.\n\
          4. Never write anywhere else in this folder, except inside `{DESK_DIR}/{idea}/{conv}/`,\n\
-            which is this conversation's own folder.\n"
+            which is this conversation's own folder.\n\
+         5. When the person wants the idea BUILT, the `worktrees` MCP server carries it on (its `idea`\n\
+            tool shows the idea, its plans and the workspaces it is linked to):\n\
+            - `plan_make` writes a plan of this idea; `plan_write` edits it. `idea_create` makes a new\n\
+              idea, which you may then edit with `idea_write` and `idea_append`.\n\
+            - `workspace_create` makes a workspace and links this idea to it.\n\
+            - `request_project` asks the person for a project a workspace needs (a url to clone, a new\n\
+              repository's name, or an existing folder). They get a notification and approve in one\n\
+              click; `wait` with until \"request\", or `idea`, tells you the answer. Making a GitHub\n\
+              repository is your own `gh` work, when the person wants one.\n\
+            - Hand the work on: when the workspace has a chat, `report` to its address (from `idea`),\n\
+              or reach a Claude chat live with SendMessage and its session name. When it has none, brief\n\
+              lanes yourself with `create_worktree` (project, branch, brief), and say in each brief whom\n\
+              to report to: you cannot receive messages. You never start a workspace chat; the person\n\
+              starts one in the app.\n\
+            Tell the person what you made, asked for or started. Ask first before anything you cannot\n\
+            undo.\n"
     )
 }
 

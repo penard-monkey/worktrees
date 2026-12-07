@@ -565,7 +565,8 @@ pub fn start_text(folder: &Path, conv: &str) -> String {
          3. You may read the projects that file says you can read. You have no checkout: never write in a\n\
             project's tree with your file tools. Code is changed in a place, by that place's agent.\n\
          4. You are an agent like a lane, and the `worktrees` MCP server gives you a lane's tools in each of\n\
-            the workspace's projects that file says you can read. You do not need the person to start work:\n\
+            the workspace's projects (the `workspace` tool lists them, live, with `acts` and `reads` for\n\
+            each). You do not need the person to start work:\n\
             - Lanes: `create_worktree` (project, branch, brief, provider, model) starts a place with its\n\
               agent; `open_place`, `close_session`, `send`, `set_note`, `set_pin`, `set_lifecycle`,\n\
               `list_places` and `place_status` act on a place as `<project>:<slug>`. You never remove a place.\n\
@@ -573,9 +574,11 @@ pub fn start_text(folder: &Path, conv: &str) -> String {
               `plan_write` edits the plan; `plan_start_work` starts an item. Every change is kept in history.\n\
             - Ideas: `idea_create`, then `idea_write` and `idea_append` on ideas you made or the workspace\n\
               links; `workspace_link_idea` links one.\n\
-            - Projects: you cannot clone, make or add one. `request_project` asks the person (a url to\n\
-              clone, a new project's name, or an existing folder), who answers in the app; a project added\n\
-              is yours from this chat's next start or resume.\n\
+            - Projects: you cannot clone, make or add one yourself. `request_project` asks the person (a\n\
+              url to clone, a new repository's name, or an existing folder): they get a notification and\n\
+              approve in one click. `wait` with until \"request\", or `workspace`, tells you the answer.\n\
+              Once approved, the project is the workspace's: you act on it and read it at once, with no\n\
+              resume. Making a GitHub repository is your own `gh` work, when the person wants one.\n\
             - Messages: your address is the `workspace` tool's `chat.address`. Lanes you start report to you.\n\
               Read them with `messages` or `wait`; answer with `report`. `read_chat` reads another chat.\n\
               A line that starts `[worktrees:` is the app's, not the person's: it says new messages wait.\n\
