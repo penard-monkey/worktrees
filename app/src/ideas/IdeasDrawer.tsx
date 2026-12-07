@@ -9,7 +9,7 @@ import { IdeaGlyph } from "../IdeaConv";
 import { stateOf, type ConvState, type DeskEv } from "../desk";
 import type { DragItem } from "../navdrag";
 import type { WsDef, WsList } from "../workspaces";
-import { makePlanCall, WS_CHANGED_KEY, ideaOntoWorkspace, planOntoWorkspace, linkIdeaCall, setPlanCall } from "../plans";
+import { WS_CHANGED_KEY, ideaOntoWorkspace, linkIdeaCall } from "../plans";
 import { combineCall, nextSelection } from "../doc/ideasrelate";
 import type { Doc } from "../doc/source";
 import "./drawer.css";
@@ -151,8 +151,9 @@ export function IdeasDrawer(props: Props) {
     {items.map((i) => <li key={i.file} data-testid="drawer-idea" data-idea={i.id ?? undefined} data-problem={i.problem} className={i.id && i.id === props.openId ? "on" : selected.includes(i.id ?? "") ? "selected" : ""}
       onContextMenu={(e) => { if (i.id && !i.problem) { e.preventDefault(); menuAt(i, e.clientX, e.clientY); } }}>
       <div className="idraw-row">
-        {i.id && !i.problem ? <button className="idraw-open" data-testid="drawer-row-open" data-drag-handle="" title="Open it; drag onto a workspace to link. ⌥ keeps the drawer open; ⌘/Shift selects."
-          onPointerDown={(e) => props.arm(e, { kind: i.kind === "plan" ? "plan" : "idea", id: i.id!, title: i.title })}
+        {i.id && !i.problem ? <button className="idraw-open" data-testid="drawer-row-open" data-drag-handle="" title={`Open it${i.kind === "plan" ? "" : "; drag onto a workspace to link"}. ⌥ keeps the drawer open; ⌘/Shift selects.`}
+          // A plan document is not linked as an idea: it opens, and does not drag.
+          onPointerDown={i.kind === "plan" ? undefined : (e) => props.arm(e, { kind: "idea", id: i.id!, title: i.title })}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) setSelected((cur) => nextSelection(cur, i.id!, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey }, items.flatMap((x) => x.id && !x.problem ? [x.id] : []), cur[cur.length - 1] ?? props.openId));
             else { setSelected([]); void pick(i.id!, e.altKey); }
@@ -168,15 +169,12 @@ export function IdeasDrawer(props: Props) {
       })}>Adopt</button>}</div>}
     </li>)}
   </ul>;
-  const wsLite = props.workspaces.map((w) => ({ id: w.id, plan: w.plan ?? null, ideas: w.ideas ?? [] }));
+  const wsLite = props.workspaces.map((w) => ({ id: w.id, ideas: w.ideas ?? [] }));
   return <aside ref={root} className="ideas-drawer" style={props.style} data-testid="ideas-drawer" aria-label="Ideas">
     <header><h2>Ideas</h2><button className="ctrl sm" data-testid="drawer-new" disabled={busy} onClick={() => void make()}>New idea</button><button className="icon-btn" aria-label="Close Ideas" onClick={props.close}>×</button></header>
     <input ref={search} className="idraw-search" data-testid="drawer-search" type="search" placeholder="Search ideas…" value={query} onChange={(e) => setQuery(e.target.value)} />
     {notice && <p className="idraw-notice" role="status">{notice}</p>}
-    {selected.length > 0 && <div className="idraw-selection"><span>{selected.length} selected</span>{selected.length > 1 && <button className="ctrl sm" disabled={busy} onClick={() => setAsk({ kind: "combine", ids: selected })}>Combine…</button>}<button className="ctrl sm" data-testid="drawer-make-plan" disabled={busy} onClick={() => void act(async () => {
-      if (!(await at.current.ready())) return;
-      const c = makePlanCall(selected), d = await invoke<Doc>(c.cmd, c.args); setSelected([]); await pick(d.id, false);
-    })}>Make a plan</button><button className="ctrl sm" onClick={() => setSelected([])}>Clear</button></div>}
+    {selected.length > 0 && <div className="idraw-selection"><span>{selected.length} selected</span>{selected.length > 1 && <button className="ctrl sm" disabled={busy} onClick={() => setAsk({ kind: "combine", ids: selected })}>Combine…</button>}<button className="ctrl sm" onClick={() => setSelected([])}>Clear</button></div>}
     {ask && <NameAsk key={ask.kind === "rename" ? ask.idea.id : "combine"} label={ask.kind === "combine" ? `Combine ${ask.ids.length} ideas` : "Rename idea"} initial={ask.kind === "rename" ? ask.idea.title : "Combined idea"} busy={busy} close={() => setAsk(null)} submit={(title) => void act(async () => {
       if (!(await at.current.ready())) { setNotice("Save or reload the open document first."); return; }
       if (ask.kind === "rename") { const d = await invoke<Doc>("idea_read", { id: ask.idea.id }); await invoke("idea_rename", { id: d.id, title, expectedMtime: d.mtime_ms }); }
@@ -192,12 +190,12 @@ export function IdeasDrawer(props: Props) {
     </div>
     {menu && createPortal(<CtxMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
       {menu.link ? <>
-        <p className="idraw-menu-head">{menu.idea.kind === "plan" ? "Set as workspace plan" : "Link to workspace"}</p>
+        <p className="idraw-menu-head">Link to workspace</p>
         {props.workspaces.map((w) => {
           const onto = wsLite.find((x) => x.id === w.id) ?? null;
-          const allowed = menu.idea.kind === "plan" ? planOntoWorkspace(menu.idea.id!, onto, wsLite) : ideaOntoWorkspace(menu.idea.id!, onto);
+          const allowed = ideaOntoWorkspace(menu.idea.id!, onto);
           return <button key={w.id} className="pop-item" data-testid="drawer-link-workspace" disabled={!allowed || busy} onClick={() => void act(async () => {
-            const c = menu.idea.kind === "plan" ? setPlanCall(w.id, menu.idea.id!) : linkIdeaCall(w.id, menu.idea.id!); await invoke(c.cmd, c.args);
+            const c = linkIdeaCall(w.id, menu.idea.id!); await invoke(c.cmd, c.args);
             try { localStorage.setItem(WS_CHANGED_KEY, String(Date.now())); } catch {}
             setMenu(null);
           })}>{w.name}{!allowed ? " · linked or unavailable" : ""}</button>;
@@ -210,11 +208,7 @@ export function IdeasDrawer(props: Props) {
         <button className="pop-item" data-testid="drawer-menu-rename" onClick={() => { setAsk({ kind: "rename", idea: menu.idea }); setMenu(null); }}>Rename…</button>
         <button className="pop-item" data-testid="drawer-menu-relate" onClick={() => { const id = menu.idea.id!; setMenu(null); props.action(id, "relate"); }}>Relate…</button>
         <button className="pop-item" data-testid="drawer-menu-merge" onClick={() => { const id = menu.idea.id!; setMenu(null); props.action(id, "merge"); }}>Merge into…</button>
-        <button className="pop-item" data-testid="drawer-menu-plan" disabled={busy} onClick={() => void act(async () => {
-          if (!(await at.current.ready())) return;
-          const c = makePlanCall([menu.idea.id!]), d = await invoke<Doc>(c.cmd, c.args); setMenu(null); await pick(d.id, false);
-        })}>Make a plan</button>
-        <button className="pop-item" data-testid="drawer-menu-link" onClick={() => setMenu({ ...menu, link: true })}>Link to workspace…</button>
+        {menu.idea.kind !== "plan" && <button className="pop-item" data-testid="drawer-menu-link" onClick={() => setMenu({ ...menu, link: true })}>Link to workspace…</button>}
         <button className="pop-item" onClick={() => void act(async () => { if (!(await at.current.ready(menu.idea.id!))) return; const why = await at.current.window(menu.idea.id!); if (why) setNotice(why); setMenu(null); })}>Open in Ideas window</button>
         <button className="pop-item" data-testid={menu.remove ? "drawer-confirm-remove" : "drawer-menu-remove"} disabled={busy} onClick={() => {
           if (!menu.remove) { setMenu({ ...menu, remove: true }); return; }

@@ -25,7 +25,6 @@ import type { DocLite } from "../WorkspaceOverview";
 import type { WsList } from "../workspaces";
 import * as Icons from "../icons";
 import { usePaneSettings } from "./usePaneSettings";
-import { MAIN_ASK_KEY } from "../plans";
 import { ideaPaneKey, ideaWindowTitle } from "./keys";
 import { ideasBeta } from "../beta";
 import { ACT_ASK_KEY, readActAsk } from "../ideas/actrules";
@@ -166,9 +165,7 @@ export function IdeaWindow({ id }: { id: string }) {
       <div className="pane-idea-body">
         <IdeaView active id={id} rows={rows ?? []} workspaces={list?.workspaces ?? []} navButtons={<></>} end={end}
           documentId={actsOn ? id : null} documentOpen={(other) => { if (other !== id) showInMain(ideaPaneKey(other)); }}
-          actions={{ api, request, consumed: (n) => setRequest((r) => r?.n === n ? null : r), defaults: { provider: settings.default_provider, models: settings.default_models }, changed: () => setTick(n => n + 1),
-            ask: (a) => { try { window.localStorage.setItem(MAIN_ASK_KEY, JSON.stringify({ ...a, at: Date.now() })); invoke("raise_window").catch(fail); } catch (e) { fail(e); } },
-          }}
+          actions={{ api, request, consumed: (n) => setRequest((r) => r?.n === n ? null : r), changed: () => setTick(n => n + 1) }}
           rename={() => api.current?.rename()}
           open={(other) => { if (other !== id) showInMain(ideaPaneKey(other)); }}
           workspace={(ws) => showInMain(`ws:${ws}`)}

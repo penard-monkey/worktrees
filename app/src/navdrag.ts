@@ -26,10 +26,9 @@ export type DragItem =
   // absent from All projects.
   | { kind: "project"; root: string; ws?: string }
   | { kind: "workspace"; id: string }
-  // Idea board phase 4 (`plans.ts`): a plan or an idea from a workspace's
-  // overview, onto a workspace in the nav (set its plan; link the idea).
+  // Idea board phase 4 (`plans.ts`): an idea from a workspace's overview or
+  // the Ideas drawer, onto a workspace in the nav (link it there).
   | { kind: "idea"; id: string; title: string }
-  | { kind: "plan"; id: string; title: string }
   // A workspace chat's row, into a place's chat as a reference
   // (`wschats.ts::chatReference`).
   | { kind: "chat"; ws: string; conv: string; title: string };

@@ -146,7 +146,9 @@ export type WorkbenchProps = {
   remoteNotice: import("../devices").RemoteStatus | null;
   wsDock: string | null;
   workspacePanelTitle: string | undefined;
-  railTab: "terminal" | "files" | "docs" | "prs" | "workspace" | WsTab;
+  /** A place's dock tab ("plan" is the place's own planning files, PlanPane),
+   *  or a workspace's. */
+  railTab: "terminal" | "files" | "docs" | "plan" | "prs" | "workspace" | WsTab;
   dockLeft: boolean;
   onDockResize: (e: React.MouseEvent) => void;
   DOCK_RAIL: { key: Settings["dock_tab"]; track: string; icon: React.JSX.Element; title: string; }[];

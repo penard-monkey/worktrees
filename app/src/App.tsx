@@ -77,10 +77,8 @@ import { wireMenu } from "./menu";
 import { zoomDir } from "./zoomkeys";
 import { publishGroupChat } from "./betaLive";
 import { publishLanes } from "./laneLive";
-import { agentFor, ideaOntoWorkspace, itemPlace, launchCall, linkIdeaCall, linkPlaceCall, mainAsk, MAIN_ASK_KEY, makePlanCall, missingPlaces, newPath, placeOntoItem, planOntoWorkspace, setPlanCall, setProjectCall, showRequest, startCall, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY, type ItemRef, type Overview, type PlanView, type ProjectSet, type ProjectState, type StartDone, type WorkItem } from "./plans";
+import { ideaOntoWorkspace, linkIdeaCall, showRequest, unlinkIdeaCall, WS_CHANGED_KEY, WS_SHOW_KEY, type Overview } from "./plans";
 import { privacyArea, privacyWords } from "./privacypaths";
-import { PickPlace, StartReview } from "./StartWork";
-import { useGone } from "./useGone";
 import { type DocLite, type WsParts } from "./WorkspaceOverview";
 
 import { ChatDot, NavChats, NewChatMore, RefusedStart, StartingChat, WorkspaceChatColumn, type ChatActsHost } from "./WorkspaceChat";
@@ -2345,9 +2343,10 @@ function AddProjectDialog({ dir, suggested, planningDefault, into, ask, onAdd, o
   );
 }
 
-/** A plan's project on its way in (idea board phase 5): which line of which
- *  plan, and the dialog's fields. The person still reads and presses the
- *  dialog's own button. */
+/** What an Add project dialog starts with (a workspace chat's project
+ *  request): its fields, and the ask. The person still reads and presses the
+ *  dialog's own button. `plan` and `name` named a plan's project line, which
+ *  only the Plan panel asked for; it went on 2026-12-06. */
 type PlanSeed = { plan: string; name: string; url?: string; location?: string; folder?: string; ask?: string };
 /** Said in a dialog opened from a workspace chat's project request. */
 function AskedLine({ ask }: { ask?: string | null }) {
@@ -2419,7 +2418,6 @@ function NewProjectDialog({ defaultLocation, seed, planningDefault, busy, error,
             will create <code>{full}</code>
           </div>
           <PrivacyNote path={full} />
-          {seed?.plan && <div className="np-path" data-testid="dialog-plan">then marks <b>{seed.name}</b> registered in its plan</div>}
           <AskedLine ask={seed?.ask} />
           {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
           <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={busy} />
@@ -2528,7 +2526,6 @@ function CloneDialog({ defaultParent, seed, planningDefault, running, cancelling
             will create <code>{`${trimmedParent || "…"}/${folder || "…"}`}</code>
           </div>
           <PrivacyNote path={`${trimmedParent}/${folder}`} />
-          {seed?.plan && <div className="np-path" data-testid="dialog-plan">then marks <b>{seed.name}</b> registered in its plan</div>}
           <AskedLine ask={seed?.ask} />
           {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
           <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={running} />
@@ -3143,8 +3140,7 @@ function App() {
   const [initInto, setInitInto] = useState<string | null>(null);
   const [npInto, setNpInto] = useState<string | null>(null);
   const [cloneInto, setCloneInto] = useState<string | null>(null);
-  // Phase 5: the plan's project a dialog was opened for (`planArrive`), with
-  // what its fields start as.
+  // What a dialog's fields start as (a project request's).
   const [npSeed, setNpSeed] = useState<PlanSeed | null>(null);
   const [cloneSeed, setCloneSeed] = useState<PlanSeed | null>(null);
   // Add existing's confirm step (planning choice), and Clone's post-clone
@@ -5375,7 +5371,6 @@ function App() {
       await wsArrive(into, before, after, null);
       commitWs(after);
       setNpOpen(false);
-      await planArrive(npSeed, newRoot(before, after));
       await reqArrive(rq, newRoot(before, after));
       await applyPick(newRoot(before, after), pick);
       // The folder that just worked is the next dialog's default — for this
@@ -5441,7 +5436,6 @@ function App() {
       commitWs(done.workspace);
       updateSettings({ projects_parent: parent });
       setCloneOpen(false);
-      await planArrive(seed, done.root);
       await reqArrive(rq, done.root);
       await applyPick(done.root, pick);
       // The repo exists only now, so its `[plan]` suggestion is a line AFTER
@@ -5454,7 +5448,7 @@ function App() {
         setPlanHint({ root: done.root, name: done.dir.split("/").filter(Boolean).pop() ?? done.dir });
       const pv = done.workspace.projects.find((p) => p.root === done.root);
       const main = pv?.snapshot?.places.find((p) => p.is_main);
-      // Cloned from a plan: stay on its overview, where the next step is.
+      // Cloned for a project request: stay on its overview, where the next step is.
       if (main && !seed) selectSlug(done.root, main.slug);
       if (done.has_submodules)
         setNotice(`${done.dir} has submodules, which were not fetched — run \`git submodule update --init --recursive\` there if you need them.`);
@@ -5819,18 +5813,14 @@ function App() {
   const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
   const mainDocRef = useRef(mainDoc);
   mainDocRef.current = mainDoc;
-  /** The document a tab of a workspace shows: its plan, or the idea picked (the
-   *  last one picked there, else the first linked). As the overview resolves
-   *  them once it is here: an id that was merged away names what took it. */
+  /** The document a tab of a workspace shows: a memory file, or the idea
+   *  picked (the last one picked there, else the first linked). As the
+   *  overview resolves them once it is here: an id that was merged away names
+   *  what took it. */
   const memPath = (id: string): string => { const t = wsTrail[id]; return t?.paths[t.at] ?? "MEMORY.md"; };
   const tabDoc = (id: string, tab: WsTab, pick?: string): DocTarget | null => {
     const w = wsById(id);
     const ov = wsOv?.id === id ? wsOv.ov : null;
-    if (tab === "plan") {
-      if (!w?.plan) return null;
-      if (ov?.plan?.id === w.plan) return ov.plan.live ? { source: ideaSource, name: ov.plan.live } : null;
-      return { source: ideaSource, name: w.plan };
-    }
     if (tab === "memory") {
       // The file last read there, else the index. Not a text: no document, its
       // preview stands in the pane's place. No memory: nothing yet.
@@ -5903,7 +5893,7 @@ function App() {
     if (o.chat !== undefined) { setWsChat((c) => ({ ...c, [id]: o.chat ?? null })); setWsStart(null); }
     if (to === "ideas" && o.doc) setWsPick((p) => ({ ...p, [id]: o.doc! }));
     if (to === "memory") setWsTrail((t) => (o.doc || !t[id] ? { ...t, [id]: trailTo(t[id] ?? trailStart(), o.doc ?? "MEMORY.md") } : t));
-    if (!want || (to !== "plan" && to !== "ideas" && to !== "memory")) return true;
+    if (!want || (to !== "ideas" && to !== "memory")) return true;
     if (o.here) setFloated((f) => (sameDoc(f, want) ? null : f));
     else if (sameDoc(floated, want)) return true;
     if (stays) { if (o.startIn) mainDocApi.current?.edit(); return true; }
@@ -5986,19 +5976,16 @@ function App() {
   };
   const closeDisk = () => { setDiskOpen(null); setDiskPath(null); };
   useEffect(() => { if (!viewOn) setWsOpen(null); }, [viewOn]);
-  // A workspace's plan, or its first idea, arrives or goes while its tab is up.
-  const planHere = wsShown?.plan ?? null;
+  // A workspace's first idea, or its memory, arrives while its tab is up.
   const anyIdea = (wsShown?.ideas ?? []).length > 0;
   const madeHere = !!(wsShown && wsMem.of(wsShown.id)?.made);
   useEffect(() => {
-    if (!wsShown || (wsTabNow !== "plan" && wsTabNow !== "ideas" && wsTabNow !== "memory")) return;
+    if (!wsShown || (wsTabNow !== "ideas" && wsTabNow !== "memory")) return;
     const cur = mainDocRef.current;
     if (wsTabNow === "memory") { if (madeHere && !(cur?.ws === wsShown.id && cur.tab === "memory")) void showWsRef.current(wsShown.id, "memory", { dock: "keep" }); return; }
-    if (wsTabNow === "plan" && !planHere) {
-      if (cur?.ws === wsShown.id && cur.tab === "plan") void leaveMainDoc();
-    } else if (wsTabNow === "plan" || (anyIdea && !(cur?.ws === wsShown.id && cur.tab === "ideas"))) void showWsRef.current(wsShown.id, wsTabNow, { dock: "keep" });
+    if (anyIdea && !(cur?.ws === wsShown.id && cur.tab === "ideas")) void showWsRef.current(wsShown.id, wsTabNow, { dock: "keep" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- what is behind the tab is the trigger
-  }, [wsShown?.id, wsTabNow, planHere, anyIdea, madeHere]);
+  }, [wsShown?.id, wsTabNow, anyIdea, madeHere]);
   // Looking at a workspace's memory is seeing what changed in it.
   const lastHere = wsShown ? wsMem.of(wsShown.id)?.last?.commit : undefined;
   const chatInCenter = wsShown && wsChatsOn && (wsStart?.ws === wsShown.id || !!wsChat[wsShown.id]);
@@ -6019,10 +6006,10 @@ function App() {
   const docBeta = !mainDoc || (mainDoc.source === ideaSource ? ideasOn : wsChatsOn);
   const docWs = !mainDoc || mainDoc.ws === null || !wsList || !!wsById(mainDoc.ws);
   useEffect(() => { if (!docBeta || !docWs) void leaveMainDoc(); }, [docBeta, docWs, docStuck]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** The workspace whose plan and ideas are on screen: in its view, or in a
-   *  place's dock. */
+  /** The workspace whose ideas are on screen: in its view, or in a place's
+   *  dock. */
   const wsFor = wsOpen ?? (dockShown && shownTab === "workspace" ? placeWs?.id ?? null : null);
-  // What the plan and the ideas say: read again on every list change and every
+  // What the ideas say: read again on every list change and every
   // change in the ideas folder (`ideas:changed`). Ideas' own rows, its beta.
   useEffect(() => {
     if (!ideasOn || (!wsFor && !ideaOpen)) return;
@@ -6044,8 +6031,6 @@ function App() {
       .catch(() => { if (alive) setIdeaDocs([]); });
     return () => { alive = false; };
   }, [ideasOn, wsFor, ideaOpen, wsList, ideasTick]);
-  /** Open a plan or an idea in the workspace shown: its own plan on the Plan
-   *  tab, anything else on Ideas (linked there or not). */
   /** ‹ › in a memory file: the files read there, one step. */
   const stepTrail = async (id: string, by: -1 | 1) => {
     const next = trailStep(wsTrail[id] ?? trailStart(), by);
@@ -6086,11 +6071,14 @@ function App() {
   const showIdeaRef = useRef(showIdea);
   showIdeaRef.current = showIdea;
   useEffect(() => { if (!ideasOn && docStuck === null) setIdeaOpen(null); }, [ideasOn, docStuck]);
+  /** Open an idea in the workspace shown, on its Ideas tab (linked there or
+   *  not); a plan document, or with no workspace shown, on its own. */
   const openDocHere = (id: string, startIn?: "edit" | "title") => {
     if (!ideasOn) return;
-    if (!wsOpen) { void showIdea(id, startIn); return; }
-    if (id === tabDoc(wsOpen, "plan")?.name || id === wsById(wsOpen)?.plan) void showWs(wsOpen, "plan", { startIn });
-    else void showWs(wsOpen, "ideas", { doc: id, startIn });
+    // A plan document is no idea a workspace links: it opens on its own, as
+    // from the Ideas drawer (there is no Plan tab since 2026-12-06).
+    if (!wsOpen || ideaDocs.find((d) => d.id === id)?.kind === "plan") { void showIdea(id, startIn); return; }
+    void showWs(wsOpen, "ideas", { doc: id, startIn });
   };
   // A memory file that is not a text has its preview in the pane's place.
   const memFile = wsShown && wsTabNow === "memory" ? fileOf(wsMem.of(wsShown.id), memPath(wsShown.id)) : null;
@@ -6188,22 +6176,6 @@ function App() {
     return () => { window.removeEventListener("focus", look); window.removeEventListener("storage", onStorage); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ideasOn]);
-  // ── what a plan does (idea board phase 5) ──
-  /** A plan's project is here: its line says so and the plan's workspace
-   *  references it. The plan is read fresh for its mtime: a clone takes
-   *  minutes, and the line is found by its name. */
-  const planArrive = async (seed: PlanSeed | null, root: string | null) => {
-    if (!seed?.plan) return;
-    if (!root) { setNotice(`The project was added, but ${seed.name} could not be matched to it in the plan. Write its line by hand.`); return; }
-    try {
-      const v = await invoke<PlanView>("plan_read", { id: seed.plan });
-      const c = setProjectCall(seed.plan, seed.name, root, v.doc.mtime_ms);
-      const o = await invoke<ProjectSet>(c.cmd, c.args);
-      if (o.workspace_error) setNotice(`The plan has it, but its workspace could not take it: ${o.workspace_error}`);
-      setIdeasTick((n) => n + 1);
-      setWsList(await invoke<WsList>("workspaces_list"));
-    } catch (e) { fail(e); }
-  };
   // ── a workspace chat's project requests (slice 3) ──
   const projReqs = useProjectRequests(wsChatsOn && !!wsShown, wsShown?.id ?? null);
   const [reqBusy, setReqBusy] = useState<string | null>(null);
@@ -6248,91 +6220,9 @@ function App() {
       await reqArrive({ ws: r.ws, id: r.id }, r.root);
     setReqBusy(null);
   };
-  /** A plan's "to clone" or "to create" project: the Add project dialogs,
-   *  filled in and waiting for the person. */
-  const bringProject = (plan: string, into: string | null, p: ProjectState) => {
-    if (npOpen || cloneOpen) { setNotice("Finish the Add project dialog that is open first."); return; }
-    if (p.state === "to-clone" && p.url) openClone(into, { plan, name: p.name, url: p.url });
-    else if (p.state === "to-create" && p.path) {
-      const at = newPath(p.path);
-      openNewProject(into, { plan, name: p.name, location: at.location, folder: at.name });
-    }
-  };
-  /** The Ideas window asks: a plan's project, or a place to show. The plan is
-   *  read here; the key only names it. */
-  const askRef = useRef<(raw: string | null) => void>(() => {});
-  askRef.current = (raw) => {
-    const a = mainAsk(raw, Date.now());
-    if (!a) return;
-    if (a.act === "place") { selectSlug(a.root, a.slug); return; }
-    invoke<PlanView>("plan_read", { id: a.plan }).then((v) => {
-      const p = v.project_states.find((x) => x.name === a.name);
-      if (p) bringProject(a.plan, v.workspace?.id ?? null, p);
-    }).catch(fail);
-  };
-  useEffect(() => {
-    if (!ideasOn) return;
-    const look = () => {
-      let raw: string | null = null;
-      try {
-        raw = window.localStorage.getItem(MAIN_ASK_KEY);
-        if (raw) window.localStorage.removeItem(MAIN_ASK_KEY);
-      } catch { return; }
-      askRef.current(raw);
-    };
-    const onStorage = (e: StorageEvent) => { if (e.key === MAIN_ASK_KEY && e.newValue) look(); };
-    look();
-    window.addEventListener("focus", look);
-    window.addEventListener("storage", onStorage);
-    return () => { window.removeEventListener("focus", look); window.removeEventListener("storage", onStorage); };
-  }, [ideasOn]);
-  // The item under review, and the one a place is picked for, in the overview.
-  const [workReview, setWorkReview] = useState<WorkItem | null>(null);
-  const [workPick, setWorkPick] = useState<WorkItem | null>(null);
-  useEffect(() => { setWorkReview(null); setWorkPick(null); }, [wsOpen]);
   const ovHere = wsOv && wsOv.id === wsOpen ? wsOv.ov : null;
-  const activity = { busy: busyPaths, waiting: waitingPaths };
   const diskRoots = (ws?.projects ?? []).filter((p) => p.ok).map((p) => p.root).join("\n");
   useEffect(() => { if (diskRoots) disk.peek(diskRoots.split("\n")); }, [diskRoots, disk.peek]);
-  // `refresh` drops a read only for a newer one's, so afterwards the list on
-  // screen is newer than the ask; a failed one (`false`) settles nothing.
-  const gonePlaces = useGone(ovHere ? missingPlaces(ovHere.work, ovHere.work_states, ws) : [],
-    async () => { if ((await refresh()) === false) throw new Error("the places could not be read"); });
-  const agentDefaults = { provider: settings.default_provider as string, models: settings.default_models as Record<string, string | undefined> };
-  const ovItem = (line: number) => {
-    const n = ovHere?.work?.findIndex((w) => w.line === line) ?? -1;
-    return n < 0 ? null : { item: ovHere!.work![n], state: ovHere!.work_states[n], at: itemPlace(ovHere!.work![n], ovHere!.work_states[n], ws, activity, gonePlaces) };
-  };
-  const linkPlaceToItem = async (item: ItemRef, root: string, slug: string) => {
-    const pl = ovHere?.plan;
-    if (!pl?.live) return;
-    try {
-      const c = linkPlaceCall(pl.live, item, root, slug, pl.mtime_ms);
-      await invoke(c.cmd, c.args);
-      setNotice(`“${item.title}” has the place ${slug} now.`);
-    } catch (e) { fail(e); }
-    setIdeasTick((n) => n + 1);
-  };
-  const startItem = async (item: WorkItem, root: string, brief: string): Promise<StartDone> => {
-    const pl = ovHere?.plan;
-    if (!pl?.live) throw "The plan cannot be read.";
-    const agent = agentFor(item, agentDefaults);
-    if (agent.provider === "codex" && !(await ensureCodexCli("codex"))) throw "Codex's CLI is not installed.";
-    const c = startCall(pl.live, item, root, brief, agent, pl.mtime_ms);
-    try { return await invoke<StartDone>(c.cmd, c.args); }
-    finally { setIdeasTick((n) => n + 1); void refresh(); }
-  };
-  /** "Make a plan" on a workspace with none: from its linked ideas, and its own. */
-  const makePlanHere = async (id: string) => {
-    const ideas = ovHere?.ideas.flatMap((i) => (i.live ? [i.live] : [])) ?? [];
-    if (!ideas.length) return;
-    try {
-      const c = makePlanCall(ideas, wsById(id)?.name);
-      const made = await invoke<{ id: string }>(c.cmd, c.args);
-      await wsCall(setPlanCall(id, made.id));
-    } catch (e) { fail(e); }
-    setIdeasTick((n) => n + 1);
-  };
   const wsCall = (c: { cmd: string; args: Record<string, unknown> }) => wsRun(c.cmd, c.args);
   /** New idea, from a workspace's view: made, linked here, and open in Edit with
    *  its title selected. A link that fails leaves it made and open, says so, and
@@ -6347,7 +6237,7 @@ function App() {
     }
     openDocHere(made.id, "title");
   };
-  const wsLite = () => (wsList?.workspaces ?? []).map((w) => ({ id: w.id, plan: w.plan ?? null, ideas: w.ideas ?? [] }));
+  const wsLite = () => (wsList?.workspaces ?? []).map((w) => ({ id: w.id, ideas: w.ideas ?? [] }));
 
   // Auto-disarm the TIMED arms: the project-header ✕ ("hdr|") and both Close
   // arms ("close|" bare, "closectx|" in the menu). The first two have no popover
@@ -7151,12 +7041,8 @@ function App() {
     | { kind: "ws-remove"; id: string; root: string }
     | { kind: "ws-move"; id: string; root: string; before: string | null }
     | { kind: "ws-order"; before: string | null }
-    // Phase 4 (`plans.ts`): a plan onto a workspace with none, an idea onto
-    // a workspace that does not link it.
-    | { kind: "ws-plan"; id: string; plan: string }
+    // Phase 4 (`plans.ts`): an idea onto a workspace that does not link it.
     | { kind: "ws-idea"; id: string; idea: string }
-    // Phase 5: a place onto one of the plan's work items in the overview.
-    | { kind: "work"; item: ItemRef; repo: string; slug: string }
     // Dropping a place onto the TERMINAL is not a move at all — it types a
     // reference to that place into the Claude session running there. Onto the
     // CHAT (`intoPath`) it goes into the draft at the cursor instead, and the
@@ -7252,7 +7138,7 @@ function App() {
   const resolveDrop = (item: DragItem, x: number, y: number): DropTarget | null => {
     const el = document.elementFromPoint(x, y) as HTMLElement | null;
     if (item.kind === "chat") {
-      // Only a chat's draft takes it; a work item or the nav takes none.
+      // Only a chat's draft takes it; the nav takes none.
       const into = el?.closest<HTMLElement>("[data-drop-into]");
       if (!into) return null;
       // A workspace chat's own view shares the chat pane, and `selected` is
@@ -7260,15 +7146,10 @@ function App() {
       if (into.dataset.dropInto !== "chat" || !selected || wsShown) return { kind: "reject", hint: "drop a chat into a place's chat, where it goes into your message" };
       return { kind: "chat-ref", intoPath: selected.path, text: chatReference(item.ws, item.conv, item.title), intoName: nameOf(selected) };
     }
-    if (item.kind === "plan" || item.kind === "idea") {
+    if (item.kind === "idea") {
       const hit = wsHitAt(el);
       if (hit?.kind !== "group") return null;
-      const all = wsLite();
-      const onto = all.find((w) => w.id === hit.id) ?? null;
-      if (item.kind === "plan") {
-        const id = planOntoWorkspace(item.id, onto, all);
-        return id ? { kind: "ws-plan", id, plan: item.id } : null;
-      }
+      const onto = wsLite().find((w) => w.id === hit.id) ?? null;
       const id = ideaOntoWorkspace(item.id, onto);
       return id ? { kind: "ws-idea", id, idea: item.id } : null;
     }
@@ -7309,15 +7190,6 @@ function App() {
       );
       const i = pointerIndex(rows, ny);
       return { kind: "project", before: rows[i]?.slug ?? null };
-    }
-
-    // A work item in the overview: record the place as the item's. One that
-    // has a place takes none (no highlight, nothing happens).
-    const workEl = el?.closest<HTMLElement>('[data-drop="work"]');
-    if (workEl) {
-      const it = ovItem(Number(workEl.dataset.workLine));
-      const ref = it && placeOntoItem(item.repo, item.slug, it.item, it.at, ws);
-      return ref ? { kind: "work", item: ref, repo: item.repo, slug: item.slug } : null;
     }
 
     // The terminal, checked first: it is nowhere near the nav's tier zones, and
@@ -7439,12 +7311,10 @@ function App() {
       return;
     }
     if (target.kind === "ws-add") { wsAddProject(target.id, target.root); return; }
-    if (target.kind === "ws-plan") { void wsCall(setPlanCall(target.id, target.plan)); return; }
     if (target.kind === "ws-idea") { void wsCall(linkIdeaCall(target.id, target.idea)); return; }
-    if (target.kind === "work") { void linkPlaceToItem(target.item, target.repo, target.slug); return; }
     if (target.kind === "chat-ref") { insertReference(target.intoPath, target.text); return; }
     if (item.kind === "chat") return;
-    if (item.kind === "plan" || item.kind === "idea") return;
+    if (item.kind === "idea") return;
     if (target.kind === "ws-remove") { wsRemoveProject(target.id, target.root); return; }
     if (target.kind === "ws-move") { wsMoveProject(target.id, target.root, target.before); return; }
     if (item.kind === "workspace") {
@@ -8767,29 +8637,18 @@ function App() {
           mcp={(() => { const words = mcpWords(mcpStatus?.state); return words ? { words, setUp: () => openSettings({ cat: "claude", focus: "mcp-server" }) } : null; })()}
           onError={fail} />
       ) : null;
-  /** What the workspace view's tabs do with its plan and ideas. */
+  /** What the workspace view's tabs do with its ideas. */
   const wsHere = wsShown?.id ?? "";
   const wsParts: WsParts = {
     ov: ovHere,
     error: wsOv?.id === wsOpen ? wsOv.error : null,
-    freePlans: ideaDocs.filter((d) => d.kind === "plan" && !(wsList?.workspaces ?? []).some((w) => w.plan === d.id)),
     linkable: ideaDocs.filter((d) => d.kind === "idea" && !(wsShown?.ideas ?? []).includes(d.id)),
     openDoc: (id) => openDocHere(id),
     openAlone: ideasOn && remoteHost() === null ? (id) => void showIdea(id) : undefined,
-    setPlan: (plan) => void wsCall(setPlanCall(wsHere, plan)),
-    makePlan: ovHere?.ideas.some((i) => i.live) ? () => void makePlanHere(wsHere) : null,
     linkIdea: (id) => void wsCall(linkIdeaCall(wsHere, id)),
     newIdea: () => void newIdeaHere(wsHere),
     unlinkIdea: (id) => void wsCall(unlinkIdeaCall(wsHere, id)),
-    arm: (e, d) => arm(e, { kind: d.kind, id: d.id, title: d.title }),
-    snap: ws,
-    activity,
-    gone: gonePlaces,
-    workHot: drag?.target?.kind === "work" ? drag.target.item.line : null,
-    bringProject: (name) => { const p = ovHere?.projects?.find((x) => x.name === name); if (p && ovHere?.plan?.live) bringProject(ovHere.plan.live, wsHere, p); },
-    review: setWorkReview,
-    linkPlace: setWorkPick,
-    showPlace: (repo, slug) => { fromWs(repo, slug, wsHere || null); selectSlug(repo, slug); },
+    arm: (e, d) => arm(e, { kind: "idea", id: d.id, title: d.title }),
   };
   /** The crumb: the workspace, where you were in it. */
   const backToWs = (id: string) => {
@@ -8808,7 +8667,7 @@ function App() {
     const trail = wsTrail[id] ?? trailStart(), prev = trailStep(trail, -1);
     const toFile = (path: string) => setWsTrail((t) => ({ ...t, [id]: trailTo(t[id] ?? trailTo(trailStart(), "MEMORY.md"), path) }));
     return (
-      <WorkspaceDock ws={{ id, name: placeWs.name }} tabs={tabs} tab={tab} setTab={setDockDoc} plan={tabDoc(id, "plan")} ideas={ideas} idea={idea}
+      <WorkspaceDock ws={{ id, name: placeWs.name }} tabs={tabs} tab={tab} setTab={setDockDoc} ideas={ideas} idea={idea}
         setIdea={(i) => setWsPick((p) => ({ ...p, [id]: i }))} ideaTarget={(i) => ({ source: ideaSource, name: i })}
         memory={{ view: wsMem.of(id), error: wsMem.error(id), path: memPath(id), open: toFile, back: prev ? () => setWsTrail((t) => ({ ...t, [id]: prev })) : null, tick: wsMem.tick(id), retry: () => void wsMem.refresh(id),
           linkNote: (from, href) => memNote(wsMem.of(id), from, href) }}
@@ -8816,9 +8675,9 @@ function App() {
         follow={(to) => {
           if (to.source !== ideaSource) { setDockDoc("memory"); toFile(to.name); return; }
           if (!ideasOn) { setNotice("That is an idea, and Ideas is off (Settings → General → Beta features)."); return; }
-          if (to.name === tabDoc(id, "plan")?.name) setDockDoc("plan"); else { setDockDoc("ideas"); setWsPick((p) => ({ ...p, [id]: to.name })); }
+          setDockDoc("ideas"); setWsPick((p) => ({ ...p, [id]: to.name }));
         }}
-        edit={(t, name) => void showWs(id, t, { doc: t === "plan" ? undefined : name ?? undefined, startIn: "edit", chat: null })}
+        edit={(t, name) => void showWs(id, t, { doc: name ?? undefined, startIn: "edit", chat: null })}
         float={ideasOn ? (to) => void (async () => {
           const title = to.source === ideaSource ? ideaDocs.find((d) => d.id === to.name)?.title || "It" : nameAt(wsMem.of(id), to.name);
           // What is open here of it is saved, before and after.
@@ -9476,7 +9335,7 @@ function App() {
             ...chats.map((r) => ({ a: chatActivity(r.state), done: false })),
             ...iconvs.map((r) => ({ a: chatActivity(r.state), done: false })),
           ], (x) => x.a, (x) => x.done);
-          const dropOn = (drag?.target?.kind === "ws-add" || drag?.target?.kind === "ws-plan" || drag?.target?.kind === "ws-idea") && drag.target.id === w.id;
+          const dropOn = (drag?.target?.kind === "ws-add" || drag?.target?.kind === "ws-idea") && drag.target.id === w.id;
           const dragged = drag?.item.kind === "workspace" && drag.item.id === w.id;
           return (
             <Fragment key={w.id}>
@@ -9638,7 +9497,6 @@ function App() {
   const WS_RAIL: DockRailItem[] = [
     { key: "overview", track: "workspace.dock.overview", icon: <Icons.WorkspaceOverview size={17} />, title: "Overview" },
     { key: "memory", track: "workspace.dock.memory", icon: <Icons.WorkspaceMemory size={17} />, title: "Memory" },
-    { key: "plan", track: "workspace.dock.plan", icon: <Icons.ListChecks size={17} />, title: "Plan" },
     { key: "ideas", track: "workspace.dock.ideas", icon: <Icons.WorkspaceIdeas size={17} />, title: "Ideas" },
     { key: "chats", track: "workspace.dock.chats", icon: <Icons.WorkspaceChats size={17} />, title: "Chats" },
     { key: "terminal", track: "workspace.dock.terminal", icon: <Icons.SquareTerminal size={17} />, title: "Terminal" },
@@ -10096,8 +9954,7 @@ function App() {
         workspace={<WorkspaceContent
           ideaActions={{
             request: ideaActRequest, consumed: (n) => setIdeaActRequest(r => r?.n === n ? null : r),
-            api: mainDocApi, defaults: agentDefaults,
-            ask: (a) => { if (ideasOn && remoteHost() === null) askRef.current(JSON.stringify({ ...a, at: Date.now() })); },
+            api: mainDocApi,
             changed: () => { setIdeasTick(n => n + 1); void invoke<WsList>("workspaces_list").then(setWsList).catch(fail); },
           }}
           ideaShown={ideaShown && !ideaOut}
@@ -10143,7 +10000,6 @@ function App() {
           ideasOn={ideasOn}
           docStuck={docStuck}
           wsById={wsById}
-          ovHere={ovHere}
           showWs={showWs}
           wsMem={wsMem}
           memView={memView}
@@ -10329,14 +10185,12 @@ function App() {
         >
           {drag.item.kind === "project" ? basename(drag.item.root)
             : drag.item.kind === "workspace" ? (wsById(drag.item.id)?.name ?? "")
-            : drag.item.kind === "plan" || drag.item.kind === "idea" || drag.item.kind === "chat" ? drag.item.title
+            : drag.item.kind === "idea" || drag.item.kind === "chat" ? drag.item.title
               : nameOf({ slug: drag.item.slug, declared: placeAt(drag.item.repo, drag.item.slug)?.declared })}
           {drag.target?.kind === "reject" && <span className="drag-why">{drag.target.hint}</span>}
           {drag.target?.kind === "tier" && <span className="drag-why">→ {TIER_LABEL[drag.target.lands]}</span>}
           {drag.target?.kind === "ws-add" && <span className="drag-why">→ add to {wsById(drag.target.id)?.name}</span>}
-          {drag.target?.kind === "ws-plan" && <span className="drag-why">→ {wsById(drag.target.id)?.name}'s plan</span>}
           {drag.target?.kind === "ws-idea" && <span className="drag-why">→ link to {wsById(drag.target.id)?.name}</span>}
-          {drag.target?.kind === "work" && <span className="drag-why">→ “{drag.target.item.title}”'s place</span>}
           {drag.target?.kind === "chat-ref" && <span className="drag-why">→ reference in your message to {drag.target.intoName}</span>}
           {drag.target?.kind === "ws-remove" && <span className="drag-why">→ take out of {wsById(drag.target.id)?.name}</span>}
           {drag.target?.kind === "ws-move" && <span className="drag-why">→ move within {wsById(drag.target.id)?.name}</span>}
@@ -10517,37 +10371,6 @@ function App() {
             <button key={w.id} className="pop-item" data-testid="place-ws-pick" data-track="topbar.workspace.pick" data-ws={w.id} onClick={() => { setPlaceWsPick(null); fromWs(sel.repo, sel.slug, w.id); }}>{w.name}</button>
           ))}
         </CtxMenu>
-      )}
-      {ideasOn && wsOpen && ovHere && workReview && (() => {
-        const cur = ovItem(workReview.line);
-        return (
-          <StartReview
-            key={workReview.line}
-            item={workReview}
-            state={cur?.state}
-            at={cur?.at ?? { kind: "none" }}
-            snap={ws}
-            agent={agentFor(workReview, agentDefaults)}
-            readOnly
-            start={(brief) => startItem(workReview, cur?.state?.root ?? "", brief)}
-            launch={async (root, slug) => {
-              const c = launchCall(root, slug, agentFor(workReview, agentDefaults));
-              try { return await invoke<CmdResult>(c.cmd, c.args); } finally { void refresh(); }
-            }}
-            show={(root, slug) => { setWorkReview(null); selectSlug(root, slug); }}
-            edit={() => { setWorkReview(null); if (ovHere.plan?.live) openDocHere(ovHere.plan.live, "edit"); }}
-            close={() => setWorkReview(null)}
-          />
-        );
-      })()}
-      {ideasOn && wsOpen && ovHere && workPick && (
-        <PickPlace
-          title={`Link a place to “${workPick.title}”`}
-          snap={ws}
-          root={ovItem(workPick.line)?.state?.root}
-          act={(root, slug) => { const w = workPick; setWorkPick(null); void linkPlaceToItem(w, root, slug); }}
-          close={() => setWorkPick(null)}
-        />
       )}
       {npOpen && (
         <NewProjectDialog
