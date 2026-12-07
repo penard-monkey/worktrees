@@ -5,11 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
-## [0.58.0] - 2026-12-06
-
 ### Added
 
 - **Mark up an image in the chat and send it back.** Hover an image in a place's chat and press the pencil (or open it and press **Mark up**). Draw with a pen, arrow, rectangle or ellipse, add text labels and numbered pins with a short note each, pick a colour, undo and redo. **Send now** (offered when the message box is empty) sends the marked PNG with the pin notes as `1: …` lines in the same message; **Add to message** attaches it to what you are writing. It works for every agent: Claude and Codex open the picture from its path, and the notes carry the feedback for any that cannot. The picture is flattened to a PNG with no photo metadata, at most 4096 px. Touch and Apple Pencil work, and a palm resting beside a pen is ignored. Images you sent now show as thumbnails under your message, and open the same editor.
+
+## [0.58.0] - 2026-12-06
+
+### Added
 
 - **Where you left off (beta).** After more than six hours away, a corner panel shows up to five places that changed, once a day. Pick a place, use **Next**, or ask **What else** for the next page. Its close button shrinks it to the rail. Escape shrinks it only while keyboard focus is inside the panel (Tab to it); anywhere else, Escape stays with your terminal or the dialog in front. Reopen it from the rail for a fresh list that day. Home shows the same digest and keeps its resume list when there is nothing to show. The panel never takes the selection or the keyboard. Turn it on in Settings → General → Beta features.
 
