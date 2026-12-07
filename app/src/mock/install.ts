@@ -386,9 +386,22 @@ let dialogCount = 0;
 //   ?offline         the feed is unreachable (latest: null), as `curl` failing
 // and `__mock.release("v9.9.10")` / `__mock.release(null)` to publish (or go
 // offline) MID-SESSION, which is what the hourly poll exists to notice.
+// The one Update (oneupdate.ts) has its own:
+//   ?app=0.2.0        the app's version (check_update's and app_build's)
+//   ?clilink          the CLI is a link into a clone (`make install`)
+//   ?appinstall=deb   how the app was installed: macos (default), appimage,
+//                     deb, other (a Linux app the updater cannot replace)
+//   ?appdev           a build that is not an installed release
+//   ?updfail=download|cli|install|relaunch   that step of a run fails
+//   ?updfail=cli-cut  the CLI call is cut off (a lost connection) after the
+//                     installer moved the CLI: the page must hold Update off
+//   ?updslow          each step takes 900ms, to see "Updating…"
+//   ?remote           (main.tsx) a window driving the paired host "Studio"
 const mockReleaseQ = new URLSearchParams(location.search);
 let mockLatest: string | null = mockReleaseQ.has("offline") ? null : (mockReleaseQ.get("latest") ?? "v0.2.1");
 let mockCliVersion: string | null = mockReleaseQ.get("cli") === "none" ? null : (mockReleaseQ.get("cli") ?? "0.2.1"); // bumped by update_cli
+let mockAppVersion = mockReleaseQ.get("app") ?? "0.2.1"; // bumped by install_app_version's install
+let mockStagedApp: string | null = null;
 // `?harnessupdates=1` exposes an update, a current install and an unknown
 // method. `?harnessfail=pi&harnessslow=claude` exercises both update outcomes.
 const mockHarnessLatest: Record<string, string> = { claude: "2.1.320", codex: "0.166.0", kimi: "0.44.0", pi: "0.100.0" };
@@ -3991,6 +4004,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return null;
     case "plugin:process|restart":
       console.info("[mock] relaunch requested");
+      if (mockReleaseQ.get("updfail") === "relaunch") throw "failed to relaunch: no such file";
       return null;
 
     // app log — mirror to the browser console in the harness
@@ -5879,9 +5893,10 @@ Phase 3: Frontend pane and mock harness
     // and button-disappear transitions are exercisable in the harness
     case "check_update":
       return {
-        app_version: "0.2.1",
+        app_version: mockAppVersion,
         cli_version: mockCliVersion,
         cli_path: mockCliVersion ? "/Users/demo/.local/bin/worktrees" : null,
+        cli_link: mockCliVersion && mockReleaseQ.has("clilink") ? "/Users/demo/src/worktrees/target/release/worktrees" : null,
         latest: mockLatest,
         harnesses: ["claude", "codex", "kimi", "pi"].map((tool) => ({
           tool, installed_version: mockHarnessVersions[tool],
@@ -5944,10 +5959,39 @@ Phase 3: Frontend pane and mock harness
         { tag: "v0.2.0", published: "2026-07-25" },
         { tag: "v0.1.0", published: "2026-07-20" },
       ];
-    case "install_app_version":
-      console.info("[mock] install_app_version", args.tag);
-      return (args.tag as string).replace(/^v/, "");
+    case "install_app_version": {
+      console.info("[mock] install_app_version", args.tag, args.step);
+      const v = (args.tag as string).replace(/^v/, "");
+      if (mockReleaseQ.has("updslow")) await sleep(900);
+      if (args.step === "download") {
+        if (mockReleaseQ.get("updfail") === "download") throw `${args.tag}: error sending request for url (https://github.com/…/latest.json)`;
+        mockStagedApp = v;
+        return v;
+      }
+      if (args.step === "install") {
+        if (mockStagedApp !== v) throw `no downloaded app ${args.tag} to install: download it first`;
+        mockStagedApp = null;
+        if (mockReleaseQ.get("updfail") === "install") throw `${args.tag}: Permission denied (os error 13)`;
+      }
+      mockAppVersion = v;
+      return v;
+    }
+    // The shim's `app_build` (oneupdate.ts): this app, how it was installed.
+    case "app_build":
+      return {
+        version: mockAppVersion,
+        install: mockReleaseQ.get("appinstall") ?? "macos",
+        dev: mockReleaseQ.has("appdev"),
+      };
     case "update_cli": {
+      if (mockReleaseQ.has("updslow")) await sleep(900);
+      if (mockReleaseQ.get("updfail") === "cli") {
+        return { ok: false, code: 1, output: "worktrees installer\nERROR: checksum verification FAILED" };
+      }
+      if (mockReleaseQ.get("updfail") === "cli-cut") {
+        mockCliVersion = (args.tag as string).replace(/^v/, "");
+        throw "the engine connection was lost";
+      }
       mockCliVersion = (args.tag as string).replace(/^v/, "");
       return {
         ok: true, code: 0,

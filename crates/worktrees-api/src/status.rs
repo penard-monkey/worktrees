@@ -347,6 +347,17 @@ pub fn cli_binary() -> Option<(String, String)> {
     None
 }
 
+/// The target of `path` when it is a symbolic link, as the link reads. The
+/// installer will not replace a link (`install.sh`: "managed by a git
+/// clone"), so the one Update leaves such a CLI to the clone it points into.
+pub fn cli_link(path: &str) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_symlink() {
+        return None;
+    }
+    std::fs::read_link(path).ok().map(|t| t.to_string_lossy().into_owned())
+}
+
 /// `force` is the Settings button's "Check for updates": the harness rows
 /// are probed again rather than served from their three-minute cache. Who
 /// may force is `harness_updates::check_for`'s rule (the console only).
@@ -359,10 +370,12 @@ pub fn check_update(ctx: &crate::Ctx, force: bool) -> Result<UpdateInfo, String>
         Some((p, v)) => (Some(p), Some(v)),
         None => (None, None),
     };
+    let cli_link = cli_path.as_deref().and_then(cli_link);
     Ok(UpdateInfo {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         cli_version,
         cli_path,
+        cli_link,
         latest: latest_release_tag(),
         harnesses: crate::harness_updates::check_for(ctx.is_console(), force),
     })
@@ -479,7 +492,9 @@ fn run_installer(base: &Path, url: &str, tag: &str, install_dir: Option<&Path>) 
         format!("could not stage the installer under {}: {e}", base.display())
     })?;
     let mut run = worktrees_core::childenv::command("bash");
-    run.arg(&script).env("WORKTREES_INSTALL_VERSION", tag);
+    // The app is the app's own updater's to replace (Settings → Updates runs
+    // both halves); `0` keeps install.sh from offering, or noting, its copy.
+    run.arg(&script).env("WORKTREES_INSTALL_VERSION", tag).env("WORKTREES_INSTALL_APP", "0");
     if let Some(dir) = install_dir {
         run.env("WORKTREES_INSTALL_DIR", dir);
     }
@@ -564,6 +579,23 @@ mod tests {
         );
         // a rate-limit answer is an object, not a list — an error, not "no releases"
         assert!(parse_releases(r#"{"message":"API rate limit exceeded"}"#).is_err());
+    }
+
+    /// A `make install` CLI is a link into a clone, which install.sh refuses
+    /// to replace; Settings must learn that before it offers to.
+    #[test]
+    fn a_linked_cli_is_named_by_its_target_and_a_copied_one_is_not() {
+        let dir = std::env::temp_dir().join(format!("wt-cli-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("worktrees-real");
+        std::fs::write(&real, "#!/bin/sh\n").unwrap();
+        let link = dir.join("worktrees");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(cli_link(link.to_str().unwrap()), Some(real.display().to_string()));
+        assert_eq!(cli_link(real.to_str().unwrap()), None, "a copied binary is no link");
+        assert_eq!(cli_link(dir.join("absent").to_str().unwrap()), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A pull that lands before the network is back must not turn a live
@@ -741,7 +773,7 @@ mod tests {
             &src,
             format!(
                 "printf '%s' \"$0\" > '{}'\nls -l \"$0\" > '{}'\nls -ld \"$(dirname \"$0\")\" > '{}'\n\
-                 printf '%s %s' \"$WORKTREES_INSTALL_VERSION\" \"$WORKTREES_INSTALL_DIR\" > '{}'\necho installed\n",
+                 printf '%s %s %s' \"$WORKTREES_INSTALL_VERSION\" \"$WORKTREES_INSTALL_DIR\" \"$WORKTREES_INSTALL_APP\" > '{}'\necho installed\n",
                 at("argv0"),
                 at("mode"),
                 at("dirmode"),
@@ -767,7 +799,9 @@ mod tests {
     /// is gone. Returns the directory.
     fn ran_privately(s: &Scratch, base: &Path) -> std::path::PathBuf {
         let read = |n: &str| std::fs::read_to_string(s.0.join(n)).unwrap();
-        assert_eq!(read("env"), "v9.9.9 /opt/wt");
+        // `0`: the app is its own updater's to replace, so install.sh neither
+        // asks nor notes that it left the app out.
+        assert_eq!(read("env"), "v9.9.9 /opt/wt 0");
         let argv0 = std::path::PathBuf::from(read("argv0"));
         let dir = argv0.parent().unwrap().to_path_buf();
         assert_eq!(dir.parent(), Some(base), "ran from {}, not a directory of its own under the cache", argv0.display());

@@ -47,6 +47,7 @@ import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
 import { type McpStatus } from "./McpPanel";
 import { dismissPatch, pendingOffers, type Offer } from "./offers";
 import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
+import { oneUpdate, type AppBuild } from "./oneupdate";
 import { LeftOffHome, LeftOffPanel, useLeftOff } from "./LeftOffPanel";
 import { localDay } from "./leftoff";
 import { UpdateBubble } from "./UpdateBubble";
@@ -3415,12 +3416,21 @@ function App() {
   // as `suggest`: it reads the default-branch ref, which a merge or a pull
   // moves from OUTSIDE the app.
   const [agentSetup, setAgentSetup] = useState<Record<string, AgentSetupStatus>>({});
-  // Badge = actionable updates. CLI via the pinned-tag installer; the app via
-  // tauri-plugin-updater (signed bundles) — both one click in Settings now.
+  // What each half is behind on, for the update bubble's "You have …".
   const cliStale = !!(upd?.latest && upd.cli_version && vnewer(upd.latest, upd.cli_version));
-  const cliMissing = !!(upd?.latest && !upd.cli_version);
   const appStale = !!(upd?.latest && vnewer(upd.latest, upd.app_version));
-  const updateAvail = cliStale || cliMissing || appStale || !!upd?.harnesses?.some((h) => h.update_available);
+  // The ONE Update (oneupdate.ts) decides whether worktrees has an update: it
+  // knows a linked CLI, a dev build and a window driving a paired host, which
+  // the three flags above do not. They stay for the bubble's "You have …".
+  const [appBuild, setAppBuild] = useState<AppBuild | null | "absent">(null);
+  useEffect(() => {
+    invoke<AppBuild>("app_build").then(setAppBuild, () => setAppBuild("absent"));
+  }, []);
+  const oneUpd = oneUpdate({
+    appVersion: upd?.app_version ?? null, cliVersion: upd?.cli_version ?? null, cliPath: upd?.cli_path ?? null,
+    cliLink: upd?.cli_link ?? null, latest: upd?.latest ?? null, build: appBuild, remote: remoteHost(),
+  });
+  const updateAvail = oneUpd.available || !!upd?.harnesses?.some((h) => h.update_available);
   const navRef = useRef<HTMLElement | null>(null);
 
   // ── per-place panel state ────────────────────────────────────────────────
@@ -3976,7 +3986,7 @@ function App() {
   // bubble re-appearing when you close the sheet you opened to read the same
   // news would be the nag this is built not to be.
   const [gearEl, setGearEl] = useState<HTMLButtonElement | null>(null);
-  const bubble = updateNews({ release: upd?.latest, worktreesNewer: appStale || cliStale,
+  const bubble = updateNews({ release: upd?.latest, worktreesNewer: oneUpd.available,
     harnesses: upd?.harnesses ?? [], dismissed: settings.update_dismissed || undefined });
   const dismissBubble = useCallback((key: string) => {
     updateSettings({ update_dismissed: key });
@@ -10270,7 +10280,7 @@ function App() {
         updateSettings(patch);
         if (patch.default_provider === "codex") void ensureCodexCli("codex");
       }} onClose={() => setSettingsAt(null)}
-        update={upd} cliStale={cliStale} cliMissing={cliMissing} appStale={appStale} onCheckUpdate={checkUpdate} onCatShown={onSettingsCat}
+        update={upd} oneUpdate={oneUpd} onCheckUpdate={checkUpdate} onCatShown={onSettingsCat}
         onShowNotes={showReleaseNotes} onReset={onReset} onOpenProject={openProjectFromSettings}
         repo={sel?.repo ?? ""} onReport={(m) => setNotice(m)} onFail={fail}
         mcpStatus={mcpStatus} onMcpChanged={setMcpStatus}
