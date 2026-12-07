@@ -61,15 +61,66 @@ pub fn args(pid: i32) -> Option<Vec<String>> {
         return None;
     }
     buf.truncate(size);
+    let (argv, _) = procargs2(&buf)?;
+    Some(argv)
+}
+
+/// `KERN_PROCARGS2`'s layout: argc, the executable's path, NUL padding, argc
+/// NUL-ended strings, then the environment's, up to an empty one.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn procargs2(buf: &[u8]) -> Option<(Vec<String>, Vec<String>)> {
     let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
     let rest = &buf[4..];
-    // The executable's path, NUL padding, then argc NUL-ended strings.
     let mut at = rest.iter().position(|&b| b == 0)?;
     while rest.get(at) == Some(&0) {
         at += 1;
     }
-    let out: Vec<String> = rest[at..].split(|&b| b == 0).take(argc.max(0) as usize).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
-    (out.len() == argc as usize).then_some(out)
+    let mut words = rest[at..].split(|&b| b == 0);
+    let argv: Vec<String> = words.by_ref().take(argc.max(0) as usize).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+    if argv.len() != argc as usize {
+        return None;
+    }
+    let env = words.take_while(|w| !w.is_empty()).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
+    Some((argv, env))
+}
+
+/// The value of `name` in `pid`'s environment AS IT STARTED (an `export`
+/// later is not seen), or `None`: gone, not ours, or not set. Read through
+/// the same kernel calls as `args`.
+pub fn env_var(pid: i32, name: &str) -> Option<String> {
+    let want = format!("{name}=");
+    #[cfg(target_os = "macos")]
+    let env: Vec<String> = {
+        if pid <= 0 {
+            return None;
+        }
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+        let mut size: libc::size_t = 0;
+        // SAFETY: as `args`.
+        if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) } != 0 || size < 4 {
+            return None;
+        }
+        let mut buf = vec![0u8; size];
+        if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) } != 0 {
+            return None;
+        }
+        buf.truncate(size);
+        procargs2(&buf)?.1
+    };
+    #[cfg(target_os = "linux")]
+    let env: Vec<String> = {
+        if pid <= 0 {
+            return None;
+        }
+        let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        raw.split(|&b| b == 0).filter(|w| !w.is_empty()).map(|w| String::from_utf8_lossy(w).into_owned()).collect()
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let env: Vec<String> = {
+        let _ = pid;
+        Vec::new()
+    };
+    env.into_iter().find_map(|e| e.strip_prefix(&want).map(str::to_string))
 }
 
 #[cfg(target_os = "linux")]
@@ -150,6 +201,41 @@ fn linux_start(stat: &str, proc_stat: &str, ticks: i64) -> Option<i64> {
     let start: i64 = rest.split_whitespace().nth(19)?.parse().ok()?;
     let btime: i64 = proc_stat.lines().find_map(|l| l.strip_prefix("btime "))?.trim().parse().ok()?;
     Some(btime + start / ticks)
+}
+
+/// `pid`'s current directory, or `None` (gone, not ours, no such call).
+/// Moved here from the api's `term::proc_cwd`, which now asks this.
+pub fn cwd(pid: u32) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: a zeroed plain-data struct, filled by the kernel up to its size.
+        let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let want = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+        // Returns bytes written. Anything short of the whole struct (dead pid,
+        // EPERM) means there is no path to be had — not a truncated one.
+        let got = unsafe {
+            libc::proc_pidinfo(pid as libc::c_int, libc::PROC_PIDVNODEPATHINFO, 0, (&mut info as *mut libc::proc_vnodepathinfo).cast(), want)
+        };
+        if got != want {
+            return None;
+        }
+        // libc spells this MAXPATHLEN buffer `[[c_char; 32]; 32]` (a workaround
+        // for the old rustc it supports), so flatten it back to bytes.
+        let raw = &info.pvi_cdir.vip_path;
+        // SAFETY: reading the struct's own bytes.
+        let bytes = unsafe { std::slice::from_raw_parts(raw.as_ptr().cast::<u8>(), std::mem::size_of_val(raw)) };
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        (end > 0).then(|| PathBuf::from(String::from_utf8_lossy(&bytes[..end]).into_owned()))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = pid;
+        None
+    }
 }
 
 /// `pid`'s parent.

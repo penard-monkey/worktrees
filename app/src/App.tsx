@@ -47,6 +47,7 @@ import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
 import { type McpStatus } from "./McpPanel";
 import { dismissPatch, pendingOffers, type Offer } from "./offers";
 import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
+import { oneUpdate, type AppBuild } from "./oneupdate";
 import { LeftOffHome, LeftOffPanel, useLeftOff } from "./LeftOffPanel";
 import { localDay } from "./leftoff";
 import { UpdateBubble } from "./UpdateBubble";
@@ -348,6 +349,10 @@ const isBareArm = (k: string | null) =>
   !!k && (k.startsWith("hdr|") || k.startsWith("close|") || k.startsWith("closectx|"));
 /** core's `diag::EXIT_NEEDS_CONFIRM` — "I stopped to ask", never a failure. */
 const EXIT_NEEDS_CONFIRM = 4;
+/// The warnings core's `leftovers::report` gives (its summary line and its
+/// "tmux did not list" line): the only ones a Close or Remove shows as a
+/// notice. Words from `crates/worktrees-core/src/leftovers.rs`.
+const isLeftoverWarning = (w: string) => w.includes(" still running from ") || w.startsWith("tmux did not list its live panes");
 /** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
  *  host, a nearly spent plan window); offer "Launch anyway". */
 const EXIT_LAUNCH_REFUSED = 5;
@@ -3415,12 +3420,21 @@ function App() {
   // as `suggest`: it reads the default-branch ref, which a merge or a pull
   // moves from OUTSIDE the app.
   const [agentSetup, setAgentSetup] = useState<Record<string, AgentSetupStatus>>({});
-  // Badge = actionable updates. CLI via the pinned-tag installer; the app via
-  // tauri-plugin-updater (signed bundles) — both one click in Settings now.
+  // What each half is behind on, for the update bubble's "You have …".
   const cliStale = !!(upd?.latest && upd.cli_version && vnewer(upd.latest, upd.cli_version));
-  const cliMissing = !!(upd?.latest && !upd.cli_version);
   const appStale = !!(upd?.latest && vnewer(upd.latest, upd.app_version));
-  const updateAvail = cliStale || cliMissing || appStale || !!upd?.harnesses?.some((h) => h.update_available);
+  // The ONE Update (oneupdate.ts) decides whether worktrees has an update: it
+  // knows a linked CLI, a dev build and a window driving a paired host, which
+  // the three flags above do not. They stay for the bubble's "You have …".
+  const [appBuild, setAppBuild] = useState<AppBuild | null | "absent">(null);
+  useEffect(() => {
+    invoke<AppBuild>("app_build").then(setAppBuild, () => setAppBuild("absent"));
+  }, []);
+  const oneUpd = oneUpdate({
+    appVersion: upd?.app_version ?? null, cliVersion: upd?.cli_version ?? null, cliPath: upd?.cli_path ?? null,
+    cliLink: upd?.cli_link ?? null, latest: upd?.latest ?? null, build: appBuild, remote: remoteHost(),
+  });
+  const updateAvail = oneUpd.available || !!upd?.harnesses?.some((h) => h.update_available);
   const navRef = useRef<HTMLElement | null>(null);
 
   // ── per-place panel state ────────────────────────────────────────────────
@@ -3976,7 +3990,7 @@ function App() {
   // bubble re-appearing when you close the sheet you opened to read the same
   // news would be the nag this is built not to be.
   const [gearEl, setGearEl] = useState<HTMLButtonElement | null>(null);
-  const bubble = updateNews({ release: upd?.latest, worktreesNewer: appStale || cliStale,
+  const bubble = updateNews({ release: upd?.latest, worktreesNewer: oneUpd.available,
     harnesses: upd?.harnesses ?? [], dismissed: settings.update_dismissed || undefined });
   const dismissBubble = useCallback((key: string) => {
     updateSettings({ update_dismissed: key });
@@ -6557,6 +6571,8 @@ function App() {
     // Code 4 with no session to name: it died while core was asking about it.
     // Nothing to close any more — the refresh runCmd already did shows that.
     if (r?.code === EXIT_NEEDS_CONFIRM) setNotice(`${expect || "That session"} is already gone — nothing to close.`);
+    // What the place left running (core's `leftovers`): said, never killed here.
+    else if (r?.ok && r.warnings?.some(isLeftoverWarning)) setNotice(r.warnings.filter(isLeftoverWarning).join(" · "));
     setConfirmRm((c) => (c === key ? null : c));
     return true;
   };
@@ -6719,6 +6735,8 @@ function App() {
         commitHist((h) => pruneNav(h, (l) => l.place?.repo === repo && l.place.slug === slug));
         if (sel?.repo === repo && sel?.slug === slug) setSel(null);
         setRm(null);
+        // What the place left running (core's `leftovers`): said, never killed here.
+        if (r.warnings?.some(isLeftoverWarning)) setNotice(r.warnings.filter(isLeftoverWarning).join(" · "));
       } else {
         setRmErr(r?.output?.trim() || `remove failed${r ? ` (exit ${r.code})` : ""}`);
       }
@@ -10302,7 +10320,7 @@ function App() {
         updateSettings(patch);
         if (patch.default_provider === "codex") void ensureCodexCli("codex");
       }} onClose={() => setSettingsAt(null)}
-        update={upd} cliStale={cliStale} cliMissing={cliMissing} appStale={appStale} onCheckUpdate={checkUpdate} onCatShown={onSettingsCat}
+        update={upd} oneUpdate={oneUpd} onCheckUpdate={checkUpdate} onCatShown={onSettingsCat}
         onShowNotes={showReleaseNotes} onReset={onReset} onOpenProject={openProjectFromSettings}
         repo={sel?.repo ?? ""} onReport={(m) => setNotice(m)} onFail={fail}
         mcpStatus={mcpStatus} onMcpChanged={setMcpStatus}

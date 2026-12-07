@@ -48,6 +48,7 @@ const unreachable = (page) => page.evaluate(() => [...document.querySelectorAll(
 
 for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   const browser = await engine.launch();
+  try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await openPi(page, "?pihosts=undeclared");
   let lms = await host(page, "pi", "lm-studio");
@@ -119,7 +120,9 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openPi(page, "?pihosts=broken");
   ok(await page.locator("[data-testid=pi-load-error]", { hasText: "must not have fewer than 1 characters" }).count() === 1, `[${name}] pi's load error is said, with pi's reason`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 if (failed) { console.log(`pi-models-browser: ${failed} failure(s)`); process.exit(1); }

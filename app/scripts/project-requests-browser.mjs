@@ -24,6 +24,7 @@ const row = (page, id) => page.locator(`[data-testid=ws-request][data-req='${id}
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
+  try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
@@ -152,7 +153,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   ok(/stale/.test(stale), `${tag} a removed workspace's request is refused as stale (${stale})`);
 
   ok(errors.length === 0, `${tag} no page errors ${JSON.stringify(errors)}`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `${failed} failed` : "all ok");
 process.exitCode = failed ? 1 : 0;

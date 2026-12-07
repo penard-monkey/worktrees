@@ -233,6 +233,7 @@ const searchColours = (page) => page.evaluate(() => {
 
 async function run(engine, name) {
   const browser = await engine.launch();
+  try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => ok(false, `[${name}] page error: ${e.message}`));
@@ -724,7 +725,9 @@ async function run(engine, name) {
     if (SHOTS) await np.locator(".settings-modal").screenshot({ path: `${SHOTS}/${name}-narrow${remote ? "-remote" : ""}-expert.png` });
     await nctx.close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });

@@ -706,6 +706,8 @@ export type UpdateInfo = {
   app_version: string;
   cli_version: string | null;
   cli_path: string | null;
+  /** Where `cli_path` links to when it is a link (a clone's `make install`). */
+  cli_link?: string | null;
   latest: string | null; // release tag, e.g. "v0.2.0"; null offline / no releases
   harnesses: HarnessUpdate[];
 };

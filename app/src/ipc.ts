@@ -524,7 +524,9 @@ export const CLIENT_LOCAL: readonly string[] = [
  *  `open_companion` opens (or raises) the Ideas companion window, and
  *  `close_companion` closes it when the Ideas beta is turned off;
  *  `dev_build` is the DEV marker a build that is not an installed release
- *  draws (devmarker.ts), null for a release;
+ *  draws (devmarker.ts), null for a release; `app_build` is this app's own
+ *  version, how it was installed and whether it is such a build, for Settings
+ *  → Updates' one Update (oneupdate.ts);
  *  `window_zoom` is the calling window's own kept zoom and `menu_ideas` puts
  *  the Ideas beta's items in the menu bar. The `pane_*` ones are pane
  *  windows' (src-tauri/src/pane.rs): pop a selection out, which window holds
@@ -539,6 +541,7 @@ export const SHIM_COMMANDS: readonly string[] = [
   "engine_connect",
   "raise_window",
   "dev_build",
+  "app_build",
   "open_companion",
   "close_companion",
   "pane_open",

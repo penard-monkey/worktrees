@@ -163,17 +163,46 @@ async fn open_terminal(cmd: String, session: String) -> Result<(), String> {
 /// pointed at that release's own manifest and its comparator accepts only that
 /// version, so the signature check is the stock one and nothing else can land.
 /// The caller relaunches.
+///
+/// `step` splits it for Settings → Updates' one Update (CLI and app at one
+/// tag): `"download"` fetches and VERIFIES the bundle and keeps it in memory,
+/// changing nothing on disk; `"install"` swaps in the bundle a download of the
+/// same tag kept. The page downloads first, runs the CLI's installer, and only
+/// then installs, so a failed download or a failed CLI install leaves both
+/// halves as they were (`oneupdate.ts`). No `step` does both at once.
 #[tauri::command]
-async fn install_app_version(app: AppHandle, tag: String) -> Result<String, String> {
+async fn install_app_version(app: AppHandle, tag: String, step: Option<String>) -> Result<String, String> {
     use tauri_plugin_updater::UpdaterExt;
+    // What a `"download"` kept: the tag, the update, its verified bytes.
+    static STAGED: std::sync::Mutex<Option<(String, tauri_plugin_updater::Update, Vec<u8>)>> = std::sync::Mutex::new(None);
     if !valid_tag(&tag) {
         return Err(format!("suspicious tag '{tag}'"));
+    }
+    let step = step.as_deref().unwrap_or("both");
+    if step == "install" {
+        let staged = STAGED.lock().map_err(|e| e.to_string())?.take();
+        let Some((kept, up, bytes)) = staged.filter(|(t, _, _)| *t == tag) else {
+            return Err(format!("no downloaded app {tag} to install: download it first"));
+        };
+        applog("info", &format!("install_app_version: {} → {kept} (install)", env!("CARGO_PKG_VERSION")));
+        up.install(&bytes).map_err(|e| {
+            applog("error", &format!("install_app_version {tag} (install): {e}"));
+            format!("{tag}: {e}")
+        })?;
+        return Ok(up.version);
+    }
+    if step != "download" && step != "both" {
+        return Err(format!("unknown step '{step}'"));
     }
     let want = tag[1..].to_string();
     if want == env!("CARGO_PKG_VERSION") {
         return Err(format!("already running {tag}"));
     }
-    if !list_published_releases()?.iter().any(|r| r.tag == tag) {
+    // The latest tag needs no list: it is what the redirect names, as
+    // `update_cli` decides. Any other must be a published release.
+    if worktrees_api::ops::latest_release_tag().as_deref() != Some(tag.as_str())
+        && !list_published_releases()?.iter().any(|r| r.tag == tag)
+    {
         return Err(format!("{tag} is not a published release"));
     }
     let url = tauri::Url::parse(&format!("https://github.com/{REPO_SLUG}/releases/download/{tag}/latest.json"))
@@ -191,12 +220,78 @@ async fn install_app_version(app: AppHandle, tag: String) -> Result<String, Stri
         .await
         .map_err(|e| format!("{tag}: {e}"))?
         .ok_or_else(|| format!("{tag}'s manifest does not describe version {want}"))?;
+    if step == "download" {
+        applog("info", &format!("install_app_version: downloading {tag}"));
+        let bytes = up.download(|_, _| {}, || {}).await.map_err(|e| {
+            applog("error", &format!("install_app_version {tag} (download): {e}"));
+            format!("{tag}: {e}")
+        })?;
+        let version = up.version.clone();
+        *STAGED.lock().map_err(|e| e.to_string())? = Some((tag, up, bytes));
+        return Ok(version);
+    }
     applog("info", &format!("install_app_version: {} → {tag}", env!("CARGO_PKG_VERSION")));
     up.download_and_install(|_, _| {}, || {}).await.map_err(|e| {
         applog("error", &format!("install_app_version {tag}: {e}"));
         format!("{tag}: {e}")
     })?;
     Ok(up.version)
+}
+
+/// What this app is, for Settings → Updates' one Update: its own version (a
+/// window driving a paired host is told the HOST's by `check_update`), how
+/// it was installed — the updater replaces a macOS bundle, an AppImage file
+/// or a .deb (through pkexec), and nothing else — and whether it is a build
+/// that is not an installed release (devguard.rs), which never updates itself.
+#[derive(serde::Serialize)]
+struct AppBuild {
+    version: &'static str,
+    install: &'static str,
+    dev: bool,
+}
+
+#[tauri::command]
+async fn app_build() -> AppBuild {
+    use tauri::utils::platform::bundle_type;
+    let linux = if cfg!(target_os = "macos") {
+        None
+    } else {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let exe = exe.canonicalize().unwrap_or(exe);
+        let appdir = std::env::var_os("APPDIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+        devguard::linux_install(&exe, appdir.as_deref())
+    };
+    let install = install_kind(cfg!(target_os = "macos"), bundle_type(), linux);
+    AppBuild { version: env!("CARGO_PKG_VERSION"), install, dev: devguard::marker().is_some() }
+}
+
+/// How the updater can replace this app, from tauri's bundle marker and, on
+/// Linux, from WHERE the app runs (`devguard::linux_install`). On Linux the
+/// place decides: the bundler patches the marker only into some binaries, and
+/// an AppImage with none is still one the updater replaces (with no marker it
+/// takes its AppImage path, updater.rs `install_inner`). The one exception is
+/// the .deb: the updater runs `dpkg` ONLY when the marker says Deb and would
+/// otherwise write an AppImage over `/usr/bin/worktrees-app`, so a .deb place
+/// without that marker is `other` (install by hand), never a run that fails
+/// after the CLI has moved.
+fn install_kind(
+    macos: bool,
+    marker: Option<tauri::utils::config::BundleType>,
+    linux_place: Option<&'static str>,
+) -> &'static str {
+    use tauri::utils::config::BundleType;
+    if macos {
+        return if marker == Some(BundleType::App) { "macos" } else { "other" };
+    }
+    match (linux_place, marker) {
+        (Some("deb"), Some(BundleType::Deb)) => "deb",
+        (Some("deb"), _) => "other",
+        (Some("appimage"), Some(BundleType::Deb)) => "other",
+        (Some("appimage"), _) => "appimage",
+        (_, Some(BundleType::AppImage)) => "appimage",
+        (_, Some(BundleType::Deb)) => "deb",
+        _ => "other",
+    }
 }
 
 /// The CALLING window's zoom — WKWebView's `setPageZoom`, driven by ⌘+ / ⌘− / ⌘0.
@@ -763,6 +858,7 @@ pub fn run() {
             engine_connect,
             raise_window,
             dev_build,
+            app_build,
             open_companion,
             close_companion,
             pane_open,
@@ -849,6 +945,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_install_kind_on_linux_is_decided_by_where_the_app_runs() {
+        use tauri::utils::config::BundleType;
+        // An AppImage the bundler left unmarked is still an AppImage.
+        assert_eq!(super::install_kind(false, None, Some("appimage")), "appimage");
+        assert_eq!(super::install_kind(false, Some(BundleType::AppImage), Some("appimage")), "appimage");
+        // A .deb needs the marker: without it the updater would not run dpkg.
+        assert_eq!(super::install_kind(false, Some(BundleType::Deb), Some("deb")), "deb");
+        assert_eq!(super::install_kind(false, None, Some("deb")), "other");
+        // Contradicting witnesses: by hand.
+        assert_eq!(super::install_kind(false, Some(BundleType::Deb), Some("appimage")), "other");
+        // Elsewhere, the marker alone.
+        assert_eq!(super::install_kind(false, Some(BundleType::AppImage), None), "appimage");
+        assert_eq!(super::install_kind(false, Some(BundleType::Deb), None), "deb");
+        assert_eq!(super::install_kind(false, None, None), "other");
+        // macOS keeps the marker's word.
+        assert_eq!(super::install_kind(true, Some(BundleType::App), None), "macos");
+        assert_eq!(super::install_kind(true, None, None), "other");
+    }
+
     // ── app.log's mode ───────────────────────────────────────────────────────
     // The same three cases as serve.log's (`worktrees serve`, OWASP L1): the
     // app's log carries the same kind of thing — PATH, the places opened, the

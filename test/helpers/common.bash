@@ -255,7 +255,11 @@ case "$sub" in
     last="$(cat "$TMUX_STATE/.last" 2>/dev/null || true)"
     [ -n "$last" ] && echo "cmd1=${positional[0]:-}" >> "$TMUX_STATE/$last" ;;
   select-pane|attach|attach-session|switch-client) : ;;
-  kill-session)  rm -f "$TMUX_STATE/$target" 2>/dev/null; : ;;
+  kill-session)
+    # A pane given a real pid (`pane_pid=`) is hung up, as tmux does.
+    pp="$(sed -n 's/^pane_pid=//p' "$TMUX_STATE/$target" 2>/dev/null | head -n1)"
+    [ -z "$pp" ] || kill -HUP "$pp" 2>/dev/null || true
+    rm -f "$TMUX_STATE/$target" 2>/dev/null; : ;;
   rename-session)
     # Refused, as tmux refuses it, when the session is missing or the new
     # name is taken. A session's .cmd/.screen fixtures move with it.
@@ -312,7 +316,11 @@ case "$sub" in
       # All five fields PaneList::fetch asks for. The tty is spelled the way
       # tmux spells it (`/dev/…`, which ps does not) and named after the
       # session, so a ps fixture can address a pane: `tty-<session>`.
-      printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$c" "$cmd" "4242" "/dev/tty-$s"
+      # The pane pid is one no system can have (above every pid_max), because
+      # `leftovers` reads the REAL process table under it; a test that wants
+      # a real tree under a pane writes `pane_pid=<pid>` into the session.
+      pp="$(sed -n 's/^pane_pid=//p' "$f" | head -n1)"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$c" "$cmd" "${pp:-99999999}" "/dev/tty-$s"
     done ;;
   -V|*) : ;;
 esac

@@ -11,6 +11,7 @@ const ok = (condition, label) => {
 
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
   const browser = await type.launch({ headless: true });
+  try {
   const page = await browser.newPage({ viewport: { width: 1120, height: 800 } });
   const query = "?harnessupdates=1&harnessfail=pi&harnessslow=claude";
   await page.goto(`${BASE}/${query}`);
@@ -67,7 +68,9 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   ok(text.includes("Worktrees 9.9.9") && text.includes("Claude 2.1.320"),
     `${engine}: shared bubble lists worktrees and harness updates`);
   await both.close();
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 if (failures) { console.error(`${failures} harness update browser failure(s)`); process.exit(1); }

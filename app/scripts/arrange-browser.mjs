@@ -83,6 +83,7 @@ async function drag(page, gripQ, x, y, { mid, esc } = {}) {
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
   console.log(`── ${engine}`);
   const browser = await type.launch({ headless: true });
+  try {
 
   // ── the reference panels: drag, budget, Undo, Esc ──
   {
@@ -238,7 +239,9 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
     ok(span1 === "Layout restored" && span2.text === "Layout restored" && span2.fresh, "\"Layout restored\" twice is announced twice (a fresh node each time)");
     await ctx.close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\narrange-browser: ${failed} failure(s)` : "\narrange-browser: all passed");
 process.exit(failed ? 1 : 0);

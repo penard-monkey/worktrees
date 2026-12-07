@@ -67,6 +67,7 @@ const row = async (page, name) => (await rows(page)).find((r) => r.name === name
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
   console.log(`── ${engine}`);
   const browser = await type.launch({ headless: true });
+  try {
   for (const width of [1280, 900]) {
     const ctx = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
@@ -174,7 +175,9 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
     if (SHOTS && engine === "webkit") await p2.locator(SECTION).screenshot({ path: `${SHOTS}/slots-webkit-${theme}.png` });
   }
   await c2.close();
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
 process.exit(failed ? 1 : 0);

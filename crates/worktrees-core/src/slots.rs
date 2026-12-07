@@ -50,12 +50,42 @@
 //! until it execs, which every spawn here does at once. Never add a fork that
 //! does not exec (a detached helper) while a slot or launch-lock `File` may be
 //! alive on another thread.
-//! The price is that SIGKILLing `worktrees run` itself frees the slot while
-//! its child runs on. A kill aimed at the process GROUP — a terminal's ^C —
-//! reaches both. Measured with Claude Code on macOS (2026-10-14): its Bash
-//! tool does not kill a command that outlives the call's timeout, it moves it
-//! to the background, where it keeps running and keeps its slot; stopping
-//! that background task took the wrapped child with it and freed the slot.
+//! The price is that SIGKILLing `worktrees run` itself frees the slot at once.
+//! Measured with Claude Code on macOS (2026-10-14): its Bash tool does not
+//! kill a command that outlives the call's timeout, it moves it to the
+//! background, where it keeps running and keeps its slot; stopping that
+//! background task took the wrapped child with it and freed the slot.
+//!
+//! # The job is a process GROUP (fix/orphan-processes, 2026-12-06)
+//!
+//! The command runs in its own process group, and every signal `run` passes
+//! on goes to that group, so a `sh -c 'a & b'` gate's `a` is not left behind
+//! by a TERM that only reached `sh`. When `run` is the terminal's foreground
+//! job with stdin AND stdout on the terminal, it hands the group the
+//! terminal, as a shell does for a job, so ^C and ^Z reach it directly and a
+//! job that reads the tty is not stopped by SIGTTIN; ^Z is passed up (`run`
+//! stops itself, and only itself, so the shell's job control still works).
+//! In a pipeline (`run … | less`) it does not: `less` shares `run`'s group,
+//! and handing the terminal away from that group stopped `less` on its first
+//! key read. There the job keeps a group of its own for signals and never
+//! holds the terminal, so a job that READS the terminal is stopped by
+//! SIGTTIN, and `run` says so.
+//!
+//! A job of its own group no longer dies with a kill aimed at `run`'s group,
+//! so a GUARD does that: `worktrees run-guard <pgid>`, in its own session,
+//! reading a pipe only `run` holds. `run` writes one byte when it finishes
+//! normally; EOF without it means `run` died (SIGKILL included), and the
+//! guard sends the group TERM, then KILL after `GUARD_GRACE`. Residual: the
+//! guard's liveness probe is `kill(-pgid, 0)`, so a group that emptied and
+//! whose id was reused within the grace would be signalled. That needs the
+//! pid space to wrap in under `GUARD_GRACE`; it is not guarded against.
+//!
+//! When the command exits, members of its group still running are NAMED
+//! (pid, age, command) and the slot is freed anyway. It is NOT held until
+//! the group is gone: a gate's helper daemons that do not leave the group
+//! would hold it until they die, which is the reason the lock fd is not
+//! inherited either. Nothing is killed on a normal exit: `run` cannot tell a
+//! leftover from a server the command meant to start.
 //!
 //! # Waiting is first come, first served
 //!
@@ -1067,27 +1097,122 @@ static CHILD: AtomicI32 = AtomicI32::new(0);
 static PENDING: AtomicI32 = AtomicI32::new(0);
 static INTS: AtomicU32 = AtomicU32::new(0);
 
-/// TERM and HUP are passed on to the child, and we keep waiting for it: the
-/// slot is freed when the WORK stops, not when we are asked to. The FIRST INT
-/// is not passed on — a terminal's ^C already went to the whole process
-/// group, and a second one makes some tools (pnpm, turbo) abandon their own
-/// cleanup. A SECOND ^C means the child is ignoring them, so it gets a TERM:
-/// otherwise a child that traps INT makes `run` impossible to interrupt.
+/// TERM and HUP are passed on to the job's process GROUP, and we keep
+/// waiting for it: the slot is freed when the WORK stops, not when we are
+/// asked to. The first INT is passed on too, once: the job is a group of its
+/// own, so a ^C aimed at `run`'s group no longer reaches it (a terminal's ^C
+/// does, directly, and never comes here). A SECOND INT means the job is
+/// ignoring them, so it gets a TERM: otherwise a child that traps INT makes
+/// `run` impossible to interrupt, and some tools (pnpm, turbo) abandon their
+/// own cleanup on a second INT anyway.
 extern "C" fn forward(sig: libc::c_int) {
-    let sig = if sig == libc::SIGINT {
-        if INTS.fetch_add(1, Ordering::SeqCst) == 0 {
-            return;
-        }
-        libc::SIGTERM
-    } else {
-        sig
-    };
-    let pid = CHILD.load(Ordering::SeqCst);
-    if pid > 0 {
+    let sig = if sig == libc::SIGINT && INTS.fetch_add(1, Ordering::SeqCst) > 0 { libc::SIGTERM } else { sig };
+    let pgid = CHILD.load(Ordering::SeqCst);
+    if pgid > 0 {
         // SAFETY: kill is async-signal-safe.
-        unsafe { libc::kill(pid, sig) };
+        unsafe { libc::kill(-pgid, sig) };
     } else {
         PENDING.store(sig, Ordering::SeqCst);
+    }
+}
+
+/// How long the guard gives a dead `run`'s job between TERM and KILL.
+const GUARD_GRACE: Duration = Duration::from_secs(5);
+
+/// `worktrees run-guard <pgid>`: started by `run` with a pipe on stdin that
+/// only `run` holds. A byte means `run` finished and the job is its business;
+/// EOF without one means `run` died, so the job's group gets TERM, then KILL.
+/// See the module doc. Always exits 0.
+pub fn cmd_run_guard(args: &[String]) -> i32 {
+    let Some(pgid) = args.first().and_then(|a| a.parse::<libc::pid_t>().ok()).filter(|p| *p > 1) else {
+        return 0;
+    };
+    let mut b = [0u8; 1];
+    loop {
+        // SAFETY: reading into a live one-byte buffer.
+        match unsafe { libc::read(0, b.as_mut_ptr().cast(), 1) } {
+            1 => return 0,
+            -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => continue,
+            _ => break,
+        }
+    }
+    // SAFETY: signal 0 probes; the group is the job `run` started.
+    let alive = || unsafe { libc::kill(-pgid, 0) } == 0;
+    if !alive() {
+        return 0;
+    }
+    eprintln!("worktrees: run ended without finishing; stopping its job (process group {pgid})");
+    // SAFETY: as above.
+    unsafe { libc::kill(-pgid, libc::SIGTERM) };
+    let until = std::time::Instant::now() + GUARD_GRACE;
+    while alive() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if alive() {
+        // SAFETY: as above.
+        unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    }
+    0
+}
+
+/// The members of process group `pgid` still running: (pid, age, command),
+/// read from the REAL `ps` by absolute path (the bats suite shims `ps` for
+/// the tty queries). Zombies are left out: they are already dead.
+pub fn group_members(pgid: i32) -> Vec<(u32, String, String)> {
+    let Ok(out) = crate::childenv::command("/bin/ps").args(["-A", "-o", "pid=,pgid=,stat=,etime=,command="]).output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            let pid: u32 = f.next()?.parse().ok()?;
+            let pg: i32 = f.next()?.parse().ok()?;
+            let stat = f.next()?;
+            let age = f.next()?.to_string();
+            let cmd = f.collect::<Vec<_>>().join(" ");
+            (pg == pgid && !stat.starts_with('Z')).then_some((pid, age, cmd))
+        })
+        .collect()
+}
+
+/// Make `pgrp` the terminal's foreground group, ignoring SIGTTOU while doing
+/// it (a background group asking gets stopped otherwise). Async-signal-safe,
+/// so the child's `pre_exec` may call it.
+fn hand_tty(pgrp: libc::pid_t) {
+    // SAFETY: signal/tcsetpgrp on fd 0; the old disposition is restored.
+    unsafe {
+        let old = libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+        libc::tcsetpgrp(0, pgrp);
+        libc::signal(libc::SIGTTOU, old);
+    }
+}
+
+/// Start the guard for group `pgid`; the pipe's write end comes back, to be
+/// written (one byte) when `run` finishes normally.
+fn start_guard(pgid: i32) -> Option<std::io::PipeWriter> {
+    use std::os::unix::process::CommandExt;
+    let exe = std::env::current_exe().ok()?;
+    let (r, w) = std::io::pipe().ok()?;
+    let mut c = crate::childenv::command(exe);
+    c.args(["run-guard", &pgid.to_string()]).stdin(std::process::Stdio::from(r)).stdout(std::process::Stdio::null());
+    // Its own session: a kill aimed at `run`'s group or terminal must not end
+    // the one process that outlives `run` on purpose.
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    match c.spawn() {
+        // Not waited on: it outlives us by design, and its parent becomes
+        // init/launchd, which reaps it.
+        Ok(_) => Some(w),
+        Err(e) => {
+            eprintln!("worktrees: run: no guard for the job ({e}); a SIGKILL of run would leave it running");
+            None
+        }
     }
 }
 
@@ -1149,34 +1274,112 @@ pub fn cmd_run(args: &[String]) -> i32 {
         libc::signal(libc::SIGHUP, forward as *const () as libc::sighandler_t);
         libc::signal(libc::SIGINT, forward as *const () as libc::sighandler_t);
     }
-    let mut child = match crate::childenv::command(&ra.cmd[0]).args(&ra.cmd[1..]).spawn() {
+    // A terminal's foreground job hands the terminal to its command's group,
+    // as a shell would (module doc).
+    // SAFETY: plain queries on fd 0 and our own group.
+    let fg = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 && libc::tcgetpgrp(0) == libc::getpgrp() };
+    let mut said_ttin = false;
+    let mut cmd = crate::childenv::command(&ra.cmd[0]);
+    cmd.args(&ra.cmd[1..]);
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setpgid/getpid/signal/tcsetpgrp are async-signal-safe.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::setpgid(0, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if fg {
+                    hand_tty(libc::getpid());
+                }
+                Ok(())
+            });
+        }
+    }
+    let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{}", crate::render::error_line(&format!("run: could not start {}: {e}", ra.cmd[0])));
             return 127;
         }
     };
-    CHILD.store(child.id() as i32, Ordering::SeqCst);
+    let pid = child.id() as libc::pid_t;
+    // Both sides, as a shell does, so neither order of the race matters.
+    // SAFETY: our own child, before or after its exec.
+    unsafe { libc::setpgid(pid, pid) };
+    if fg {
+        hand_tty(pid);
+    }
+    CHILD.store(pid, Ordering::SeqCst);
     // A TERM that landed between the handlers going in and the line above
     // found no child to pass on to; it is owed now.
     let owed = PENDING.swap(0, Ordering::SeqCst);
     if owed != 0 {
-        // SAFETY: signalling the child we just spawned.
-        unsafe { libc::kill(child.id() as libc::pid_t, owed) };
+        // SAFETY: signalling the group we just started.
+        unsafe { libc::kill(-pid, owed) };
     }
-    let status = loop {
-        match child.wait() {
-            Ok(s) => break s,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                eprintln!("{}", crate::render::error_line(&format!("run: {e}")));
-                return 1;
+    let guard = start_guard(pid);
+    let raw = loop {
+        let mut st: libc::c_int = 0;
+        // SAFETY: waiting on our own child; WUNTRACED to see a ^Z.
+        let r = unsafe { libc::waitpid(pid, &mut st, libc::WUNTRACED) };
+        if r == -1 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
             }
+            eprintln!("{}", crate::render::error_line(&format!("run: {e}")));
+            return 1;
         }
+        if libc::WIFSTOPPED(st) {
+            // ^Z stopped the job: take the terminal back and stop as well, so
+            // the shell sees its job stopped; on `fg`/`bg` resume the group.
+            let why = libc::WSTOPSIG(st);
+            if !fg && (why == libc::SIGTTIN || why == libc::SIGTTOU) && !std::mem::replace(&mut said_ttin, true) {
+                eprintln!("worktrees: run: the command wants the terminal, which it does not hold inside a pipeline; run it without the pipe");
+            }
+            if fg {
+                // SAFETY: our own group.
+                hand_tty(unsafe { libc::getpgrp() });
+            }
+            // SAFETY: stopping this process alone (never `kill(0, …)`: under
+            // a script or `make -j` our group holds our siblings too);
+            // SIGCONT resumes us here.
+            unsafe { libc::raise(libc::SIGTSTP) };
+            // SAFETY: as above.
+            if fg && unsafe { libc::tcgetpgrp(0) == libc::getpgrp() } {
+                hand_tty(pid);
+            }
+            // SAFETY: the job's group.
+            unsafe { libc::kill(-pid, libc::SIGCONT) };
+            continue;
+        }
+        break st;
     };
+    // The job's leader is reaped: a late signal must not go to a reused id.
+    CHILD.store(0, Ordering::SeqCst);
+    if fg {
+        // SAFETY: our own group.
+        hand_tty(unsafe { libc::getpgrp() });
+    }
+    if let Some(mut w) = guard {
+        use std::io::Write;
+        let _ = w.write_all(b"d");
+    }
+    let left = group_members(pid);
+    if !left.is_empty() {
+        eprintln!("worktrees: run: still running in its process group {pid} after the command exited:");
+        for (p, age, c) in &left {
+            eprintln!("  {p}  {age}  {c}");
+        }
+        eprintln!("worktrees: run: the slot is free; stop them with: kill -- -{pid}");
+    }
     drop(held);
-    use std::os::unix::process::ExitStatusExt;
-    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+    if libc::WIFEXITED(raw) {
+        libc::WEXITSTATUS(raw)
+    } else {
+        128 + libc::WTERMSIG(raw)
+    }
 }
 
 #[cfg(test)]

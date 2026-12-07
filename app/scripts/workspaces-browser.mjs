@@ -74,6 +74,7 @@ const ctxOn = async (page, sel) => {
 
 async function run(engine, name) {
   const browser = await engine.launch();
+  try {
   // Tall enough that every group's header is on screen: a synthetic pointer
   // over a header scrolled out of the nav hits nothing (the drags below).
   const page = await browser.newPage({ viewport: { width: 1280, height: 2400 } });
@@ -432,7 +433,9 @@ async function run(engine, name) {
   ok(worst.text[0] >= 4.5, `${tag} every theme and color: the card title reads at ≥ 4.5:1 (worst ${worst.text[0].toFixed(2)} at ${worst.text[1]})`);
   ok(worst.tint[0] >= 10, `${tag} …its tint stands ≥ 10 RGB units off the nav (worst ${Math.round(worst.tint[0])} at ${worst.tint[1]})`);
   ok(worst.border[0] >= 12, `${tag} …and its border ≥ 12 (worst ${Math.round(worst.border[0])} at ${worst.border[1]})`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 await run(chromium, "chromium");
