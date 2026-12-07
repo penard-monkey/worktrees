@@ -5,6 +5,31 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+/// `$CODEX_HOME`, else `~/.codex`.
+pub fn codex_home() -> PathBuf {
+    std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"))
+}
+
+/// The user's own default model, read from `config.toml` (never written):
+/// the first top-level `model = "…"`.
+pub fn configured_model() -> Option<String> {
+    let text = std::fs::read_to_string(codex_home().join("config.toml")).ok()?;
+    configured_model_in(&text)
+}
+
+pub fn configured_model_in(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            return None; // top-level keys only
+        }
+        if let Some(rest) = l.strip_prefix("model").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+            return Some(rest.trim().trim_matches('"').to_string()).filter(|m| !m.is_empty());
+        }
+    }
+    None
+}
+
 fn sessions_dir() -> PathBuf {
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)

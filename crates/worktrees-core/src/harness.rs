@@ -343,6 +343,28 @@ pub const CODEX: &Codex = &Codex;
 pub const PI: &Pi = &Pi;
 pub const KIMI: &Kimi = &Kimi;
 
+/// Resolve a Codex launch's model word and check its effort against Codex's
+/// own list (`catalog`; `default_model` is the user's, for a launch that names
+/// none). A fresh launch only for the model: a resume keeps its thread's.
+fn codex_choices(launch: &mut AiLaunch, catalog: &[crate::codexmodels::CodexModel], default_model: Option<String>) -> Result<(), String> {
+    if !launch.resume {
+        if let Some(word) = launch.model.clone().filter(|m| !m.trim().is_empty()) {
+            let r = crate::codexmodels::resolve(&word, catalog)?;
+            launch.notes.extend(r.note);
+            launch.model = Some(r.slug);
+        }
+    }
+    if let Some(effort) = launch.effort.clone() {
+        let model = launch.model.clone().or(default_model);
+        crate::codexmodels::check_effort(model.as_deref().unwrap_or_default(), &effort, catalog)?;
+    }
+    Ok(())
+}
+
+/// The effort levels `claude --effort` takes (its `--help` lists them; an
+/// unknown value is only a warning there, which a lane's pane would hide).
+pub const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
 /// Codex's flag for its inline TUI (see `Codex::launch_args`). Needs
 /// codex-cli >= 0.81.0; an older one rejects it and the lane falls to the shell.
 const CODEX_INLINE: &str = "--no-alt-screen";
@@ -406,6 +428,11 @@ impl Adapter for Claude {
             // A fresh conversation whose id the caller chose and recorded
             // first (an idea session): its transcript is then known by path.
             tail.extend(["--session-id".to_string(), shell_quote(id)]);
+        }
+        // Claude's own levels (`claude --help`): a word it does not know is
+        // refused up front, since Claude only warns and uses its default.
+        if let Some(e) = launch.effort.as_deref().filter(|e| CLAUDE_EFFORTS.contains(e)) {
+            tail.extend(["--effort".to_string(), shell_quote(e)]);
         }
         LaunchArgs { head: model_words(self.provider(), launch), tail }
     }
@@ -520,6 +547,11 @@ impl Adapter for Codex {
         }
         head.extend(launch.place_flags.iter().cloned());
         head.extend(model_words(self.provider(), launch));
+        // Per launch, resume included (a resumed thread keeps its model but a
+        // launch can still set the effort it runs at); never written to config.
+        if let Some(e) = launch.effort.as_deref().filter(|e| !e.is_empty()) {
+            head.extend(["-c".to_string(), shell_quote(&format!("model_reasoning_effort={e}"))]);
+        }
         LaunchArgs { head, tail: Vec::new() }
     }
 
@@ -560,6 +592,9 @@ impl Adapter for Codex {
                 Refusal::Soft(format!("{why}, then: {then}"))
             })?;
         }
+        // The model comes from Codex's own list, never from a name kept here;
+        // a fresh launch only (a resume keeps its thread's model).
+        codex_choices(launch, &crate::codexmodels::catalog(), crate::codex::configured_model()).map_err(Refusal::Hard)?;
         crate::quota::gate(self, launch, crate::sysclock::now_epoch())?;
         if launch.resume {
             match launch.resume_id.as_deref() {
@@ -1739,6 +1774,52 @@ mod tests {
         assert_eq!(l.cmd, before, "no resume words may be appended without an id");
         assert!(!l.resume, "the launch must stop calling itself a resume");
         assert!(!l.launch_cmd("s").contains("resume"), "{}", l.launch_cmd("s"));
+    }
+
+    fn models_174() -> Vec<crate::codexmodels::CodexModel> {
+        crate::codexmodels::parse(include_str!("../tests/fixtures/codex-models/0.174.0/models_cache.json"))
+    }
+
+    /// The incident: `astra` is a family word, not a slug. It resolves from
+    /// Codex's own list, is announced, and lands in argv as the slug.
+    #[test]
+    fn a_codex_family_word_resolves_before_it_reaches_argv() {
+        let cat = models_174();
+        let mut l = AiLaunch::plain("codex");
+        l.model = Some("astra".into());
+        codex_choices(&mut l, &cat, None).unwrap();
+        let slug = l.model.clone().unwrap();
+        assert!(slug.ends_with("-astra") && slug != "astra", "{slug}");
+        assert!(l.notes[0].starts_with("astra → "), "{:?}", l.notes);
+        assert!(l.launch_cmd("s").contains(&format!("--model {slug}")) || l.launch_cmd("s").contains(&slug), "{}", l.launch_cmd("s"));
+        let mut bad = AiLaunch::plain("codex");
+        bad.model = Some("nonesuch".into());
+        assert!(codex_choices(&mut bad, &cat, None).unwrap_err().contains("Offered:"));
+    }
+
+    #[test]
+    fn a_codex_resume_keeps_its_threads_model_and_effort_rides_as_a_c_flag() {
+        let cat = models_174();
+        let mut l = AiLaunch::plain("codex");
+        l.resume = true;
+        l.model = Some("nonesuch".into());
+        l.effort = Some("high".into());
+        codex_choices(&mut l, &cat, Some("gpt-6.2-sol".into())).unwrap();
+        assert_eq!(l.model.as_deref(), Some("nonesuch"), "a resume does not re-resolve");
+        let cmd = l.launch_cmd("s");
+        assert!(cmd.contains("-c 'model_reasoning_effort=high'"), "{cmd}");
+        let mut bogus = AiLaunch::plain("codex");
+        bogus.effort = Some("ultra".into());
+        assert!(codex_choices(&mut bogus, &cat, Some("gpt-6-luna".into())).unwrap_err().contains("offers effort"));
+    }
+
+    #[test]
+    fn claude_takes_effort_as_its_own_flag_and_only_a_known_level() {
+        let mut l = AiLaunch::plain("claude");
+        l.effort = Some("xhigh".into());
+        assert!(l.launch_cmd("s").contains("--effort 'xhigh'"), "{}", l.launch_cmd("s"));
+        l.effort = Some("bogus".into());
+        assert!(!l.launch_cmd("s").contains("--effort"), "an unknown level never reaches claude");
     }
 
     /// The trust `-c` rides on a Codex launch only for an allowed repo, quoted

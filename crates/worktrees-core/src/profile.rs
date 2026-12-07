@@ -512,6 +512,15 @@ pub struct AiLaunch {
     /// keeps the session's own model. `None`: the harness's default, which pi
     /// does not have (`harness::Pi::prepare` resolves one or refuses).
     pub model: Option<String>,
+    /// The reasoning effort chosen for THIS launch (Codex: `-c
+    /// model_reasoning_effort=<x>`, Claude: `--effort <x>`), validated by the
+    /// adapter's `prepare` against the model's own levels where the harness
+    /// publishes them. Per launch, resume included; never written to a config.
+    pub effort: Option<String>,
+    /// What the launch decided that the caller should be told (a family word
+    /// resolved to a model, a retiring one replaced): printed by `ops` after
+    /// `prepare`, so every surface (CLI, MCP, the app) says it.
+    pub notes: Vec<String>,
     /// This launch resumes the place's conversation. Claude carries its resume
     /// words in `cmd`; Codex resolves an exact UUID in `prepare`, and pi derives
     /// its session id. Also tells the adapter not to replace the resumed model.
@@ -593,6 +602,8 @@ pub fn claude_launch(base: &AiLaunch, p: &Profile, m: &Materialized) -> AiLaunch
         planning: base.planning.clone(),
         prompt_hook: base.prompt_hook.clone(),
         model: base.model.clone(),
+        effort: base.effort.clone(),
+        notes: Vec::new(),
         resume: base.resume,
         resume_id: base.resume_id.clone(),
         session_id: base.session_id.clone(),
@@ -668,6 +679,8 @@ impl AiLaunch {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1764,6 +1777,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1803,6 +1818,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1851,6 +1868,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,
@@ -1926,6 +1945,8 @@ mod tests {
             planning: Vec::new(),
             prompt_hook: Vec::new(),
             model: None,
+            effort: None,
+            notes: Vec::new(),
             resume: false,
             resume_id: None,
             session_id: None,

@@ -140,6 +140,17 @@ pub fn options_for(harness: &str) -> Vec<ModelOption> {
                 meta: ModelMeta::default(),
             })
             .collect(),
+        "codex" => crate::codexmodels::catalog()
+            .into_iter()
+            .filter(|m| m.visible)
+            .map(|m| ModelOption {
+                model: ModelRef::parse("codex", &m.slug),
+                ready: true,
+                reason: None,
+                source: "codex-models".into(),
+                meta: ModelMeta::default(),
+            })
+            .collect(),
         "pi" => crate::pimodels::options(),
         "kimi" => crate::kimimodels::options(),
         _ => Vec::new(),

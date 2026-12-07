@@ -1474,7 +1474,8 @@ impl Server {
                         "branch": { "type": "string" },
                         "base": { "type": "string", "description": "Base ref for a new branch. Optional." },
                         "provider": { "type": "string", "enum": worktrees_core::provider::ids(), "description": "Agent to start. Omit to use the project's AI command." },
-                        "model": { "type": "string", "description": "The agent's model: pi takes `<backend>/<id>` (e.g. lm-studio/qwen3.6-27b), claude an alias or id, codex a model id. Letters, digits and . _ / : - only. Optional." },
+                        "model": { "type": "string", "description": "The agent's model: pi takes `<backend>/<id>` (e.g. lm-studio/qwen3.6-27b), claude an alias or id, codex a slug from Codex's own list, or a family word (`astra`) that resolves to its best model and is said in the answer. Codex refuses a model it does not offer, naming the ones it does; a retiring one is replaced by its successor, said. Letters, digits and . _ / : - only. Optional." },
+                        "effort": { "type": "string", "description": "Reasoning effort for THIS launch, never saved to a config: codex takes a level its model offers (low, medium, high, xhigh, max, ultra on some), claude low, medium, high, xhigh or max. Refused for other agents. Optional." },
                         "brief": { "type": "string", "description": "The agent's task, as markdown. Written to .planning/brief.md; the chosen agent opens on it. Optional." },
                         "spare": { "type": "boolean", "description": "Also open a spare shell pane beside the agent; on a newly created place it runs the detected dependency install. Default false." },
                         "project": { "type": "string", "description": "Create it in ANOTHER registered project, by its list_projects name. Needs cross_project = \"full\". Omit for this project." },
@@ -1517,6 +1518,7 @@ impl Server {
                         "brief": { "type": "string", "description": "The agent's new task, as markdown. Replaces .planning/brief.md; the agent opens on it. Optional." },
                         "provider": { "type": "string", "enum": worktrees_core::provider::ids(), "description": "Agent to start. Omit to use the project's AI command. Another provider than the one running there closes that one first." },
                         "model": { "type": "string", "description": "The agent's model, as for create_worktree. Optional." },
+                        "effort": { "type": "string", "description": "Reasoning effort for this launch, as for create_worktree. Optional." },
                         "force": { "type": "boolean", "description": "Launch anyway despite an advisory refusal. Only after the user has been told the reason and asked for it. Default false." }
                     },
                     "required": ["slug"],
@@ -2236,6 +2238,11 @@ impl Server {
                     args.push("--model".to_string());
                     args.push(m);
                 }
+                match effort_arg(&a) {
+                    Ok(Some(e)) => args.push(format!("--effort={e}")),
+                    Ok(None) => {}
+                    Err(e) => return Ok(text_err(&e)),
+                }
                 if !raw_base.trim().is_empty() {
                     match safe_arg(&raw_base, "base") {
                         Ok(b) => base = Some(b),
@@ -2348,6 +2355,10 @@ impl Server {
                     Ok(v) => v,
                     Err(e) => return Ok(text_err(&e)),
                 };
+                let effort = match effort_arg(&a) {
+                    Ok(v) => v,
+                    Err(e) => return Ok(text_err(&e)),
+                };
                 // The brief never reaches argv at all: it is a field of the
                 // request, written by core's own brief writer.
                 let mut brief = match brief_arg(&a) {
@@ -2364,6 +2375,7 @@ impl Server {
                     name: slug,
                     ai: provider,
                     model,
+                    effort,
                     force: a.get("force").and_then(|v| v.as_bool()) == Some(true),
                     brief,
                     ..Default::default()
@@ -3699,6 +3711,17 @@ fn agent_choice(a: &serde_json::Value) -> Result<(Option<String>, Option<String>
     Ok((provider, model))
 }
 
+/// An `effort` argument: absent, or one word of letters and digits. The
+/// harness's own levels are checked by core (`ops::check_effort`), which has
+/// the model.
+fn effort_arg(a: &serde_json::Value) -> Result<Option<String>, String> {
+    match a.get("effort") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(e)) if !e.is_empty() && e.len() <= 20 && e.chars().all(|c| c.is_ascii_alphanumeric()) => Ok(Some(e.clone())),
+        Some(_) => Err("effort must be one word of letters and digits, e.g. high".into()),
+    }
+}
+
 /// A `brief` argument: absent, or markdown that says something.
 fn brief_arg(a: &serde_json::Value) -> Result<Option<String>, String> {
     match a.get("brief") {
@@ -4414,6 +4437,21 @@ mod tests {
 
     /// A model is data: the charset for every harness, and for pi the catalog
     /// too — refused by name, with the ready options listed.
+    #[test]
+    fn effort_is_one_word_and_both_launch_tools_advertise_it() {
+        assert_eq!(effort_arg(&serde_json::json!({})).unwrap(), None);
+        assert_eq!(effort_arg(&serde_json::json!({ "effort": "xhigh" })).unwrap().as_deref(), Some("xhigh"));
+        for bad in [serde_json::json!({ "effort": "" }), serde_json::json!({ "effort": "x y" }), serde_json::json!({ "effort": "--force" }), serde_json::json!({ "effort": 3 }), serde_json::json!({ "effort": "a".repeat(21) })] {
+            assert!(effort_arg(&bad).is_err(), "{bad}");
+        }
+        let sc = scratch("effort-schema");
+        let tools = server_at(&sc.root, true).tools();
+        for t in ["create_worktree", "open_place"] {
+            let tool = tools.iter().find(|x| x["name"] == t).unwrap();
+            assert_eq!(tool["inputSchema"]["properties"]["effort"]["type"], "string", "{t}");
+        }
+    }
+
     #[test]
     fn create_worktree_model_is_checked_as_data_and_pi_names_the_ready_ones() {
         use worktrees_core::choice::{ModelMeta, ModelOption, ModelRef, Reason};

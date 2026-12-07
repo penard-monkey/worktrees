@@ -17,6 +17,7 @@ pub mod choice;
 pub mod config;
 pub mod claudename;
 pub mod codex;
+pub mod codexmodels;
 pub mod codexproto;
 pub mod codextrust;
 pub mod claude_usage;
