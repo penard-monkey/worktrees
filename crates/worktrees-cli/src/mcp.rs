@@ -82,7 +82,37 @@
 
 use std::io::{BufRead, Read, Write};
 
+mod ideamode;
 mod wsmode;
+
+/// The conversation this server was pinned to, when it was started by one:
+/// a workspace chat (`wsmode`) or an idea conversation (`ideamode`). Then
+/// `project` is `None`, and only the mode's tools are offered.
+enum Mode {
+    Ws(wsmode::WsMode),
+    Idea(ideamode::IdeaMode),
+}
+
+impl Mode {
+    fn instructions(&self, mutations: bool) -> String {
+        match self {
+            Mode::Ws(w) => w.instructions(mutations),
+            Mode::Idea(i) => i.instructions(mutations),
+        }
+    }
+    fn tools(&self, mutations: bool) -> Vec<serde_json::Value> {
+        match self {
+            Mode::Ws(w) => w.tools(mutations),
+            Mode::Idea(i) => i.tools(mutations),
+        }
+    }
+    fn call(&self, name: &str, a: &serde_json::Value, ideas_dir: &std::path::Path, mutations: bool, inflight: &Inflight) -> serde_json::Value {
+        match self {
+            Mode::Ws(w) => w.call(name, a, ideas_dir, inflight),
+            Mode::Idea(i) => i.call(name, a, mutations, inflight),
+        }
+    }
+}
 
 use worktrees_core::mention::uri_map;
 use worktrees_core::model::PlaceRef;
@@ -245,8 +275,8 @@ struct Server {
     /// The workspace chat this server pinned, when it was started in a
     /// workspace's folder by a chat's launch (`wsmode`). Then `project` is
     /// `None`, and only the mode's tools are offered.
-    ws: Option<wsmode::WsMode>,
-    /// Why a server started in a workspace's folder pinned no chat: zero
+    ws: Option<Mode>,
+    /// Why a server started in a workspace's or the ideas folder pinned no conversation: zero
     /// tools, and this said.
     ws_refusal: Option<String>,
     /// Where workspace chats live, for a place's server reaching one by its
@@ -881,9 +911,34 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
 /// What a server started at `dir` is in workspace mode: the chat its launch
 /// named (`workspacechats::CHAT_ENV`), pinned, or why none was; `(None,
 /// None)` outside every workspace's folder.
-fn workspace_mode(dir: &std::path::Path) -> (Option<wsmode::WsMode>, Option<String>) {
+fn workspace_mode(dir: &std::path::Path) -> (Option<Mode>, Option<String>) {
     let conv = std::env::var(worktrees_core::workspacechats::CHAT_ENV).ok();
-    workspace_mode_at(worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref())
+    let ws = workspace_mode_at(worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref());
+    if ws.0.is_some() || ws.1.is_some() {
+        return ws;
+    }
+    let conv = std::env::var(worktrees_core::ideasessions::CONV_ENV).ok();
+    idea_mode_at(worktrees_core::ideas::dir(), worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref())
+}
+
+/// The ideas folder's server (`ideamode`): an idea conversation's when its
+/// launch named one the records hold; else zero tools and why. `None, None`
+/// for any other folder.
+fn idea_mode_at(
+    ideas: std::path::PathBuf,
+    ws_root: std::path::PathBuf,
+    ws_file: std::path::PathBuf,
+    reg_src: Option<std::path::PathBuf>,
+    dir: &std::path::Path,
+    conv: Option<&str>,
+) -> (Option<Mode>, Option<String>) {
+    if !ideamode::is_ideas_folder(&ideas, dir) {
+        return (None, None);
+    }
+    match ideamode::pin_at(&ideas, conv) {
+        Ok((idea, c)) => (Some(Mode::Idea(ideamode::IdeaMode { ideas, ws_root, ws_file, reg_src, idea, conv: c.id })), None),
+        Err(e) => (None, Some(e)),
+    }
 }
 
 /// [`workspace_mode`] on given files: a test's.
@@ -893,11 +948,11 @@ fn workspace_mode_at(
     reg_src: Option<std::path::PathBuf>,
     dir: &std::path::Path,
     conv: Option<&str>,
-) -> (Option<wsmode::WsMode>, Option<String>) {
+) -> (Option<Mode>, Option<String>) {
     use worktrees_core::workspacechats as chats;
     let Some(ws) = chats::workspace_of_folder(&root, dir) else { return (None, None) };
     match chats::pin_at(&root, &ws_file, &ws, conv) {
-        Ok((_, c)) => (Some(wsmode::WsMode { root, ws_file, reg_src, ws, conv: c.id, claude_dir: worktrees_core::profile::default_claude_dir() }), None),
+        Ok((_, c)) => (Some(Mode::Ws(wsmode::WsMode { root, ws_file, reg_src, ws, conv: c.id, claude_dir: worktrees_core::profile::default_claude_dir() })), None),
         Err(e) => (None, Some(e)),
     }
 }
@@ -1641,7 +1696,7 @@ impl Server {
         };
 
         if let Some(ws) = &self.ws {
-            return Ok(ws.call(name, &a, &self.ideas_dir, &self.inflight));
+            return Ok(ws.call(name, &a, &self.ideas_dir, self.mutations, &self.inflight));
         }
 
         // Guard A on this surface. The CLI refuses every mutating command inside
@@ -6656,6 +6711,99 @@ mod tests {
             ws_refusal,
             chat_files: ChatFiles { root: f.root.clone(), ws_file: f.ws_file.clone(), claude_dir: f.sc.base.join("claude") },
         }
+    }
+
+    fn idea_server(f: &WsFix, conv: Option<&str>, mutations: bool) -> Server {
+        let (ws, ws_refusal) = idea_mode_at(f.ideas.clone(), f.root.clone(), f.ws_file.clone(), Some(f.reg.clone()), &f.ideas, conv);
+        Server {
+            stale: Default::default(),
+            project: None,
+            mutations,
+            here: Some(f.ideas.clone()),
+            ready: Default::default(),
+            inflight: Default::default(),
+            reach: worktrees_core::reach::Reach::none(),
+            cap_said: false,
+            registry_src: None,
+            launched_by: None,
+            ideas_dir: f.ideas.clone(),
+            ws,
+            ws_refusal,
+            chat_files: ChatFiles { root: f.root.clone(), ws_file: f.ws_file.clone(), claude_dir: f.sc.base.join("claude") },
+        }
+    }
+
+    /// An idea conversation's server (§11.3): pinned by its launch's name,
+    /// scoped to its idea, the ideas it made, its idea's plans and the
+    /// workspaces linking the idea; it acts on a project the moment the
+    /// project is in one of them, and its messages go one way.
+    #[test]
+    fn an_idea_conversation_is_pinned_to_its_idea_and_acts_in_its_workspaces() {
+        use worktrees_core::{ideasessions as sessions, workspaces as store};
+        let f = ws_fix("ideamode");
+        let idx = ideas::list_at(&f.ideas).unwrap();
+        let idea = idx.ideas.iter().find(|d| d.kind == ideas::Kind::Idea).and_then(|d| d.id.clone()).unwrap();
+        // Not started as a conversation: no tools, and why.
+        let none = idea_server(&f, None, true);
+        assert!(none.tools().is_empty());
+        assert!(none.ws_refusal.as_deref().unwrap_or_default().contains(sessions::CONV_ENV));
+        assert!(idea_server(&f, Some(&worktrees_core::ulid::new()), true).tools().is_empty(), "a name no record holds pins nothing");
+        let c = sessions::prepare_at(&f.ideas, &idea).unwrap();
+        assert_eq!(names(&idea_server(&f, Some(&c.id), false)).len(), ideamode::READ_TOOLS);
+        let mut s = idea_server(&f, Some(&c.id), true);
+        assert_eq!(names(&s), ideamode::TOOLS.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+        // No workspace links the idea yet.
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "create", "name": "x", "why": "y" }))).contains("linked to no workspace"));
+        assert!(says(&call(&mut s, "list_places", serde_json::json!({ "project": "proj" }))).contains("not a project of this idea's workspaces"));
+        // workspace_create links the idea; Home holds the idea's one plan, so the new one gets none.
+        let r = call(&mut s, "workspace_create", serde_json::json!({ "name": "Jellyfin" }));
+        assert_eq!(body(&r)["plan"], serde_json::Value::Null, "{}", says(&r));
+        let made = store::read_at(&f.ws_file).unwrap().workspaces.into_iter().find(|w| w.name == "Jellyfin").unwrap();
+        assert_eq!(made.ideas, vec![idea.clone()]);
+        store::link_idea_at(&f.ws_file, &f.ws, &idea).unwrap();
+        assert!(says(&call(&mut s, "request_project", serde_json::json!({ "kind": "create", "name": "x", "why": "y" }))).contains("several workspaces"));
+        let r = call(&mut s, "request_project", serde_json::json!({ "workspace": "Home", "kind": "add", "dir": f.outside.to_string_lossy(), "why": "tools" }));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        let req = worktrees_core::projreq::find_at(&f.ws_file, &f.ws, body(&r)["request"].as_str().unwrap()).unwrap();
+        assert_eq!(req.asker.map(|a| (a.kind, a.idea)), Some(("idea".to_string(), Some(idea.clone()))));
+        // Acts: a project of its workspaces; a private one and one outside are refused.
+        assert_eq!(call(&mut s, "list_places", serde_json::json!({ "project": "proj" }))["isError"], serde_json::json!(false));
+        assert!(says(&call(&mut s, "list_places", serde_json::json!({ "project": "secret" }))).contains("not a project of this idea's workspaces"));
+        assert!(says(&call(&mut s, "list_places", serde_json::json!({ "project": "outside" }))).contains("not a project of this idea's workspaces"));
+        // Approved: acted on at once.
+        let by = req_added_by(&f, &req.id);
+        store::add_project_by_at(&f.ws_file, &f.ws, &f.outside.to_string_lossy(), &by).unwrap();
+        assert_eq!(call(&mut s, "list_places", serde_json::json!({ "project": "outside" }))["isError"], serde_json::json!(false));
+        let v = body(&call(&mut s, "idea", serde_json::json!({})));
+        assert_eq!(v["workspaces"].as_array().unwrap().len(), 2, "{v}");
+        assert!(v["workspaces"].to_string().contains("\"project\":\"outside\""), "{v}");
+        // Edits: its idea and the ideas it made; never another.
+        let other = ideas::create_at(&f.ideas, "Someone else's").unwrap().idea.id.unwrap();
+        assert!(says(&call(&mut s, "idea_append", serde_json::json!({ "id": other, "text": "x" }))).contains("not this conversation's to change"));
+        assert_eq!(call(&mut s, "idea_append", serde_json::json!({ "id": idea, "text": "more" }))["isError"], serde_json::json!(false));
+        let mine = body(&call(&mut s, "idea_create", serde_json::json!({ "title": "Follow-up" })))["id"].as_str().unwrap().to_string();
+        assert_eq!(call(&mut s, "idea_append", serde_json::json!({ "id": mine, "text": "more" }))["isError"], serde_json::json!(false));
+        assert!(sessions::find_at(&f.ideas, &idea, &c.id).unwrap().made.contains(&mine));
+        // Plans: its idea's, never another's; a plan is not written as an idea.
+        assert!(says(&call(&mut s, "idea_append", serde_json::json!({ "id": f.plan, "text": "x" }))).contains("plan_write"));
+        let p = ideas::plan_read_at(&f.ideas, &f.plan).unwrap();
+        let w = call(&mut s, "plan_write", serde_json::json!({ "id": f.plan, "content": format!("{}\nmore\n", p.doc.content), "expected_rev": p.doc.idea.rev }));
+        assert_eq!(w["isError"], serde_json::json!(false), "{}", says(&w));
+        let theirs = ideas::make_plan_at(&f.ideas, &[other], None, None).unwrap().idea.id.unwrap();
+        let tp = ideas::plan_read_at(&f.ideas, &theirs).unwrap();
+        assert!(says(&call(&mut s, "plan_write", serde_json::json!({ "id": theirs, "content": tp.doc.content, "expected_rev": tp.doc.idea.rev }))).contains("not a plan of this conversation's idea"));
+        // Messages go one way.
+        let m = call(&mut s, "report", serde_json::json!({ "to": "proj:(main)", "text": "the plan is ready" }));
+        assert_eq!(body(&m)["from"], serde_json::json!(format!("idea:{idea}/{}", c.id)), "{}", says(&m));
+        assert!(says(&call(&mut s, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 }))).contains("no inbox"));
+        // Read-only server: no write runs.
+        let mut ro = idea_server(&f, Some(&c.id), false);
+        assert!(says(&call(&mut ro, "workspace_create", serde_json::json!({ "name": "Nope" }))).contains("--mutations") || call(&mut ro, "workspace_create", serde_json::json!({ "name": "Nope" }))["isError"] == serde_json::json!(true));
+        assert!(!store::read_at(&f.ws_file).unwrap().workspaces.iter().any(|w| w.name == "Nope"));
+    }
+
+    fn req_added_by(f: &WsFix, id: &str) -> worktrees_core::workspaces::AddedBy {
+        worktrees_core::projreq::find_at(&f.ws_file, &f.ws, id).unwrap().added_by()
     }
 
     fn names(s: &Server) -> Vec<String> {

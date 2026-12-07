@@ -96,14 +96,14 @@ pub(super) struct WsMode {
 
 /// One line of free text from a repository, an agent or a person: no control
 /// or invisible character, at most `max` characters.
-fn clip(s: &str, max: usize) -> String {
+pub(super) fn clip(s: &str, max: usize) -> String {
     let one: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|c| !worktrees_core::harness::invisible(*c)).collect();
     let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
     if one.chars().count() > max { format!("{}…", one.chars().take(max).collect::<String>()) } else { one }
 }
 
 /// A string argument, trimmed; `None` when absent, null or blank.
-fn opt_str(a: &Value, k: &str) -> Result<Option<String>, String> {
+pub(super) fn opt_str(a: &Value, k: &str) -> Result<Option<String>, String> {
     match a.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(t)) if t.trim().is_empty() => Ok(None),
@@ -113,7 +113,7 @@ fn opt_str(a: &Value, k: &str) -> Result<Option<String>, String> {
 }
 
 /// A boolean argument, false when absent.
-fn opt_bool(a: &Value, k: &str) -> Result<bool, String> {
+pub(super) fn opt_bool(a: &Value, k: &str) -> Result<bool, String> {
     match a.get(k) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),

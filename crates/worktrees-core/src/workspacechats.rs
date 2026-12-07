@@ -649,6 +649,12 @@ fn plain_path(path: &Path) -> Result<String, &'static str> {
     if c.len() < 2 || !plain || spaced { Err(WHY_PATH) } else { Ok(c.to_string()) }
 }
 
+/// `path` as a permission rule may name it (after its leading `/`), or why
+/// it cannot be: [`plain_path`]'s rule, for the idea conversations' launch.
+pub fn rule_path(path: &Path) -> Result<String, &'static str> {
+    plain_path(path)
+}
+
 /// The private projects of the registry under `root` (canonical), as rules
 /// may name them.
 fn private_inside(root: &str, reg: &crate::registry::Registry) -> Result<Vec<String>, &'static str> {
