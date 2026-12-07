@@ -56,6 +56,23 @@ this repo's settings in `.claude/close-out.md`).
     without a `finally`: groupchat-start, guest-ask, guest-image, guest-thread,
     ideas-pane, lanetree, plan-usage, share-add, share-requests, usethese.
   _From: [2026-12-06 orphan-processes](docs/sessions/2026-12-06-orphan-processes/summary.md)_
+- **Plan UI off: what #776 left open.**
+  - With Ideas on and workspace chats off, the dock can still be open on
+    Overview, and it is an empty panel with only its "OVERVIEW" header: the
+    reference column now stays in the centre (`WorkspaceOverview.tsx`,
+    `toDock`). Hide the Overview dock tab with chats off, or close the dock;
+    either changes how the dock opens.
+  - Three browser parts fail on main as well as on the branch, in both
+    engines: `workspace-view-browser.mjs` relaunch ("restore last on: the
+    workspace, its tab and its chat ([null,null,true])", "leaving it forgets
+    it", then a refused connection to the relaunched page);
+    `workspace-fold-browser.mjs` edits ("…and your document stays: no diff
+    over it"); `workspace-chats-browser.mjs` back (a 30 s `locator.click`
+    timeout). Run each with `ONLY=<part>`.
+  - The Ideas window's plan/idea drag check runs in Chromium only:
+    Playwright WebKit's synthetic mouse drag never opens the chooser, even
+    idea onto idea.
+  _From: [2026-12-06 plan-ui-off](docs/sessions/2026-12-06-plan-ui-off/summary.md)_
 - **Ideas in main: what the reviews left open (#771).**
   - A hidden or covered window whose 5 s beat runs late past 15 s is taken
     for dead (`doc/holders.ts`, `STALE_MS`): its list is dropped and an act
