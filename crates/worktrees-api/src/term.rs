@@ -10,7 +10,7 @@
 //! that mute.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1890,6 +1890,7 @@ mod tests {
     }
 
     use super::*;
+    use std::io::Read;
 
     /// The pty side of `childenv`: a removal reaches the child's environment,
     /// a replacement value too, and no edits (macOS, a .deb) leave the
