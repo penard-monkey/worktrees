@@ -34,6 +34,7 @@ import type { MainDocApi } from "../src/doc/MainDocument";
 import { DocNotice, DocumentPane } from "../src/doc/DocumentPane";
 import { ideaDocs, type Doc, type Version } from "../src/doc/source";
 import { errText, useDoc } from "../src/doc/useDoc";
+import { ideaHolders } from "../src/doc/holders";
 import { quoteOf, type Quote } from "../src/ideas/ideaquote";
 import type { ConvState } from "../src/desk";
 import { IdeaChat, ideaDots, type IdeaSessionsEv } from "../src/ideas/IdeaChat";
@@ -445,8 +446,18 @@ export function Companion() {
     } catch { closeOpen(); }
   }, [open, begin, closeOpen]);
 
+  /** Every pane that holds one of `ids`, here or in another window, saves
+   *  first; `false` (said) when one cannot (review of #757, finding 2: the
+   *  same rule as main's acts, useIdeaActs). */
+  const drainHeld = useCallback(async (ids: string[]): Promise<boolean> => {
+    const why = (await ideaHolders()?.drain(ids)) ?? null;
+    if (why !== null) setNotice(why);
+    return why === null;
+  }, []);
+
   /** Undo by history: put each idea's newest copy back, remove the new one. */
   const undoBy = useCallback((restore: string[], remove: string[]) => async () => {
+    if (!(await drainHeld([...remove, ...restore]))) return;
     setUndo(null);
     try {
       for (const id of remove) await invoke("idea_remove", { id });
@@ -461,7 +472,7 @@ export function Companion() {
         if (remove.includes(open.id) && restore.length) { await openIdeaRef.current(restore[0]); } else await reopen();
       }
     } catch (e) { setNotice(`Could not undo: ${errText(e)}`); }
-  }, [gen, refresh, open, reopen]);
+  }, [gen, refresh, open, reopen, drainHeld]);
   const openIdeaRef = useRef(openIdea);
   openIdeaRef.current = openIdea;
 
@@ -479,6 +490,7 @@ export function Companion() {
    *  and Undo offered after. */
   const doMerge = useCallback(async (into: string, from: string) => {
     const [ti, tf] = [titleOf(into), titleOf(from)];
+    if (!(await drainHeld([into, from]))) return;
     const d = await act<Doc>(mergeCall(into, from, { into: mtimeOf(into), from: mtimeOf(from) }), `merge ${from} into ${into}`);
     if (!d) return;
     setNotice(`Merged “${tf}” into “${ti}”.`);
@@ -489,16 +501,17 @@ export function Companion() {
       if (open?.id === from) setNotice(`Merged “${tf}” into “${ti}”: this is “${ti}” now.`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act, titleOf, undoBy, open, begin]);
+  }, [act, titleOf, undoBy, open, begin, drainHeld]);
 
   const doCombine = useCallback(async (ids: string[], title: string) => {
     setCombineAsk(null);
+    if (!(await drainHeld(ids))) return;
     const d = await act<Doc>(combineCall(ids, title), `combine ${ids.join(",")}`);
     if (!d) return;
     setNotice(`Combined ${ids.length} ideas into “${d.title}”.`);
     setUndo({ label: "Undo combine", run: undoBy(ids, [d.id!]) });
     if (await leave()) begin(d);
-  }, [act, undoBy, leave, begin]);
+  }, [act, undoBy, leave, begin, drainHeld]);
 
   const doSplit = useCallback(async (sel: { start: number; end: number }, extract: boolean, title?: string) => {
     if (!open || !session.current) return;

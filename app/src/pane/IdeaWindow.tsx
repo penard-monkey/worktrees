@@ -27,6 +27,9 @@ import * as Icons from "../icons";
 import { usePaneSettings } from "./usePaneSettings";
 import { MAIN_ASK_KEY } from "../plans";
 import { ideaPaneKey, ideaWindowTitle } from "./keys";
+import { ideasBeta } from "../beta";
+import { ACT_ASK_KEY, readActAsk } from "../ideas/actrules";
+import type { IdeaActRequest } from "../ideas/useIdeaActs";
 
 type Listing = { ideas: { id: string | null; title: string; kind?: "idea" | "plan"; problem?: string }[] };
 
@@ -111,6 +114,18 @@ export function IdeaWindow({ id }: { id: string }) {
   const seq = useRef(0);
   const [quote, setQuote] = useState<Quote | null>(null);
 
+  // Relate or Merge asked from main's drawer for this idea: its picker opens here.
+  const [request, setRequest] = useState<IdeaActRequest | null>(null);
+  useEffect(() => {
+    const take = (raw: string | null) => { const a = readActAsk(raw, Date.now()); if (a?.id === id) setRequest(a); };
+    const on = (e: StorageEvent) => { if (e.key === ACT_ASK_KEY) take(e.newValue); };
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, [id]);
+  // The acts are the Ideas beta's: switched off, this window keeps the
+  // document and offers none (main gates its own the same way).
+  const actsOn = ideasBeta(settings);
+
   const showInMain = (key: string) => { invoke("pane_show_in_main", { key }).catch(fail); };
   const dock = async () => {
     if (api.current && !(await api.current.leave())) return; // stuck: the hold says why
@@ -150,8 +165,8 @@ export function IdeaWindow({ id }: { id: string }) {
       )}
       <div className="pane-idea-body">
         <IdeaView active id={id} rows={rows ?? []} workspaces={list?.workspaces ?? []} navButtons={<></>} end={end}
-          documentId={id} documentOpen={(other) => { if (other !== id) showInMain(ideaPaneKey(other)); }}
-          actions={{ api, defaults: { provider: settings.default_provider, models: settings.default_models }, changed: () => setTick(n => n + 1),
+          documentId={actsOn ? id : null} documentOpen={(other) => { if (other !== id) showInMain(ideaPaneKey(other)); }}
+          actions={{ api, request, consumed: (n) => setRequest((r) => r?.n === n ? null : r), defaults: { provider: settings.default_provider, models: settings.default_models }, changed: () => setTick(n => n + 1),
             ask: (a) => { try { window.localStorage.setItem(MAIN_ASK_KEY, JSON.stringify({ ...a, at: Date.now() })); invoke("raise_window").catch(fail); } catch (e) { fail(e); } },
           }}
           rename={() => api.current?.rename()}

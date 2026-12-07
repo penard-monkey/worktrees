@@ -52,7 +52,7 @@ export type WorkspaceContentProps = {
   ideaChatPrefs: { dockSide: "left" | "right"; terminalCmd: string; uiRem: number; gen: number };
   wsList: WsList | null;
   navButtons: React.ReactNode;
-  showIdea: (id: string, startIn?: "edit" | "title", conv?: string) => Promise<boolean>;
+  showIdea: (id: string, startIn?: "edit" | "title", conv?: string, follow?: boolean) => Promise<boolean>;
   openWsOverview: (id: string) => void;
   setIdeaHistory: React.Dispatch<React.SetStateAction<number>>;
   ideasTick: number;
@@ -317,6 +317,7 @@ export function WorkspaceContent({
                   <IdeaView active={ideaShown && !diskOpen} id={ideaOpen} rows={ideaDocs} workspaces={wsList?.workspaces ?? []} navButtons={navButtons}
                     actions={ideaActions} documentId={ideasOn && docShown && !diskOpen && mainDoc && mainDoc.tab !== "memory" ? mainDoc.name : null}
                     documentOpen={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id); }}
+                    documentLanded={(id) => { if (mainDoc && mainDoc.tab !== "idea" && mainDoc.tab !== "memory") void showWs(mainDoc.ws, "ideas", { doc: id, here: true }); else void showIdea(id, undefined, undefined, true); }}
                     rename={() => mainDocApi.current?.rename()} open={(id) => void showIdea(id)} workspace={openWsOverview}
                     history={() => setIdeaHistory((n) => n + 1)} tick={ideasTick}
                     conversation={(id, conv) => void showIdea(id, undefined, conv)}

@@ -27,6 +27,9 @@ export function IdeaView(props: {
   actions: IdeaActsHost;
   documentId: string | null;
   documentOpen(id: string): void;
+  /** An act left the person on `id` (a Merge, a Combine): as documentOpen
+   *  where not given. */
+  documentLanded?(id: string): void;
   tick: number;
   rename(): void;
   history(): void;
@@ -44,7 +47,7 @@ export function IdeaView(props: {
   /** At the top bar's end: a pane window's own controls (Main window, Dock). */
   end?: ReactNode;
 }) {
-  const tools = useIdeaActs({ ...props.actions, id: props.documentId, rows: props.rows, tick: props.tick, open: props.documentOpen, workspace: props.workspace });
+  const tools = useIdeaActs({ ...props.actions, id: props.documentId, rows: props.rows, tick: props.tick, open: props.documentOpen, landed: props.documentLanded, workspace: props.workspace });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => { setMenu(null); }, [props.id, props.active]);
   const [actionAsk, setActionAsk] = useState<{ idea: string; ask: ConversationAsk } | null>(null);

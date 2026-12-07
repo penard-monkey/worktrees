@@ -274,8 +274,20 @@ export function mountEditor(parent: HTMLElement, hooks: EditorHooks): DocEditor 
       v.setState(ideaState(text, hooks, { anchor: end, head: end }));
     },
     text: () => savedText(v.state),
-    replace(content) {
+    replace(content, keep) {
       const sel = v.state.selection.main;
+      const was = savedText(v.state);
+      // Offsets into the saved text are document positions only with `\n`;
+      // any other separator takes the whole replacement below.
+      if (keep && lineBreakOf(was) === "\n" && lineBreakOf(content) === "\n") {
+        let a = 0;
+        const n = Math.min(was.length, content.length);
+        while (a < n && was.charCodeAt(a) === content.charCodeAt(a)) a++;
+        let b = 0;
+        while (b < n - a && was.charCodeAt(was.length - 1 - b) === content.charCodeAt(content.length - 1 - b)) b++;
+        v.dispatch({ changes: { from: a, to: was.length - b, insert: content.slice(a, content.length - b) }, annotations: Transaction.addToHistory.of(false) });
+        return;
+      }
       v.setState(ideaState(content, hooks, { anchor: sel.anchor, head: sel.head }));
     },
     focus: () => v.focus(),

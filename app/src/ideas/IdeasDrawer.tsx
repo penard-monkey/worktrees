@@ -208,11 +208,11 @@ export function IdeasDrawer(props: Props) {
           // As a pick: the drawer closes once it is out.
           onClick={() => { const id = menu.idea.id!; setMenu(null); void at.current.popOut?.(id).then((ok) => { if (ok) at.current.close(); else if (mounted.current) setNotice("The open document has text that is not saved. Keep yours or reload it first."); }); }}>{props.popped?.(menu.idea.id!) ? "Show its window" : "Pop out"}</button>}
         <button className="pop-item" data-testid="drawer-menu-rename" onClick={() => { setAsk({ kind: "rename", idea: menu.idea }); setMenu(null); }}>Rename…</button>
-        <button className="pop-item" data-testid="drawer-menu-relate" onClick={() => props.action(menu.idea.id!, "relate")}>Relate…</button>
-        <button className="pop-item" data-testid="drawer-menu-merge" onClick={() => props.action(menu.idea.id!, "merge")}>Merge into…</button>
+        <button className="pop-item" data-testid="drawer-menu-relate" onClick={() => { const id = menu.idea.id!; setMenu(null); props.action(id, "relate"); }}>Relate…</button>
+        <button className="pop-item" data-testid="drawer-menu-merge" onClick={() => { const id = menu.idea.id!; setMenu(null); props.action(id, "merge"); }}>Merge into…</button>
         <button className="pop-item" data-testid="drawer-menu-plan" disabled={busy} onClick={() => void act(async () => {
           if (!(await at.current.ready())) return;
-          const c = makePlanCall([menu.idea.id!]), d = await invoke<Doc>(c.cmd, c.args); await pick(d.id, false);
+          const c = makePlanCall([menu.idea.id!]), d = await invoke<Doc>(c.cmd, c.args); setMenu(null); await pick(d.id, false);
         })}>Make a plan</button>
         <button className="pop-item" data-testid="drawer-menu-link" onClick={() => setMenu({ ...menu, link: true })}>Link to workspace…</button>
         <button className="pop-item" onClick={() => void act(async () => { if (!(await at.current.ready(menu.idea.id!))) return; const why = await at.current.window(menu.idea.id!); if (why) setNotice(why); setMenu(null); })}>Open in Ideas window</button>

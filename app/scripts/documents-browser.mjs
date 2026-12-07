@@ -68,7 +68,17 @@ const overview = async (page) => { await tab(page, "overview"); return until(pag
 const act = async (page, testId) => { await page.click("[data-testid=main-doc] [data-testid=doc-menu-open]"); await page.click(`[data-testid=doc-menu] [data-testid=${testId}]`); };
 /** The editor's module, from the dev server or as a built chunk. */
 const EDITOR = /\/doc\/editor\.ts|\/assets\/editor-/;
-const fetched = (page) => page.evaluate((re) => performance.getEntriesByType("resource").some((r) => new RegExp(re).test(r.name)), `codemirror|${EDITOR.source}`);
+/** Every URL a page has asked for, watched as requests: the page's resource
+ *  timing list stops at 250 entries, which the dev server's one request per
+ *  module fills before the editor is ever fetched (since #755). */
+const asked = new WeakMap();
+const watch = (page) => {
+  const seen = new Set(); asked.set(page, seen);
+  // A new document starts a new list, as the resource timing list did (a
+  // document request, not framenavigated, which a pushState fires too).
+  page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) seen.clear(); seen.add(r.url()); });
+};
+const fetched = async (page) => [...(asked.get(page) ?? [])].some((u) => /codemirror/.test(u) || EDITOR.test(u));
 
 /** A workspace with a plan and two ideas, its overview open. */
 async function setup(page, query = "") {
@@ -417,6 +427,7 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   for (const part of [flow, readFirst, slow, broken, gate]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
+    watch(page);
     const errors = [];
     // xterm throws this on ANY place selected in the dev harness (plans-browser.mjs).
     page.on("pageerror", (e) => { if (!/dimensions/.test(String(e))) errors.push(String(e)); });

@@ -85,7 +85,7 @@ export type SessionDeps = {
   /** The editor's text, exactly as it would be saved. */
   text(): string;
   /** Put the file's text in the editor (a reload). */
-  replace(content: string): void;
+  replace(content: string, keep?: boolean): void;
   onState(s: SaveState): void;
   /** A write of ours was answered: the file's name and title as saved (the
    *  first heading renames it). */
@@ -250,11 +250,11 @@ export class Session {
     this.take(d);
   }
 
-  private take(d: Read) {
+  private take(d: Read, keep = false) {
     this.base = d.content;
     this.mtime = d.mtime_ms;
     this.rev = d.rev;
-    if (this.deps.text() !== d.content) this.deps.replace(d.content);
+    if (this.deps.text() !== d.content) this.deps.replace(d.content, keep);
     if (!this.closed) this.deps.onTaken?.(d);
     this.set({ kind: "clean", savedAt: null });
   }
@@ -285,14 +285,14 @@ export class Session {
   /** The file was changed by one of the window's own acts (a rename, a restore):
    *  its new text and mtime, which are ours. Typed into while that act was out,
    *  the editor keeps the person's text and asks. */
-  adopt(content: string, mtime: number, rev?: string): void {
+  adopt(content: string, mtime: number, rev?: string, named?: { file: string; title: string }): void {
     if (this.held()) return;
     if (this.dirty() && this.deps.text() !== content) {
       if (this.timer !== null) { this.deps.clock.clearTimeout(this.timer); this.timer = null; }
       this.set({ kind: "conflict", why: "elsewhere" });
       return;
     }
-    this.take({ content, mtime_ms: mtime, rev });
+    this.take({ content, mtime_ms: mtime, rev, ...named }, true);
   }
 
   /** Stop: no timer fires and no state is reported after this. */

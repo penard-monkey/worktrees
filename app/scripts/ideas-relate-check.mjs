@@ -102,11 +102,10 @@ check(/setUndo\(\{ label: "Undo merge"/.test(comp) && /setUndo\(\{ label: "Undo 
   "merge, combine and split each offer Undo");
 check(!/setUndo\(\{[^}]*relate/i.test(comp), "relate offers no Undo prompt (it never asks; Versions undoes it)");
 
-const mainActs = fs.readFileSync(here("../src/ideas/useIdeaActs.tsx"), "utf8");
-for (const builder of ["relateCall", "mergeCall", "combineCall", "splitCall"]) {
-  check(new RegExp(`\\b${builder}\\(`).test(mainActs), `main's document uses the shared ${builder}`);
-}
-check(/s\.document !== d\.content/.test(mainActs), "a split refuses offsets from a changed document");
+// Main's document acts (useIdeaActs.tsx) are not matched here: a text match
+// passes with the call in dead code (review of #757). Their rules are driven by
+// ideas-acts-check.mjs (Undo, the stale Split) and holders-check.mjs (the other
+// idea saved first); their calls by ideas-acts-main-browser.mjs.
 
 // ── `[[` and the links ──────────────────────────────────────────────────────
 check(JSON.stringify(R.pickerQuery("see [[jel")) === JSON.stringify({ from: 4, query: "jel" }), "`[[jel` before the cursor opens the picker on `jel`");

@@ -3,6 +3,15 @@
   width: min(440px, 100%); max-height: 76vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3);
   background: var(--bg-panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.3);
 }
+/* The text field of every dialog here (and the Ideas window's list filter):
+   main and the pane windows load no companion.css (review of #757, finding 3). */
+.ix-filter {
+  width: 100%; font-size: var(--fs-body); padding: 4px 8px;
+  border: 1px solid var(--line-strong); border-radius: 5px;
+  background: var(--bg-abyss); color: var(--txt-hi);
+}
+.ix-filter::placeholder { color: var(--txt-mute); }
+.ix-filter:focus { outline: none; border-color: var(--accent); }
 .ix-dialog-head { margin: 0; color: var(--txt-hi); font-weight: var(--fw-bold); }
 .ix-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); }
 .ix-ws-name { display: grid; gap: var(--s2); }

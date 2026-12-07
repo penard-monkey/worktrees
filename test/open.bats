@@ -480,3 +480,18 @@ claude_has_run() {
   has "already running here, so its agent was not told to read it" "$output"
   has "worktrees close feat-nl" "$output"
 }
+
+@test "open --brief-file: an alias of open --brief, from a file and from stdin" {
+  export WORKTREES_AI_CMD=claude
+  make_worktree feat-obf --brief "old task"
+  claude_has_run feat-obf
+  printf '# New task\n' > "$BATS_TEST_TMPDIR/brief.md"
+  run_wt open feat-obf --brief-file "$BATS_TEST_TMPDIR/brief.md" --no-attach
+  [ "$status" -eq 0 ]
+  [ "$(cat "$REPO/.worktrees/feat-obf/.planning/brief.md")" = "# New task" ]
+  has "$OPENER" "$(tmux_pane0_cmd repo-feat-obf)"
+  run_wt close feat-obf
+  run bash -c 'cd "$1" && printf "from stdin\n" | "$2" open feat-obf --brief-file - --no-attach' _ "$REPO" "$WT_BIN"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$REPO/.worktrees/feat-obf/.planning/brief.md")" = "from stdin" ]
+}
