@@ -229,16 +229,22 @@ export const accessWords = (c: AccessChange): string =>
   c.kind === "rules" ? "its other rules changed" : (CHANGES[c.change] ?? ((n: string) => `${n}: ${c.change}`))(c.name || c.path.slice(c.path.lastIndexOf("/") + 1) || "something");
 
 /** The engine's own name for a chat nobody has named. */
-/** What a chat's header says when Claude's worktrees MCP server cannot give
- *  it its tools (`mcp_status`), or null when it can. Without the server a chat
- *  reads files and nothing else: no lanes, no plan, no messages. */
-export function mcpWords(state: string | null | undefined): string | null {
-  switch (state) {
-    case "absent": case "stale": case "foreign": case "cli-missing":
-      return "No worktrees tools: this chat cannot start lanes, change the plan or get messages until the worktrees MCP server is set up for Claude. A chat started before that keeps going without them.";
+/** What a chat's (or an idea conversation's) header says when it starts
+ *  without its worktrees tools, or null when it has them. Every chat and
+ *  conversation is launched with its own worktrees server (`--mcp-config`,
+ *  core's `desksessions::tools_config`), whatever Claude's own config holds,
+ *  so only a host with no worktrees CLI to point it at (`worktrees_bin`
+ *  null) leaves one without, unless the user's own server still runs.
+ *  Without it a chat reads files and nothing else: no lanes, no plan, no
+ *  messages. */
+export function mcpWords(status: { state?: string | null; worktrees_bin?: string | null } | null | undefined, noun: "chat" | "conversation" = "chat"): string | null {
+  if (!status || status.worktrees_bin) return null;
+  switch (status.state) {
+    case "installed": case "elsewhere": case "not-applicable": case undefined: case null: return null;
     case "read-only":
-      return "Read-only worktrees tools: this chat can look but cannot start lanes or change the plan. Set the server up with changes allowed.";
-    default: return null;
+      return `Read-only worktrees tools: the worktrees command-line tool was not found, so this ${noun} runs on Claude's own read-only server and cannot start lanes or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+    default:
+      return `No worktrees tools: the worktrees command-line tool was not found, so this ${noun} cannot start lanes, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
   }
 }
 

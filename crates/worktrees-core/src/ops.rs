@@ -372,6 +372,7 @@ fn ai_launch_inner(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> crat
                 resume_id: None,
                 session_id: None,
                 session_settings: None,
+                mcp_config: None,
                 force: false,
             }
         }

@@ -8688,7 +8688,7 @@ function App() {
           memoryTick={wsMem.tick(wsShown.id)}
           memoryChanged={() => void wsMem.refresh(wsShown.id)}
           openTerminalApp={(session) => { invoke("open_terminal", { cmd: settings.terminal_cmd, session }).catch((e) => fail(e)); }}
-          mcp={(() => { const words = mcpWords(mcpStatus?.state); return words ? { words, setUp: () => openSettings({ cat: "claude", focus: "mcp-server" }) } : null; })()}
+          mcp={(() => { const words = mcpWords(mcpStatus); return words ? { words, setUp: () => openSettings({ cat: "updates" }) } : null; })()}
           requests={<ProjectRequestsCard here rows={pendingReqs.rows.filter((r) => r.ws === wsShown.id && r.chat === wsConv)} wsName={wsShown.name}
             chatName={(c) => chatNavName(wsShown.id, c) ?? "This chat"} busy={reqBusy}
             approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} />}

@@ -170,7 +170,13 @@ eq("…a document, the rules, and what this build does not know", [...["unlinked
 }
 
 // ── a chat with no worktrees MCP server says so ──
-eq("no server, or one that cannot run: said; read-only: said; installed: nothing", ["absent", "stale", "read-only", "installed", "elsewhere", null].map((s) => W.mcpWords(s) === null ? null : W.mcpWords(s).split(":")[0]), ["No worktrees tools", "No worktrees tools", "Read-only worktrees tools", null, null, null]);
+{
+  const words = (state, bin) => { const w = W.mcpWords({ state, worktrees_bin: bin }); return w === null ? null : w.split(":")[0]; };
+  eq("with a CLI to point at, every chat has its own server: nothing said, whatever Claude's config holds", ["absent", "stale", "foreign", "read-only", "installed", "cli-missing"].map((s) => words(s, "/u/bin/worktrees")), [null, null, null, null, null, null]);
+  eq("no CLI: said, unless the user's own server still runs", ["cli-missing", "stale", "foreign", "absent", "read-only", "installed", "elsewhere", "not-applicable"].map((s) => words(s, null)), ["No worktrees tools", "No worktrees tools", "No worktrees tools", "No worktrees tools", "Read-only worktrees tools", null, null, null]);
+  eq("no status yet: nothing", [W.mcpWords(null), W.mcpWords(undefined)], [null, null]);
+  eq("the words name the fix", /Settings → Updates/.test(W.mcpWords({ state: "cli-missing", worktrees_bin: null })) && /resume/.test(W.mcpWords({ state: "cli-missing", worktrees_bin: null })), true);
+}
 
 // ── a dragged chat row's reference (workspace-chat-powers §3) ──
 {

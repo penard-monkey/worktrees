@@ -475,7 +475,7 @@ export function WorkspaceChatColumn(props: {
               What this chat reads · {readsWords(info.projects)}
             </button>
             {props.mcp && <button className="pop-item" data-track="workspace.chat.setup-tools"
-              title={props.mcp.words} onClick={() => { setMenu(null); props.mcp?.setUp(); }}>Set up worktrees tools</button>}
+              title={props.mcp.words} onClick={() => { setMenu(null); props.mcp?.setUp(); }}>Install the worktrees CLI</button>}
             {row.live && <button className="pop-item" data-testid="ws-chat-close" data-track="workspace.chat.fold"
               disabled={busy || !!closeItem?.why} title={closeItem?.why ?? closeItem?.title}
               onClick={() => { setMenu(null); void fold(); }}>Close</button>}
