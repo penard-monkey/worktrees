@@ -424,8 +424,8 @@ impl WsMode {
             tool(
                 "plan_add_work",
                 "Add a `## Work` item to the workspace's plan, marked made by this chat (`proposed: true` marks \
-                 it a proposal for the person to review instead). It starts nothing: plan_start_work starts it.",
-                obj(item(json!({ "proposed": { "type": "boolean", "description": "Mark it proposed, for the person to review and start. Default false." } })), &["title", "project", "branch", "brief"]),
+                 it a proposal the person has not agreed to yet). It starts nothing: plan_start_work starts it.",
+                obj(item(json!({ "proposed": { "type": "boolean", "description": "Mark it proposed, until the person agrees to it. Default false." } })), &["title", "project", "branch", "brief"]),
                 false,
                 false,
             ),
@@ -447,9 +447,10 @@ impl WsMode {
             ),
             tool(
                 "plan_start_work",
-                "Start a work item, as the app's Start does: its place in its project, made with its brief, \
-                 its agent launched, and its `started:` line written. Takes the item's line and title from \
-                 plan_read. The place records this chat as its starter.",
+                "Start a work item: its place in its project, made with its brief, its agent launched, and \
+                 its `started:` line written. Takes the item's line and title from plan_read. The place records \
+                 this chat as its starter. Starting work is this chat's to do when the person asks (the app \
+                 has no Start button for it): a proposed item too, once they say go.",
                 obj(
                     json!({
                         "line": { "type": "integer", "description": "The item's line, from plan_read." },
@@ -465,8 +466,8 @@ impl WsMode {
             ),
             tool(
                 "plan_propose_work",
-                "Propose one piece of work: plan_add_work with proposed: true. It starts nothing; the person \
-                 reads it in the app and presses Review… then Start.",
+                "Propose one piece of work: plan_add_work with proposed: true. It starts nothing. Tell the \
+                 person what you proposed; when they agree, start it yourself with plan_start_work.",
                 obj(item(json!({})), &["title", "project", "branch", "brief"]),
                 false,
                 false,
@@ -1080,7 +1081,7 @@ impl WsMode {
             "mtime_ms": done.plan.idea.mtime_ms,
             "started": false,
             "note": if proposed {
-                "Proposed only. Nothing was started. The person reviews it in the app (the workspace's Plan, Review…) and presses Start."
+                "Proposed only. Nothing was started. Tell the person; when they agree, start it with plan_start_work (this line and title)."
             } else {
                 "Added. Nothing was started yet: plan_start_work starts it, with this line and title."
             },

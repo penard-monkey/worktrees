@@ -571,7 +571,8 @@ pub fn start_text(folder: &Path, conv: &str) -> String {
               agent; `open_place`, `close_session`, `send`, `set_note`, `set_pin`, `set_lifecycle`,\n\
               `list_places` and `place_status` act on a place as `<project>:<slug>`. You never remove a place.\n\
             - The plan: `plan_read`; `plan_make` when the workspace has none; `plan_add_work` adds an item;\n\
-              `plan_write` edits the plan; `plan_start_work` starts an item. Every change is kept in history.\n\
+              `plan_write` edits the plan; `plan_start_work` starts an item. Starting work is yours to do\n\
+              when the person asks (the app has no Start button for it). Every change is kept in history.\n\
             - Ideas: `idea_create`, then `idea_write` and `idea_append` on ideas you made or the workspace\n\
               links; `workspace_link_idea` links one.\n\
             - Projects: you cannot clone, make or add one yourself. `request_project` asks the person (a\n\
