@@ -5,14 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **`close`, `rm` and `doctor <place>` say what a place left running.** After a place's sessions end, they list every process still running from it, with pid, age and command: anything its panes started, including daemons that detached (Gradle, Kotlin, `adb fork-server`, `nohup` or `setsid` jobs), and anything whose working directory is inside the place. A simulator such a process names is given with its own `xcrun simctl shutdown <udid>` line. Each list ends with a `kill <pids>` line you can run. `--kill-leftovers` sends TERM, then KILL, to the ones the place's panes started and nothing else: a process listed only because its working directory is inside the place (a terminal or an editor open there looks the same) is named with its own line to check, and never stopped. The app's Close and Remove show the same warning.
+
 ### Changed
 
 - **One Update for the CLI and the app.** Settings → Updates offers a single **Update to x.y.z** that brings both to the same release, and says in words what each is, for example "CLI 0.56.0, app 0.57.0: Update brings both to 0.58.0." A mismatch alone is enough: a half that is already current stays, and the other is brought to it. The app is downloaded and verified first, then the CLI is installed, then the app is replaced and relaunched, so a failed download changes nothing and a failed CLI install leaves the app untouched, with the page saying what the CLI now reports (or that it cannot be known while its installer may still run); if only the last step fails, the page says which half moved and Update offers the app alone. A CLI that is a link (a clone's `make install`) is left where it points, a missing CLI is installed, and a development build or a window driving a paired host offers no Update and says where each is updated. "Install another version" runs in the same order.
 
 - **The Plan button and the Plan panel are gone** (Ideas beta). Ideas no longer offers **Make a plan**, a workspace has no Plan tab or plan card on its Overview, and an idea has no plan strip. A plan document still opens from the Ideas drawer and the Ideas window as an ordinary document, marked "plan", with the usual Read, Edit and History, and it can be dragged onto an idea (or an idea onto it) to relate or merge them, like any two ideas. The app no longer reviews, starts or links a plan's work items, and it no longer shows a workspace's plan or sets one. Asking a workspace chat still does all of that: it reads, makes and updates the workspace's plan, and starts its work, as before.
+- **Agents are told to shut down what they booted.** Before reporting done, an agent shuts down any simulator or emulator it started, by its own id and never `all`, and stops the dev servers, daemons and watchers it started in the background. You can change or remove the rule in **Settings → Guidance → The skill**.
+- **`worktrees run` runs its command as a process group.** A TERM, HUP or INT reaches the whole job, not only its first process. If `run` is killed, even with `kill -9`, its job is stopped too. When the command exits and something it started is still running, `run` names it, and the slot is freed anyway. When `run` is a terminal's foreground job, the job gets the terminal, so ^C, ^Z and `fg` work as before; inside a pipeline (`worktrees run … | less`) it does not, and a command there that reads the terminal is stopped, with a line saying why.
 
 ### Fixed
 
+- **The app no longer piles up dead `tmux` processes.** Every closed terminal and dock shell left a `<defunct>` process under the app's engine (94 after three days). They are now reaped.
 - `worktrees new --brief` given a file path now refuses, before it creates anything, and points to the new `--brief-file <file>|-`, instead of saving the path as the brief. `open` takes `--brief-file` too, as another name for its `--brief`.
 
 ## [0.58.0] - 2026-12-06

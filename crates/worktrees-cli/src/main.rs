@@ -29,13 +29,16 @@ worktrees — one git worktree per branch, one active agent per worktree.
                                         agent on it, even where it has run; refused while its session runs)
   worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
                                         (-y to kill an adopted session; --session <s> binds that answer)
+                                        (names what the place left running; --kill-leftovers stops exactly those)
   worktrees ls [--json]                 list worktrees + state (--json = machine-readable)
   worktrees rm <name> [name...]         tear one (or more) down (its lanes move up one level)
+                                        (names what was left running; --kill-leftovers stops exactly those)
   worktrees place under <name> <target|--top|--reset>  draw a lane under another place, at the
                                         top level, or back under its starter (display only; not from a lane)
   worktrees relink [<name>|--all]       re-apply .worktrees.toml's files (--force to overwrite)
   worktrees provision [<name>|--all]    allocate a port slot + write .worktree.env (--reallocate)
-  worktrees doctor [<name>]             report file drift, declared and un- (--json --strict --config-only)
+  worktrees doctor [<name>]             report file drift, declared and un- (--json --strict --config-only);
+                                        with a name, also what runs from it outside its session
   worktrees doctor --pi                 which pi, on which node; each pi model and why it can't run (--json)
   worktrees doctor --kimi               which kimi; trust, MCP, its models, the last brief opener (--json)
   worktrees doctor --codex              Codex folder trust: each allowed repo, and whether a launch here is trusted (--json)
@@ -71,7 +74,8 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees sync status                 hub + project sync state (--json; no repo needed)
   worktrees sync hubs [--choose NAME]   list hub volumes (kind, chosen); choose the hub
   worktrees run --slot <name> -- <cmd>  run a heavy job (gate, build, full tests) in one of N
-                                        machine-wide slots; waits while all are held (--slots N --timeout S)
+                                        machine-wide slots; waits while all are held (--slots N --timeout S);
+                                        the job is a process group: signals reach all of it
   worktrees slots [--json]              each slot's capacity and where it comes from, who holds
                                         and who waits (no repo needed)
   worktrees slots set <name> <N>        set [slots] <name> in your config.toml (name may be default)
@@ -194,6 +198,8 @@ fn run() -> i32 {
         // Machine-wide, not about the cwd's repo: a gate may run anywhere, and
         // the slots span every project (`slots.rs`).
         Some("run") => return worktrees_core::slots::cmd_run(args.get(1..).unwrap_or(&[])),
+        // Internal: `run`'s guard, which ends the job if `run` dies (slots.rs).
+        Some("run-guard") => return worktrees_core::slots::cmd_run_guard(args.get(1..).unwrap_or(&[])),
         // Started by a kimi lane's own pane (`ops::deferred_opener`); needs no repo.
         Some("kimi-opener") => return worktrees_core::kimi::cmd_opener(args.get(1..).unwrap_or(&[])),
         Some("slots") => return worktrees_core::slots::cmd_slots(args.get(1..).unwrap_or(&[])),

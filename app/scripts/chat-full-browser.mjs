@@ -37,6 +37,7 @@ const reachable = (btn) => btn.evaluate((b) => { b.scrollIntoView({ block: "cent
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   if (process.env.CHAT_FULL_ENGINE && process.env.CHAT_FULL_ENGINE !== name) continue;
   const browser = await engine.launch({ headless: true });
+  try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(10_000);
   console.log(`# ${name}`);
@@ -122,7 +123,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-show-full"]').length === 2);
   const capped = await page.locator('[data-testid="chat-shortened"]').first().textContent();
   check(/Shortened by the host: the full reply is in the terminal/.test(capped), `${name}: a turn cut again at the host's cap keeps the note, with no button`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failures ? `\n${failures} not ok` : "\nall ok");
 process.exit(failures ? 1 : 0);

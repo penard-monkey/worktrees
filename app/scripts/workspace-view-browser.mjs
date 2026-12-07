@@ -513,6 +513,7 @@ async function themes(page, tag, name) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, ideasOnly, layout, themes]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -525,7 +526,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     ok(errors.length === 0, `${tag} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\nworkspace-view-browser: ${failed} failure(s)` : "\nworkspace-view-browser: all good");
 process.exit(failed ? 1 : 0);

@@ -95,6 +95,7 @@ async function rescue(page, tag, k, both) {
 const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
+  try {
   for (const k of Object.values(KINDS)) for (const both of [false, true]) {
     if (only && !only.includes(k.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage();
@@ -105,7 +106,9 @@ for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
     ok(errors.length === 0, `${tag} ${k.name} no page error${errors.length ? `: ${errors[0]}` : ""}`);
     await page.context().close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `\nworkspace-rescue-browser: ${failed} failure(s)` : "\nworkspace-rescue-browser: all good");
 process.exit(failed ? 1 : 0);

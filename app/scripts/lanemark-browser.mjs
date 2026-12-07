@@ -19,6 +19,7 @@ const ok = (c, m) => { if (!c) { console.error(`FAIL ${m}`); bad++; } };
 
 for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   const browser = await engine.launch();
+  try {
   for (const theme of THEMES) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errs = [];
@@ -79,7 +80,9 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     }
     await page.close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 if (bad) { console.error(`${bad} failure(s)`); process.exit(1); }
 console.log("ok: lanemark-browser");

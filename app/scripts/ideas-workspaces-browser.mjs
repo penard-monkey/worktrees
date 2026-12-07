@@ -19,6 +19,7 @@ async function openPicker(page) {
 let failures = 0;
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
+  try {
   const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(2500);
   const errors = [];
@@ -172,6 +173,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await main.close();
   });
   assert.deepEqual(errors, []);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 process.exitCode = failures ? 1 : 0;

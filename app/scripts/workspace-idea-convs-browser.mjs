@@ -38,6 +38,7 @@ async function boot(ctx) {
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
+  try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await boot(ctx);
   const errors = [];
@@ -149,7 +150,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   ok((await page.evaluate((i) => window.__mock.ideaConvs(i).length, JELLY)) === 2, `${tag} …and the conversations themselves are untouched`);
 
   ok(errors.length === 0, `${tag} no page errors ${JSON.stringify(errors)}`);
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `${failed} failed` : "all ok");
 process.exitCode = failed ? 1 : 0;

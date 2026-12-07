@@ -33,6 +33,7 @@ const ERR = "[data-testid=idea-chat] [data-testid=idea-conv-error]";
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
+  try {
   for (const host of ["main", "companion"]) for (const width of [720, 1400]) {
     const tag = `[${name} ${host} ${width}px]`;
     const page = await browser.newPage({ viewport: { width, height: 820 } });
@@ -105,7 +106,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     ok(errors.length === 0, `${tag} no page errors ${JSON.stringify(errors)}`);
     await page.close();
   }
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 console.log(failed ? `${failed} failed` : "all ok");
 process.exitCode = failed ? 1 : 0;

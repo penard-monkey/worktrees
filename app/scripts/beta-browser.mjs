@@ -74,6 +74,7 @@ async function ideasOff(page, tag, when) {
 
 async function run(engine, name) {
   const browser = await engine.launch();
+  try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
   const page = await ctx.newPage();
   // Workspaces seeded, the Workspaces view stored as the nav's last view, and
@@ -132,7 +133,9 @@ async function run(engine, name) {
   await ideasOff(page, tag, "Ideas off again");
   await workspaces(page, tag, "Ideas off again");
 
-  await browser.close();
+  } finally {
+    await browser.close();
+  }
 }
 
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {

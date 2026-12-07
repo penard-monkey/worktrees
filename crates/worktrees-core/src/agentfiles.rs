@@ -234,12 +234,18 @@ pub(crate) fn git_env(root: &str, index: Option<&Path>, args: &[&str], input: Op
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("git {}: {e}", args.first().unwrap_or(&"")))?;
-    if let Some(bytes) = input {
-        use std::io::Write;
-        let mut stdin = child.stdin.take().ok_or("git: no stdin")?;
-        stdin.write_all(bytes).map_err(|e| format!("git {}: {e}", args[0]))?;
-    }
+    // A failed write must still reach the wait: returning from here dropped
+    // the child unreaped, a zombie per call (fix/orphan-processes).
+    let wrote = match (input, child.stdin.take()) {
+        (Some(bytes), Some(mut stdin)) => {
+            use std::io::Write;
+            stdin.write_all(bytes).map_err(|e| format!("git {}: {e}", args[0]))
+        }
+        (Some(_), None) => Err("git: no stdin".to_string()),
+        (None, _) => Ok(()),
+    };
     let out = child.wait_with_output().map_err(|e| format!("git {}: {e}", args[0]))?;
+    wrote?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string())
     } else {
