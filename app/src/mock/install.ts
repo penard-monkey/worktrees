@@ -1505,6 +1505,9 @@ type MockTurn = { id?: string; at: number | null; user: string | null; reply: st
 const mockTurns = new Map<string, MockTurn[]>();
 /** `read_place_image` calls that read bytes, and mtimes a drive bumps. */
 const mockImageReads: string[] = [];
+/** What `agent_attach` kept for a place: read back by `read_place_image`, and listed for a drive. */
+const mockUploads = new Map<string, string>();
+const mockAttachUploads: { path: string; name: string; b64: string }[] = [];
 const mockImageMtime = new Map<string, number>();
 const mockAbsorbedSend = new Set<string>();
 /** The turn a stop made Claude take back, by place path: the transcript keeps it
@@ -1899,7 +1902,8 @@ function mockTurnsAt(repo: string, slug: string) {
     mockTurns.set(key, t);
     return t;
   }
-  if (harness === "claude" && new URLSearchParams(location.search).get("turns") === "images") {
+  // Any harness: the markup drive needs a one-line harness (pi, kimi) with pictures too.
+  if (new URLSearchParams(location.search).get("turns") === "images") {
     t = mockImageTurns(now, mockPlacePath(repo, slug), Number(new URLSearchParams(location.search).get("filler") ?? 0), new URLSearchParams(location.search).get("imgextra") === "1", new URLSearchParams(location.search).get("imgcwd") === "1");
     mockTurns.set(key, t);
     return t;
@@ -5122,6 +5126,15 @@ Phase 3: Frontend pane and mock harness
         throw `in place ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
       }
       const base = rel.split("/").pop() ?? "";
+      // A file `agent_attach` kept in this place reads back as itself.
+      const kept = mockUploads.get(`${place}/${rel}`);
+      if (kept) {
+        const size = b64Bytes(kept);
+        const etag = `1_700_000_000_000-${size}`;
+        if (args.etag === etag) return { b64: "", size, truncated: false, mtime: 1_700_000_000_000, mime: mimes[ext], etag, unchanged: true };
+        mockImageReads.push(`${place}/${rel}`);
+        return { b64: kept, size, truncated: false, mtime: 1_700_000_000_000, mime: mimes[ext], etag, unchanged: false };
+      }
       if (base.startsWith("linked")) throw outside;
       if (base.startsWith("missing")) throw `not found: ${args.path}`;
       const slow = Number(new URLSearchParams(location.search).get("imgslow") ?? 0);
@@ -7163,8 +7176,13 @@ Phase 3: Frontend pane and mock harness
       }
       const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
       const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const stored = `${prefix}${day}-${hex(crypto.getRandomValues(new Uint8Array(8)))}.${ext}`;
+      if (cmd === "agent_attach") {
+        mockUploads.set(`${mockPlacePath(args.repo, args.slug)}/${stored}`, data);
+        mockAttachUploads.push({ path: stored, name, b64: data });
+      }
       return {
-        path: `${prefix}${day}-${hex(crypto.getRandomValues(new Uint8Array(8)))}.${ext}`,
+        path: stored,
         bytes: bin.length, sha256: hex(await crypto.subtle.digest("SHA-256", bin)), kind,
         name: name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, 120) || "attachment",
       };
@@ -8421,6 +8439,8 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   /** `read_place_image` calls that read bytes (the rest were `unchanged`), and
    *  `imageTouched`: the file changed on disk, so its etag moves. */
   imageReads: mockImageReads,
+  /** What `agent_attach` was given and kept, in order (the markup drive reads the PNG). */
+  attachUploads: mockAttachUploads,
   imageTouched(path: string) { mockImageMtime.set(path, Date.now()); },
   /** Fire the backend's shell:exit — the only way to reach the dock's
    * "process exited / Restart shell" state headlessly, since the mock has no

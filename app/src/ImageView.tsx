@@ -57,6 +57,9 @@ export function ImageView({ path, cwd, mime, inline = false, alt = "", onError, 
 }) {
   const [blob, setBlob] = useState<(FileBlob & { mime?: string }) | null>(() => (call ? peekCallImage(call) : place ? peekPlaceImage(place, path, cwd) : null));
   const [err, setErr] = useState<string | null>(null);
+  // Which source the picture on screen came from: the Mark up button is not
+  // drawn for a device on a picture it cannot read (`agent_call_image`).
+  const [viaCall, setViaCall] = useState(!!call);
   const repo = place?.repo, slug = place?.slug, callId = call?.callId, fbId = fallbackCall?.callId;
 
   useEffect(() => {
@@ -64,12 +67,14 @@ export function ImageView({ path, cwd, mime, inline = false, alt = "", onError, 
     setErr(null);
     if (repo !== undefined && slug !== undefined && callId !== undefined) {
       const c = { repo, slug, callId };
+      setViaCall(true);
       setBlob(peekCallImage(c));
       loadCallImage(c)
         .then((b) => { if (alive) setBlob(b); })
         .catch((e) => { if (!alive) return; setBlob(null); setErr(String(e)); onError?.(e); });
     } else if (repo !== undefined && slug !== undefined) {
       // Cached: shown already, and only replaced when the file changed on disk.
+      setViaCall(false);
       setBlob(peekPlaceImage({ repo, slug }, path, cwd));
       loadPlaceImage({ repo, slug }, path, Date.now(), cwd)
         .then((b) => { if (alive) setBlob(b); })
@@ -81,6 +86,7 @@ export function ImageView({ path, cwd, mime, inline = false, alt = "", onError, 
           // (Or says whose tree it is: (main)'s answer for a place's own folder.)
           if (fbId !== undefined && /^(outside this place|in place .+'s tree, not \(main\)'s)/.test(String(e))) {
             const c = { repo, slug, callId: fbId };
+            setViaCall(true);
             setBlob(peekCallImage(c));
             loadCallImage(c)
               .then((b) => { if (alive) setBlob(b); })
@@ -98,5 +104,5 @@ export function ImageView({ path, cwd, mime, inline = false, alt = "", onError, 
     return () => { alive = false; };
   }, [path, cwd, repo, slug, callId, fbId, onError]);
 
-  return <ImagePicture blob={blob} err={err} path={path} mime={mime} inline={inline} alt={alt} enlarge={enlarge} thumb={thumb} errPrefix={errPrefix} size={size} />;
+  return <ImagePicture blob={blob} err={err} path={path} mime={mime} inline={inline} alt={alt} enlarge={enlarge} thumb={thumb} errPrefix={errPrefix} size={size} viaCall={viaCall} />;
 }

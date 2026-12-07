@@ -342,3 +342,15 @@ repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
 | Frontend | `harness.ts`, row mark, dialog + trust note, model picker, Settings → Kimi, the `kimi-mcp` offer, mock place `ledger-sync` | harness-check, offers-check, mock harness (Playwright: panel, setup, offer count); §10 open |
 | Wheel | inline, no alt screen, no mouse mode (measured) | §10 open |
 | Usage | `kimi_usage`: kimi's own `kimi web`, one request, ended; the meter and the launch gate | unit (fake kimi: success, timeout, LAN, 401) + bats (gate) + §9b |
+
+## A marked image (chat image markup) — NOT MEASURED
+
+`kimi` was not installed on the machine that built the feature (2026-12-06), so
+whether it opens a PNG named in an `[attached: <path>]` line is unknown. To measure:
+in a scratch folder with a 320x200 PNG (a red circle and a white square on blue),
+send `Marked up. [attached: <path>]` and ask what the image shows, then read the
+session record for an image part or an image-reading tool call. If it cannot see the
+image from the path, find what does (its image input flag or tool) BEFORE writing any
+kimi-specific path; until then the numbered notes in the message are the whole
+feedback, and the chat says nothing more of the picture.
+

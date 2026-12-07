@@ -12,7 +12,7 @@
 // inside the chat and no dialog, sheet or menu owning the key (useEscape).
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
   dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
@@ -33,13 +33,17 @@ import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands
 import { HARNESS_LABEL, isHarness, type Harness } from "./harness";
 import * as Icons from "./icons";
 import { Markdown } from "./markdown";
-import { ImageView } from "./ImageView";
+import { ImageView, type PlaceRef } from "./ImageView";
 import { chatImageSrc, readImagePath } from "./imgsrc";
 import { chatImageNode } from "./chatImageNode";
 import { useDocPathLinks } from "./useDocPathLinks";
 import { BeforeCommit, useStickToBottom } from "./stickToBottom";
 import { escapeDepth, useEscape } from "./useEscape";
 import { attachedKind, splitAttached } from "./attached";
+import { MarkupContext, type MarkupAsk } from "./markup/context";
+import { MarkupHost } from "./markup/MarkupHost";
+import { sourceName } from "./markup/model";
+import type { MarkupSource } from "./markup/MarkupEditor";
 import "./ChatPane.css";
 
 /** While the agent works, the one visible chat re-reads its turns this often:
@@ -202,6 +206,15 @@ export function ChatPane(props: ChatPaneProps) {
   // "Chat opens on a prompt" case.
   const cardRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // The image markup editor (docs/proposals/chat-image-markup.md): offered on a
+  // place's own chat only. An idea or workspace chat draws no images, a guest's
+  // view is read-only, and neither gives the context a value.
+  const [markup, setMarkup] = useState<MarkupSource | null>(null);
+  const markupOn = !desk && !props.readOnly;
+  const markupAsk = useMemo<MarkupAsk | null>(() => markupOn ? {
+    open: (src) => setMarkup({ ...src, source: sourceName(src.source, root) }),
+    canMarkCall: remoteHost() === null,
+  } : null, [markupOn, root]);
   // The announcer's key (`promptKeyOf`): the card draws a readable prompt only.
   const fp = prompt?.readable ? promptKey : null;
   const seenFp = useRef<string | null>(null);
@@ -314,6 +327,7 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   return (
+    <MarkupContext.Provider value={markupAsk}>
     <div className="chat" data-testid="chat" data-drop="mention" data-drop-provider={provider} data-drop-into="chat" onKeyDown={onKeyDown}>
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="chat-announce"><span key={said.n}>{said.text}</span></div>
       <div className="chat-scrollwrap">
@@ -360,6 +374,10 @@ export function ChatPane(props: ChatPaneProps) {
       {/* Renders nothing: it reads the scroll before each commit (stickToBottom.ts). */}
       <BeforeCommit take={take} />
     </div>
+    {/* A sibling of the chat, not a child: a keydown in the editor must not
+        reach the chat's own handler (Esc there stops the turn). */}
+    {markup && <MarkupHost target={target} harness={reported ?? provider} agent={agent} waiting={!!prompt} src={markup} onClose={() => setMarkup(null)} onAdded={() => setTimeout(() => fieldRef.current?.focus({ preventScroll: true }), 0)} />}
+    </MarkupContext.Provider>
   );
 }
 
@@ -618,7 +636,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
           <div className="chat-bubble chat-bubble-user" role="group"
             aria-label={`You${it.at ? `, ${clockOf(it.at)}` : ""}`} data-testid="chat-user">
             <Markdown src={sent.text} onLink={props.onLink} renderImage={renderImage} />
-            {sent.paths.length > 0 && <SentFiles paths={sent.paths} />}
+            {sent.paths.length > 0 && <SentFiles paths={sent.paths} place={!props.target.ws && !props.target.idea ? { repo: props.target.repo, slug: props.target.slug } : undefined} />}
             {it.cut && <Shortened id={it.turnId} what="message" target={props.target} full={props.full} fullOff={props.fullOff} />}
             {it.midTurn && <p className="chat-bubble-note chat-midturn-caption">Sent while {agent} was working</p>}
           </div>
@@ -668,7 +686,7 @@ function ChatItem(props: { it: Item; agent: string; target: Target; root: string
         <li className="chat-row chat-row-user">
           <div className="chat-bubble chat-bubble-user chat-bubble-pending" data-testid="chat-pending">
             <p>{sent.text}</p>
-            {sent.paths.length > 0 && <SentFiles paths={sent.paths} />}
+            {sent.paths.length > 0 && <SentFiles paths={sent.paths} place={!props.target.ws && !props.target.idea ? { repo: props.target.repo, slug: props.target.slug } : undefined} />}
           </div>
           <p className="chat-status">{it.caughtUp ? "Delivered · check the terminal" : it.p.queued ? `Queued behind ${agent}’s running turn` : `Delivered · waiting for ${agent}`}</p>
         </li>
@@ -702,11 +720,14 @@ const KIND_WORD = { image: "Image", pdf: "PDF", text: "Text file" } as const;
 
 /** The files a sent message named, under its text: the host's names, which
  *  are all the transcript has. The full path is the title. */
-function SentFiles(props: { paths: string[] }) {
+function SentFiles(props: { paths: string[]; place?: PlaceRef }) {
   return (
     <ul className="chat-sent-files" aria-label={props.paths.length === 1 ? "1 attached file" : `${props.paths.length} attached files`} data-testid="chat-sent-files">
       {props.paths.map((p) => (
-        <li key={p} className="chat-sent-file" title={p}>
+        <li key={p} className={"chat-sent-file" + (props.place && attachedKind(p) === "image" ? " has-thumb" : "")} title={p}>
+          {/* A place chat's own upload is the place's file, so it is shown by the one image row
+              (`read_place_image`) and opens the enlarged view, where Mark up is. */}
+          {props.place && attachedKind(p) === "image" && <ImageView path={p} place={props.place} inline thumb enlarge alt={p.split("/").pop()} errPrefix="" />}
           {attachedKind(p) === "image" ? <Icons.Image size={12} className="chat-file-kind" /> : <Icons.FileText size={12} className="chat-file-kind" />}
           <span className="sr-only">{KIND_WORD[attachedKind(p)]}: </span>{p.split("/").pop()}
         </li>

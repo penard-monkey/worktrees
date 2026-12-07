@@ -1578,6 +1578,36 @@ export function addAttachments(t: Target, files: Blob[]): void {
   for (const a of add) void prepareAttachment(path, a, t.ws ? WORKSPACE_ATTACH_MAX : ATTACH_MAX);
 }
 
+/** The text a marked image adds to the draft: after what is already typed, a
+ *  line break between where the harness takes them and a space where it does not
+ *  (docs/proposals/chat-image-markup.md §4.3). */
+export function markupDraft(draft: string, text: string, rules: SendRules): string {
+  return draft.trim() ? `${draft.replace(/\s+$/u, "")}${rules.lineBreaks ? "\n" : " "}${text}` : text;
+}
+
+/** The message box holds nothing: no text, no file (Send now needs this). */
+export function composerEmpty(path: string): boolean {
+  const v = viewOf(path);
+  return !v.draft.trim() && v.attachments.length === 0;
+}
+
+/** Put a marked image in the composer: a chip, ready to upload (it is a PNG the
+ *  editor made, so there is nothing to sniff), and its notes in the draft. The
+ *  upload and the send are `sendDraft`'s, unchanged. Returns why not, in words,
+ *  or null. */
+export function addMarkup(t: Target, file: Blob, name: string, text: string, rules: SendRules): string | null {
+  const v = viewOf(t.path);
+  if (v.sending) return "A message is being sent. Try again in a moment.";
+  if (v.attachOff) return v.attachOff;
+  if (v.attachments.length >= ATTACH_PER_MESSAGE) return `At most ${ATTACH_PER_MESSAGE} files in one message.`;
+  put(t.path, {
+    draft: markupDraft(v.draft, text, rules),
+    attachments: [...v.attachments, { id: nextAttachment++, name, size: file.size, file, state: "ready" }],
+    sendWords: null, stopWords: null, attachWords: null,
+  });
+  return null;
+}
+
 async function prepareAttachment(path: string, a: Attachment, max: number): Promise<void> {
   try {
     const header = new Uint8Array(await a.file.slice(0, 12).arrayBuffer());
