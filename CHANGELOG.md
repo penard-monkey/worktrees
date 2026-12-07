@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **A chat asks for a project, and you approve it in one click** (Workspace chats beta). When a workspace chat needs a repository it does not have, it asks: a url to clone, a new repository's name, or a folder you already have. The request raises a notification (the system's while the app is hidden, a card in the window otherwise), whose **Open** takes you to the chat that asked, where the request waits above its transcript; it is also in the workspace's Overview. **Approve** clones it (or makes it, or adds the folder) into your usual projects folder, registers it and adds it to the workspace, all at once. **Edit…** opens the usual dialog for another name or folder, and **Decline** does nothing. The Overview then says which chat added the project. A chat never clones, makes, removes or unregisters a project on its own, and a url with a password in it, a folder inside another project, the ideas folder or the workspaces folder is refused. Requests made before this version are shown the same way, and are not announced again.
+- **A chat can act on a project the moment it joins the workspace** (Workspace chats beta). It can list its places, start and message lanes and edit plans there at once, without a resume, and reads its files as soon as the engine has updated the workspace's rules. The `workspace` tool says, per project, whether the chat can act on it and read it, and why not.
+- **An idea conversation can carry its idea all the way to running projects** (Ideas beta). Through its own worktrees tools it can edit its idea and its plans, make a plan, make a workspace for the idea, ask you for projects (approved in one click, as above), and hand the work on: message a workspace's chat, or brief lanes itself when the workspace has none. It never starts a workspace chat, and never closes or removes a place.
+
 ### Changed
 
 - **The Plan button and the Plan panel are gone** (Ideas beta). Ideas no longer offers **Make a plan**, a workspace has no Plan tab or plan card on its Overview, and an idea has no plan strip. A plan document still opens from the Ideas drawer and the Ideas window as an ordinary document, marked "plan", with the usual Read, Edit and History, and it can be dragged onto an idea (or an idea onto it) to relate or merge them, like any two ideas. The app no longer reviews, starts or links a plan's work items, and it no longer shows a workspace's plan or sets one. Asking a workspace chat still does all of that: it reads, makes and updates the workspace's plan, and starts its work, as before.
@@ -12,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Fixed
 
 - `worktrees new --brief` given a file path now refuses, before it creates anything, and points to the new `--brief-file <file>|-`, instead of saving the path as the brief. `open` takes `--brief-file` too, as another name for its `--brief`.
+- **A workspace chat could rewrite its own permission rules** (Workspace chats beta). Claude reloads `.claude/settings.json` in the folder it runs in while it runs, and a chat's folder was its own to write, so a chat could grant itself reads its launch did not give it. That file is now the engine's: it is kept current with the workspace's projects, a key you put there is kept, a file the engine cannot read as settings is left alone and the chat is not started until it is fixed, and chats and idea conversations are refused any write under their folder's `.claude/`.
 
 ## [0.58.0] - 2026-12-06
 
