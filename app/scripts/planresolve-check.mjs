@@ -70,5 +70,21 @@ const main = resolutionLine({ ...base, level: "show", how_resolved: "show_path",
 if (!/main's copy/.test(main)) fail(`main scope is not labelled as main's copy: ${main}`);
 else ok("main scope is labelled main's copy, never this place's own plan");
 
+// The project line (main's plan beside a lane's own), sliced the same way.
+const pat = pane.indexOf("export function projectLine(");
+if (pat < 0) { fail("PlanPane.tsx has no projectLine"); }
+else {
+  const pend = pane.indexOf("\n}\n", pat);
+  const pSrc = pane.slice(pat, pend + 2).replace(/^export /, "").replace(/\(p: Pick<[^>]*>\): string \| null/, "(p)");
+  const pjs = (await transformWithEsbuild(`${pSrc}\nexport { projectLine };`, "y.ts", { loader: "ts", format: "esm" })).code;
+  const { projectLine } = await import(`data:text/javascript;base64,${Buffer.from(pjs).toString("base64")}`);
+  if (projectLine({}) !== null || projectLine({ project: null }) !== null) fail("no project must render nothing");
+  const none = projectLine({ project: { rel: null, goal: null, current: null, mtime_ms: 0 } });
+  if (!/no project plan yet/.test(none ?? "")) fail(`a missing main plan: ${none}`);
+  const got = projectLine({ project: { rel: ".planning/orchestrator/task_plan.md", goal: "Ship it", current: "Phase 2", mtime_ms: 1 } });
+  if (got !== "project ((main)'s plan): Ship it · Phase 2") fail(`project line: ${got}`);
+  else ok("the project line is labelled (main)'s and says when there is none");
+}
+
 console.log(bad ? `\n${bad} failure(s)` : "\nall good");
 process.exit(bad ? 1 : 0);

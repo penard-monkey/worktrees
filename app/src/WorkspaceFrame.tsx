@@ -13,7 +13,7 @@ export type Floated = { title: string; show(): void; here(): void };
 
 /** The Ideas tab's side: the linked ideas, the one open marked, and one that is
  *  open and not linked (a followed link). */
-function IdeasSide(props: WsParts & { openId: string | null; openTitle: string | null }) {
+function IdeasSide(props: WsParts & { openId: string | null; openTitle: string | null; openPlan: boolean }) {
   const { ov } = props;
   const ids = ov?.ideas ?? [];
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -36,8 +36,9 @@ function IdeasSide(props: WsParts & { openId: string | null; openTitle: string |
         ))}
         {extra && (
           <li className="wsf-idea on" data-testid="ws-idea-row" data-idea={extra} data-unlinked="">
-            <span className="wsf-idea-open" aria-current>{props.openTitle || "Untitled"}</span>
-            <button className="wsf-link" data-testid="ws-idea-link" title="Link it to this workspace" onClick={() => props.linkIdea(extra)}>Link</button>
+            <span className="wsf-idea-open" aria-current>{props.openTitle || "Untitled"}{props.openPlan && <span className="ws-ov-merged" data-testid="ws-idea-plan" title="A plan document: a chat reads and edits it with its plan tools">plan</span>}</span>
+            {/* A plan is no idea to link (core refuses it). */}
+            {!props.openPlan && <button className="wsf-link" data-testid="ws-idea-link" title="Link it to this workspace" onClick={() => props.linkIdea(extra)}>Link</button>}
           </li>
         )}
       </ul>
@@ -84,6 +85,8 @@ export function WorkspaceFrame(props: {
   floated: Floated | null;
   openId: string | null;
   openTitle: string | null;
+  /** The document open on the Ideas tab is a plan. */
+  openPlan?: boolean;
   docShown: boolean;
   openTab(): void;
   doc: ReactNode;
@@ -102,7 +105,7 @@ export function WorkspaceFrame(props: {
   const pane = tab === "ideas" || tab === "memory";
   const side = !ws ? null
     : tab === "memory" ? props.memory.files
-    : tab === "ideas" && (props.has || props.docShown) ? <IdeasSide {...parts} openId={props.openId} openTitle={props.openTitle} /> : null;
+    : tab === "ideas" && (props.has || props.docShown) ? <IdeasSide {...parts} openId={props.openId} openTitle={props.openTitle} openPlan={!!props.openPlan} /> : null;
   const dockHasBody = !!dock && (!!middle || (!side && tab !== "overview"));
   const host = dockHasBody ? dock : center;
   const room = useTier(host, ROOM);

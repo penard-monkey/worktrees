@@ -185,6 +185,44 @@ pub struct PlanSummary {
     /// file", "main unreadable", or "no task_plan.md in <rel>".
     #[serde(default)]
     pub reason: Option<String>,
+    /// Full planning, a LANE only: (main)'s plan beside the lane's own, read
+    /// from MAIN's working tree (owned-planning §4's `project`, sourced from
+    /// main's `.planning/<orchestrator>/` instead of a `.worktrees.toml` key).
+    /// Never the lane's plan: every surface labels it as main's. Null for
+    /// (main) itself and below full.
+    #[serde(default)]
+    pub project: Option<ProjectPlan>,
+}
+
+/// (main)'s topic under full planning: the project's overall plan, which a
+/// (main) launch points `.active_plan` at when nothing else is pinned.
+pub const ORCHESTRATOR: &str = "orchestrator";
+
+/// (main)'s plan as a lane sees it: one goal and one phase, never the text.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub struct ProjectPlan {
+    /// The plan relative to MAIN's root (`.planning/orchestrator/task_plan.md`);
+    /// null = no project plan yet (none written, or unreadable).
+    pub rel: Option<String>,
+    pub goal: Option<String>,
+    /// The current phase's name, or the plan's `current` line.
+    pub current: Option<String>,
+    /// The main plan's mtime, ms since the epoch; `0` without one.
+    pub mtime_ms: u64,
+}
+
+/// Read (main)'s plan from MAIN's working tree as it is (dirty, any branch;
+/// never `HEAD`), by the owned resolver, then again through `safe_under`
+/// against main's canonical root: a link anywhere on the way is "no project
+/// plan yet", never a read outside the project.
+pub fn project_plan(main_root: &Path) -> ProjectPlan {
+    let r = resolve_owned(main_root);
+    let (Some(rel), Some(_)) = (r.rel, r.abs) else { return ProjectPlan::default() };
+    let Some(file) = crate::safepath::safe_under(main_root, &rel) else { return ProjectPlan::default() };
+    let Some((text, _)) = read_capped(&file) else { return ProjectPlan::default() };
+    let x = extract(&text);
+    let current = current_phase_open(&text, 0).and_then(|(n, _)| clamp(&n, CURRENT_MAX)).or(x.current);
+    ProjectPlan { rel: Some(rel), goal: x.goal.or(x.title), current, mtime_ms: mtime_ms(&file) }
 }
 
 impl PlanSummary {
@@ -483,6 +521,16 @@ pub fn summarize_with(root: &Path, mode: &Mode) -> PlanSummary {
     } else {
         None
     };
+
+    // A lane at full sees (main)'s plan beside its own. Main is found by path
+    // (`main_root_of`), so a place outside `.worktrees/` is its own main.
+    if matches!(mode, Mode::Owned) {
+        let main = crate::planning::main_root_of(root);
+        let here = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        if main != here {
+            out.project = Some(project_plan(&main));
+        }
+    }
 
     let r = resolve(root, mode);
     out.topic = r.topic.clone();
@@ -1408,7 +1456,7 @@ The real goal.
             vec![
                 "brief_lead", "brief_path", "brief_title", "checks_done", "checks_total", "current", "errors",
                 "files", "goal", "how_resolved", "level", "markdown", "mtime_ms", "phases", "plan_path",
-                "plan_rel", "plan_scope", "reason", "source", "title", "topic", "truncated",
+                "plan_rel", "plan_scope", "project", "reason", "source", "title", "topic", "truncated",
             ]
         );
         assert_eq!(v["source"], serde_json::json!("plan"));

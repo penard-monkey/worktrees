@@ -58,7 +58,23 @@ export type PlanSummary = {
   plan_scope: "place" | "main" | null;
   /** Show only, on failure: why nothing is shown. */
   reason: string | null;
+  /** Full, a lane only: (main)'s plan beside this place's own, read from
+   *  MAIN's working tree. `rel` null = no project plan yet. Never this
+   *  place's plan, and labelled as main's wherever it is shown. Optional: an
+   *  older core sends none. */
+  project?: { rel: string | null; goal: string | null; current: string | null; mtime_ms: number } | null;
 };
+
+/** The project line a lane's tab shows above its own plan: (main)'s goal and
+ *  current phase, labelled as main's (owned-planning §2.5.2), or null when
+ *  the summary carries no project (off, show, or (main) itself). */
+export function projectLine(p: Pick<PlanSummary, "project">): string | null {
+  const pr = p.project;
+  if (!pr) return null;
+  if (!pr.rel) return "project: no project plan yet ((main)'s)";
+  const what = pr.goal ?? pr.rel;
+  return `project ((main)'s plan): ${what}${pr.current ? ` · ${pr.current}` : ""}`;
+}
 
 /** One line saying how the plan resolved — only for a project that opted in
  *  (show / full). Off renders exactly as before, so this is null there. Every
@@ -473,9 +489,12 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
   ) : null;
 
   const resLine = plan ? resolutionLine(plan) : null;
+  const projLine = plan ? projectLine(plan) : null;
   const skewLine = plan?.level === "full" ? cliSkew ?? null : null;
-  const resolved = resLine || skewLine ? (
+  const resolved = resLine || projLine || skewLine ? (
     <div className="plan-resolved" data-testid="plan-resolved">
+      {projLine && <div className="plan-resolved-how" data-testid="plan-project"
+        title={plan?.project?.rel ? `(main)'s ${plan.project.rel}, read from main's working tree — not this place's plan` : undefined}>{projLine}</div>}
       {resLine && <div className="plan-resolved-how" title={plan?.plan_path ?? undefined}>{resLine}</div>}
       {skewLine && <div className="plan-resolved-skew" data-testid="plan-skew">{skewLine}</div>}
     </div>

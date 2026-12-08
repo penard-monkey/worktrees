@@ -96,6 +96,7 @@ import { chatReference, mcpWords, needsYouKeys, needsYouWords, pickFor, type Cha
 import { chatActivity, placeActivity, docChips, LAST_VIEW_KEY, lastView, placeWorkspace, placeWorkspaces, PLACE_WS_KEY, placeWsRead, placeWsSet, rollupOf, tabsWith, tabOr, wsCounts, wsFrameOn, wsTabs, type LastView, type Rollup } from "./wsview";
 import { answer, ask, DOCK, FLOAT, take, windowEnv, type Ask, type HandDoc } from "./doc/handoff";
 import { IdeasDrawer } from "./ideas/IdeasDrawer";
+import { shownWs } from "./ideas/opento";
 import { ACT_ASK_KEY } from "./ideas/actrules";
 import type { IdeaTalk } from "./ideas/IdeaChat";
 import { type MainDocApi } from "./doc/MainDocument";
@@ -5829,6 +5830,10 @@ function App() {
   const ideaOut = ideaShown && poppedKeys.has(ideaPaneKey(ideaOpen!));
   useEffect(() => { if (!ideaShown) setIdeaHistory(0); if (!ideaShown || !ideasOn) setIdeaTalk(null); }, [ideaShown, ideasOn]);
   const wsShown = !ideaShown && viewOn && !(selected && sel) && wsOpen ? wsById(wsOpen) : null;
+  /** The workspaces shown in this window, the latest first: the Ideas list
+   *  opens an idea linked to several in the one used last (ideas/opento.ts). */
+  const wsRecent = useRef<string[]>([]);
+  useEffect(() => { if (wsShown) wsRecent.current = shownWs(wsRecent.current, wsShown.id); }, [wsShown?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const mainDocRef = useRef(mainDoc);
   mainDocRef.current = mainDoc;
   /** The document a tab of a workspace shows: a memory file, or the idea
@@ -6093,9 +6098,10 @@ function App() {
    *  not); a plan document, or with no workspace shown, on its own. */
   const openDocHere = (id: string, startIn?: "edit" | "title") => {
     if (!ideasOn) return;
-    // A plan document is no idea a workspace links: it opens on its own, as
-    // from the Ideas drawer (there is no Plan tab since 2026-12-06).
-    if (!wsOpen || ideaDocs.find((d) => d.id === id)?.kind === "plan") { void showIdea(id, startIn); return; }
+    // A plan document is no idea a workspace links: it opens on its own (there
+    // is no Plan tab since 2026-12-06), unless it is the plan of the workspace
+    // shown, where it opens on the Ideas tab as the Ideas list opens it.
+    if (!wsOpen || (ideaDocs.find((d) => d.id === id)?.kind === "plan" && wsById(wsOpen)?.plan !== id)) { void showIdea(id, startIn); return; }
     void showWs(wsOpen, "ideas", { doc: id, startIn });
   };
   // A memory file that is not a text has its preview in the pane's place.
@@ -10141,7 +10147,10 @@ function App() {
           }
           void showIdea(id).then(ok => { if (ok) { setIdeaActRequest({ id, act, n: Date.now() }); setIdeasDrawer(null); } });
         }}
-        open={(id, startIn) => showIdea(id, startIn)}
+        // Into its workspace's Ideas tab; out in a pane window, that window
+        // comes forward instead (showIdea), never a second editor in main.
+        open={(id, startIn, ws) => ws && viewOn && !poppedRef.current.has(ideaPaneKey(id)) ? showWs(ws, "ideas", { doc: id, startIn }) : showIdea(id, startIn)}
+        recent={() => wsRecent.current}
         // Out in a pane window: that window comes forward, never a second editor.
         window={(id) => poppedRef.current.has(ideaPaneKey(id)) ? invoke<boolean>("pane_focus", { key: ideaPaneKey(id) }).then(() => null, (e) => String(e)) : floatHand(ideaHand(id))}
         popOut={canPopOut ? popOutIdea : undefined}

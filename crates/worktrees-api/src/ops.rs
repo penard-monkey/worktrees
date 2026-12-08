@@ -276,6 +276,10 @@ pub struct PlanningProject {
     /// plain read: it is the result of an act, not a property of the repo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exclude: Option<worktrees_core::planning::Exclude>,
+    /// The same act's outcome for the root plan files (`/task_plan.md`,
+    /// `/findings.md`, `/progress.md`), which full planning also excludes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_exclude: Option<worktrees_core::planning::Exclude>,
 }
 
 /// `planning_status`: machine-level, like `cross_project_status` — the global
@@ -298,7 +302,7 @@ pub fn planning_now() -> PlanningStatus {
 }
 
 /// [`planning_now`], carrying the exclude outcomes of the write just made.
-pub fn planning_after(excluded: &[(String, worktrees_core::planning::Exclude)]) -> PlanningStatus {
+pub fn planning_after(excluded: &[(String, worktrees_core::planning::Healed)]) -> PlanningStatus {
     use worktrees_core::planning;
     let g = planning::read_global();
     let reg = worktrees_core::registry::read_lenient();
@@ -312,7 +316,8 @@ pub fn planning_after(excluded: &[(String, worktrees_core::planning::Exclude)]) 
             plan_path: e.plan_path.clone(),
             plan_scope: e.plan_scope,
             effective: planning::effective_from(Some(e), &g).level,
-            exclude: excluded.iter().find(|(r, _)| *r == e.root).map(|(_, x)| x.clone()),
+            exclude: excluded.iter().find(|(r, _)| *r == e.root).map(|(_, h)| h.planning.clone()),
+            root_exclude: excluded.iter().find(|(r, _)| *r == e.root).map(|(_, h)| h.root_files.clone()),
         })
         .collect();
     let cli = worktrees_core::plancmd::probe_cli();
@@ -343,8 +348,10 @@ pub fn set_planning_default(default: String) -> Result<PlanningStatus, String> {
     };
     let (_, swept) = worktrees_core::planning::set_global(d)?;
     applog("info", &format!("planning default = {default}"));
-    for (e, x) in &swept {
-        applog("info", &format!("{}: {}", e.name, x.words()));
+    for (e, h) in &swept {
+        for (t, x) in h.each() {
+            applog("info", &format!("{}: {}", e.name, x.words_for(t)));
+        }
     }
     let swept: Vec<_> = swept.into_iter().map(|(e, x)| (e.root, x)).collect();
     Ok(planning_after(&swept))
@@ -376,8 +383,8 @@ pub fn set_project_planning(
     let e = &set.entry;
     applog("info", &format!("planning {} = {}", e.name, e.planning.map(Level::as_str).unwrap_or("inherit")));
     let excluded: Vec<_> = set.exclude.iter().map(|x| (e.root.clone(), x.clone())).collect();
-    if let Some(x) = &set.exclude {
-        applog("info", &format!("{}: {}", e.name, x.words()));
+    for (t, x) in set.exclude.iter().flat_map(worktrees_core::planning::Healed::each) {
+        applog("info", &format!("{}: {}", e.name, x.words_for(t)));
     }
     Ok(planning_after(&excluded))
 }
