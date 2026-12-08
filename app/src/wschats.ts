@@ -242,9 +242,9 @@ export function mcpWords(status: { state?: string | null; worktrees_bin?: string
   switch (status.state) {
     case "installed": case "elsewhere": case "not-applicable": case undefined: case null: return null;
     case "read-only":
-      return `Read-only worktrees tools: the worktrees command-line tool was not found, so this ${noun} runs on Claude's own read-only server and cannot start lanes or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+      return `Read-only worktrees tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, runs on Claude's own read-only server and cannot start lanes or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
     default:
-      return `No worktrees tools: the worktrees command-line tool was not found, so this ${noun} cannot start lanes, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+      return `No worktrees tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, cannot start lanes, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
   }
 }
 
