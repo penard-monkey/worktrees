@@ -94,9 +94,17 @@ fn head_line() -> String {
     )
 }
 
+/// Measured on planning-with-files 2.37.0: `init-session.sh` with no name
+/// writes the three files at the cwd (the place root, which only worktrees'
+/// exclude lines hide), and with a name writes `.planning/<date>-<name>/` and
+/// repoints `.active_plan` there, away from the topic `new` made. So the one
+/// way that lands in this folder is to write the files there directly; the
+/// skill's `resolve-plan-dir.sh` then finds them through `.active_plan`.
 fn pending_line(topic: &str) -> String {
     format!(
-        "Your plan for this place goes in `.planning/{topic}/` (task_plan.md, findings.md, progress.md). Use the planning-with-files skill if you have it."
+        "Your plan for this place goes in `.planning/{topic}/` (task_plan.md, findings.md, progress.md), not at the place root, \
+         where git would commit them. With the planning-with-files skill, create the three files in that folder yourself: its \
+         init-session.sh writes to the root, or to a new dated folder when given a name."
     )
 }
 
@@ -412,13 +420,15 @@ fn cmd_default(ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
             ui.info(&format!("planning default: {}", args[0]));
             // Every project the default now makes full, said only where
             // something happened or could not: an already-ignored one is quiet.
-            for (e, x) in &swept {
-                match x {
-                    planning::Exclude::Added => ui.info(&format!("{}: {}", e.name, x.words())),
-                    planning::Exclude::Tracked | planning::Exclude::Failed { .. } => {
-                        ui.warn(&format!("{}: {}", e.name, x.words()))
+            for (e, h) in &swept {
+                for (t, x) in h.each() {
+                    match x {
+                        planning::Exclude::Added => ui.info(&format!("{}: {}", e.name, x.words_for(t))),
+                        planning::Exclude::Tracked | planning::Exclude::Failed { .. } => {
+                            ui.warn(&format!("{}: {}", e.name, x.words_for(t)))
+                        }
+                        planning::Exclude::Ignored | planning::Exclude::Listed => {}
                     }
-                    planning::Exclude::Ignored | planning::Exclude::Listed => {}
                 }
             }
             0
@@ -485,11 +495,12 @@ fn cmd_level(ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
         Ok(set) => {
             let e = &set.entry;
             ui.info(&format!("'{}': planning {}", e.name, e.planning.map(Level::as_str).unwrap_or("inherits your default")));
-            match &set.exclude {
-                Some(x @ planning::Exclude::Added) => ui.info(&x.words()),
-                Some(x @ (planning::Exclude::Tracked | planning::Exclude::Failed { .. })) => ui.warn(&x.words()),
-                Some(x @ (planning::Exclude::Ignored | planning::Exclude::Listed)) => ui.plain(&x.words()),
-                None => {}
+            for (t, x) in set.exclude.iter().flat_map(planning::Healed::each) {
+                match x {
+                    planning::Exclude::Added => ui.info(&x.words_for(t)),
+                    planning::Exclude::Tracked | planning::Exclude::Failed { .. } => ui.warn(&x.words_for(t)),
+                    planning::Exclude::Ignored | planning::Exclude::Listed => ui.plain(&x.words_for(t)),
+                }
             }
             0
         }
@@ -544,6 +555,11 @@ mod tests {
     fn pending_names_where_and_invalid_names_nothing() {
         let t = session_text(&summary(Some(Resolved::Pending), None, Some("lane")));
         assert!(t.contains("goes in `.planning/lane/`"), "{t}");
+        // The skill's own default is the place root, which nothing ignores:
+        // the line rules it out and says how to start a plan with the skill.
+        assert!(t.contains("not at the place root"), "{t}");
+        assert!(t.contains("create the three files in that folder yourself"), "{t}");
+        assert!(t.contains("init-session.sh"), "{t}");
         assert!(!t.contains("Plan:"));
         let t = session_text(&summary(Some(Resolved::InvalidPointer), None, None));
         assert!(t.contains("`.active_plan` is not usable"), "{t}");

@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- **Full planning keeps a lane's plan files out of git wherever it writes them.** The planning-with-files skill writes `task_plan.md`, `findings.md` and `progress.md` at the root of a place unless told otherwise, and nothing ignored them there, so `git add -A` committed them. A project on full planning now also gets `/task_plan.md`, `/findings.md` and `/progress.md` in its `.git/info/exclude` (local, never committed), wherever `/.planning/` is added: the setting, `new`, and every launch, so a project already on full gets them on its next launch. Files the repo already tracks are left alone and said to be the repo's own. The start-up line now says the plan goes in `.planning/<topic>/` and not at the place root, and how to start one there with the skill. `worktrees doctor` names plan files at a place's root that git would commit, and the `mv` that fixes them.
+- An idea conversation and a workspace chat are told, when they brief a lane, that its plan files go in `.planning/<its slug>/` and stay out of commits (Ideas and Workspace chats betas).
+
 ## [0.59.0] - 2026-12-07
 
 ### Added

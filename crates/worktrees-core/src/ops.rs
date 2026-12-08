@@ -1083,13 +1083,16 @@ pub fn opener_plan(
 /// Say what an exclude write came to — only when it wrote or failed; an
 /// already-ignored `.planning/` is the normal case after the first time. A
 /// tracked one is quiet here because it is said elsewhere: by the setting that
-/// made the project full, and by `new`'s own tracked-files warning.
-fn report_exclude(ui: &mut dyn Ui, x: &crate::planning::Exclude) {
+/// made the project full, and by `new`'s own tracked-files warning (and a
+/// tracked root plan file is the repo's own, said by the setting alone).
+fn report_exclude(ui: &mut dyn Ui, h: &crate::planning::Healed) {
     use crate::planning::Exclude;
-    match x {
-        Exclude::Added => ui.info(&x.words()),
-        Exclude::Failed { .. } => ui.warn(&x.words()),
-        Exclude::Ignored | Exclude::Listed | Exclude::Tracked => {}
+    for (t, x) in h.each() {
+        match x {
+            Exclude::Added => ui.info(&x.words_for(t)),
+            Exclude::Failed { .. } => ui.warn(&x.words_for(t)),
+            Exclude::Ignored | Exclude::Listed | Exclude::Tracked => {}
+        }
     }
 }
 
@@ -3060,6 +3063,57 @@ fn guidance_findings(p: &Project) -> Vec<Finding> {
     }
 }
 
+/// Full planning's safety net, checked: plan files at a place's root that
+/// git would commit (the exclude lines `new` and every launch write can be
+/// beaten by a negation, or not written yet on a place nobody has launched
+/// since). Only at full: under show or off a root plan is the user's layout.
+fn plan_file_findings(p: &Project, scanned: &[(String, String)]) -> Vec<Finding> {
+    if crate::planning::effective(&p.main_root).level != crate::planning::Level::Full {
+        return Vec::new();
+    }
+    plan_file_findings_in(scanned)
+}
+
+fn plan_file_findings_in(scanned: &[(String, String)]) -> Vec<Finding> {
+    scanned
+        .iter()
+        .filter_map(|(slug, dir)| {
+            let seen = root_plan_files_seen(dir);
+            if seen.is_empty() {
+                return None;
+            }
+            // Its valid `.active_plan` topic, never an invalid pointer's text.
+            let topic = crate::plan::resolve(Path::new(dir), &crate::plan::Mode::Owned)
+                .topic
+                .unwrap_or_else(|| if slug == "(main)" { "<topic>".into() } else { slug.clone() });
+            let names = seen.join(" ");
+            Some(
+                Finding::warn(
+                    Code::PlanFilesNotIgnored,
+                    format!(
+                        "{} at this place's root {} not ignored by git, so `git add -A` would commit {}. Full planning keeps a \
+                         place's plan in .planning/{topic}/: move {} there (`mv -n {names} .planning/{topic}/`).",
+                        seen.join(", "),
+                        if seen.len() == 1 { "is" } else { "are" },
+                        if seen.len() == 1 { "it" } else { "them" },
+                        if seen.len() == 1 { "it" } else { "them" },
+                    ),
+                )
+                .at_place(slug.clone()),
+            )
+        })
+        .collect()
+}
+
+/// Which of the root plan files at `dir`'s root git lists as untracked and
+/// not ignored — exactly what `git status` would show and `git add -A` take.
+fn root_plan_files_seen(dir: &str) -> Vec<&'static str> {
+    let mut args = vec!["ls-files", "--others", "--exclude-standard", "--"];
+    args.extend(crate::planning::ROOT_PLAN_FILES);
+    let Some(out) = git::git_out(dir, &args) else { return Vec::new() };
+    crate::planning::ROOT_PLAN_FILES.into_iter().filter(|f| out.lines().any(|l| l.trim() == *f)).collect()
+}
+
 pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // Every scan stops at `--`: a place NAMED `--pi` is a name (`argv`).
     let (opts, rest) = crate::argv::split_options(args);
@@ -3523,6 +3577,17 @@ fn doctor_config(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     } else {
         guidance_findings(p)
     };
+    // Plan files a lane left at its place's root, at full planning only. Per
+    // place, so a named run asks about that place alone; (main) on a whole run.
+    let plan_files = if config_only || hub_copy.is_some() {
+        Vec::new()
+    } else {
+        let mut scanned: Vec<(String, String)> = targets.iter().map(|d| (basename(d), d.clone())).collect();
+        if names.is_empty() {
+            scanned.insert(0, ("(main)".to_string(), p.main_root.clone()));
+        }
+        plan_file_findings(p, &scanned)
+    };
 
     let cfg = match load_project_config(p, ui) {
         Ok(c) => c,
@@ -3540,7 +3605,8 @@ fn doctor_config(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             scanned.insert(0, ("(main)".to_string(), p.main_root.clone()));
             session_findings(p, &scanned)
         };
-        let report = Report::new(hub_copy.into_iter().chain(skipped).chain(strays).chain(guidance).chain(sessions).collect());
+        let report =
+            Report::new(hub_copy.into_iter().chain(skipped).chain(strays).chain(guidance).chain(plan_files).chain(sessions).collect());
         if json {
             emit_report(ui, &report);
         } else if report.is_empty() {
@@ -3606,6 +3672,7 @@ fn doctor_config(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
 
     findings.extend(strays);
     findings.extend(guidance);
+    findings.extend(plan_files);
 
     if strict {
         // `--strict` is what lets a copy the source has moved past — or a
@@ -5126,5 +5193,51 @@ mod tests {
         assert!(write_brief(&wt2.to_string_lossy(), "do the thing").is_err());
         assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "followed the .planning link");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Doctor names root plan files git would commit, and only those: an
+    /// ignored one, a tracked one and one below the root are not its business.
+    #[test]
+    fn doctor_names_root_plan_files_git_would_commit() {
+        let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let repo = tmp.join(format!("wtops-planfiles-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(repo.join(".planning/lane")).unwrap();
+        let git = |args: &[&str]| {
+            assert!(repo.starts_with(&tmp) && !repo.as_os_str().is_empty(), "refusing git outside $TMP");
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.excludesFile=/dev/null"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "core.excludesFile", "/dev/null"]);
+        std::fs::write(repo.join(".planning/.active_plan"), "lane\n").unwrap();
+        std::fs::write(repo.join(".git/info/exclude"), "/.planning/\n").unwrap();
+        let dir = repo.to_string_lossy().into_owned();
+        let scanned = vec![("lane".to_string(), dir.clone())];
+        assert!(plan_file_findings_in(&scanned).is_empty(), "nothing at the root yet");
+
+        std::fs::write(repo.join("task_plan.md"), "# p\n").unwrap();
+        std::fs::write(repo.join("progress.md"), "# p\n").unwrap();
+        std::fs::create_dir_all(repo.join("docs")).unwrap();
+        std::fs::write(repo.join("docs/findings.md"), "# not a root file\n").unwrap();
+        let f = plan_file_findings_in(&scanned);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert_eq!((f[0].code, f[0].severity, f[0].place.as_deref()), (Code::PlanFilesNotIgnored, Severity::Warn, Some("lane")));
+        assert!(f[0].message.starts_with("task_plan.md, progress.md at this place's root are not ignored"), "{}", f[0].message);
+        assert!(f[0].message.contains("`mv -n task_plan.md progress.md .planning/lane/`"), "names the fix: {}", f[0].message);
+
+        // Tracked: the repo's own. Ignored: what full planning's line does.
+        git(&["add", "progress.md"]);
+        git(&["commit", "-qm", "t"]);
+        std::fs::write(repo.join(".git/info/exclude"), "/.planning/\n/task_plan.md\n").unwrap();
+        assert!(plan_file_findings_in(&scanned).is_empty(), "{:?}", plan_file_findings_in(&scanned));
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }

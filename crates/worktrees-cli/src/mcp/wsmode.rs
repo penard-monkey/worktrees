@@ -325,7 +325,7 @@ impl WsMode {
                         "project": { "type": "string", "description": "A project of this workspace, as `workspace` names it." },
                         "branch": { "type": "string" },
                         "base": { "type": "string", "description": "Base ref for a new branch. Optional." },
-                        "brief": { "type": "string", "description": "The agent's task, as markdown: goal, deliverable, rules, when to stop and report." },
+                        "brief": { "type": "string", "description": "The agent's task, as markdown: goal, deliverable, rules, when to stop and report. Tell the lane its plan files (task_plan.md, findings.md, progress.md) go in .planning/<its slug>/ and stay out of commits." },
                         "provider": { "type": "string", "enum": worktrees_core::provider::ids(), "description": "Agent to start. Omit for the project's AI command." },
                         "model": { "type": "string", "description": "The agent's model. Optional." },
                         "spare": { "type": "boolean", "description": "Also open a spare shell pane. Default false." },
@@ -397,7 +397,7 @@ impl WsMode {
                 "title": { "type": "string", "description": "The item's title: one line, new in the plan." },
                 "project": { "type": "string", "description": "A project of this workspace, as `workspace` names it." },
                 "branch": { "type": "string", "description": "The branch the place would get." },
-                "brief": { "type": "string", "description": "The brief, markdown: the whole handover the lane's agent gets." },
+                "brief": { "type": "string", "description": "The brief, markdown: the whole handover the lane's agent gets. Tell the lane its plan files (task_plan.md, findings.md, progress.md) go in .planning/<its slug>/ and stay out of commits." },
                 "ai": { "type": "string", "description": "Optional: the harness to start (claude, codex, …)." },
                 "model": { "type": "string", "description": "Optional: the model to start it with." }
             });

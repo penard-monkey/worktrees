@@ -436,7 +436,7 @@ impl IdeaMode {
                         "project": { "type": "string", "description": "A project of the idea's workspaces, as `idea` names it." },
                         "branch": { "type": "string" },
                         "base": { "type": "string", "description": "Base ref for a new branch. Optional." },
-                        "brief": { "type": "string", "description": "The agent's task, as markdown: goal, deliverable, rules, when to stop and whom to report to." },
+                        "brief": { "type": "string", "description": "The agent's task, as markdown: goal, deliverable, rules, when to stop and whom to report to. Tell the lane its plan files (task_plan.md, findings.md, progress.md) go in .planning/<its slug>/ and stay out of commits." },
                         "provider": { "type": "string", "enum": worktrees_core::provider::ids(), "description": "Agent to start. Omit for the project's AI command." },
                         "model": { "type": "string", "description": "The agent's model. Optional." },
                         "spare": { "type": "boolean", "description": "Also open a spare shell pane. Default false." },
