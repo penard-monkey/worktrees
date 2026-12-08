@@ -5,7 +5,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::os::fd::AsRawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::sanitize_prefix;
 use crate::diag::{Code, Finding, Report, Severity};
@@ -173,11 +173,30 @@ fn deferred_opener(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch) -> 
 /// line (or whose exclude was hand-edited since) heals on its next launch,
 /// (main)'s included — and (main) is where `.planning/orchestrator/` is
 /// written before any place exists.
+/// What a launch at full writes. (main) keeps the PROJECT's plan, which lanes
+/// see beside their own: its launch points `.active_plan` at `orchestrator`
+/// (and makes the folder) when nothing is pinned yet. `write_plan_pointer`
+/// heals the exclude first and never overwrites a pointer, which (main) may
+/// have chosen. A lane's pointer is `new`'s to write, so a lane only heals.
+fn full_planning_writes(p: &Project, ui: &mut dyn Ui, wt: &str) {
+    if is_main_root(p, wt) {
+        write_plan_pointer(p, ui, wt, crate::plan::ORCHESTRATOR);
+    } else {
+        report_exclude(ui, &crate::planning::heal(&p.git_common, wt));
+    }
+}
+
+/// Whether `wt` is the project's main checkout, by canonical path.
+fn is_main_root(p: &Project, wt: &str) -> bool {
+    let canon = |q: &str| std::fs::canonicalize(q).unwrap_or_else(|_| PathBuf::from(q));
+    canon(wt) == canon(&p.main_root)
+}
+
 fn planning_for(p: &Project, ui: &mut dyn Ui, wt: &str, launch: &crate::profile::AiLaunch) -> Vec<String> {
     if crate::planning::effective(&p.main_root).level != crate::planning::Level::Full {
         return Vec::new();
     }
-    report_exclude(ui, &crate::planning::heal(&p.git_common, wt));
+    full_planning_writes(p, ui, wt);
     let Some(adapter) = crate::harness::for_cmd(&launch.cmd).filter(|_| !launch.cmd.is_empty()) else {
         return Vec::new();
     };
@@ -5239,5 +5258,32 @@ mod tests {
         std::fs::write(repo.join(".git/info/exclude"), "/.planning/\n/task_plan.md\n").unwrap();
         assert!(plan_file_findings_in(&scanned).is_empty(), "{:?}", plan_file_findings_in(&scanned));
         let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    /// A (main) launch at full points `.active_plan` at `orchestrator` and
+    /// makes the folder, once, never over a pointer (main) chose; a lane's
+    /// launch writes no pointer.
+    #[test]
+    fn a_main_launch_at_full_points_at_the_orchestrator_plan_once() {
+        let base = scratch_repo("orchestrator");
+        let p = Project::discover(&base).expect("a repo");
+        let main = p.main_root.clone();
+        let mut ui = crate::ui::CaptureUi::default();
+        full_planning_writes(&p, &mut ui, &main);
+        assert_eq!(std::fs::read_to_string(base.join(".planning/.active_plan")).unwrap(), "orchestrator\n");
+        assert!(base.join(".planning/orchestrator").is_dir());
+        assert!(ui.lines.join("\n").contains("plan: .planning/orchestrator/"), "{:?}", ui.lines);
+
+        // (main) repointed itself: the next launch leaves it alone.
+        std::fs::write(base.join(".planning/.active_plan"), "goals\n").unwrap();
+        full_planning_writes(&p, &mut crate::ui::CaptureUi::default(), &main);
+        assert_eq!(std::fs::read_to_string(base.join(".planning/.active_plan")).unwrap(), "goals\n");
+
+        // A lane's launch heals and writes no pointer.
+        let lane = base.join(".worktrees/lane");
+        std::fs::create_dir_all(&lane).unwrap();
+        full_planning_writes(&p, &mut crate::ui::CaptureUi::default(), &lane.to_string_lossy());
+        assert!(!lane.join(".planning").exists(), "a lane's pointer is new's to write");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

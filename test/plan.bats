@@ -94,6 +94,24 @@ put() { mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "${3:-# plan}" > "$1/$2"; }
   [ "$(grep -c '^/.planning/$' "$REPO/.git/info/exclude")" -eq 1 ]
 }
 
+@test "plan: a launch at full excludes the root plan files, and git stops listing them" {
+  level full
+  run_wt new feat-r --no-install --no-attach
+  [ "$status" -eq 0 ]
+  # a project on full from before the root lines existed
+  printf '/.planning/\n' > "$REPO/.git/info/exclude"
+  for f in task_plan.md findings.md progress.md; do echo x > "$REPO/.worktrees/feat-r/$f"; done
+  run git -C "$REPO/.worktrees/feat-r" status --porcelain
+  grep -qF '?? task_plan.md' <<<"$output"
+  run_wt close feat-r
+  run_wt open feat-r --no-attach
+  [ "$status" -eq 0 ]
+  grep -qF 'planning: added the root plan files' <<<"$output"
+  for f in task_plan.md findings.md progress.md; do [ "$(grep -cx "/$f" "$REPO/.git/info/exclude")" -eq 1 ]; done
+  run git -C "$REPO/.worktrees/feat-r" status --porcelain
+  [ -z "$output" ]
+}
+
 @test "plan: a tracked .planning/ never gets the exclude line, from the default, new or a launch" {
   ( cd "$REPO" && mkdir -p .planning/orchestrator && echo '# goals' > .planning/orchestrator/task_plan.md \
       && git add -f .planning && git commit -qm tracked && git push -q origin main )

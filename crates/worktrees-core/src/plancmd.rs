@@ -100,12 +100,43 @@ fn head_line() -> String {
 /// repoints `.active_plan` there, away from the topic `new` made. So the one
 /// way that lands in this folder is to write the files there directly; the
 /// skill's `resolve-plan-dir.sh` then finds them through `.active_plan`.
-fn pending_line(topic: &str) -> String {
+///
+/// It is an obligation, not a suggestion (the owner, 2026-12-07: lanes on
+/// full planning wrote no plan at all under "use the skill if you have it").
+/// (main)'s version says what the PROJECT plan holds, because lanes read it.
+fn pending_line(topic: &str, main: bool) -> String {
+    let what = if main {
+        "You are (main): you MUST keep the project's plan in this folder — the overall goal (from the idea or the README), \
+         each lane and what it is for, and their status. Lanes see its goal and current phase."
+    } else {
+        "You MUST write it before you start the work, and keep it current."
+    };
     format!(
         "Your plan for this place goes in `.planning/{topic}/` (task_plan.md, findings.md, progress.md), not at the place root, \
-         where git would commit them. With the planning-with-files skill, create the three files in that folder yourself: its \
-         init-session.sh writes to the root, or to a new dated folder when given a name."
+         where git would commit them. {what} With the planning-with-files skill, create the three files in that folder \
+         yourself: its init-session.sh writes to the root, or to a new dated folder when given a name."
     )
+}
+
+/// (main)'s reminder at session start once its plan exists.
+const MAIN_KEEP_LINE: &str =
+    "You are (main): keep this project plan current — the overall goal, each lane and what it is for, and their status. Lanes see its goal and current phase.";
+
+/// Lines of (main)'s plan a lane sees, labelled as main's (owned-planning
+/// §2.5.2: never presented as the lane's own). A few lines, each clipped.
+fn project_lines(s: &PlanSummary) -> Vec<String> {
+    let Some(p) = &s.project else { return Vec::new() };
+    let Some(rel) = &p.rel else {
+        return vec!["Project plan ((main)'s): no project plan yet.".into()];
+    };
+    let mut out = vec![format!("Project plan: (main)'s `{rel}`, read from main — the project's, not this lane's plan.")];
+    if let Some(g) = &p.goal {
+        out.push(format!("Project goal: {}", clip(g, 200)));
+    }
+    if let Some(c) = &p.current {
+        out.push(format!("Project phase: {}", clip(c, 120)));
+    }
+    out
 }
 
 const INVALID_LINE: &str = "`.active_plan` is not usable — fix or remove it.";
@@ -165,16 +196,27 @@ fn plan_line(s: &PlanSummary) -> Option<String> {
 /// What the session hook prints for this summary. Pure, so it is tested
 /// against the same summaries the tab renders.
 pub fn session_text(s: &PlanSummary) -> String {
+    session_text_as(s, false)
+}
+
+/// [`session_text`] for (main) (`main`) or a lane. The project section comes
+/// right after the head, so the budget cut takes the lane's progress tail
+/// first, never main's goal.
+pub fn session_text_as(s: &PlanSummary, main: bool) -> String {
     let mut out = vec![head_line()];
     match s.how_resolved {
-        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""))),
+        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""), main)),
         Some(Resolved::InvalidPointer) => out.push(INVALID_LINE.into()),
         None if s.source != plan::Source::Plan => {
             out.push("No plan for this place yet (there is no `.planning/.active_plan` and no root task_plan.md).".into())
         }
         _ => {}
     }
+    out.extend(project_lines(s));
     if let Some(l) = plan_line(s) {
+        if main {
+            out.push(MAIN_KEEP_LINE.into());
+        }
         out.push(l);
         if let Some(md) = s.markdown.as_deref() {
             if let Some((name, open)) = plan::current_phase_open(md, OPEN_BOXES_MAX) {
@@ -198,12 +240,17 @@ pub fn session_text(s: &PlanSummary) -> String {
 
 /// What the prompt hook prints when the plan or progress changed.
 pub fn prompt_text(s: &PlanSummary) -> String {
+    prompt_text_as(s, false)
+}
+
+pub fn prompt_text_as(s: &PlanSummary, main: bool) -> String {
     let mut out = vec![head_line()];
     match s.how_resolved {
-        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""))),
+        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""), main)),
         Some(Resolved::InvalidPointer) => out.push(INVALID_LINE.into()),
         _ => {}
     }
+    out.extend(project_lines(s));
     if let Some(l) = plan_line(s) {
         out.push(l);
         let cur = s.markdown.as_deref().and_then(|md| plan::current_phase_open(md, 0)).map(|(n, _)| n).or(s.current.clone());
@@ -232,8 +279,11 @@ pub fn fingerprint(s: &PlanSummary) -> String {
     };
     let plan = s.plan_path.as_deref().map(PathBuf::from);
     let progress = plan.as_ref().map(|p| p.with_file_name("progress.md"));
+    // (main)'s plan moving is a change for a lane too: its goal or phase is
+    // what the lane is told.
+    let project = s.project.as_ref().map(|p| format!("{}:{}", p.rel.as_deref().unwrap_or("-"), p.mtime_ms)).unwrap_or_else(|| "-".into());
     format!(
-        "{:?}|{}|{}|{}|{}",
+        "{:?}|{}|{}|{}|{}|{project}",
         s.how_resolved,
         s.plan_rel.as_deref().unwrap_or("-"),
         s.topic.as_deref().unwrap_or("-"),
@@ -306,13 +356,14 @@ pub fn hook_output(event: &str, cwd: &Path, session_id: Option<&str>, cache: Opt
     if eff.level != Level::Full {
         return None;
     }
+    let is_main = root == main;
     match event {
         "session" => {
             if let (Some(dir), Some(id)) = (cache, session_id) {
                 prune(dir);
                 let _ = remember(dir, id, &fingerprint(&s));
             }
-            Some(session_text(&s))
+            Some(session_text_as(&s, is_main))
         }
         "prompt" => {
             // No session id, no way to say "changed since you last saw it":
@@ -321,7 +372,7 @@ pub fn hook_output(event: &str, cwd: &Path, session_id: Option<&str>, cache: Opt
             if s.how_resolved.is_none() || !remember(dir, id, &fingerprint(&s)) {
                 return None;
             }
-            Some(prompt_text(&s))
+            Some(prompt_text_as(&s, is_main))
         }
         _ => None,
     }
@@ -560,6 +611,13 @@ mod tests {
         assert!(t.contains("not at the place root"), "{t}");
         assert!(t.contains("create the three files in that folder yourself"), "{t}");
         assert!(t.contains("init-session.sh"), "{t}");
+        // A lane MUST plan (the owner, 2026-12-07); (main) keeps the project's.
+        assert!(t.contains("You MUST write it before you start the work, and keep it current."), "{t}");
+        let m = session_text_as(&summary(Some(Resolved::Pending), None, Some("orchestrator")), true);
+        assert!(m.contains("goes in `.planning/orchestrator/`"), "{m}");
+        assert!(m.contains("you MUST keep the project's plan in this folder"), "{m}");
+        assert!(m.contains("each lane and what it is for, and their status"), "{m}");
+        assert!(!m.contains("You MUST write it before"), "the lane's line is not (main)'s: {m}");
         assert!(!t.contains("Plan:"));
         let t = session_text(&summary(Some(Resolved::InvalidPointer), None, None));
         assert!(t.contains("`.active_plan` is not usable"), "{t}");
@@ -588,5 +646,57 @@ mod tests {
         assert!(remember(&d, "s2", "b"), "per session");
         assert!(!cache_key("../../etc").contains('/'));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A lane at full sees (main)'s goal and phase beside its own plan, read
+    /// from MAIN's tree and labelled as main's; a missing or unreadable main
+    /// plan is "no project plan yet". (main) itself carries no project.
+    #[test]
+    fn a_lane_sees_mains_plan_and_says_when_there_is_none() {
+        let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let base = tmp.join(format!("wtplancmd-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("repo");
+        let lane = main.join(".worktrees/lane");
+        std::fs::create_dir_all(lane.join(".planning/lane")).unwrap();
+        std::fs::write(lane.join(".planning/.active_plan"), "lane\n").unwrap();
+        std::fs::write(lane.join(".planning/lane/task_plan.md"), "# Lane\n\n## Goal\nShip the lane bit.\n").unwrap();
+
+        // No project plan yet: main has no .planning at all.
+        let s = plan::summarize_with(&lane, &plan::Mode::Owned);
+        let t = session_text(&s);
+        assert!(t.contains("Project plan ((main)'s): no project plan yet."), "{t}");
+        assert!(prompt_text(&s).contains("no project plan yet"), "the prompt hook too");
+
+        // Main's plan, written in main's working tree.
+        std::fs::create_dir_all(main.join(".planning/orchestrator")).unwrap();
+        std::fs::write(main.join(".planning/.active_plan"), "orchestrator\n").unwrap();
+        std::fs::write(
+            main.join(".planning/orchestrator/task_plan.md"),
+            "# Potluck\n\n## Goal\nA potluck player for the whole family.\n\n## Phases\n\n### Phase 2: Lanes\n- [ ] audio lane\n- **Status:** in_progress\n",
+        )
+        .unwrap();
+        let before = fingerprint(&s);
+        let s = plan::summarize_with(&lane, &plan::Mode::Owned);
+        assert_ne!(fingerprint(&s), before, "main's plan appearing is a change for the prompt hook");
+        let p = s.project.as_ref().expect("a lane carries main's plan");
+        assert_eq!(p.rel.as_deref(), Some(".planning/orchestrator/task_plan.md"));
+        let t = session_text(&s);
+        assert!(t.contains("Project plan: (main)'s `.planning/orchestrator/task_plan.md`, read from main — the project's, not this lane's plan."), "{t}");
+        assert!(t.contains("Project goal: A potluck player for the whole family."), "{t}");
+        assert!(t.contains("Project phase: Phase 2: Lanes"), "{t}");
+        assert!(t.contains("Plan: `.planning/lane/task_plan.md`"), "the lane's own plan is still its plan: {t}");
+        assert!(prompt_text(&s).contains("Project goal: A potluck player"), "the prompt hook too");
+
+        // Unreadable: main's plan folder is a link (here, to a real plan).
+        let elsewhere = base.join("elsewhere");
+        std::fs::rename(main.join(".planning/orchestrator"), &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, main.join(".planning/orchestrator")).unwrap();
+        let s = plan::summarize_with(&lane, &plan::Mode::Owned);
+        assert!(session_text(&s).contains("no project plan yet"), "followed a link: {}", session_text(&s));
+
+        // (main) is not a lane: no project section.
+        assert_eq!(plan::summarize_with(&main, &plan::Mode::Owned).project, None);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
