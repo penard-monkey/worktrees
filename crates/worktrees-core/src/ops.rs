@@ -162,6 +162,33 @@ fn deferred_opener(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch) -> 
     )
 }
 
+/// What a launch at full writes. (main) keeps the PROJECT's plan, which lanes
+/// see beside their own: its launch points `.active_plan` at `orchestrator`
+/// (and makes the folder) when nothing is pinned yet. `write_plan_pointer`
+/// heals the exclude first and never overwrites a pointer, which (main) may
+/// have chosen. A lane's pointer is `new`'s to write, so a lane only heals.
+///
+/// A COMMITTED `.planning/` in main is the repo's, not ours: an untracked
+/// pointer there would sit in `git status` on the default branch, and
+/// info/exclude cannot hide a tracked folder. So (main) then only heals, and
+/// warns as `new` does.
+fn full_planning_writes(p: &Project, ui: &mut dyn Ui, wt: &str) {
+    if is_main_root(p, wt) && !crate::planning::tracked_planning(wt) {
+        write_plan_pointer(p, ui, wt, crate::plan::ORCHESTRATOR);
+        return;
+    }
+    report_exclude(ui, &crate::planning::heal(&p.git_common, wt));
+    if is_main_root(p, wt) {
+        ui.warn("`.planning/` holds tracked files: (main)'s plan pointer (.planning/.active_plan) is not written into a committed folder");
+    }
+}
+
+/// Whether `wt` is the project's main checkout, by canonical path.
+fn is_main_root(p: &Project, wt: &str) -> bool {
+    let canon = |q: &str| std::fs::canonicalize(q).unwrap_or_else(|_| PathBuf::from(q));
+    canon(wt) == canon(&p.main_root)
+}
+
 /// Owned planning's Claude plugin for one launch (owned-planning §3.3). Its
 /// own branch, keyed on `planning::effective` ONLY — not inside
 /// `guidance_for`, whose gate (guidance on, repo managed) would make it vanish
@@ -173,27 +200,20 @@ fn deferred_opener(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch) -> 
 /// line (or whose exclude was hand-edited since) heals on its next launch,
 /// (main)'s included — and (main) is where `.planning/orchestrator/` is
 /// written before any place exists.
-/// What a launch at full writes. (main) keeps the PROJECT's plan, which lanes
-/// see beside their own: its launch points `.active_plan` at `orchestrator`
-/// (and makes the folder) when nothing is pinned yet. `write_plan_pointer`
-/// heals the exclude first and never overwrites a pointer, which (main) may
-/// have chosen. A lane's pointer is `new`'s to write, so a lane only heals.
-fn full_planning_writes(p: &Project, ui: &mut dyn Ui, wt: &str) {
-    if is_main_root(p, wt) {
-        write_plan_pointer(p, ui, wt, crate::plan::ORCHESTRATOR);
-    } else {
-        report_exclude(ui, &crate::planning::heal(&p.git_common, wt));
-    }
-}
-
-/// Whether `wt` is the project's main checkout, by canonical path.
-fn is_main_root(p: &Project, wt: &str) -> bool {
-    let canon = |q: &str| std::fs::canonicalize(q).unwrap_or_else(|_| PathBuf::from(q));
-    canon(wt) == canon(&p.main_root)
-}
-
 fn planning_for(p: &Project, ui: &mut dyn Ui, wt: &str, launch: &crate::profile::AiLaunch) -> Vec<String> {
-    if crate::planning::effective(&p.main_root).level != crate::planning::Level::Full {
+    planning_for_level(crate::planning::effective(&p.main_root).level, p, ui, wt, launch)
+}
+
+/// [`planning_for`] once the project's level is known: the seam tests drive,
+/// because `planning::effective` reads the user's own registry and default.
+fn planning_for_level(
+    level: crate::planning::Level,
+    p: &Project,
+    ui: &mut dyn Ui,
+    wt: &str,
+    launch: &crate::profile::AiLaunch,
+) -> Vec<String> {
+    if level != crate::planning::Level::Full {
         return Vec::new();
     }
     full_planning_writes(p, ui, wt);
@@ -5284,6 +5304,47 @@ mod tests {
         std::fs::create_dir_all(&lane).unwrap();
         full_planning_writes(&p, &mut crate::ui::CaptureUi::default(), &lane.to_string_lossy());
         assert!(!lane.join(".planning").exists(), "a lane's pointer is new's to write");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A committed `.planning/` (this repo's own bats fixture tracks
+    /// `.planning/orchestrator/task_plan.md`) is not ours: a (main) launch at
+    /// full writes no pointer into it — an untracked `.active_plan` there would
+    /// sit in `git status` on the default branch, where info/exclude cannot
+    /// hide the folder — and says so, as `new` does.
+    #[test]
+    fn a_main_launch_never_writes_a_pointer_into_a_committed_planning() {
+        let base = scratch_repo("orch-tracked");
+        std::fs::create_dir_all(base.join(".planning/orchestrator")).unwrap();
+        std::fs::write(base.join(".planning/orchestrator/task_plan.md"), "# goals\n").unwrap();
+        git_in(&base, &["add", "-f", ".planning"]);
+        git_in(&base, &["commit", "-q", "-m", "tracked"]);
+        let p = Project::discover(&base).expect("a repo");
+        let mut ui = crate::ui::CaptureUi::default();
+        full_planning_writes(&p, &mut ui, &p.main_root.clone());
+        assert!(!base.join(".planning/.active_plan").exists(), "wrote a pointer into a committed folder");
+        let out = Command::new("git").arg("-C").arg(&base).args(["status", "--porcelain"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "", "the default branch shows an untracked file");
+        assert!(ui.lines.join("\n").contains("`.planning/` holds tracked files"), "{:?}", ui.lines);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Through `planning_for` (its level seam): a (main) launch at show or off
+    /// writes no pointer and no folder; at full it does.
+    #[test]
+    fn only_a_full_main_launch_writes_the_orchestrator_pointer() {
+        use crate::planning::Level;
+        let base = scratch_repo("orch-levels");
+        let p = Project::discover(&base).expect("a repo");
+        // An empty command: the plugin half returns before it would probe the
+        // user's CLI or write into the data dir.
+        let launch = crate::profile::AiLaunch::plain("");
+        for level in [Level::Off, Level::Show] {
+            planning_for_level(level, &p, &mut crate::ui::CaptureUi::default(), &p.main_root.clone(), &launch);
+            assert!(!base.join(".planning").exists(), "{level:?} wrote planning files");
+        }
+        planning_for_level(Level::Full, &p, &mut crate::ui::CaptureUi::default(), &p.main_root.clone(), &launch);
+        assert_eq!(std::fs::read_to_string(base.join(".planning/.active_plan")).unwrap(), "orchestrator\n");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

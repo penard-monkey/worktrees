@@ -428,7 +428,12 @@ pub fn exclude_for_root(root: &str) -> Healed {
 /// rule: tracked ones are the repo's, and get no line.
 pub fn heal(git_common: &str, wt: &str) -> Healed {
     let planning = if tracked_planning(wt) { Exclude::Tracked } else { ensure_planning_excluded(git_common, wt) };
-    let root_files = if tracked_root_plan_files(wt) { Exclude::Tracked } else { ensure_root_files_excluded(git_common, wt) };
+    // The exclude file is the CLONE's, shared by every checkout, so a root
+    // plan file tracked in main's checkout blocks the lines too: a lane on a
+    // branch from before main committed one must not hide it from main.
+    let main = main_root_of(Path::new(wt));
+    let tracked = tracked_root_plan_files(wt) || (main != Path::new(wt) && tracked_root_plan_files(&main.to_string_lossy()));
+    let root_files = if tracked { Exclude::Tracked } else { ensure_root_files_excluded(git_common, wt) };
     Healed { planning, root_files }
 }
 
@@ -835,5 +840,26 @@ mod tests {
         x.git(&["commit", "-qm", "t"]);
         assert!(!tracked_root_plan_files(&x.repo().to_string_lossy()));
         assert_eq!(exclude_for_root(&x.repo().to_string_lossy()).root_files, Exclude::Added);
+    }
+
+    /// The exclude file is the CLONE's, so "tracked" is judged in main's
+    /// checkout too: a lane on a branch from before main committed a root
+    /// `progress.md` must not add lines that would hide main's file's siblings
+    /// and the file itself from main's `git status`.
+    #[test]
+    fn a_root_plan_file_main_tracks_blocks_the_lines_from_an_older_lane() {
+        let x = Scratch::new("root-main-tracked");
+        x.git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+        x.git(&["branch", "old"]);
+        std::fs::write(x.repo().join("progress.md"), "# ours\n").unwrap();
+        x.git(&["add", "progress.md"]);
+        x.git(&["commit", "-qm", "track progress.md"]);
+        x.git(&["worktree", "add", "-q", ".worktrees/lane", "old"]);
+        let lane = x.repo().join(".worktrees/lane");
+        assert!(!lane.join("progress.md").exists(), "the lane's branch predates the file");
+        let common = x.repo().join(".git").to_string_lossy().into_owned();
+        let h = heal(&common, &lane.to_string_lossy());
+        assert_eq!(h.root_files, Exclude::Tracked, "a lane hid main's tracked plan file");
+        assert!(x.root_lines().is_empty(), "{:?}", x.root_lines());
     }
 }

@@ -279,9 +279,14 @@ pub fn fingerprint(s: &PlanSummary) -> String {
     };
     let plan = s.plan_path.as_deref().map(PathBuf::from);
     let progress = plan.as_ref().map(|p| p.with_file_name("progress.md"));
-    // (main)'s plan moving is a change for a lane too: its goal or phase is
-    // what the lane is told.
-    let project = s.project.as_ref().map(|p| format!("{}:{}", p.rel.as_deref().unwrap_or("-"), p.mtime_ms)).unwrap_or_else(|| "-".into());
+    // (main)'s plan is a change for a lane only in what the lane is SHOWN of
+    // it (`project_lines`: where it is, its goal, its phase). Never its mtime:
+    // (main) ticking a lane's status would re-fire every lane's prompt block.
+    let project = s
+        .project
+        .as_ref()
+        .map(|p| format!("{:?}", (&p.rel, &p.goal, &p.current)))
+        .unwrap_or_else(|| "-".into());
     format!(
         "{:?}|{}|{}|{}|{}|{project}",
         s.how_resolved,
@@ -689,6 +694,9 @@ mod tests {
         assert!(prompt_text(&s).contains("Project goal: A potluck player"), "the prompt hook too");
 
         // Unreadable: main's plan folder is a link (here, to a real plan).
+        // The guard that refuses it is `resolve_owned` (it lstats the topic
+        // folder and calls a link an invalid pointer); `project_plan`'s
+        // `safe_under` is a second line that this case never reaches.
         let elsewhere = base.join("elsewhere");
         std::fs::rename(main.join(".planning/orchestrator"), &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, main.join(".planning/orchestrator")).unwrap();
@@ -697,6 +705,42 @@ mod tests {
 
         // (main) is not a lane: no project section.
         assert_eq!(plan::summarize_with(&main, &plan::Mode::Owned).project, None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The prompt hook re-fires on what a lane is SHOWN of (main)'s plan, its
+    /// goal and phase, never on main's mtime: (main) ticking a status line
+    /// elsewhere is silent for every lane; a goal or phase change is not.
+    #[test]
+    fn a_lane_hears_mains_goal_and_phase_changes_and_nothing_else() {
+        let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let base = tmp.join(format!("wtplancmd-fp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("repo");
+        let lane = main.join(".worktrees/lane");
+        std::fs::create_dir_all(lane.join(".planning/lane")).unwrap();
+        std::fs::create_dir_all(main.join(".planning/orchestrator")).unwrap();
+        std::fs::write(main.join(".planning/.active_plan"), "orchestrator\n").unwrap();
+        let plan = main.join(".planning/orchestrator/task_plan.md");
+        let write = |goal: &str, phase: &str, tick: &str| {
+            let text = format!(
+                "# P\n\n## Goal\n{goal}\n\n## Phases\n\n### Phase 1: Setup\n- [x] repo\n- **Status:** complete\n\n### {phase}\n- [ ] audio\n- **Status:** in_progress\n\n## Lanes\n- audio: {tick}\n"
+            );
+            std::fs::write(&plan, text).unwrap();
+            // A new mtime for sure, whatever the filesystem's resolution.
+            let t = std::time::SystemTime::now() + std::time::Duration::from_secs(tick.len() as u64 + goal.len() as u64);
+            std::fs::File::options().write(true).open(&plan).unwrap().set_modified(t).unwrap();
+        };
+        let fp = || fingerprint(&plan::summarize_with(&lane, &plan::Mode::Owned));
+        write("Ship it.", "Phase 2: Lanes", "started");
+        let first = fp();
+        write("Ship it.", "Phase 2: Lanes", "half done, waiting on review");
+        assert_eq!(fp(), first, "a status tick main's lanes are not shown re-fired the lane's prompt hook");
+        write("Ship it.", "Phase 3: Release", "half done, waiting on review");
+        let phased = fp();
+        assert_ne!(phased, first, "a phase change is silent");
+        write("Ship it to the family.", "Phase 3: Release", "half done, waiting on review");
+        assert_ne!(fp(), phased, "a goal change is silent");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
