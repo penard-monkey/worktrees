@@ -3850,6 +3850,7 @@ body.dragging-place.drop-mention .chat[data-drop="mention"] {
 .usage-awaiting { margin-left: auto; color: var(--txt-dim); }
 .usage-minimal { display: none; font-size: var(--fs-micro); color: var(--txt-hi); }
 .usage-setting-toggle { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+.usage-setting-toggle .usage-setting-missing { margin-top: 0; }
 .usage-trig.tile { color: var(--txt-hi); }
 /* The rail tile: a chart icon whose BARS go amber when any window is near or
    over its limit — a fill, so the --warn-as-text contrast trap does not apply

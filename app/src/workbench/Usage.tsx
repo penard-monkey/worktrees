@@ -1,4 +1,4 @@
-import { compactUsage, detailMessage, expired, stateLabel, stripLimits, summaryLimit, type PlanUsage } from "../planUsage";
+import { detailMessage, emptyUsageMessage, expired, shownUsage, stateLabel, stripLimits, summaryLimit, type PlanUsage } from "../planUsage";
 import { HARNESS_LABEL, type Harness } from "../harness";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -146,24 +146,27 @@ export function UsageMeter({ info, nowSec, shape, side, status, onError }: {
     window.addEventListener("pointerdown", onDown, true);
     return () => window.removeEventListener("pointerdown", onDown, true);
   }, [pinned]);
-  const compact = compactUsage(info);
-  const names = compact.map(i => HARNESS_LABEL[i.provider]).join(" and ") || "Account";
-  const label = compact.map(i => {
+  // The ONE filter for everything below — strip, tile, label, title, panel
+  // (`usageShown`): a provider it leaves out is drawn nowhere.
+  const drawn = shownUsage(info);
+  const empty = drawn.length ? null : emptyUsageMessage(info);
+  const names = drawn.map(i => HARNESS_LABEL[i.provider]).join(" and ");
+  const label = drawn.map(i => {
     const l = summaryLimit(i, nowSec);
     const bucket = l && l.bucketLabel !== HARNESS_LABEL[i.provider] ? `${l.bucketLabel} ` : "";
     return `${HARNESS_LABEL[i.provider]} ${l ? `${bucket}${l.label} ${Math.round(l.percent)}% used${i.state === "stale" ? ", stale" : ""}` : stateLabel(i)}`;
-  }).join("; ") || "Usage details";
+  }).join("; ") || (empty ?? "");
   return <>
     <button ref={trigRef} type="button" data-testid="usage-meter" data-track="plan_usage"
-      className={"usage-trig " + shape + (pinned ? " pinned" : "")} aria-label={`${names} plan usage: ${label}`}
+      className={"usage-trig " + shape + (pinned ? " pinned" : "")} aria-label={names ? `${names} plan usage: ${label}` : `Plan usage: ${label}`}
       aria-expanded={shown} title={`${label} · click to keep open`}
       onPointerEnter={() => { if (armed.current) clearTimeout(armed.current); armed.current = window.setTimeout(() => setHovering(true), USAGE_HOVER_MS); }}
       onPointerLeave={() => { if (armed.current) clearTimeout(armed.current); setHovering(false); }}
       onFocus={() => setHovering(true)} onBlur={() => setHovering(false)} onClick={() => setPinned(v => !v)}>
       <span className={"usage-shape " + shape}>
-        {shape === "tile" ? <span className={"usage-tile-icon " + tileSeverity(compact, nowSec)}><Icons.ChartColumn size={16} /></span> : <>
-          <span className={"usage-minimal" + (!compact.length ? " only" : "")} aria-hidden="true">Usage ▾</span>
-          {compact.map(i => {
+        {shape === "tile" ? <span className={"usage-tile-icon " + tileSeverity(drawn, nowSec)}><Icons.ChartColumn size={16} /></span> : <>
+          <span className={"usage-minimal" + (!drawn.length ? " only" : "")} aria-hidden="true">Usage ▾</span>
+          {drawn.map(i => {
             const limits = stripLimits(i, nowSec);
             const summary = summaryLimit({ ...i, limits }, nowSec);
             const worst = summary ?? limits.reduce<typeof limits[number] | undefined>((a, b) => !a || b.percent > a.percent ? b : a, undefined);
@@ -187,10 +190,9 @@ export function UsageMeter({ info, nowSec, shape, side, status, onError }: {
         <div className="status-band-head"><span className="status-chip-dot" />Claude service status: {statusLabel(status)}</div>
         <StatusDetail info={status} onError={onError ?? (() => {})} />
       </div>}
-      <div className="usage-pop-head"><span>Plan usage</span><span>Account limits · used %</span></div>
-      {info.map(i => i.provider === "codex" && i.state === "missing_cli"
-        ? <p key={i.provider} className="usage-message" data-provider="codex">Codex CLI was not found.</p>
-        : <section className={"usage-provider-detail" + (i.state === "stale" ? " stale" : "")} key={i.provider} data-provider={i.provider}>
+      <div className="usage-pop-head"><span>Plan usage</span>{drawn.length > 0 && <span>Account limits · used %</span>}</div>
+      {empty !== null && <p className="usage-message" data-testid="usage-empty">{empty}</p>}
+      {drawn.map(i => <section className={"usage-provider-detail" + (i.state === "stale" ? " stale" : "")} key={i.provider} data-provider={i.provider}>
         <div className="usage-provider-head"><strong><UsageMark provider={i.provider} />{HARNESS_LABEL[i.provider]}</strong>
           <span>{i.state === "stale" ? "Stale" : i.state === "ready" ? "Updated" : stateLabel(i)}
             {i.fetched_at !== null && <time title={new Date(i.fetched_at * 1000).toLocaleString()}> · {Math.max(0, Math.floor((nowSec - i.fetched_at) / 60))} min ago</time>}

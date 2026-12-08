@@ -15,6 +15,7 @@ import type { PiMcpStatus } from "../PiMcpPanel";
 import type { KimiMcpStatus } from "../KimiPanel";
 import { askNotifications, notificationsAllowed } from "../notifyhost";
 import { DONE_AFTER_HIDDEN_MS } from "../notify";
+import { usageCliMissing } from "../planUsage";
 import { Page, Sec, useSheet } from "./kit";
 
 type AiConfig = { ai_cmd: string; ai_resume_arg: string; path: string; exists: boolean };
@@ -143,6 +144,11 @@ export function AgentsPage() {
   };
   const stateWords = (h: Harness) => notGranted(statusCmd[h]) ? `Set up at ${api.host ?? "the host"}` : agentSetupLabel(states[h]);
   const focusOf: Record<Harness, string> = { claude: "mcp-server", codex: "codex-mcp", pi: "pi-mcp", kimi: "kimi-mcp" };
+  // Why a plan whose box is on draws nothing: the meter's own reading found no
+  // CLI (`usageCliMissing`, the fact `usageShown` hides it on). No reading — the
+  // meter off, or this box off — says nothing.
+  const missingHint = (h: Harness) => usageCliMissing(api.planUsage, h)
+    && <span className="hint usage-setting-missing" data-testid={`usage-missing-${h}`}>not installed{api.host ? ` on ${api.host}` : ""}, so the meter leaves it out</span>;
   return <Page page="agents">
     <Sec id="default-agent">
       <section className="setting">
@@ -221,9 +227,9 @@ export function AgentsPage() {
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_claude}
           onChange={(e) => onChange({ usage_claude: e.target.checked })} /> Claude plan usage</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_codex}
-          onChange={(e) => onChange({ usage_codex: e.target.checked })} /> Codex plan usage</label>
+          onChange={(e) => onChange({ usage_codex: e.target.checked })} /> Codex plan usage{missingHint("codex")}</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_kimi}
-          onChange={(e) => onChange({ usage_kimi: e.target.checked })} /> Kimi plan usage</label>
+          onChange={(e) => onChange({ usage_kimi: e.target.checked })} /> Kimi plan usage{missingHint("kimi")}</label>
         <div className="hint">Account limits use your existing CLI sign-ins. Turning a provider off stops its usage checks. Kimi's are read by starting kimi's own local server (<code>kimi web</code>) for one request, at most every two minutes. Where the meter sits is under Layout.</div>
       </section>
     </Sec>
