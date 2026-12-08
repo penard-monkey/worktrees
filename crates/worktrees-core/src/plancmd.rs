@@ -94,10 +94,49 @@ fn head_line() -> String {
     )
 }
 
-fn pending_line(topic: &str) -> String {
+/// Measured on planning-with-files 2.37.0: `init-session.sh` with no name
+/// writes the three files at the cwd (the place root, which only worktrees'
+/// exclude lines hide), and with a name writes `.planning/<date>-<name>/` and
+/// repoints `.active_plan` there, away from the topic `new` made. So the one
+/// way that lands in this folder is to write the files there directly; the
+/// skill's `resolve-plan-dir.sh` then finds them through `.active_plan`.
+///
+/// It is an obligation, not a suggestion (the owner, 2026-12-07: lanes on
+/// full planning wrote no plan at all under "use the skill if you have it").
+/// (main)'s version says what the PROJECT plan holds, because lanes read it.
+fn pending_line(topic: &str, main: bool) -> String {
+    let what = if main {
+        "You are (main): you MUST keep the project's plan in this folder — the overall goal (from the idea or the README), \
+         each lane and what it is for, and their status. Lanes see its goal and current phase."
+    } else {
+        "You MUST write it before you start the work, and keep it current."
+    };
     format!(
-        "Your plan for this place goes in `.planning/{topic}/` (task_plan.md, findings.md, progress.md). Use the planning-with-files skill if you have it."
+        "Your plan for this place goes in `.planning/{topic}/` (task_plan.md, findings.md, progress.md), not at the place root, \
+         where git would commit them. {what} With the planning-with-files skill, create the three files in that folder \
+         yourself: its init-session.sh writes to the root, or to a new dated folder when given a name."
     )
+}
+
+/// (main)'s reminder at session start once its plan exists.
+const MAIN_KEEP_LINE: &str =
+    "You are (main): keep this project plan current — the overall goal, each lane and what it is for, and their status. Lanes see its goal and current phase.";
+
+/// Lines of (main)'s plan a lane sees, labelled as main's (owned-planning
+/// §2.5.2: never presented as the lane's own). A few lines, each clipped.
+fn project_lines(s: &PlanSummary) -> Vec<String> {
+    let Some(p) = &s.project else { return Vec::new() };
+    let Some(rel) = &p.rel else {
+        return vec!["Project plan ((main)'s): no project plan yet.".into()];
+    };
+    let mut out = vec![format!("Project plan: (main)'s `{rel}`, read from main — the project's, not this lane's plan.")];
+    if let Some(g) = &p.goal {
+        out.push(format!("Project goal: {}", clip(g, 200)));
+    }
+    if let Some(c) = &p.current {
+        out.push(format!("Project phase: {}", clip(c, 120)));
+    }
+    out
 }
 
 const INVALID_LINE: &str = "`.active_plan` is not usable — fix or remove it.";
@@ -157,16 +196,27 @@ fn plan_line(s: &PlanSummary) -> Option<String> {
 /// What the session hook prints for this summary. Pure, so it is tested
 /// against the same summaries the tab renders.
 pub fn session_text(s: &PlanSummary) -> String {
+    session_text_as(s, false)
+}
+
+/// [`session_text`] for (main) (`main`) or a lane. The project section comes
+/// right after the head, so the budget cut takes the lane's progress tail
+/// first, never main's goal.
+pub fn session_text_as(s: &PlanSummary, main: bool) -> String {
     let mut out = vec![head_line()];
     match s.how_resolved {
-        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""))),
+        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""), main)),
         Some(Resolved::InvalidPointer) => out.push(INVALID_LINE.into()),
         None if s.source != plan::Source::Plan => {
             out.push("No plan for this place yet (there is no `.planning/.active_plan` and no root task_plan.md).".into())
         }
         _ => {}
     }
+    out.extend(project_lines(s));
     if let Some(l) = plan_line(s) {
+        if main {
+            out.push(MAIN_KEEP_LINE.into());
+        }
         out.push(l);
         if let Some(md) = s.markdown.as_deref() {
             if let Some((name, open)) = plan::current_phase_open(md, OPEN_BOXES_MAX) {
@@ -190,12 +240,17 @@ pub fn session_text(s: &PlanSummary) -> String {
 
 /// What the prompt hook prints when the plan or progress changed.
 pub fn prompt_text(s: &PlanSummary) -> String {
+    prompt_text_as(s, false)
+}
+
+pub fn prompt_text_as(s: &PlanSummary, main: bool) -> String {
     let mut out = vec![head_line()];
     match s.how_resolved {
-        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""))),
+        Some(Resolved::Pending) => out.push(pending_line(s.topic.as_deref().unwrap_or(""), main)),
         Some(Resolved::InvalidPointer) => out.push(INVALID_LINE.into()),
         _ => {}
     }
+    out.extend(project_lines(s));
     if let Some(l) = plan_line(s) {
         out.push(l);
         let cur = s.markdown.as_deref().and_then(|md| plan::current_phase_open(md, 0)).map(|(n, _)| n).or(s.current.clone());
@@ -224,8 +279,16 @@ pub fn fingerprint(s: &PlanSummary) -> String {
     };
     let plan = s.plan_path.as_deref().map(PathBuf::from);
     let progress = plan.as_ref().map(|p| p.with_file_name("progress.md"));
+    // (main)'s plan is a change for a lane only in what the lane is SHOWN of
+    // it (`project_lines`: where it is, its goal, its phase). Never its mtime:
+    // (main) ticking a lane's status would re-fire every lane's prompt block.
+    let project = s
+        .project
+        .as_ref()
+        .map(|p| format!("{:?}", (&p.rel, &p.goal, &p.current)))
+        .unwrap_or_else(|| "-".into());
     format!(
-        "{:?}|{}|{}|{}|{}",
+        "{:?}|{}|{}|{}|{}|{project}",
         s.how_resolved,
         s.plan_rel.as_deref().unwrap_or("-"),
         s.topic.as_deref().unwrap_or("-"),
@@ -298,13 +361,14 @@ pub fn hook_output(event: &str, cwd: &Path, session_id: Option<&str>, cache: Opt
     if eff.level != Level::Full {
         return None;
     }
+    let is_main = root == main;
     match event {
         "session" => {
             if let (Some(dir), Some(id)) = (cache, session_id) {
                 prune(dir);
                 let _ = remember(dir, id, &fingerprint(&s));
             }
-            Some(session_text(&s))
+            Some(session_text_as(&s, is_main))
         }
         "prompt" => {
             // No session id, no way to say "changed since you last saw it":
@@ -313,7 +377,7 @@ pub fn hook_output(event: &str, cwd: &Path, session_id: Option<&str>, cache: Opt
             if s.how_resolved.is_none() || !remember(dir, id, &fingerprint(&s)) {
                 return None;
             }
-            Some(prompt_text(&s))
+            Some(prompt_text_as(&s, is_main))
         }
         _ => None,
     }
@@ -412,13 +476,15 @@ fn cmd_default(ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
             ui.info(&format!("planning default: {}", args[0]));
             // Every project the default now makes full, said only where
             // something happened or could not: an already-ignored one is quiet.
-            for (e, x) in &swept {
-                match x {
-                    planning::Exclude::Added => ui.info(&format!("{}: {}", e.name, x.words())),
-                    planning::Exclude::Tracked | planning::Exclude::Failed { .. } => {
-                        ui.warn(&format!("{}: {}", e.name, x.words()))
+            for (e, h) in &swept {
+                for (t, x) in h.each() {
+                    match x {
+                        planning::Exclude::Added => ui.info(&format!("{}: {}", e.name, x.words_for(t))),
+                        planning::Exclude::Tracked | planning::Exclude::Failed { .. } => {
+                            ui.warn(&format!("{}: {}", e.name, x.words_for(t)))
+                        }
+                        planning::Exclude::Ignored | planning::Exclude::Listed => {}
                     }
-                    planning::Exclude::Ignored | planning::Exclude::Listed => {}
                 }
             }
             0
@@ -485,11 +551,12 @@ fn cmd_level(ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
         Ok(set) => {
             let e = &set.entry;
             ui.info(&format!("'{}': planning {}", e.name, e.planning.map(Level::as_str).unwrap_or("inherits your default")));
-            match &set.exclude {
-                Some(x @ planning::Exclude::Added) => ui.info(&x.words()),
-                Some(x @ (planning::Exclude::Tracked | planning::Exclude::Failed { .. })) => ui.warn(&x.words()),
-                Some(x @ (planning::Exclude::Ignored | planning::Exclude::Listed)) => ui.plain(&x.words()),
-                None => {}
+            for (t, x) in set.exclude.iter().flat_map(planning::Healed::each) {
+                match x {
+                    planning::Exclude::Added => ui.info(&x.words_for(t)),
+                    planning::Exclude::Tracked | planning::Exclude::Failed { .. } => ui.warn(&x.words_for(t)),
+                    planning::Exclude::Ignored | planning::Exclude::Listed => ui.plain(&x.words_for(t)),
+                }
             }
             0
         }
@@ -544,6 +611,18 @@ mod tests {
     fn pending_names_where_and_invalid_names_nothing() {
         let t = session_text(&summary(Some(Resolved::Pending), None, Some("lane")));
         assert!(t.contains("goes in `.planning/lane/`"), "{t}");
+        // The skill's own default is the place root, which nothing ignores:
+        // the line rules it out and says how to start a plan with the skill.
+        assert!(t.contains("not at the place root"), "{t}");
+        assert!(t.contains("create the three files in that folder yourself"), "{t}");
+        assert!(t.contains("init-session.sh"), "{t}");
+        // A lane MUST plan (the owner, 2026-12-07); (main) keeps the project's.
+        assert!(t.contains("You MUST write it before you start the work, and keep it current."), "{t}");
+        let m = session_text_as(&summary(Some(Resolved::Pending), None, Some("orchestrator")), true);
+        assert!(m.contains("goes in `.planning/orchestrator/`"), "{m}");
+        assert!(m.contains("you MUST keep the project's plan in this folder"), "{m}");
+        assert!(m.contains("each lane and what it is for, and their status"), "{m}");
+        assert!(!m.contains("You MUST write it before"), "the lane's line is not (main)'s: {m}");
         assert!(!t.contains("Plan:"));
         let t = session_text(&summary(Some(Resolved::InvalidPointer), None, None));
         assert!(t.contains("`.active_plan` is not usable"), "{t}");
@@ -572,5 +651,96 @@ mod tests {
         assert!(remember(&d, "s2", "b"), "per session");
         assert!(!cache_key("../../etc").contains('/'));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A lane at full sees (main)'s goal and phase beside its own plan, read
+    /// from MAIN's tree and labelled as main's; a missing or unreadable main
+    /// plan is "no project plan yet". (main) itself carries no project.
+    #[test]
+    fn a_lane_sees_mains_plan_and_says_when_there_is_none() {
+        let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let base = tmp.join(format!("wtplancmd-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("repo");
+        let lane = main.join(".worktrees/lane");
+        std::fs::create_dir_all(lane.join(".planning/lane")).unwrap();
+        std::fs::write(lane.join(".planning/.active_plan"), "lane\n").unwrap();
+        std::fs::write(lane.join(".planning/lane/task_plan.md"), "# Lane\n\n## Goal\nShip the lane bit.\n").unwrap();
+
+        // No project plan yet: main has no .planning at all.
+        let s = plan::summarize_with(&lane, &plan::Mode::Owned);
+        let t = session_text(&s);
+        assert!(t.contains("Project plan ((main)'s): no project plan yet."), "{t}");
+        assert!(prompt_text(&s).contains("no project plan yet"), "the prompt hook too");
+
+        // Main's plan, written in main's working tree.
+        std::fs::create_dir_all(main.join(".planning/orchestrator")).unwrap();
+        std::fs::write(main.join(".planning/.active_plan"), "orchestrator\n").unwrap();
+        std::fs::write(
+            main.join(".planning/orchestrator/task_plan.md"),
+            "# Potluck\n\n## Goal\nA potluck player for the whole family.\n\n## Phases\n\n### Phase 2: Lanes\n- [ ] audio lane\n- **Status:** in_progress\n",
+        )
+        .unwrap();
+        let before = fingerprint(&s);
+        let s = plan::summarize_with(&lane, &plan::Mode::Owned);
+        assert_ne!(fingerprint(&s), before, "main's plan appearing is a change for the prompt hook");
+        let p = s.project.as_ref().expect("a lane carries main's plan");
+        assert_eq!(p.rel.as_deref(), Some(".planning/orchestrator/task_plan.md"));
+        let t = session_text(&s);
+        assert!(t.contains("Project plan: (main)'s `.planning/orchestrator/task_plan.md`, read from main — the project's, not this lane's plan."), "{t}");
+        assert!(t.contains("Project goal: A potluck player for the whole family."), "{t}");
+        assert!(t.contains("Project phase: Phase 2: Lanes"), "{t}");
+        assert!(t.contains("Plan: `.planning/lane/task_plan.md`"), "the lane's own plan is still its plan: {t}");
+        assert!(prompt_text(&s).contains("Project goal: A potluck player"), "the prompt hook too");
+
+        // Unreadable: main's plan folder is a link (here, to a real plan).
+        // The guard that refuses it is `resolve_owned` (it lstats the topic
+        // folder and calls a link an invalid pointer); `project_plan`'s
+        // `safe_under` is a second line that this case never reaches.
+        let elsewhere = base.join("elsewhere");
+        std::fs::rename(main.join(".planning/orchestrator"), &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, main.join(".planning/orchestrator")).unwrap();
+        let s = plan::summarize_with(&lane, &plan::Mode::Owned);
+        assert!(session_text(&s).contains("no project plan yet"), "followed a link: {}", session_text(&s));
+
+        // (main) is not a lane: no project section.
+        assert_eq!(plan::summarize_with(&main, &plan::Mode::Owned).project, None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The prompt hook re-fires on what a lane is SHOWN of (main)'s plan, its
+    /// goal and phase, never on main's mtime: (main) ticking a status line
+    /// elsewhere is silent for every lane; a goal or phase change is not.
+    #[test]
+    fn a_lane_hears_mains_goal_and_phase_changes_and_nothing_else() {
+        let tmp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let base = tmp.join(format!("wtplancmd-fp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("repo");
+        let lane = main.join(".worktrees/lane");
+        std::fs::create_dir_all(lane.join(".planning/lane")).unwrap();
+        std::fs::create_dir_all(main.join(".planning/orchestrator")).unwrap();
+        std::fs::write(main.join(".planning/.active_plan"), "orchestrator\n").unwrap();
+        let plan = main.join(".planning/orchestrator/task_plan.md");
+        let write = |goal: &str, phase: &str, tick: &str| {
+            let text = format!(
+                "# P\n\n## Goal\n{goal}\n\n## Phases\n\n### Phase 1: Setup\n- [x] repo\n- **Status:** complete\n\n### {phase}\n- [ ] audio\n- **Status:** in_progress\n\n## Lanes\n- audio: {tick}\n"
+            );
+            std::fs::write(&plan, text).unwrap();
+            // A new mtime for sure, whatever the filesystem's resolution.
+            let t = std::time::SystemTime::now() + std::time::Duration::from_secs(tick.len() as u64 + goal.len() as u64);
+            std::fs::File::options().write(true).open(&plan).unwrap().set_modified(t).unwrap();
+        };
+        let fp = || fingerprint(&plan::summarize_with(&lane, &plan::Mode::Owned));
+        write("Ship it.", "Phase 2: Lanes", "started");
+        let first = fp();
+        write("Ship it.", "Phase 2: Lanes", "half done, waiting on review");
+        assert_eq!(fp(), first, "a status tick main's lanes are not shown re-fired the lane's prompt hook");
+        write("Ship it.", "Phase 3: Release", "half done, waiting on review");
+        let phased = fp();
+        assert_ne!(phased, first, "a phase change is silent");
+        write("Ship it to the family.", "Phase 3: Release", "half done, waiting on review");
+        assert_ne!(fp(), phased, "a goal change is silent");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

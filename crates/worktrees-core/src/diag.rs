@@ -199,6 +199,11 @@ pub enum Code {
     /// Codex, when the user set their own `developer_instructions`, or when it
     /// could not tell). Info only — the user's own text winning is the design.
     GuidanceSkipped,
+    /// Full planning: `task_plan.md`, `findings.md` or `progress.md` sits at a
+    /// place's root, untracked and NOT ignored, so `git add -A` would commit
+    /// it. The planning-with-files skill's own default layout; worktrees keeps
+    /// a place's plan in `.planning/<topic>/`. Warn; the fix is a move.
+    PlanFilesNotIgnored,
     /// An invariant this tool is supposed to guarantee did not hold. ⚠ Not in
     /// §7's slug list either: it exists so an internal inconsistency is REPORTED
     /// rather than turned into a silent skip, which is the failure class the
@@ -309,6 +314,7 @@ mod tests {
             (Code::NestedProject, "nested-project"),
             (Code::PrefixCollision, "prefix-collision"),
             (Code::GuidanceSkipped, "guidance-skipped"),
+            (Code::PlanFilesNotIgnored, "plan-files-not-ignored"),
             (Code::NotLinked, "not-linked"),
             (Code::UnsafePath, "unsafe-path"),
             (Code::Shadowed, "shadowed"),
