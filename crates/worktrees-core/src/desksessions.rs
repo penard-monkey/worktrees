@@ -588,33 +588,50 @@ mod tests {
 
     /// Every launch, fresh or resumed, carries its own worktrees server, and
     /// the line keeps the opener a positional: `--mcp-config` is variadic, so
-    /// it goes just before `--name`. Run, not read: a fake `claude` prints
-    /// its argv one word a line.
+    /// it goes just before `--name`. Run, not read, through the REAL pane-0
+    /// layer (`pane0` = `tmux::rc_launch`, quoted by `tmux::sq`, executed by
+    /// `$SHELL -ic`) as well as the bare line, with a path holding a space, a
+    /// `'` and a `$`: a fake `claude` prints its argv one word a line.
     #[test]
     fn a_launch_carries_its_worktrees_server_and_the_opener_survives_it() {
         let dir = std::env::temp_dir().join(format!("wt-desk-mcp-{}", crate::ulid::new()));
         std::fs::create_dir_all(&dir).unwrap();
         let conv = crate::ulid::new();
         let sid = new_uuid();
-        let cfg = tools_config_for("/opt/my tools/worktrees", &serde_json::Value::Null);
+        let bin = "/opt/it's my $HOME/worktrees";
+        let cfg = tools_config_for(bin, &serde_json::Value::Null);
         let fake = dir.join("claude");
         crate::fsx::exec_fixture(&fake, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n");
+        let run = |cmd: &str| {
+            let out = crate::childenv::command("sh")
+                .arg("-c")
+                .arg(cmd)
+                .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+                .env("SHELL", "/bin/sh")
+                .env("HOME", &dir)
+                .env_remove("ENV")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect::<Vec<String>>()
+        };
         for how in [Start::Fresh, Start::Resume] {
             let base = Launch { cwd: &dir, session: "worktrees~ws~x", conv: &conv, session_id: &sid, how, opener: Some("Read it and begin.".into()), settings: Some("{}".into()), model: None, mcp: None, env: vec![], noun: "chat", a_kind: "a chat", kinds: "chats" };
             // `run` fills it in; one already given is kept.
             let l = base.with_tools(|| Some(cfg.clone()));
             assert_eq!(l.mcp.as_deref(), Some(cfg.as_str()));
             assert_eq!(Launch { mcp: Some("given".into()), ..base.with_tools(|| None) }.with_tools(|| Some(cfg.clone())).mcp.as_deref(), Some("given"));
-            let line = l.line("claude", vec!["--plugin-dir".into(), "'/p'".into()]).unwrap();
-            let out = crate::childenv::command("sh").arg("-c").arg(&line).env("PATH", format!("{}:/usr/bin:/bin", dir.display())).output().unwrap();
-            let argv: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
-            let at = argv.iter().position(|a| a == "--mcp-config").unwrap_or_else(|| panic!("{how:?}: no --mcp-config in {argv:?}"));
-            assert_eq!(argv[at + 1], cfg, "{how:?}: the config is one word, unchanged");
-            assert_eq!(argv[at + 2], "--name", "{how:?}: an option follows it, so nothing else is taken as a config: {argv:?}");
-            assert_eq!(argv.last().unwrap(), "Read it and begin.", "{how:?}: {argv:?}");
-            let v: serde_json::Value = serde_json::from_str(&argv[at + 1]).unwrap();
-            assert_eq!(v["mcpServers"]["worktrees"]["command"], "/opt/my tools/worktrees");
-            assert_eq!(v["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+            let hook = vec!["--plugin-dir".into(), "'/p'".into()];
+            for (layer, cmd) in [("line", l.line("claude", hook.clone()).unwrap()), ("pane0", l.pane0("claude", hook.clone()).unwrap())] {
+                let argv = run(&cmd);
+                let at = argv.iter().position(|a| a == "--mcp-config").unwrap_or_else(|| panic!("{how:?}/{layer}: no --mcp-config in {argv:?}"));
+                assert_eq!(argv[at + 1], cfg, "{how:?}/{layer}: the config is one word, unchanged");
+                assert_eq!(argv[at + 2], "--name", "{how:?}/{layer}: an option follows it, so nothing else is taken as a config: {argv:?}");
+                assert_eq!(argv.last().unwrap(), "Read it and begin.", "{how:?}/{layer}: {argv:?}");
+                let v: serde_json::Value = serde_json::from_str(&argv[at + 1]).unwrap();
+                assert_eq!(v["mcpServers"]["worktrees"]["command"], bin, "{how:?}/{layer}");
+                assert_eq!(v["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+            }
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -635,6 +652,11 @@ mod tests {
         assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}}})), "worktrees", "ours, read-only: replaced");
         assert_eq!(name(serde_json::json!({"mcpServers": {"wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})), "wt", "ours under another key");
         assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}}})), "worktrees-app", "a foreign server keeps its key");
+        assert_eq!(
+            name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}, "wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})),
+            "wt",
+            "a foreign `worktrees` beside ours under `wt`: ours is replaced, the foreign one kept"
+        );
     }
 
     /// The shared predicate covers both kinds, and no name a place, a dock

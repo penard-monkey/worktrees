@@ -109,6 +109,9 @@ impl Sandbox {
             .env_remove("WORKTREES_CODEX_PERMISSIONS")
             .env_remove("WORKTREES_PI_PROJECT_TRUST")
             .env_remove("WORKTREES_AGENT_GUIDANCE")
+            // `worktrees_bin()` honours this first, and a sandbox shell
+            // exports it: a chat's server would name that binary, not ours.
+            .env_remove("WORKTREES_CLI_BIN")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -1295,6 +1298,7 @@ fn serve_writes_its_file_answers_the_workspace_and_cleans_up_on_sigterm() {
         .env("HOME", sb.root.join("home"))
         .env("XDG_CONFIG_HOME", sb.root.join("xdg"))
         .env("SHELL", "/bin/sh")
+        .env_remove("WORKTREES_CLI_BIN")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
