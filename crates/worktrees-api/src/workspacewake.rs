@@ -78,8 +78,11 @@ pub fn beta_on(config_dir: &std::path::Path) -> bool {
 /// and an idea conversation handing its idea on (`idea:<idea>/<conv>`,
 /// [`idea_sender`]; the owner's yes of 2026-12-06,
 /// `workspace-chat-powers.md` §11.3), under the same limits. Another chat
-/// may not ([`Address::claims`]). The engine never wakes an idea
-/// conversation, so it cannot be woken back: no chain.
+/// may not ([`Address::claims`]). The engine does wake an idea
+/// conversation, but only for a PLACE's report (`ideawake::wakes_for`), and
+/// it never wakes a place; a chat cannot write to an idea inbox. So the
+/// longest chain the engine alone can drive is place → conversation → chat,
+/// and nothing loops back.
 pub fn wakes_for(from: &str) -> bool {
     idea_sender(from) || !Address::claims(from)
 }
