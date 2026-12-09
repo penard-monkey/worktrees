@@ -138,7 +138,15 @@ pub fn talk_of(turns: &[Turn]) -> Talk {
 
 fn is_persons(u: &str) -> bool {
     let u = u.trim();
-    !u.is_empty() && u != crate::ops::BRIEF_OPENER.trim()
+    !u.is_empty() && u != crate::ops::BRIEF_OPENER.trim() && !is_wake_line(u)
+}
+
+/// The engine's wake line, typed into an idle workspace chat or idea
+/// conversation when messages arrive (`worktrees_api::workspacewake`): its
+/// own frame, start and end, so a person's line that merely mentions it
+/// still counts as theirs.
+fn is_wake_line(u: &str) -> bool {
+    u.starts_with(crate::workspacechats::WAKE_PREFIX) && u.ends_with("it needs no reply.]")
 }
 
 /// The first line of a reply that says something: blank lines, code fences
@@ -470,7 +478,10 @@ mod tests {
     #[test]
     fn the_brief_opener_and_engine_lines_are_not_the_persons_prompts() {
         let turn = |user: &str, at: i64, reply: &str| Turn { id: String::new(), at: Some(at), user: Some(user.into()), notice: None, engine: None, reply: reply.into(), tools: vec![], truncated: false, steps: vec![] };
-        let t = talk_of(&[turn("make it a recap", 10, "Ok."), turn(crate::ops::BRIEF_OPENER, 20, "Reading the brief.")]);
+        // The engine's wake line (`workspacewake::line`, and the idea
+        // conversation's): seen as "You asked" in the VM, 2026-12-09.
+        let wake = format!("{} 1 new message for this conversation, from jf-site:idea-report-check. Read them with the messages tool. The engine typed this line; it needs no reply.]", crate::workspacechats::WAKE_PREFIX);
+        let t = talk_of(&[turn("make it a recap", 10, "Ok."), turn(crate::ops::BRIEF_OPENER, 20, "Reading the brief."), turn(&wake, 30, "")]);
         assert_eq!(t.asked, Some(("make it a recap".into(), Some(10))));
         assert_eq!(t.reply.as_deref(), Some("Reading the brief."));
     }
