@@ -496,12 +496,44 @@ function mockDigest(since: number | null, limit: number | null, offset: number |
   const all = empty ? [] : reasons.slice(0, places.length).map(([reason, line, at], i) => ({ ...places[i], reason, line: line(places[i].title), at }));
   const rows = all.slice(offset ?? 0, (offset ?? 0) + (limit ?? 5));
   const changed = since == null ? all.length > 0 : all.some((r) => ["waiting", "finished", "pr"].includes(r.reason) && r.at > since);
+  // The recap (`worktrees_core::recap`): what the person was doing before
+  // they left. `?recap=0` is a host from before it (no field), and an empty
+  // digest has none either.
+  const noRecap = empty || new URLSearchParams(location.search).get("recap") === "0";
+  const left = since ?? t - 14 * 3600;
+  const p0 = places[0], p1 = places[1] ?? places[0];
+  const recap = noRecap || !p0 ? undefined : [
+    { kind: "place", repo: p0.repo, slug: p0.slug, where: p0.project, title: p0.title, here: left - 120, state: "finished",
+      lines: [
+        { kind: "asked", text: "make the retry banner say when it will try again, and keep the old wording for the offline case" },
+        { kind: "agent", text: "Claude finished: \u201cThe banner now reads \u2018Retrying in 30 s\u2019; gates green, one commit on the branch.\u201d" },
+        { kind: "plan", text: "Phase 3 of 4: Check it in the real app" },
+      ] },
+    { kind: "place", repo: p1.repo, slug: p1.slug, where: p1.project, title: p1.title, here: left - 40 * 60, state: "waiting",
+      lines: [
+        { kind: "asked", text: "ok, let me know when it\u2019s ready to upload" },
+        { kind: "agent", text: "Claude is waiting on your answer" },
+        { kind: "needs", text: "Pull request #412: CI failing" },
+      ] },
+    // With `?workspaces=1`, the seeded workspace's own "Release order" chat, so a click opens it.
+    { kind: "chat", workspace: (mockWsView(), mockWsDefs?.[0]?.id) ?? "ws-1", conv: `01JDWSCHAT${"4".padStart(16, "0")}`, where: `Workspace ${mockWsDefs?.[0]?.name ?? "Server Edition"}`, title: "Release order", here: left - 2 * 3600, state: "idle",
+      lines: [
+        { kind: "asked", text: "what is left before pairing from the phone ships?" },
+        { kind: "agent", text: "Claude answered: \u201cThree things: the step-up sheet, the revoke banner and one VM run.\u201d" },
+      ] },
+    { kind: "idea", idea: "01JC8Z4K3M9QX2T7VB00000901", conv: "01JC8Z4K3M9QX2T7VB0000D001", where: "Idea", title: "Voice dictation", here: left - 3 * 3600, state: "idle",
+      lines: [
+        { kind: "agent", text: "Claude answered: \u201cA bake-off on your own voice decides between the two engines.\u201d" },
+        { kind: "needs", text: "A message sits unsent at the prompt" },
+      ] },
+  ];
   return {
     generated: t,
     changed,
     total: all.length,
     rows,
     left_out: { private: 0, unreadable: ws.projects.filter((p) => !p.ok).length },
+    ...(recap ? { recap, away: { finished: 3, waiting: 1, pr: 0 } } : {}),
   };
 }
 
@@ -3642,6 +3674,14 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     // per reason from the mock's own places, ranked as the engine ranks them
     // (reason, then newest). `?digest=empty` answers nothing to show, and
     // `?digest=old` is a host from before the row.
+    // `worktrees_api::digest::note_visit`: serve's visit log. The mock keeps
+    // the reports on `__mock.visits` for a check to read.
+    case "note_visit": {
+      const t = args.target as { kind?: string } | undefined;
+      if (!t || !["place", "chat", "idea"].includes(String(t.kind))) throw "a visit names a place, a chat or an idea conversation";
+      ((window as unknown as { __mockVisits?: unknown[] }).__mockVisits ??= []).push({ target: clone(t), dwell: args.dwell });
+      return null;
+    }
     case "digest": {
       const mode = new URLSearchParams(location.search).get("digest");
       if (mode === "old") throw `unknown command: ${cmd}`;
@@ -7659,9 +7699,14 @@ Phase 3: Frontend pane and mock harness
         const ideas = new URLSearchParams(location.search).get("beta")?.split(",").includes("ideas");
         const groupChat = new URLSearchParams(location.search).get("beta")?.split(",").includes("group_chat");
         const wsChats = new URLSearchParams(location.search).get("beta")?.split(",").includes("workspace_chats");
-        if (ideas || groupChat || wsChats) {
+        // ?beta=left_off with ?away=<hours>: a return that long after the last activity.
+        const leftOff = new URLSearchParams(location.search).get("beta")?.split(",").includes("left_off");
+        const away = Number(new URLSearchParams(location.search).get("away") ?? 0);
+        if (ideas || groupChat || wsChats || leftOff) {
           const m = /layout=(left|right)-(left|right)/.exec(location.search);
-          return { ...(ideas ? { beta_ideas: true } : {}), ...(groupChat ? { beta_group_chat: true } : {}), ...(wsChats ? { beta_workspace_chats: true } : {}), ...(m ? { places_side: m[1], dock_side: m[2], settings_rev: 4 } : {}) };
+          return { ...(ideas ? { beta_ideas: true } : {}), ...(groupChat ? { beta_group_chat: true } : {}), ...(wsChats ? { beta_workspace_chats: true } : {}),
+            ...(leftOff ? { beta_left_off: true, ...(away ? { left_off_last_active: Date.now() - away * 3600_000 } : {}) } : {}),
+            ...(m ? { places_side: m[1], dock_side: m[2], settings_rev: 4 } : {}) };
         }
       }
       // ?layout=<places>-<dock> (e.g. left-left: reference left, agent right) —

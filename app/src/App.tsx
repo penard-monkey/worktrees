@@ -48,7 +48,8 @@ import { type McpStatus } from "./McpPanel";
 import { dismissPatch, pendingOffers, type Offer } from "./offers";
 import { browserPollEnv, startUpdatePoll, updateNews } from "./updatepoll";
 import { oneUpdate, type AppBuild } from "./oneupdate";
-import { LeftOffHome, LeftOffPanel, useLeftOff } from "./LeftOffPanel";
+import { LeftOffHome, LeftOffPanel, useLeftOff, useVisits } from "./LeftOffPanel";
+import type { RecapEntry } from "./leftoff";
 import { localDay } from "./leftoff";
 import { UpdateBubble } from "./UpdateBubble";
 import type { CatId } from "./SettingsSheet";
@@ -6366,7 +6367,19 @@ function App() {
     setSettings(next);
     saveSettings(next);
     setLeftOffReturn(null);
-  }, selectSlug, () => setLeftOffReturn(null));
+  }, selectSlug, () => setLeftOffReturn(null), (entry) => openRecap(entry));
+  /** A recap entry that is not a place: its chat or its idea conversation,
+   *  opened as their own rows open them. Never takes the keyboard. */
+  const openRecap = (entry: RecapEntry) => {
+    if (entry.kind === "chat" && entry.workspace && entry.conv) openChatHere(entry.workspace, entry.conv);
+    else if (entry.kind === "idea" && entry.idea && entry.conv) void showIdea(entry.idea, undefined, entry.conv);
+  };
+  // What the person is in, for the visit log the recap reads (beta only).
+  const wsChatNow = wsShown ? wsChat[wsShown.id] ?? null : null;
+  useVisits(settingsReady && leftOffOn, selected && sel ? { kind: "place", repo: sel.repo, slug: sel.slug }
+    : wsShown && wsChatNow ? { kind: "chat", workspace: wsShown.id, conv: wsChatNow }
+    : ideaShown && ideaOpen && ideaTalk?.conv ? { kind: "idea", idea: ideaOpen, conv: ideaTalk.conv }
+    : null);
 
   // ── pane windows: the acts (state is declared above `selected`) ──
   /** Pop out is offered with the Ideas beta on (one switch, §6) and never on a
@@ -9982,7 +9995,7 @@ function App() {
                   </div>
                   {/* With the switch off this is the resume list and nothing is asked;
                       on, the list stays until the digest has rows to show. */}
-                  <LeftOffHome on={leftOffOn} select={selectSlug}>
+                  <LeftOffHome on={leftOffOn} select={selectSlug} open={openRecap}>
                   <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
                   <div className="resume">
                     {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}

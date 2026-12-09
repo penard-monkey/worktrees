@@ -113,6 +113,9 @@ pub struct Card {
     pub draft: bool,
     /// The place's Claude history directory, for the last prompt.
     pub claude_dir: Option<String>,
+    /// The activity derivation's words, when its state alone would mislead:
+    /// a Codex turn that failed says `failed: …` here (`activity::codex_failure`).
+    pub note: Option<String>,
 }
 
 /// When the owner last SAW a place: the later of its seen and opened stamps,
@@ -193,6 +196,13 @@ pub struct Answer {
     pub total: usize,
     pub rows: Vec<Row>,
     pub left_out: LeftOut,
+    /// What the person was doing before they left (`recap`): on the first
+    /// page only, and absent from a host before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recap: Option<Vec<crate::recap::Entry>>,
+    /// What happened elsewhere, beside the recap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub away: Option<crate::recap::Away>,
 }
 
 /// What the caller holds that core cannot read for itself: serve's pull
@@ -341,6 +351,7 @@ fn project_cards(e: &Entry, now: i64, panes: Option<&tmux::PaneList>, probes: &[
             pr,
             draft: extras.drafts.contains_key(&pl.path),
             claude_dir: pl.claude_session_dir.clone(),
+            note: act.reason.clone(),
         });
     }
     Some(out)
@@ -453,7 +464,7 @@ pub fn answer_in(
             }
         })
         .collect();
-    Answer { generated: now, changed: changed(cards, since, !ranked.is_empty()), total: ranked.len(), rows, left_out }
+    Answer { generated: now, changed: changed(cards, since, !ranked.is_empty()), total: ranked.len(), rows, left_out, recap: None, away: None }
 }
 
 /// The whole digest for `reg` at `now`.

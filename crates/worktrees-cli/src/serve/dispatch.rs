@@ -901,6 +901,7 @@ commands! { cx, a;
     // The "where you left off" list: every project's places, ranked. The body
     // refuses any caller but the console (`digest::ERR_DIGEST_CONSOLE`).
     digest: Engine [read, all] => digest::digest(&cx.ctx, a.get("since")?, a.get("limit")?, a.get("offset")?),
+    note_visit: HostConsole => digest::note_visit(&cx.ctx, a.get("target")?, a.get("dwell")?),
     set_cross_project: HostConsole => ops::set_cross_project(a.get("level")?),
     planning_status: Engine [read, filtered(by_project)] => ops::planning_status(),
     set_planning_default: Engine [admin, all] => ops::set_planning_default(a.get("default")?),
@@ -1644,14 +1645,15 @@ mod tests {
     /// `disk_place_tree`, `disk_delete`), a workspace's memory's nine
     /// console rows (`workspace_memory*`), lane children's adoption
     /// (`set_place_under`), Kimi's permission mode (`get_kimi_permissions`,
-    /// `set_kimi_permissions`), the "where you left off" `digest`, and a Codex
+    /// `set_kimi_permissions`), the "where you left off" `digest` and its
+    /// console-only visit log (`note_visit`), and a Codex
     /// lane's queued model switch (`agent_model_switch`); the check scripts
     /// hold the page's commands against them.
     #[test]
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 336, "the table has 336 commands");
+        assert_eq!(TABLE.len(), 337, "the table has 337 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2097,7 +2099,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 147), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 148), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

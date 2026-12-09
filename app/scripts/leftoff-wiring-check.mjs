@@ -140,7 +140,8 @@ if (M) {
   seen = await hook(true, { since: 7_000 }, () => { throw new Error("socket"); });
   check(digests().length === 2 && seen.shown === 0 && seen.settled === 1, "a return that fails twice is let go (settled, no third ask)");
   seen = await hook(true, { since: 7_000 }, () => page(3, false));
-  check(digests().length === 1 && seen.shown === 0 && seen.settled === 1, "an unchanged return settles without showing");
+  // The owner, 2026-12-09: a return opens whenever it has anything to say.
+  check(digests().length === 1 && seen.shown === 1 && seen.settled === 1, "an unchanged return with rows still shows");
 
   // The panel takes Escape only while focus is inside it (the owner, 2026-12-06):
   // with focus in a terminal or a composer, Esc is theirs, as the bubble's is.
@@ -179,7 +180,8 @@ const hookCall = hookAt < 0 ? "" : app.slice(hookAt, app.indexOf("selectSlug", h
 check(hookCall.startsWith("useLeftOff(settingsReady && leftOffOn,"), "the hook is gated on settingsReady && leftOffOn");
 check(/markShown\(returningRef\.current/.test(hookCall) && /left_off_shown_day:/.test(hookCall) && /\bsaveSettings\(next\)/.test(hookCall),
   "the shown callback marks the day shown and saves it");
-check(one(/<LeftOffHome on=\{leftOffOn\} select=\{selectSlug\}>/), "Home's section is LeftOffHome under the gate, with selectSlug");
+check(one(/<LeftOffHome on=\{leftOffOn\} select=\{selectSlug\} open=\{openRecap\}>/), "Home's section is LeftOffHome under the gate, with selectSlug and the recap's opener");
+check(one(/useVisits\(settingsReady && leftOffOn, /), "visits are reported only under the gate");
 check(one(/\{leftOffOn && leftOff\.state\.mode === "open" && <LeftOffPanel /), "the panel renders only under the gate, while open");
 check(one(/\{leftOffOn && leftOff\.state\.mode !== "none" && <button[^\n]*data-testid="left-off-rail"/), "the rail icon renders only under the gate");
 const src = path.join(APP, "src");
