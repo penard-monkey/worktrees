@@ -29,6 +29,29 @@ this repo's settings in `.claude/close-out.md`).
     before the person has typed anything. Hold the wake for a grace period
     after a resume.
   _From: feat/idea-lane-reports review (2026-12-09)_
+- **Planning root files and the project plan: what #789 left open.**
+  - Settings → Planning does not render the API's new `root_exclude`. Only
+    `exclude` (the `.planning/` line) is shown (`PlanningPanel.tsx`
+    `excludeWords`).
+  - Doctor's `plan-files-not-ignored` has no remedy row of its own in the
+    app. It lands in the "edit .worktrees.toml or by hand" bucket
+    (`projectTodos.ts` `remedies`).
+  - `PLAN_PROMPT` ("Generate plan") still names no directory, by its own
+    design and test (`plan_prompt_names_no_directory`). At full, the
+    start-up line now says where the plan goes, but the pasted prompt does
+    not.
+  - The Plan tab's project line (`projectLine`) was checked by tsc and
+    `planresolve-check.mjs` only, never seen in a real app (a VM run).
+  - The `brief` descriptions in idea mode and workspace mode have no test:
+    neither mode's tool list has a harness.
+  - `.planning/`'s own "tracked" check (`heal` → `tracked_planning`) is
+    still per checkout. The root plan files now check main's checkout too,
+    since `info/exclude` is the clone's. A lane on a branch from before main
+    committed `.planning/` could still add `/.planning/` over it.
+  - `worktrees-api` `memory::tests::the_rows_answer_the_shapes_a_client_reads`
+    failed once in a full gate run ("no such change in this memory"), then
+    passed on the rerun and 5 of 5 alone. Watch for a recurrence.
+  _From: [2026-12-07 planning-root-files](docs/sessions/2026-12-07-planning-root-files/summary.md)_
 - **The Ideas list's open rule: what the review left open (#785).**
   - The `←` marker on a row linked to several workspaces can lag one render.
     `wsRecent` (`App.tsx`) is a ref updated by an effect but read during
@@ -933,7 +956,9 @@ this repo's settings in `.claude/close-out.md`).
 - **Owned planning: phase 2 and 3 (phase 1 shipped in #471 and #475; cdv is
   the pilot).** Phase 2:
   - `[plan] project` (goals read from main's copy, a `project` line on every
-    place);
+    place). Partly done in #789: lanes see main's owned plan
+    (`.planning/orchestrator/`) as `project`. Still open: the
+    `.worktrees.toml` key and main's step 0;
   - `worktrees plan migrate|show|archive`, and archive-on-remove;
   - the Plan tab topic picker;
   - `[plan] show` as a repo suggestion, the folder picker and the own-hooks
