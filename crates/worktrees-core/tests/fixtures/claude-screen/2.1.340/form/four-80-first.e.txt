@@ -1,0 +1,30 @@
+     [38;5;73m│[39m 1. Read [38;5;153mnotes.txt[39m to confirm its current contents ([38;5;153malpha[39m, [38;5;153mbeta[39m).        [38;5;73m│
+[39m     [38;5;73m│[39m 2. Append the line [38;5;153mgamma[39m with the Edit tool, keeping the trailing       [38;5;73m│
+[39m     [38;5;73m│[39m    newline.                                                             [38;5;73m│
+[39m     [38;5;73m│[39m 3. Verify the file now reads [38;5;153malpha[39m, [38;5;153mbeta[39m, [38;5;153mgamma[39m. No commit.             [38;5;73m│
+[39m     [38;5;73m│[39m                                                                         [38;5;73m│
+[39m     [38;5;73m│[39m [1mVerification[0m                                                            [38;5;73m│
+[39m     [38;5;73m│[39m                                                                         [38;5;73m│
+[39m     [38;5;73m│[39m Read [38;5;153mnotes.txt[39m and confirm exactly three lines in that order.           [38;5;73m│
+[39m     [38;5;73m╰─────────────────────────────────────────────────────────────────────────╯
+[39m
+[38;5;246m[48;5;237m❯ [38;5;231mUse AskUserQuestion once with FOUR single-select questions, each header [39m
+  [38;5;231mexactly 12 characters: (1) header "Colour Shade", question "Which colour?", [39m
+  [38;5;231moptions Red and Blue; (2) header "Parcel Sizes", question "Which size?", [39m
+  [38;5;231moptions Small and Large; (3) header "Outline Form", question "Which shape?", [39m
+  [38;5;231moptions Circle and Square; (4) header "Arrival Days", question "Which day?", [39m
+  [38;5;231moptions Monday and Friday. Each option has a one-line description. Nothing [39m
+  [38;5;231melse.[39m
+
+[49m────────────────────────────────────────────────────────────────────────────────
+  [1mAsk[0m [1;7m Colour Shade [0m  Parcel Sizes   Outline Form   Arrival Days   Submit
+
+  Which colour?
+  [38;5;153m❯[39m [38;5;246m1.[39m [38;5;153mRed[39m
+       [38;5;246mA warm, bold red.[39m
+    [38;5;246m2.[39m Blue
+       [38;5;246mA cool, calm blue.[39m
+    [38;5;246m3. Type something else[39m
+
+  [38;5;246m↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel[39m
+[38;5;244m──────────────────────────────────────────────────────────────────── w340-lane ─

@@ -1,0 +1,31 @@
+{
+  "session_id": "664c549c-00df-48c3-b450-b7d839d7e978",
+  "transcript_path": "/Users/u/.claude/projects/-private-tmp-claude-501-wtask-repo/664c549c-00df-48c3-b450-b7d839d7e978.jsonl",
+  "cwd": "/private/tmp/claude-501/wtask/repo",
+  "scratchpad_dir": "/private/tmp/claude-501/s/713656154507/scratchpad",
+  "prompt_id": "5efa226e-a231-4a7f-80f6-85b487e607d6",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "touch e2e-three.txt",
+    "description": "Create empty file e2e-three.txt"
+  },
+  "permission_suggestions": [
+    {
+      "type": "addDirectories",
+      "directories": [
+        "/private/tmp/claude-501/wtask/repo"
+      ],
+      "destination": "session"
+    },
+    {
+      "type": "setMode",
+      "mode": "acceptEdits",
+      "destination": "session"
+    }
+  ]
+}

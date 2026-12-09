@@ -1,0 +1,30 @@
+     │ Verification                                        │
+     │                                                     │
+     │ Read notes.txt and confirm exactly three lines in   │
+     │ that order.                                         │
+     ╰─────────────────────────────────────────────────────╯
+
+❯ Use AskUserQuestion once with FOUR single-select
+  questions, each header exactly 12 characters: (1) header
+  "Colour Shade", question "Which colour?", options Red and
+  Blue; (2) header "Parcel Sizes", question "Which size?",
+  options Small and Large; (3) header "Outline Form",
+  question "Which shape?", options Circle and Square; (4)
+  header "Arrival Days", question "Which day?", options
+  Monday and Friday. Each option has a one-line
+  description. Nothing else.
+
+────────────────────────────────────────────────────────────
+  Ask  Colour Shade ✔   Parcel Sizes ✔   Outline Form ✔
+   Arrival Days   Submit
+
+  Which day?
+    1. Monday
+       Delivery on Monday.
+  ❯ 2. Friday
+       Delivery on Friday.
+    3. Type something else
+
+  ←/→ to switch · Enter to select · Esc to cancel
+
+──────────────────────────────────────────────── w340-lane ─

@@ -1,0 +1,17 @@
+
+────────────────────────────────────────────────────────────────────────────────
+  Ask  Parcel   Day   Submit
+
+  │ The parcel is going to a flat on the fourth floor with a narrow stairwell
+  │ and no lift, so the courier asked us to choose carefully. Which size of
+  │ box should we send it in?
+  ❯ 1. Small
+       Easier to carry up the narrow stairwell, and it fits through the door
+       without tilting, but the lamp would have to come apart first.
+    2. Large
+       Everything goes in one box with room for padding, but two people would
+       need to carry it up four flights of stairs.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel
+──────────────────────────────────────────────────────────────────── w340-lane ─

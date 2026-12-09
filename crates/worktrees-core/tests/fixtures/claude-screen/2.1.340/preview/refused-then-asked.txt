@@ -1,0 +1,45 @@
+  - Size: Large
+  - Shape: Circle
+
+  You chose a large box for the fourth-floor flat with a narrow stairwell and no lift. The courier asked for careful
+  sizing, so you may want to confirm that a large box fits up those stairs before sending it.
+
+✻ Baked for 2s · done 1:26 PM
+
+❯ Use AskUserQuestion once with ONE multiSelect question: header Toppings, question "Which toppings do you want on a
+  pizza?", options Cheese, Olives and Mushrooms, each with a one-line description. Nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which toppings do you want on a pizza? → Cheese, Olives, pineapple
+
+⏺ Your toppings are Cheese and Olives, plus pineapple, which wasn't one of the listed options. Mushrooms is not
+  selected.
+
+✻ Cooked for 1s · done 1:27 PM
+
+❯ Use AskUserQuestion once with TWO questions: (1) multiSelect, header Toppings, question "Which toppings do you want
+  on a pizza?", options Cheese, Olives and Mushrooms; (2) single-select, header Size, question "Which size do you
+  want?", options Small and Large. Each option has a one-line description. Nothing else.
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · Which toppings do you want on a pizza? (Cheese / Olives / Mushrooms)
+     · Which size do you want? (Small / Large)
+
+❯ Use AskUserQuestion once with ONE single-select question whose options carry a preview: header Layout, question
+  "Which layout should the status file use?", options "Two columns" (preview: a two-line ASCII sketch "[ name ][ state
+  ]" then "[ more ][ more  ]") and "One column" (preview: three lines "name", "state", "more"). Each option has a
+  one-line description. Nothing else.
+  ⎿  Invalid tool parameters
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Layout
+
+  Which layout should the status file use?
+  ❯ 1. Two columns
+       Two lines: "[ name ][ state ]" then "[ more ][ more  ]".
+    2. One column
+       Three lines: "name", "state", "more".
+    3. Type something else
+
+  ↑/↓ to navigate · Enter to select · Esc to cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── w340-lane ─

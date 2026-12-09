@@ -362,7 +362,10 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   rule OFF the screen; then row 0 is the tab bar, and only Claude's own tab
   bar from column 0, under a question's footer, stands in for the rule
   (`2.1.318/form-bar/`; the owner's chat said "answer it in the terminal"
-  until then). The
+  until then). 2.1.340 redraws them all (`2.1.340/`): an `Ask` tab bar whose
+  current tab only reverse video marks, no rule inside the list, and key
+  hints that END on `Esc to cancel`, a permission's too (2.1.341 writes
+  them in lower case, `2.1.341/`). The
   folder-trust prompt comes before Claude writes any probe file, so "is it
   waiting" there is the pane's alone; the dot poll finds that pane in its own
   per-tick `list-panes -a`, by its cwd, because a registry only a snapshot

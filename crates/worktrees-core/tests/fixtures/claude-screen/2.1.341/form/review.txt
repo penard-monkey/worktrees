@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.341
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   /private/tmp/claude-501/wtask/repo
+
+
+❯ Use AskUserQuestion once with TWO single-select questions: (1) header Colour, question "Which colour do you want?",
+  options Red and Blue; (2) header Size, question "Which size do you want?", options Small and Large. Each option has a
+  one-line description. Nothing else.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour ✔   Size ✔   Submit
+
+  Colour:  Red
+  Size:    Small
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── w340-lane ─

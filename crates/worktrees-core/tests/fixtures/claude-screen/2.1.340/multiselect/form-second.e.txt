@@ -1,0 +1,45 @@
+     [38;5;246m· The parcel is going to a flat on the fourth floor with a narrow stairwell and no lift, so the courier asked us to
+[39m     [38;5;246mchoose carefully. Which size of box should we send it in? → Large[39m
+     [38;5;246m· Which shape do you want? → Circle[39m
+
+[38;5;231m⏺[39m Your answers:
+
+  - [1mColour:[0m Red
+  - [1mSize:[0m Large
+  - [1mShape:[0m Circle
+
+  You chose a large box for the fourth-floor flat with a narrow stairwell and no lift. The courier asked for careful
+  sizing, so you may want to confirm that a large box fits up those stairs before sending it.
+
+[38;5;246m✻[39m [38;5;246mBaked for 2s · done 1:26 PM[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mUse AskUserQuestion once with ONE multiSelect question: header Toppings, question "Which toppings do you want on a [39m
+  [38;5;231mpizza?", options Cheese, Olives and Mushrooms, each with a one-line description. Nothing else.[39m
+
+[38;5;246m[49m⏺[39m Answered Claude's questions:
+[38;5;246m  ⎿  · Which toppings do you want on a pizza? → Cheese, Olives, pineapple[39m
+
+[38;5;231m⏺[39m Your toppings are [1mCheese[0m and [1mOlives[0m, plus [1mpineapple[0m, which wasn't one of the listed options. Mushrooms is not
+  selected.
+
+[38;5;246m✻[39m [38;5;246mCooked for 1s · done 1:27 PM[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231mUse AskUserQuestion once with TWO questions: (1) multiSelect, header Toppings, question "Which toppings do you want [39m
+  [38;5;231mon a pizza?", options Cheese, Olives and Mushrooms; (2) single-select, header Size, question "Which size do you [39m
+  [38;5;231mwant?", options Small and Large. Each option has a one-line description. Nothing else.[39m
+
+[49m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [1mAsk[0m  Toppings ✔  [1;7m Size [0m  Submit
+
+  Which size do you want?
+  [38;5;153m❯[39m [38;5;246m1.[39m [38;5;153mSmall[39m
+       [38;5;246mA smaller pizza that serves one or two.[39m
+    [38;5;246m2.[39m Large
+       [38;5;246mA bigger pizza that serves three or four.[39m
+    [38;5;246m3. Type something else[39m
+
+  [38;5;246m↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel[39m
+
+
+
+[38;5;244m──────────────────────────────────────────────────────────────────────────────────────────────────────────── w340-lane ─
