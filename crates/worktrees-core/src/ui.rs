@@ -66,6 +66,9 @@ pub enum StartedFrom {
     /// A workspace chat's MCP server: `address` is the chat's bus address
     /// (`workspacechats::Address`), `conv` its id.
     Chat { conv: String, address: String },
+    /// An idea conversation's MCP server: `address` is its bus address
+    /// (`ideainbox::IdeaAddress`), `conv` its id.
+    Idea { conv: String, address: String },
 }
 
 /// The CLI's terminal UI — byte-parity with the bash helpers.

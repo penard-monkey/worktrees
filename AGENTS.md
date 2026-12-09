@@ -155,7 +155,22 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   another chat's waits in the count, so chats can never wake each other in a
   chain. Each line is an audit record (`Audit::wake`: ids, count, length and
   hash), and nothing reaches a paired device. Do not widen it: no person's
-  text, no other harness, no other trigger. `agent_interrupt`
+  text, no other harness, no other trigger. **Its one sibling is the
+  idea-conversation wake** (the owner's yes of 2026-12-07,
+  `worktrees_api::ideawake`): the same kind of fixed line
+  (`workspacewake::line_for("conversation", …)`: a count and the senders'
+  addresses, never a word of a message), typed into an idle idea conversation
+  when a PLACE's report lands in its inbox (`worktrees_core::ideainbox`, in
+  the workspaces engine half, which the conversation's file tools cannot
+  read). It goes through `agents::wake_at`'s same lock, prompt and
+  empty-composer checks, only with the Ideas beta on (`beta_ideas`, read,
+  never written), once per batch, at most one try per conversation per
+  `WAKE_GAP_MS`. A chat's or another conversation's message waits in the count
+  and never wakes it. Each line is an audit record (`Audit::idea_wake`, kind
+  `idea`: ids, count, length and hash), and nothing reaches a paired device.
+  The engine never wakes a place, and a chat cannot write to an idea inbox, so
+  a chain the engine alone drives is at most place → conversation → chat. Do
+  not widen either. `agent_interrupt`
   (`agents::agent_interrupt`, the chat's Stop and its Esc, `stopTurn` in
   `chat.ts`) is not one: it types no text, only ONE key,
   Escape, through `tmux::press` as `agent_answer`'s keys go, under the same

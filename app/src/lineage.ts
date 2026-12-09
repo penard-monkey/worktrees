@@ -17,6 +17,9 @@ export type Link = {
   /** `started_by` only: the starter is a workspace chat, at this bus address
    *  (`workspace:<ws>/<chat>`); `place` is then the chat's id. */
   chat?: string;
+  /** `started_by` only: the starter is an idea conversation, at this bus
+   *  address (`idea:<idea>/<conv>`); `place` is then the conversation's id. */
+  idea?: string;
 };
 
 /** What a caller that may not see other projects gets in place of a starter
@@ -33,6 +36,8 @@ export type Starter = Elsewhere | {
   project?: string;
   /** A workspace chat's bus address, when a chat started it. */
   chat?: string;
+  /** An idea conversation's bus address, when one started it. */
+  idea?: string;
   /** The place it names is gone (removed, or its slug reused). */
   removed?: boolean;
 };
