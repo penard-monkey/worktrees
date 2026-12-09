@@ -109,6 +109,9 @@ impl Sandbox {
             .env_remove("WORKTREES_CODEX_PERMISSIONS")
             .env_remove("WORKTREES_PI_PROJECT_TRUST")
             .env_remove("WORKTREES_AGENT_GUIDANCE")
+            // `worktrees_bin()` honours this first, and a sandbox shell
+            // exports it: a chat's server would name that binary, not ours.
+            .env_remove("WORKTREES_CLI_BIN")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -767,11 +770,12 @@ fn fake_chat_claude(dir: &Path) {
          cat memory/MEMORY.md > '{d}/index' 2>/dev/null\n\
          {{ pwd -P; for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }} > '{d}/argv.tmp'\nmv '{d}/argv.tmp' '{d}/argv'\n\
          if [ -e '{d}/works' ]; then\n\
-         mkdir -p \"$HOME/.claude/sessions\"; s=$2\n\
+         mkdir -p \"$HOME/.claude/sessions\"; s=; id=; p=\n\
+         for a; do case \"$p\" in --name) s=$a;; --session-id|--resume) id=$a;; esac; p=$a; done\n\
          printf '{{\"pid\":%s,\"cwd\":\"%s\",\"status\":\"idle\",\"kind\":\"interactive\",\"entrypoint\":\"cli\",\"tmux\":\"%s:@1.%s\"}}' $$ \"$(pwd -P)\" \"$s\" \"$TMUX_PANE\" > \"$HOME/.claude/sessions/$$.json\"\n\
          for last; do :; done; case \"$last\" in *'This is fold '*)\n\
          t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')\"; mkdir -p \"$t\"\n\
-         printf '%s\\n%s\\n' \"{{\\\"type\\\":\\\"user\\\",\\\"uuid\\\":\\\"u1\\\",\\\"timestamp\\\":\\\"2027-01-15T08:00:00Z\\\",\\\"message\\\":{{\\\"role\\\":\\\"user\\\",\\\"content\\\":\\\"$last\\\"}}}}\" '{{\"type\":\"assistant\",\"uuid\":\"a1\",\"timestamp\":\"2027-01-15T08:00:01Z\",\"message\":{{\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":\"I wrote the note.\"}}]}}}}' > \"$t/$4.jsonl\";; esac; fi\n\
+         printf '%s\\n%s\\n' \"{{\\\"type\\\":\\\"user\\\",\\\"uuid\\\":\\\"u1\\\",\\\"timestamp\\\":\\\"2027-01-15T08:00:00Z\\\",\\\"message\\\":{{\\\"role\\\":\\\"user\\\",\\\"content\\\":\\\"$last\\\"}}}}\" '{{\"type\":\"assistant\",\"uuid\":\"a1\",\"timestamp\":\"2027-01-15T08:00:01Z\",\"message\":{{\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":\"I wrote the note.\"}}]}}}}' > \"$t/$id.jsonl\";; esac; fi\n\
          exec cat\n"
     );
     let mut c = Command::new("sh").arg("-c").arg("cat > \"$1\" && chmod 755 \"$1\"").arg("sh").arg(dir.join("claude")).stdin(Stdio::piped()).spawn().unwrap();
@@ -1080,7 +1084,12 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     let home = std::fs::canonicalize(folder.join(&id)).unwrap();
     assert_eq!(got[0], home.to_string_lossy(), "the cwd is the workspace's folder");
     assert_eq!(std::fs::read_to_string(fake.join("index")).unwrap().lines().next(), Some("# Memory: Home"), "the memory is there when Claude starts");
-    assert_eq!(&got[1..5], ["--name", &session, "--session-id", sid]);
+    // Its own worktrees server, this serve's own CLI, whatever Claude's config
+    // holds (this HOME has none), just before `--name`: the flag is variadic.
+    assert_eq!(got[1], "--mcp-config", "{got:?}");
+    let mcp: Value = serde_json::from_str(&got[2]).unwrap();
+    assert_eq!(mcp, json!({"mcpServers": {"worktrees": {"type": "stdio", "command": bin(), "args": ["mcp", "--mutations"]}}}));
+    assert_eq!(&got[3..7], ["--name", &session, "--session-id", sid]);
     assert_eq!(got.last().unwrap(), &format!("Read chats/{conv}/start.md and begin."));
     let rules = format!(r#"{{"autoMemoryEnabled":false,"permissions":{{"allow":["Read(/{a}/**)","Read(/{})"],"deny":["Edit(/{a}/**)","Edit(/{}/**)","Edit(/{}/.claude/**)","Edit(/{}/.engine/**)","Read(/{private}/**)"]}}}}"#, doc.display(), ideas.display(), home.display(), std::fs::canonicalize(&folder).unwrap().display());
     assert!(got.windows(2).any(|w| w == ["--settings", rules.as_str()]), "{got:?}");
@@ -1289,6 +1298,7 @@ fn serve_writes_its_file_answers_the_workspace_and_cleans_up_on_sigterm() {
         .env("HOME", sb.root.join("home"))
         .env("XDG_CONFIG_HOME", sb.root.join("xdg"))
         .env("SHELL", "/bin/sh")
+        .env_remove("WORKTREES_CLI_BIN")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

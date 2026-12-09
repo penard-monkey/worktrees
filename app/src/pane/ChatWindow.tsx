@@ -66,7 +66,7 @@ export function ChatWindow({ ws, conv }: { ws: string; conv: string }) {
   // Why this chat has no worktrees tools, as main says it.
   const [mcp, setMcp] = useState<string | null>(null);
   useEffect(() => {
-    invoke<{ state?: string } | null>("mcp_status", { repo: null }).then((s) => setMcp(mcpWords(s?.state))).catch(() => setMcp(null));
+    invoke<{ state?: string; worktrees_bin?: string | null } | null>("mcp_status", { repo: null }).then((s) => setMcp(mcpWords(s))).catch(() => setMcp(null));
   }, []);
 
   // ── the right rail: the workspace's Terminal, in this window's own state ──

@@ -5,6 +5,18 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Chats' own worktrees server: what the review left open (feat/chat-mcp-always).**
+  - The launch names its server by `mcpsetup::our_key`, which finds ours
+    under ANY key. `mcpsetup::status()`, and the app's `mcpWords` that reads
+    it, judge only the `worktrees` key, so a user whose server is under
+    `wt` can see a setup notice that does not apply to chats.
+  - A CLI path that is not UTF-8 gives no tools and no notice:
+    `desksessions::tools_config` turns it into `None`, and the launch logs
+    "no worktrees CLI on PATH", which is wrong. `mcp_status` still names a
+    binary, so `mcpWords` says nothing.
+  - Two entries of ours in Claude's config (say `worktrees` and `wt`): only
+    the one `our_key` finds first is replaced, so the chat runs two servers.
+  _From: the feat/chat-mcp-always lane, 2026-12-09 (the session summary will link here)._
 - **Idea lanes' reports and the idea wake: what the review left open
   (`feat/idea-lane-reports`).**
   - `wait until:"message"` does not mark messages read, so a conversation
@@ -69,12 +81,6 @@ this repo's settings in `.claude/close-out.md`).
     forward, not open in the workspace.
   _From: [2026-12-07 idea-open-rule](docs/sessions/2026-12-07-idea-open-rule/summary.md)_
 - **Idea conversations: what the VM e2e found (macOS VM, branch build, 2026-12-06).**
-  - On a fresh install an idea conversation had NO worktrees tools: idea
-    conversations rely on the user-scope `worktrees mcp`, which was not
-    installed, and the app said nothing; the conversation itself said "check
-    the MCP server is set up". After `claude mcp add -s user` and a Resume,
-    everything worked. The app should warn (or offer the setup) before
-    starting one.
   - `create_worktree` warned that `.planning/` was not excluded in the
     project (jf-site), and the conversation fixed it by hand in
     `.git/info/exclude`. The engine could exclude it itself

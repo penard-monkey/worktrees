@@ -51,6 +51,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - **A Codex 0.174 composer was unreadable**, so sending to a lane showed "Typed, but not confirmed" and `/model` from the chat failed with "could not be seen in the agent's prompt". The not-confirmed wording now says when it is safe to send again.
 - **serde_json 1.0.157**, for RUSTSEC-2026-0649: an older serde_json skips JSON validation when it reads a raw JSON value out of a map.
 - `close_session` no longer prints "nothing to close" immediately before closing the session it found.
+- **Idea conversations and workspace chats always have their worktrees tools** (Ideas and Workspace chats betas). They relied on the worktrees MCP server being set up in Claude's own config, and on a fresh install it was not: a conversation started with no tools and could only tell you to check the setup. Each one is now launched with its own worktrees server, whatever Claude's config holds, and a resume carries it too, so one started before this gets its tools on its next resume. If you also set the server up for Claude, the chat's replaces it for that chat, so there is exactly one. That server can always make changes: a read-only machine-wide install no longer makes chats read-only, though each chat mode keeps its own limits on what it may do. Only a Mac with no worktrees command-line tool leaves a chat without its tools, and the chat or conversation then says so, with the way to fix it.
 
 ## [0.58.0] - 2026-12-06
 
