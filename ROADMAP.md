@@ -16,7 +16,7 @@ this repo's settings in `.claude/close-out.md`).
     binary, so `mcpWords` says nothing.
   - Two entries of ours in Claude's config (say `worktrees` and `wt`): only
     the one `our_key` finds first is replaced, so the chat runs two servers.
-  _From: the feat/chat-mcp-always lane, 2026-12-09 (the session summary will link here)._
+  _From: [2026-12-09 chat-mcp-always](docs/sessions/2026-12-09-chat-mcp-always/summary.md)_
 - **Idea lanes' reports and the idea wake: what the review left open
   (`feat/idea-lane-reports`).**
   - `wait until:"message"` does not mark messages read, so a conversation
