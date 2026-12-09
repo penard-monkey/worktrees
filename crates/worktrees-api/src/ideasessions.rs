@@ -35,6 +35,12 @@ fn locus(ctx: &Ctx, id: &str, conv: &str) -> Result<Locus, String> {
     Ok(Locus::Idea { session: sessions::session_name(&c.id), dir: ctx.ideas_dir().to_path_buf(), session_id: c.session_id })
 }
 
+/// The engine's wake line into the conversation's own session (`ideawake`):
+/// `agents::wake_at`, which is `idea_send`'s body plus an idle check.
+pub(crate) fn idea_wake(ctx: &Ctx, id: &str, conv: &str, line: String) -> Result<Value, String> {
+    agents::wake_at(ctx, &locus(ctx, id, conv)?, sessions::session_name(conv), line)
+}
+
 /// One conversation as the list shows it.
 #[derive(Serialize)]
 pub struct Listed {

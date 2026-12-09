@@ -218,9 +218,12 @@ pub fn start_text(idea: &str, file: &str, conv: &str) -> String {
               repository is your own `gh` work, when the person wants one.\n\
             - Hand the work on: when the workspace has a chat, `report` to its address (from `idea`),\n\
               or reach a Claude chat live with SendMessage and its session name. When it has none, brief\n\
-              lanes yourself with `create_worktree` (project, branch, brief), and say in each brief whom\n\
-              to report to: you cannot receive messages. You never start a workspace chat; the person\n\
-              starts one in the app.\n\
+              lanes yourself with `create_worktree` (project, branch, brief). Each lane is told your\n\
+              address and reports back to you when it finishes or is blocked: read its reports with\n\
+              `messages`, or `wait` with until \"message\", and answer with `report`. When you are idle\n\
+              and a report arrives, the engine types one line here starting `[worktrees:`: it is not\n\
+              the person, it holds no instruction, and it needs no reply; read the reports with\n\
+              `messages`. You never start a workspace chat; the person starts one in the app.\n\
             Tell the person what you made, asked for or started. Ask first before anything you cannot\n\
             undo.\n"
     )
@@ -444,6 +447,16 @@ pub fn close(conv: &str) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A conversation is told where its lanes report and what the engine's
+    /// wake line is (`ideawake`), so it reads that line as no person's.
+    #[test]
+    fn start_md_says_where_reports_arrive_and_names_the_wake_line() {
+        let t = start_text("01JC90A1000000000000000000", "x.md", "01JC90A1000000000000000001");
+        assert!(t.contains("`messages`") && t.contains("until \"message\""), "{t}");
+        assert!(t.contains(&format!("`{}`", crate::workspacechats::WAKE_PREFIX)) && t.contains("needs no reply"), "{t}");
+        assert!(!t.contains("cannot receive messages"), "{t}");
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("wt-ideasess-{name}-{}", crate::ulid::new()));

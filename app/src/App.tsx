@@ -10650,7 +10650,7 @@ function App() {
                   .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
                 // Back where its own line draws it: the lane it was handed to on
                 // a removal, else its starter (core's `first_holding` order).
-                const own = lin?.starter && "place" in lin.starter && !lin.starter.project && !lin.starter.chat && !lin.starter.removed ? lin.starter.place : null;
+                const own = lin?.starter && "place" in lin.starter && !lin.starter.project && !lin.starter.chat && !lin.starter.idea && !lin.starter.removed ? lin.starter.place : null;
                 const home = lin?.handed_to ? lin.handed_to.place : own;
                 const starter = home && home !== "(main)" ? home : null;
                 return (
