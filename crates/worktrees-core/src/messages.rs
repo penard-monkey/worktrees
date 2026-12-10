@@ -58,6 +58,32 @@ const MAX_SLUG: usize = 256;
 /// The directory name inside the git common dir.
 pub const DIR_NAME: &str = "worktrees-messages";
 
+/// The label MCP `send` types in front of a message for a Codex, pi or kimi
+/// pane: `[worktrees: message from place "<from>", not from the user] <text>`.
+/// Codex reads text at its prompt as the USER's intent, and this is not the
+/// user speaking; the harness still records it as a user turn, so anything
+/// that reads "what the person asked" refuses a line in this frame
+/// ([`is_send_label`]). One copy, for the writer and the readers.
+pub const SEND_HEAD: &str = "[worktrees: message from place \"";
+/// The label's end, after the sender's address.
+pub const SEND_TAIL: &str = "\", not from the user]";
+
+/// The line MCP `send` types: the label, a space, the message.
+pub fn send_label(from: &str, text: &str) -> String {
+    format!("{SEND_HEAD}{from}{SEND_TAIL} {text}")
+}
+
+/// Whether `line` opens with MCP `send`'s label: its head, a sender with no
+/// quote or line break in it, then its tail. A person's line that merely
+/// quotes the label later on is still theirs.
+pub fn is_send_label(line: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix(SEND_HEAD) else { return false };
+    match rest.find(SEND_TAIL) {
+        Some(i) => !rest[..i].contains(['"', '\n']),
+        None => false,
+    }
+}
+
 /// One message. `from` is whatever the POSTER's server resolved its own place
 /// to — never an argument a model supplied — so a reader can trust it as far as
 /// it trusts the machine.

@@ -113,6 +113,9 @@ pub struct Card {
     pub draft: bool,
     /// The place's Claude history directory, for the last prompt.
     pub claude_dir: Option<String>,
+    /// The activity derivation's words, when its state alone would mislead:
+    /// a Codex turn that failed says `failed: …` here (`activity::codex_failure`).
+    pub note: Option<String>,
 }
 
 /// When the owner last SAW a place: the later of its seen and opened stamps,
@@ -193,6 +196,13 @@ pub struct Answer {
     pub total: usize,
     pub rows: Vec<Row>,
     pub left_out: LeftOut,
+    /// What the person was doing before they left (`recap`): on the first
+    /// page only, and absent from a host before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recap: Option<Vec<crate::recap::Entry>>,
+    /// What happened elsewhere, beside the recap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub away: Option<crate::recap::Away>,
 }
 
 /// What the caller holds that core cannot read for itself: serve's pull
@@ -341,6 +351,7 @@ fn project_cards(e: &Entry, now: i64, panes: Option<&tmux::PaneList>, probes: &[
             pr,
             draft: extras.drafts.contains_key(&pl.path),
             claude_dir: pl.claude_session_dir.clone(),
+            note: act.reason.clone(),
         });
     }
     Some(out)
@@ -453,7 +464,7 @@ pub fn answer_in(
             }
         })
         .collect();
-    Answer { generated: now, changed: changed(cards, since, !ranked.is_empty()), total: ranked.len(), rows, left_out }
+    Answer { generated: now, changed: changed(cards, since, !ranked.is_empty()), total: ranked.len(), rows, left_out, recap: None, away: None }
 }
 
 /// The whole digest for `reg` at `now`.
@@ -484,7 +495,7 @@ pub fn last_prompt(c: &Card) -> Option<String> {
             }
         }
     };
-    if let Some(f) = c.claude_dir.as_deref().and_then(newest_jsonl) {
+    if let Some(f) = c.claude_dir.as_deref().and_then(newest_transcript) {
         consider(&f, crate::provider::CLAUDE.id);
     }
     if let Some(f) = crate::codex::latest_rollout(&c.path) {
@@ -494,15 +505,36 @@ pub fn last_prompt(c: &Card) -> Option<String> {
 }
 
 /// The newest `*.jsonl` in `dir`, by mtime: which conversation is the
-/// newest, never when its last turn was (that comes from inside it).
-fn newest_jsonl(dir: &str) -> Option<std::path::PathBuf> {
-    std::fs::read_dir(dir)
+/// newest, never when its last turn was (that comes from inside it). A
+/// transcript an SDK child wrote (`entrypoint: sdk-cli` for a `claude -p`
+/// child, `sdk-py` for a Python SDK review) shares the folder and is often
+/// the newest, but it is not the place's Claude (`agent::ClaudeProbe::
+/// represents_place_agent`): skipped.
+pub fn newest_transcript(dir: &str) -> Option<std::path::PathBuf> {
+    let mut all: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(".jsonl"))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .max_by_key(|(t, _)| *t)
-        .map(|(_, p)| p)
+        .collect();
+    all.sort_by(|a, b| b.0.cmp(&a.0));
+    all.into_iter().map(|(_, p)| p).find(|p| !is_sdk_transcript(p))
+}
+
+/// Whether the first entry that names an `entrypoint` (Claude writes it on
+/// every entry; the first lines may be a summary or a snapshot without one)
+/// says `sdk-…`. A transcript that names none counts as the place's.
+fn is_sdk_transcript(path: &std::path::Path) -> bool {
+    use std::io::BufRead;
+    let Ok(f) = std::fs::File::open(path) else { return false };
+    for line in std::io::BufReader::new(f).lines().take(32) {
+        let Ok(line) = line else { return false };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+        if let Some(ep) = v.get("entrypoint").and_then(|e| e.as_str()) {
+            return ep.starts_with("sdk-");
+        }
+    }
+    false
 }
 
 /// One line of at most [`PROMPT_CHARS`] characters: whitespace collapsed,

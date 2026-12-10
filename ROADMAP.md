@@ -185,6 +185,32 @@ this repo's settings in `.claude/close-out.md`).
   was taken after this lane's last drive, so it holds this state too. The
   one-update lane has the VM now.
   _From: [2026-12-06 pane-window-2](docs/sessions/2026-12-06-pane-window-2/summary.md)_
+- **Where you left off: the timeline, then a model's summary (the owner, 2026-12-09).**
+  - (a) A serve-written, append-only EVENT log of what happened: prompt sent,
+    turn finished, waiting on you, lane reported, PR checks changed, visit.
+    Metadata and pointers to transcript entries only, never message text.
+    A "what happened today" view reads it, and the recap and its "while you
+    were away" line move onto it. `worktrees_core::visits` is shaped to be
+    its first kind (`{at, until, kind, target}`).
+  - (b) An optional model-written summary on top of the recap, with the
+    template recap as its fallback (investigation §3; it would be the first
+    thing that starts a harness by itself, in the engine-owned folder).
+  - pi's session file has no `turns` reader, so a pi entry in the recap is
+    state only; a reader would give it "You asked" and the reply's line.
+  _From: feat/left-off-recap_
+- **Recap: what the review left open (2026-12-09).**
+  - The away count's "finished" includes work finished before `since`
+    (`recap::build` compares `w > since - WINDOW_SECS`). Compare `w > since`,
+    or change the words from "while you were away".
+  - `note_visit` logs a private project's address like any other. Add the
+    exclusion test, and consider refusing it in the row.
+  - The api test `the_recap_reads_the_visit_log_and_tolerates_what_is_gone`
+    reaches the real tmux through `desk_candidates` (live chat activity).
+  - Pop-out windows log no visits.
+  - The visit log's `0600` is applied on create only (and on compaction);
+    `read_at` opens `O_NOFOLLOW` but does not check for a regular file.
+  - The "Generate plan" pasted line shows as "You asked".
+  _From: feat/left-off-recap_
 - **Where you left off: what the review left open (#760).**
   - The row keys (repo + slug) are asserted by no CI check;
     `leftoff-wiring-check.mjs` could read them from `LeftOffPanel.tsx`.

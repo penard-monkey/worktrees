@@ -4439,6 +4439,13 @@ html[data-guides="off"] .lane-rails { display: none; }
 .lop-note { margin: var(--s2) 0 0; font-size: var(--fs-meta); color: var(--txt-dim); }
 .lop-actions { display: flex; gap: var(--s2); margin-top: var(--s3); }
 .lop-home { min-width: 0; }
+.lop-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lop-age { margin-left: auto; flex: none; }
+.lop-dot.failed { background: var(--danger); }
+.lop-dot.busy { background: var(--ok); }
+.lop-label { color: var(--txt-mute); }
+.lop-recap .lop-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lop-away { padding-top: var(--s2); border-top: 1px solid var(--line); }
 
 /* ── pane windows (pane.rs): a place popped out of main ── */
 /* The nav row's mark: dim, a glyph beside the name, not a status. */

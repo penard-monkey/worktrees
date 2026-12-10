@@ -22,9 +22,29 @@ function rig(reply = args => answer(args.offset ?? 0)) {
   return { c, calls, logs, state: () => state, selection: () => selection, shown: () => shown, day: d => { today = d; c.expire(); } };
 }
 await test('switch off makes no request or panel', async () => { const r = rig(); await r.c.returned(123456); assert(!r.calls.length && r.state().mode === 'none', 'off gate'); });
-for (const kind of ['unchanged', 'empty', 'old host', 'error']) await test(kind + ' stays quiet and logs once without marking shown', async () => {
-  const r = rig(() => { if (kind === 'old host' || kind === 'error') throw new Error(kind); return {...answer(), changed: kind !== 'unchanged', rows: kind === 'empty' ? [] : answer().rows}; });
+for (const kind of ['empty', 'old host', 'error']) await test(kind + ' stays quiet and logs once without marking shown', async () => {
+  const r = rig(() => { if (kind === 'old host' || kind === 'error') throw new Error(kind); return {...answer(), rows: kind === 'empty' ? [] : answer().rows}; });
   r.c.enable(true); await r.c.returned(123456); assert(r.state().mode === 'none' && r.shown() === 0 && r.logs.length === 1, 'quiet rejection');
+});
+// The owner, 2026-12-09: a return showed nothing because every finish
+// predated the last activity. It is a recap now: it opens whenever it has
+// anything to say, changed or not.
+await test('a return opens with nothing new since the person left', async () => {
+  const r = rig(() => ({ ...answer(), changed: false })); r.c.enable(true); const got = await r.c.returned(123456);
+  assert(got === 'opened' && r.state().mode === 'open' && r.shown() === 1, `unchanged return: ${got}`);
+});
+await test('a recap with no ranked rows still opens; neither is quiet', async () => {
+  const recap = [{ kind: 'chat', workspace: 'w', conv: 'c', where: 'Workspace W', title: 'T', here: 100, state: 'idle', lines: [] }];
+  const r = rig(() => ({ ...answer(), rows: [], total: 0, changed: false, recap, away: { finished: 0, waiting: 0, pr: 0 } }));
+  r.c.enable(true); assert(await r.c.returned(1) === 'opened' && r.state().page.recap.length === 1, 'recap-only return');
+  const q = rig(() => ({ ...answer(), rows: [], total: 0, recap: [] })); q.c.enable(true); assert(await q.c.returned(1) === 'quiet', 'nothing at all is quiet');
+});
+await test('a recap entry is opened through go, never select, and only while open', async () => {
+  const recap = [{ kind: 'idea', idea: 'i', conv: 'c', where: 'Idea', title: 'T', here: 100, state: 'idle', lines: [] }];
+  const went = []; let state = L.emptyLeftOff();
+  const c = L.createLeftOff({ day: () => 'd', fetch: async () => ({ ...answer(), recap }), log: () => {}, change: s => { state = s; }, shown: () => {}, select: () => { throw new Error('select'); }, go: e => went.push(e) });
+  c.pickRecap(recap[0]); assert(!went.length, 'closed panel opened something');
+  c.enable(true); await c.returned(1); c.pickRecap(recap[0]); assert(went.length === 1 && went[0].idea === 'i' && state.mode === 'open', 'go');
 });
 await test('open converts milliseconds, caps at five, preserves selection and marks only shown', async () => {
   // Seven rows in one answer: only the slice can bring it down to five.
@@ -55,7 +75,7 @@ await test('an empty LATER page keeps the rows and says it is everything', async
   await r.c.more(); assert(r.calls.at(-1).offset === 0 && r.state().mode === 'open', 'first page again after an empty later page');
 });
 await test('a return reports how it settled, so a failure can be retried', async () => {
-  for (const [kind, want] of [['open', 'opened'], ['unchanged', 'quiet'], ['empty', 'quiet'], ['error', 'error']]) {
+  for (const [kind, want] of [['open', 'opened'], ['unchanged', 'opened'], ['empty', 'quiet'], ['error', 'error']]) {
     const r = rig(() => { if (kind === 'error') throw new Error('socket'); return { ...answer(), changed: kind !== 'unchanged', rows: kind === 'empty' ? [] : answer().rows }; });
     r.c.enable(true); const got = await r.c.returned(1); assert(got === want, `${kind}: ${got}`);
   }

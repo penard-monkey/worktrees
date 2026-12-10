@@ -102,6 +102,27 @@ One pure function in `returning.ts`, in the style of `reconnect.ts`:
   enters its place, "next" and "what else" work, Escape shrinks it to the
   rail, and it does not reopen that day.
 
+## Stage 1b: the recap (2026-12-09)
+
+The owner came back after a day away and got nothing: every finish predated
+the last activity, so `changed` kept the panel shut. Their answer: make it a
+recap, "agent context but for humans". Built on `feat/left-off-recap`:
+
+- A return opens whenever there is anything to say, once a local day. `changed`
+  stays in the answer and gates nothing.
+- The `digest` answer's first page carries `recap` (at most six entries: the
+  places, workspace chats and idea conversations the person was in during the
+  24 h before they left) and `away` (finished, waiting, pull requests,
+  elsewhere). `worktrees_core::recap` picks and words them by template.
+- "What were you doing" comes from `worktrees_core::visits`, an append-only
+  event log serve keeps in its config directory (`note_visit`, console only,
+  the client reporting a stay after 15 s, then every 5 min, then as it ends),
+  and from the person's own prompts in each harness's log. Agent activity
+  alone does not put a place on it.
+- Nothing depends on an agent following instructions: the plan line is the
+  only agent-written input and is dropped quietly when missing. Claude, Codex
+  and Kimi entries read their logs through `turns`; pi's is state only.
+
 ## Later stages, in order
 
 | Stage | First slice | Open before it starts |

@@ -170,7 +170,16 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `idea`: ids, count, length and hash), and nothing reaches a paired device.
   The engine never wakes a place, and a chat cannot write to an idea inbox, so
   a chain the engine alone drives is at most place → conversation → chat. Do
-  not widen either. `agent_interrupt`
+  not widen either. **So a transcript's newest user
+  line is not always the person's.** Anything that reads "what the person
+  asked" from one excludes, besides a turn with `turns::Turn.notice`
+  (`turns::Notice`) or `.engine` (`turns::Engine`, an engine opener),
+  `ops::BRIEF_OPENER`, either wake line (it starts with
+  `workspacechats::WAKE_PREFIX` and ends `it needs no reply.]`) and MCP
+  `send`'s label, which Codex, pi and kimi record as a user turn
+  (`messages::send_label`, recognized by `messages::is_send_label`;
+  `recap::is_persons` holds the list). The recap showed the wake line as
+  "You asked" in the VM until it did (2026-12-09). `agent_interrupt`
   (`agents::agent_interrupt`, the chat's Stop and its Esc, `stopTurn` in
   `chat.ts`) is not one: it types no text, only ONE key,
   Escape, through `tmux::press` as `agent_answer`'s keys go, under the same
