@@ -23,7 +23,7 @@ function rig(reply = args => answer(args.offset ?? 0)) {
 }
 await test('switch off makes no request or panel', async () => { const r = rig(); await r.c.returned(123456); assert(!r.calls.length && r.state().mode === 'none', 'off gate'); });
 for (const kind of ['empty', 'old host', 'error']) await test(kind + ' stays quiet and logs once without marking shown', async () => {
-  const r = rig(() => { if (kind === 'old host' || kind === 'error') throw new Error(kind); return {...answer(), changed: kind !== 'unchanged', rows: kind === 'empty' ? [] : answer().rows}; });
+  const r = rig(() => { if (kind === 'old host' || kind === 'error') throw new Error(kind); return {...answer(), rows: kind === 'empty' ? [] : answer().rows}; });
   r.c.enable(true); await r.c.returned(123456); assert(r.state().mode === 'none' && r.shown() === 0 && r.logs.length === 1, 'quiet rejection');
 });
 // The owner, 2026-12-09: a return showed nothing because every finish

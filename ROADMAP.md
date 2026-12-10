@@ -172,6 +172,19 @@ this repo's settings in `.claude/close-out.md`).
   - pi's session file has no `turns` reader, so a pi entry in the recap is
     state only; a reader would give it "You asked" and the reply's line.
   _From: feat/left-off-recap_
+- **Recap: what the review left open (2026-12-09).**
+  - The away count's "finished" includes work finished before `since`
+    (`recap::build` compares `w > since - WINDOW_SECS`). Compare `w > since`,
+    or change the words from "while you were away".
+  - `note_visit` logs a private project's address like any other. Add the
+    exclusion test, and consider refusing it in the row.
+  - The api test `the_recap_reads_the_visit_log_and_tolerates_what_is_gone`
+    reaches the real tmux through `desk_candidates` (live chat activity).
+  - Pop-out windows log no visits.
+  - The visit log's `0600` is applied on create only (and on compaction);
+    `read_at` opens `O_NOFOLLOW` but does not check for a regular file.
+  - The "Generate plan" pasted line shows as "You asked".
+  _From: feat/left-off-recap_
 - **Where you left off: what the review left open (#760).**
   - The row keys (repo + slug) are asserted by no CI check;
     `leftoff-wiring-check.mjs` could read them from `LeftOffPanel.tsx`.

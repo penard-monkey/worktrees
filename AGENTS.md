@@ -159,10 +159,12 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   line is not always the person's.** Anything that reads "what the person
   asked" from one excludes, besides a turn with `turns::Turn.notice`
   (`turns::Notice`) or `.engine` (`turns::Engine`, an engine opener),
-  `ops::BRIEF_OPENER` and the wake line: a line that starts with
-  `workspacechats::WAKE_PREFIX` and ends `it needs no reply.]`
-  (`recap::is_persons`). The recap showed the wake line as "You asked" in
-  the VM until it did (2026-12-09). `agent_interrupt`
+  `ops::BRIEF_OPENER`, the wake line (it starts with
+  `workspacechats::WAKE_PREFIX` and ends `it needs no reply.]`) and MCP
+  `send`'s label, which Codex, pi and kimi record as a user turn
+  (`messages::send_label`, recognized by `messages::is_send_label`;
+  `recap::is_persons` holds the list). The recap showed the wake line as
+  "You asked" in the VM until it did (2026-12-09). `agent_interrupt`
   (`agents::agent_interrupt`, the chat's Stop and its Esc, `stopTurn` in
   `chat.ts`) is not one: it types no text, only ONE key,
   Escape, through `tmux::press` as `agent_answer`'s keys go, under the same

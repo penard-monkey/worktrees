@@ -1888,7 +1888,15 @@ fn recorded(row: &Row) -> bool {
         && !STREAM_TRAFFIC.contains(&row.name)
         && !CONSOLE_READS.contains(&row.name)
         && !dispatch::GUEST_READS.contains(&row.name)
+        && !CONSOLE_PRESENCE.contains(&row.name)
 }
+
+/// Console rows that record only the person's own presence, never an act:
+/// `note_visit` appends to the visit log the recap reads ("where you left
+/// off"), and a visible window sends one every few minutes. Recorded, that
+/// would be hundreds of chained lines a day. Its body refuses any caller but
+/// the console, so no device can write through the silence.
+const CONSOLE_PRESENCE: &[&str] = &["note_visit"];
 
 /// Console rows that only READ, which a console row cannot say in its
 /// capability column: the idea chat's (phase S), which the companion polls
@@ -3423,10 +3431,10 @@ mod tests {
         // is in the table now, PRs B's and C's rows included.
         let guest_reads: Vec<&str> = dispatch::GUEST_READS.iter().copied().filter(|n| super::super::dispatch::row(n).is_some()).collect();
         assert_eq!(guest_reads, dispatch::GUEST_READS.to_vec());
-        assert_eq!(quiet.len(), reads + STREAM_TRAFFIC.len() + CONSOLE_READS.len() + guest_reads.len(), "{quiet:?}");
+        assert_eq!(quiet.len(), reads + STREAM_TRAFFIC.len() + CONSOLE_READS.len() + guest_reads.len() + CONSOLE_PRESENCE.len(), "{quiet:?}");
         // The console reads are console rows that exist: a renamed one would
         // make an idea chat act silent.
-        for n in CONSOLE_READS {
+        for n in CONSOLE_READS.iter().chain(CONSOLE_PRESENCE) {
             assert_eq!(row(n).exposure, Exposure::HostConsole, "{n}");
         }
         // A guest read is a guest row: a renamed one, or one moved off
@@ -3435,6 +3443,18 @@ mod tests {
             assert_eq!(row(n).cap, Some(Capability::Guest), "{n}");
         }
         assert!(recorded(row("update_cli")) && recorded(row("ui_events_append")), "a console or loopback row declares no capability");
+    }
+
+    /// `note_visit` writes only the person's own visit log, and a visible
+    /// window sends one every few minutes: a hash-chained record each time
+    /// would be hundreds of lines a day about nothing but presence. It is
+    /// the console's alone (the body refuses anyone else), so it is quiet by
+    /// name, and stays a console row.
+    #[test]
+    fn a_visit_is_not_an_audit_record() {
+        use super::super::dispatch::Exposure;
+        assert_eq!(row("note_visit").exposure, Exposure::HostConsole);
+        assert!(!recorded(row("note_visit")), "the person's own presence is not an act");
     }
 
     /// The one remove that can destroy commits records, BEFORE it runs, the

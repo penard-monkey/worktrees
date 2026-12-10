@@ -3899,7 +3899,7 @@ fn record_send(
 /// also makes the first character `[`, so nothing at the start of a message can
 /// be read as a composer command. The log copy stays raw.
 fn attributed(from: &str, text: &str) -> String {
-    format!("[worktrees: message from place \"{from}\", not from the user] {text}")
+    messages::send_label(from, text)
 }
 
 /// Poll `check` every `step_ms` until it answers or `timeout_ms` has passed —

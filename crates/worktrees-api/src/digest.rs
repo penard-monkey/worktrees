@@ -218,6 +218,25 @@ mod tests {
         assert_eq!(note_visit(&phone, target, 30).unwrap_err(), ERR_DIGEST_CONSOLE, "nor may it write where the person was");
     }
 
+    /// A chat's start or fold opener, and an idea's start opener, reach the
+    /// recap only through the turns row's answer: its `engine` and `notice`
+    /// fields are what keep them from reading as "You asked". Serialized
+    /// from real `Turn`s, so the shape is the row's own.
+    #[test]
+    fn a_desk_sessions_engine_lines_and_notices_are_not_the_persons() {
+        use worktrees_core::turns::{Engine, Notice, Turn};
+        let turn = |user: &str, at: i64, reply: &str| Turn { id: "t".into(), at: Some(at), user: Some(user.into()), notice: None, engine: None, reply: reply.into(), tools: vec![], truncated: false, steps: vec![] };
+        let turns = vec![
+            turn("plan the release", 10, "Planned."),
+            Turn { engine: Some(Engine::Start), ..turn("Begin.", 20, "Hello.") },
+            Turn { engine: Some(Engine::Fold), ..turn("Fold into memory.", 30, "Folded.") },
+            Turn { notice: Some(Notice::Interrupt), ..turn("[Request interrupted by user]", 40, "") },
+        ];
+        let t = desk_talk(Ok(serde_json::json!({ "turns": turns })));
+        assert_eq!(t.asked, Some(("plan the release".into(), Some(10))));
+        assert_eq!(t.reply.as_deref(), Some("Folded."));
+    }
+
     fn scratch(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("wt-recap-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

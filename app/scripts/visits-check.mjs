@@ -52,6 +52,21 @@ test('hidden time does not count, and a stay resumes on return', () => {
   r.advance(3 * 3600_000); assert(r.sent.length === 2, 'nothing while hidden');
   r.v.visible(true); r.advance(V.DWELL_MS); assert(r.sent.length === 3 && r.sent[2][1] === 15, 'a new stay: ' + JSON.stringify(r.sent));
 });
+test('no repeat while the window lacks focus; the stay still ends with its length', () => {
+  const r = rig(); r.v.target(place('a')); r.advance(V.DWELL_MS); r.v.focused(false);
+  r.advance(V.REPEAT_MS * 12);
+  assert(r.sent.length === 1, 'an unfocused window sends no repeats: ' + JSON.stringify(r.sent));
+  r.v.focused(true); r.advance(V.REPEAT_MS);
+  assert(r.sent.length === 2, 'repeats resume on focus: ' + JSON.stringify(r.sent));
+  r.v.target(null);
+  assert(r.sent.length === 3 && r.sent[2][1] === (V.DWELL_MS + V.REPEAT_MS * 13) / 1000, 'the end says the whole stay: ' + JSON.stringify(r.sent));
+});
+test('a stay begun without focus sends its first report once focused', () => {
+  const r = rig(); r.v.focused(false); r.v.target(place('a')); r.advance(V.DWELL_MS * 4);
+  assert(r.sent.length === 0, 'nothing while unfocused: ' + JSON.stringify(r.sent));
+  r.v.focused(true); r.advance(0);
+  assert(r.sent.length === 1 && r.sent[0][1] === 60, 'the dwell already passed: ' + JSON.stringify(r.sent));
+});
 test('a chat and an idea conversation are targets of their own', () => {
   assert(V.visitKey({ kind: 'chat', workspace: 'w', conv: 'c' }) !== V.visitKey({ kind: 'idea', idea: 'w', conv: 'c' }), 'keys collide');
   assert(V.visitKey(null) === '', 'null');

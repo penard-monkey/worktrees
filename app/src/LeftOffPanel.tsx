@@ -194,10 +194,20 @@ export function useVisits(on: boolean, target: VisitTarget | null) {
   useEffect(() => { visits.target(key ? targetRef.current : null); }, [visits, key]);
   useEffect(() => {
     const seen = () => visits.visible(document.visibilityState !== 'hidden');
+    const focus = () => visits.focused(document.hasFocus());
     const gone = () => visits.dispose();
     seen();
+    focus();
     document.addEventListener('visibilitychange', seen);
+    window.addEventListener('focus', focus);
+    window.addEventListener('blur', focus);
     window.addEventListener('beforeunload', gone);
-    return () => { document.removeEventListener('visibilitychange', seen); window.removeEventListener('beforeunload', gone); visits.target(null); };
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('blur', focus);
+      window.removeEventListener('beforeunload', gone);
+      visits.target(null);
+    };
   }, [visits]);
 }

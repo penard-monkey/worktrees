@@ -14,7 +14,8 @@
 //! with `O_APPEND | O_NOFOLLOW` (a link at the path is refused, not
 //! followed), mode `0600`; compacted, when it grows past [`COMPACT_BYTES`],
 //! by [`fsx::write_atomic`](crate::fsx::write_atomic) to the events of the
-//! last [`KEEP_SECS`].
+//! last [`KEEP_SECS`], the oldest dropped until it is half that size. One
+//! process lock covers appends and compactions.
 //!
 //! Holds addresses and times only: no text the person typed.
 
@@ -80,9 +81,31 @@ pub fn path_in(config_dir: &Path) -> PathBuf {
 /// Record that the person has been in `target` for `dwell` seconds, up to
 /// `now`. Compacts first when the file has grown past [`COMPACT_BYTES`].
 pub fn append_at(path: &Path, target: &Target, dwell: i64, now: i64) -> io::Result<()> {
+    append_with(path, target, dwell, now, Limits::default())
+}
+
+/// When a compaction runs, and how much it keeps.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// Compact when an append finds the file larger than this.
+    pub compact_bytes: u64,
+    /// After dropping by age, drop the oldest events until the file is at
+    /// most this large.
+    pub keep_bytes: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { compact_bytes: COMPACT_BYTES, keep_bytes: COMPACT_BYTES / 2 }
+    }
+}
+
+/// [`append_at`] with its limits given: the tests' seam.
+pub fn append_with(path: &Path, target: &Target, dwell: i64, now: i64, lim: Limits) -> io::Result<()> {
     target.check().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    if std::fs::symlink_metadata(path).is_ok_and(|m| m.len() > COMPACT_BYTES) {
-        compact_at(path, now)?;
+    let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.len() > lim.compact_bytes) {
+        compact_locked(path, now, lim.keep_bytes)?;
     }
     let e = Event { at: now - dwell.clamp(0, DWELL_MAX), until: now, kind: "visit".to_string(), target: target.clone() };
     let mut line = serde_json::to_vec(&e).map_err(io::Error::other)?;
@@ -119,19 +142,42 @@ fn open_append(path: &Path) -> io::Result<std::fs::File> {
         .open(path)
 }
 
-/// Keep the events whose `until` is within [`KEEP_SECS`] of `now`, through a
-/// fresh file renamed over the old one.
+/// One writer at a time in this process: a compaction reads the file and
+/// renames a new one over it, and an append that landed in between went
+/// with the old file. Serve is the log's one writer (one engine per host),
+/// so a process lock is the whole of it.
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Keep the events whose `until` is within [`KEEP_SECS`] of `now`, then drop
+/// the oldest until the file is at most half of [`COMPACT_BYTES`], through a
+/// fresh file renamed over the old one. Half, so the next appends do not
+/// compact again at once.
 pub fn compact_at(path: &Path, now: i64) -> io::Result<()> {
+    let _held = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    compact_locked(path, now, Limits::default().keep_bytes)
+}
+
+fn compact_locked(path: &Path, now: i64, keep_bytes: u64) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let kept: Vec<u8> = read_at(path)
+    let lines: Vec<Vec<u8>> = read_at(path)
         .into_iter()
         .filter(|e| e.until >= now - KEEP_SECS)
-        .flat_map(|e| {
+        .map(|e| {
             let mut l = serde_json::to_vec(&e).unwrap_or_default();
             l.push(b'\n');
             l
         })
         .collect();
+    // Newest backwards, while they fit.
+    let mut size = 0u64;
+    let first = lines
+        .iter()
+        .rposition(|l| {
+            size += l.len() as u64;
+            size > keep_bytes
+        })
+        .map_or(0, |i| i + 1);
+    let kept: Vec<u8> = lines[first..].concat();
     crate::fsx::write_atomic(path, &kept, Some(std::fs::Permissions::from_mode(0o600)))
 }
 
@@ -248,4 +294,51 @@ mod tests {
         assert_eq!(slugs, vec![place("kept"), place("new")]);
         assert!(std::fs::metadata(&p).unwrap().len() < 1024);
     }
+    /// The review's item 5: fourteen days of visits can exceed the
+    /// threshold, and a compaction that only drops by age then rewrote the
+    /// whole file on EVERY append. It trims oldest-first to half.
+    #[test]
+    fn a_compaction_of_recent_events_trims_the_oldest_to_half() {
+        let p = tmp("half");
+        let now = 10_000_000;
+        let line = |i: usize| format!("{}\n", serde_json::to_string(&Event { at: now - 100_000 + i as i64, until: now - 100_000 + i as i64, kind: "visit".into(), target: place(&format!("p{i:06}")) }).unwrap());
+        let n = COMPACT_BYTES as usize / line(0).len() + 10;
+        let all: String = (0..n).map(line).collect();
+        std::fs::write(&p, &all).unwrap();
+        append_at(&p, &place("new"), 15, now).unwrap();
+        let size = std::fs::metadata(&p).unwrap().len();
+        assert!(size <= COMPACT_BYTES / 2 + line(0).len() as u64, "{size} bytes after compaction");
+        let ev = read_at(&p);
+        assert_eq!(ev.last().unwrap().target, place("new"));
+        assert_eq!(ev[ev.len() - 2].target, place(&format!("p{:06}", n - 1)), "the newest are kept");
+        assert!(ev.iter().all(|e| e.target != place("p000000")), "the oldest go first");
+        // And the next append does not compact again.
+        let before = std::fs::metadata(&p).unwrap().len();
+        append_at(&p, &place("next"), 15, now + 1).unwrap();
+        assert!(std::fs::metadata(&p).unwrap().len() > before, "appended, not rewritten");
+    }
+
+    /// The review's item 5: a compaction reads the file and renames a new one
+    /// over it, so an append in between was lost. One lock covers both.
+    /// Compacting on every append and keeping everything, no line may go.
+    #[test]
+    fn concurrent_appends_and_compactions_lose_nothing() {
+        let p = tmp("race");
+        let lim = Limits { compact_bytes: 512, keep_bytes: u64::MAX };
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let p = p.clone();
+                std::thread::spawn(move || {
+                    for i in 0..60 {
+                        append_with(&p, &place(&format!("t{t}-{i}")), 1, 1_000_000, lim).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(read_at(&p).len(), 8 * 60);
+    }
 }
+

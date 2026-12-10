@@ -182,6 +182,12 @@ check(/markShown\(returningRef\.current/.test(hookCall) && /left_off_shown_day:/
   "the shown callback marks the day shown and saves it");
 check(one(/<LeftOffHome on=\{leftOffOn\} select=\{selectSlug\} open=\{openRecap\}>/), "Home's section is LeftOffHome under the gate, with selectSlug and the recap's opener");
 check(one(/useVisits\(settingsReady && leftOffOn, /), "visits are reported only under the gate");
+{
+  const panelText = fs.readFileSync(PANEL, "utf8");
+  const hook = panelText.slice(panelText.indexOf("export function useVisits"));
+  check(/visits\.focused\(document\.hasFocus\(\)\)/.test(hook) && /addEventListener\('focus'/.test(hook) && /addEventListener\('blur'/.test(hook),
+    "useVisits tells the scheduler about focus, so an unfocused window sends no repeats");
+}
 check(one(/\{leftOffOn && leftOff\.state\.mode === "open" && <LeftOffPanel /), "the panel renders only under the gate, while open");
 check(one(/\{leftOffOn && leftOff\.state\.mode !== "none" && <button[^\n]*data-testid="left-off-rail"/), "the rail icon renders only under the gate");
 const src = path.join(APP, "src");

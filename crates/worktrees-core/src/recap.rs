@@ -138,7 +138,7 @@ pub fn talk_of(turns: &[Turn]) -> Talk {
 
 fn is_persons(u: &str) -> bool {
     let u = u.trim();
-    !u.is_empty() && u != crate::ops::BRIEF_OPENER.trim() && !is_wake_line(u)
+    !u.is_empty() && u != crate::ops::BRIEF_OPENER.trim() && !is_wake_line(u) && !crate::messages::is_send_label(u)
 }
 
 /// The engine's wake line, typed into an idle workspace chat or idea
@@ -188,7 +188,7 @@ pub fn place_talk(c: &Card) -> Talk {
             best = Some(t);
         }
     };
-    if let Some(f) = c.claude_dir.as_deref().and_then(newest_jsonl) {
+    if let Some(f) = c.claude_dir.as_deref().and_then(digest::newest_transcript) {
         consider(&f, crate::provider::CLAUDE.id);
     }
     if let Some(f) = crate::codex::latest_rollout(&c.path) {
@@ -200,15 +200,6 @@ pub fn place_talk(c: &Card) -> Talk {
     best.unwrap_or_default()
 }
 
-fn newest_jsonl(dir: &str) -> Option<std::path::PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().ends_with(".jsonl"))
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .max_by_key(|(t, _)| *t)
-        .map(|(_, p)| p)
-}
 
 /// The plan line: `Phase 2 of 4: <name>` when the plan counts phases, else
 /// its current step or goal. Agent-written, so `None` drops the line quietly.
@@ -485,4 +476,89 @@ mod tests {
         assert_eq!(t.asked, Some(("make it a recap".into(), Some(10))));
         assert_eq!(t.reply.as_deref(), Some("Reading the brief."));
     }
+    fn user_turn(user: &str, at: i64, reply: &str) -> Turn {
+        Turn { id: String::new(), at: Some(at), user: Some(user.into()), notice: None, engine: None, reply: reply.into(), tools: vec![], truncated: false, steps: vec![] }
+    }
+
+    /// The review's item 1: MCP `send` types this label into a Codex, pi or
+    /// kimi pane, and the harness records it as a user turn.
+    #[test]
+    fn an_mcp_send_line_is_not_the_persons_prompt() {
+        let sent = "[worktrees: message from place \"(main)\", not from the user] Please rebase on main and rerun the gates.";
+        assert_eq!(sent, crate::messages::send_label("(main)", "Please rebase on main and rerun the gates."), "the frame is mcp.rs's");
+        let t = talk_of(&[user_turn("make it a recap", 10, "Ok."), user_turn(sent, 20, "Rebasing.")]);
+        assert_eq!(t.asked, Some(("make it a recap".into(), Some(10))));
+        // A person's line that quotes the label later on is still theirs.
+        let quoting = format!("why did you get {sent}");
+        assert_eq!(talk_of(&[user_turn(&quoting, 30, "")]).asked.map(|a| a.0), Some(quoting));
+    }
+
+    /// ... and such a line is no witness: a lane the person never touched
+    /// does not enter the recap because another place messaged it.
+    #[test]
+    fn a_lane_only_messaged_by_another_place_adds_no_entry() {
+        let sent = crate::messages::send_label("(main)", "Run the gates.");
+        let c = Candidate { hint: Some(SINCE - 500), ..cand("messaged") };
+        let (e, _) = build(&[c], &[], &[], SINCE, |_| talk_of(&[user_turn(&sent, SINCE - 600, "Running.")]), |_| None);
+        assert!(e.is_empty(), "{e:?}");
+    }
+
+    /// The review's item 2: a turn the transcript injected (a notice) or the
+    /// engine launched (an opener) is no person's prompt, whatever it says.
+    #[test]
+    fn notices_and_engine_openers_are_not_the_persons_prompts() {
+        let notice = Turn { notice: Some(crate::turns::Notice::Interrupt), ..user_turn("[Request interrupted by user]", 20, "") };
+        let start = Turn { engine: Some(crate::turns::Engine::Start), ..user_turn("Begin the chat.", 30, "Hello.") };
+        let fold = Turn { engine: Some(crate::turns::Engine::Fold), ..user_turn("Fold this chat into memory.", 40, "Folded.") };
+        let t = talk_of(&[user_turn("mine", 10, "Ok."), notice, start, fold]);
+        assert_eq!(t.asked, Some(("mine".into(), Some(10))));
+        assert_eq!(t.reply.as_deref(), Some("Folded."));
+    }
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("wt-recap-core-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// The review's item 2: a real Claude 2.1.316 transcript with a task
+    /// notification, shell input, a peer message, an interrupt, `/compact`
+    /// and its summary. None of them is "You asked", and no wrapper or
+    /// system reminder reaches either line.
+    #[test]
+    fn a_claude_transcripts_injected_entries_reach_neither_line() {
+        let dir = scratch("injected");
+        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/transcripts/claude-2.1.316-injected.jsonl"), dir.join("s.jsonl")).unwrap();
+        let card = Card { claude_dir: Some(dir.to_string_lossy().into_owned()), path: dir.join("no-place").to_string_lossy().into_owned(), ..Default::default() };
+        let t = place_talk(&card);
+        let (asked, _) = t.asked.clone().expect("the person's prompt");
+        assert!(asked.starts_with("Use Bash to run `sleep 20; echo interrupt-probe`"), "{asked}");
+        for line in [Some(asked), t.reply.clone()].into_iter().flatten() {
+            for bad in ["<", "system-reminder", "continued from a previous conversation", "Compacted", "Request interrupted", "Another Claude session"] {
+                assert!(!line.contains(bad), "{bad:?} in {line:?}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The review's item 3: a `claude -p` child (`entrypoint: sdk-cli`) or a
+    /// Python SDK review (`sdk-py`) writes its own transcript in the same
+    /// folder, often the newest. It is not the place's Claude.
+    #[test]
+    fn an_sdk_child_transcript_is_not_the_places() {
+        let dir = scratch("sdk");
+        let entry = |ep: &str, text: &str| format!("{{\"type\":\"user\",\"entrypoint\":\"{ep}\",\"timestamp\":\"2026-12-09T10:00:00Z\",\"uuid\":\"u-{ep}\",\"message\":{{\"role\":\"user\",\"content\":\"{text}\"}}}}\n");
+        std::fs::write(dir.join("cli.jsonl"), entry("cli", "the person's own prompt")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("child.jsonl"), entry("sdk-cli", "review this diff as a security reviewer")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("py.jsonl"), entry("sdk-py", "classify the finding")).unwrap();
+        let d = dir.to_string_lossy();
+        assert_eq!(digest::newest_transcript(&d), Some(dir.join("cli.jsonl")));
+        let card = Card { claude_dir: Some(d.into_owned()), path: dir.join("no-place").to_string_lossy().into_owned(), ..Default::default() };
+        assert_eq!(place_talk(&card).asked.map(|a| a.0).as_deref(), Some("the person's own prompt"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
+
+
