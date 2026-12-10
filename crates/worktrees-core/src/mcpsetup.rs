@@ -244,7 +244,7 @@ pub fn claude_json_path() -> PathBuf {
 /// cannot parse means "we do not know", and the honest answer to that is to
 /// offer the install and let `claude mcp add` — which CAN parse it — be the one
 /// that refuses.
-fn read_claude_json() -> serde_json::Value {
+pub(crate) fn read_claude_json() -> serde_json::Value {
     read_claude_json_checked().unwrap_or(serde_json::Value::Null)
 }
 

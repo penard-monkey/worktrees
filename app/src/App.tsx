@@ -8701,7 +8701,7 @@ function App() {
           memoryTick={wsMem.tick(wsShown.id)}
           memoryChanged={() => void wsMem.refresh(wsShown.id)}
           openTerminalApp={(session) => { invoke("open_terminal", { cmd: settings.terminal_cmd, session }).catch((e) => fail(e)); }}
-          mcp={(() => { const words = mcpWords(mcpStatus?.state); return words ? { words, setUp: () => openSettings({ cat: "claude", focus: "mcp-server" }) } : null; })()}
+          mcp={(() => { const words = mcpWords(mcpStatus); return words ? { words, setUp: () => openSettings({ cat: "updates" }) } : null; })()}
           requests={<ProjectRequestsCard here rows={pendingReqs.rows.filter((r) => r.ws === wsShown.id && r.chat === wsConv)} wsName={wsShown.name}
             chatName={(c) => chatNavName(wsShown.id, c) ?? "This chat"} busy={reqBusy}
             approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} />}
@@ -10663,7 +10663,7 @@ function App() {
                   .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
                 // Back where its own line draws it: the lane it was handed to on
                 // a removal, else its starter (core's `first_holding` order).
-                const own = lin?.starter && "place" in lin.starter && !lin.starter.project && !lin.starter.chat && !lin.starter.removed ? lin.starter.place : null;
+                const own = lin?.starter && "place" in lin.starter && !lin.starter.project && !lin.starter.chat && !lin.starter.idea && !lin.starter.removed ? lin.starter.place : null;
                 const home = lin?.handed_to ? lin.handed_to.place : own;
                 const starter = home && home !== "(main)" ? home : null;
                 return (

@@ -78,8 +78,11 @@ pub fn beta_on(config_dir: &std::path::Path) -> bool {
 /// and an idea conversation handing its idea on (`idea:<idea>/<conv>`,
 /// [`idea_sender`]; the owner's yes of 2026-12-06,
 /// `workspace-chat-powers.md` §11.3), under the same limits. Another chat
-/// may not ([`Address::claims`]). An idea conversation has no inbox, so it
-/// cannot be woken back: no chain.
+/// may not ([`Address::claims`]). The engine does wake an idea
+/// conversation, but only for a PLACE's report (`ideawake::wakes_for`), and
+/// it never wakes a place; a chat cannot write to an idea inbox. So the
+/// longest chain the engine alone can drive is place → conversation → chat,
+/// and nothing loops back.
 pub fn wakes_for(from: &str) -> bool {
     idea_sender(from) || !Address::claims(from)
 }
@@ -109,6 +112,12 @@ fn sender(from: &str) -> String {
 /// them with the messages tool. The engine typed this line; it needs no
 /// reply.]` Senders in the order they first wrote.
 pub fn line(count: usize, from: &[String]) -> String {
+    line_for("chat", count, from)
+}
+
+/// [`line`] for a listener that is not a chat: `noun` is what the line calls
+/// it ("conversation" for an idea conversation, `ideawake`).
+pub fn line_for(noun: &str, count: usize, from: &[String]) -> String {
     let mut names: Vec<String> = Vec::new();
     for f in from.iter().map(|f| sender(f)) {
         if !names.contains(&f) {
@@ -122,7 +131,7 @@ pub fn line(count: usize, from: &[String]) -> String {
         who.push_str(&format!(" and {more} more"));
     }
     let what = if count == 1 { "1 new message".to_string() } else { format!("{count} new messages") };
-    format!("{} {what} for this chat, from {who}. Read them with the messages tool. The engine typed this line; it needs no reply.]", wc::WAKE_PREFIX)
+    format!("{} {what} for this {noun}, from {who}. Read them with the messages tool. The engine typed this line; it needs no reply.]", wc::WAKE_PREFIX)
 }
 
 /// The poll's part, after `workspacechats::tick` has filled `now`: wake each

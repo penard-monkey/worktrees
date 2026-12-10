@@ -185,11 +185,23 @@ pub struct Link {
     /// (`docs/proposals/workspace-chat-powers.md` §1.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
+    /// `started_by` only: the starter is an IDEA CONVERSATION, at this bus
+    /// address (`idea:<idea id>/<conversation id>`, `ideainbox::IdeaAddress`);
+    /// `place` is then the conversation's id. Shown, and never nests or
+    /// routes through the place tree, like a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idea: Option<String>,
 }
 
 impl Link {
     pub fn to(place: &str, at: i64) -> Link {
-        Link { place: place.to_string(), at, project: None, from: None, by: None, chat: None }
+        Link { place: place.to_string(), at, project: None, from: None, by: None, chat: None, idea: None }
+    }
+
+    /// The bus address of the conversation that started the place (a
+    /// workspace chat or an idea conversation), when no place did.
+    pub fn conversation(&self) -> Option<&str> {
+        self.chat.as_deref().or(self.idea.as_deref())
     }
 }
 

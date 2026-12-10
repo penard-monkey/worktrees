@@ -1679,6 +1679,7 @@ fn launch<'a>(cwd: &'a Path, c: &'a Chat, session: &'a str, how: Start, opener: 
         opener,
         settings: Some(settings),
         model: c.model.as_deref(),
+        mcp: None,
         env: Vec::new(),
         noun: NOUN,
         a_kind: "a workspace chat",

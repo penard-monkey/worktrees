@@ -479,6 +479,8 @@ mod tests {
     const MCP_RS: &str = include_str!("../mcp.rs");
     /// Its workspace mode, a module of its own (`mcp/wsmode.rs`): read too.
     const WSMODE_RS: &str = include_str!("../mcp/wsmode.rs");
+    /// Its idea mode (`mcp/ideamode.rs`), an idea conversation's server: read too.
+    const IDEAMODE_RS: &str = include_str!("../mcp/ideamode.rs");
 
     /// The live half of a Rust file: cut at the `#[cfg(test)]` that heads
     /// `mod tests`, not at the first `#[cfg(test)]` (a gated item above the
@@ -540,6 +542,9 @@ mod tests {
         let ws = live(WSMODE_RS);
         assert!(src.contains("mod wsmode;") && ws.contains("\"plan_propose_work\""), "the workspace mode is read as well");
         assert_eq!(control_names(ws, &control_rows()), Vec::<String>::new());
+        let idea = live(IDEAMODE_RS);
+        assert!(src.contains("mod ideamode;") && idea.contains("\"idea_append\""), "the idea mode is read as well");
+        assert_eq!(control_names(idea, &control_rows()), Vec::<String>::new());
     }
 
     /// The check is shown red on planted names — one per family, and the

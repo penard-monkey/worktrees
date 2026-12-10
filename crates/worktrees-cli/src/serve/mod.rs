@@ -532,12 +532,14 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         // The engine's background work: sweep, merge, the 3 s poll.
         let audit = running.listener.audit();
         let woke = audit.clone();
+        let idea_woke = audit.clone();
         let switched = audit.clone();
         host::start(
             running.ctx.clone(),
             host::Hooks {
                 on_fold: Some(Box::new(move |n| audit.fold(n))),
                 on_wake: Some(Box::new(move |n| woke.wake(n))),
+                on_idea_wake: Some(Box::new(move |n| idea_woke.idea_wake(n))),
                 on_switch: Some(Box::new(move |s, a| switched.switched(s, a))),
                 ..host::Hooks::default()
             },

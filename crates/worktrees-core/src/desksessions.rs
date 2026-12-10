@@ -376,6 +376,10 @@ pub struct Launch<'a> {
     /// `--model`, on every launch of it; none is Claude's own default. A
     /// value `choice::validate_model` passed, quoted for the shell here.
     pub model: Option<&'a str>,
+    /// `--mcp-config` for this session: its own worktrees server
+    /// ([`tools_config`]). `None` here and [`Launch::run`] asks for it, so no
+    /// launcher can forget it; set only by a test that pins the line.
+    pub mcp: Option<String>,
     /// `KEY=VALUE` the session's Claude is started with (`AiLaunch::env`), and
     /// every process it starts inherits: a workspace chat's name, which is how
     /// its MCP server learns which chat it serves.
@@ -417,6 +421,7 @@ impl Launch<'_> {
         }
         ai.prompt_hook = prompt_hook;
         ai.session_settings = self.settings.clone();
+        ai.mcp_config = self.mcp.clone();
         ai.env = self.env.clone();
         ai.opener = self.opener.clone();
         match self.how {
@@ -449,6 +454,13 @@ impl Launch<'_> {
         crate::guard::admit(Some(crate::provider::CLAUDE.id), false, &[self.session.to_string()]).map_err(refusal).map(|_| ())
     }
 
+    /// This launch with its `--mcp-config`: the one it was given, else
+    /// `tools()`'s ([`tools_config`] in [`Launch::run`]).
+    fn with_tools(&self, tools: impl FnOnce() -> Option<String>) -> Launch<'_> {
+        let mcp = self.mcp.clone().or_else(tools);
+        Launch { mcp, env: self.env.clone(), opener: self.opener.clone(), settings: self.settings.clone(), ..*self }
+    }
+
     /// Launch it: refused while its session runs, past the live-agent limit
     /// (a lane's words), under a spent plan window, and, for a fresh start,
     /// below Claude's `--session-id` floor. The caller checked that `cwd` is
@@ -469,7 +481,15 @@ impl Launch<'_> {
         let exclude = [self.session.to_string()];
         let provider = Some(crate::provider::CLAUDE.id);
         crate::guard::admit(provider, false, &exclude).map_err(refusal)?;
-        let pane0 = self.pane0(&ai_cmd, crate::ops::prompt_hook_for(&ai))?;
+        // Its own worktrees server, whatever the user's Claude config holds.
+        // Without a CLI to point it at, it starts without one and the app
+        // says so on the chat (`mcpWords`); it is not refused, so a chat
+        // still reads its files.
+        let me = self.with_tools(tools_config);
+        if me.mcp.is_none() {
+            crate::logsink::log("warn", &format!("{} {}: no worktrees CLI on PATH, so it starts without its worktrees tools", self.noun, self.conv));
+        }
+        let pane0 = me.pane0(&ai_cmd, crate::ops::prompt_hook_for(&ai))?;
         // The count that decides, under the machine's lock, held across
         // `new-session` so parallel launches count each other (`guard`).
         let _lock = crate::guard::launch_lock(|| {});
@@ -479,6 +499,40 @@ impl Launch<'_> {
         crate::tmux::tune_session(self.session);
         Ok(())
     }
+}
+
+/// The `--mcp-config` every idea conversation and workspace chat is launched
+/// with: worktrees' own MCP server, so a chat has its tools whatever the
+/// user's Claude config holds (a fresh install has no user-scope server, and a
+/// conversation started without one could only tell its user to set it up).
+/// `None` when there is no CLI to name ([`crate::profile::worktrees_bin`],
+/// never the app's bundled copy).
+///
+/// The server inherits the launch's environment, which is how it learns its
+/// mode (`WORKTREES_IDEA_CONVERSATION`, `WORKTREES_WORKSPACE_CHAT`): nothing
+/// about the chat is in this JSON.
+pub fn tools_config() -> Option<String> {
+    let bin = crate::profile::worktrees_bin()?;
+    Some(tools_config_for(bin.to_str()?, &crate::mcpsetup::read_claude_json()))
+}
+
+/// [`tools_config`] for CLI `bin` and the user's parsed `~/.claude.json`.
+///
+/// Its name is the one the user's own server has, so ours REPLACES it for
+/// this session and there is exactly one: measured on Claude 2.1.339, a
+/// `--mcp-config` server named like a user-scope one is the only one started
+/// (one process, one `/mcp` row under "Other MCPs", none under "User MCPs",
+/// no error), and the user's other servers stay. Under another name both would
+/// run, serving the same tools twice. With none of ours there, it is
+/// `worktrees`, unless a server that is not ours sits on that key: it is left
+/// alone and ours is `worktrees-app`.
+pub fn tools_config_for(bin: &str, user: &serde_json::Value) -> String {
+    let name = crate::mcpsetup::our_key(user).unwrap_or_else(|| {
+        let taken = user.get("mcpServers").and_then(|m| m.get(crate::mcpsetup::SERVER_KEY)).is_some();
+        if taken { format!("{}-app", crate::mcpsetup::SERVER_KEY) } else { crate::mcpsetup::SERVER_KEY.to_string() }
+    });
+    let server = serde_json::json!({ "type": "stdio", "command": bin, "args": ["mcp", "--mutations"] });
+    serde_json::json!({ "mcpServers": { name: server } }).to_string()
 }
 
 fn refusal(r: crate::harness::Refusal) -> String {
@@ -513,7 +567,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let conv = crate::ulid::new();
         let sid = new_uuid();
-        let mut l = Launch { cwd: &dir, session: "worktrees~ws~x", conv: &conv, session_id: &sid, how: Start::Fresh, opener: None, settings: None, model: None, env: vec![("WT_PROBE".into(), "a b".into())], noun: "chat", a_kind: "a chat", kinds: "chats" };
+        let mut l = Launch { cwd: &dir, session: "worktrees~ws~x", conv: &conv, session_id: &sid, how: Start::Fresh, opener: None, settings: None, model: None, mcp: None, env: vec![("WT_PROBE".into(), "a b".into())], noun: "chat", a_kind: "a chat", kinds: "chats" };
         let pane = l.pane0("claude", vec![]).unwrap();
         // The inner `-ic` string, run by a plain sh with a fake claude.
         let inner = pane.split_once(" -ic ").unwrap().1;
@@ -530,6 +584,79 @@ mod tests {
         l.env.clear();
         assert!(l.pane0("claude", vec![]).unwrap().contains(" -ic 'unset DISABLE_AUTO_UPDATE; exec claude "), "no env: as before");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every launch, fresh or resumed, carries its own worktrees server, and
+    /// the line keeps the opener a positional: `--mcp-config` is variadic, so
+    /// it goes just before `--name`. Run, not read, through the REAL pane-0
+    /// layer (`pane0` = `tmux::rc_launch`, quoted by `tmux::sq`, executed by
+    /// `$SHELL -ic`) as well as the bare line, with a path holding a space, a
+    /// `'` and a `$`: a fake `claude` prints its argv one word a line.
+    #[test]
+    fn a_launch_carries_its_worktrees_server_and_the_opener_survives_it() {
+        let dir = std::env::temp_dir().join(format!("wt-desk-mcp-{}", crate::ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let conv = crate::ulid::new();
+        let sid = new_uuid();
+        let bin = "/opt/it's my $HOME/worktrees";
+        let cfg = tools_config_for(bin, &serde_json::Value::Null);
+        let fake = dir.join("claude");
+        crate::fsx::exec_fixture(&fake, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n");
+        let run = |cmd: &str| {
+            let out = crate::childenv::command("sh")
+                .arg("-c")
+                .arg(cmd)
+                .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+                .env("SHELL", "/bin/sh")
+                .env("HOME", &dir)
+                .env_remove("ENV")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect::<Vec<String>>()
+        };
+        for how in [Start::Fresh, Start::Resume] {
+            let base = Launch { cwd: &dir, session: "worktrees~ws~x", conv: &conv, session_id: &sid, how, opener: Some("Read it and begin.".into()), settings: Some("{}".into()), model: None, mcp: None, env: vec![], noun: "chat", a_kind: "a chat", kinds: "chats" };
+            // `run` fills it in; one already given is kept.
+            let l = base.with_tools(|| Some(cfg.clone()));
+            assert_eq!(l.mcp.as_deref(), Some(cfg.as_str()));
+            assert_eq!(Launch { mcp: Some("given".into()), ..base.with_tools(|| None) }.with_tools(|| Some(cfg.clone())).mcp.as_deref(), Some("given"));
+            let hook = vec!["--plugin-dir".into(), "'/p'".into()];
+            for (layer, cmd) in [("line", l.line("claude", hook.clone()).unwrap()), ("pane0", l.pane0("claude", hook.clone()).unwrap())] {
+                let argv = run(&cmd);
+                let at = argv.iter().position(|a| a == "--mcp-config").unwrap_or_else(|| panic!("{how:?}/{layer}: no --mcp-config in {argv:?}"));
+                assert_eq!(argv[at + 1], cfg, "{how:?}/{layer}: the config is one word, unchanged");
+                assert_eq!(argv[at + 2], "--name", "{how:?}/{layer}: an option follows it, so nothing else is taken as a config: {argv:?}");
+                assert_eq!(argv.last().unwrap(), "Read it and begin.", "{how:?}/{layer}: {argv:?}");
+                let v: serde_json::Value = serde_json::from_str(&argv[at + 1]).unwrap();
+                assert_eq!(v["mcpServers"]["worktrees"]["command"], bin, "{how:?}/{layer}");
+                assert_eq!(v["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The server takes the name of the user's own (so it replaces it, and
+    /// there is one), `worktrees` when there is none, and never a foreign
+    /// server's key.
+    #[test]
+    fn the_desk_server_is_named_so_there_is_exactly_one() {
+        let name = |user: serde_json::Value| {
+            let v: serde_json::Value = serde_json::from_str(&tools_config_for("/b/worktrees", &user)).unwrap();
+            let m = v["mcpServers"].as_object().unwrap().clone();
+            assert_eq!(m.len(), 1);
+            m.keys().next().unwrap().clone()
+        };
+        assert_eq!(name(serde_json::Value::Null), "worktrees", "no config at all");
+        assert_eq!(name(serde_json::json!({"mcpServers": {}})), "worktrees");
+        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}}})), "worktrees", "ours, read-only: replaced");
+        assert_eq!(name(serde_json::json!({"mcpServers": {"wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})), "wt", "ours under another key");
+        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}}})), "worktrees-app", "a foreign server keeps its key");
+        assert_eq!(
+            name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}, "wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})),
+            "wt",
+            "a foreign `worktrees` beside ours under `wt`: ours is replaced, the foreign one kept"
+        );
     }
 
     /// The shared predicate covers both kinds, and no name a place, a dock

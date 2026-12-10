@@ -552,7 +552,7 @@ export function Workbench({
                       });
                       if (!lines.length) return null;
                       const st = selected.lineage?.starter;
-                      const to = st && "place" in st && !st.project && !st.chat && !st.removed ? here.find((x) => x.slug === st.place) ?? null : null;
+                      const to = st && "place" in st && !st.project && !st.chat && !st.idea && !st.removed ? here.find((x) => x.slug === st.place) ?? null : null;
                       return to ? (
                         <button type="button" className="s lane-line link" data-testid="lane-line" title={lines.join("\n")}
                           onClick={() => selectPlace(sel.repo, to)}>↳ {lines.join(" · ")}</button>

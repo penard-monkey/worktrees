@@ -288,7 +288,7 @@ impl<'a> Reader<'a> {
     /// Where `lane`'s reports route to now. `None` for `(main)` and for a lane
     /// a workspace chat started (its reports go to the chat, which is no place).
     pub fn route_of(&self, lane: &str) -> Option<String> {
-        if lane == lineage::MAIN || self.store.places.get(lane).and_then(|d| d.started_by.as_ref()).is_some_and(|l| l.chat.is_some()) {
+        if lane == lineage::MAIN || self.store.places.get(lane).and_then(|d| d.started_by.as_ref()).is_some_and(|l| l.conversation().is_some()) {
             return None;
         }
         let index = lineage::Index::new(self.births.iter().map(|(s, b)| (s.as_str(), *b)), &self.store.places);

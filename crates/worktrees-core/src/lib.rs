@@ -99,6 +99,7 @@ pub mod sysclock;
 pub mod tmux;
 pub mod turns;
 pub mod trust;
+pub mod ideainbox;
 pub mod ideas;
 pub mod desksessions;
 pub mod ideasessions;

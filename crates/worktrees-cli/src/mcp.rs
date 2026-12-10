@@ -1314,7 +1314,7 @@ impl Server {
                     "type": "object",
                     "properties": {
                         "text": { "type": "string", "description": "The message. Up to 8 KB." },
-                        "to": { "type": "string", "description": "Place slug to send to, or a workspace chat's address (workspace:<ws>/<chat>) when this project is in its workspace. Default: the asker of reply_to, else the workspace chat that started you while it runs, else the nearest live lane above yours, else (main)." },
+                        "to": { "type": "string", "description": "Place slug to send to, a workspace chat's address (workspace:<ws>/<chat>) when this project is in its workspace, or an idea conversation's (idea:<idea>/<conv>) when its idea links such a workspace. Default: the asker of reply_to, else the workspace chat or idea conversation that started you while it runs, else the nearest live lane above yours, else (main)." },
                         "reply_to": { "type": "string", "description": "The id of the message this answers. Optional." }
                     },
                     "required": ["text"],
@@ -2031,6 +2031,14 @@ impl Server {
                         Some(format!("{} was started by this chat and reported with no `to`, so it came to you", me.slug)),
                         Some(format!("No `to`: sent to the workspace chat that started you, “{title}” ({addr}). Pass to: \"(main)\" to reach (main).")),
                     )
+                } else if let Some((addr, title)) = self.idea_starter(project, &me.slug) {
+                    // Started by an idea conversation that is live: the same
+                    // rule as a chat's.
+                    (
+                        addr.clone(),
+                        Some(format!("{} was started by this conversation and reported with no `to`, so it came to you", me.slug)),
+                        Some(format!("No `to`: sent to the idea conversation that started you, “{title}” ({addr}). Pass to: \"(main)\" to reach (main).")),
+                    )
                 } else {
                     let live = report_live(project);
                     let (route, mine) = worktrees_core::lineage::route_in(project, &me.slug, &live);
@@ -2051,6 +2059,37 @@ impl Server {
                 // own-place guard below compares like with like.
                 // A workspace chat, by its bus address: filed in its inbox,
                 // signed `<this project>:<slug>`.
+                // An idea conversation, by its bus address: filed in the
+                // conversations' inbox, keyed by its id, signed
+                // `<this project>:<slug>`.
+                if worktrees_core::ideainbox::IdeaAddress::claims(&to) {
+                    let r = match self.reach_idea(&to) {
+                        Ok(r) => r,
+                        Err(e) => return Ok(text_err(&e)),
+                    };
+                    let Some(my_name) = self.my_name_now() else {
+                        return Ok(text_err("this project has no registry name to sign a message to an idea conversation with"));
+                    };
+                    let dir = match worktrees_core::ideainbox::inbox_at(&self.chat_files.root) {
+                        Ok(d) => d,
+                        Err(e) => return Ok(text_err(&e)),
+                    };
+                    let from = format!("{my_name}:{}", me.slug);
+                    return match messages::post_routed(&dir, &own_log, &from, &r.conv.id, &s("text"), reply_to, None, routed.as_deref(), messages::now_ms()) {
+                        Ok(m) => Ok(text_ok(
+                            &serde_json::to_string_pretty(&serde_json::json!({
+                                "id": m.id,
+                                "from": m.from,
+                                "to": r.addr.text(),
+                                "created": m.created,
+                                "reply_to": m.reply_to,
+                                "note": routed_note.as_deref().unwrap_or("Filed in the idea conversation's inbox. It sees it with messages, or wakes from wait, and replies to your qualified address."),
+                            }))
+                            .unwrap_or_default(),
+                        )),
+                        Err(e) => Ok(text_err(&e)),
+                    };
+                }
                 if worktrees_core::workspacechats::Address::claims(&to) {
                     let r = match self.reach_chat(&to) {
                         Ok(r) => r,
@@ -2972,6 +3011,31 @@ impl Server {
         let addr = chats::Address::parse(raw).ok_or_else(|| format!("{:?} is not a chat's address: workspace:<ws>/<chat>", raw.trim()))?;
         let root = self.proj()?.main_root.clone();
         chats::reach_at(&self.chat_files.root, &self.chat_files.ws_file, &self.fresh_registry(), &addr, &root)
+    }
+
+    /// The idea conversation `raw` names, when this project may reach it
+    /// (`ideainbox::reach_at`).
+    fn reach_idea(&self, raw: &str) -> Result<worktrees_core::ideainbox::Reached, String> {
+        use worktrees_core::ideainbox as ib;
+        let addr = ib::IdeaAddress::parse(raw).ok_or_else(|| format!("{:?} is not an idea conversation's address: idea:<idea>/<conv>", raw.trim()))?;
+        let root = self.proj()?.main_root.clone();
+        ib::reach_at(&self.ideas_dir, &self.chat_files.ws_file, &self.fresh_registry(), &addr, &root)
+    }
+
+    /// The idea conversation that started place `slug`, when this project
+    /// still reaches it and its Claude is running: its address and title.
+    fn idea_starter(&self, project: &Project, slug: &str) -> Option<(String, String)> {
+        let link = store::read_lenient(&project.main_root).places.get(slug)?.started_by.clone()?;
+        let r = self.reach_idea(link.idea.as_deref()?).ok()?;
+        let live = match test_chat_live() {
+            Some(v) => v,
+            None => {
+                let panes = tmux::PaneList::fetch();
+                let probes = agent::live_probes_in(panes.as_ref());
+                worktrees_core::lineage::counts_as_live(worktrees_core::ideainbox::activity(&probes, &r.conv.id).state)
+            }
+        };
+        live.then(|| (r.addr.text(), clip(&r.conv.title, 80)))
     }
 
     /// The workspace chat that started place `slug`, when it is still
@@ -6790,7 +6854,7 @@ mod tests {
     /// An idea conversation's server (§11.3): pinned by its launch's name,
     /// scoped to its idea, the ideas it made, its idea's plans and the
     /// workspaces linking the idea; it acts on a project the moment the
-    /// project is in one of them, and its messages go one way.
+    /// project is in one of them, and messages reach it at its own address.
     #[test]
     fn an_idea_conversation_is_pinned_to_its_idea_and_acts_in_its_workspaces() {
         use worktrees_core::{ideasessions as sessions, workspaces as store};
@@ -6846,10 +6910,10 @@ mod tests {
         let theirs = ideas::make_plan_at(&f.ideas, &[other], None, None).unwrap().idea.id.unwrap();
         let tp = ideas::plan_read_at(&f.ideas, &theirs).unwrap();
         assert!(says(&call(&mut s, "plan_write", serde_json::json!({ "id": theirs, "content": tp.doc.content, "expected_rev": tp.doc.idea.rev }))).contains("not a plan of this conversation's idea"));
-        // Messages go one way.
+        // It posts as its own address.
         let m = call(&mut s, "report", serde_json::json!({ "to": "proj:(main)", "text": "the plan is ready" }));
         assert_eq!(body(&m)["from"], serde_json::json!(format!("idea:{idea}/{}", c.id)), "{}", says(&m));
-        assert!(says(&call(&mut s, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 }))).contains("no inbox"));
+        assert_eq!(body(&call(&mut s, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })))["event"], serde_json::json!("timeout"), "its own inbox: empty");
         // Read-only server: no write runs.
         let mut ro = idea_server(&f, Some(&c.id), false);
         assert!(says(&call(&mut ro, "workspace_create", serde_json::json!({ "name": "Nope" }))).contains("--mutations") || call(&mut ro, "workspace_create", serde_json::json!({ "name": "Nope" }))["isError"] == serde_json::json!(true));
@@ -7165,6 +7229,76 @@ mod tests {
         let r = with_live(&[], || call(&mut lane, "report", serde_json::json!({ "text": "done again" })));
         assert_eq!(body(&r)["to"], serde_json::json!("(main)"), "not running: (main), as before: {}", says(&r));
         TEST_CHAT_LIVE.with(|t| *t.borrow_mut() = None);
+    }
+
+    /// A lane an idea conversation started records it (`started_by.idea`);
+    /// its report with no `to` reaches the conversation while it runs, and the
+    /// conversation reads it with `messages` and hears it with `wait`. An
+    /// explicit `to` reaches it whether it runs or not; a conversation whose
+    /// idea links no workspace holding the lane's project is refused, in the
+    /// one set of words.
+    #[test]
+    fn a_lane_an_idea_conversation_started_reports_to_it() {
+        use worktrees_core::ideasessions as sessions;
+        let f = ws_fix("idea-starter");
+        let idea = ideas::list_at(&f.ideas).unwrap().ideas.iter().find(|d| d.kind == ideas::Kind::Idea).and_then(|d| d.id.clone()).unwrap();
+        worktrees_core::workspaces::link_idea_at(&f.ws_file, &f.ws, &idea).unwrap();
+        let c = sessions::prepare_at(&f.ideas, &idea).unwrap();
+        let addr = format!("idea:{idea}/{}", c.id);
+        // The conversation's server stamps what it starts.
+        let conv = idea_server(&f, Some(&c.id), true);
+        let Some(Mode::Idea(m)) = &conv.ws else { panic!("idea mode") };
+        assert_eq!(m.started_from(), StartedFrom::Idea { conv: c.id.clone(), address: addr.clone() });
+        let project = Project::discover(&f.sc.root).unwrap();
+        let wt = f.sc.root.join(".worktrees").join("kid");
+        assert!(std::process::Command::new("git").arg("-C").arg(&f.sc.root).args(["worktree", "add", "-q", "-b", "kid"]).arg(&wt).status().unwrap().success());
+        let mut ui = CaptureUi { started_from: m.started_from(), ..CaptureUi::default() };
+        ops::record_origin(&project, &mut ui, "kid");
+        let link = store::read_lenient(&project.main_root).places.get("kid").cloned().unwrap().started_by.unwrap();
+        assert_eq!((link.place.as_str(), link.idea.as_deref(), link.chat.as_deref()), (c.id.as_str(), Some(addr.as_str()), None));
+        let lin = worktrees_core::lineage::route_in(&project, "kid", &|_| true).1;
+        assert_eq!(lin.starter.as_ref().and_then(|s| s.idea.as_deref()), Some(addr.as_str()));
+        assert!(lin.parent.is_none() && !lin.starter.unwrap().removed, "shown, never nested");
+        // No `to`, the conversation running: it goes there.
+        let mut lane = Server { here: Some(wt.clone()), ..lane_server(&f, &f.sc.root, false) };
+        TEST_CHAT_LIVE.with(|t| *t.borrow_mut() = Some(true));
+        let r = with_live(&[], || call(&mut lane, "report", serde_json::json!({ "text": "done: add-family-md" })));
+        assert_eq!(body(&r)["to"], serde_json::json!(addr), "{}", says(&r));
+        assert!(says(&r).contains("the idea conversation that started you"), "{}", says(&r));
+        // The conversation hears it with wait (not taken), then reads it.
+        let mut conv = idea_server(&f, Some(&c.id), false);
+        let w = body(&call(&mut conv, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
+        assert_eq!(w["event"], serde_json::json!("message"), "{w}");
+        let got = body(&call(&mut conv, "messages", serde_json::json!({})));
+        assert_eq!(got["messages"][0]["from"], serde_json::json!("proj:kid"), "{got}");
+        assert_eq!(got["messages"][0]["text"], serde_json::json!("done: add-family-md"), "{got}");
+        assert!(got["messages"][0]["routed"].as_str().is_some_and(|w| w.contains("started by this conversation")), "{got}");
+        assert_eq!(body(&call(&mut conv, "messages", serde_json::json!({})))["messages"], serde_json::json!([]), "marked read");
+        assert_eq!(body(&call(&mut conv, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })))["event"], serde_json::json!("timeout"));
+        // Not running: no `to` goes up the tree as before; an explicit `to` still reaches it.
+        TEST_CHAT_LIVE.with(|t| *t.borrow_mut() = Some(false));
+        let r = with_live(&[], || call(&mut lane, "report", serde_json::json!({ "text": "done again" })));
+        assert_eq!(body(&r)["to"], serde_json::json!("(main)"), "{}", says(&r));
+        let r = with_live(&[], || call(&mut lane, "report", serde_json::json!({ "to": addr, "text": "blocked: which branch?" })));
+        assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
+        assert_eq!(body(&call(&mut conv, "messages", serde_json::json!({})))["messages"][0]["text"], serde_json::json!("blocked: which branch?"));
+        TEST_CHAT_LIVE.with(|t| *t.borrow_mut() = None);
+        // The conversation answers, threaded; the lane reads it.
+        let q = body(&r)["id"].as_str().unwrap().to_string();
+        let mut conv_rw = idea_server(&f, Some(&c.id), true);
+        let a = call(&mut conv_rw, "report", serde_json::json!({ "to": "proj:kid", "text": "use kid", "reply_to": q }));
+        assert_eq!(a["isError"], serde_json::json!(false), "{}", says(&a));
+        let mine = body(&call(&mut lane, "messages", serde_json::json!({})));
+        assert_eq!((mine["messages"][0]["from"].clone(), mine["messages"][0]["reply_to"].clone()), (serde_json::json!(addr), serde_json::json!(q)), "{mine}");
+        // A conversation whose idea links no workspace of this project: refused, one voice.
+        let other = ideas::create_at(&f.ideas, "Elsewhere").unwrap().idea.id.unwrap();
+        let oc = sessions::prepare_at(&f.ideas, &other).unwrap();
+        let ghost = format!("idea:{other}/{}", worktrees_core::ulid::new());
+        for to in [format!("idea:{other}/{}", oc.id), ghost, format!("idea:{idea}/{}", oc.id), "idea:x/y".to_string()] {
+            let r = call(&mut lane, "report", serde_json::json!({ "to": to, "text": "hi" }));
+            assert_eq!(r["isError"], serde_json::json!(true), "{to}");
+            assert!(says(&r).contains("is not an idea conversation linked to a workspace this project belongs to") || says(&r).contains("not an idea conversation's address"), "{to}: {}", says(&r));
+        }
     }
 
     /// The lane tools are refused, in words, outside the workspace's

@@ -26,7 +26,8 @@
 //! A link that fails is read as absent. Nothing here rewrites the store.
 //! A link into another project (`started_by.project`) is shown as the
 //! starter and never nests or routes (§3, §6 K), and so is one to a
-//! workspace chat (`started_by.chat`).
+//! workspace chat (`started_by.chat`) or an idea conversation
+//! (`started_by.idea`).
 //!
 //! Labels, never grants: nothing may read these to decide what a caller can do.
 
@@ -51,6 +52,10 @@ pub struct Starter {
     /// then the chat's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
+    /// Set when the starter is an idea conversation: its bus address
+    /// (`idea:<idea>/<conv>`). `place` is then the conversation's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idea: Option<String>,
     /// The place it names is gone (removed, or its slug now belongs to a
     /// place made later). Never set for another project's starter, which this
     /// snapshot cannot see.
@@ -125,7 +130,7 @@ impl<'a> Index<'a> {
 
     /// Rules 1 and 2 for a link of `slug`'s.
     fn names_live_place(&self, slug: &str, l: &Link) -> bool {
-        if l.project.is_some() || l.chat.is_some() || l.place == slug {
+        if l.project.is_some() || l.conversation().is_some() || l.place == slug {
             return false;
         }
         if l.place == MAIN {
@@ -224,12 +229,13 @@ impl<'a> Index<'a> {
     /// chain, and for the bus address of a workspace chat that started it.
     pub fn lineage(&self, slug: &str, live: &dyn Fn(&str) -> bool) -> Lineage {
         let d = self.decl(slug);
-        let starter = d.and_then(|d| d.started_by.as_ref()).filter(|l| l.project.is_some() || l.chat.is_some() || l.place != slug).map(|l| Starter {
+        let starter = d.and_then(|d| d.started_by.as_ref()).filter(|l| l.project.is_some() || l.conversation().is_some() || l.place != slug).map(|l| Starter {
             place: l.place.clone(),
             at: l.at,
             project: l.project.clone(),
             chat: l.chat.clone(),
-            removed: l.project.is_none() && l.chat.is_none() && !self.names_live_place(slug, l),
+            idea: l.idea.clone(),
+            removed: l.project.is_none() && l.conversation().is_none() && !self.names_live_place(slug, l),
         });
         // All three rules: a link a loop voids is not shown, or a header would
         // say "moved under X" for a move that draws nothing.
@@ -241,9 +247,10 @@ impl<'a> Index<'a> {
             handed_to: holding(d.and_then(|d| d.handed_to.as_ref()), Self::raw_up),
             parent: self.parent(slug),
             up: self.up(slug),
-            // A chat that started this place takes its reports while `live`
-            // says it does (the MCP `report`'s own rule), so the two agree.
-            reports_to: (slug != MAIN).then(|| match d.and_then(|d| d.started_by.as_ref()).and_then(|l| l.chat.as_deref()) {
+            // A chat or an idea conversation that started this place takes
+            // its reports while `live` says it does (the MCP `report`'s own
+            // rule), so the two agree.
+            reports_to: (slug != MAIN).then(|| match d.and_then(|d| d.started_by.as_ref()).and_then(|l| l.conversation()) {
                 Some(chat) if live(chat) => chat.to_string(),
                 _ => self.route(slug, live).to,
             }),
@@ -352,8 +359,8 @@ pub fn cut_foreign_starter(place: &mut serde_json::Value) {
     for ptr in ["/lineage/starter", "/declared/started_by"] {
         if let Some(v) = place.pointer_mut(ptr) {
             // A chat starter names a workspace, which such a caller may not
-            // see either.
-            if ["project", "chat"].iter().any(|k| v.get(*k).is_some_and(|p| !p.is_null())) {
+            // see either; an idea starter names an idea of the user's.
+            if ["project", "chat", "idea"].iter().any(|k| v.get(*k).is_some_and(|p| !p.is_null())) {
                 let at = v.get("at").cloned().unwrap_or(serde_json::Value::Null);
                 *v = serde_json::json!({ "at": at, "elsewhere": true });
             }
@@ -384,7 +391,7 @@ pub fn route_note(route: &Route, me: &Lineage) -> Option<String> {
         return None;
     }
     let first = route.skipped.first().unwrap_or(&route.to);
-    let starter = me.starter.as_ref().filter(|s| s.project.is_none() && s.chat.is_none() && !s.removed).map(|s| s.place.as_str());
+    let starter = me.starter.as_ref().filter(|s| s.project.is_none() && s.chat.is_none() && s.idea.is_none() && !s.removed).map(|s| s.place.as_str());
     let named = if starter == Some(first.as_str()) {
         format!("your starter {first}")
     } else {
@@ -707,5 +714,32 @@ mod tests {
         let i = Index::new([("kid", Some(1))], &decl);
         assert_eq!(i.lineage("kid", &|s| s == chat).reports_to.as_deref(), Some(chat));
         assert_eq!(i.lineage("kid", &|_| false).reports_to.as_deref(), Some(MAIN), "not live: (main), as the report goes");
+    }
+
+    /// A place an idea conversation started is shown with it, never nested,
+    /// and reports to it while it takes reports, as a chat's does.
+    #[test]
+    fn an_idea_starter_takes_reports_while_it_is_live_and_never_nests() {
+        let idea = "idea:01JC90A1000000000000000000/01JC90A1000000000000000001";
+        let mut decl = BTreeMap::new();
+        decl.insert("kid".to_string(), Declared { started_by: Some(Link { idea: Some(idea.into()), ..Link::to("01JC90A1000000000000000001", 5) }), ..Default::default() });
+        let i = Index::new([("kid", Some(1))], &decl);
+        let l = i.lineage("kid", &|s| s == idea);
+        assert_eq!(l.reports_to.as_deref(), Some(idea));
+        let s = l.starter.unwrap();
+        assert_eq!((s.idea.as_deref(), s.removed), (Some(idea), false), "shown, not a removed place");
+        assert!(l.parent.is_none() && l.up.is_none(), "never nested or routed through");
+        assert_eq!(i.lineage("kid", &|_| false).reports_to.as_deref(), Some(MAIN), "not live: (main)");
+    }
+
+    /// An idea starter names an idea of the user's, so a scoped caller gets
+    /// it cut like a chat's.
+    #[test]
+    fn an_idea_starter_is_cut_like_a_chats() {
+        let idea = "idea:01JC90A1000000000000000000/01JC90A1000000000000000001";
+        let mut row = serde_json::json!({ "lineage": { "starter": { "place": "01JC90A1000000000000000001", "at": 5, "idea": idea } }, "declared": { "started_by": { "place": "01JC90A1000000000000000001", "at": 5, "idea": idea } } });
+        cut_foreign_starter(&mut row);
+        assert_eq!(row["lineage"]["starter"], serde_json::json!({ "at": 5, "elsewhere": true }));
+        assert_eq!(row["declared"]["started_by"], serde_json::json!({ "at": 5, "elsewhere": true }));
     }
 }

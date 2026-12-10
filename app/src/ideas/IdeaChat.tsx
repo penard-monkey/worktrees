@@ -16,6 +16,7 @@ import { invoke } from "../ipc";
 import { revealOnHost } from "../onhost";
 import { IdeaTerminalPane } from "../TerminalPane";
 import { useArmed } from "../useArmed";
+import { mcpWords } from "../wschats";
 import { useEscape } from "../useEscape";
 import type { Quote } from "./ideaquote";
 import "./chat.css";
@@ -128,6 +129,12 @@ export function IdeaChat(props: {
   // Another idea is another panel: switching clears it.
   const [err, setErr] = useState<{ what: string; text: string } | null>(null);
   useEffect(() => { setConvs(null); setSel(null); setMenu(false); setRenaming(null); setErr(null); void refresh(); }, [refresh]);
+  // Why a conversation would start without its worktrees tools (no CLI on
+  // the host), as a workspace chat says it; read again on a new engine.
+  const [noMcp, setNoMcp] = useState<string | null>(null);
+  useEffect(() => {
+    invoke<{ state?: string; worktrees_bin?: string | null } | null>("mcp_status", { repo: null }).then((s) => setNoMcp(mcpWords(s, "conversation"))).catch(() => setNoMcp(null));
+  }, [props.gen]);
   // Asked for one: select it when the list has it, and read the list again
   // if it does not yet (it was started a moment ago, elsewhere).
   const wantConv = props.want?.conv ?? null, wantN = props.want?.n ?? 0;
@@ -263,6 +270,7 @@ export function IdeaChat(props: {
       {/* Under the header that holds New conversation, Resume and Close; with
           no conversation yet it is under that button instead (below). */}
       {err && convs.length > 0 && <ActError err={err} dismiss={() => setErr(null)} />}
+      {noMcp && <div className="ix-notice" role="status" data-testid="idea-conv-no-mcp">{noMcp}</div>}
       {menu && (
         <div className="ix-chat-menu" role="menu" data-testid="idea-conv-list">
           <button role="menuitem" className="ix-btn ix-btn-primary" data-testid="idea-conv-new" disabled={busy} onClick={() => void start()}>New conversation</button>

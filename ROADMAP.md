@@ -5,6 +5,42 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Chats' own worktrees server: what the review left open (feat/chat-mcp-always).**
+  - The launch names its server by `mcpsetup::our_key`, which finds ours
+    under ANY key. `mcpsetup::status()`, and the app's `mcpWords` that reads
+    it, judge only the `worktrees` key, so a user whose server is under
+    `wt` can see a setup notice that does not apply to chats.
+  - A CLI path that is not UTF-8 gives no tools and no notice:
+    `desksessions::tools_config` turns it into `None`, and the launch logs
+    "no worktrees CLI on PATH", which is wrong. `mcp_status` still names a
+    binary, so `mcpWords` says nothing.
+  - Two entries of ours in Claude's config (say `worktrees` and `wt`): only
+    the one `our_key` finds first is replaced, so the chat runs two servers.
+  _From: [2026-12-09 chat-mcp-always](docs/sessions/2026-12-09-chat-mcp-always/summary.md)_
+- **Idea lanes' reports and the idea wake: what the review left open
+  (`feat/idea-lane-reports`).**
+  - `wait until:"message"` does not mark messages read, so a conversation
+    that handled a report through `wait` alone gets one redundant wake line.
+    The workspace chat's wake has the same gap: wsmode's `wait` does not
+    ack either (it says "Not marked read yet"). Ack on `wait`, or have the
+    wake skip messages a `wait` already returned.
+  - `told` (`ideawake::IdeaWakes`, and `workspacewake`'s twin) lives only in
+    memory, so a serve restart wakes again for a batch already announced.
+  - One global idea inbox (`<workspaces>/.engine/ideas`) shares
+    `messages::MAX_COUNT` (500): a looping lane can evict other
+    conversations' reports. Make it a folder per idea.
+  - Idea mode's `report` `reply_to` accepts the id of a message addressed to
+    another conversation in that shared inbox; check its `to`.
+  - An explicit `to: idea:…` ignores the lane's `launched_by`, as
+    `reach_chat` does, so a lane a paired device launched can cause the
+    fixed line in a conversation on the host.
+  - `project.rs`'s `add_lineage` (~446) lists the whole ideas folder for each
+    idea-started place on every snapshot (`ideainbox::takes_reports` →
+    `reach_at` → `ideas::list_at`). Cache per snapshot.
+  - An unread report wakes a just-resumed conversation within about 3 s,
+    before the person has typed anything. Hold the wake for a grace period
+    after a resume.
+  _From: feat/idea-lane-reports review (2026-12-09)_
 - **Planning root files and the project plan: what #789 left open.**
   - Settings → Planning does not render the API's new `root_exclude`. Only
     `exclude` (the `.planning/` line) is shown (`PlanningPanel.tsx`
@@ -45,16 +81,6 @@ this repo's settings in `.claude/close-out.md`).
     forward, not open in the workspace.
   _From: [2026-12-07 idea-open-rule](docs/sessions/2026-12-07-idea-open-rule/summary.md)_
 - **Idea conversations: what the VM e2e found (macOS VM, branch build, 2026-12-06).**
-  - On a fresh install an idea conversation had NO worktrees tools: idea
-    conversations rely on the user-scope `worktrees mcp`, which was not
-    installed, and the app said nothing; the conversation itself said "check
-    the MCP server is set up". After `claude mcp add -s user` and a Resume,
-    everything worked. The app should warn (or offer the setup) before
-    starting one.
-  - Lanes an idea conversation starts cannot report back to it (no inbox), so
-    the conversation told the lane to leave its summary in
-    `.planning/brief.md`. A way back (an inbox, or the idea's own document)
-    is open.
   - `create_worktree` warned that `.planning/` was not excluded in the
     project (jf-site), and the conversation fixed it by hand in
     `.git/info/exclude`. The engine could exclude it itself
