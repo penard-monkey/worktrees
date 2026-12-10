@@ -155,7 +155,14 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   another chat's waits in the count, so chats can never wake each other in a
   chain. Each line is an audit record (`Audit::wake`: ids, count, length and
   hash), and nothing reaches a paired device. Do not widen it: no person's
-  text, no other harness, no other trigger. `agent_interrupt`
+  text, no other harness, no other trigger. **So a transcript's newest user
+  line is not always the person's.** Anything that reads "what the person
+  asked" from one excludes, besides a turn with `turns::Turn.notice`
+  (`turns::Notice`) or `.engine` (`turns::Engine`, an engine opener),
+  `ops::BRIEF_OPENER` and the wake line: a line that starts with
+  `workspacechats::WAKE_PREFIX` and ends `it needs no reply.]`
+  (`recap::is_persons`). The recap showed the wake line as "You asked" in
+  the VM until it did (2026-12-09). `agent_interrupt`
   (`agents::agent_interrupt`, the chat's Stop and its Esc, `stopTurn` in
   `chat.ts`) is not one: it types no text, only ONE key,
   Escape, through `tmux::press` as `agent_answer`'s keys go, under the same
