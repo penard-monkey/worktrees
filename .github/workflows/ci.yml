@@ -165,8 +165,12 @@ jobs:
       # nowhere in CI, under a comment here saying the opposite.
       - name: cargo test -p app
         run: cargo test -p app --lib --locked
+      - name: install tmux (macos)
+        if: runner.os == 'macOS'
+        run: brew install tmux
       # No `--lib`: `tests/headless.rs` is the one place the crate is driven
       # the way `worktrees serve` will drive it, through public API only.
+      # tmux (macOS, above): tests/autoclean.rs's session tests skip without it.
       - name: cargo test -p worktrees-api
         run: cargo test -p worktrees-api --locked
       # The `app/scripts/*-check.mjs` family — source-slicing guards for rules

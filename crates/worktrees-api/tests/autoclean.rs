@@ -10,7 +10,10 @@
 //! tmux: the socket lives under a short `/tmp/wt-ac-<pid>` (macOS caps a
 //! socket path at 104 bytes, measured after symlinks resolve), the test's own
 //! calls name it with `-S`, each test ends the sessions it made, and an
-//! `atexit` hook ends the server and removes the folder.
+//! `atexit` hook ends the server and removes the folder. A test that starts
+//! a session skips, saying so, when `tmux -V` fails ([`skip_without_tmux`]);
+//! CI's macOS `app` job installs tmux so that they run there. Cleanup never
+//! needs tmux to exist ([`try_tmux`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -75,6 +78,28 @@ struct World {
 
 fn run(cwd: &Path, program: &str, args: &[&str]) -> std::process::Output {
     Command::new(program).args(args).current_dir(cwd).stdin(Stdio::null()).output().unwrap()
+}
+
+/// A tmux call on the private server that does not panic when there is no
+/// tmux at all: cleanup (`Drop`, the `atexit` hook) runs in every test,
+/// including the ones that need no tmux (serve_bin.rs's `try_run`).
+fn try_tmux(sock: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+    Command::new("tmux").arg("-S").arg(sock).args(args).env_remove("TMUX").output()
+}
+
+/// serve_bin.rs's `PrivateTmux::available`: is there a tmux that runs.
+fn tmux_available() -> bool {
+    Command::new("tmux").arg("-V").output().is_ok_and(|o| o.status.success())
+}
+
+/// For a test that starts a session: true, after saying so, when there is no
+/// tmux, and the test returns. The rest of the file needs none.
+fn skip_without_tmux() -> bool {
+    if tmux_available() {
+        return false;
+    }
+    eprintln!("skipped: no tmux on PATH (`tmux -V` failed)");
+    true
 }
 
 fn git(cwd: &Path, args: &[&str]) -> String {
@@ -158,7 +183,7 @@ static WORLD: OnceLock<World> = OnceLock::new();
 /// private tmux server and remove the folder.
 extern "C" fn clean_world() {
     if let Some(w) = WORLD.get() {
-        let _ = Command::new("tmux").arg("-S").arg(&w.sock).arg("kill-server").env_remove("TMUX").output();
+        let _ = try_tmux(&w.sock, &["kill-server"]);
         let _ = std::fs::remove_dir_all(&w.top);
     }
 }
@@ -223,7 +248,7 @@ struct S {
 impl Drop for S {
     fn drop(&mut self) {
         for s in &self.sessions {
-            let _ = Command::new("tmux").arg("-S").arg(&self.sock).args(["kill-session", "-t", &format!("={s}")]).env_remove("TMUX").output();
+            let _ = try_tmux(&self.sock, &["kill-session", "-t", &format!("={s}")]);
         }
     }
 }
@@ -286,11 +311,12 @@ impl S {
         self.st.lock().unwrap().reason(&self.project.main_root, slug)
     }
     fn tmux(&self, args: &[&str]) -> std::process::Output {
-        Command::new("tmux").arg("-S").arg(&self.sock).args(args).env_remove("TMUX").output().unwrap()
+        try_tmux(&self.sock, args).expect("tmux: a test that starts a session calls skip_without_tmux first")
     }
     /// A tmux session `name` with its pane in `dir`, waited for: `new-session
     /// -c` answers before the pane has moved there.
     fn session(&mut self, name: &str, dir: &Path) {
+        assert!(tmux_available(), "no tmux: a test that starts a session calls skip_without_tmux first");
         let o = self.tmux(&["new-session", "-d", "-s", name, "-c", dir.to_str().unwrap()]);
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         self.sessions.push(name.to_string());
@@ -345,6 +371,9 @@ impl S {
 /// message in (main)'s log naming it all. A second poll does nothing more.
 #[test]
 fn a_squash_merged_idle_clean_lane_is_cleaned_and_main_is_told_once() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "happy");
     let name = s.canonical();
@@ -471,6 +500,9 @@ fn main_is_never_cleaned() {
 
 #[test]
 fn a_busy_agent_keeps_the_lane() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "busy");
     let (name, lane) = (s.canonical(), s.lane.clone());
@@ -511,6 +543,9 @@ fn an_open_dock_terminal_keeps_the_lane() {
 /// worktrees: closing it would end a session nobody asked us to.
 #[test]
 fn an_adopted_session_keeps_the_lane() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "adopted");
     let lane = s.lane.clone();
@@ -576,6 +611,9 @@ fn a_refused_lane_is_tried_again_after_the_gap_and_cleaned_once_idle() {
 /// closed, even with a CLEAN submodule that alone would be forced.
 #[test]
 fn a_locked_lane_with_a_clean_submodule_stays_and_keeps_its_session() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "locked");
     let (name, lane) = (s.canonical(), s.lane.clone());
@@ -594,6 +632,9 @@ fn a_locked_lane_with_a_clean_submodule_stays_and_keeps_its_session() {
 /// and its admin folder gone, branch kept, and (main) told it was forced.
 #[test]
 fn a_lane_with_a_clean_checked_out_submodule_is_cleaned_with_force() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "subclean");
     let (name, lane) = (s.canonical(), s.lane.clone());
@@ -622,6 +663,9 @@ fn a_lane_with_a_clean_checked_out_submodule_is_cleaned_with_force() {
 /// an untracked one. A forced removal would delete either (measured).
 #[test]
 fn a_dirty_submodule_keeps_the_lane_modified_then_untracked() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "subdirty");
     let (name, lane) = (s.canonical(), s.lane.clone());
@@ -642,6 +686,9 @@ fn a_dirty_submodule_keeps_the_lane_modified_then_untracked() {
 /// with its own reason.
 #[test]
 fn a_submodule_head_the_merged_tree_does_not_record_keeps_the_lane() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "subhead");
     let (name, lane) = (s.canonical(), s.lane.clone());
@@ -657,6 +704,9 @@ fn a_submodule_head_the_merged_tree_does_not_record_keeps_the_lane() {
 /// Refused with its own reason.
 #[test]
 fn a_commit_only_inside_a_submodule_keeps_the_lane() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "subcommits");
     let (name, lane) = (s.canonical(), s.lane.clone());
@@ -679,6 +729,9 @@ fn a_commit_only_inside_a_submodule_keeps_the_lane() {
 /// keeps the lane.
 #[test]
 fn a_deinitialized_submodule_whose_repository_holds_a_commit_keeps_the_lane() {
+    if skip_without_tmux() {
+        return;
+    }
     let (_g, w) = world();
     let mut s = open(w, "subdeinit");
     let (name, lane) = (s.canonical(), s.lane.clone());
