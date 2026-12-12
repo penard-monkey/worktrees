@@ -592,7 +592,11 @@ this repo's settings in `.claude/close-out.md`).
   quiet until the place is switched. A reading client never reaches the
   share: `yes` in a dock shell delivered 1,370 MiB in 10 s with serve flat at
   7 MB. So this needs a WebView that stops reading, or a remote reader
-  behind a slow link. Re-attach on an end frame nobody asked for.
+  behind a slow link. Re-attach on an end frame nobody asked for. (Until
+  `fix/chat-image-unreadable-frame`, 2026-12-12, a reading client DID reach
+  it: the share was counted on the whole queue, so one chat image's 3 MB
+  reply ended every terminal that printed while it was queued. It now counts
+  the streams' own bytes.)
   _From: Phase 2 slice 4, `feat/p2-resource-limits` (2026-10-21)_
 
 - **Phase 2 §6 leftovers that need later slices.**

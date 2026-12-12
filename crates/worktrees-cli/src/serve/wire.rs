@@ -47,22 +47,30 @@
 //!
 //! **The queue has a byte budget** (Phase 2 §6, `budget::PerConnection`).
 //! Unbounded, `yes` in a dock shell with a client that stopped reading took
-//! serve to 2.5 GB in 10 s. What happens at the bound depends on what the
-//! frame is. Channel data stops at the stream share: the sink reports the
-//! stream gone, its owner lets it go, and the end frame follows, so the
-//! client attaches again. A reply or an event that arrives while the queue
-//! is over the whole budget closes the connection. The client reconnects
-//! and asks again, which costs it less than a reply it never gets. A
-//! progress frame past the stream share is dropped, and a ping that would
-//! need a pong past it closes the connection. End frames always go: the
-//! attach caps bound how many there can be.
+//! serve to 2.5 GB in 10 s. The budget is kept in two shares, each its own
+//! count: the streams' (channel data, end frames, pongs) and everything else
+//! (replies, events, the reader's answers). What happens at the bound
+//! depends on what the frame is. Channel data stops at the stream share,
+//! counted on the streams' own bytes: the sink reports the stream gone, its
+//! owner lets it go, and the end frame follows, so the client attaches again.
+//! A REPLY waits for room (`Outbox::push_reply`), and only a reply that
+//! waited the stall with nothing written closes the connection: a burst is a
+//! client reading, a stalled writer is one that stopped. An event or an
+//! answer from the reader cannot wait, so one that arrives while the budget
+//! is spent closes the connection; replies leave an eighth of it for them.
+//! The client reconnects and asks again, which costs it less than a reply it
+//! never gets. A progress frame past the stream share is dropped, and a ping
+//! that would need a pong past it closes the connection. End frames always
+//! go: the attach caps bound how many there can be.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use tokio_tungstenite::tungstenite::Message;
 use worktrees_api::ByteSink;
 
@@ -203,13 +211,43 @@ pub struct Outbox(Arc<Queue>);
 
 struct Queue {
     tx: UnboundedSender<Message>,
-    /// Bytes queued and not yet handed to the socket (`Outbox::sent`).
-    queued: AtomicUsize,
+    /// What is queued and not yet written, by share. Every send happens under
+    /// this lock, so the ledger's order IS the queue's, and the writer's
+    /// `sent` retires exactly the frame it wrote.
+    ledger: Mutex<Ledger>,
+    /// Signalled when the writer has written a frame, and when the connection
+    /// is ending: a reply waiting for room looks again.
+    room: Notify,
     peak: AtomicUsize,
     cap: usize,
     stream_cap: usize,
+    /// How long a reply waits with nothing written before the client counts
+    /// as gone (`budget::PerConnection::outbox_stall`).
+    stall: Duration,
     /// Set once the budget closed the connection. Every push after it fails.
     over: watch::Sender<bool>,
+}
+
+#[derive(Default)]
+struct Ledger {
+    /// Replies, events and the reader's own answers: the budget's bytes.
+    main: usize,
+    /// Channel data, end frames and pongs: the stream share's bytes.
+    streams: usize,
+    /// Each queued frame's cost and share, in the order the writer takes them.
+    frames: VecDeque<(usize, Share)>,
+    /// Frames the writer has written: what a waiting reply counts as progress.
+    written: u64,
+    /// Why the budget closed the connection, for the session's log line.
+    why: Option<&'static str>,
+    /// The session is over: nothing queues and nobody waits.
+    shut: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Share {
+    Main,
+    Stream,
 }
 
 /// Why a stream frame was not queued.
@@ -230,70 +268,160 @@ pub fn cost(m: &Message) -> usize {
     }
 }
 
+/// The session's words when the budget closed the connection (`Outbox::why`).
+pub const OVER_BUDGET: &str = "an event or an answer came while its outbox was over budget";
+pub const STALLED: &str = "a reply waited for room while nothing was written";
+
 impl Outbox {
-    /// A queue with a budget of `cap` bytes, `stream_cap` of them for channel
-    /// data, and the receiver its one writer drains.
-    pub fn new(cap: usize, stream_cap: usize) -> (Outbox, UnboundedReceiver<Message>) {
+    /// A queue with a budget of `cap` bytes, a share of `stream_cap` for
+    /// channel data, replies that wait at most `stall` with nothing written,
+    /// and the receiver its one writer drains.
+    pub fn new(cap: usize, stream_cap: usize, stall: Duration) -> (Outbox, UnboundedReceiver<Message>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Outbox::with(tx, cap, stream_cap), rx)
+        (Outbox::with(tx, cap, stream_cap, stall), rx)
     }
 
     /// No budget at all: the dispatch tests' queue that nobody drains.
     #[cfg(test)]
     pub fn unbounded(tx: UnboundedSender<Message>) -> Outbox {
-        Outbox::with(tx, usize::MAX, usize::MAX)
+        Outbox::with(tx, usize::MAX, usize::MAX, Duration::from_secs(3600))
     }
 
-    fn with(tx: UnboundedSender<Message>, cap: usize, stream_cap: usize) -> Outbox {
+    fn with(tx: UnboundedSender<Message>, cap: usize, stream_cap: usize, stall: Duration) -> Outbox {
         let (over, _) = watch::channel(false);
-        Outbox(Arc::new(Queue { tx, queued: AtomicUsize::new(0), peak: AtomicUsize::new(0), cap, stream_cap, over }))
+        Outbox(Arc::new(Queue { tx, ledger: Mutex::default(), room: Notify::new(), peak: AtomicUsize::new(0), cap, stream_cap, stall, over }))
     }
 
-    /// Queue `m` if the queue holds less than `limit` right now. The check is
+    fn ledger(&self) -> MutexGuard<'_, Ledger> {
+        self.0.ledger.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Queue `m` if its share holds less than `limit` right now. The check is
     /// on what is ALREADY queued, so one frame larger than the whole budget
     /// still goes to a reader that is keeping up: its bytes exist either
     /// way, and what the budget bounds is a backlog.
-    fn queue(&self, m: Message, limit: usize) -> Result<(), Refused> {
-        let q = &self.0;
-        if *q.over.borrow() {
+    fn queue(&self, m: Message, share: Share, limit: usize) -> Result<(), Refused> {
+        let mut l = self.ledger();
+        if l.shut || *self.0.over.borrow() {
             return Err(Refused::Gone);
         }
-        let n = cost(&m);
-        let was = q.queued.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |x| (x < limit).then(|| x.saturating_add(n)));
-        let Ok(was) = was else { return Err(Refused::Full) };
-        q.peak.fetch_max(was.saturating_add(n), Ordering::SeqCst);
-        q.tx.send(m).map_err(|_| Refused::Gone)
+        let held = match share {
+            Share::Main => l.main,
+            Share::Stream => l.streams,
+        };
+        if held >= limit {
+            return Err(Refused::Full);
+        }
+        self.enqueue(&mut l, m, share)
     }
 
-    /// Queue a reply or an event. `Err` means the connection is gone for
-    /// good — and a queue already over its budget is made gone here: the
-    /// session sees `closed` and ends the connection.
+    fn enqueue(&self, l: &mut Ledger, m: Message, share: Share) -> Result<(), Refused> {
+        let n = cost(&m);
+        self.0.tx.send(m).map_err(|_| Refused::Gone)?;
+        match share {
+            Share::Main => l.main = l.main.saturating_add(n),
+            Share::Stream => l.streams = l.streams.saturating_add(n),
+        }
+        l.frames.push_back((n, share));
+        self.0.peak.fetch_max(l.main.saturating_add(l.streams), Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// The budget closes the connection: the session sees `closed`, and every
+    /// reply still waiting gives up.
+    fn trip(&self, why: &'static str) {
+        self.ledger().why.get_or_insert(why);
+        self.0.over.send_replace(true);
+        self.0.room.notify_waiters();
+    }
+
+    /// Queue an event, or an answer the reader gives itself. Neither can
+    /// wait — both are pushed from the runtime — so one that finds the budget
+    /// spent ends the connection: `Err`, and the session sees `closed`.
     pub fn push(&self, text: String) -> Result<(), ()> {
-        match self.queue(Message::text(text), self.0.cap) {
+        match self.queue(Message::text(text), Share::Main, self.0.cap) {
             Ok(()) => Ok(()),
             Err(Refused::Full) => {
-                self.0.over.send_replace(true);
+                self.trip(OVER_BUDGET);
                 Err(())
             }
             Err(Refused::Gone) => Err(()),
         }
     }
 
-    /// Queue channel data, within the stream share.
+    /// What replies may fill of the budget: all but an eighth (1 MiB of
+    /// loopback's 8), which stays for events and the reader's own answers.
+    /// Those cannot wait and close the connection at the budget, so replies
+    /// that filled it would close it on the next `sessions:busy` instead.
+    fn reply_room(&self) -> usize {
+        self.0.cap - self.0.cap / 8
+    }
+
+    /// Queue a request's reply, WAITING for room: the one push that waits.
+    /// It waits on the runtime, never on a blocking thread, and the body that
+    /// made the reply has already run and given back its host-wide remote
+    /// body slot (`conn::session`'s job, `budget::Ticket::body_done`): a
+    /// waiting reply holds only its request's in-flight slots, so a client
+    /// that reads slowly spends its own budget and nobody else's. A reply
+    /// goes once it fits in `reply_room`, or alone into a queue that holds no
+    /// other reply or event, so a client is admitted no more work than the
+    /// replies it is reading.
+    ///
+    /// A burst of large replies is not a client that stopped reading: six
+    /// image replies of 3–4 MB each, all at once, closed the connection when
+    /// a reply into a full queue did (2026-12-11). What says a client stopped
+    /// is the writer, and only the writer: a reply that has waited `stall`
+    /// with not one frame written ends the connection, as a full queue did.
+    /// `Err`: the connection is gone.
+    pub async fn push_reply(&self, text: String) -> Result<(), ()> {
+        let n = text.len();
+        let room = self.reply_room();
+        let mut seen = None;
+        let mut since = Instant::now();
+        loop {
+            // Registered BEFORE the ledger is read, so a frame written
+            // between the read and the wait still wakes it.
+            let mut woken = std::pin::pin!(self.0.room.notified());
+            woken.as_mut().enable();
+            {
+                let mut l = self.ledger();
+                if l.shut || *self.0.over.borrow() {
+                    return Err(());
+                }
+                if seen != Some(l.written) {
+                    seen = Some(l.written);
+                    since = Instant::now();
+                }
+                if l.main == 0 || l.main.saturating_add(n) <= room {
+                    return self.enqueue(&mut l, Message::text(text), Share::Main).map_err(|_| ());
+                }
+            }
+            let left = self.0.stall.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                self.trip(STALLED);
+                return Err(());
+            }
+            let _ = tokio::time::timeout(left, woken).await;
+        }
+    }
+
+    /// Queue channel data, within the stream share: what the STREAMS have
+    /// queued, not the replies around them. A reply waiting to be written
+    /// costs a terminal nothing; a terminal's own backlog ends its channel.
     pub fn push_stream(&self, text: String) -> Result<(), Refused> {
-        self.queue(Message::text(text), self.0.stream_cap)
+        self.queue(Message::text(text), Share::Stream, self.0.stream_cap)
     }
 
     /// Queue a channel's end frame: always, while the connection lives.
     fn push_end(&self, text: String) {
-        let _ = self.queue(Message::text(text), usize::MAX);
+        let _ = self.queue(Message::text(text), Share::Stream, usize::MAX);
     }
 
     /// Queue a control frame the connection must get whatever its backlog —
     /// the close a revoke sends (`conn::Clients::end_device`). `Err` means
     /// the connection is gone.
     pub fn send(&self, m: Message) -> Result<(), ()> {
-        self.queue(m, usize::MAX).map_err(|_| ())
+        self.queue(m, Share::Main, usize::MAX).map_err(|_| ())
     }
 
     /// Answer a ping, within the stream share. `Err` means the peer is a
@@ -302,18 +430,39 @@ impl Outbox {
     /// ping as well, into a write buffer of its own that nothing limits —
     /// 200,000 unread pings took serve from 4 MB to 91 MB that way.
     pub fn pong(&self, payload: tokio_tungstenite::tungstenite::Bytes) -> Result<(), Refused> {
-        self.queue(Message::Pong(payload), self.0.stream_cap)
+        self.queue(Message::Pong(payload), Share::Stream, self.0.stream_cap)
     }
 
-    /// The writer handed a frame of `n` bytes (`cost`) to the socket: they
-    /// leave the budget.
-    pub fn sent(&self, n: usize) {
-        let _ = self.0.queued.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |x| Some(x.saturating_sub(n)));
+    /// The writer handed the oldest queued frame to the socket: its bytes
+    /// leave its share, and a reply waiting for room looks again.
+    pub fn sent(&self) {
+        let mut l = self.ledger();
+        if let Some((n, share)) = l.frames.pop_front() {
+            match share {
+                Share::Main => l.main = l.main.saturating_sub(n),
+                Share::Stream => l.streams = l.streams.saturating_sub(n),
+            }
+        }
+        l.written += 1;
+        drop(l);
+        self.0.room.notify_waiters();
+    }
+
+    /// The session is over: every reply still waiting gives up now, rather
+    /// than when its stall runs out, and nothing queues again.
+    pub fn shut(&self) {
+        self.ledger().shut = true;
+        self.0.room.notify_waiters();
     }
 
     /// Becomes `true` when the budget has closed the connection.
     pub fn closed(&self) -> watch::Receiver<bool> {
         self.0.over.subscribe()
+    }
+
+    /// Why the budget closed the connection, once it has.
+    pub fn why(&self) -> Option<&'static str> {
+        self.ledger().why
     }
 
     /// The most bytes ever queued at once.
@@ -702,25 +851,25 @@ mod tests {
     }
 
     /// The budget's three rules on the queue itself, with no socket: channel
-    /// data stops at the stream share, a reply past the whole budget closes
-    /// the connection, and an end frame always goes. What the writer hands to
-    /// the socket leaves the budget.
+    /// data stops at the stream share, an event or an answer past the whole
+    /// budget closes the connection, and an end frame always goes. What the
+    /// writer hands to the socket leaves the budget.
     #[test]
-    fn the_outbox_stops_streams_at_their_share_and_closes_on_a_reply_past_the_budget() {
-        let (out, mut rx) = Outbox::new(100, 40);
+    fn the_outbox_stops_streams_at_their_share_and_closes_on_an_event_past_the_budget() {
+        let (out, mut rx) = Outbox::new(100, 40, Duration::from_secs(60));
         let closed = out.closed();
         assert_eq!(out.push_stream("x".repeat(30)), Ok(()));
         assert_eq!(out.push_stream("x".repeat(30)), Ok(()), "queued is checked BEFORE adding: 30 < 40");
         assert_eq!(out.push_stream("y".into()), Err(Refused::Full), "60 queued, past the share of 40");
         assert!(out.pong(Default::default()).is_err(), "a pong is held to the share too");
-        assert!(out.push("a reply".into()).is_ok(), "60 < 100: replies still go");
+        assert!(out.push("a reply".into()).is_ok(), "the streams' 60 are not the budget's: replies still go");
         out.push_end("end".into());
         for _ in 0..2 {
-            let m = rx.try_recv().unwrap();
-            out.sent(cost(&m));
+            rx.try_recv().unwrap();
+            out.sent();
         }
         assert_eq!(out.push_stream("z".into()), Ok(()), "the two streams' 60 bytes written: 10 queued, under the share");
-        assert!(out.push("r".repeat(95)).is_ok(), "11 queued < 100: a reply larger than what is left still goes");
+        assert!(out.push("r".repeat(95)).is_ok(), "7 queued < 100: a reply larger than what is left still goes");
         assert!(!*closed.borrow(), "under the budget nothing closes");
         assert!(out.push("one too many".into()).is_err(), "a reply into a queue past its budget");
         assert!(*closed.borrow(), "and the connection is told to close");
@@ -728,12 +877,124 @@ mod tests {
         assert!(out.peak() >= 100, "{}", out.peak());
     }
 
+    /// `f` on a runtime of its own: `push_reply` waits on the runtime.
+    fn on_rt<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(f)
+    }
+
+    /// Whether `h` finished within `wait`, and with what; `None` while it is
+    /// still waiting, which a reply that should be waiting must be.
+    async fn within<T>(wait: Duration, h: &mut tokio::task::JoinHandle<T>) -> Option<T> {
+        tokio::time::timeout(wait, h).await.ok().map(|r| r.expect("the task ran to its end"))
+    }
+
+    /// **A reply waits for room; it does not close the connection.** Room is
+    /// all but an eighth of the budget (88 of 100 here): a second 60-byte
+    /// reply waits behind the first, an event still has the eighth, and the
+    /// reply goes, after the event, once the writer has written the first.
+    #[test]
+    fn a_reply_waits_for_room_and_goes_once_the_writer_has_written() {
+        on_rt(async {
+            let (out, mut rx) = Outbox::new(100, 40, Duration::from_secs(60));
+            let closed = out.closed();
+            assert_eq!(out.push_reply("a".repeat(60)).await, Ok(()), "an empty queue takes it");
+            let o = out.clone();
+            let mut second = tokio::spawn(async move { o.push_reply("b".repeat(60)).await });
+            assert_eq!(within(Duration::from_millis(200), &mut second).await, None, "60 + 60 is past the replies' 88: it waits");
+            assert!(out.push("an event".into()).is_ok(), "an event has the eighth replies leave");
+            assert!(!*closed.borrow(), "a reply that waits closes nothing");
+            assert_eq!(rx.try_recv().unwrap().into_text().unwrap().as_str(), "a".repeat(60));
+            out.sent();
+            assert_eq!(within(Duration::from_secs(5), &mut second).await, Some(Ok(())), "the first written, the second fits");
+            let rest: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).map(|m| m.into_text().unwrap().as_str().to_string()).collect();
+            assert_eq!(rest, vec!["an event".to_string(), "b".repeat(60)]);
+            assert!(!*closed.borrow());
+            assert_eq!(out.peak(), 68, "the second reply never sat in the queue beside the first");
+        });
+    }
+
+    /// A reply larger than the replies' room goes alone: into a queue that
+    /// holds no other reply or event, whatever the streams hold.
+    #[test]
+    fn a_reply_larger_than_the_room_goes_alone() {
+        on_rt(async {
+            let (out, _rx) = Outbox::new(100, 40, Duration::from_secs(60));
+            assert_eq!(out.push_stream("s".repeat(30)), Ok(()));
+            assert_eq!(out.push_reply("x".repeat(500)).await, Ok(()), "nothing of the budget's own is queued: it goes");
+            assert!(!*out.closed().borrow());
+        });
+    }
+
+    /// **What says a client stopped reading is the writer.** A waiting reply
+    /// starts its stall again whenever a frame is written, so a client that
+    /// is slowly reading a backlog keeps its connection however long that
+    /// takes; once nothing has been written for the stall, the reply gives
+    /// up and the connection closes, as a full queue did.
+    #[test]
+    fn a_reply_waits_while_frames_are_written_and_closes_the_connection_on_a_stall() {
+        on_rt(async {
+            let stall = Duration::from_millis(200);
+            let (out, mut rx) = Outbox::new(100, 40, stall);
+            let closed = out.closed();
+            for _ in 0..5 {
+                assert_eq!(out.push_stream("s".repeat(5)), Ok(()));
+            }
+            assert_eq!(out.push_reply("a".repeat(60)).await, Ok(()));
+            let o = out.clone();
+            let t0 = Instant::now();
+            let mut second = tokio::spawn(async move { (o.push_reply("b".repeat(60)).await, t0.elapsed()) });
+            for _ in 0..5 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                rx.try_recv().unwrap();
+                out.sent();
+            }
+            assert!(!*closed.borrow(), "five frames written 100 ms apart, each inside the 200 ms stall");
+            let (r, took) = within(Duration::from_secs(5), &mut second).await.expect("a stalled reply gives up");
+            assert_eq!(r, Err(()));
+            assert!(took >= Duration::from_millis(600), "it waited through the written frames: {took:?}");
+            assert!(*closed.borrow(), "and the connection closes");
+            assert_eq!(out.why(), Some(STALLED));
+            assert_eq!(out.push_reply("c".into()).await, Err(()), "after which nothing queues");
+        });
+    }
+
+    /// A connection that ends lets its waiting replies go at once, not when
+    /// their stall runs out, and that is not the budget closing it.
+    #[test]
+    fn a_waiting_reply_gives_up_when_the_session_ends() {
+        on_rt(async {
+            let (out, _rx) = Outbox::new(100, 40, Duration::from_secs(60));
+            assert_eq!(out.push_reply("a".repeat(60)).await, Ok(()));
+            let o = out.clone();
+            let mut second = tokio::spawn(async move { o.push_reply("b".repeat(60)).await });
+            assert_eq!(within(Duration::from_millis(100), &mut second).await, None);
+            out.shut();
+            assert_eq!(within(Duration::from_secs(5), &mut second).await, Some(Err(())));
+            assert!(!*out.closed().borrow() && out.why().is_none(), "the session ended; the budget closed nothing");
+        });
+    }
+
+    /// **A reply in the queue does not cost a stream its share.** The share
+    /// bounds what a STREAM has queued; it was checked against the whole
+    /// queue, so while one 3 MB image reply waited to be written, every
+    /// terminal that printed meanwhile was refused and its channel ended
+    /// (measured: a dock shell printing every 5 ms, one image, Chromium).
+    #[test]
+    fn a_reply_in_the_queue_does_not_cost_a_stream_its_share() {
+        let (out, _rx) = Outbox::new(100, 40, Duration::from_secs(60));
+        assert!(out.push("r".repeat(60)).is_ok(), "an image's reply, waiting to be written");
+        assert_eq!(out.push_stream("x".repeat(30)), Ok(()), "the stream has queued nothing: its share is whole");
+        assert_eq!(out.push_stream("y".repeat(15)), Ok(()), "30 < 40 of its own");
+        assert_eq!(out.push_stream("z".into()), Err(Refused::Full), "45 of its own: past the share");
+        assert!(out.pong(Default::default()).is_err(), "a pong is held to the streams' share");
+    }
+
     /// A sink refused for the budget ends its channel like any other: no
     /// `seq` spent on the refused frame, then the end frame.
     #[test]
     fn a_sink_over_the_stream_share_fails_and_its_end_frame_follows() {
         // One 35-byte frame takes the queue past a share of 30.
-        let (out, mut rx) = Outbox::new(1 << 20, 30);
+        let (out, mut rx) = Outbox::new(1 << 20, 30, Duration::from_secs(60));
         let frames = Frames::new(out);
         let sink = frames.bytes(3);
         sink.send(b"ab").unwrap();

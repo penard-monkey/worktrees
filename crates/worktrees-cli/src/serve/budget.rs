@@ -107,14 +107,23 @@ pub struct PerConnection {
     /// Requests sent and not yet answered: running, queued on a lane, or
     /// waiting on a shared read. Past it, `busy`.
     pub in_flight: usize,
-    /// Bytes queued for the socket and not yet written. A reply or an event
-    /// past it closes the connection: the client reconnects and asks again.
+    /// Bytes of replies, events and answers queued for the socket and not
+    /// yet written. A REPLY waits for room (`wire::Outbox::push_reply`); an
+    /// event or an answer past it closes the connection: the client
+    /// reconnects and asks again.
     pub outbox: usize,
-    /// The share of `outbox` a byte stream may fill. Past it the stream's
-    /// channel ends (`{end: true}`) and the client attaches again; tmux
-    /// repaints. Smaller than `outbox` by more than the largest reply, so a
-    /// busy terminal never closes a connection that is also reading a file.
+    /// What the STREAMS may have queued (channel data, end frames, pongs),
+    /// counted apart from `outbox`. Past it the stream's channel ends
+    /// (`{end: true}`) and the client attaches again; tmux repaints. A reply
+    /// waiting to be written costs no stream anything: counted against the
+    /// whole queue, one image reply ended every terminal that printed while
+    /// it was queued (2026-12-12).
     pub outbox_stream: usize,
+    /// How long a reply waiting for room waits with NOTHING written before
+    /// the client counts as one that stopped reading, and the connection
+    /// closes. Written frames start it again, so a slow reader of a long
+    /// burst keeps its connection.
+    pub outbox_stall: Duration,
     /// Streams with work queued or running at once. An idle lane is gone.
     pub lanes: usize,
 }
@@ -169,9 +178,23 @@ const MIB: usize = 1 << 20;
 ///   remote bodies.
 /// - remote bodies: 64. Tokio's blocking pool is 512 threads, so the desk
 ///   keeps 448 whatever every device does.
-/// - outbox: 8 MiB, streams 2 MiB of it. The largest reply the frontend can
-///   ask for is `read_file`'s 1 MB at 5.72 MiB of JSON (all control
-///   characters); 5.72 + 2 < 8.
+/// - outbox: 8 MiB, and 2 MiB for the streams, counted apart. The largest
+///   reply the frontend can ask for is `read_file`'s 1 MB at 5.72 MiB of
+///   JSON (all control characters); a chat image (`read_place_image`, 4 MB
+///   at most) is 5.1 MiB. Either fits the 7 MiB replies may fill, and a
+///   reply larger than that goes alone. A burst — the chat asking for six
+///   3 MB renders at once, ~25 MB — WAITS, on the runtime and holding only
+///   its request's in-flight slots: its body has run and given back the
+///   remote body slot (`Ticket::body_done`). So what one client holds stays
+///   its own in-flight caps times the largest reply plus this queue, as it
+///   did while the bodies ran, and a slow reader spends nobody else's
+///   budget; until 2026-12-12 the fourth of them closed the connection
+///   instead.
+/// - outbox stall: 60 s with nothing written, the remote keepalive's own
+///   `dead_after` (a peer that has answered no ping for 60 s is gone). On
+///   loopback a 3 MB image's round trip took 24–27 ms in WebKit and
+///   Chromium; a phone on a slow link reading a 5 MiB reply at 100 KB/s
+///   still writes a frame inside it.
 /// - lanes: 64 active. Idle lanes are reaped, so this counts streams
 ///   with keystrokes in flight right now, not streams ever named.
 /// - requests: 50/s, burst 200. The same drive's busiest second was 41
@@ -191,7 +214,7 @@ const MIB: usize = 1 << 20;
 ///   across every place in its scope, and never more than 100 MiB a place.
 pub const BUDGETS: Budgets = Budgets {
     loopback: LOOPBACK,
-    remote: PerConnection { in_flight: 32, outbox: 8 * MIB, outbox_stream: 2 * MIB, lanes: 64 },
+    remote: PerConnection { in_flight: 32, outbox: 8 * MIB, outbox_stream: 2 * MIB, outbox_stall: STALL, lanes: 64 },
     device: PerDevice {
         connections: 4,
         in_flight: 48,
@@ -218,7 +241,10 @@ pub const BUDGETS: Budgets = Budgets {
 /// (the drive above peaked at 217 KiB queued, a changelog, and no lane).
 /// In-flight is 64, twice the frontend's measured 29, because the desktop app
 /// is ONE socket carrying every pane at once.
-pub const LOOPBACK: PerConnection = PerConnection { in_flight: 64, outbox: 8 * MIB, outbox_stream: 2 * MIB, lanes: 64 };
+pub const LOOPBACK: PerConnection = PerConnection { in_flight: 64, outbox: 8 * MIB, outbox_stream: 2 * MIB, outbox_stall: STALL, lanes: 64 };
+
+/// The outbox stall, on both listeners (the note above `BUDGETS`).
+const STALL: Duration = Duration::from_secs(60);
 
 // ── buckets ──────────────────────────────────────────────────────────────────
 
@@ -390,7 +416,8 @@ pub struct Account {
 }
 
 /// One admitted request's slots. Dropped when its reply is queued, when its
-/// body panics, or when its job is dropped unrun: a `Held` cannot leak.
+/// body panics, or when its job is dropped unrun: a `Held` cannot leak. The
+/// remote body slot goes earlier, once the body has run (`body_done`).
 pub struct Ticket {
     _in_flight: Held,
     _device: Option<Held>,
@@ -399,6 +426,17 @@ pub struct Ticket {
     /// sink the body creates (`Frames::bytes`), so it is held for as long as
     /// the stream lives, not just the request.
     pub attach: Option<Held>,
+}
+
+impl Ticket {
+    /// The body has run: its host-wide remote body slot goes back now, while
+    /// the in-flight slots stay with the reply until it is queued. A reply
+    /// waits for room in its outbox for as long as its client takes to read
+    /// (`wire::Outbox::push_reply`), and a slot every device shares held for
+    /// THAT long let one device that read slowly keep another `busy`.
+    pub fn body_done(&mut self) {
+        self._body = None;
+    }
 }
 
 /// The bytes an upload will write: `data`'s base64 decoded, at most the
@@ -804,6 +842,27 @@ mod tests {
         assert!(desk.admit_at("get_settings", &g(), None, t0).is_ok(), "the desk is never starved by devices");
         drop((x1, x2, x3, x4));
         assert!(tab.admit_at("get_settings", &g(), None, t0).is_ok(), "every slot came back with its ticket");
+    }
+
+    /// A ticket whose body has run gives the remote body slot back at once,
+    /// and keeps its in-flight slots: a reply waiting for room holds only
+    /// what its own device and connection are allowed.
+    #[test]
+    fn a_ticket_gives_its_remote_body_back_once_the_body_has_run() {
+        let mut budgets = BUDGETS;
+        budgets.remote_bodies = 1;
+        budgets.device.in_flight = 1;
+        let b = Budget::new(budgets);
+        let (phone, tablet) = (device(&b, "phone"), device(&b, "tablet"));
+        let t0 = Instant::now();
+        let g = || args(json!({}));
+        let mut waiting = phone.admit_at("get_settings", &g(), None, t0).unwrap();
+        assert_eq!(tablet.admit_at("get_settings", &g(), None, t0).err(), Some(BUSY), "the one remote body is the phone's");
+        waiting.body_done();
+        let other = tablet.admit_at("get_settings", &g(), None, t0).expect("the phone's body has run: its slot is back");
+        assert_eq!(phone.admit_at("get_settings", &g(), None, t0).err(), Some(BUSY), "the phone's own in-flight slot is still held");
+        drop((waiting, other));
+        assert!(phone.admit_at("get_settings", &g(), None, t0).is_ok());
     }
 
     /// Attaches and shells per device are held by the TICKET's attach slot,

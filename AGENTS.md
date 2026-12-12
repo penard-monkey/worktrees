@@ -749,6 +749,28 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   same handler: against a broken client a bare `void invoke(…)` rejects
   unhandled and kills the run before the failures it found are printed.
 
+- **A JSON parse error on serve's socket, in WebKit, is a connection that
+  ended mid-frame** (`fix/chat-image-unreadable-frame`, 2026-12-12). WebKit
+  hands a frame cut off by a dropped TCP connection to `onmessage` as a whole
+  message (measured in Playwright WebKit: 227,461 characters of a 3 MB reply);
+  Chromium reports the close. serve writes every frame as one JSON object, so
+  `ipcws.ts` calls a frame that does not end in `}` a close "in the middle of
+  a message". The close that did it was the outbox's: six chat images (3–4 MB
+  replies each) against an 8 MiB budget, whose sizing assumed ONE large reply
+  at a time. A body's reply now WAITS for room (`wire::Outbox::push_reply`)
+  and only a stall, nothing written for `outbox_stall` (60 s), closes the
+  connection. It waits on the RUNTIME, holding only its request's in-flight
+  slots: the body gives back its thread and the remote body slot every device
+  shares first (`Ticket::body_done`), because a wait that held them let one
+  device that read slowly keep another `busy` (the security review of the
+  first cut, shown red by `a_device_that_stops_reading_holds_no_body_…`).
+  Events and the reader's answers cannot wait, so replies leave them an
+  eighth of the budget; and the stream share counts stream bytes only,
+  because counted on the whole queue one image ended every terminal printing
+  meanwhile. Do not make a reply into a full queue close the connection
+  again, and drive a socket change in WebKit
+  (`app/scripts/image-burst-browser.mjs` starts its own serve), not Chromium
+  alone.
 - **A window can drive a PAIRED host: the remote door (Phase 2 §4.4).** The
   transport is `crates/worktrees-remote` (no tauri, no engine:
   api-boundary-check holds it, because the iOS repository depends on it by
