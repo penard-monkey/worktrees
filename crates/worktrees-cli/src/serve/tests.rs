@@ -4543,11 +4543,19 @@ fn a_burst_of_large_image_replies_reaches_a_reading_client_whole() {
 
 /// **A client that stops reading is closed once its replies stall.** Sixteen
 /// 4 MB image replies (64 MB, far past what the kernel's loopback buffers
-/// take) asked for and never read: the writer stops, every reply waits for
-/// room, and the first to wait the stall with nothing written ends the
-/// connection, as a reply into a full queue used to at once. Under the old
-/// unbounded queue all of them were delivered; under a stall that never
-/// gives up, the test reads its way to them.
+/// take: 0.7 MiB on macOS, 2 MiB on Linux even with `tcp_rmem` raised to
+/// 32 MiB, measured) asked for and never read: the writer stops, every reply
+/// waits for room, and the first to wait the stall with nothing written ends
+/// the connection, as a reply into a full queue used to at once.
+///
+/// The client reads NOTHING until serve has decided, which its audit record
+/// says. The first cut slept 2 s and then read, and on both CI runners
+/// (2026-12-12) the sixteen bodies — a 3 MB read and encode each, in a debug
+/// build — were not done by then: 0.6 s here, 7.5 s starved under
+/// `taskpolicy -b`, measured. A client that is reading by the time the
+/// replies exist is a client that reads, which serve rightly does not close,
+/// so all sixteen came. Under a stall that never gives up there is no
+/// record, and the wait says so.
 #[test]
 fn a_client_that_stops_reading_is_closed_once_its_replies_stall() {
     let mut b = BUDGETS;
@@ -4564,22 +4572,20 @@ fn a_client_that_stops_reading_is_closed_once_its_replies_stall() {
     for i in 0..16 {
         send(&mut ws, json!(i), "read_place_image", json!({ "repo": repo_s, "slug": "(main)", "path": ".worktrees-attachments/agent/big.png" }));
     }
-    std::thread::sleep(Duration::from_secs(2));
-    let mut got = 0;
-    let closed = loop {
-        ws.get_ref().set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        match ws.read() {
-            Ok(Message::Text(_)) => got += 1,
-            Ok(_) => {}
-            Err(_) => break true,
+    let wait = Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + wait;
+    let r = loop {
+        if let Some(r) = audit_lines(&l).into_iter().find(|r| r["detail"]["limit"] == "outbox") {
+            break r;
         }
-        if got == 16 {
-            break false;
-        }
+        assert!(std::time::Instant::now() < deadline, "serve did not close a client that read none of its 16 replies in {wait:?}");
+        std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(closed && got < 16, "{got} of 16 replies delivered to a client that read none of them for 2 s");
-    let r = audit_record(&l, |r| r["detail"]["limit"] == "outbox");
     assert_eq!((r["kind"].as_str(), r["device"].as_str()), (Some("refused"), Some("loopback")), "a limit tripped (§5.1): {r}");
+    // What the kernel took before the writer stopped, and then the close; a
+    // socket that only goes quiet is not one serve closed.
+    let (got, closed) = replies_or_close(&mut ws, 16, Duration::from_secs(10));
+    assert!(closed && got.len() < 16, "{} of 16 replies reached a client that read none of them, then the socket {}", got.len(), if closed { "closed" } else { "went quiet" });
     let mut next = client(&l);
     assert!(rpc(&mut next, json!(1), "get_settings", json!({})).get("ok").is_some(), "the server lives on");
     let _ = std::fs::remove_dir_all(&repo);
