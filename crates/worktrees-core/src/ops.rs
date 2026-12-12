@@ -58,7 +58,7 @@ fn indent(s: &str) -> String {
 /// one-shot callers (`close`, `rm`) pass `None` and it fetches. One function
 /// either way, because a finding that resolved sessions by a different rule
 /// than `close` could name a session `close` would fail to find.
-fn live_session(p: &Project, slug: &str, wt: &str, panes: Option<&tmux::PaneList>) -> Option<String> {
+pub(crate) fn live_session(p: &Project, slug: &str, wt: &str, panes: Option<&tmux::PaneList>) -> Option<String> {
     let ai_word = crate::project::adopt_ai_word();
     match panes {
         Some(pl) => p.live_session_in(slug, wt, pl, &ai_word),
@@ -455,7 +455,7 @@ fn name_taken(p: &Project, slug: &str, wt: &str, name: &str, ai_word: &str) -> O
 
 /// The live provider sidecars of place `slug` that are its own, with each
 /// one's provider. One `list-panes`.
-fn own_sidecars(p: &Project, slug: &str) -> Vec<(&'static crate::provider::Provider, String)> {
+pub(crate) fn own_sidecars(p: &Project, slug: &str) -> Vec<(&'static crate::provider::Provider, String)> {
     let Some(panes) = tmux::PaneList::fetch_unnamed() else { return Vec::new() };
     let canonical = p.session_name(slug);
     crate::provider::PROVIDERS
@@ -2662,7 +2662,7 @@ pub fn handoff_sentence((lanes, to): &(Vec<String>, String)) -> Option<String> {
 
 /// Write `handed_to` on each lane of a removed place. `started_by` is never
 /// touched, so a header still says who really started a lane.
-fn apply_handoff(p: &Project, ui: &mut dyn Ui, slug: &str, (lanes, to): &(Vec<String>, String)) {
+pub(crate) fn apply_handoff(p: &Project, ui: &mut dyn Ui, slug: &str, (lanes, to): &(Vec<String>, String)) {
     if lanes.is_empty() {
         return;
     }

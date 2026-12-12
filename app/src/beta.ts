@@ -25,7 +25,7 @@
 import type { Settings } from "./settings";
 
 /** The keys a beta feature may use: each its own `beta_<name>` boolean. */
-export type BetaKey = "beta_ideas" | "beta_group_chat" | "beta_workspace_chats" | "beta_left_off";
+export type BetaKey = "beta_ideas" | "beta_group_chat" | "beta_workspace_chats" | "beta_left_off" | "beta_auto_clean";
 
 export type BetaFeature = {
   /** Its own settings key, default off (settings.ts). */
@@ -64,6 +64,12 @@ export const BETA_FEATURES: readonly BetaFeature[] = [
     what: "Shows a short digest when you return after more than six hours away, at most once a day. Adds Where you left off on Home. Shrink the panel to the rail and reopen it any time that day.",
     testId: "beta-left-off",
   },
+  {
+    key: "beta_auto_clean",
+    label: "Clean up merged lanes",
+    what: "When a lane's pull request has merged with the branch exactly as the lane left it, and the lane is clean and idle, worktrees closes its session and removes its worktree, keeps the branch and a copy of .planning/, and tells (main). Needs the project's pull requests on screen at least once. Set it in the app on the computer that runs the lanes.",
+    testId: "beta-auto-clean",
+  },
 ];
 
 /** Ideas (idea board phases 0, 1, 3, 4 and S): the Ideas window, the rail's
@@ -88,3 +94,9 @@ export const groupChatBeta = (s: Pick<Settings, "beta_group_chat">): boolean => 
 /** Where you left off: the return detector, panel and Home list.
  *  Its reads, listeners and persistence are inert until this is on. */
 export const leftOffBeta = (s: Pick<Settings, "beta_left_off">): boolean => s.beta_left_off === true;
+
+/** Clean up merged lanes: the notice when serve's poll removed one
+ *  (`places:cleaned`). The ENGINE reads the same key from ui-state.json
+ *  (`worktrees_api::autoclean::beta_on`, never written there) because the
+ *  cleanup runs in serve's poll whether or not a window is open. */
+export const autoCleanBeta = (s: Pick<Settings, "beta_auto_clean">): boolean => s.beta_auto_clean === true;

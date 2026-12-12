@@ -107,6 +107,9 @@ pub struct Hooks {
     /// A Codex lane's helper applied a queued model switch (`codexlane`):
     /// the request was audited when it was made, the switch is when it lands.
     pub on_switch: Option<Box<dyn Fn(&str, &worktrees_core::codexlane::Applied) + Send + 'static>>,
+    /// The auto-clean beta removed a merged lane (`autoclean`): no request
+    /// did. Serve writes it to its audit log.
+    pub on_clean: Option<Box<dyn Fn(&crate::autoclean::CleanNote) + Send + 'static>>,
 }
 
 /// The applied switches not yet handed to [`Hooks::on_switch`]: each one
@@ -205,6 +208,9 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     // it costs a subprocess, and a draft is a thing a human is typing — 15s is
     // faster than anyone notices.
     let mut draft_ticks: u32 = 0;
+    // The auto-clean beta's memory and beat (every 5th tick, ~15 s).
+    let mut cleaner = crate::autoclean::AutoClean::default();
+    let mut clean_ticks: u32 = 0;
     let mut last_drafts: Vec<Draft> = Vec::new();
     // Logged separately from the emit gate: the SET changes every time someone
     // adds a word to a prompt, and the log rotates at 1MB. The counts are the
@@ -423,6 +429,16 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
         if let Some(f) = &hooks.on_switch {
             for (session, a) in new_switches(&mut switches_seen, started_at, worktrees_core::codexlane::applied_all()) {
                 f(&session, &a);
+            }
+        }
+        // A merged lane, with the beta on, is cleaned up and (main) told.
+        clean_ticks += 1;
+        if clean_ticks >= 5 {
+            clean_ticks = 0;
+            for note in crate::autoclean::tick(&pollctx, &mut cleaner, worktrees_core::messages::now_ms()) {
+                if let Some(f) = &hooks.on_clean {
+                    f(&note);
+                }
             }
         }
         // After the chats, so who is live is read in the same beat.

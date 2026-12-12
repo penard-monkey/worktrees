@@ -826,6 +826,27 @@ KEY, which an older build still reads ("Retiring a key from `ui-state.json`
 breaks a DOWNGRADE", below). `beta-check.mjs` holds the table, the
 Settings rows and the keys to each other.
 
+**Auto-clean (beta `beta_auto_clean`, the owner's ask of 2026-12-11) removes a
+lane only when the branch's TIP equals the merged PR's HEAD**
+(`worktrees_core::autoclean`, run by serve's poll in `worktrees_api::autoclean`).
+"Is the tip in the base" cannot be the test: a squash-merge writes a new commit,
+so git never calls a squash-merged branch merged. The PR's `headRefOid` is what
+GitHub merged, and a tip one commit past it is work a removal would strand, so
+it stays. The facts come from the PR cache the app already fills (no second
+fetcher) and are proved again under the place's lock, agents and drafts
+included. The act never passes `--force`, never deletes a branch (a
+squash-merged one needs `-D`), refuses an ADOPTED session (closing it ends a
+session worktrees did not name) and a `[compose]` project (`down -v` deletes
+volumes), and refuses a worktree made after the merge (its `.git` file's
+mtime): that is the kept branch opened again on purpose. Whatever `git worktree
+remove` refuses without `--force` is refused BEFORE the session is closed:
+a lock, and a checked-out submodule (measured on git 2.54.0: an initialized
+one is refused, an uninitialized one is not), which every lane of THIS repo
+has once it ran `git submodule update --init` for bats. The report is a
+message to `(main)` from `autoclean::SENDER`, which has a space so no place can
+be it, and `(main)`'s Claude sees it through the lane-notice hook. Nothing is
+typed into a pane.
+
 **Adding a harness? Walk `docs/adding-a-harness.md` first, and tick it only
 by SEEING each surface work.** pi shipped in v0.33.0 with a correct core —
 MCP `place_status` said `busy` — and no nav dot at all: the app builds its dots

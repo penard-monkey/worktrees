@@ -607,23 +607,35 @@ pub fn hook_output(cwd: &Path, session: &str, all: bool, marker_dir: Option<&Pat
     let reader = Reader::new(&project);
     let Some(me) = reader.place_at(cwd).map(|r| r.slug.clone()) else { return String::new() };
     let pending = reader.pending_for(&me);
-    notices(pending, session, all, marker_dir, crate::sysclock::now_epoch())
+    // The auto-clean beta's reports to this place (`autoclean`): unread
+    // messages in its log, said once per session by the same marker.
+    let dir = messages::dir(Path::new(&project.git_common));
+    let cleaned = crate::autoclean::notices(&dir, &me, messages::now_ms());
+    let now = crate::sysclock::now_epoch();
+    let items = pending.iter().map(|f| (f.id(), f.line(now))).chain(cleaned).collect();
+    say(items, session, all, marker_dir)
 }
 
 /// The marker half of [`hook_output`], apart so it is testable.
 pub fn notices(pending: Vec<Finish>, session: &str, all: bool, marker_dir: Option<&Path>, now: i64) -> String {
+    say(pending.iter().map(|f| (f.id(), f.line(now))).collect(), session, all, marker_dir)
+}
+
+/// `(id, line)` items this session has not been told, one line each, then
+/// remembered by id.
+pub fn say(items: Vec<(String, String)>, session: &str, all: bool, marker_dir: Option<&Path>) -> String {
     let marker = marker_dir.and_then(|d| Marker::for_session(d, session));
     let said = if all { Vec::new() } else { marker.as_ref().map(Marker::seen).unwrap_or_default() };
-    let fresh: Vec<&Finish> = pending.iter().filter(|f| !said.contains(&f.id())).collect();
+    let fresh: Vec<&(String, String)> = items.iter().filter(|(id, _)| !said.contains(id)).collect();
     if fresh.is_empty() {
         return String::new();
     }
     if let Some(m) = &marker {
-        m.add(&fresh.iter().map(|f| f.id()).collect::<Vec<_>>());
+        m.add(&fresh.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>());
     }
     let mut out = String::new();
-    for f in &fresh {
-        out.push_str(&f.line(now));
+    for (_, line) in &fresh {
+        out.push_str(line);
         out.push('\n');
     }
     out

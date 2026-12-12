@@ -197,3 +197,27 @@ fn it_prints_nothing_and_exits_0_outside_a_project_or_on_garbage() {
     let out = sb.cmd(bin()).args(["agent-hook", "lane-notice", "prompt"]).current_dir(&elsewhere).stdin(Stdio::null()).output().unwrap();
     assert!(out.status.success() && out.stdout.is_empty());
 }
+
+/// The auto-clean beta's report reaches (main)'s Claude at its next prompt,
+/// once per session, and only (main)'s; a place's own report is not repeated
+/// by this path.
+#[test]
+fn an_auto_clean_report_reaches_main_once_per_session() {
+    let sb = Sandbox::new("clean");
+    let repo = repo(&sb);
+    let other = lane(&sb, &repo, "docs-other");
+    let log = repo.join(".git/worktrees-messages");
+    let t = now() * 1000;
+    worktrees_core::messages::post(&log, worktrees_core::autoclean::SENDER, "(main)", "Auto-clean (beta) cleaned up place docs-x: PR #7 merged.", None, None, t).unwrap();
+    worktrees_core::messages::post(&log, "docs-other", "(main)", "a lane's own report", None, None, t + 1).unwrap();
+
+    let out = sb.notice(&repo, "sess-a", "prompt", "");
+    assert!(out.contains("[worktrees] Auto-clean (beta) cleaned up place docs-x: PR #7 merged."), "{out}");
+    assert!(out.contains("from \"worktrees auto-clean\""), "{out}");
+    assert!(!out.contains("a lane's own report"), "{out}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert_eq!(sb.notice(&repo, "sess-a", "prompt", ""), "", "once per session");
+    assert!(sb.notice(&repo, "sess-b", "prompt", "").contains("docs-x"), "another session has not heard");
+    assert!(sb.notice(&repo, "sess-a", "session", "compact").contains("docs-x"), "a compacted context is told again");
+    assert_eq!(sb.notice(&other, "sess-o", "prompt", ""), "", "a lane is not told (main)'s mail");
+}
