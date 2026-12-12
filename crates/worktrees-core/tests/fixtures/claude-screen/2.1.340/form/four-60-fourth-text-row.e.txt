@@ -1,0 +1,30 @@
+     [38;5;73m│[39m [1mVerification[0m                                        [38;5;73m│
+[39m     [38;5;73m│[39m                                                     [38;5;73m│
+[39m     [38;5;73m│[39m Read [38;5;153mnotes.txt[39m and confirm exactly three lines in   [38;5;73m│
+[39m     [38;5;73m│[39m that order.                                         [38;5;73m│
+[39m     [38;5;73m╰─────────────────────────────────────────────────────╯
+
+[38;5;246m[48;5;237m❯ [38;5;231mUse AskUserQuestion once with FOUR single-select [39m
+  [38;5;231mquestions, each header exactly 12 characters: (1) header [39m
+  [38;5;231m"Colour Shade", question "Which colour?", options Red and[39m
+  [38;5;231mBlue; (2) header "Parcel Sizes", question "Which size?",[39m
+  [38;5;231moptions Small and Large; (3) header "Outline Form", [39m
+  [38;5;231mquestion "Which shape?", options Circle and Square; (4) [39m
+  [38;5;231mheader "Arrival Days", question "Which day?", options [39m
+  [38;5;231mMonday and Friday. Each option has a one-line [39m
+  [38;5;231mdescription. Nothing else.[39m
+
+[49m────────────────────────────────────────────────────────────
+  [1mAsk[0m  Colour Shade ✔   Parcel Sizes ✔   Outline Form ✔
+  [1;7m Arrival Days [0m  Submit
+
+  Which day?
+    [38;5;246m1.[39m Monday
+       [38;5;246mDelivery on Monday.[39m
+    [38;5;246m2.[39m Friday
+       [38;5;246mDelivery on Friday.[39m
+  [38;5;153m❯[39m [38;5;246m3. [2m[39mType something else[0m
+
+  [38;5;246mEnter to submit · ctrl+g to edit in Vim · Esc to cancel[39m
+
+[38;5;244m──────────────────────────────────────────────── w340-lane ─

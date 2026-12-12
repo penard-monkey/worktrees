@@ -767,12 +767,12 @@ fn prompt_body(line: &str) -> Option<&str> {
 /// unchanged.
 pub fn strip_escapes(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
-    let mut dim = false; // unused here; `skip_escape` is the one scanner
+    let mut sgr = Sgr::default(); // unused here; `skip_escape` is the one scanner
     let mut rest = line;
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
         match c {
-            '\u{1b}' => rest = skip_escape(rest, &mut dim),
+            '\u{1b}' => rest = skip_escape(rest, &mut sgr),
             '\u{e}' | '\u{f}' => {}
             _ => out.push(c),
         }
@@ -780,14 +780,43 @@ pub fn strip_escapes(line: &str) -> String {
     out
 }
 
+/// The SGR attributes a character of a `capture-pane -e` line is drawn in,
+/// as far as the readers here ask: dim (claude's own suggestions), bold and
+/// reverse video (claude 2.1.340's question tabs: `Ask` bold, the current
+/// tab reversed).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sgr {
+    pub(crate) dim: bool,
+    pub(crate) bold: bool,
+    pub(crate) reverse: bool,
+}
+
+/// `line`'s visible characters, escapes removed as [`strip_escapes`] removes
+/// them, each with the [`Sgr`] it is drawn in. The state is tracked from
+/// column 0 and starts plain; unstyled input is all plain.
+pub(crate) fn styled_chars(line: &str) -> Vec<(char, Sgr)> {
+    let mut out = Vec::with_capacity(line.len());
+    let mut sgr = Sgr::default();
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '\u{1b}' => rest = skip_escape(rest, &mut sgr),
+            '\u{e}' | '\u{f}' => {}
+            _ => out.push((c, sgr)),
+        }
+    }
+    out
+}
+
 /// `after` is what follows an ESC. Consumes the sequence and returns the rest:
-/// a CSI up to its final byte (an SGR one is folded into `dim`), an OSC up to
+/// a CSI up to its final byte (an SGR one is folded into `sgr`), an OSC up to
 /// BEL or ST, and a lone ESC nothing at all.
-fn skip_escape<'a>(after: &'a str, dim: &mut bool) -> &'a str {
+fn skip_escape<'a>(after: &'a str, sgr: &mut Sgr) -> &'a str {
     if let Some(csi) = after.strip_prefix('[') {
         let Some(end) = csi.find(|c: char| ('\u{40}'..='\u{7e}').contains(&c)) else { return "" };
         if &csi[end..end + 1] == "m" {
-            apply_sgr(&csi[..end], dim);
+            apply_sgr(&csi[..end], sgr);
         }
         &csi[end + 1..]
     } else if let Some(osc) = after.strip_prefix(']') {
@@ -818,18 +847,18 @@ fn skip_escape<'a>(after: &'a str, dim: &mut bool) -> &'a str {
 /// stripped line was already checked to be a prompt line). False for a line
 /// with no prompt char or no body, and for unstyled input.
 fn body_starts_dim(raw: &str) -> bool {
-    let mut dim = false;
+    let mut sgr = Sgr::default();
     let mut seen_prompt = false;
     let mut seen_visible = false;
     let mut rest = raw;
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
         match c {
-            '\u{1b}' => rest = skip_escape(rest, &mut dim),
+            '\u{1b}' => rest = skip_escape(rest, &mut sgr),
             '\u{e}' | '\u{f}' => {}
             _ if seen_prompt => {
                 if !c.is_whitespace() {
-                    return dim;
+                    return sgr.dim;
                 }
             }
             '❯' => seen_prompt = true,
@@ -840,12 +869,11 @@ fn body_starts_dim(raw: &str) -> bool {
     false
 }
 
-/// Fold one SGR parameter string (`2`, `0`, `38;5;244`, `1;2`, `38:2::200;2;2`)
-/// into the dim flag. `38`/`48`/`58` in the `;` form consume their colour
-/// arguments so a channel value of 2 is not read as the attribute; in the `:`
-/// form the sub-parameters are part of one parameter and never reach the
-/// match.
-fn apply_sgr(params: &str, dim: &mut bool) {
+/// Fold one SGR parameter string (`2`, `0`, `38;5;244`, `1;7`, `38:2::200;2;2`)
+/// into `sgr`. `38`/`48`/`58` in the `;` form consume their colour arguments
+/// so a channel value of 2 or 7 is not read as an attribute; in the `:` form
+/// the sub-parameters are part of one parameter and never reach the match.
+fn apply_sgr(params: &str, sgr: &mut Sgr) {
     let ps: Vec<u32> = params
         .split(';')
         .map(|p| p.split(':').next().unwrap_or("").parse().unwrap_or(0))
@@ -853,8 +881,12 @@ fn apply_sgr(params: &str, dim: &mut bool) {
     let mut i = 0;
     while i < ps.len() {
         match ps[i] {
-            0 | 22 => *dim = false,
-            2 => *dim = true,
+            0 => *sgr = Sgr::default(),
+            1 => sgr.bold = true,
+            2 => sgr.dim = true,
+            22 => (sgr.bold, sgr.dim) = (false, false),
+            7 => sgr.reverse = true,
+            27 => sgr.reverse = false,
             38 | 48 | 58 if !params.contains(':') => {
                 i += match ps.get(i + 1) {
                     Some(5) => 2,

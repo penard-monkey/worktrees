@@ -11,7 +11,8 @@
 //! ```
 //!
 //! `WT_E2E_STEP` is `prompt`, `answer <n>` (the prompt's own fingerprint is
-//! read first, as a client would), `text <n> <text…>`, `commands`, `command
+//! read first, as a client would), `text <n> <text…>`, `many <n>[,<n>…]`
+//! (a multi-select's boxes), `commands`, `command
 //! <name> [args…]` (the session `agent_commands` names), `turns <n>`, or `send`,
 //! which sends `WT_E2E_TEXT` (it can hold line breaks) to `WT_E2E_SESSION`.
 //! `WT_E2E_SLUG` defaults to `(main)`. The answer is printed as JSON.
@@ -75,6 +76,10 @@ fn drive_one_step() {
         ["turns", n] => agents::agent_turns(&ctx, repo.clone(), slug.clone(), None, Some(n.parse().unwrap())),
         ["answer", n] => agents::agent_answer(&ctx, repo.clone(), slug.clone(), n.parse().unwrap(), fingerprint()),
         ["text", n, text] => agents::agent_answer_text(&ctx, repo.clone(), slug.clone(), n.parse().unwrap(), fingerprint(), text.into()),
+        ["many", ns] => {
+            let ns = ns.split(',').map(|n| n.trim().parse().unwrap()).collect();
+            agents::agent_answer_many(&ctx, repo.clone(), slug.clone(), ns, fingerprint())
+        }
         _ => panic!("unknown step {step:?}"),
     };
     println!("E2E {}", match out {

@@ -280,6 +280,9 @@ pub struct Modal {
     /// moves it, and then the rows are other rows however alike they read.
     #[serde(skip)]
     window: Option<u32>,
+    /// Claude 2.1.340's AskUserQuestion head: its tabs, and which is current.
+    #[serde(skip)]
+    ask: Option<Ask>,
     /// The harness that drew it (a provider id): how its fields read.
     #[serde(skip)]
     harness: &'static str,
@@ -317,7 +320,8 @@ const TEXT_CHOICES: &[&str] = &["Type something.", "Other", "Reject with feedbac
 
 /// What Claude's text rows say while they are empty: a question's (with its
 /// period on a one-choice list, without it among boxes) and a plan's.
-const CLAUDE_EMPTY_FIELDS: &[&str] = &["Type something.", "Type something", "Tell Claude what to change"];
+/// 2.1.340 says `Type something else` in both.
+const CLAUDE_EMPTY_FIELDS: &[&str] = &["Type something.", "Type something", "Type something else", "Tell Claude what to change"];
 /// A permission's one-shot choices that Tab amends (`Tab to amend`), and what
 /// each says once its field is open and empty. Typed text replaces the part
 /// after the comma: `No, use a different file name`.
@@ -340,6 +344,19 @@ const RESUME_FOOTS: &[&str] = &["Esc to cancel", "Esc to close"];
 const RESUME_SEARCH_FOOT: &str = "Esc to clear";
 /// The head of a Claude question's key hints, which wrap in a narrow pane.
 const SELECT_FOOT: &str = "Enter to select";
+/// How every key-hint row of a Claude prompt that Esc cancels ends (2.1.340),
+/// or starts (up to 2.1.332: `Esc to cancel · Tab to amend`).
+const ESC_TO_CANCEL: &str = "Esc to cancel";
+/// Claude 2.1.340's question key hints (`↑/↓ to navigate · ←/→ to switch ·
+/// Enter to select · Esc to cancel`), which follow the highlight (`Enter to
+/// submit · ctrl+g to edit in Vim` on the free-text row, `Space to toggle`
+/// among boxes, `Enter to confirm` on Next or Submit) and which a narrow pane
+/// LEAVES OUT rather than wraps: at 60 columns `↑/↓ to navigate` goes first.
+const ASK_HINTS: &[&str] =
+    &["↑/↓ to navigate", "←/→ to switch", "Enter to select", "Enter to submit", "Enter to confirm", "Space to toggle", "ctrl+g to edit in Vim", ESC_TO_CANCEL];
+/// Claude 2.1.340's permission key hints: `Tab to amend` while a Yes or a No
+/// has the highlight.
+const PERMISSION_HINTS: &[&str] = &["Tab to amend", "ctrl+x r to report unwanted prompt", ESC_TO_CANCEL];
 /// What a preview question's notes row says while its field is closed and
 /// empty, and while it is open and empty (2.1.316).
 const NOTES_ROW: &str = "Notes: ";
@@ -378,6 +395,8 @@ pub fn read(harness: &str, screen: &str) -> Option<Modal> {
 /// preview) is indented, so it cannot draw that rule.
 pub fn claude(screen: &str) -> Option<Modal> {
     let rows = rows(screen);
+    // The rows as captured: only the styling tells 2.1.340's current tab.
+    let raw: Vec<&str> = screen.lines().collect();
     let width = rows.iter().map(|r| r.chars().count()).max()?;
     let mut last = last_nonblank(&rows, rows.len())?;
     if name_tag(&rows[last], width) {
@@ -396,16 +415,25 @@ pub fn claude(screen: &str) -> Option<Modal> {
         return claude_plan(&rows, foot, last, width);
     }
     let foot = rows[last].trim();
+    let amendable = esc_cancels(foot);
     let (kind, end) = if let Some(at) = select_footer(&rows, last) {
         (Kind::Question, at)
-    } else if foot.starts_with("Esc to cancel") || foot.starts_with("Enter to confirm") {
+    } else if amendable || foot.starts_with("Enter to confirm") {
+        // From 2.1.340 the folder-trust prompt's `enter to confirm · esc to
+        // cancel` are question hints (`select_footer`), so it reads as a
+        // question and becomes a permission below, as it has no `Ask` head.
         (Kind::Permission, last)
     } else if numbered(&rows[last]).is_some() {
         (Kind::Question, last + 1)
     } else {
         return None;
     };
-    if kind == Kind::Question && end <= last {
+    // 2.1.340 clips a dialog its pane is too short for ITSELF, and says so on
+    // the row right above its key hints: ` ↑ N more lines`, N of its rows off
+    // the top. That row is neither a choice's nor the body's.
+    let clipped_by = end.checked_sub(1).filter(|_| end <= last).and_then(|i| more_above(&rows[i]).map(|n| (i, n)));
+    let end = clipped_by.map_or(end, |(i, _)| i);
+    if kind == Kind::Question && end <= last && clipped_by.is_none() {
         // A question with previews: a box beside its choices. Read whole or
         // not at all — never by the reader below, which would take the box's
         // rows for the choices' own.
@@ -424,19 +452,31 @@ pub fn claude(screen: &str) -> Option<Modal> {
     // agent text (a command, a question) can start with anything once it is
     // trimmed; under a permission's footer the rule is always required, or a
     // clipped command could read as whole.
-    let start = match (0..end).rev().find(|&i| full_rule(&rows[i], width) && !next_is_choice(&rows, i, end)) {
-        Some(top) => top + 1,
-        None if kind == Kind::Question && drawn_tab_bar(&rows[0]) => 0,
-        None => return None,
+    //
+    // 2.1.340 marks the cut itself: only the rule may be off the screen (` ↑
+    // 1 more line`), and row 0 must then be its question's head as Claude
+    // styles it — `Ask` bold and, in a form, one tab in reverse video —
+    // because that head is indented like agent text.
+    let start = match clipped_by {
+        Some((_, 1)) if kind == Kind::Question && ask_head(&rows, &raw, 0).is_some_and(|a| a.drawn) => 0,
+        Some(_) => return None,
+        None => match (0..end).rev().find(|&i| full_rule(&rows[i], width) && !next_is_choice(&rows, i, end)) {
+            Some(top) => top + 1,
+            None if kind == Kind::Question && drawn_tab_bar(&rows[0]) => 0,
+            None => return None,
+        },
     };
     // A question's choices are all a device's, so "question" is decided by
     // what CLAUDE draws, never by the footer alone: AskUserQuestion heads its
     // modal with a checkbox (`☐ Colour`) or, for several questions or boxes,
     // the `← ☐ Colour ☐ Size ✔ Submit →` tab bar. Another dialog with the
     // same footer is a permission, its unknown choices the host's.
-    let head = rows[start..end].iter().map(|r| r.trim()).find(|t| !t.is_empty())?;
+    // 2.1.340 heads it `Ask · Colour`, a form `Ask  Colour   Size   Submit`.
+    let head_at = (start..end).find(|&i| !rows[i].trim().is_empty())?;
+    let head = rows[head_at].trim();
     let tab_bar = head.starts_with('←') && head.ends_with('→');
-    let asked = tab_bar || head.starts_with(['☐', '☒', '✔']);
+    let ask = if kind == Kind::Question { ask_head(&rows, &raw, head_at) } else { None };
+    let asked = tab_bar || head.starts_with(['☐', '☒', '✔']) || ask.is_some();
     if end > last && !tab_bar {
         // No footer: only the review screen ends on a choice, under its tab bar.
         return None;
@@ -472,8 +512,24 @@ pub fn claude(screen: &str) -> Option<Modal> {
                     advance = Some((at[j].1.n, rows[row].trim_start().starts_with(MARKS)));
                 }
             }
+        } else if let Some(a) = &ask {
+            // 2.1.340 draws no rule inside the list: the free-text row is the
+            // last option of every question, and the review has none.
+            if !(a.form && (a.current == Some(a.tabs.len()) || (a.current.is_none() && review_shown(&rows, head_at + a.rows, &at, a)))) {
+                if let Some((_, c)) = at.last_mut() {
+                    c.text = Some(Typing::Field);
+                }
+            }
+            // A multi-select's Next or Submit, unnumbered, under its text box.
+            if let Some(j) = at.iter().rposition(|(_, c)| multi_box(c)) {
+                let row = (at[j].0 + 1..end).find(|&i| matches!(unmarked(&rows[i]), "Next" | "Submit"));
+                if let Some(row) = row {
+                    at[j].1.more.retain(|m| !matches!(unmarked(m), "Next" | "Submit"));
+                    advance = Some((at[j].1.n, rows[row].trim_start().starts_with(MARKS)));
+                }
+            }
         }
-    } else if foot.starts_with("Esc to cancel") {
+    } else if amendable {
         for (_, c) in &mut at {
             if c.more.is_empty() && CLAUDE_AMENDS.iter().any(|(closed, open)| c.label == *closed || c.label == *open) {
                 c.text = Some(Typing::Amend);
@@ -482,6 +538,7 @@ pub fn claude(screen: &str) -> Option<Modal> {
     }
     let mut m = modal(provider::CLAUDE.id, kind, &rows, start, last, end, at.into_iter().map(|(_, c)| c).collect());
     m.multi = kind == Kind::Question && m.choices.iter().any(multi_box);
+    m.ask = ask;
     if let Some((after, on)) = advance {
         let i = m.order.iter().position(|o| *o == Some(after)).map_or(m.order.len(), |i| i + 1);
         m.order.insert(i, None);
@@ -499,6 +556,146 @@ fn drawn_tab_bar(row: &str) -> bool {
     let tabs: Vec<&str> = inner.split("  ").collect();
     let Some((last, boxes)) = tabs.split_last() else { return false };
     *last == "✔ Submit" && !boxes.is_empty() && boxes.iter().all(|t| t.strip_prefix(['☐', '☒']).is_some_and(|h| h.starts_with(' ') && !h.trim().is_empty()))
+}
+
+/// The key hints under a Claude prompt that Esc cancels and whose Yes and No
+/// Tab amends: `Esc to cancel · Tab to amend` up to 2.1.332, and from 2.1.340
+/// hints that END on it (`Tab to amend · ctrl+x r to report unwanted prompt
+/// · Esc to cancel`), every one of them known.
+fn esc_cancels(foot: &str) -> bool {
+    foot.starts_with(ESC_TO_CANCEL) || hints_are(foot, PERMISSION_HINTS)
+}
+
+/// `row` is key hints, `a · b · Esc to cancel`, each of them one of `known`.
+/// Their case is not compared: 2.1.341 writes every hint in lower case
+/// (`tab to amend · … · esc to cancel`, fixtures `2.1.341/`), as 2.1.340's
+/// folder-trust prompt already did.
+fn hints_are(row: &str, known: &[&str]) -> bool {
+    let hints: Vec<&str> = row.trim().split(" · ").collect();
+    let known = |h: &str| known.iter().any(|k| k.eq_ignore_ascii_case(h));
+    hints.len() >= 2 && hints.last().is_some_and(|h| h.eq_ignore_ascii_case(ESC_TO_CANCEL)) && hints.iter().all(|h| known(h))
+}
+
+/// Claude 2.1.340's question key hints ([`ASK_HINTS`]), and at least one of
+/// them a question's own: `ctrl+g to edit in Vim · Esc to cancel` alone could
+/// be anyone's.
+fn ask_hints(row: &str) -> bool {
+    let generic = |h: &str| ["ctrl+g to edit in Vim", ESC_TO_CANCEL].iter().any(|g| g.eq_ignore_ascii_case(h.trim()));
+    hints_are(row, ASK_HINTS) && row.split(" · ").any(|h| !generic(h))
+}
+
+/// Claude 2.1.340's ` ↑ 3 more lines` (` ↑ 1 more line`): how many rows of a
+/// dialog its pane is too short for are off the top. From column 1 only.
+fn more_above(row: &str) -> Option<u32> {
+    let (n, unit) = row.strip_prefix(" ↑ ")?.split_once(" more ")?;
+    let n: u32 = n.parse().ok()?;
+    (n >= 1 && unit == if n == 1 { "line" } else { "lines" }).then_some(n)
+}
+
+/// Claude 2.1.340's AskUserQuestion head (fixtures `2.1.340/`): `Ask ·
+/// Colour` over a lone question, and over a form the tab bar `Ask  Colour ✔
+/// Size   Shape   Submit` — each question's header, `✔` once answered (a
+/// multi-select's as soon as a box is ticked), then the review's `Submit`.
+/// Too wide for the pane, the bar wraps at a tab, onto rows indented three.
+/// No mark says which tab is current: Claude draws it in reverse video,
+/// which only a `capture-pane -e` screen keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Ask {
+    /// The questions' headers, and whether each shows answered.
+    tabs: Vec<(String, bool)>,
+    /// A form: its tabs end on `Submit`, the review.
+    form: bool,
+    /// The tab in reverse video: an index into `tabs`, `tabs.len()` for
+    /// `Submit`. `None` for a lone question, and on an unstyled screen.
+    current: Option<usize>,
+    /// How many rows the head takes.
+    rows: usize,
+    /// Styled as Claude styles it: `Ask` bold, and in a form one tab current.
+    /// Claude can draw agent text bold, but was not seen drawing it reversed.
+    drawn: bool,
+}
+
+impl Ask {
+    /// The headers on one row, `✔`s left out: what stays while the form is
+    /// answered, however the bar wraps.
+    fn names(&self) -> String {
+        self.tabs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join("   ")
+    }
+}
+
+/// [`Ask`] at `rows[at]` (`raw` the same rows as captured), or `None`.
+fn ask_head(rows: &[String], raw: &[&str], at: usize) -> Option<Ask> {
+    let row = rows.get(at)?;
+    let bold_ask = raw.get(at).is_some_and(|r| {
+        let cs = agent::styled_chars(r);
+        cs.iter().map(|(c, _)| *c).take(5).eq("  Ask".chars()) && cs[2..5].iter().all(|(_, s)| s.bold)
+    });
+    if let Some(h) = row.strip_prefix("  Ask · ") {
+        let one = !h.is_empty() && h.trim() == h;
+        return one.then(|| Ask { tabs: vec![(h.to_string(), false)], form: false, current: None, rows: 1, drawn: bold_ask });
+    }
+    // Tabs are ` <header> ` cells a space apart: three spaces between two.
+    let mut cells: Vec<&str> = row.strip_prefix("  Ask  ")?.split("   ").collect();
+    let mut n = 1;
+    while cells.last() != Some(&"Submit") {
+        let next = rows.get(at + n)?.strip_prefix("   ").filter(|r| !r.starts_with(' '))?;
+        cells.extend(next.split("   "));
+        n += 1;
+    }
+    cells.pop();
+    let tabs: Vec<(String, bool)> = cells
+        .into_iter()
+        .map(|c| match c.strip_suffix(" ✔") {
+            Some(h) => (h.to_string(), true),
+            None => (c.to_string(), false),
+        })
+        .collect();
+    if tabs.is_empty() || tabs.iter().any(|(h, _)| h.is_empty() || h.trim() != h) {
+        return None;
+    }
+    let current = raw.get(at..at + n).and_then(|r| reversed_tab(r, &tabs));
+    Some(Ask { drawn: bold_ask && current.is_some(), tabs, form: true, current, rows: n })
+}
+
+/// Which of `tabs` the bar's `raw` rows draw in reverse video: ONE run of
+/// reversed text, ` <header> ` (with its `✔`) or ` Submit `, naming one tab.
+/// Two tabs with one header cannot be told apart: `None`, as for no run.
+fn reversed_tab(raw: &[&str], tabs: &[(String, bool)]) -> Option<usize> {
+    let mut runs: Vec<String> = Vec::new();
+    for r in raw {
+        let mut open = false;
+        for (c, s) in agent::styled_chars(r) {
+            match (s.reverse, open) {
+                (true, false) => runs.push(c.to_string()),
+                (true, true) => runs.last_mut()?.push(c),
+                (false, _) => {}
+            }
+            open = s.reverse;
+        }
+    }
+    let [run] = &runs[..] else { return None };
+    let cell = run.strip_prefix(' ')?.strip_suffix(' ')?;
+    if cell == "Submit" {
+        return Some(tabs.len());
+    }
+    let named: Vec<usize> = (0..tabs.len())
+        .filter(|&i| match &tabs[i] {
+            (h, true) => cell.strip_suffix(" ✔") == Some(h.as_str()),
+            (h, false) => cell == h,
+        })
+        .collect();
+    let [i] = named[..] else { return None };
+    Some(i)
+}
+
+/// A 2.1.340 form's review read without its styling: `Submit answers` and
+/// `Cancel`, under one `<header>:` row per tab, in the tabs' order.
+fn review_shown(rows: &[String], from: usize, at: &[(usize, Choice)], a: &Ask) -> bool {
+    let Some(&(first, _)) = at.first() else { return false };
+    let said: Vec<&str> = rows[from.min(first)..first].iter().map(|r| r.trim()).filter(|t| !t.is_empty()).collect();
+    at.iter().map(|(_, c)| c.label.as_str()).eq(["Submit answers", "Cancel"])
+        && said.len() == a.tabs.len()
+        && said.iter().zip(&a.tabs).all(|(r, (h, _))| r.strip_prefix(h.as_str()).is_some_and(|x| x.starts_with(':')))
 }
 
 // ── sheets and lists a slash command opens (2.1.318, codex 0.160.1) ─────────
@@ -944,7 +1141,14 @@ fn plan_footer(rows: &[String], last: usize) -> Option<(usize, String)> {
         return None;
     }
     let first = rows[at].trim()[head.len()..].trim();
-    Some((at, std::iter::once(first).chain(rows[at + 1..=last].iter().map(|r| r.trim())).collect()))
+    let file: String = std::iter::once(first).chain(rows[at + 1..=last].iter().map(|r| r.trim())).collect();
+    // 2.1.340 ends it `· Esc to cancel`, and cuts a long name at its HEAD
+    // (`…-of-<session>.md`): then the footer names no file.
+    let file = match file.len().checked_sub(" · Esc to cancel".len()) {
+        Some(i) if file.is_char_boundary(i) && file[i..].eq_ignore_ascii_case(" · Esc to cancel") => file[..i].to_string(),
+        _ => file,
+    };
+    Some((at, if file.starts_with('…') { String::new() } else { file }))
 }
 
 /// A Claude question's key hints, `Enter to select · … · Esc to cancel`,
@@ -954,6 +1158,10 @@ fn plan_footer(rows: &[String], last: usize) -> Option<(usize, String)> {
 /// wrap — so they are looked for up to two rows above, with no blank row
 /// inside them.
 fn select_footer(rows: &[String], last: usize) -> Option<usize> {
+    // 2.1.340's leave hints out rather than wrap: one row.
+    if ask_hints(&rows[last]) {
+        return Some(last);
+    }
     let at = (last.saturating_sub(2)..=last).rev().find(|&i| rows[i].trim().starts_with(SELECT_FOOT))?;
     rows[at + 1..=last].iter().all(|r| !r.trim().is_empty()).then_some(at)
 }
@@ -1256,32 +1464,46 @@ fn question_agrees(m: &Modal, input: &serde_json::Value) -> Option<Agreed> {
     let squash = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
     let qs = input.get("questions")?.as_array()?;
-    // The header row, then the question under it — as the screen draws it.
+    // The header row (2.1.340: rows), then the question under it — as the
+    // screen draws it, a long one behind `│`.
+    let skip = m.ask.as_ref().map_or(1, |a| a.rows);
     let (header, question) = match &m.shown {
         Some(s) => (s.header.clone(), s.question.clone()),
         None => {
-            let head: Vec<&str> = m.head().into_iter().map(str::trim).filter(|t| !t.is_empty()).collect();
-            let (h, q) = head.split_first()?;
-            (h.to_string(), q.iter().map(|r| r.strip_prefix('│').unwrap_or(r).trim()).collect::<Vec<_>>().join(" "))
+            let head = m.head();
+            let h = head.iter().take(skip).map(|r| r.trim()).collect::<Vec<_>>().join(" ");
+            let q: Vec<&str> = head.iter().skip(skip).map(|r| r.trim()).filter(|t| !t.is_empty()).collect();
+            (h, q.iter().map(|r| r.strip_prefix('│').unwrap_or(r).trim()).collect::<Vec<_>>().join(" "))
         }
     };
-    if !(header.starts_with(['☐', '☒', '✔']) || (header.starts_with('←') && header.ends_with('→'))) || question.is_empty() {
+    let drawn = header.starts_with(['☐', '☒', '✔']) || (header.starts_with('←') && header.ends_with('→')) || m.ask.is_some();
+    if !drawn || question.is_empty() {
         return None;
     }
     // The tabs, in order: `☐ Colour`, `☒ Size`; `✔ Submit` is no question's.
+    // 2.1.340's: `Colour ✔` answered, which tab is current from its styling.
     let mut tabs: Vec<(char, String)> = Vec::new();
-    for c in header.chars() {
-        match c {
-            '☐' | '☒' | '✔' => tabs.push((c, String::new())),
-            _ => {
-                if let Some((_, n)) = tabs.last_mut() {
-                    n.push(c);
+    if let Some(a) = &m.ask {
+        tabs = a.tabs.iter().map(|(h, done)| (if *done { '☒' } else { '☐' }, squash(h))).collect();
+    } else {
+        for c in header.chars() {
+            match c {
+                '☐' | '☒' | '✔' => tabs.push((c, String::new())),
+                _ => {
+                    if let Some((_, n)) = tabs.last_mut() {
+                        n.push(c);
+                    }
                 }
             }
         }
+        tabs = tabs.into_iter().filter(|(c, _)| *c != '✔').map(|(c, n)| (c, squash(&n).trim_end_matches('→').to_string())).collect();
     }
-    let tabs: Vec<(char, String)> =
-        tabs.into_iter().filter(|(c, _)| *c != '✔').map(|(c, n)| (c, squash(&n).trim_end_matches('→').to_string())).collect();
+    // The current tab's header, when the screen says which: the question
+    // must be that tab's. On `Submit` (the review) there is none.
+    let current_tab = match m.ask.as_ref().and_then(|a| a.current) {
+        Some(i) => Some(tabs.get(i)?.1.clone()),
+        None => None,
+    };
     let header_of = |q: &serde_json::Value| text(q, "header").map(|h| squash(&h));
     let same = |q: &serde_json::Value| -> Option<bool> {
         let opts = q.get("options")?.as_array()?;
@@ -1290,6 +1512,10 @@ fn question_agrees(m: &Modal, input: &serde_json::Value) -> Option<Agreed> {
             let want = text(o, "label").map(|l| squash(&l));
             // A wrapped label runs onto the rows under its first.
             let mut got = squash(&c.label);
+            // 2.1.340 marks the option a revisited tab was answered with.
+            if m.ask.is_some() && want.as_ref().is_some_and(|w| got.strip_suffix('✔') == Some(w.as_str())) {
+                got.pop();
+            }
             want.as_deref().is_some_and(|w| {
                 got == w
                     || c.more.iter().any(|r| {
@@ -1302,6 +1528,7 @@ fn question_agrees(m: &Modal, input: &serde_json::Value) -> Option<Agreed> {
         Some(
             !h.is_empty()
                 && tabs.iter().any(|(_, t)| *t == h)
+                && current_tab.as_ref().is_none_or(|t| *t == h)
                 && squash(&text(q, "question")?) == squash(&question)
                 && q.get("multiSelect").and_then(|b| b.as_bool()).unwrap_or(false) == m.multi
                 && opts.len() >= 1
@@ -1355,7 +1582,13 @@ pub fn seen(m: &Modal) -> (Vec<String>, String) {
         return (m.body.clone(), serde_json::to_string(&m.choices).unwrap_or_default());
     }
     if m.previews.is_none() {
-        return (m.lines.clone(), serde_json::to_string(&m.choices).unwrap_or_default());
+        let choices = serde_json::to_string(&m.choices).unwrap_or_default();
+        // 2.1.340's tabs draw the same rows on every tab but the current one's
+        // styling: another current tab is another prompt.
+        return match current_tab(m) {
+            Some(t) => (m.lines.clone(), serde_json::json!({ "choices": m.choices, "tab": t }).to_string()),
+            None => (m.lines.clone(), choices),
+        };
     }
     let choices: Vec<Choice> = m.choices.iter().map(|c| Choice { highlighted: false, ..c.clone() }).collect();
     let rest = serde_json::json!({ "choices": choices, "notes": m.notes, "previews": m.previews });
@@ -1696,16 +1929,43 @@ pub fn on_submit(m: &Modal) -> bool {
 
 /// A multi-question form has at least two question tabs before its review tab.
 pub fn form_question(m: &Modal) -> bool {
+    if let Some(a) = &m.ask {
+        return a.form && a.tabs.len() > 1;
+    }
     m.lines.first().is_some_and(|bar| bar.starts_with('←') && bar.chars().filter(|c| matches!(c, '☐' | '☒')).count() > 1)
+}
+
+/// Which tab of a 2.1.340 form is current, when its styling says so.
+fn current_tab(m: &Modal) -> Option<usize> {
+    m.ask.as_ref()?.current
+}
+
+/// `m`'s rows above its key hints with every answered mark read unanswered:
+/// the old bar's `☒` and a box's `[✔]`, and a 2.1.340 bar as its headers on
+/// one row (a `✔` can re-wrap it).
+fn unticked_body(m: &Modal) -> Vec<String> {
+    let rows = |b: &[String]| b.iter().map(|r| r.replace("[✔]", "[ ]").replace('☒', "☐")).collect::<Vec<_>>();
+    match &m.ask {
+        Some(a) => std::iter::once(a.names()).chain(rows(m.body.get(a.rows..).unwrap_or_default())).collect(),
+        None => rows(&m.body),
+    }
 }
 
 /// After Enter on Next, a fresh capture must show another screen of this form.
 /// The tab labels stay put as their checkmarks change; a tick or highlight on
 /// the original question alone is not proof of advancing.
 pub fn form_advanced(before: &Modal, after: &Modal) -> bool {
-    let bar = |m: &Modal| m.lines.first().map(|s| s.replace('☒', "☐"));
-    form_question(before) && after.kind == Kind::Question && bar(before) == bar(after)
-        && before.body != after.body && !same_form(before, after)
+    let bar = |m: &Modal| match &m.ask {
+        Some(a) => Some(a.names()),
+        None => m.lines.first().map(|s| s.replace('☒', "☐")),
+    };
+    // 2.1.340 tells the tab only by its styling: another tab, when known.
+    let moved = match (current_tab(before), current_tab(after)) {
+        (Some(a), Some(b)) => a != b,
+        _ => true,
+    };
+    form_question(before) && after.kind == Kind::Question && before.ask.is_some() == after.ask.is_some()
+        && bar(before) == bar(after) && moved && before.body != after.body && !same_form(before, after)
 }
 
 /// `a` and `b` are the same prompt, wherever its highlight is: the same kind,
@@ -1716,6 +1976,7 @@ pub fn same_prompt(a: &Modal, b: &Modal) -> bool {
         && a.multi == b.multi
         && (a.picker, a.hidden, a.window) == (b.picker, b.hidden, b.window)
         && a.notes == b.notes
+        && current_tab(a) == current_tab(b)
         && a.body == b.body
         && unmarked(a) == unmarked(b)
 }
@@ -1724,9 +1985,13 @@ pub fn same_prompt(a: &Modal, b: &Modal) -> bool {
 /// `agent_answer_many` proves between ticks. The tab bar's `☐`/`☒` and each
 /// box follow the ticks, so both are read unticked.
 pub fn same_form(a: &Modal, b: &Modal) -> bool {
-    let body = |m: &Modal| m.body.iter().map(|r| r.replace("[✔]", "[ ]").replace('☒', "☐")).collect::<Vec<_>>();
     let boxes = |m: &Modal| m.choices.iter().map(|c| (c.n, c.label.clone(), c.more.clone(), c.checked.is_some(), c.text)).collect::<Vec<_>>();
-    a.kind == b.kind && a.multi && b.multi && body(a) == body(b) && boxes(a) == boxes(b)
+    a.kind == b.kind
+        && a.multi
+        && b.multi
+        && current_tab(a) == current_tab(b)
+        && unticked_body(a) == unticked_body(b)
+        && boxes(a) == boxes(b)
 }
 
 /// `a` and `b` are the same prompt but for choice `n`'s field: the rows above
@@ -1737,7 +2002,11 @@ pub fn same_but(a: &Modal, b: &Modal, n: u32) -> bool {
         m.choices.iter().filter(|c| c.n != n).map(|c| (c.n, c.label.clone(), c.more.clone(), c.checked, c.text)).collect::<Vec<_>>()
     };
     // Filling a multi-select's text box ticks it, and the tab bar with it.
-    let head = |m: &Modal| m.head().iter().map(|r| r.replace('☒', "☐")).collect::<Vec<_>>();
+    let head = |m: &Modal| {
+        let skip = m.ask.as_ref().map_or(0, |a| a.rows);
+        let rows = m.head().iter().skip(skip).map(|r| r.replace('☒', "☐")).collect::<Vec<_>>();
+        (m.ask.as_ref().map(Ask::names), current_tab(m), rows)
+    };
     a.kind == b.kind && a.multi == b.multi && head(a) == head(b) && a.choices.len() == b.choices.len() && others(a) == others(b)
 }
 
@@ -1904,10 +2173,12 @@ pub fn clipped(harness: &str, screen: &str) -> Option<Clipped> {
     if let Some((foot, file)) = plan_footer(&rows, last) {
         return clipped_plan(&rows, foot, last, width, file);
     }
-    if !rows[last].trim().starts_with("Esc to cancel") {
+    if !esc_cancels(rows[last].trim()) {
         return None;
     }
-    let mut at = numbered_at(&rows, 0, last)?;
+    // 2.1.340's ` ↑ N more lines` sits between the choices and the hints.
+    let end = last.checked_sub(1).filter(|&i| more_above(&rows[i]).is_some()).unwrap_or(last);
+    let mut at = numbered_at(&rows, 0, end)?;
     let q = last_nonblank(&rows, at.first()?.0)?;
     let asks = asks(rows[q].trim())?;
     // The dashed rule over the question closes what is asked. Above it the
@@ -1924,7 +2195,7 @@ pub fn clipped(harness: &str, screen: &str) -> Option<Clipped> {
             c.text = Some(Typing::Amend);
         }
     }
-    let modal = modal(provider::CLAUDE.id, Kind::Permission, &rows, 0, last, last, at.into_iter().map(|(_, c)| c).collect());
+    let modal = modal(provider::CLAUDE.id, Kind::Permission, &rows, 0, last, end, at.into_iter().map(|(_, c)| c).collect());
     Some(Clipped { modal, asks, shown })
 }
 
@@ -2912,7 +3183,7 @@ fn modal(harness: &'static str, kind: Kind, rows: &[String], start: usize, last:
     }
     let edge = rows.iter().filter(|r| is_rule(r)).map(|r| r.chars().count()).max();
     let order = choices.iter().map(|c| Some(c.n)).collect();
-    Modal { kind, lines, choices, multi: false, picker: None, hidden: None, previews: None, notes: None, shown: None, body, edge, order, on_submit: false, window: None, harness }
+    Modal { kind, lines, choices, multi: false, picker: None, hidden: None, previews: None, notes: None, shown: None, body, edge, order, on_submit: false, window: None, ask: None, harness }
 }
 
 fn classify(kind: Kind, c: &Choice) -> Option<HostOnly> {
@@ -5463,5 +5734,420 @@ mod tests {
         let (tool, call) = hooked(claude319!("hook-webfetch.json"));
         assert_eq!((tool.as_str(), call["url"].as_str()), ("WebFetch", Some("https://example.com")));
         assert!(t.contains(" url: https://example.com/\n"));
+    }
+
+    macro_rules! claude340 {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.340/", $name))
+        };
+    }
+
+    fn chosen(m: &Modal) -> Vec<(&str, bool)> {
+        m.choices.iter().map(|c| (c.label.as_str(), c.highlighted)).collect()
+    }
+
+    /// Claude 2.1.340's lone question (fixtures `2.1.340/question/`): its
+    /// head is `  Ask · Colour`, there is no rule inside the list and no
+    /// `Chat about this`, the free-text row is the last option,
+    /// `Type something else`, and the key hints start `↑/↓ to navigate`. It
+    /// reads, agrees with the call its hook kept, and its field fills.
+    #[test]
+    fn claude_2_1_340_lone_question_reads_answers_and_agrees() {
+        let m = claude(claude340!("question/single.e.txt")).expect("2.1.340's question reads");
+        assert_eq!(m.kind, Kind::Question);
+        assert_eq!(m.lines.first().map(String::as_str), Some("  Ask · Colour"));
+        assert_eq!(m.lines.last().map(String::as_str), Some("  ↑/↓ to navigate · Enter to select · Esc to cancel"));
+        assert_eq!(chosen(&m), vec![("Red", true), ("Blue", false), ("Type something else", false)]);
+        assert_eq!(m.choices[0].more, vec!["A warm, bold red."]);
+        assert_eq!((m.choices[2].text, m.choices[2].host_only), (Some(Typing::Field), Some(HostOnly::Text)));
+        assert_eq!(field(&m, 3), Some(Field::Empty));
+        assert!(!m.multi && !form_question(&m));
+        let plain = claude(claude340!("question/single.txt")).expect("the plain capture reads too");
+        assert_eq!((&plain.lines, &plain.choices), (&m.lines, &m.choices));
+        let (tool, call) = hooked(claude340!("question/hook-single.json"));
+        assert_eq!(agreed(claude340!("question/single.e.txt"), &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+        let mut other = call.clone();
+        other["questions"][0]["options"][1]["label"] = "Green".into();
+        assert_eq!(agreed(claude340!("question/single.e.txt"), &tool, &other), None);
+
+        // The highlight moved, onto the field, and the field filled: the same
+        // prompt each time, though the hints change on the field's row.
+        let moved = claude(claude340!("question/moved.e.txt")).unwrap();
+        assert!(same_prompt(&m, &moved));
+        assert_eq!(steps(&m, 3), Some(vec![Key::Down, Key::Down]));
+        let row = claude(claude340!("question/text-row.e.txt")).unwrap();
+        assert!(row.lines.last().unwrap().contains("Enter to submit · ctrl+g to edit in Vim"));
+        assert!(same_prompt(&m, &row));
+        assert_eq!(field(&row, 3), Some(Field::Empty));
+        let typed = claude(claude340!("question/text-typed.e.txt")).unwrap();
+        assert_eq!(chosen(&typed)[2], ("green please", true));
+        assert_eq!(field(&typed, 3), Some(Field::Holds("green please".into())));
+        assert!(shows(&typed, 3, Typing::Field, "green please"));
+        assert!(same_but(&row, &typed, 3));
+        assert_eq!(classify(Kind::Question, &typed.choices[2]), None, "a field holding text is an answer");
+        let away = claude(claude340!("question/typed-away.e.txt")).unwrap();
+        assert_eq!(chosen(&away), vec![("Red", false), ("Blue", true), ("green please", false)]);
+        // 2.1.340 refuses a preview; Claude's retry is an ordinary question.
+        let (tool, call) = hooked(claude340!("preview/hook-retried.json"));
+        assert!(call["questions"][0]["options"].as_array().unwrap().iter().all(|o| o.get("preview").is_none()));
+        assert_eq!(agreed(claude340!("preview/refused-then-asked.e.txt"), &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+    }
+
+    /// A 2.1.340 form (fixtures `2.1.340/form/`): its tab bar is `  Ask
+    /// Colour   Size   Shape   Submit`, the CURRENT tab only in reverse
+    /// video, an answered one `Colour ✔`, a long question behind a dim `│`.
+    /// Each tab agrees with the call as its own question; the review does not.
+    #[test]
+    fn claude_2_1_340_form_reads_each_tab_its_current_and_its_answered() {
+        let (tool, call) = hooked(claude340!("form/hook-three.json"));
+        let at = |current: usize, done: &[usize]| Some(Agreed { current: Some(current), done: done.to_vec() });
+        let first = claude(claude340!("form/first.e.txt")).expect("a form reads");
+        assert_eq!(first.lines[0], "  Ask  Colour   Size   Shape   Submit");
+        assert_eq!(chosen(&first), vec![("Red", true), ("Blue", false), ("Type something else", false)]);
+        assert_eq!(first.choices[2].text, Some(Typing::Field));
+        assert!(form_question(&first));
+        assert_eq!(agreed(claude340!("form/first.e.txt"), &tool, &call), at(0, &[]));
+        assert_eq!(agreed(claude340!("form/first.txt"), &tool, &call), at(0, &[]), "unstyled, the question text decides");
+        // The same tab after a redraw, and the next tab by `→` (unanswered):
+        // its question is behind the `│`, which is not its text.
+        assert!(same_prompt(&first, &claude(claude340!("form/first-back.e.txt")).unwrap()));
+        let second = claude(claude340!("form/second.e.txt")).unwrap();
+        assert!(second.lines.iter().any(|l| l.starts_with("  │ The parcel")));
+        assert_eq!(agreed(claude340!("form/second.e.txt"), &tool, &call), at(1, &[]));
+        assert!(!same_prompt(&first, &second));
+        assert_eq!(agreed(claude340!("form/second-after-first.e.txt"), &tool, &call), at(1, &[0]));
+        assert_eq!(agreed(claude340!("form/third.e.txt"), &tool, &call), at(2, &[0, 1]));
+        // Back on an answered tab its choice carries Claude's `✔`.
+        let revisit = claude(claude340!("form/third-revisit.e.txt")).unwrap();
+        assert_eq!(chosen(&revisit)[0], ("Circle ✔", true));
+        assert_eq!(agreed(claude340!("form/third-revisit.e.txt"), &tool, &call), at(2, &[0, 1, 2]));
+        // The review: two choices, no field, and no question of the call.
+        let review = claude(claude340!("form/review.e.txt")).unwrap();
+        assert_eq!(chosen(&review), vec![("Submit answers", true), ("Cancel", false)]);
+        assert!(review.choices.iter().all(|c| c.text.is_none() && c.host_only.is_none()));
+        assert_eq!(agreed(claude340!("form/review.e.txt"), &tool, &call), None);
+        let plain = claude(claude340!("form/review.txt")).unwrap();
+        assert!(plain.choices.iter().all(|c| c.text.is_none()), "unstyled, the review is told by its rows");
+        let mut other = call.clone();
+        other["questions"][1]["header"] = "Weight".into();
+        assert_eq!(agreed(claude340!("form/second.e.txt"), &tool, &other), None);
+    }
+
+    /// Only the styling says which tab is current: a capture whose reversed
+    /// tab is another one is another prompt, and the call's question on it
+    /// is not the one on screen.
+    #[test]
+    fn claude_2_1_340_current_tab_is_the_reversed_one() {
+        let (tool, call) = hooked(claude340!("form/hook-three.json"));
+        let screen = claude340!("form/first.e.txt");
+        let bar = screen.lines().find(|l| l.starts_with("  \u{1b}[1mAsk\u{1b}[0m")).unwrap();
+        let moved = bar.replacen("\u{1b}[1;7m Colour \u{1b}[0m  Size ", " Colour  \u{1b}[1;7m Size \u{1b}[0m", 1);
+        assert_ne!(moved, bar, "the forged bar differs");
+        let forged = screen.replacen(bar, &moved, 1);
+        let a = claude(screen).unwrap();
+        let b = claude(&forged).expect("still a form");
+        assert_eq!(a.lines, b.lines, "the rows read the same");
+        assert!(!same_prompt(&a, &b), "but another tab is current");
+        assert_ne!(seen(&a), seen(&b), "and so is its fingerprint");
+        assert_eq!(call_agrees(&b, &tool, &call), None, "Size's tab does not show Colour's question");
+        let none = screen.replacen(bar, &strip(bar), 1);
+        assert_eq!(agreed(&none, &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+    }
+
+    fn strip(raw: &str) -> String {
+        agent::strip_escapes(raw)
+    }
+
+    /// Four questions whose headers fill the bar: at 80 columns, answered, it
+    /// wraps `Submit` onto a row of its own; at 60, two tabs go down, and the
+    /// key hints drop `↑/↓ to navigate` instead of wrapping.
+    #[test]
+    fn claude_2_1_340_wrapped_tab_bar_and_short_hints() {
+        let (tool, call) = hooked(claude340!("form/hook-four.json"));
+        let want = Some(Agreed { current: Some(3), done: vec![0, 1, 2] });
+        for (name, screen) in [
+            ("80", claude340!("form/four-80-fourth.e.txt")),
+            ("80 text row", claude340!("form/four-80-fourth-text-row.e.txt")),
+            ("60", claude340!("form/four-60-fourth.e.txt")),
+            ("60 text row", claude340!("form/four-60-fourth-text-row.e.txt")),
+        ] {
+            let m = claude(screen).unwrap_or_else(|| panic!("{name}: reads"));
+            assert_eq!(m.kind, Kind::Question, "{name}");
+            assert_eq!(m.choices.len(), 3, "{name}");
+            assert_eq!(m.choices[2].text, Some(Typing::Field), "{name}");
+            assert!(form_question(&m), "{name}");
+            assert_eq!(call_agrees(&m, &tool, &call), want, "{name}");
+        }
+        let first = claude(claude340!("form/four-80-first.e.txt")).unwrap();
+        assert_eq!(call_agrees(&first, &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+    }
+
+    /// 2.1.340's multi-select, alone and in a form (fixtures
+    /// `2.1.340/multiselect/`): boxes, the free-text box last, and an
+    /// unnumbered `Submit` (alone) or `Next` (in a form) under it. Ticking
+    /// marks the form's tab `✔` and is the same form; Next shows the next tab.
+    #[test]
+    fn claude_2_1_340_multiselect_ticks_submits_and_advances() {
+        let m = claude(claude340!("multiselect/lone.e.txt")).expect("a lone multi-select reads");
+        assert!(m.multi && !form_question(&m));
+        assert_eq!(
+            m.choices.iter().map(|c| (c.label.as_str(), c.checked, c.text)).collect::<Vec<_>>(),
+            vec![
+                ("Cheese", Some(false), None),
+                ("Olives", Some(false), None),
+                ("Mushrooms", Some(false), None),
+                ("Type something else", Some(false), Some(Typing::Field)),
+            ]
+        );
+        assert!(m.choices[3].more.is_empty(), "Submit is no description: {:?}", m.choices[3].more);
+        assert_eq!(steps_to_submit(&m), Some(vec![Key::Down; 4]));
+        let (tool, call) = hooked(claude340!("multiselect/hook-lone.json"));
+        assert_eq!(call_agrees(&m, &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+        let ticked = claude(claude340!("multiselect/lone-toggled.e.txt")).unwrap();
+        assert!(same_form(&m, &ticked) && !same_prompt(&m, &ticked));
+        assert_eq!(ticked.choices[0].checked, Some(true));
+        let spaced = claude(claude340!("multiselect/lone-space.e.txt")).unwrap();
+        assert_eq!(spaced.choices.iter().map(|c| c.checked).collect::<Vec<_>>(), vec![Some(true), Some(true), Some(false), Some(false)]);
+        let on = claude(claude340!("multiselect/lone-on-submit.e.txt")).unwrap();
+        assert!(on_submit(&on) && same_form(&m, &on));
+        assert_eq!(steps_to_submit(&on), Some(vec![]));
+        let row = claude(claude340!("multiselect/lone-text-row.e.txt")).unwrap();
+        assert_eq!(field(&row, 4), Some(Field::Empty));
+        let typed = claude(claude340!("multiselect/lone-text-typed.e.txt")).unwrap();
+        assert_eq!((typed.choices[3].label.as_str(), typed.choices[3].checked), ("pineapple", Some(true)));
+        assert!(shows(&typed, 4, Typing::Field, "pineapple") && same_but(&row, &typed, 4));
+        assert!(on_submit(&claude(claude340!("multiselect/lone-typed-on-submit.e.txt")).unwrap()));
+
+        let (tool, call) = hooked(claude340!("multiselect/hook-form.json"));
+        let first = claude(claude340!("multiselect/form-first.e.txt")).expect("a form's multi-select reads");
+        assert!(first.multi && form_question(&first));
+        assert_eq!(call_agrees(&first, &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+        let toggled = claude(claude340!("multiselect/form-toggled.e.txt")).unwrap();
+        assert!(toggled.lines[0].contains("Toppings ✔"));
+        assert!(same_form(&first, &toggled), "the tab's ✔ follows the tick");
+        assert!(same_but(&first, &toggled, 1), "and is no other choice's change");
+        let next = claude(claude340!("multiselect/form-on-next.e.txt")).unwrap();
+        assert!(on_submit(&next) && same_form(&first, &next));
+        let second = claude(claude340!("multiselect/form-second.e.txt")).unwrap();
+        assert_eq!(call_agrees(&second, &tool, &call), Some(Agreed { current: Some(1), done: vec![0] }));
+        assert!(form_advanced(&first, &second));
+        assert!(!form_advanced(&first, &toggled) && !form_advanced(&first, &next));
+        // Another question under the SAME current tab is no advance: only
+        // the styling says which tab Claude shows.
+        let screen = claude340!("multiselect/form-second.e.txt");
+        let bar = screen.lines().find(|l| l.starts_with("  \u{1b}[1mAsk\u{1b}[0m")).unwrap();
+        let back = bar.replacen("\u{1b}[1;7m", "\u{1b}[0m", 1).replacen(" Toppings ✔ ", "\u{1b}[1;7m Toppings ✔ \u{1b}[0m", 1);
+        let forged = claude(&screen.replacen(bar, &back, 1)).expect("still the form");
+        assert_eq!(current_tab(&forged), Some(0), "{back:?}");
+        assert!(!form_advanced(&first, &forged));
+        let review = claude(claude340!("multiselect/form-review-partial.e.txt")).unwrap();
+        assert_eq!(chosen(&review), vec![("Submit answers", true), ("Cancel", false)]);
+        assert!(form_advanced(&first, &review), "the review is another screen of the form");
+        assert_eq!(call_agrees(&review, &tool, &call), None);
+    }
+
+    /// A 2.1.340 form exactly as tall as its pane (fixtures
+    /// `2.1.340/form-bar/`): Claude clips it ITSELF and says so above the
+    /// hints, ` ↑ 1 more line` — the rule. Then row 0 is the tab bar, and
+    /// with Claude's styling (`Ask` bold, one tab reversed) it reads; one
+    /// row shorter (` ↑ 2 more lines`) the bar is gone and it does not.
+    #[test]
+    fn claude_2_1_340_form_clipped_by_one_row_reads_from_its_tab_bar() {
+        let (tool, call) = hooked(claude340!("form-bar/hook-tall.json"));
+        let want = vec![("Small", true), ("Large", false), ("Type something else", false)];
+        for screen in [claude340!("form-bar/first-80x40.e.txt"), claude340!("form-bar/first-80x17.e.txt"), claude340!("form-bar/first-80x16.e.txt")] {
+            let m = claude(screen).expect("whole");
+            assert_eq!(chosen(&m), want);
+            assert_eq!(call_agrees(&m, &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+        }
+        let screen = claude340!("form-bar/first-80x15.e.txt");
+        let m = claude(screen).expect("the bar on row 0, one row (the rule) above");
+        assert_eq!(m.lines[0], "  Ask  Parcel   Day   Submit");
+        assert_eq!(chosen(&m), want);
+        assert!(m.choices[2].more.is_empty(), "the marker is no description: {:?}", m.choices[2].more);
+        assert_eq!(call_agrees(&m, &tool, &call), Some(Agreed { current: Some(0), done: vec![] }));
+        assert!(claude(claude340!("form-bar/first-80x14.e.txt")).is_none(), "two rows off: its bar is gone");
+        assert!(claude(claude340!("form-bar/first-80x14.txt")).is_none());
+        // Only Claude's own drawing on row 0 stands in for the rule: styled,
+        // and the marker saying exactly one row.
+        assert!(claude(claude340!("form-bar/first-80x15.txt")).is_none(), "unstyled, row 0 could be anyone's");
+        assert!(claude(&screen.replacen("↑ 1 more line", "↑ 2 more lines", 1)).is_none());
+        assert!(claude(&screen.replacen("\u{1b}[1mAsk\u{1b}[0m", "Ask", 1)).is_none(), "Ask not bold");
+        assert!(claude(&screen.replacen("\u{1b}[1;7m Parcel \u{1b}[0m", " Parcel ", 1)).is_none(), "no tab current");
+    }
+
+    /// 2.1.340's permissions: the key hints END on `Esc to cancel` now
+    /// (`Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel`),
+    /// the folder-trust prompt's are lower case, and a prompt taller than its
+    /// pane gets the ` ↑ N more lines` row. Each reads as before and agrees
+    /// with its own hook record (fixtures `2.1.340/permission/`).
+    #[test]
+    fn claude_2_1_340_permissions_read_with_their_new_hints() {
+        let some = Some(Agreed::default());
+        let m = claude(claude340!("permission/bash.e.txt")).expect("a 2.1.340 Bash approval reads");
+        assert_eq!(m.kind, Kind::Permission);
+        assert_eq!(m.lines.first().map(String::as_str), Some(" Bash command"));
+        assert_eq!(m.lines.last().map(String::as_str), Some(" Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel"));
+        assert_eq!(
+            labels(&m),
+            vec![
+                ("Yes", true, None),
+                ("Yes, and don't ask again for touch pc.txt and printf \"%s\\n\" one two three commands in", false, Some(HostOnly::Widens)),
+                ("Yes, and switch to auto mode · auto mode handles these prompts for you", false, Some(HostOnly::Widens)),
+                ("No", false, None),
+            ]
+        );
+        assert_eq!((m.choices[0].text, m.choices[3].text), (Some(Typing::Amend), Some(Typing::Amend)));
+        let (tool, bash) = hooked(claude340!("permission/hook-bash.json"));
+        assert_eq!(agreed(claude340!("permission/bash.e.txt"), &tool, &bash), some);
+        let no = claude(claude340!("permission/bash-no.e.txt")).unwrap();
+        assert!(same_prompt(&m, &no));
+        let open = claude(claude340!("permission/bash-no-amend.e.txt")).unwrap();
+        assert_eq!(field(&open, 4), Some(Field::Empty));
+        let typed = claude(claude340!("permission/bash-no-amend-typed.e.txt")).unwrap();
+        assert!(shows(&typed, 4, Typing::Amend, "use a different name"));
+        for (screen, hook) in [
+            (claude340!("permission/edit.e.txt"), claude340!("permission/hook-edit.json")),
+            (claude340!("permission/write.e.txt"), claude340!("permission/hook-write.json")),
+            (claude340!("permission/plan-approval.e.txt"), claude340!("permission/hook-exit-plan.json")),
+        ] {
+            let (tool, input) = hooked(hook);
+            assert_eq!(agreed(screen, &tool, &input), some, "{tool}");
+        }
+        // A plan's hints name its file only when it fits: then `· Esc to
+        // cancel` is no part of the name. Cut (`…`), they name none.
+        let (tool, mut plan) = hooked(claude340!("permission/hook-exit-plan.json"));
+        let cut = claude340!("permission/plan-approval.txt");
+        let row = cut.lines().find(|l| l.trim_start().starts_with(PLAN_FOOTER)).unwrap();
+        assert!(row.contains(" · …") && row.ends_with(" · Esc to cancel"));
+        plan["planFilePath"] = "/Users/u/.claude/plans/peppy-parasol.md".into();
+        let whole = cut.replacen(row, "   ctrl+g to edit in Vim · ~/.claude/plans/peppy-parasol.md · Esc to cancel", 1);
+        let other = whole.replacen("peppy-parasol", "other-plan", 1);
+        let file = |screen: &str| match permission_shown(&claude(screen).unwrap()) {
+            Some((Asks::Plan { file }, _)) => file,
+            _ => panic!("a plan"),
+        };
+        assert_eq!(file(cut), None);
+        assert_eq!(file(&whole).as_deref(), Some("~/.claude/plans/peppy-parasol.md"));
+        assert_eq!(agreed(&whole, &tool, &plan), some);
+        assert_eq!(agreed(&other, &tool, &plan), None, "another plan file");
+        let trust = claude(claude340!("permission/trust.e.txt")).expect("the trust prompt reads");
+        assert_eq!(labels(&trust), vec![("No, exit", true, None), ("Yes, I trust this folder", false, Some(HostOnly::Widens))]);
+        // The startup dot reads the plain capture, before Claude writes a probe.
+        assert!(asking("claude", claude340!("permission/trust.txt")).is_some_and(|s| s.contains("trust")));
+        // Taller than its pane: the clipped reader, the marker no choice's.
+        let tall = claude340!("permission/bash-tall-80x24.e.txt");
+        assert!(claude(tall).is_none());
+        let c = clipped("claude", tall).expect("a clipped Bash approval");
+        assert_eq!(labels(&c.modal).last(), Some(&("No", false, None)));
+        assert_eq!(c.modal.choices[3].text, Some(Typing::Amend));
+        let (tool, input) = hooked(claude340!("permission/hook-bash-tall.json"));
+        assert!(c.agrees(&tool, &input));
+    }
+
+    macro_rules! claude341 {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.341/", $name))
+        };
+    }
+
+    /// Claude 2.1.341 draws 2.1.340's prompts with every key hint in lower
+    /// case (`enter to select · esc to cancel`, `tab to amend · … · esc to
+    /// cancel`; fixtures `2.1.341/`). They read, agree and compare as
+    /// 2.1.340's do; a hint nobody knows is still no prompt's.
+    #[test]
+    fn claude_2_1_341_lower_case_hints_read_as_2_1_340s() {
+        let at = |current: usize, done: &[usize]| Some(Agreed { current: Some(current), done: done.to_vec() });
+        let (tool, call) = hooked(claude341!("form/hook-two.json"));
+        let first = claude(claude341!("form/first.e.txt")).expect("2.1.341's form reads");
+        assert_eq!(first.lines.last().map(String::as_str), Some("  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"));
+        assert_eq!(chosen(&first), vec![("Red", true), ("Blue", false), ("Type something else", false)]);
+        assert_eq!(call_agrees(&first, &tool, &call), at(0, &[]));
+        let row = claude(claude341!("form/text-row.e.txt")).unwrap();
+        assert!(row.lines.last().unwrap().contains("enter to submit · ctrl+g to edit in Vim · esc to cancel"));
+        assert!(same_prompt(&first, &row));
+        assert_eq!(field(&row, 3), Some(Field::Empty));
+        assert_eq!(agreed(claude341!("form/second.e.txt"), &tool, &call), at(1, &[]));
+        assert_eq!(agreed(claude341!("form/second-after-first.e.txt"), &tool, &call), at(1, &[0]));
+        let review = claude(claude341!("form/review.e.txt")).unwrap();
+        assert_eq!(chosen(&review), vec![("Submit answers", true), ("Cancel", false)]);
+        assert!(review.choices.iter().all(|c| c.text.is_none()));
+
+        let (tool, call) = hooked(claude341!("multiselect/hook-lone.json"));
+        let m = claude(claude341!("multiselect/lone.e.txt")).expect("2.1.341's multi-select reads");
+        assert!(m.multi);
+        assert_eq!(call_agrees(&m, &tool, &call), at(0, &[]));
+        let on = claude(claude341!("multiselect/lone-on-submit.e.txt")).unwrap();
+        assert!(on_submit(&on) && same_form(&m, &on));
+
+        let (tool, bash) = hooked(claude341!("permission/hook-bash.json"));
+        let p = claude(claude341!("permission/bash.e.txt")).expect("2.1.341's Bash approval reads");
+        assert_eq!(p.kind, Kind::Permission);
+        assert_eq!(p.lines.last().map(String::as_str), Some(" tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"));
+        assert_eq!((p.choices[0].text, p.choices[3].text), (Some(Typing::Amend), Some(Typing::Amend)));
+        assert_eq!(agreed(claude341!("permission/bash.e.txt"), &tool, &bash), Some(Agreed::default()));
+        assert!(same_prompt(&p, &claude(claude341!("permission/bash-no.e.txt")).unwrap()));
+
+        assert!(claude(&claude341!("form/first.txt").replace("enter to select", "enter to wander")).is_none());
+        assert!(claude(&claude341!("permission/bash.txt").replace("tab to amend", "tab to wander")).is_none());
+    }
+
+    macro_rules! claude346 {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.346/", $name))
+        };
+    }
+
+    /// Claude 2.1.346's folder-trust prompt (fixtures `2.1.346/trust/`). At a
+    /// repository's root it is 2.1.340's. In a linked worktree it adds three
+    /// rows above the choices, the repository's root and what a yes trusts,
+    /// and its yes is "Yes, I trust this folder and its repository". Leaving
+    /// is the chat's to answer, trusting either is the host's, the summary
+    /// carries the repository rows, and the startup dot reads both.
+    #[test]
+    fn claude_2_1_346_trust_in_a_linked_worktree_names_its_repository() {
+        let root = "/private/tmp/claude-501/w346/repo";
+        let both = "Yes, I trust this folder and its repository";
+        let screens = [
+            (claude346!("trust/root.txt"), claude346!("trust/root.e.txt"), "Yes, I trust this folder"),
+            (claude346!("trust/linked.txt"), claude346!("trust/linked.e.txt"), both),
+            (claude346!("trust/linked-80x24.txt"), claude346!("trust/linked-80x24.e.txt"), both),
+            // A pane shorter than the prompt: Claude drops its blank rows.
+            (claude346!("trust/linked-80x20.txt"), claude346!("trust/linked-80x20.e.txt"), both),
+        ];
+        for (plain, styled, yes) in screens {
+            for screen in [plain, styled] {
+                let m = claude(screen).expect("2.1.346's trust prompt reads");
+                assert_eq!(m.kind, Kind::Permission);
+                assert_eq!(labels(&m), vec![("No, exit", true, None), (yes, false, Some(HostOnly::Widens))]);
+                assert_eq!((steps(&m, 1), steps(&m, 2)), (Some(vec![]), Some(vec![Key::Down])));
+                assert_eq!(answer_key(&m), Key::Enter);
+            }
+            // The startup dot reads the plain capture, before Claude writes a probe.
+            assert_eq!(asking("claude", plain), Some(claude(plain).unwrap().summary()));
+        }
+        let summary = |screen: &str| claude(screen).unwrap().summary();
+        let s = summary(claude346!("trust/linked.e.txt"));
+        assert!(s.starts_with(&format!("Accessing workspace: {root}/.worktrees/live-a Quick safety check")), "{s}");
+        let repo = format!(
+            "Security guide This folder is part of the repository at: {root} Saying yes trusts that whole repository, \
+             including anything added there later, and its settings can run commands."
+        );
+        assert!(s.ends_with(&repo), "{s}");
+        // Wrapped at 80 columns, or with its blank rows dropped, it says the same.
+        assert_eq!(summary(claude346!("trust/linked-80x24.e.txt")), s);
+        assert_eq!(summary(claude346!("trust/linked-80x20.e.txt")), s);
+        let r = summary(claude346!("trust/root.e.txt"));
+        assert!(r.starts_with(&format!("Accessing workspace: {root} Quick safety check")) && r.ends_with("Security guide"), "{r}");
+        for (plain, _, _) in screens {
+            let m = claude(plain).unwrap();
+            assert!(m.choices.iter().all(|c| !m.summary().contains(&c.label)), "{}", m.summary());
+        }
+        // The yes row highlighted is the same prompt, one Up from leaving.
+        let moved = claude346!("trust/linked.txt").replace(" ❯ No, exit", "   No, exit").replace(&format!("   {both}"), &format!(" ❯ {both}"));
+        let y = claude(&moved).expect("the yes row highlighted reads");
+        assert_eq!(y.choices.iter().find(|c| c.highlighted).map(|c| c.label.as_str()), Some(both));
+        assert!(same_prompt(&claude(claude346!("trust/linked.txt")).unwrap(), &y));
+        assert_eq!(steps(&y, 1), Some(vec![Key::Up]));
     }
 }

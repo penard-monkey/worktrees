@@ -1,0 +1,15 @@
+  [1mAsk[0m [1;7m Parcel [0m  Day   Submit
+
+  [2m│[0m The parcel is going to a flat on the fourth floor with a narrow stairwell
+  [2m│[0m and no lift, so the courier asked us to choose carefully. Which size of
+  [2m│[0m box should we send it in?
+  [38;5;153m❯[39m [38;5;246m1.[39m [38;5;153mSmall[39m
+       [38;5;246mEasier to carry up the narrow stairwell, and it fits through the door [39m
+       [38;5;246mwithout tilting, but the lamp would have to come apart first.[39m
+    [38;5;246m2.[39m Large
+       [38;5;246mEverything goes in one box with room for padding, but two people would [39m
+       [38;5;246mneed to carry it up four flights of stairs.[39m
+    [38;5;246m3. Type something else[39m
+[38;5;220m ↑ 1 more line [39m
+  [38;5;246m↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel[39m
+[38;5;244m──────────────────────────────────────────────────────────────────── w340-lane ─

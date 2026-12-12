@@ -1,0 +1,40 @@
+
+
+❯ Use AskUserQuestion once with ONE single-select question whose options carry
+  a preview: header Layout, question "Which layout should the status file
+  use?", options "Two columns" (preview: a two-line ASCII sketch "[ name ][
+  state ]" then "[ more ][ more  ]") and "One column" (preview: three lines
+  "name", "state", "more"). Each option has a one-line description. Nothing
+  else.
+  ⎿  Invalid tool parameters
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · Which layout should the status file use? (Two columns / One column)
+
+❯ Use AskUserQuestion once with TWO single-select questions. (1) header Parcel,
+  question "The parcel is going to a flat on the fourth floor with a narrow
+  stairwell and no lift, so the courier asked us to choose carefully. Which
+  size of box should we send it in?", options Small (description: "Easier to
+  carry up the narrow stairwell, and it fits through the door without tilting,
+  but the lamp would have to come apart first.") and Large (description:
+  "Everything goes in one box with room for padding, but two people would need
+  to carry it up four flights of stairs."). (2) header Day, question "Which day
+  should it arrive?", options Monday and Friday, each with a one-line
+  description. Nothing else.
+
+────────────────────────────────────────────────────────────────────────────────
+  Ask  Parcel   Day   Submit
+
+  │ The parcel is going to a flat on the fourth floor with a narrow stairwell
+  │ and no lift, so the courier asked us to choose carefully. Which size of
+  │ box should we send it in?
+  ❯ 1. Small
+       Easier to carry up the narrow stairwell, and it fits through the door
+       without tilting, but the lamp would have to come apart first.
+    2. Large
+       Everything goes in one box with room for padding, but two people would
+       need to carry it up four flights of stairs.
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel
+──────────────────────────────────────────────────────────────────── w340-lane ─

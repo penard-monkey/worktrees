@@ -1,0 +1,45 @@
+     · The parcel is going to a flat on the fourth floor with a narrow stairwell and no lift, so the courier asked us to
+     choose carefully. Which size of box should we send it in? → Large
+     · Which shape do you want? → Circle
+
+⏺ Your answers:
+
+  - Colour: Red
+  - Size: Large
+  - Shape: Circle
+
+  You chose a large box for the fourth-floor flat with a narrow stairwell and no lift. The courier asked for careful
+  sizing, so you may want to confirm that a large box fits up those stairs before sending it.
+
+✻ Baked for 2s · done 1:26 PM
+
+❯ Use AskUserQuestion once with ONE multiSelect question: header Toppings, question "Which toppings do you want on a
+  pizza?", options Cheese, Olives and Mushrooms, each with a one-line description. Nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which toppings do you want on a pizza? → Cheese, Olives, pineapple
+
+⏺ Your toppings are Cheese and Olives, plus pineapple, which wasn't one of the listed options. Mushrooms is not
+  selected.
+
+✻ Cooked for 1s · done 1:27 PM
+
+❯ Use AskUserQuestion once with TWO questions: (1) multiSelect, header Toppings, question "Which toppings do you want
+  on a pizza?", options Cheese, Olives and Mushrooms; (2) single-select, header Size, question "Which size do you
+  want?", options Small and Large. Each option has a one-line description. Nothing else.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Toppings   Size   Submit
+
+  Which toppings do you want on a pizza?
+  ❯ 1. [ ] Cheese
+           A layer of melted cheese.
+    2. [ ] Olives
+           Sliced olives scattered across the pizza.
+    3. [ ] Mushrooms
+           Sliced mushrooms baked on top.
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · Space to toggle · Esc to cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── w340-lane ─
