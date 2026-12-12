@@ -1366,7 +1366,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // nor the fix — so refuse here, with the one command that unblocks it.
     if !git::has_commits(&p.main_root) {
         ui.error("This repo has no commits yet — git cannot create a worktree off an unborn branch.");
-        ui.error(&format!("Make the first commit, then retry:  git -C {} commit --allow-empty -m \"Initial commit\"", p.main_root));
+        ui.error(&crate::commitident::remedy(&p.main_root, &[]).join("\n"));
         return 1;
     }
     if base.is_empty() {

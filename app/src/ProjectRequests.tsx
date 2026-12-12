@@ -4,7 +4,8 @@
 // ASKS with `request_project`; the person answers here: in the workspace's
 // Overview, and in the conversation that asked. Approve does the whole act in
 // one click (`project_request_approve`: the clone, the new repository or the
-// folder; registered; linked to the workspace with who asked). Edit… opens
+// folder; registered; linked to the workspace with who asked); a NEW project
+// first asks who its first commit is by (CommitIdentity.tsx). Edit… opens
 // the SAME dialog they would use themselves (Clone from URL…, New project…,
 // Add existing…), filled in from the request, for another name or folder.
 // Decline writes no project and no membership. A request whose project was
@@ -146,7 +147,7 @@ export function ProjectRequestsCard(props: {
                 </div>
               ) : (
                 <div className="prq-acts">
-                  <span className="prq-note">{busy ? "Working…" : `Approve ${r.kind === "clone" ? "clones it" : r.kind === "create" ? "makes it" : "adds it"} and adds it to ${props.wsName}.`}</span>
+                  <span className="prq-note">{busy ? "Working…" : `Approve ${r.kind === "clone" ? "clones it" : r.kind === "create" ? "asks who its commits are by, makes it" : "adds it"} and adds it to ${props.wsName}.`}</span>
                   <button className="ctrl sm" data-testid="ws-request-decline" disabled={busy} onClick={() => props.decline(r)}>Decline</button>
                   <button className="ctrl sm" data-testid="ws-request-review" disabled={busy} title="Open the dialog, to pick another name or folder" onClick={() => props.review(r)}>Edit…</button>
                   <button className="ctrl sm prq-review" data-testid="ws-request-approve" disabled={busy} onClick={() => props.approve(r)}>Approve</button>

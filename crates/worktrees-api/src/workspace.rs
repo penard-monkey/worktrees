@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use worktrees_core::{git, harness, provider, store, sysclock, tmux, Project};
+use worktrees_core::{commitident, git, harness, provider, store, sysclock, tmux, Project};
 
 use crate::log::log as applog;
 use crate::projects::{project_roots, read_projects};
@@ -400,7 +400,19 @@ pub fn expand_home(p: &str) -> PathBuf {
 /// Everything after the mkdir is the EXISTING path: `init_repo` (git init +
 /// empty first commit + `add_project`), so a project created here is the same
 /// object as one added from disk.
-pub fn create_project(ctx: &Ctx, location: String, name: String) -> Result<Workspace, String> {
+///
+/// The first commit is by `author_name` and `author_email`, written to the new
+/// repository's own config (`commitident`): a new folder has no identity of its
+/// own, so without them nothing is made, and the global git identity is never
+/// used in their place.
+pub fn create_project(
+    ctx: &Ctx,
+    location: String,
+    name: String,
+    author_name: Option<String>,
+    author_email: Option<String>,
+) -> Result<Workspace, String> {
+    let given = commitident::given(author_name.as_deref(), author_email.as_deref())?;
     let name = name.trim();
     valid_project_name(name)?;
     let loc = location.trim();
@@ -429,6 +441,8 @@ pub fn create_project(ctx: &Ctx, location: String, name: String) -> Result<Works
             format!("{} already exists — pick another name or location.", target.display())
         });
     }
+    // Asked before the mkdir: a refusal leaves nothing behind.
+    let ident = given.ok_or_else(|| format!("{}. Nothing was made.", commitident::NO_IDENT))?;
     std::fs::create_dir_all(&target).map_err(|e| {
         applog("error", &format!("create_project mkdir {}: {e}", target.display()));
         format!("cannot create {}: {e}", target.display())
@@ -438,7 +452,7 @@ pub fn create_project(ctx: &Ctx, location: String, name: String) -> Result<Works
     // A failure here leaves the (empty) directory behind ON PURPOSE: removing a
     // path we have just been told we cannot fully write to is the wrong instinct,
     // and the message says where it is so the user can finish or delete it.
-    let ws = init_repo(ctx, dir.clone()).map_err(|e| {
+    let ws = init_repo_as(ctx, dir.clone(), Some(ident), true).map_err(|e| {
         applog("error", &format!("create_project init {dir}: {e}"));
         format!("created {dir}, but setting it up as a git repo failed: {e}")
     })?;
@@ -605,37 +619,124 @@ pub fn clone_cancel(id: String) -> Result<bool, String> {
 /// the user does (new worktree) fails on an invalid object name.
 /// `--allow-empty` keeps it a pure bootstrap — it permits an empty commit rather
 /// than demanding one, so the seeded `.gitignore` (below) rides along in it.
-pub fn init_repo(ctx: &Ctx, dir: String) -> Result<Workspace, String> {
+///
+/// The commit is by `author_name`/`author_email`, unless the repository
+/// already has its own `user.email` ([`bootstrap`]).
+pub fn init_repo(ctx: &Ctx, dir: String, author_name: Option<String>, author_email: Option<String>) -> Result<Workspace, String> {
+    let given = commitident::given(author_name.as_deref(), author_email.as_deref())?;
+    init_repo_as(ctx, dir, given, false)
+}
+
+/// `new`: `dir` is a folder this call just made ([`bootstrap`]).
+fn init_repo_as(ctx: &Ctx, dir: String, given: Option<commitident::Ident>, new: bool) -> Result<Workspace, String> {
     if !Path::new(&dir).is_dir() {
         return Err(format!("{dir} is not a directory"));
     }
     crate::projects::forbid_new_path(&project_roots(ctx), Path::new(&dir))?;
     worktrees_core::wsfolder::refuse_project(Path::new(&dir), ctx.workspaces_dir())?;
-    if !git::git_ok(&dir, &["rev-parse", "--is-inside-work-tree"]) {
-        git::git_status_captured(&dir, &["init"]).map_err(|e| {
-            applog("error", &format!("git init failed in {dir}: {e}"));
-            e
-        })?;
-    }
     if !git::has_commits(&dir) {
-        // Only on the bootstrap path: a repo we are about to make the FIRST
-        // commit in is one nobody has opinions about yet. A repo that already
-        // has history is the user's, and seeding files into it is uninvited.
-        if seed_gitignore(&dir)? {
-            git::git_status_captured(&dir, &["add", ".gitignore"])?;
-        }
-        first_commit(&dir)?;
+        bootstrap(Path::new(&dir), new, given, &[]).inspect_err(|e| applog("error", &format!("init_repo {dir}: {e}")))?;
     }
     add_project(ctx, dir).map(|a| a.workspace)
 }
 
-/// Bootstrap commit for a repo that IS tracked but has an unborn HEAD.
-pub fn create_initial_commit(ctx: &Ctx, repo: String) -> Result<Workspace, String> {
+/// Make `dir` a repository with a first commit: decide who it is by
+/// (`commitident::needed`, BEFORE anything is written: a refusal leaves the
+/// folder as it was), `git init` it when it is not a repository yet, write the
+/// given identity to its own config, seed the `.gitignore` and commit. Every
+/// git call runs under `env` (empty in the app; a test's isolated HOME).
+/// `init_repo`, `create_project` and a project request's approve all come
+/// here, so a new repository is made one way.
+///
+/// `new`: `dir` is a folder the caller just made. It is always `git init`ed
+/// and always needs the given identity: a folder inside some other checkout
+/// would otherwise read as that checkout, and its config as the new one's.
+pub(crate) fn bootstrap(dir: &Path, new: bool, given: Option<commitident::Ident>, env: &commitident::GitEnv) -> Result<(), String> {
+    let ident = if new {
+        Some(given.ok_or_else(|| commitident::NO_IDENT.to_string()))
+            .transpose()
+    } else {
+        commitident::needed(dir, given, env)
+    }
+    .map_err(|e| format!("{e}. Nothing was made."))?;
+    let git_in = |args: &[&str]| -> Result<(), String> {
+        let mut c = worktrees_core::childenv::command("git");
+        c.arg("-C").arg(dir).args(args);
+        for (k, v) in env {
+            match v {
+                Some(v) => c.env(k, v),
+                None => c.env_remove(k),
+            };
+        }
+        let out = c.output().map_err(|e| format!("git: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    };
+    if new || git_in(&["rev-parse", "--is-inside-work-tree"]).is_err() {
+        git_in(&["init", "-q"])?;
+    }
+    if let Some(i) = &ident {
+        commitident::write_local(dir, i, env)?;
+    }
+    // Only on the bootstrap path: a repo we are about to make the FIRST
+    // commit in is one nobody has opinions about yet. A repo that already
+    // has history is the user's, and seeding files into it is uninvited.
+    if seed_gitignore(&dir.to_string_lossy())? {
+        git_in(&["add", ".gitignore"])?;
+    }
+    commitident::first_commit(dir, env)
+}
+
+/// Bootstrap commit for a repo that IS tracked but has an unborn HEAD: by
+/// `author_name`/`author_email`, written to its own config, unless it has its
+/// own `user.email` already (`commitident::needed`).
+pub fn create_initial_commit(
+    ctx: &Ctx,
+    repo: String,
+    author_name: Option<String>,
+    author_email: Option<String>,
+) -> Result<Workspace, String> {
     if git::has_commits(&repo) {
         return list_workspace(ctx);
     }
-    first_commit(&repo)?;
+    let given = commitident::given(author_name.as_deref(), author_email.as_deref())?;
+    let dir = Path::new(&repo);
+    let ident = commitident::needed(dir, given, &[]).map_err(|e| format!("{e}. Nothing was committed."))?;
+    if let Some(i) = &ident {
+        commitident::write_local(dir, i, &[])?;
+    }
+    commitident::first_commit(dir, &[]).inspect_err(|e| applog("error", &format!("initial commit failed in {repo}: {e}")))?;
     list_workspace(ctx)
+}
+
+/// `commit_identities`' answer: what the New project dialog offers (none of
+/// it preselected), and, for `repo`, the identity its own config holds.
+#[derive(Serialize)]
+pub struct Identities {
+    pub choices: Vec<commitident::Choice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<commitident::Local>,
+}
+
+/// The identities a new project's first commit could be by: each one a
+/// registered project's own config holds, and the global one
+/// (`commitident::choices`), over the caller's projects. With `repo`, also
+/// that repository's own identity, so a client asks only when it has none.
+pub fn commit_identities(ctx: &Ctx, repo: Option<String>) -> Result<Identities, String> {
+    let reg = worktrees_core::registry::read_lenient();
+    let projects: Vec<(String, String)> = read_projects(ctx)
+        .into_iter()
+        .map(|root| {
+            let name = reg.by_root(&root).map(|e| e.name.clone()).unwrap_or_else(|| root.rsplit('/').next().unwrap_or(&root).to_string());
+            (name, root)
+        })
+        .collect();
+    let choices = commitident::choices(&projects, &[]);
+    let local = repo.filter(|r| !r.trim().is_empty()).map(|r| commitident::local(Path::new(&r), &[]));
+    Ok(Identities { choices, local })
 }
 
 /// The `.gitignore` a project created HERE starts with. Returns whether it was
@@ -668,16 +769,6 @@ pub fn seed_gitignore(dir: &str) -> Result<bool, String> {
         format!("cannot write {}: {e}", path.display())
     })?;
     Ok(true)
-}
-
-/// The bootstrap commit. Git refuses to commit without an identity, and its
-/// stderr says exactly which `git config` line is missing — pass it through
-/// rather than paraphrasing.
-pub fn first_commit(dir: &str) -> Result<(), String> {
-    git::git_status_captured(dir, &["commit", "--allow-empty", "-m", "Initial commit"]).map_err(|e| {
-        applog("error", &format!("initial commit failed in {dir}: {e}"));
-        e
-    })
 }
 
 /// The live sessions of a registered project's places, with the agent each

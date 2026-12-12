@@ -26,6 +26,7 @@ pub mod codextrust;
 pub mod claude_usage;
 pub mod clone;
 pub mod codex_usage;
+pub mod commitident;
 pub mod codexmcp;
 pub mod derive;
 pub mod diag;

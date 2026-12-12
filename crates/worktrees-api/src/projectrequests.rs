@@ -213,52 +213,15 @@ pub struct ApproveOpts<'a> {
     pub cancel: &'a std::sync::atomic::AtomicBool,
     /// Tests only: a `file://` origin stands in for the network ([`vet`]).
     pub file_urls: bool,
+    /// Who a new repository's first commit is by, written to its own config
+    /// (`commitident`). A `create` without it is refused before anything is
+    /// made; the global git identity is never used in its place.
+    pub ident: Option<worktrees_core::commitident::Ident>,
     /// Tests only: the environment of the git calls that make a new
-    /// repository (`None` removes a variable), so a test gives its commit an
-    /// identity, or takes it away, without touching the process's own.
-    /// Empty in the app: the person's git, as it is.
+    /// repository (`None` removes a variable), so a test gives git a HOME and
+    /// a global config of its own. Empty in the app: the person's git, as it
+    /// is.
     pub git_env: Vec<(String, Option<String>)>,
-}
-
-/// One git call of a new repository's setup, under `env`.
-fn git_in(dir: &Path, args: &[&str], env: &[(String, Option<String>)]) -> Result<String, String> {
-    let mut c = worktrees_core::childenv::command("git");
-    c.arg("-C").arg(dir).args(args);
-    for (k, v) in env {
-        match v {
-            Some(v) => c.env(k, v),
-            None => c.env_remove(k),
-        };
-    }
-    let out = c.output().map_err(|e| format!("git: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
-}
-
-/// The refusal when git has no identity to make a new repository's first
-/// commit with. Asked BEFORE anything is made, the way the commit will ask
-/// (`git var` for the author and the committer, from the folder the new one
-/// goes into), and never answered by inventing one: the commit is the
-/// person's.
-const NO_IDENT: &str = "git has no name and email to make the first commit with: set them with `git config --global user.name \"Your Name\"` and `git config --global user.email you@example.com`, then Approve again. Nothing was made.";
-
-fn has_ident(near: &Path, env: &[(String, Option<String>)]) -> Result<(), String> {
-    let mut at = near.to_path_buf();
-    while !at.is_dir() {
-        match at.parent() {
-            Some(up) => at = up.to_path_buf(),
-            None => break,
-        }
-    }
-    for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
-        if git_in(&at, &["var", who], env).is_err() {
-            return Err(NO_IDENT.into());
-        }
-    }
-    Ok(())
 }
 
 /// Approve request `req` of workspace `id` in one act: the clone (into
@@ -312,7 +275,9 @@ pub fn approve_in(f: &Files, workspaces_dir: &Path, id: &str, req: &str, o: &App
         }
         (projreq::State::Pending, projreq::What::Create { name }) => {
             let target = new_target(f, workspaces_dir, &reg, &loc, name)?;
-            has_ident(&target, &o.git_env)?;
+            // A new folder has no identity of its own: asked before anything
+            // is made, never taken from the global config.
+            let ident = o.ident.clone().ok_or_else(|| format!("{}. Nothing was made.", worktrees_core::commitident::NO_IDENT))?;
             if let Some(up) = target.parent() {
                 std::fs::create_dir_all(up).map_err(|e| format!("cannot create {}: {e}", up.display()))?;
             }
@@ -325,12 +290,7 @@ pub fn approve_in(f: &Files, workspaces_dir: &Path, id: &str, req: &str, o: &App
                 if tests::FAIL_SETUP.with(|f| f.get()) {
                     return Err("the test's failure".into());
                 }
-                let env = &o.git_env;
-                git_in(&target, &["init", "-q"], env)?;
-                if crate::workspace::seed_gitignore(&dir)? {
-                    git_in(&target, &["add", ".gitignore"], env)?;
-                }
-                git_in(&target, &["commit", "-q", "--allow-empty", "-m", "Initial commit"], env).map(|_| ())
+                crate::workspace::bootstrap(&target, true, Some(ident), &o.git_env)
             })();
             if let Err(e) = made {
                 let _ = std::fs::remove_dir_all(&target);
@@ -373,7 +333,17 @@ pub fn project_requests(ctx: &Ctx, id: String) -> Result<serde_json::Value, Stri
 /// rules rewritten (`workspacechats::write_live_rules_at`), so its running
 /// chats read the project at once. `location` is the client's default folder
 /// for a clone or a new project; absent, the engine's (`default_location`).
-pub fn project_request_approve(ctx: &Ctx, id: String, req: String, location: Option<String>) -> Result<Approved, String> {
+/// `author_name`/`author_email` are who a new repository's first commit is
+/// by (a `create` needs them; a clone or an add ignores them).
+pub fn project_request_approve(
+    ctx: &Ctx,
+    id: String,
+    req: String,
+    location: Option<String>,
+    author_name: Option<String>,
+    author_email: Option<String>,
+) -> Result<Approved, String> {
+    let ident = worktrees_core::commitident::given(author_name.as_deref(), author_email.as_deref())?;
     let f = Files::of(ctx);
     let r = projreq::find_at(&f.ws, &id, &req)?;
     let policy = match &r.what {
@@ -385,6 +355,7 @@ pub fn project_request_approve(ctx: &Ctx, id: String, req: String, location: Opt
         clone: worktrees_core::clone::CloneOpts { policy, ..Default::default() },
         cancel: &std::sync::atomic::AtomicBool::new(false),
         file_urls: false,
+        ident,
         git_env: Vec::new(),
     };
     let done = approve_in(&f, ctx.workspaces_dir(), &id, &req, &o)?;
@@ -585,7 +556,7 @@ mod tests {
         let into = d.join("code");
         let loc = into.to_string_lossy().into_owned();
         let no = std::sync::atomic::AtomicBool::new(false);
-        let o = ApproveOpts { location: Some(&loc), clone: Default::default(), cancel: &no, file_urls: true, git_env: ident() };
+        let o = ApproveOpts { location: Some(&loc), clone: Default::default(), cancel: &no, file_urls: true, ident: Some(tester()), git_env: git_env(&d) };
         let go = |id: &str| approve_in(&f, &wsdir, &w, id, &o);
         // A clone (a local origin stands in for the network).
         let r = ask(projreq::What::Clone { url: format!("file://{}", origin.display()), name: Some("potluck-player".into()) });
@@ -620,24 +591,21 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
-    /// A commit identity for the test's own git calls: a CI runner has none.
-    fn ident() -> Vec<(String, Option<String>)> {
-        ["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"].iter().map(|k| (k.to_string(), Some("t".into())))
-            .chain(["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"].iter().map(|k| (k.to_string(), Some("t@t".into()))))
-            .collect()
+    /// Who the tests' new repositories are by.
+    fn tester() -> worktrees_core::commitident::Ident {
+        worktrees_core::commitident::Ident { name: "T Tester".into(), email: "t@t".into() }
     }
 
-    /// A person whose git has no identity (a fresh Mac, a CI runner) is told
-    /// how to set one, and nothing is made; the identity is never invented.
-    /// `user.useConfigOnly` stops git guessing one from the host, so the case
-    /// is the same on every machine.
-    #[test]
-    fn a_new_repository_with_no_git_identity_is_refused_before_anything_is_made() {
-        let x = World::new("ident");
-        let home = x.d.join("home");
+    /// The environment of a test's new-repository git calls: a HOME and a
+    /// global config of the test's own under `d` (never the developer's),
+    /// no system config, and no identity variables from the shell.
+    fn git_env(d: &Path) -> Vec<(String, Option<String>)> {
+        let home = d.join("home");
         fs::create_dir_all(&home).unwrap();
         let global = home.join("gitconfig");
-        fs::write(&global, "[user]\n\tuseConfigOnly = true\n").unwrap();
+        if !global.exists() {
+            fs::write(&global, "").unwrap();
+        }
         let mut env: Vec<(String, Option<String>)> = vec![
             ("GIT_CONFIG_GLOBAL".into(), Some(global.to_string_lossy().into_owned())),
             ("GIT_CONFIG_NOSYSTEM".into(), Some("1".into())),
@@ -647,15 +615,43 @@ mod tests {
         for k in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"] {
             env.push((k.into(), None));
         }
+        env
+    }
+
+    /// A new repository's first commit is by the identity the approver gave,
+    /// never the global one (the owner's rule, 2026-12-11): with none given
+    /// it is refused and nothing is made, though the global config HAS an
+    /// identity; with one, the new repository's own config holds it, the
+    /// first commit's author and committer are it, and the global config is
+    /// not written.
+    #[test]
+    fn a_new_repository_is_by_the_identity_given_never_the_global_one() {
+        let x = World::new("ident");
+        let env = git_env(&x.d);
+        let global = x.d.join("home/gitconfig");
+        fs::write(&global, "[user]\n\tname = G Global\n\temail = g@g\n").unwrap();
+        let before = fs::read(&global).unwrap();
         let r = x.record(projreq::What::Create { name: "tidy".into() });
-        let e = x.approve_env(&r.id, false, env.clone()).unwrap_err();
-        assert!(e.contains("git has no name and email") && e.contains("Nothing was made"), "{e}");
+        let e = x.approve_as(&r.id, None, env.clone()).unwrap_err();
+        assert!(e.contains("give a name and an email") && e.contains("Nothing was made"), "{e}");
         assert!(!x.d.join("code").exists(), "nothing made, not even the folder");
         assert_eq!(x.state(&r.id), projreq::State::Pending);
-        // With an identity in that same git, it is made.
-        fs::write(&global, "[user]\n\tuseConfigOnly = true\n\tname = P\n\temail = p@p\n").unwrap();
-        let done = x.approve_env(&r.id, false, env).unwrap();
-        assert!(worktrees_core::git::has_commits(&done.root));
+        let done = x.approve_as(&r.id, Some(tester()), env.clone()).unwrap();
+        let read = |args: &[&str]| {
+            let mut c = Command::new("git");
+            c.arg("-C").arg(&done.root).args(args);
+            for (k, v) in &env {
+                match v {
+                    Some(v) => c.env(k, v),
+                    None => c.env_remove(k),
+                };
+            }
+            String::from_utf8_lossy(&c.output().unwrap().stdout).trim().to_string()
+        };
+        assert_eq!(read(&["config", "--local", "user.email"]), "t@t");
+        assert_eq!(read(&["config", "--local", "user.name"]), "T Tester");
+        assert_eq!(read(&["log", "-1", "--format=%an|%ae|%cn|%ce|%s"]), "T Tester|t@t|T Tester|t@t|Initial commit");
+        assert_eq!(fs::read(&global).unwrap(), before, "the global config is never written");
     }
 
     pub(super) use std::cell::Cell;
@@ -692,14 +688,21 @@ mod tests {
             projreq::add_by_at(&self.f.ws, &self.w, "01CHAT", None, what, "needed".into()).unwrap().0
         }
         fn approve(&self, id: &str, file_urls: bool) -> Result<Approved, String> {
-            let loc = self.d.join("code").to_string_lossy().into_owned();
-            let no = std::sync::atomic::AtomicBool::new(false);
-            self.approve_env(id, file_urls, ident())
+            self.approve_opts(id, file_urls, Some(tester()), git_env(&self.d))
         }
-        fn approve_env(&self, id: &str, file_urls: bool, git_env: Vec<(String, Option<String>)>) -> Result<Approved, String> {
+        fn approve_as(&self, id: &str, ident: Option<worktrees_core::commitident::Ident>, git_env: Vec<(String, Option<String>)>) -> Result<Approved, String> {
+            self.approve_opts(id, false, ident, git_env)
+        }
+        fn approve_opts(
+            &self,
+            id: &str,
+            file_urls: bool,
+            ident: Option<worktrees_core::commitident::Ident>,
+            git_env: Vec<(String, Option<String>)>,
+        ) -> Result<Approved, String> {
             let loc = self.d.join("code").to_string_lossy().into_owned();
             let no = std::sync::atomic::AtomicBool::new(false);
-            approve_in(&self.f, &self.wsdir, &self.w, id, &ApproveOpts { location: Some(&loc), clone: Default::default(), cancel: &no, file_urls, git_env })
+            approve_in(&self.f, &self.wsdir, &self.w, id, &ApproveOpts { location: Some(&loc), clone: Default::default(), cancel: &no, file_urls, ident, git_env })
         }
         fn state(&self, id: &str) -> projreq::State {
             projreq::find_at(&self.f.ws, &self.w, id).unwrap().state
