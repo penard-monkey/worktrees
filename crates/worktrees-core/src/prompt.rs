@@ -418,8 +418,10 @@ pub fn claude(screen: &str) -> Option<Modal> {
     let amendable = esc_cancels(foot);
     let (kind, end) = if let Some(at) = select_footer(&rows, last) {
         (Kind::Question, at)
-    } else if amendable || foot.starts_with("Enter to confirm") || foot.starts_with("enter to confirm") {
-        // 2.1.340's folder-trust prompt says `enter to confirm · esc to cancel`.
+    } else if amendable || foot.starts_with("Enter to confirm") {
+        // From 2.1.340 the folder-trust prompt's `enter to confirm · esc to
+        // cancel` are question hints (`select_footer`), so it reads as a
+        // question and becomes a permission below, as it has no `Ask` head.
         (Kind::Permission, last)
     } else if numbered(&rows[last]).is_some() {
         (Kind::Question, last + 1)
@@ -6088,5 +6090,64 @@ mod tests {
 
         assert!(claude(&claude341!("form/first.txt").replace("enter to select", "enter to wander")).is_none());
         assert!(claude(&claude341!("permission/bash.txt").replace("tab to amend", "tab to wander")).is_none());
+    }
+
+    macro_rules! claude346 {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.346/", $name))
+        };
+    }
+
+    /// Claude 2.1.346's folder-trust prompt (fixtures `2.1.346/trust/`). At a
+    /// repository's root it is 2.1.340's. In a linked worktree it adds three
+    /// rows above the choices, the repository's root and what a yes trusts,
+    /// and its yes is "Yes, I trust this folder and its repository". Leaving
+    /// is the chat's to answer, trusting either is the host's, the summary
+    /// carries the repository rows, and the startup dot reads both.
+    #[test]
+    fn claude_2_1_346_trust_in_a_linked_worktree_names_its_repository() {
+        let root = "/private/tmp/claude-501/w346/repo";
+        let both = "Yes, I trust this folder and its repository";
+        let screens = [
+            (claude346!("trust/root.txt"), claude346!("trust/root.e.txt"), "Yes, I trust this folder"),
+            (claude346!("trust/linked.txt"), claude346!("trust/linked.e.txt"), both),
+            (claude346!("trust/linked-80x24.txt"), claude346!("trust/linked-80x24.e.txt"), both),
+            // A pane shorter than the prompt: Claude drops its blank rows.
+            (claude346!("trust/linked-80x20.txt"), claude346!("trust/linked-80x20.e.txt"), both),
+        ];
+        for (plain, styled, yes) in screens {
+            for screen in [plain, styled] {
+                let m = claude(screen).expect("2.1.346's trust prompt reads");
+                assert_eq!(m.kind, Kind::Permission);
+                assert_eq!(labels(&m), vec![("No, exit", true, None), (yes, false, Some(HostOnly::Widens))]);
+                assert_eq!((steps(&m, 1), steps(&m, 2)), (Some(vec![]), Some(vec![Key::Down])));
+                assert_eq!(answer_key(&m), Key::Enter);
+            }
+            // The startup dot reads the plain capture, before Claude writes a probe.
+            assert_eq!(asking("claude", plain), Some(claude(plain).unwrap().summary()));
+        }
+        let summary = |screen: &str| claude(screen).unwrap().summary();
+        let s = summary(claude346!("trust/linked.e.txt"));
+        assert!(s.starts_with(&format!("Accessing workspace: {root}/.worktrees/live-a Quick safety check")), "{s}");
+        let repo = format!(
+            "Security guide This folder is part of the repository at: {root} Saying yes trusts that whole repository, \
+             including anything added there later, and its settings can run commands."
+        );
+        assert!(s.ends_with(&repo), "{s}");
+        // Wrapped at 80 columns, or with its blank rows dropped, it says the same.
+        assert_eq!(summary(claude346!("trust/linked-80x24.e.txt")), s);
+        assert_eq!(summary(claude346!("trust/linked-80x20.e.txt")), s);
+        let r = summary(claude346!("trust/root.e.txt"));
+        assert!(r.starts_with(&format!("Accessing workspace: {root} Quick safety check")) && r.ends_with("Security guide"), "{r}");
+        for (plain, _, _) in screens {
+            let m = claude(plain).unwrap();
+            assert!(m.choices.iter().all(|c| !m.summary().contains(&c.label)), "{}", m.summary());
+        }
+        // The yes row highlighted is the same prompt, one Up from leaving.
+        let moved = claude346!("trust/linked.txt").replace(" ❯ No, exit", "   No, exit").replace(&format!("   {both}"), &format!(" ❯ {both}"));
+        let y = claude(&moved).expect("the yes row highlighted reads");
+        assert_eq!(y.choices.iter().find(|c| c.highlighted).map(|c| c.label.as_str()), Some(both));
+        assert!(same_prompt(&claude(claude346!("trust/linked.txt")).unwrap(), &y));
+        assert_eq!(steps(&y, 1), Some(vec![Key::Up]));
     }
 }
