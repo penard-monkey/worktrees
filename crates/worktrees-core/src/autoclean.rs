@@ -15,9 +15,9 @@
 //!   The agent's state and a draft are the caller's to fill, from the one
 //!   activity derivation and the draft scan the app's ✎ uses.
 //! - **The act** ([`act`]): keep a copy of `.planning/`, end the place's
-//!   sessions, `git worktree remove` WITHOUT `--force`, and post one message
-//!   to `(main)`'s log ([`SENDER`]), which the lane-notice hook reads to
-//!   `(main)`'s Claude at its next prompt ([`notices`]).
+//!   sessions, `git worktree remove`, and post one message to `(main)`'s log
+//!   ([`SENDER`]), which the lane-notice hook reads to `(main)`'s Claude at
+//!   its next prompt ([`notices`]).
 //!
 //! **Why the tip must EQUAL the merged head, not merely be merged.** A
 //! squash-merge writes a NEW commit on the base, so git can never say a
@@ -27,8 +27,26 @@
 //! after the PR, or a second round not yet pushed) is exactly the work a
 //! removal would strand, so it stays.
 //!
-//! Never: `--force` on the removal, `branch -D` (or any branch deletion), a
-//! remote branch, another project, `(main)`, a pinned place, a session that
+//! **`--force` only past checked-out submodules** (the owner's choice of
+//! 2026-12-12). git refuses to remove any worktree with a checked-out
+//! submodule (`validate_no_submodules`; measured on 2.54.0), and every lane of
+//! a repository whose lanes run `git submodule update --init` has one. The
+//! plain removal is tried first. Only when git refuses it, a submodule is
+//! checked out by git's own test ([`has_submodules`]) and the worktree is not
+//! locked, and only once everything a single `--force` skips is proved here
+//! ([`may_force`]), is it retried once with `--force`. That flag skips
+//! two checks: the submodule one and git's status check, which is re-run
+//! here with git's own arguments. A lock still stops it, and validation
+//! still runs. It also deletes every repository under the worktree's admin
+//! `modules/`, so each must hold nothing of its own: no commit that no
+//! remote-tracking branch or tag has ([`SubProblem::Commits`]). A
+//! submodule's HEAD must be the commit the merged tree records. Measured:
+//! with a local branch's commit inside the submodule and its HEAD back at
+//! the recorded commit, the superproject's status is clean, so status alone
+//! would have let `--force` delete that commit.
+//!
+//! Never: two `--force`s (past a lock), `branch -D` (or any branch deletion),
+//! a remote branch, another project, `(main)`, a pinned place, a session that
 //! was ADOPTED by pane cwd (killing it takes a whole session nobody named), or
 //! a place whose project declares a compose stack (its teardown is `down -v`,
 //! which deletes volumes).
@@ -93,7 +111,8 @@ pub struct Facts {
     pub born: Option<i64>,
     pub merged: Option<Merged>,
     /// `git status --porcelain` lines: modified, staged and untracked files
-    /// that are not ignored.
+    /// that are not ignored, and a submodule whose commit moved. A
+    /// submodule's own files are [`Facts::submodule`]'s.
     pub dirty: usize,
     /// The place's agents, by the one activity derivation (the most active).
     pub agent: State,
@@ -108,11 +127,56 @@ pub struct Facts {
     pub canonical: String,
     /// The project declares a `[compose]` stack.
     pub compose: bool,
-    /// `git worktree lock`ed: git refuses its removal without `--force`.
+    /// `git worktree lock`ed: git refuses its removal even with one
+    /// `--force`, and auto-clean never passes two.
     pub locked: bool,
-    /// A submodule is checked out in it: git refuses its removal without
-    /// `--force` (measured on git 2.54.0; an uninitialized one is fine).
-    pub submodules: bool,
+    /// The first thing a forced removal would lose in a submodule, or in a
+    /// repository under the worktree's admin `modules/` ([`submodule_problem`]):
+    /// `(its path, what)`.
+    pub submodule: Option<(String, SubProblem)>,
+}
+
+/// What a submodule holds that a forced removal would lose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubProblem {
+    /// Modified, staged or untracked files in its tree.
+    Dirty { files: usize },
+    /// Its HEAD is not the commit the place's HEAD (the merged tree) records
+    /// for it. `None`: there is no HEAD, or the tree records none.
+    Head { head: Option<String>, recorded: Option<String> },
+    /// A commit that only this repository has: reachable from its HEAD, a
+    /// local branch or the stash, and from no remote-tracking branch or tag.
+    /// The removal deletes the repository.
+    Commits { commit: String },
+    /// git could not read it, or the admin `modules/` holds something that is
+    /// not a repository.
+    Unread(String),
+}
+
+impl SubProblem {
+    fn key(&self) -> &'static str {
+        match self {
+            SubProblem::Dirty { .. } => "submodule-dirty",
+            SubProblem::Head { .. } => "submodule-head",
+            SubProblem::Commits { .. } => "submodule-commits",
+            SubProblem::Unread(_) => "submodule-unread",
+        }
+    }
+
+    fn why(&self) -> String {
+        match self {
+            SubProblem::Dirty { files } => format!("has {files} changed or untracked file{}", if *files == 1 { "" } else { "s" }),
+            SubProblem::Head { head, recorded } => format!(
+                "is at {} where the place's HEAD records {}",
+                head.as_deref().map_or("no commit", short),
+                recorded.as_deref().map_or("no commit", short)
+            ),
+            SubProblem::Commits { commit } => {
+                format!("holds commit {} that no remote-tracking branch or tag has, and removing the worktree deletes that repository", short(commit))
+            }
+            SubProblem::Unread(e) => format!("could not be read: {e}"),
+        }
+    }
 }
 
 /// Why a place was left alone. One per condition.
@@ -137,7 +201,9 @@ pub enum Refusal {
     Adopted { session: String },
     Compose,
     Locked,
-    Submodules,
+    /// A submodule would lose something to the forced removal its checkout
+    /// needs (`path` is relative to the place, or the module's name).
+    Submodule { path: String, problem: SubProblem },
     Planning(String),
     /// `git worktree remove` refused, or the tree changed after the session
     /// was closed.
@@ -166,7 +232,7 @@ impl Refusal {
             Refusal::Adopted { .. } => "adopted",
             Refusal::Compose => "compose",
             Refusal::Locked => "locked",
-            Refusal::Submodules => "submodules",
+            Refusal::Submodule { problem, .. } => problem.key(),
             Refusal::Planning(_) => "planning",
             Refusal::Remove(_) => "remove",
         }
@@ -193,8 +259,8 @@ impl Refusal {
             Refusal::Terminal { open } => format!("{open} dock terminal{} open in it", if *open == 1 { " is" } else { "s are" }),
             Refusal::Adopted { session } => format!("its live session {session} was adopted, not named by worktrees, and closing it would end that whole session"),
             Refusal::Compose => "its project declares a compose stack, whose teardown deletes volumes".into(),
-            Refusal::Locked => "it is locked (git worktree lock), and git removes a locked worktree only with --force".into(),
-            Refusal::Submodules => "a submodule is checked out in it, and git removes such a worktree only with --force, which auto-clean never passes".into(),
+            Refusal::Locked => "it is locked (git worktree lock), and git removes a locked worktree only with two --force, which auto-clean never passes".into(),
+            Refusal::Submodule { path, problem } => format!("submodule {path} {}", problem.why()),
             Refusal::Planning(e) => format!(".planning/ could not be kept: {e}"),
             Refusal::Remove(e) => format!("the worktree was not removed: {e}"),
         }
@@ -230,20 +296,22 @@ pub fn decide(f: &Facts) -> Result<(), Refusal> {
         (Some(b), Some(at)) if b > 0 && b < at => {}
         _ => return Err(Refusal::Reopened { pr: m.number }),
     }
+    // Before the tree's own files: a submodule whose commit moved also shows
+    // in the place's status, and this says which and why.
+    if let Some((path, problem)) = &f.submodule {
+        return Err(Refusal::Submodule { path: path.clone(), problem: problem.clone() });
+    }
     if f.dirty > 0 {
         return Err(Refusal::Dirty { files: f.dirty });
     }
     if f.compose {
         return Err(Refusal::Compose);
     }
-    // What `git worktree remove` would refuse without `--force`, asked
-    // BEFORE anything is closed, so a refusal never leaves a lane with its
-    // session ended and its tree kept.
+    // What the removal would refuse even with the one `--force` a checked-out
+    // submodule gets, asked BEFORE anything is closed, so a refusal never
+    // leaves a lane with its session ended and its tree kept.
     if f.locked {
         return Err(Refusal::Locked);
-    }
-    if f.submodules {
-        return Err(Refusal::Submodules);
     }
     if let Some(s) = f.session.as_deref().filter(|s| *s != f.canonical) {
         return Err(Refusal::Adopted { session: s.to_string() });
@@ -262,10 +330,18 @@ pub fn decide(f: &Facts) -> Result<(), Refusal> {
 
 // ── the reading ─────────────────────────────────────────────────────────────
 
-/// The changed, staged and untracked (non-ignored) files of the tree at `dir`.
-/// `None` when git cannot say, which [`gather`] counts as dirty.
+/// The changed, staged and untracked (non-ignored) files of the tree at `dir`,
+/// and a submodule whose commit moved (`--ignore-submodules=dirty`, which
+/// also overrides an `ignore = all` a repository's `.gitmodules` may set). A
+/// submodule's own files are [`submodule_problem`]'s. `None` when git cannot
+/// say, which [`gather`] counts as dirty.
 pub fn dirty_files(dir: &str) -> Option<usize> {
-    let out = git::git(dir, &["status", "--porcelain", "--untracked-files=normal"]).ok()?;
+    status_lines(dir, "--ignore-submodules=dirty")
+}
+
+/// `git status --porcelain` lines in `dir`, untracked files listed.
+fn status_lines(dir: &str, submodules: &str) -> Option<usize> {
+    let out = git::git(dir, &["status", "--porcelain", "--untracked-files=normal", submodules]).ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.trim().is_empty()).count())
 }
 
@@ -298,16 +374,201 @@ pub fn has_submodules(dir: &str, admin: Option<&Path>) -> bool {
     if admin.is_some_and(|a| a.join("modules").is_dir()) {
         return true;
     }
-    let Ok(out) = git::git(dir, &["ls-files", "--stage", "-z"]) else { return true };
-    if !out.status.success() {
-        return true;
+    let Some(names) = gitlinks(dir) else { return true };
+    names.iter().any(|name| std::fs::symlink_metadata(Path::new(dir).join(name).join(".git")).is_ok())
+}
+
+/// The submodule entries (gitlinks) of the index at `dir`, by name. `None`
+/// when git cannot say.
+fn gitlinks(dir: &str) -> Option<Vec<String>> {
+    let out = git::git(dir, &["ls-files", "--stage", "-z"]).ok().filter(|o| o.status.success())?;
+    Some(
+        out.stdout
+            .split(|b| *b == 0)
+            .filter_map(|e| std::str::from_utf8(e).ok())
+            .filter(|e| e.starts_with("160000 "))
+            .filter_map(|e| e.split_once('\t').map(|(_, name)| name.to_string()))
+            .collect(),
+    )
+}
+
+/// A checked-out submodule: its path relative to the place, where it is, and
+/// the commit its superproject's HEAD records for it.
+struct Sub {
+    rel: String,
+    abs: PathBuf,
+    recorded: Option<String>,
+}
+
+/// How deep submodules and the admin `modules/` folder are followed.
+const MAX_DEPTH: usize = 8;
+
+/// Every checked-out submodule under the tree at `dir`, nested ones too,
+/// parents first. Populated is git's own test: `<path>/.git` exists.
+fn checked_out(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Sub>) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err(format!("submodules nest deeper than {MAX_DEPTH} under {}", if rel.is_empty() { "the place" } else { rel }));
     }
-    out.stdout
-        .split(|b| *b == 0)
-        .filter_map(|e| std::str::from_utf8(e).ok())
-        .filter(|e| e.starts_with("160000 "))
-        .filter_map(|e| e.split_once('\t').map(|(_, name)| name))
-        .any(|name| std::fs::symlink_metadata(Path::new(dir).join(name).join(".git")).is_ok())
+    let d = dir.to_string_lossy();
+    let names = gitlinks(&d).ok_or_else(|| format!("git could not list the submodules of {}", if rel.is_empty() { "the place" } else { rel }))?;
+    for name in names {
+        let abs = dir.join(&name);
+        if std::fs::symlink_metadata(abs.join(".git")).is_err() {
+            continue;
+        }
+        let recorded = git::git_out(&d, &["rev-parse", "--verify", "--quiet", &format!("HEAD:{name}")]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let here = format!("{rel}{name}");
+        out.push(Sub { rel: here.clone(), abs: abs.clone(), recorded });
+        checked_out(&abs, &format!("{here}/"), depth + 1, out)?;
+    }
+    Ok(())
+}
+
+/// A folder git would take for a repository (`HEAD` and `objects/`).
+fn is_git_dir(d: &Path) -> bool {
+    std::fs::symlink_metadata(d.join("HEAD")).is_ok_and(|m| m.is_file()) && std::fs::symlink_metadata(d.join("objects")).is_ok_and(|m| m.is_dir())
+}
+
+/// Every repository under `root` (the worktree's admin `modules/`, which a
+/// forced removal deletes): checked-out submodules' and ones `git submodule
+/// deinit` left behind, nested ones in each one's own `modules/`. A link is
+/// not followed (deleting it deletes nothing behind it). A file outside any
+/// repository is not something to delete unread, so it is an error.
+pub fn module_repos(root: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let md = match std::fs::symlink_metadata(root) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", root.display())),
+    };
+    if md.file_type().is_symlink() {
+        return Ok(());
+    }
+    if !md.is_dir() {
+        return Err(format!("{} is not a repository", root.display()));
+    }
+    if depth > 2 * MAX_DEPTH {
+        return Err(format!("{} is nested too deep", root.display()));
+    }
+    if is_git_dir(root) {
+        out.push(root.to_path_buf());
+        return module_repos(&root.join("modules"), depth + 1, out);
+    }
+    for e in std::fs::read_dir(root).map_err(|e| format!("{}: {e}", root.display()))? {
+        let e = e.map_err(|e| format!("{}: {e}", root.display()))?;
+        module_repos(&e.path(), depth + 1, out)?;
+    }
+    Ok(())
+}
+
+/// A commit reachable in the repository `gitdir` (HEAD, every local branch,
+/// the stash) and from no remote-tracking branch or tag: one that only it has.
+fn only_here(gitdir: &Path) -> Result<Option<String>, String> {
+    let out = git::git(&gitdir.to_string_lossy(), &["--git-dir=.", "rev-list", "-n", "1", "--all", "--not", "--remotes", "--tags"]).map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).split_whitespace().next().map(String::from))
+}
+
+/// The repository a checked-out submodule's `.git` names: the folder itself,
+/// or a `gitdir:` file's target.
+fn sub_gitdir(abs: &Path) -> Option<PathBuf> {
+    let dotgit = abs.join(".git");
+    let md = std::fs::symlink_metadata(&dotgit).ok()?;
+    if md.is_dir() {
+        return Some(dotgit);
+    }
+    let text = std::fs::read_to_string(&dotgit).ok()?;
+    let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    Some(abs.join(target))
+}
+
+/// What a forced removal of the worktree at `dir` would lose in a submodule:
+/// the first, as `(path, what)`. Every checked-out submodule (nested too)
+/// must be at the commit the place's HEAD records, hold no file of its own,
+/// and every repository the removal deletes (each checked-out submodule's,
+/// and everything under the admin `modules/`) no commit of its own. Heads
+/// first, so a nested submodule that moved is named rather than its parent's
+/// status.
+pub fn submodule_problem(dir: &str, admin: Option<&Path>) -> Option<(String, SubProblem)> {
+    let mut subs = Vec::new();
+    if let Err(e) = checked_out(Path::new(dir), "", 0, &mut subs) {
+        return Some((String::new(), SubProblem::Unread(e)));
+    }
+    let modules = admin.map(|a| a.join("modules"));
+    if subs.is_empty() && !modules.as_ref().is_some_and(|m| m.exists()) {
+        return None;
+    }
+    for s in &subs {
+        let head = tip_of(&s.abs.to_string_lossy());
+        if head.is_none() || !head.as_deref().zip(s.recorded.as_deref()).is_some_and(|(h, r)| h.eq_ignore_ascii_case(r)) {
+            return Some((s.rel.clone(), SubProblem::Head { head, recorded: s.recorded.clone() }));
+        }
+    }
+    let mut repos: Vec<(String, PathBuf)> = Vec::new();
+    for s in &subs {
+        match sub_gitdir(&s.abs) {
+            Some(g) => repos.push((s.rel.clone(), g)),
+            None => return Some((s.rel.clone(), SubProblem::Unread("its .git names no repository".into()))),
+        }
+    }
+    if let Some(m) = &modules {
+        let mut found = Vec::new();
+        if let Err(e) = module_repos(m, 0, &mut found) {
+            return Some(("modules".into(), SubProblem::Unread(e)));
+        }
+        for g in found {
+            let name = g.strip_prefix(m).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| g.to_string_lossy().into_owned());
+            repos.push((name, g));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (name, g) in repos {
+        if !seen.insert(std::fs::canonicalize(&g).unwrap_or_else(|_| g.clone())) {
+            continue;
+        }
+        match only_here(&g) {
+            Ok(None) => {}
+            Ok(Some(commit)) => return Some((name, SubProblem::Commits { commit })),
+            Err(e) => return Some((name, SubProblem::Unread(e))),
+        }
+    }
+    for s in &subs {
+        match status_lines(&s.abs.to_string_lossy(), "--ignore-submodules=dirty") {
+            Some(0) => {}
+            Some(files) => return Some((s.rel.clone(), SubProblem::Dirty { files })),
+            None => return Some((s.rel.clone(), SubProblem::Unread("git status failed".into()))),
+        }
+    }
+    None
+}
+
+/// Whether a removal git refused may be retried with ONE `--force`, proved
+/// now, after the sessions closed: a submodule is checked out (git's own
+/// test), the worktree is not locked, git's own cleanliness check passes
+/// (`status --porcelain --ignore-submodules=none`, which reads into every
+/// submodule, untracked files included), the tip is still the merged head,
+/// and no submodule would lose anything ([`submodule_problem`]). That is
+/// everything a single `--force` skips; a lock and validation still apply.
+pub fn may_force(dir: &str, head: &str) -> Result<(), String> {
+    let admin = admin_dir(dir).ok_or("its admin folder is gone")?;
+    if admin.join("locked").exists() {
+        return Err("it is locked".into());
+    }
+    if !has_submodules(dir, Some(&admin)) {
+        return Err("no submodule is checked out, so --force would override something else".into());
+    }
+    match status_lines(dir, "--ignore-submodules=none") {
+        Some(0) => {}
+        n => return Err(format!("{} file(s) changed in it or its submodules", n.map_or("some".into(), |n| n.to_string()))),
+    }
+    if !tip_of(dir).is_some_and(|t| t.eq_ignore_ascii_case(head)) {
+        return Err("its tip is no longer the merged head".into());
+    }
+    if let Some((path, problem)) = submodule_problem(dir, Some(&admin)) {
+        return Err(format!("submodule {path} {}", problem.why()));
+    }
+    Ok(())
 }
 
 /// The commit `HEAD` names in the tree at `dir`.
@@ -342,7 +603,7 @@ pub fn gather(p: &Project, r: &PlaceRef, merged: Option<Merged>, panes: Option<&
         canonical: p.session_name(&r.slug),
         compose,
         locked: admin.as_ref().is_some_and(|a| a.join("locked").exists()),
-        submodules: has_submodules(&r.path, admin.as_deref()),
+        submodule: submodule_problem(&r.path, admin.as_deref()),
     }
 }
 
@@ -376,6 +637,8 @@ pub struct Cleaned {
     pub warnings: Vec<String>,
     /// The message posted to `(main)`'s log, or why it was not.
     pub message: Result<String, String>,
+    /// Removed with one `--force`, past checked-out submodules ([`may_force`]).
+    pub forced: bool,
 }
 
 /// `~/.cache/worktrees`: the scratch cache the close-out ritual keeps a
@@ -469,15 +732,15 @@ pub fn keep_planning(p: &Project, slug: &str, path: &str, cache: &Path, now: i64
 
 /// Clean up the place `f` describes, which [`decide`] has just passed under
 /// the place's lock: keep `.planning/` under `cache`, end its sessions,
-/// remove the worktree without `--force`, keep the branch, and post the report
-/// to `(main)`'s log. A refusal from here on left the tree where it was
+/// remove the worktree (one `--force` only past checked-out submodules,
+/// [`may_force`]), keep the branch, and post the report to `(main)`'s log. A refusal from here on left the tree where it was
 /// (`Planning`), or closed the session but kept the tree (`Remove`).
 pub fn act(p: &Project, ui: &mut dyn Ui, f: &Facts, cache: &Path, now: i64) -> Result<Cleaned, Refusal> {
     decide(f)?;
     let (Some(branch), Some(m)) = (f.branch.clone(), f.merged.clone()) else { return Err(Refusal::NotMerged) };
     let head = m.head.clone().unwrap_or_default();
     let kept = keep_planning(p, &f.slug, &f.path, cache, now).map_err(Refusal::Planning)?;
-    let (sessions, cap) = match close_and_remove(p, f, &head) {
+    let (sessions, cap, forced) = match close_and_remove(p, f, &head) {
         Ok(done) => done,
         Err(e) => {
             // The tree is still there, `.planning/` in it: the fresh copy is
@@ -504,16 +767,17 @@ pub fn act(p: &Project, ui: &mut dyn Ui, f: &Facts, cache: &Path, now: i64) -> R
         sessions,
         warnings: cap.lines.clone(),
         message: Err(String::new()),
+        forced,
     };
     let dir = messages::dir(Path::new(&p.git_common));
     c.message = messages::post(&dir, SENDER, lineage::MAIN, &message_text(&c), None, None, now.saturating_mul(1000)).map(|m| m.id);
     Ok(c)
 }
 
-/// End the place's sessions, prove the tree again, and remove it without
-/// `--force`; lanes it briefed are handed up, as `rm` does. The sessions it
-/// ended and what it said.
-fn close_and_remove(p: &Project, f: &Facts, head: &str) -> Result<(Vec<String>, crate::ui::CaptureUi), Refusal> {
+/// End the place's sessions, prove the tree again, and remove it; lanes it
+/// briefed are handed up, as `rm` does. The sessions it ended, what it said,
+/// and whether the removal took `--force`.
+fn close_and_remove(p: &Project, f: &Facts, head: &str) -> Result<(Vec<String>, crate::ui::CaptureUi, bool), Refusal> {
     let handoff = ops::handoff_plan(p, &f.slug);
     // Sessions: the place's own (decided canonical) and its harness sidecars,
     // then the dock's scratch shells, as `rm` ends them.
@@ -531,18 +795,39 @@ fn close_and_remove(p: &Project, f: &Facts, head: &str) -> Result<(Vec<String>, 
         (Some(0), t) => return Err(Refusal::Remove(format!("its tip moved to {} after its session closed; the session is closed and the tree kept", t.as_deref().map_or("nothing", short)))),
         (n, _) => return Err(Refusal::Remove(format!("{} file(s) changed as its session closed; the session is closed and the tree kept", n.map_or("some".into(), |n| n.to_string())))),
     }
+    if let Some((path, problem)) = submodule_problem(&f.path, admin_dir(&f.path).as_deref()) {
+        return Err(Refusal::Remove(format!("submodule {path} {} after its session closed; the session is closed and the tree kept", problem.why())));
+    }
     let mut cap = crate::ui::CaptureUi::default();
     let found = crate::leftovers::find(&before, Path::new(&f.path), None);
     crate::leftovers::report(&mut cap, &format!("'{}'", f.slug), &found, false);
-    // No `--force`: git refuses a tree with changes or untracked files itself.
-    let out = git::git(&p.main_root, &["worktree", "remove", "--", &f.path]).map_err(|e| Refusal::Remove(e.to_string()))?;
-    if !out.status.success() {
+    // Plain first: git refuses a tree with changes or untracked files itself.
+    let refused = |out: &std::process::Output| {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(Refusal::Remove(format!("git: {}; the session is closed and the tree kept", if why.is_empty() { "worktree remove failed".into() } else { why })));
+        if why.is_empty() {
+            "worktree remove failed".to_string()
+        } else {
+            why
+        }
+    };
+    let out = git::git(&p.main_root, &["worktree", "remove", "--", &f.path]).map_err(|e| Refusal::Remove(e.to_string()))?;
+    let mut forced = false;
+    if !out.status.success() {
+        let why = refused(&out);
+        // The one refusal past which `--force` goes: checked-out submodules,
+        // and only with everything a single `--force` skips proved now.
+        if let Err(no) = may_force(&f.path, head) {
+            return Err(Refusal::Remove(format!("git: {why}; not forced: {no}; the session is closed and the tree kept")));
+        }
+        let out = git::git(&p.main_root, &["worktree", "remove", "--force", "--", &f.path]).map_err(|e| Refusal::Remove(e.to_string()))?;
+        if !out.status.success() {
+            return Err(Refusal::Remove(format!("git: {}; the session is closed and the tree kept", refused(&out))));
+        }
+        forced = true;
     }
     let _ = git::git(&p.main_root, &["worktree", "prune"]);
     ops::apply_handoff(p, &mut cap, &f.slug, &handoff);
-    Ok((sessions, cap))
+    Ok((sessions, cap, forced))
 }
 
 /// The report `(main)` reads: the place, the branch, the PR and its merge
@@ -554,9 +839,14 @@ pub fn message_text(c: &Cleaned) -> String {
         Kept::Nothing => "It had no .planning/ to keep.".to_string(),
         Kept::Link => ".planning/ was a link; what it points to was left as it was.".to_string(),
     };
+    let how = if c.forced {
+        " with --force, because git removes no worktree with a checked-out submodule; its submodules were clean, at the commits the PR recorded, and held no commit of their own"
+    } else {
+        ""
+    };
     format!(
         "Auto-clean (beta) cleaned up place {slug}: PR #{pr} merged{merge}, and the branch {branch}'s tip was the PR's merged head ({head}). \
-         Its session is closed and its worktree removed. The branch {branch} was KEPT (a squash-merged branch needs `git branch -D {branch}` to delete). {kept}",
+         Its session is closed and its worktree removed{how}. The branch {branch} was KEPT (a squash-merged branch needs `git branch -D {branch}` to delete). {kept}",
         slug = c.slug,
         pr = c.pr,
         branch = c.branch,
@@ -602,7 +892,7 @@ mod tests {
             canonical: "wt-feat-x".into(),
             compose: false,
             locked: false,
-            submodules: false,
+            submodule: None,
         }
     }
 
@@ -705,9 +995,44 @@ mod tests {
     /// What git's removal refuses without `--force` is refused before
     /// anything is closed.
     #[test]
-    fn a_locked_worktree_or_a_checked_out_submodule_stays() {
+    fn a_locked_worktree_or_a_submodule_with_anything_of_its_own_stays() {
         assert_eq!(decide(&Facts { locked: true, ..facts() }), Err(Refusal::Locked));
-        assert_eq!(decide(&Facts { submodules: true, ..facts() }), Err(Refusal::Submodules));
+        for problem in [
+            SubProblem::Dirty { files: 1 },
+            SubProblem::Head { head: Some("3".repeat(40)), recorded: Some("4".repeat(40)) },
+            SubProblem::Commits { commit: "5".repeat(40) },
+            SubProblem::Unread("x".into()),
+        ] {
+            let f = Facts { submodule: Some(("lib".into(), problem.clone())), dirty: 1, ..facts() };
+            assert_eq!(decide(&f), Err(Refusal::Submodule { path: "lib".into(), problem }), "named before the place's own status");
+        }
+    }
+
+    /// The repositories a forced removal deletes: every one under the admin
+    /// `modules/` (nested ones in each one's own `modules/`), links not
+    /// followed, and a stray file refused rather than deleted unread.
+    #[test]
+    fn the_module_walk_finds_every_repository_and_refuses_a_stray_file() {
+        let t = std::env::temp_dir().join(format!("wt-ac-walk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let repo = |d: &Path| {
+            std::fs::create_dir_all(d.join("objects")).unwrap();
+            std::fs::write(d.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        };
+        let m = t.join("modules");
+        repo(&m.join("lib"));
+        repo(&m.join("test/bats"));
+        repo(&m.join("lib/modules/inner"));
+        std::fs::create_dir_all(m.join("empty")).unwrap();
+        std::os::unix::fs::symlink(&t, m.join("link")).unwrap();
+        let mut found = Vec::new();
+        module_repos(&m, 0, &mut found).unwrap();
+        found.sort();
+        assert_eq!(found, vec![m.join("lib"), m.join("lib/modules/inner"), m.join("test/bats")]);
+        std::fs::write(m.join("test/stray"), "x").unwrap();
+        assert!(module_repos(&m, 0, &mut Vec::new()).unwrap_err().contains("stray"));
+        assert_eq!(module_repos(&t.join("none"), 0, &mut found), Ok(()));
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
@@ -730,7 +1055,10 @@ mod tests {
             Refusal::Adopted { session: "s".into() },
             Refusal::Compose,
             Refusal::Locked,
-            Refusal::Submodules,
+            Refusal::Submodule { path: "a".into(), problem: SubProblem::Dirty { files: 1 } },
+            Refusal::Submodule { path: "a".into(), problem: SubProblem::Head { head: None, recorded: None } },
+            Refusal::Submodule { path: "a".into(), problem: SubProblem::Commits { commit: "c".into() } },
+            Refusal::Submodule { path: "a".into(), problem: SubProblem::Unread("u".into()) },
             Refusal::Planning("x".into()),
             Refusal::Remove("y".into()),
         ];
@@ -759,6 +1087,7 @@ mod tests {
             sessions: vec!["wt-feat-x".into()],
             warnings: vec![],
             message: Ok("id".into()),
+            forced: false,
         };
         let t = message_text(&c);
         for want in ["feat-x", "feat/x", "PR #12", "222222222222", "111111111111", "/h/.cache/worktrees/r/feat-x/planning-20261211-153000", "KEPT"] {
@@ -767,7 +1096,9 @@ mod tests {
         assert!(t.len() < messages::MAX_TEXT);
         let none = message_text(&Cleaned { kept: Kept::Nothing, merge: None, ..c.clone() });
         assert!(none.contains("no .planning/") && !none.contains(" as "), "{none}");
-        assert!(message_text(&Cleaned { kept: Kept::Link, ..c }).contains("was a link"));
+        assert!(message_text(&Cleaned { kept: Kept::Link, ..c.clone() }).contains("was a link"));
+        assert!(!t.contains("--force"));
+        assert!(message_text(&Cleaned { forced: true, ..c }).contains("with --force, because git removes no worktree with a checked-out submodule"));
     }
 
     #[test]

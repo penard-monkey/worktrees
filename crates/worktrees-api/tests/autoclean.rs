@@ -25,8 +25,15 @@ use worktrees_core::Project;
 
 const SCENARIOS: &[&str] = &[
     "happy", "past", "flagoff", "modified", "staged", "untracked", "pinned", "main", "busy", "waiting", "draft", "term", "adopted",
-    "reopened", "closed", "nohead", "retry", "locked", "submods", "stale",
+    "reopened", "closed", "nohead", "retry", "locked", "stale", "subclean", "subdirty", "subhead", "subcommits", "subdeinit",
 ];
+
+/// The scenarios whose repository has a submodule, `lib`, checked out in
+/// the lane (`submodule update --init`, as this repository's own lanes do
+/// for bats).
+fn with_submodule(tag: &str) -> bool {
+    tag.starts_with("sub") || tag == "locked"
+}
 
 #[derive(Default)]
 struct Rec(Mutex<Vec<(String, serde_json::Value)>>);
@@ -97,7 +104,9 @@ fn iso(epoch: i64) -> String {
 /// A repository with one lane, `feat/x` at `.worktrees/feat-x`, whose work
 /// was SQUASH-merged into `main`: the merge commit is main's new HEAD, not
 /// the lane's tip. The lane holds `.planning/brief.md` (ignored), and its
-/// worktree was made an hour before the merge.
+/// worktree was made an hour before the merge. With [`with_submodule`],
+/// `main` records `lib` (a local repository with two commits, at the second)
+/// before the lane is made, and the lane checks it out.
 fn scenario(top: &Path, tag: &str) {
     let repo = top.join(tag).join("proj");
     std::fs::create_dir_all(&repo).unwrap();
@@ -105,9 +114,26 @@ fn scenario(top: &Path, tag: &str) {
     std::fs::write(repo.join("README"), "x\n").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "init"]);
+    if with_submodule(tag) {
+        let lib = top.join(tag).join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        git(&lib, &["init", "-q", "-b", "main"]);
+        for n in ["1", "2"] {
+            std::fs::write(lib.join("a"), format!("{n}\n")).unwrap();
+            git(&lib, &["add", "a"]);
+            git(&lib, &["commit", "-q", "-m", n]);
+        }
+        // Local paths only; git refuses the file protocol for submodules
+        // unless asked.
+        git(&repo, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.to_str().unwrap(), "lib"]);
+        git(&repo, &["commit", "-q", "-m", "add lib"]);
+    }
     std::fs::write(repo.join(".git/info/exclude"), ".worktrees/\n.planning/\n.worktrees.places.json\n").unwrap();
     let lane = repo.join(".worktrees/feat-x");
     git(&repo, &["worktree", "add", "-q", "-b", "feat/x", lane.to_str().unwrap()]);
+    if with_submodule(tag) {
+        git(&lane, &["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"]);
+    }
     std::fs::write(lane.join("work.txt"), "work\n").unwrap();
     git(&lane, &["add", "work.txt"]);
     git(&lane, &["commit", "-q", "-m", "work"]);
@@ -545,36 +571,133 @@ fn a_refused_lane_is_tried_again_after_the_gap_and_cleaned_once_idle() {
     assert_eq!(s.main_mail().len(), 1);
 }
 
-/// `git worktree remove` refuses a locked worktree without `--force`, so it is
-/// refused before anything is closed.
+/// A lock stops even the one `--force` a checked-out submodule gets, and
+/// auto-clean never passes two: a locked lane is refused before anything is
+/// closed, even with a CLEAN submodule that alone would be forced.
 #[test]
-fn a_locked_lane_stays_and_keeps_its_session() {
+fn a_locked_lane_with_a_clean_submodule_stays_and_keeps_its_session() {
     let (_g, w) = world();
     let mut s = open(w, "locked");
     let (name, lane) = (s.canonical(), s.lane.clone());
     s.session(&name, &lane);
+    assert!(s.lane.join("lib/a").exists(), "the submodule is checked out");
     git(&s.repo, &["worktree", "lock", "--", s.lane.to_str().unwrap()]);
     assert!(s.tick(worktrees_core::messages::now_ms()).is_empty());
     s.assert_left_alone("locked", Some("locked"));
     git(&s.repo, &["worktree", "unlock", "--", s.lane.to_str().unwrap()]);
 }
 
-/// A checked-out submodule (git's own first test: the worktree's admin
-/// folder has `modules/`) makes git refuse the removal without `--force`;
-/// it is refused before anything is closed. The fixture is proved real: git
-/// itself refuses this tree.
+/// git refuses to remove a worktree with a checked-out submodule (proved
+/// on this very tree first: the refusal changes nothing). A lane whose
+/// submodule is clean, at the commit its merged tree records and holding no
+/// commit of its own is removed with ONE `--force`: session closed, worktree
+/// and its admin folder gone, branch kept, and (main) told it was forced.
 #[test]
-fn a_checked_out_submodule_keeps_the_lane_and_its_session() {
+fn a_lane_with_a_clean_checked_out_submodule_is_cleaned_with_force() {
     let (_g, w) = world();
-    let mut s = open(w, "submods");
+    let mut s = open(w, "subclean");
     let (name, lane) = (s.canonical(), s.lane.clone());
     s.session(&name, &lane);
-    let admin = worktrees_core::autoclean::admin_dir(s.lane.to_str().unwrap()).expect("a linked worktree's admin folder");
-    std::fs::create_dir_all(admin.join("modules/lib")).unwrap();
+    assert!(s.lane.join("lib/a").exists(), "the submodule is checked out");
+    let admin = worktrees_core::autoclean::admin_dir(lane.to_str().unwrap()).expect("a linked worktree's admin folder");
+    assert!(admin.join("modules/lib").is_dir());
+    let o = run(&s.repo, "git", &["worktree", "remove", "--", lane.to_str().unwrap()]);
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("submodules"), "git refuses it: {}", String::from_utf8_lossy(&o.stderr));
+    assert!(s.lane.join("work.txt").exists());
+
+    let notes = s.tick(worktrees_core::messages::now_ms());
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].forced, "removed with --force");
+    assert!(!s.alive(&name), "the session is closed");
+    assert!(!s.lane.exists(), "the worktree is removed");
+    assert!(!admin.exists(), "its admin folder, the submodule's repository with it");
+    assert_eq!(git(&s.repo, &["rev-parse", "--verify", "refs/heads/feat/x"]), s.tip, "the branch is KEPT");
+    let mail = s.main_mail();
+    assert_eq!(mail.len(), 1, "{mail:?}");
+    assert!(mail[0].text.contains("with --force, because git removes no worktree with a checked-out submodule"), "{}", mail[0].text);
+}
+
+/// A submodule with a file of its own is refused, with its own reason,
+/// before anything is closed: first a modified tracked file, then (put back)
+/// an untracked one. A forced removal would delete either (measured).
+#[test]
+fn a_dirty_submodule_keeps_the_lane_modified_then_untracked() {
+    let (_g, w) = world();
+    let mut s = open(w, "subdirty");
+    let (name, lane) = (s.canonical(), s.lane.clone());
+    s.session(&name, &lane);
+    std::fs::write(lane.join("lib/a"), "changed\n").unwrap();
+    let t = worktrees_core::messages::now_ms();
+    assert!(s.tick(t).is_empty());
+    s.assert_left_alone("a modified file in the submodule", Some("submodule-dirty"));
+    git(&lane.join("lib"), &["checkout", "-q", "--", "a"]);
+    std::fs::write(lane.join("lib/new.txt"), "u\n").unwrap();
+    assert!(s.tick(t + autoclean::RETRY_MS).is_empty());
+    s.assert_left_alone("an untracked file in the submodule", Some("submodule-dirty"));
+    assert!(lane.join("lib/new.txt").exists());
+}
+
+/// A submodule whose HEAD is not the commit the place's HEAD (the merged
+/// tree) records: here its first commit, which its remote has too. Refused
+/// with its own reason.
+#[test]
+fn a_submodule_head_the_merged_tree_does_not_record_keeps_the_lane() {
+    let (_g, w) = world();
+    let mut s = open(w, "subhead");
+    let (name, lane) = (s.canonical(), s.lane.clone());
+    s.session(&name, &lane);
+    git(&lane.join("lib"), &["checkout", "-q", "HEAD~1"]);
     assert!(s.tick(worktrees_core::messages::now_ms()).is_empty());
-    s.assert_left_alone("submodules", Some("submodules"));
-    let o = run(&s.repo, "git", &["worktree", "remove", "--", s.lane.to_str().unwrap()]);
-    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("submodules"), "git refuses it too: {}", String::from_utf8_lossy(&o.stderr));
+    s.assert_left_alone("the submodule at another commit", Some("submodule-head"));
+}
+
+/// A commit only the submodule's repository has (a local branch), with its
+/// HEAD back at the recorded commit and its tree clean: the place's status
+/// is clean too (measured), and a forced removal deletes that repository.
+/// Refused with its own reason.
+#[test]
+fn a_commit_only_inside_a_submodule_keeps_the_lane() {
+    let (_g, w) = world();
+    let mut s = open(w, "subcommits");
+    let (name, lane) = (s.canonical(), s.lane.clone());
+    s.session(&name, &lane);
+    let lib = lane.join("lib");
+    let recorded = git(&lib, &["rev-parse", "HEAD"]);
+    git(&lib, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(lib.join("s"), "s\n").unwrap();
+    git(&lib, &["add", "s"]);
+    git(&lib, &["commit", "-q", "-m", "only here"]);
+    git(&lib, &["checkout", "-q", &recorded]);
+    assert_eq!(git(&lane, &["status", "--porcelain", "--ignore-submodules=none"]), "", "the place's status sees nothing");
+    assert!(s.tick(worktrees_core::messages::now_ms()).is_empty());
+    s.assert_left_alone("a commit only in the submodule", Some("submodule-commits"));
+}
+
+/// `git submodule deinit` takes the submodule's tree and KEEPS its
+/// repository under the worktree's admin `modules/`, where git still refuses
+/// the plain removal and a forced one would delete it. A commit only it has
+/// keeps the lane.
+#[test]
+fn a_deinitialized_submodule_whose_repository_holds_a_commit_keeps_the_lane() {
+    let (_g, w) = world();
+    let mut s = open(w, "subdeinit");
+    let (name, lane) = (s.canonical(), s.lane.clone());
+    s.session(&name, &lane);
+    let lib = lane.join("lib");
+    let recorded = git(&lib, &["rev-parse", "HEAD"]);
+    git(&lib, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(lib.join("s"), "s\n").unwrap();
+    git(&lib, &["add", "s"]);
+    git(&lib, &["commit", "-q", "-m", "only here"]);
+    git(&lib, &["checkout", "-q", &recorded]);
+    git(&lane, &["submodule", "deinit", "-q", "-f", "lib"]);
+    assert!(!lib.join("a").exists(), "no longer checked out");
+    let admin = worktrees_core::autoclean::admin_dir(lane.to_str().unwrap()).unwrap();
+    assert!(admin.join("modules/lib/HEAD").is_file(), "its repository stays");
+    let o = run(&s.repo, "git", &["worktree", "remove", "--", lane.to_str().unwrap()]);
+    assert!(!o.status.success(), "git still refuses the plain removal");
+    assert!(s.tick(worktrees_core::messages::now_ms()).is_empty());
+    s.assert_left_alone("a deinitialized submodule's commit", Some("submodule-commits"));
 }
 
 /// The facts went stale between the proof and the act (here: locked after

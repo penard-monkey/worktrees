@@ -1689,7 +1689,7 @@ impl Audit {
         let message = n.message.clone().filter(|m| !m.is_empty() && m.len() <= 64 && m.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
         self.record(Record::new(
             "clean",
-            json!({ "event": "removed", "repo": n.repo, "slug": n.slug, "branch": n.branch, "pr": n.pr, "merge": commit, "message": message }),
+            json!({ "event": "removed", "repo": n.repo, "slug": n.slug, "branch": n.branch, "pr": n.pr, "merge": commit, "message": message, "forced": n.forced }),
         ));
     }
 
@@ -4536,13 +4536,14 @@ mod tests {
             pr: 12,
             merge: Some(merge.into()),
             message: Some(message.into()),
+            forced: true,
         };
         a.cleaned(&note(&sha, "0001797003000000-1f-00000001"));
         a.cleaned(&note("--output=/etc/x", "../../x"));
         let l = live(&d);
         assert_eq!(
             (l[1]["kind"].as_str(), &l[1]["detail"]),
-            (Some("clean"), &json!({ "event": "removed", "repo": "/r", "slug": "feat-x", "branch": "feat/x", "pr": 12, "merge": sha, "message": "0001797003000000-1f-00000001" }))
+            (Some("clean"), &json!({ "event": "removed", "repo": "/r", "slug": "feat-x", "branch": "feat/x", "pr": 12, "merge": sha, "message": "0001797003000000-1f-00000001", "forced": true }))
         );
         assert_eq!((&l[2]["detail"]["merge"], &l[2]["detail"]["message"]), (&Value::Null, &Value::Null), "only ids");
         assert_eq!(l[1]["principal"], Value::Null, "no caller made it");

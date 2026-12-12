@@ -834,15 +834,33 @@ so git never calls a squash-merged branch merged. The PR's `headRefOid` is what
 GitHub merged, and a tip one commit past it is work a removal would strand, so
 it stays. The facts come from the PR cache the app already fills (no second
 fetcher) and are proved again under the place's lock, agents and drafts
-included. The act never passes `--force`, never deletes a branch (a
-squash-merged one needs `-D`), refuses an ADOPTED session (closing it ends a
+included. The act passes `--force` only in the one case below, never deletes a
+branch (a squash-merged one needs `-D`), refuses an ADOPTED session (closing it ends a
 session worktrees did not name) and a `[compose]` project (`down -v` deletes
 volumes), and refuses a worktree made after the merge (its `.git` file's
-mtime): that is the kept branch opened again on purpose. Whatever `git worktree
-remove` refuses without `--force` is refused BEFORE the session is closed:
-a lock, and a checked-out submodule (measured on git 2.54.0: an initialized
-one is refused, an uninitialized one is not), which every lane of THIS repo
-has once it ran `git submodule update --init` for bats. The report is a
+mtime): that is the kept branch opened again on purpose. **`--force` only
+past checked-out submodules** (the owner's choice, 2026-12-12). git refuses to
+remove any worktree with a checked-out submodule (measured on 2.54.0; an
+uninitialized one is fine), and every lane of THIS repo has one once it ran
+`git submodule update --init` for bats. So the plain removal runs first. Only
+if git refuses it, a submodule is checked out (git's own test,
+`has_submodules`, not its English) and there is no lock does
+`autoclean::may_force` re-prove what a single `--force` skips. That is git's
+own status check (`--ignore-submodules=none`) and the tip. Then it retries
+ONCE with `--force`. A lock is refused before anything closes; one
+`--force` still stops at it, and two are never passed. `--force` deletes the
+worktree's admin `modules/`, which holds each submodule's REPOSITORY (and
+one `submodule deinit` left behind). So each refusal has its own key, all
+asked before the session closes:
+- `submodule-dirty`: a file of its own;
+- `submodule-head`: a HEAD other than the commit the merged tree records;
+- `submodule-commits`: a commit that no remote-tracking branch or tag has
+  (`rev-list --all --not --remotes --tags`);
+- `submodule-unread`: anything unreadable.
+
+"HEAD is recorded" is not enough. With a local branch's commit inside the
+submodule and HEAD back at the recorded commit, the superproject's status is
+clean (measured). The report is a
 message to `(main)` from `autoclean::SENDER`, which has a space so no place can
 be it, and `(main)`'s Claude sees it through the lane-notice hook. Nothing is
 typed into a pane.

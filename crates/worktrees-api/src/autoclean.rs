@@ -133,6 +133,8 @@ pub struct CleanNote {
     pub merge: Option<String>,
     /// The message filed in `(main)`'s log, when it was.
     pub message: Option<String>,
+    /// Removed with one `--force`, past checked-out submodules.
+    pub forced: bool,
 }
 
 /// The poll's part: clean what may be cleaned, and answer what was.
@@ -255,7 +257,8 @@ fn announce(ctx: &Ctx, root: &str, c: &Cleaned) -> CleanNote {
     };
     let warnings = if c.warnings.is_empty() { String::new() } else { format!("; {}", c.warnings.join(" · ")) };
     log::info(&format!(
-        "auto-clean: cleaned {root}:{slug} (branch {branch}, PR #{pr} merged{merge}): sessions closed [{sessions}], worktree removed, branch kept, .planning/ {kept}; {reported}{warnings}",
+        "auto-clean: cleaned {root}:{slug} (branch {branch}, PR #{pr} merged{merge}): sessions closed [{sessions}], worktree removed{forced}, branch kept, .planning/ {kept}; {reported}{warnings}",
+        forced = if c.forced { " with --force past its checked-out submodules (each proved clean, at its recorded commit, with no commit of its own)" } else { "" },
         slug = c.slug,
         branch = c.branch,
         pr = c.pr,
@@ -273,10 +276,11 @@ fn announce(ctx: &Ctx, root: &str, c: &Cleaned) -> CleanNote {
             "merge": c.merge,
             "kept": kept,
             "reported": c.message.is_ok(),
+            "forced": c.forced,
         }),
     );
     ctx.emit("places:changed", serde_json::Value::Null);
-    CleanNote { repo: root.to_string(), slug: c.slug.clone(), branch: c.branch.clone(), pr: c.pr, merge: c.merge.clone(), message: c.message.clone().ok() }
+    CleanNote { repo: root.to_string(), slug: c.slug.clone(), branch: c.branch.clone(), pr: c.pr, merge: c.merge.clone(), message: c.message.clone().ok(), forced: c.forced }
 }
 
 /// Where a test keeps `.planning/`: never the user's cache.
