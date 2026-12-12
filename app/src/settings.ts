@@ -500,6 +500,10 @@ export type Settings = {
   // Settings → General → Beta features → Where you left off. Off by default;
   // read only through `leftOffBeta`, which gates its listeners and writes.
   beta_left_off: boolean;
+  // Settings → General → Beta features → Clean up merged lanes. Off by
+  // default; read here only through `autoCleanBeta`, and by serve's poll
+  // (`worktrees_api::autoclean::beta_on`), which never writes this file.
+  beta_auto_clean: boolean;
   // Where you left off's return rule (returning.ts). Optional so a build with
   // the beta off never introduces these keys into the whole-blob settings save.
   // Absent last activity means a first run, which is deliberately not a return.
@@ -669,6 +673,7 @@ export const DEFAULTS: Settings = {
   beta_group_chat: false,
   beta_workspace_chats: false,
   beta_left_off: false,
+  beta_auto_clean: false,
   use_these_ask_note: true,
   hidden_tiers: [],
   sort_mode: "recent",
@@ -1047,6 +1052,7 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     if (s.beta_group_chat !== true) s.beta_group_chat = false;
     if (s.beta_workspace_chats !== true) s.beta_workspace_chats = false;
     if (s.beta_left_off !== true) s.beta_left_off = false;
+    if (s.beta_auto_clean !== true) s.beta_auto_clean = false;
     if (s.left_off_last_active !== undefined
       && (typeof s.left_off_last_active !== "number" || !Number.isFinite(s.left_off_last_active) || s.left_off_last_active < 0))
       delete s.left_off_last_active;

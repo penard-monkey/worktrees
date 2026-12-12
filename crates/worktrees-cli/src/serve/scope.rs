@@ -275,6 +275,10 @@ pub const EVENTS: &[(&str, Event)] = &[
     ("shell:exit", Event::Shell),
     // `worktrees show` is run by someone at the host (§9.1).
     ("app:open-doc", Event::Console),
+    // `{path, repo, slug, branch, pr, merge, kept, reported}`: the auto-clean
+    // beta removed a merged lane (`worktrees_api::autoclean`). `kept` is a
+    // folder on the host, so the console's alone.
+    ("places:cleaned", Event::Console),
     // `{alert, …}`: §5.3's alerts are for the person at the host, and a
     // device must not learn that it tripped one.
     ("audit:alert", Event::Console),

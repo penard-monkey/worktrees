@@ -7760,7 +7760,7 @@ Phase 3: Frontend pane and mock harness
         const raw = sessionStorage.getItem(MOCK_SETTINGS_KEY);
         if (raw) return JSON.parse(raw);
       } catch { /* private mode */ }
-      // ?beta=ideas, ?beta=group_chat, ?beta=workspace_chats (or more, comma-separated) — a fresh
+      // ?beta=ideas, ?beta=group_chat, ?beta=workspace_chats, ?beta=auto_clean (or more, comma-separated) — a fresh
       // tab with those Settings → Beta features on (beta.ts). Off by default
       // here too, as in the app. Only while nothing is stored, so turning one
       // off in the sheet sticks.
@@ -7771,10 +7771,12 @@ Phase 3: Frontend pane and mock harness
         // ?beta=left_off with ?away=<hours>: a return that long after the last activity.
         const leftOff = new URLSearchParams(location.search).get("beta")?.split(",").includes("left_off");
         const away = Number(new URLSearchParams(location.search).get("away") ?? 0);
-        if (ideas || groupChat || wsChats || leftOff) {
+        const autoClean = new URLSearchParams(location.search).get("beta")?.split(",").includes("auto_clean");
+        if (ideas || groupChat || wsChats || leftOff || autoClean) {
           const m = /layout=(left|right)-(left|right)/.exec(location.search);
           return { ...(ideas ? { beta_ideas: true } : {}), ...(groupChat ? { beta_group_chat: true } : {}), ...(wsChats ? { beta_workspace_chats: true } : {}),
             ...(leftOff ? { beta_left_off: true, ...(away ? { left_off_last_active: Date.now() - away * 3600_000 } : {}) } : {}),
+            ...(autoClean ? { beta_auto_clean: true } : {}),
             ...(m ? { places_side: m[1], dock_side: m[2], settings_rev: 4 } : {}) };
         }
       }
@@ -8365,6 +8367,24 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
     if (pv?.snapshot) pv.snapshot.places = pv.snapshot.places.filter((p) => p.slug !== slug);
     emitEvent("places:changed", {});
     return pv?.root ?? null;
+  },
+  /** The auto-clean beta's poll removed a merged lane (serve's
+   *  `worktrees_api::autoclean`): the place goes, then `places:cleaned` and
+   *  `places:changed`, as the engine emits them. Fires whatever the beta
+   *  says, as the engine reads its own copy of the key; the app's listener is
+   *  what the beta gates. */
+  autoClean(slug: string, repo?: string, pr = 12) {
+    const pv = repo ? findProject(repo) : ws.projects.find((p) => p.snapshot?.places.some((x) => x.slug === slug));
+    const pl = pv?.snapshot?.places.find((p) => p.slug === slug);
+    if (!pv?.snapshot || !pl || pl.is_main) return false;
+    pv.snapshot.places = pv.snapshot.places.filter((p) => p.slug !== slug);
+    const project = pv.root.split("/").pop() ?? "project";
+    emitEvent("places:cleaned", {
+      path: pl.path, repo: pv.root, slug, branch: pl.branch ?? slug, pr, merge: "2b7e0c4f9a1d3e5b6c7d8e9f0a1b2c3d4e5f6a7b",
+      kept: `/Users/you/.cache/worktrees/${project}/${slug}/planning-20261211-153000`, reported: true,
+    });
+    emitEvent("places:changed", {});
+    return true;
   },
   /** A place appears, as `new_place` would, but nothing rescans. */
   diskAddPlace(slug: string, repo?: string) {

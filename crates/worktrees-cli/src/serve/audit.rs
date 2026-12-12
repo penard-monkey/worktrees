@@ -1680,6 +1680,19 @@ impl Audit {
         ));
     }
 
+    /// The auto-clean beta removed a merged lane, as the poll decided it: no
+    /// request did, so the record names no actor. The place, its branch, the
+    /// PR and its merge commit, and the message filed in (main)'s log; never
+    /// the message's text.
+    pub fn cleaned(&self, n: &worktrees_api::autoclean::CleanNote) {
+        let commit = n.merge.clone().filter(|c| worktrees_core::memory::is_sha(c));
+        let message = n.message.clone().filter(|m| !m.is_empty() && m.len() <= 64 && m.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
+        self.record(Record::new(
+            "clean",
+            json!({ "event": "removed", "repo": n.repo, "slug": n.slug, "branch": n.branch, "pr": n.pr, "merge": commit, "message": message, "forced": n.forced }),
+        ));
+    }
+
     /// A Codex lane's helper applied a queued model switch: the host's act,
     /// on the ask a request made (`agent_model_switch`, audited then).
     pub fn switched(&self, session: &str, a: &worktrees_core::codexlane::Applied) {
@@ -4504,6 +4517,35 @@ mod tests {
             (Some("wake"), &json!({ "event": "woke", "kind": "idea", "idea": idea, "conversation": conv, "count": 1, "len": line.len(), "sha256": sha256_hex(line.as_bytes()) }))
         );
         assert!(!std::fs::read_to_string(d.join(FILE)).unwrap().contains("jf-site:kid"), "never the line");
+        assert_eq!(l[1]["principal"], Value::Null, "no caller made it");
+        assert_eq!(verify(&d).broken, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The auto-clean beta's removal is a record of its own: the place, the
+    /// PR, a commit id only, and the message's id, never its text.
+    #[test]
+    fn an_auto_clean_the_poll_decided_is_a_record() {
+        let d = dir("clean");
+        let (a, _) = Audit::open(&d, None, Fleet::none());
+        let sha = "b".repeat(40);
+        let note = |merge: &str, message: &str| worktrees_api::autoclean::CleanNote {
+            repo: "/r".into(),
+            slug: "feat-x".into(),
+            branch: "feat/x".into(),
+            pr: 12,
+            merge: Some(merge.into()),
+            message: Some(message.into()),
+            forced: true,
+        };
+        a.cleaned(&note(&sha, "0001797003000000-1f-00000001"));
+        a.cleaned(&note("--output=/etc/x", "../../x"));
+        let l = live(&d);
+        assert_eq!(
+            (l[1]["kind"].as_str(), &l[1]["detail"]),
+            (Some("clean"), &json!({ "event": "removed", "repo": "/r", "slug": "feat-x", "branch": "feat/x", "pr": 12, "merge": sha, "message": "0001797003000000-1f-00000001", "forced": true }))
+        );
+        assert_eq!((&l[2]["detail"]["merge"], &l[2]["detail"]["message"]), (&Value::Null, &Value::Null), "only ids");
         assert_eq!(l[1]["principal"], Value::Null, "no caller made it");
         assert_eq!(verify(&d).broken, None);
         let _ = std::fs::remove_dir_all(&d);

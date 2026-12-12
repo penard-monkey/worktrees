@@ -54,6 +54,7 @@
 //! the server is old" is the default state, not a corner.
 
 pub mod agents;
+pub mod autoclean;
 pub mod argv;
 pub mod config;
 pub mod digest;

@@ -73,7 +73,7 @@ import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, 
 import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex, predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier, mentionPlan } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
 import { VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey, type NavView, type WsColor, type WsDef, type WsHit, type WsList, EVERYTHING_ELSE_ID, everythingElse } from "./workspaces";
-import { groupChatBeta, ideasBeta, leftOffBeta, workspaceChatsBeta } from "./beta";
+import { autoCleanBeta, groupChatBeta, ideasBeta, leftOffBeta, workspaceChatsBeta } from "./beta";
 import { markShown, reduceReturning, type ReturnEvent, type ReturningState } from "./returning";
 import { wireMenu } from "./menu";
 import { zoomDir } from "./zoomkeys";
@@ -4075,6 +4075,23 @@ function App() {
       setPlacesToken((v) => v + 1);
     }
   }, [engineGen, refresh]);
+  // Clean up merged lanes (beta): serve's poll removed a lane whose PR merged
+  // (`places:cleaned`, the console's alone: `kept` is a folder on the host).
+  // One notice line; (main)'s Claude hears it from its message log at its
+  // next prompt. Listened to only while the beta is on, so off is silent.
+  const autoCleanOn = autoCleanBeta(settings);
+  useEffect(() => {
+    if (!autoCleanOn) return;
+    type Cleaned = { repo: string; slug: string; branch: string; pr: number; kept: string | null; reported: boolean };
+    const un = listen<Cleaned>("places:cleaned", (e) => {
+      const c = e.payload;
+      const project = c.repo.split("/").filter(Boolean).pop() ?? c.repo;
+      const kept = c.kept ? ` .planning/ is kept at ${c.kept}.` : "";
+      const told = c.reported ? " (main) has a message about it." : "";
+      setNotice(`Cleaned up ${project}'s merged lane ${c.slug}: PR #${c.pr} merged, its session is closed and its worktree removed. The branch ${c.branch} is kept.${kept}${told}`);
+    });
+    return () => { un.then((f) => f()).catch(() => {}); };
+  }, [autoCleanOn]);
   useEffect(() => {
     const un = listen("places:changed", () => {
       if (document.visibilityState === "hidden") { pendingRefresh.current = true; return; }

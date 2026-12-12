@@ -58,6 +58,7 @@ pub const QUERY: &str = "query($o: String!, $r: String!) {
       nodes {
         number title url state updatedAt mergedAt closedAt
         headRefName headRepositoryOwner { login } baseRefName author { login }
+        headRefOid mergeCommit { oid }
       }
     }
   }
@@ -447,6 +448,14 @@ pub struct PrRef {
     pub head_owner: Option<String>,
     pub base: String,
     pub author: Option<String>,
+    /// The head commit when it was merged or closed (`headRefOid`). `None`
+    /// from a reply captured before the query asked for it. Auto-clean
+    /// (`autoclean`) compares it with a branch's local tip: a squash-merge's
+    /// commit on the base is NOT the branch's, so only this says "what merged
+    /// is exactly what this branch holds".
+    pub head_oid: Option<String>,
+    /// The commit the merge made on the base (`mergeCommit`), for a merged PR.
+    pub merge_oid: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -557,6 +566,14 @@ struct WRecent {
     head_repository_owner: Option<WLogin>,
     base_ref_name: String,
     author: Option<WLogin>,
+    #[serde(default)]
+    head_ref_oid: Option<String>,
+    #[serde(default)]
+    merge_commit: Option<WOid>,
+}
+#[derive(Deserialize)]
+struct WOid {
+    oid: Option<String>,
 }
 
 /// Parse `gh api graphql`'s stdout (it prints the body on failure too).
@@ -612,6 +629,8 @@ pub fn parse(repo: &RepoRef, json: &str) -> Result<Snapshot, FetchError> {
             head_owner: n.head_repository_owner.map(|o| o.login),
             base: n.base_ref_name,
             author: n.author.map(|a| a.login),
+            head_oid: n.head_ref_oid,
+            merge_oid: n.merge_commit.and_then(|c| c.oid),
         })
         .collect();
     Ok(Snapshot { repo: repo.clone(), viewer, open_total: r.open.total.unwrap_or(0), open, recent })
@@ -768,6 +787,17 @@ pub fn pr_for(branch: &str, push_owner: &str, snap: &Snapshot) -> Option<u64> {
         return Some(p.number);
     }
     snap.recent.iter().find(|r| mine(&r.head, &r.base, r.head_owner.as_deref())).map(|r| r.number)
+}
+
+/// A branch's PR, when that PR is MERGED: the one [`pr_for`] picks, so an
+/// open PR from the same branch (a second round after the first merged) or a
+/// newer closed one means "not merged" here too.
+pub fn merged_for<'a>(branch: &str, push_owner: &str, snap: &'a Snapshot) -> Option<&'a PrRef> {
+    let n = pr_for(branch, push_owner, snap)?;
+    if snap.open.iter().any(|p| p.number == n) {
+        return None;
+    }
+    snap.recent.iter().find(|r| r.number == n).filter(|r| r.state == "MERGED")
 }
 
 /// One row of the view: an open or a recent PR, with what the UI shows for it.
@@ -1191,6 +1221,50 @@ mod tests {
         s.recent.insert(0, a);
         s.recent.push(b);
         assert_eq!(pr_for("twice", "penard-monkey", &s), Some(900));
+    }
+
+    /// A merged PR's head commit and merge commit come from the same query
+    /// (auto-clean needs both); a reply captured before it asked has neither,
+    /// which reads as "cannot prove", never as a match.
+    #[test]
+    fn a_merged_prs_head_and_merge_commits_are_read_and_absent_from_an_old_capture() {
+        let old = parse(&rr(), REAL).unwrap();
+        assert!(old.recent.iter().all(|r| r.head_oid.is_none() && r.merge_oid.is_none()), "the 2026-10-07 capture predates the fields");
+        let reply = serde_json::json!({ "data": { "viewer": { "login": "o" }, "repository": {
+            "open": { "totalCount": 0, "nodes": [] },
+            "recent": { "nodes": [
+                { "number": 7, "title": "t", "url": "u", "state": "MERGED", "updatedAt": "x", "mergedAt": "x", "closedAt": "x",
+                  "headRefName": "feat/a", "headRepositoryOwner": { "login": "o" }, "baseRefName": "main", "author": { "login": "o" },
+                  "headRefOid": "aaaa", "mergeCommit": { "oid": "bbbb" } },
+                { "number": 6, "title": "t", "url": "u", "state": "CLOSED", "updatedAt": "x", "mergedAt": null, "closedAt": "x",
+                  "headRefName": "feat/b", "headRepositoryOwner": { "login": "o" }, "baseRefName": "main", "author": null,
+                  "headRefOid": "cccc", "mergeCommit": null }
+            ] } } } })
+        .to_string();
+        let s = parse(&rr(), &reply).unwrap();
+        assert_eq!((s.recent[0].head_oid.as_deref(), s.recent[0].merge_oid.as_deref()), (Some("aaaa"), Some("bbbb")));
+        assert_eq!((s.recent[1].head_oid.as_deref(), s.recent[1].merge_oid.as_deref()), (Some("cccc"), None));
+    }
+
+    /// `merged_for` answers only the PR `pr_for` picks, and only when it is
+    /// MERGED: a closed one, an open second round from the same branch, a
+    /// fork's PR of the same name, or no PR at all is not merged.
+    #[test]
+    fn merged_for_is_the_branchs_own_pr_and_only_when_merged() {
+        let mut s = parse(&rr(), REAL).unwrap();
+        let merged = s.recent.iter().find(|r| r.state == "MERGED").unwrap().clone();
+        assert_eq!(merged_for(&merged.head, "penard-monkey", &s).map(|r| r.number), Some(merged.number));
+        assert!(merged_for(&merged.head, "someone-else", &s).is_none(), "a fork's PR is not this branch's");
+        assert!(merged_for("no-such-branch", "penard-monkey", &s).is_none());
+        let closed = s.recent.iter().find(|r| r.state == "CLOSED").unwrap().clone();
+        assert!(merged_for(&closed.head, "penard-monkey", &s).is_none(), "closed is not merged");
+        // A second round, open from the same branch, outranks the merged one.
+        let mut again = s.open[0].clone();
+        again.head = merged.head.clone();
+        again.head_owner = Some("penard-monkey".into());
+        again.number = 9999;
+        s.open.push(again);
+        assert!(merged_for(&merged.head, "penard-monkey", &s).is_none(), "an open PR from the branch means it is not done");
     }
 
     #[test]
