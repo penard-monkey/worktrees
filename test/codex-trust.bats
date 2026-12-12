@@ -68,6 +68,37 @@ codex_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~codex")"; }
   ! tmux_session_exists 'repo-trust-retry' || false
 }
 
+@test "Codex trust: a lane on its own app-server is not refused, since its --remote terminal never asks" {
+  # The 2026-12-12 false refusal: the lane helper runs `codex --remote` with
+  # no --cd, and Codex 0.177.3 shows no folder-trust prompt there.
+  unset WORKTREES_CODEX_APPSERVER
+  printf '# untouched\n' > "$CODEX_HOME/config.toml"
+  cp "$CODEX_HOME/config.toml" "$BATS_TEST_TMPDIR/before"
+  run_wt new trust-lane --model astra --effort xhigh --brief 'do the work'
+  [ "$status" -eq 0 ]
+  c="$(codex_cmd trust-lane)"
+  grep -qF -- "codex-lane --session 'repo-trust-lane~agent~codex' --dir '$REPO/.worktrees/trust-lane' -- codex " <<<"$c"
+  cmp "$CODEX_HOME/config.toml" "$BATS_TEST_TMPDIR/before"
+}
+
+@test "Codex trust: both retries carry the model and effort asked for, and the first one starts on them" {
+  unset WORKTREES_AI_CMD
+  run_wt new trust-me --ai codex --model astra --effort xhigh --brief 'do the work'
+  [ "$status" -eq 5 ]
+  local retry="worktrees open 'trust-me' --ai codex --model 'astra' --effort 'xhigh'"
+  grep -qF -- "then: $retry." <<<"$output"
+  grep -qF -- "worktrees open trust-me --ai codex --model 'astra' --effort 'xhigh' --force --brief $REPO/.worktrees/trust-me/.planning/brief.md" <<<"$output"
+  # Follow it: allow the repo, then run the retry exactly as printed.
+  run_wt trust codex
+  [ "$status" -eq 0 ]
+  run bash -c "cd '$REPO' && '$WT_BIN' ${retry#worktrees } --no-attach"
+  [ "$status" -eq 0 ]
+  c="$(codex_cmd trust-me)"
+  grep -qF -- " -m 'astra' " <<<"$c"
+  grep -qF -- "model_reasoning_effort=xhigh" <<<"$c"
+  grep -qF -- "Read .planning/brief.md" <<<"$c"
+}
+
 @test "trust codex: allow, launch trusted for that run only, list, revoke — and Codex's config is never written" {
   printf '# untouched\n' > "$CODEX_HOME/config.toml"
   cp "$CODEX_HOME/config.toml" "$BATS_TEST_TMPDIR/before"

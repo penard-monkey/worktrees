@@ -12,7 +12,19 @@
 //! path the override cannot spell (`trust::codex_trust_override`), and the
 //! allowance never covers a config Codex cannot read.
 //!
-//! Mirrors the TUI's own decision at upstream tag `rust-v0.160.1`
+//! WHICH terminal runs decides whether the prompt can come at all (`Terminal`).
+//! Codex's TUI checks trust at startup only when it is not remote, or is given
+//! `--cd` (`tui/src/lib.rs`: `!uses_remote_workspace ||
+//! remote_cwd_override.is_some()`, the same at 0.160.1 and 0.177.3). A lane on
+//! its own app-server runs `codex --remote unix://<socket>` with no `--cd`
+//! (`codexlane`), so it never asks, and this check does not refuse it: that
+//! false refusal turned a lane away on 2026-12-12 while a forced retry of it
+//! started with no prompt. The plain `codex` launch asks, and so does the
+//! helper's fallback to it, which refuses with these same words
+//! (`codexlane::fallback_refusal`).
+//!
+//! The decision itself mirrors the TUI's at upstream tag `rust-v0.177.3`,
+//! unchanged from `rust-v0.160.1`
 //! (`tui/src/config_update.rs::read_remote_project_trust`, which
 //! `tui/src/onboarding/directory_trust.rs` asks at startup, whatever the
 //! approval or sandbox flags), and the loader's `decision_for_dir`
@@ -59,22 +71,37 @@ impl Block {
     }
 }
 
-/// `Ok` when Codex will open in `cwd` without asking — by its own config or by
-/// the user's allowance. `Err` says why not, as a sentence that ends on what
-/// the user must do.
-pub fn check(cwd: &Path) -> Result<(), String> {
-    check_with(cwd, &crate::codexmcp::config_path(), || crate::trust::codex_launch_trust(&cwd.to_string_lossy()))
+/// Which Codex terminal a launch starts, and so whether anything asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Terminal {
+    /// `codex …`: the TUI on its own app-server, in-process or the user's
+    /// daemon. It checks folder trust at startup.
+    Plain,
+    /// `codex --remote unix://<sock>` with no `--cd`, the terminal of a lane on
+    /// its own app-server (`codexlane`). Never asks.
+    Remote,
 }
 
-/// `check`, with Codex's config and the allowance's verdict given. The verdict
-/// is asked only when Codex's own config would stop at its prompt.
+/// `Ok` when the Codex `terminal()` names will open in `cwd` without asking —
+/// by its own config, by the user's allowance, or because that terminal never
+/// asks. `Err` says why not, as a sentence that ends on what the user must do.
+pub fn check(cwd: &Path, terminal: impl FnOnce() -> Terminal) -> Result<(), String> {
+    check_with(cwd, &crate::codexmcp::config_path(), terminal, || crate::trust::codex_launch_trust(&cwd.to_string_lossy()))
+}
+
+/// `check`, with Codex's config, the terminal and the allowance's verdict
+/// given. The terminal, then the verdict, are asked only when Codex's own
+/// config would stop at its prompt.
 pub fn check_with(
     cwd: &Path,
     config: &Path,
+    terminal: impl FnOnce() -> Terminal,
     allowance: impl FnOnce() -> crate::trust::CodexLaunchTrust,
 ) -> Result<(), String> {
     match decide(cwd, config) {
         Ok(()) => Ok(()),
+        // The lane's terminal runs no trust check: nothing would stop it.
+        Err(Block::Prompt(_)) if terminal() == Terminal::Remote => Ok(()),
         Err(Block::Prompt(target)) => {
             let t = allowance();
             match t.source {
@@ -303,24 +330,55 @@ mod tests {
         let cfg = dir.join("config.toml");
         let root = keys(&repo).remove(0);
         // Not allowed: refused, and the words name the new way and no --force.
-        let why = check_with(&repo, &cfg, || t(Some(&root), false)).unwrap_err();
+        let why = check_with(&repo, &cfg, || Terminal::Plain, || t(Some(&root), false)).unwrap_err();
         assert!(why.contains(PROMPT_PHRASE) && why.contains(&root), "{why}");
         assert!(why.contains("Settings → Policy → Codex folder trust") && why.contains("worktrees trust codex"), "{why}");
         assert!(!why.contains("--force"), "{why}");
         // Allowed: trusted, with no config file at all and nothing created.
-        assert_eq!(check_with(&repo, &cfg, || t(Some(&root), true)), Ok(()));
+        assert_eq!(check_with(&repo, &cfg, || Terminal::Plain, || t(Some(&root), true)), Ok(()));
         assert!(!cfg.exists(), "the allowance must not create Codex's config");
         // Allowed but Codex's config is broken: still refused (no allowance fixes it).
         std::fs::write(&cfg, "broken = [").unwrap();
-        let why = check_with(&repo, &cfg, || t(Some(&root), true)).unwrap_err();
+        let why = check_with(&repo, &cfg, || Terminal::Plain, || t(Some(&root), true)).unwrap_err();
         assert!(why.contains("does not parse"), "{why}");
         // Allowed, unspellable path: refused with the reason, which still says it would stop.
         std::fs::write(&cfg, "").unwrap();
-        let why = check_with(&repo, &cfg, || t(Some("/r\"x"), true)).unwrap_err();
+        let why = check_with(&repo, &cfg, || Terminal::Plain, || t(Some("/r\"x"), true)).unwrap_err();
         assert!(why.contains("cannot spell") && why.contains(PROMPT_PHRASE), "{why}");
         // Codex's own trust never asks the allowance at all.
         std::fs::write(&cfg, format!("[projects.\"{root}\"]\ntrust_level = \"trusted\"\n")).unwrap();
-        assert_eq!(check_with(&repo, &cfg, || panic!("asked the allowance")), Ok(()));
+        assert_eq!(check_with(&repo, &cfg, || panic!("asked the terminal"), || panic!("asked the allowance")), Ok(()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The false refusal of 2026-12-12 (another registered repo, Codex
+    /// 0.177.3): a lane on its own app-server runs `codex --remote` with no
+    /// `--cd`, which never shows the folder-trust prompt (fixture
+    /// `codex-trust/0.177.3/lane-remote.txt`), yet the launch was refused for
+    /// one. The plain terminal still asks there (`plain-linked-worktree.txt`,
+    /// `plain-no-commits.txt`), and a config Codex cannot read stops both.
+    #[test]
+    fn the_lane_terminal_is_never_refused_for_a_prompt_it_never_shows() {
+        use crate::trust::codex_launch_trust_for as t;
+        let dir = std::env::temp_dir().join(format!("wt-codex-terminal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let cfg = dir.join("config.toml");
+        let root = keys(&repo).remove(0);
+        // Untrusted, not allowed: the plain terminal would stop at the prompt.
+        let why = check_with(&repo, &cfg, || Terminal::Plain, || t(Some(&root), false)).unwrap_err();
+        assert!(why.contains(PROMPT_PHRASE), "{why}");
+        // The same repo on the lane's terminal: no prompt, so no refusal, and
+        // the allowance is never asked (it is not what lets it start).
+        assert_eq!(check_with(&repo, &cfg, || Terminal::Remote, || panic!("asked the allowance")), Ok(()));
+        assert!(!cfg.exists(), "nothing is written for it");
+        // A config Codex cannot parse stops either terminal, and the terminal
+        // is not even asked.
+        std::fs::write(&cfg, "broken = [").unwrap();
+        let why = check_with(&repo, &cfg, || panic!("asked the terminal"), || panic!("asked the allowance")).unwrap_err();
+        assert!(why.contains("does not parse"), "{why}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

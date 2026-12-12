@@ -1615,7 +1615,13 @@ path, and MERGES with the user's own `projects`. A path with `"`, `\` or a
 control character is refused (`codex_trust_override`), never escaped on a guess,
 and never answered by writing the config. `codextrust::check` counts the
 allowance as trusted only where Codex's own config would stop at its prompt, and
-never over a config Codex cannot read. A `--force` launch of an unallowed repo
+never over a config Codex cannot read. **A lane on its own app-server never
+reaches that prompt** (measured on 0.177.3): Codex's TUI checks trust only when
+it is not `--remote` or is given `--cd`, and the lane's terminal is neither, so
+`check` refuses only Codex's own screen (`codextrust::Terminal`) and the
+helper's fallback to it (`codexlane::fallback_refusal`). Refusing the lane too
+turned away a `create_worktree` whose forced retry started with no prompt
+(2026-12-12). A `--force` launch of an unallowed repo
 still starts Codex AT the prompt, and `ops`'s launch-anyway note says so; do not
 type Enter into that pane to answer it (a lane did, 2026-11-23).
 

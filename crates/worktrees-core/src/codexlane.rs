@@ -40,6 +40,31 @@ pub fn lane_bin() -> Option<PathBuf> {
     (out.status.success() && String::from_utf8_lossy(&out.stdout).starts_with(LANE_PROBE)).then_some(bin)
 }
 
+/// The helper's refusal to start Codex for the lane in tmux session
+/// `session` (`fallback_refusal`), in its own words, or `None`. Only one
+/// recorded at or after `since_ms` (epoch milliseconds) counts: the lane's directory
+/// outlives a run, so the last launch's refusal is still there when the next
+/// one starts waiting, before its helper has cleared it.
+pub fn refused(session: &str, since_ms: i64) -> Option<String> {
+    secure_base().ok()?;
+    refusal_in(&serde_json::from_str(&std::fs::read_to_string(state_path(session)).ok()?).ok()?, since_ms)
+}
+
+/// `refused`, read from a lane record: a screen record the helper marked as
+/// refused carries its words as the reason.
+fn refusal_in(v: &serde_json::Value, since_ms: i64) -> Option<String> {
+    let current = v["at_ms"].as_i64().is_some_and(|at| at >= since_ms);
+    (v["mode"] == "screen" && v["refused"] == true && current).then(|| v["reason"].as_str().map(String::from)).flatten()
+}
+
+/// Whether a launch of `ai` runs through this helper, and so starts Codex's
+/// `--remote` terminal, which never asks for folder trust: `ops::pane0_command`'s
+/// own rule (`AiLaunch::lane_eligible`, then a CLI that has the helper). The
+/// helper's fallback to the usual launch checks trust again there.
+pub fn drives(ai: &crate::profile::AiLaunch) -> bool {
+    ai.lane_eligible() && lane_bin().is_some()
+}
+
 /// Longest socket path macOS accepts is 104 bytes (with the NUL).
 const SOCK_MAX: usize = 100;
 
@@ -526,9 +551,11 @@ pub fn cmd_lane(args: &[String]) -> i32 {
     }
     let mut session = String::new();
     let mut dir = String::new();
+    let mut forced = false;
     let mut i = 0;
     while i < args.len() && args[i] != "--" {
         match args[i].as_str() {
+            "--force" => forced = true,
             "--session" => {
                 session = args.get(i + 1).cloned().unwrap_or_default();
                 i += 1;
@@ -548,6 +575,15 @@ pub fn cmd_lane(args: &[String]) -> i32 {
     }
     let (bin, words) = (cmd[0].clone(), cmd[1..].to_vec());
     let screen = |why: String| -> i32 {
+        // The usual launch asks for folder trust, where the lane's terminal
+        // never does; the launch was checked for the lane's.
+        let plain = || crate::codextrust::check(Path::new(&dir), || crate::codextrust::Terminal::Plain);
+        if let Some(refused) = fallback_refusal(forced, plain) {
+            let reason = format!("Codex's app-server could not be used ({why}), so this lane would start on Codex's own screen. {refused}.");
+            eprintln!("worktrees: {reason}");
+            write_state(&session, json!({"mode": "screen", "reason": reason, "refused": true, "at_ms": crate::sysclock::now_epoch_ms()}));
+            return crate::diag::EXIT_LAUNCH_REFUSED;
+        }
         eprintln!("worktrees: Codex app-server not used ({why}); starting Codex the usual way.");
         write_state(&session, json!({"mode": "screen", "reason": why}));
         run_terminal(&bin, &words, &dir)
@@ -822,6 +858,23 @@ fn cmd_call(a: &[String]) -> i32 {
     0
 }
 
+/// Whether the helper may run the usual launch it falls back to. That
+/// terminal checks folder trust at startup (`codextrust::Terminal::Plain`),
+/// unlike the lane's own, so a launch let through because the lane's terminal
+/// never asks would sit at Codex's prompt there. A forced launch starts anyway
+/// (what `--force` means); otherwise this is the refusal to print and record,
+/// or `None` to start.
+fn fallback_refusal(forced: bool, trust: impl FnOnce() -> Result<(), String>) -> Option<String> {
+    if forced {
+        return None;
+    }
+    let why = trust().err()?;
+    Some(format!(
+        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the place again \
+         once it is allowed, or with --force to start Codex at that prompt"
+    ))
+}
+
 fn run_terminal(bin: &str, args: &[String], dir: &str) -> i32 {
     match spawn_foreground(crate::childenv::command(bin).current_dir(dir).args(args)) {
         Ok(mut c) => {
@@ -839,6 +892,31 @@ fn run_terminal(bin: &str, args: &[String], dir: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fallback is Codex's own screen, which asks for folder trust where
+    /// the lane's terminal does not: refused there unless forced, in words
+    /// that say how to start it.
+    #[test]
+    fn the_fallback_terminal_is_refused_where_codex_would_ask_unless_forced() {
+        let ask = || Err::<(), String>(format!("Codex hasn't been told to trust /r yet; {}. Allow it", crate::codextrust::PROMPT_PHRASE));
+        let why = fallback_refusal(false, ask).expect("refused where Codex would ask");
+        assert!(why.contains(crate::codextrust::PROMPT_PHRASE) && why.contains("not started") && why.contains("--force"), "{why}");
+        assert!(why.contains("close this session"), "`open` reuses a live session, so the way back starts with closing it: {why}");
+        assert_eq!(fallback_refusal(false, || Ok(())), None, "where Codex will not ask, it starts");
+        assert_eq!(fallback_refusal(true, || panic!("a forced launch asks nothing")), None);
+        // What the launch's wait reads back: only a screen record marked refused.
+        let launch = 1_765_000_001_000; // epoch milliseconds
+        let rec = |at_ms: i64| json!({"mode": "screen", "reason": "r", "refused": true, "at_ms": at_ms});
+        assert_eq!(refusal_in(&rec(launch + 1), launch).as_deref(), Some("r"));
+        assert_eq!(refusal_in(&json!({"mode": "screen", "reason": "r", "at_ms": launch + 1}), launch), None, "a fallback that started Codex");
+        assert_eq!(refusal_in(&json!({"mode": "appserver", "server_pid": 1}), launch), None);
+        // The lane directory outlives a run: an earlier launch's refusal is
+        // still there when the next launch starts waiting. `new`, `close` and
+        // `open --force` ran inside one second on 2026-12-12, so the stamps
+        // are milliseconds: 400 ms before the launch is an earlier run's.
+        assert_eq!(refusal_in(&rec(launch - 400), launch), None, "an earlier run's, in the same second");
+        assert_eq!(refusal_in(&json!({"mode": "screen", "reason": "r", "refused": true}), launch), None, "undated");
+    }
 
     #[test]
     fn overrides_go_to_the_server_and_the_rest_stays_the_terminals() {

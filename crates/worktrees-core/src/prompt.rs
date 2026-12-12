@@ -4539,6 +4539,26 @@ mod tests {
         assert_eq!(read("codex", &daemon).map(|m| m.choices.len()), Some(2));
     }
 
+    /// Codex 0.177.3 (fixtures `codex-trust/0.177.3`): the same prompt, its
+    /// second choice now "Back to Agent Command Center" and its footer
+    /// `enter continue · esc back · ⌃c quit`. Trusting stays the host's.
+    #[test]
+    fn codex_0_177_folder_access_is_a_permission() {
+        for screen in [
+            include_str!("../tests/fixtures/codex-trust/0.177.3/plain-linked-worktree.txt"),
+            include_str!("../tests/fixtures/codex-trust/0.177.3/plain-no-commits.txt"),
+        ] {
+            let m = read("codex", screen).expect("0.177.3 trust prompt");
+            assert_eq!(m.kind, Kind::Permission);
+            assert_eq!(m.lines[0].trim(), "Folder access");
+            assert_eq!(m.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Trust and continue", "Back to Agent Command Center"]);
+            assert_eq!(m.choices[0].host_only, Some(HostOnly::Widens));
+        }
+        let s = read("codex", include_str!("../tests/fixtures/codex-trust/0.177.3/plain-linked-worktree.txt")).unwrap().summary();
+        assert!(s.contains("Trusting will apply to the repository root: /private/tmp/claude-501/ct/repo"), "{s}");
+        assert!(read("codex", include_str!("../tests/fixtures/codex-trust/0.177.3/lane-remote.txt")).is_none());
+    }
+
     /// The summary is the prompt's words: no rule, no choice, no footer.
     #[test]
     fn a_trust_summary_is_the_question_alone() {

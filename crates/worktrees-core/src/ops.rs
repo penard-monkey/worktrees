@@ -504,6 +504,15 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         .filter(|_| crate::profile::ai_word_of(&crate::config::resolve_ai_cmd(None)) != ai_word)
         .map(|pr| format!(" --ai {}", pr.id))
         .unwrap_or_default();
+    // …and the model and effort it was asked for, as the caller wrote them
+    // (the harness may resolve a family word later): a bare `open` starts the
+    // configured ones.
+    let ai_retry = [("--model", &ai.model), ("--effort", &ai.effort)].iter().fold(ai_retry, |acc, (flag, word)| {
+        match word.as_deref().filter(|w| !w.trim().is_empty()) {
+            Some(w) => format!("{acc} {flag} {}", crate::profile::shell_quote(w)),
+            None => acc,
+        }
+    });
     let soft_refusal = |ui: &mut dyn Ui, why: &str| -> i32 {
         let again = if place_slug == "(main)" {
             "re-run with --force (the app: Launch anyway)".to_string()
@@ -527,6 +536,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
     // parallel launches from any process count each other's sessions (`guard`).
     let mut machine_lock: Option<std::fs::File> = None;
     let mut launched_at: i64 = 0;
+    let mut launched_ms: i64 = 0;
     // The harness's last word on a launch that will CREATE its session — before
     // the other agent is closed below, so a refused launch (pi's model host is
     // down, its node is too old) leaves whatever was running exactly as it was.
@@ -692,7 +702,8 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                 ui.warn(&format!("could not record who launched this agent: {e}"));
             }
         }
-        launched_at = crate::sysclock::now_epoch();
+        launched_ms = crate::sysclock::now_epoch_ms();
+        launched_at = launched_ms / 1000;
         match tmux::new_session(&session, wt, &pane0) {
             Ok(pid) => {
                 tmux::tune_session(&session);
@@ -771,11 +782,21 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         // then sits at an empty prompt. Say so now, in the launch's own answer,
         // rather than "Session ready" for a lane that never ran.
         if ai_word == "codex" && ai.opener.is_some() && !ai.resume && launched_at > 0 {
-            if let crate::activity::StartOutcome::Failed(why) = crate::activity::codex_start_outcome(wt, launched_at) {
-                ui.error(&format!(
-                    "Codex refused to start: {why} The place exists and the brief is written; nothing is running. Fix the cause and open the place again."
-                ));
-                return 1;
+            match crate::activity::codex_start_outcome(wt, launched_ms, &session) {
+                crate::activity::StartOutcome::Failed(why) => {
+                    ui.error(&format!(
+                        "Codex refused to start: {why} The place exists and the brief is written; nothing is running. Fix the cause and open the place again."
+                    ));
+                    return 1;
+                }
+                // The lane helper's own refusal (its app-server could not be
+                // used, and Codex's own screen would stop at its folder-trust
+                // prompt): its words say what to do, and its session is live.
+                crate::activity::StartOutcome::Refused(why) => {
+                    ui.error(&format!("{why} The place exists and the brief is written; tmux session '{session}' is open, with nothing running in it."));
+                    return 1;
+                }
+                _ => {}
             }
         }
         ui.info(&format!("Session ready (detached). Attach with: tmux attach -t {session}"));

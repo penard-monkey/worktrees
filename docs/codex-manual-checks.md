@@ -23,7 +23,7 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 |---|---|---|
 | §2 `prompt-input` (the fallback, AGENTS.md wins, repo skill roots), §6 `mcp add` overwrites | 0.171.0, 2026-11-23 | by hand, throwaway `CODEX_HOME`, no model call |
 | `--approve-for-me` and `--no-alt-screen` exist | 0.171.0, 2026-11-23 | `codex --help` only; no launch |
-| folder-trust screens | 0.160.1 | fixtures `codex-trust/0.160.1/` |
+| folder-trust screens; no prompt on a lane's `--remote` terminal; trust's default permissions | 0.177.3, 2026-12-12 | fixtures `codex-trust/0.177.3/` (its README has the runs): throwaway `CODEX_HOME`, a provider at a dead address, own tmux server, no key typed into a prompt |
 | §3 auto-review in a linked worktree (both holes still needed; a TUI lane asked nothing in a 10-step run), §8 hooks review | 0.172.0, 2026-11-27 | by hand, scratch repo, own tmux server (`docs/proposals/harness-permission-modes.md`) |
 | §9 a marked image in an `[attached: path]` line | 0.174.0, 2026-12-06 | `codex exec -s read-only`, scratch folder, no repo |
 | §10 app-server protocol pin, composer with the 0.174 rules, failed-start rollout, model list | 0.174.0, 2026-12-06 | `cargo test -p worktrees-core installed_codex -- --ignored`; by hand on a private `codex app-server` (unix socket), scratch repo, Luna at low effort |
@@ -44,11 +44,22 @@ never a real project. Anything that pushes must point at a bare origin you made.
 - [ ] The TUI starts. The only startup warning is "Running without the shared
       background server… (-c) requires embedded mode". That warning is expected:
       any `-c` causes it.
-- [ ] **First launch in an untrusted repo** is refused before Codex starts
-      (exit 5, `codextrust.rs`, which reads Codex's config and never writes it).
-      With `--force` it launches, Codex stops at "Trust this folder?", and the
-      dot and `place_status` say **waiting**. Note whether the wording, the
-      footer (`enter continue · esc quit`) or the lookup rule changed.
+- [ ] **First launch in an untrusted repo, on a lane's own app-server** (the
+      default) is NOT refused, and Codex opens at its composer with no prompt:
+      the lane's terminal is `codex --remote unix://<socket>` with no `--cd`,
+      and Codex's TUI asks about trust only when it is not remote or is given
+      `--cd` (`tui/src/lib.rs`, the same at 0.160.1 and 0.177.3).
+- [ ] **First launch in an untrusted repo on Codex's own screen**
+      (`WORKTREES_CODEX_APPSERVER=0`) is refused before Codex starts
+      (exit 5, `codextrust.rs`, which reads Codex's config and never writes it),
+      and the retry it prints carries the `--model` and `--effort` asked for.
+      A lane whose app-server cannot start falls back to that screen, and its
+      helper refuses there too, unless `--force`; the launch says so.
+      With `--force` it launches, Codex stops at its folder-trust prompt
+      ("Folder access" on 0.177.3, "Trust this folder?" before), and the dot
+      and `place_status` say **waiting**. Note whether the wording, the footer
+      (`enter continue · esc back · ⌃c quit` on 0.177.3) or the lookup rule
+      changed.
 
 ## 2. Instructions and skills
 
