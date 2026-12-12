@@ -1,0 +1,40 @@
+
+
+✻ Baked for 1s · done 4:05 PM
+
+! sleep 4; echo slow-done
+  ⎿  slow-done
+
+⏺ The shell check ran and printed slow-done, so the 4-second sleep finished. The forest list is still incomplete at item
+  25, so I'm waiting for your call on finishing it or starting over.
+
+✻ Cooked for 5s · done 4:08 PM
+
+❯ Use the Read tool on f1.txt, then f2.txt, then f3.txt, and so on to f10.txt, ONE file per tool call, in order, never
+  in parallel. After each read, write one short sentence. Then say DONE.
+
+  Read 1 file
+
+⏺ File 1 contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 2 also contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 3 contains a short greeting line.
+
+  Reading 1 file…
+  ⎿  f4.txt
+
+! echo absorbed-test
+  ⎿  Queued · ctrl+x ctrl+s to send now
+
+✳ Crafting… (5s · ↓ 377 tokens)
+  ⎿  Tip: Share Claude Code and earn $10 in usage credits · /passes
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+❯ Press up to edit queued messages
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← 1 agent

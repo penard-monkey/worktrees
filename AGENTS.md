@@ -100,7 +100,21 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `/nested` lights `/sub:nested`). It is `instruct`, with `admin` checked in
   the body for the sensitive tier — or for an argument naming a sensitive
   command (`/loop 5m /login`); the audit gets the name and the argument's
-  length and hash. **`/model` is a trap in BOTH harnesses**: Claude 2.1.318's
+  length and hash. **A `!` line rides the same row, never a fourth path**
+  (owner's ask of 2026-12-12, `feat/chat-bang-shell`): the name `!`
+  (`slash::SHELL`) with the command as its argument, typed as `!<command>`
+  under `typed_line_ok`'s character rule with no leading-character rule
+  (`harness::typed_shell_ok`: in shell mode `/ @ ! #` are the shell's text) and
+  at most `slash::SHELL_LINE_MAX` (512) bytes, the size Claude does not fold
+  into `[Pasted text #1]`. A paste led by `!` switches Claude 2.1.346 to shell
+  mode by itself, and before Enter a fresh capture must show the shell box
+  holding exactly the command, history ghost dropped (`prompt::claude_shell_box`,
+  `submit_shell`, `claude-screen/2.1.346/bang/`). Sent mid-turn it is queued
+  and runs when the turn ends (`queued`). Claude's alone, every other harness
+  refused by name, and the body asks `admin` AND `stream` (a device's only
+  other shell is a dock shell, `stream`); the audit records the name `!` and
+  the command's length and hash. MCP `send` and `agent_send` keep refusing
+  `!`. **`/model` is a trap in BOTH harnesses**: Claude 2.1.318's
   picker and Codex 0.160.1's effort list SAVE the pick as the default on
   Enter (`~/.claude/settings.json`, `~/.codex/config.toml`), and so does
   Claude's `/model <name>`; only their `s` is "this session only". The owner

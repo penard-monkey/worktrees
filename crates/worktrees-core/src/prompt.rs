@@ -1020,6 +1020,12 @@ pub enum CommandReady {
 /// of rows right above its input box, its highlight `  ❯ /<name>`; Codex's
 /// popup sits above its composer, its highlight `› /<name>` (fixtures
 /// `2.1.318/slash/menu-*`, `codex-inline/0.160.1/slash/menu-compact`).
+///
+/// A SHELL line (`name` [`crate::slash::SHELL`], `line` `!<command>`) is
+/// Claude's alone: [`CommandReady::Yes`] only when the box is in shell mode
+/// and holds exactly the command ([`claude_shell_box`]). A paste whose first
+/// character is `!` puts an empty box in shell mode, which takes the `!` as
+/// the mode and the rest as its text (2.1.346, `claude-screen/2.1.346/bang/`).
 pub fn command_ready(harness: &str, screen: &str, line: &str, name: &str) -> CommandReady {
     let same = |a: &str, b: &str| a.split_whitespace().eq(b.split_whitespace());
     let rows = rows(screen);
@@ -1028,6 +1034,15 @@ pub fn command_ready(harness: &str, screen: &str, line: &str, name: &str) -> Com
         Some(p) if p != format!("/{name}") => CommandReady::Other(p),
         _ => CommandReady::Yes,
     };
+    if name == crate::slash::SHELL {
+        return match (harness == provider::CLAUDE.id, line.strip_prefix(crate::slash::SHELL)) {
+            (true, Some(command)) => match claude_shell_box(screen) {
+                Some(typed) if same(&typed, command) => CommandReady::Yes,
+                _ => CommandReady::NotYet,
+            },
+            _ => CommandReady::NotYet,
+        };
+    }
     match harness {
         h if h == provider::CLAUDE.id => {
             match agent::draft_from_screen(screen) {
@@ -1049,6 +1064,129 @@ pub fn command_ready(harness: &str, screen: &str, line: &str, name: &str) -> Com
             judge(above.filter_map(|r| lit(r, "› /").map(|n| format!("/{n}"))).next())
         }
         _ => CommandReady::NotYet,
+    }
+}
+
+/// Claude's status row while its box is in shell mode (2.1.346): this alone,
+/// where a message box shows its mode and key hints.
+const CLAUDE_SHELL_HINT: &str = "! for shell mode";
+
+/// What Claude's input box holds while it is in SHELL mode, or `None` when
+/// it is not (a message box, a modal, no box). Measured on 2.1.346
+/// (`claude-screen/2.1.346/bang/`): the row under the box's top edge starts
+/// with `!` and a space at column 0, where a message box's starts with `❯`;
+/// the box closes on the next edge below; and the one row under it is
+/// `! for shell mode`. History echoes a shell line as `! <command>` too, but
+/// never under an edge with that status row below.
+///
+/// The text is the box's rows joined by one space, and without a HISTORY
+/// GHOST: when the typed text is the start of an earlier shell line, Claude
+/// draws the rest of that line after it, dim, and the ghost's FIRST
+/// character, the one under the cursor, plain (`ghost`, `ghost-space`).
+/// Enter runs the typed text only (measured: `echo bang` ran beside the
+/// ghost `-paste-1`). So a trailing dim run is the ghost, and the character
+/// right before it goes with it. A ghost of ONE character has no dim run and
+/// reads as typed (`ghost-one`): the box then does not match, and nothing is
+/// submitted.
+pub fn claude_shell_box(screen: &str) -> Option<String> {
+    if claude(screen).is_some() {
+        return None;
+    }
+    let raw: Vec<&str> = screen.lines().collect();
+    let rows = rows(screen);
+    let opens = |r: &str| r.strip_prefix('!').is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
+    let top = (1..rows.len()).rev().find(|&i| opens(&rows[i]) && agent::is_box_edge(rows[i - 1].trim()))?;
+    let close = (top + 1..rows.len()).find(|&i| agent::is_box_edge(rows[i].trim()))?;
+    let mut status = rows[close + 1..].iter().filter(|r| !r.trim().is_empty());
+    if status.next().map(|r| r.trim()) != Some(CLAUDE_SHELL_HINT) || status.next().is_some() {
+        return None;
+    }
+    let mut seq: Vec<(char, agent::Sgr)> = Vec::new();
+    for (k, row) in raw[top..close].iter().enumerate() {
+        let chars = agent::styled_chars(row);
+        if k == 0 {
+            // The mode's `!` and the one space Claude draws after it.
+            seq.extend(chars.into_iter().skip_while(|(c, _)| *c != '!').skip(2));
+        } else {
+            seq.push((' ', agent::Sgr::default()));
+            seq.extend(chars);
+        }
+    }
+    let mut end = seq.len();
+    while end > 0 && seq[end - 1].0.is_whitespace() {
+        end -= 1;
+    }
+    let mut ghost = end;
+    while ghost > 0 && seq[ghost - 1].1.dim {
+        ghost -= 1;
+    }
+    let typed_end = if ghost < end { ghost.saturating_sub(1) } else { end };
+    let typed: String = seq[..typed_end].iter().map(|(c, _)| *c).collect();
+    Some(typed.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Submit a shell line whose box [`command_ready`] has proved: ONE Enter on a
+/// fresh capture that shows the box in shell mode holding exactly `command`
+/// ([`claude_shell_box`]), then the box back to an EMPTY message box is the
+/// line taken — run at once, or queued behind a running turn, which Claude
+/// shows the same way (2.1.346: `ran`, `busy-queued`; a queued shell line runs
+/// as one when the turn ends, never folded into it as text: `tools-ran`). A
+/// box that still holds the line after [`SEND_VERIFY_MS`] gets Enter again, as
+/// [`submit_claude`] does; one that holds something else for [`FOREIGN_MS`]
+/// is someone typing (`Foreign`), and a modal stops it (`Modal`). The clock
+/// and I/O seams are [`submit_claude`]'s.
+///
+/// [`SEND_VERIFY_MS`]: crate::harness::SEND_VERIFY_MS
+pub fn submit_shell(
+    command: &str,
+    mut capture: impl FnMut() -> Option<String>,
+    mut enter: impl FnMut() -> Result<(), String>,
+    now: impl Fn() -> u64,
+    mut sleep: impl FnMut(u64),
+) -> SendOutcome {
+    use crate::harness::{SEND_ENTER_TRIES, SEND_POLL_MS, SEND_TIMEOUT_MS, SEND_VERIFY_MS};
+    let same = |a: &str| a.split_whitespace().eq(command.split_whitespace());
+    let start = now();
+    let mut tries = 0;
+    let mut last_enter: Option<u64> = None;
+    let mut other: Option<u64> = None;
+    loop {
+        let time = now();
+        if time.saturating_sub(start) >= SEND_TIMEOUT_MS {
+            return SendOutcome::Unconfirmed;
+        }
+        if let Some(screen) = capture() {
+            if claude(&screen).is_some() {
+                return SendOutcome::Modal;
+            }
+            match claude_shell_box(&screen) {
+                Some(typed) if same(&typed) => {
+                    other = None;
+                    if last_enter.is_none_or(|at| time.saturating_sub(at) >= SEND_VERIFY_MS) {
+                        if tries == SEND_ENTER_TRIES {
+                            return SendOutcome::Unconfirmed;
+                        }
+                        if let Err(e) = enter() {
+                            return SendOutcome::EnterFailed(e);
+                        }
+                        tries += 1;
+                        last_enter = Some(time);
+                    }
+                }
+                Some(_) => {
+                    if time.saturating_sub(*other.get_or_insert(time)) >= FOREIGN_MS {
+                        return SendOutcome::Foreign;
+                    }
+                }
+                None => {
+                    other = None;
+                    if tries > 0 && composer_empty(provider::CLAUDE.id, &screen) == Some(true) {
+                        return SendOutcome::Submitted;
+                    }
+                }
+            }
+        }
+        sleep(SEND_POLL_MS);
     }
 }
 
@@ -6149,5 +6287,121 @@ mod tests {
         assert_eq!(y.choices.iter().find(|c| c.highlighted).map(|c| c.label.as_str()), Some(both));
         assert!(same_prompt(&claude(claude346!("trust/linked.txt")).unwrap(), &y));
         assert_eq!(steps(&y, 1), Some(vec![Key::Up]));
+    }
+
+    macro_rules! bang {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.346/bang/", $name, ".e.txt"))
+        };
+    }
+
+    /// The 292-byte and 511-byte commands of `wrapped` and `wrapped-512`.
+    fn words(n: usize) -> String {
+        format!("echo {}", (0..n).map(|i| format!("word{i:03}")).collect::<Vec<_>>().join(" "))
+    }
+
+    /// Claude 2.1.346's shell mode (`claude-screen/2.1.346/bang/`): a box
+    /// whose row starts `!`, closed by an edge, over `! for shell mode`. The
+    /// typed text comes back without the history's dim ghost; every other
+    /// screen, history `! …` echoes included, is no shell box.
+    #[test]
+    fn claude_2_1_346_shell_mode_is_read_from_its_box() {
+        let w512 = words(80)[..511].trim_end().to_string();
+        for (screen, typed) in [
+            (bang!("pasted"), "echo bang-paste-1"),
+            (bang!("busy-pasted"), "echo mid-turn-1"),
+            (bang!("wrapped"), words(36).as_str()),
+            (bang!("wrapped-512"), w512.as_str()),
+            (bang!("at"), "ls @"),
+            (bang!("slash-in-shell"), "/clear"),
+            (bang!("hash-in-shell"), "# note"),
+            (bang!("bang-bang"), "!echo x"),
+            (bang!("empty"), ""),
+            // `echo bang` typed; `-paste-1` is the ghost, its `-` under the cursor.
+            (bang!("ghost"), "echo bang"),
+            // `echo` typed; ` bang` the ghost, its space under the cursor.
+            (bang!("ghost-space"), "echo"),
+            // `echo ban` typed and a ONE-character ghost, `g`, drawn plain: it
+            // reads as typed, so `echo ban` never matches and is not submitted.
+            (bang!("ghost-one"), "echo bang"),
+        ] {
+            assert_eq!(claude_shell_box(screen).as_deref(), Some(typed), "{}", &screen[screen.len().saturating_sub(300)..]);
+        }
+        for none in [
+            bang!("idle"), bang!("ran"), bang!("running"), bang!("busy-queued"), bang!("busy-ran"), bang!("two-queued"),
+            bang!("queued-esc"), bang!("tools-queued"), bang!("tools-ran"),
+            // Folded into `! [Pasted text #1]`: the status row is the paste's.
+            bang!("collapsed"),
+            claude_fx!("permission-bash.e.txt"),
+        ] {
+            assert_eq!(claude_shell_box(none), None, "{}", &none[none.len().saturating_sub(300)..]);
+        }
+        // History `! …` rows are on those screens: none is read as the box.
+        assert!(agent::strip_escapes(bang!("ran")).contains("! echo bang-paste-1"));
+    }
+
+    /// The proof before Enter of a `!` line: shell mode holding exactly the
+    /// command, for Claude alone.
+    #[test]
+    fn a_shell_line_is_ready_only_in_shell_mode_holding_exactly_it() {
+        let ready = |screen: &str, line: &str| command_ready("claude", screen, line, crate::slash::SHELL);
+        assert_eq!(ready(bang!("pasted"), "!echo bang-paste-1"), CommandReady::Yes);
+        assert_eq!(ready(bang!("busy-pasted"), "!echo mid-turn-1"), CommandReady::Yes);
+        assert_eq!(ready(bang!("wrapped"), &format!("!{}", words(36))), CommandReady::Yes);
+        assert_eq!(ready(bang!("ghost"), "!echo bang"), CommandReady::Yes, "the ghost is not typed");
+        assert_eq!(ready(bang!("ghost"), "!echo bang-paste-1"), CommandReady::NotYet, "and Enter would not run it");
+        assert_eq!(ready(bang!("ghost-space"), "!echo"), CommandReady::Yes);
+        assert_eq!(ready(bang!("ghost-one"), "!echo ban"), CommandReady::NotYet, "a one-character ghost is refused, never guessed");
+        for (screen, line) in [
+            (bang!("pasted"), "!echo bang-paste-2"),
+            (bang!("pasted"), "!echo"),
+            (bang!("empty"), "!echo bang-paste-1"),
+            (bang!("collapsed"), &format!("!{}", words(125))),
+            (bang!("ran"), "!echo bang-paste-1"),
+            (bang!("idle"), "!echo bang-paste-1"),
+            // Not a shell line at all.
+            (bang!("pasted"), "echo bang-paste-1"),
+        ] {
+            assert_eq!(ready(screen, line), CommandReady::NotYet, "{line}");
+        }
+        assert_eq!(command_ready("codex", bang!("pasted"), "!echo bang-paste-1", crate::slash::SHELL), CommandReady::NotYet, "Claude's alone");
+        // A slash line is not proved by a shell box, nor a shell line by a slash proof.
+        assert_eq!(command_ready("claude", bang!("pasted"), "/echo bang-paste-1", "echo"), CommandReady::NotYet);
+    }
+
+    /// Submitting a proved shell line: one Enter, and an empty message box
+    /// after it is the line taken; a modal stops it, someone's text is
+    /// someone's, and a box that never changes is not confirmed.
+    #[test]
+    fn a_shell_line_is_submitted_once_and_confirmed_by_the_empty_box() {
+        use std::cell::Cell;
+        let run = |cmd: &str, before: &'static str, after: &'static str| {
+            let (t, enters) = (Cell::new(0u64), Cell::new(0));
+            let out = submit_shell(
+                cmd,
+                || Some(if enters.get() == 0 { before } else { after }.to_string()),
+                || { enters.set(enters.get() + 1); Ok(()) },
+                || t.get(),
+                |ms| t.set(t.get() + ms),
+            );
+            (out, enters.get(), t.get())
+        };
+        let (out, enters, _) = run("echo bang-paste-1", bang!("pasted"), bang!("ran"));
+        assert_eq!((out, enters), (SendOutcome::Submitted, 1));
+        // While a turn runs it is queued, and shown the same way.
+        assert_eq!({ let r = run("echo mid-turn-1", bang!("busy-pasted"), bang!("busy-queued")); (r.0, r.1) }, (SendOutcome::Submitted, 1));
+        assert_eq!({ let r = run("echo bang", bang!("ghost"), bang!("ran")); (r.0, r.1) }, (SendOutcome::Submitted, 1));
+        // A prompt over it: never Enter.
+        assert_eq!({ let r = run("echo bang-paste-1", claude_fx!("permission-bash.e.txt"), bang!("ran")); (r.0, r.1) }, (SendOutcome::Modal, 0));
+        // Someone else's command in the box: said at once, no Enter.
+        let (out, enters, t) = run("echo bang-paste-2", bang!("pasted"), bang!("ran"));
+        assert_eq!((out, enters), (SendOutcome::Foreign, 0));
+        assert!(t < 1000, "said at once: {t}");
+        // Enter that never takes: pressed again after the verify wait, at most three times.
+        let (out, enters, _) = run("echo bang-paste-1", bang!("pasted"), bang!("pasted"));
+        assert_eq!((out, enters), (SendOutcome::Unconfirmed, 3));
+        // Not in shell mode at all: nothing pressed.
+        let (out, enters, _) = run("echo bang-paste-1", bang!("idle"), bang!("idle"));
+        assert_eq!((out, enters), (SendOutcome::Unconfirmed, 0));
     }
 }

@@ -1,0 +1,40 @@
+[38;5;231m⏺[39m 1. Forests cover roughly a third of the world's land area.
+  2. Tall trees compete for sunlight in dense canopies.
+  3. Sunlight rarely reaches the forest floor in old-growth stands.
+  4. Ferns thrive in the damp shade beneath the trees.
+  5. Mosses carpet fallen logs and rocky banks.
+  6. Fallen trees slowly decay and feed new growth.
+  7. Fungi break down dead wood into rich soil.
+  8. Mycorrhizal networks link tree roots underground.
+  9. Oak trees can live for several centuries.
+  10. Redwoods are among the tallest trees ever recorded.
+  11. Bristlecone pines are some of the oldest living organisms.
+  12. Tropical rainforests host more species than any other biome.
+  13. Rainfall in rainforests can be heavy and frequent.
+  14. Epiphytes grow on branches high above the ground.
+  15. Orchids often bloom in the upper canopy.
+  16. Vines climb toward light along thick trunks.
+  17. Boreal forests stretch across northern latitudes.
+  18. Spruce and fir trees tolerate long, cold winters.
+  19. Temperate forests change color dramatically each autumn.
+  20. Maple leaves turn brilliant red and orange in fall.
+  21. Deciduous trees drop their leaves before winter.
+  22. Evergreens keep their needles through the cold season.
+  23. Pine cones release seeds when heat or dryness opens them.
+  24. Some seeds need fire to germinate.
+  25. Wildfires can clear space
+
+[3m[38;5;246m∷ Interrupted · What should Claude do instead?[0m
+
+[38;5;211m[48;5;59m! [38;5;231mecho queued-then-esc[39m
+[38;5;246m[49m  ⎿  [39mqueued-then-esc
+
+[38;5;231m⏺[39m The shell check ran and printed [38;5;153mqueued-then-esc[39m. The forest list was interrupted at item 25, so it's incomplete. Do
+  you want me to finish it to 80 sentences, or start over?
+
+[38;5;246m✻[39m [38;5;246mBrewed for 1s · done 4:04 PM[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+[38;5;211m! [39mecho bang-[2mpaste-1[0m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;211m! for shell mode[39m

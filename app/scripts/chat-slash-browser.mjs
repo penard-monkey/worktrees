@@ -8,7 +8,9 @@
 // The menu (filtering, arrows, Esc), a model list answered from its card
 // (this session only), a dialog closed, inline output as a Command notice,
 // the two-press confirm, a refusal, a busy agent's queued command, and
-// Codex's model then effort lists and its printed output.
+// Codex's model then effort lists and its printed output. Then a `!` line:
+// what it says it will do, run as a shell notice, queued over a running turn,
+// a phone without admin and stream, and Codex refused by name.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 
 const base = process.env.CHAT_SLASH_URL ?? "http://localhost:1456";
@@ -139,6 +141,36 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await cx.waitFor();
     await cx.getByText("Show command output").click();
     check((await cx.locator("pre").textContent()).includes("GPT-6-Sol"), `${name}: Codex's /status output is a notice of this window's`);
+
+    // ── a `!` line ─────────────────────────────────────────────────────────
+    // Held idle (`activity=3`): the cycle's busy phase would queue it.
+    await open(page, "agentprompt=off&activity=3", "messaging");
+    await field(page).fill("!");
+    check((await line(page).textContent()).startsWith("Type a shell command after"), `${name}: a bare ! asks for its command`);
+    check(await page.locator('[data-testid="chat-send"]').isDisabled(), `${name}: and Send is off`);
+    await field(page).fill("! worktrees trust codex");
+    check((await line(page).textContent()).startsWith("Enter runs it in Claude’s shell"), `${name}: a ! line says it runs in Claude's shell`);
+    check(await page.locator('[data-testid="chat-slash"]').count() === 0, `${name}: and opens no command menu`);
+    await page.keyboard.press("Enter");
+    const shellNotice = page.locator('[data-testid="chat-notice-shell"]', { hasText: "! worktrees trust codex" });
+    await shellNotice.waitFor();
+    check(await field(page).inputValue() === "", `${name}: Enter runs it: the draft clears and the command lands as a shell notice`);
+    await field(page).fill("!echo a\u202Eb");
+    check((await line(page).textContent()).startsWith("Remove the invisible"), `${name}: an invisible character is refused before the host is asked`);
+    await open(page, "agentprompt=off&activity=1", "messaging");
+    await field(page).fill("!echo later");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector('[data-testid="chat-line"]').textContent.includes("runs in the shell when the running turn ends"));
+    check(true, `${name}: over a running turn the ! line is queued, and says so`);
+    await open(page, "agentprompt=off&agentcmd=device", "messaging");
+    await field(page).fill("!ls");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector('[data-testid="chat-line"]').textContent.includes("admin and stream"));
+    check(true, `${name}: a phone without admin and stream is refused, and told why`);
+    await open(page, "agentprompt=off", "billing-refactor");
+    await field(page).fill("!ls");
+    check((await line(page).textContent()).startsWith("Codex’s “!” isn’t run from the chat"), `${name}: Codex's ! is refused by name`);
+    check(await page.locator('[data-testid="chat-send"]').isDisabled(), `${name}: and Send is off`);
   } finally {
     await browser.close();
   }

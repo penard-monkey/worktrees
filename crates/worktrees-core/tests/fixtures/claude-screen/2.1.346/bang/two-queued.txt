@@ -1,0 +1,40 @@
+⏺ 1. Mountains rise where tectonic plates collide.
+  2. Peaks can stand thousands of meters above sea level.
+  3. Snow often caps the highest summits year-round.
+  4. Glaciers carve deep U-shaped valleys into mountainsides.
+  5. Alpine meadows bloom briefly during the short summer.
+  6. Timberline marks where trees can no longer survive.
+  7. Thin air makes high-altitude climbing physically demanding.
+  8. Mount Everest is the tallest mountain above sea level.
+  9. K2 is among the most dangerous peaks to climb.
+  10. Mount Kilimanjaro stands alone rising from African savanna.
+  11. Volcanoes are mountains built by erupting magma.
+  12. Mount Fuji is an iconic volcano in Japan.
+  13. Rock layers on mountains reveal millions of years of history.
+  14. Fossils of sea creatures have been found near high peaks.
+  15. Erosion slowly wears mountains down over time.
+  16. Wind and rain shape jagged ridgelines.
+  17. Rockfalls can reshape a slope in seconds.
+  18. Avalanches are a serious hazard in snowy mountains.
+  19. Mountain weather can change within minutes.
+  20. Clouds often gather around summits in the afternoon.
+  21. Fog can hide a trail from hikers just meters away.
+  22. Mountain streams begin as meltwater from snowfields.
+  23. Many of the world's great rivers start in mountains.
+  24. Mountain ranges can block rain and create deserts behind them.
+  25. The Himalayas form the highest mountain range on Earth.
+  26. The Andes stretch along the western edge of South America.
+  27. The Rocky Mountains run through much of western North America.
+  28. The Alps have shaped the history of central Europe.
+  29. The Appalachians are among the oldest mountains on the continent.
+  30.
+
+❯ After that, say the word PINEAPPLE once.
+
+! echo queued-second
+  ⎿  Queued · ctrl+x ctrl+s to send now
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+❯ Press up to edit queued messages
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← 1 agent

@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   /private/tmp/claude-501/wbang/repo
+
+
+! echo bang-paste-1
+  ⎿  bang-paste-1
+
+⏺ The shell check ran and printed bang-paste-1, so the shell is working. Nothing else was requested yet.
+
+  What would you like me to do in this repo? The git status is clean on main with a single init commit, so I can start
+  from there.
+
+✻ Crunched for 1s · done 4:02 PM
+
+❯ Write a numbered list of 120 short sentences about rivers, one per line. No preamble.
+
+! echo mid-turn-1
+  ⎿  Queued · ctrl+x ctrl+s to send now
+
+
+
+
+
+
+
+
+
+
+
+
+
+✻ Hyperspacing… (5s · ↓ 697 tokens · thinking)
+  ⎿  Tip: Use git worktrees to run multiple Claude sessions in parallel.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+❯ Press up to edit queued messages
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← 1 agent
