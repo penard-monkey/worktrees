@@ -27,6 +27,7 @@ import * as Icons from "./icons";
 import { SubMenu } from "./SubMenu";
 import { CtxMenu } from "./CtxMenu";
 import { useEscape } from "./useEscape";
+import { CommitIdentityFields, EMPTY_IDENT, IdentityDialog, identArgs, identReady, useIdentities, type Ident } from "./CommitIdentity";
 import { RowNameField } from "./RowNameField";
 import { isRenameKey, laneChange, namedChange } from "./rowname";
 import { batchJobs, bytes, changedSincePush, chosenIds, connectedHubs, defaultPushHubs, holders, newestHub, projectNames, type HubDash, type SyncItem, type SyncJob } from "./hubs";
@@ -1072,13 +1073,19 @@ function InitRepoPrompt({ dir, into, onInit, onCancel }: {
   dir: string;
   /** The workspace it then goes into, by name (`wsArrive`), if any. */
   into?: string | null;
-  onInit: (dir: string) => Promise<void>;
+  /** The first commit is by `ident`, written to the new repo's own config. */
+  onInit: (dir: string, ident: Ident) => Promise<void>;
   onCancel: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  // A plain folder has no identity of its own: always asked (CommitIdentity.tsx).
+  const ids = useIdentities();
+  const [ident, setIdent] = useState<Ident>(EMPTY_IDENT);
+  const ready = identReady(ident) && !busy;
   const run = async () => {
+    if (!ready) return;
     setBusy(true);
-    await onInit(dir);
+    await onInit(dir, ident);
     setBusy(false);
   };
   // On the Escape stack like a popover: it holds the overlay nav open
@@ -1095,7 +1102,8 @@ function InitRepoPrompt({ dir, into, onInit, onCancel }: {
         <code>{dir}</code> isn't a git repository. Initialize it with an empty first commit?
       </p>
       {into && <p className="newform-note" data-testid="dialog-into">then adds it to <b>{into}</b></p>}
-      <button disabled={busy} onClick={run}>{busy ? "Initializing…" : "git init + first commit"}</button>
+      <CommitIdentityFields value={ident} onChange={setIdent} ids={ids} disabled={busy} stacked onEnter={() => void run()} />
+      <button data-testid="init-go" disabled={!ready} onClick={run}>{busy ? "Initializing…" : "git init + first commit"}</button>
     </div>
   );
 }
@@ -1427,10 +1435,16 @@ function NewPlaceDialog({
   onCreate: (branch: string, name: string, base: string, provider: Harness, model: string, effort: string) => void;
   onClose: () => void;
   onOpenPlace: (slug: string) => void;
-  onInitialCommit: (repo: string) => Promise<void>;
+  /** `ident` is who the first commit is by; `null` when the repo has its own. */
+  onInitialCommit: (repo: string, ident: Ident | null) => Promise<void>;
   onError: (e: unknown) => void;
 }) {
   const [branch, setBranch] = useState(initial?.branch ?? "");
+  // An unborn repo's first commit: who it is by, asked only when the repo has
+  // no user.email of its own (`commit_identities` says, with `repo`).
+  const unbornIds = useIdentities(project, unborn);
+  const unbornOwn = !!unbornIds?.local?.email;
+  const [ident, setIdent] = useState<Ident>(EMPTY_IDENT);
   const [base, setBase] = useState(initial?.base || initialBase);
   const [name, setName] = useState(initial?.name ?? "");
   const [provider, setProvider] = useState<Harness>(initial?.provider ?? defaultProvider);
@@ -1625,11 +1639,17 @@ function NewPlaceDialog({
                 <code>{project}</code> has no commits yet. git can't create a worktree off an
                 unborn HEAD — make the first commit, then create worktrees.
               </div>
+              {/* Asked only when the repo has no user.email of its own. */}
+              {unbornIds === null
+                ? <div className="np-hint" data-testid="ci-loading">Looking for the identities you use…</div>
+                : unbornOwn
+                  ? <div className="np-hint" data-testid="nw-own-ident">By this repo's own identity: {unbornIds.local?.name ? `${unbornIds.local.name} ` : ""}&lt;{unbornIds.local?.email}&gt;</div>
+                  : <CommitIdentityFields value={ident} onChange={setIdent} ids={unbornIds} disabled={busy} />}
             </div>
             <footer className="sync-foot">
               <button className="ctrl" onClick={onClose} disabled={busy}>Cancel</button>
-              <button className="enter-btn" data-testid="nw-commit" disabled={busy}
-                onClick={async () => { setBusy(true); await onInitialCommit(project); setBusy(false); }}>
+              <button className="enter-btn" data-testid="nw-commit" disabled={busy || unbornIds === null || (!unbornOwn && !identReady(ident))}
+                onClick={async () => { setBusy(true); await onInitialCommit(project, unbornOwn ? null : ident); setBusy(false); }}>
                 {busy ? "Committing…" : "Create initial commit"}
               </button>
             </footer>
@@ -2393,21 +2413,25 @@ function NewProjectDialog({ defaultLocation, seed, planningDefault, busy, error,
   /** Browse… fills the FIELD rather than submitting: the pick is one way to
    *  answer the question, not a second way to ask it. */
   onBrowse: () => Promise<string | null>;
-  onCreate: (location: string, name: string, pick: PlanningPick) => void;
+  /** `ident`: who its first commit is by, written to the new repo's own config. */
+  onCreate: (location: string, name: string, pick: PlanningPick, ident: Ident) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(seed?.folder ?? "");
   const [loc, setLoc] = useState(seed?.location || defaultLocation);
   const [pick, setPick] = useState<PlanningPick>(() => initialPick(planningDefault, false));
+  // Asked every time, none preselected (CommitIdentity.tsx).
+  const ids = useIdentities();
+  const [ident, setIdent] = useState<Ident>(EMPTY_IDENT);
   const nameRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => { nameRef.current?.focus(); }, []);
   useEscape(() => { if (!busy) onClose(); });
   const trimmedName = name.trim();
   const trimmedLoc = loc.trim().replace(/\/+$/, "");
   const problem = nameProblem(trimmedName);
-  const ready = !!trimmedName && !!trimmedLoc && !problem && !busy && (pick.level !== "show" || !!pick.path.trim());
+  const ready = !!trimmedName && !!trimmedLoc && !problem && !busy && identReady(ident) && (pick.level !== "show" || !!pick.path.trim());
   const full = `${trimmedLoc || "…"}/${trimmedName || "…"}`;
-  const submit = () => { if (ready) onCreate(trimmedLoc, trimmedName, pick); };
+  const submit = () => { if (ready) onCreate(trimmedLoc, trimmedName, pick, ident); };
   return (
     <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
       <div className="sync-modal" role="dialog" aria-label="New project" data-testid="new-project-dialog"
@@ -2440,6 +2464,7 @@ function NewProjectDialog({ defaultLocation, seed, planningDefault, busy, error,
           <PrivacyNote path={full} />
           <AskedLine ask={seed?.ask} />
           {into && <div className="np-path" data-testid="dialog-into">then adds it to <b>{into}</b></div>}
+          <CommitIdentityFields value={ident} onChange={setIdent} ids={ids} disabled={busy} onEnter={submit} />
           <PlanningChoice value={pick} onChange={setPick} dflt={planningDefault} disabled={busy} />
           {problem && <div className="sync-err" data-testid="np-error">{problem}</div>}
           {!problem && error && <div className="sync-err" data-testid="np-error">{error}</div>}
@@ -5379,7 +5404,7 @@ function App() {
    *  refuses an existing target, and reuses the same `init_repo` path the
    *  add-a-plain-folder offer runs). Errors stay IN the dialog: the fields that
    *  caused them are still on screen and still editable. */
-  const createProject = async (location: string, name: string, pick: PlanningPick) => {
+  const createProject = async (location: string, name: string, pick: PlanningPick, ident: Ident) => {
     setNpBusy(true);
     setNpErr("");
     try {
@@ -5387,7 +5412,7 @@ function App() {
       const before = ws;
       const into = npInto;
       const rq = reqFor;
-      const after = await invoke<Workspace>("create_project", { location, name });
+      const after = await invoke<Workspace>("create_project", { location, name, ...identArgs(ident) });
       await wsArrive(into, before, after, null);
       commitWs(after);
       setNpOpen(false);
@@ -5485,21 +5510,21 @@ function App() {
     setCloneCancelling(true);
     try { await invoke<boolean>("clone_cancel", { id: cloneId }); } catch (e) { fail(e); }
   };
-  const initRepo = async (dir: string) => {
+  const initRepo = async (dir: string, ident: Ident) => {
     try {
       setErr("");
       const before = ws;
       const into = initInto;
-      const after = await invoke<Workspace>("init_repo", { dir });
+      const after = await invoke<Workspace>("init_repo", { dir, ...identArgs(ident) });
       await wsArrive(into, before, after, dir);
       commitWs(after);
       setInitAsk(null);
     } catch (e) { fail(e); }
   };
-  const createInitialCommit = async (repo: string) => {
+  const createInitialCommit = async (repo: string, ident: Ident | null) => {
     try {
       setErr("");
-      commitWs(await invoke<Workspace>("create_initial_commit", { repo }));
+      commitWs(await invoke<Workspace>("create_initial_commit", { repo, ...identArgs(ident) }));
     } catch (e) { fail(e); }
   };
   const removeProject = async (root: string) => {
@@ -6204,6 +6229,9 @@ function App() {
   // ── a workspace chat's project requests (slice 3) ──
   const projReqs = useProjectRequests((wsChatsOn || ideasOn) && !!wsShown, wsShown?.id ?? null);
   const [reqBusy, setReqBusy] = useState<string | null>(null);
+  /** A request for a NEW project whose Approve is asking who it is by. */
+  const [identAsk, setIdentAsk] = useState<ProjReq | null>(null);
+  const [identErr, setIdentErr] = useState("");
   // A dialog closed without its work done leaves the request pending.
   useEffect(() => { if (!npOpen && !cloneOpen && !addAsk) setReqFor(null); }, [npOpen, cloneOpen, addAsk]);
   /** The dialog a request was reviewed in made `root`: record the answer. The
@@ -6231,15 +6259,23 @@ function App() {
     } catch (e) { fail(e); }
   };
   /** Approve: the whole act in one click (`project_request_approve`), into the
-   *  folder a new project would go to. */
-  const approveRequest = async (r: ProjReq) => {
+   *  folder a new project would go to. A NEW project asks first who its
+   *  first commit is by (`identAsk`, the owner's rule of 2026-12-11), then
+   *  comes back here with the answer. */
+  const approveRequest = async (r: ProjReq, ident: Ident | null = null) => {
+    if (r.kind === "create" && r.state === "pending" && !ident) { setIdentErr(""); setIdentAsk(r); return; }
     setReqBusy(r.id);
     try {
-      const done = await invoke<{ root: string; project?: string | null }>("project_request_approve", { id: r.ws, req: r.id, location: defaultLocation });
+      const done = await invoke<{ root: string; project?: string | null }>("project_request_approve", { id: r.ws, req: r.id, location: defaultLocation, ...identArgs(ident) });
+      setIdentAsk(null);
       setNotice(`${done.project ?? done.root} is in ${wsById(r.ws)?.name ?? "the workspace"}: its chats can act on it and read it now.`);
       setWsList(await invoke<WsList>("workspaces_list"));
       void refresh();
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // Asked in the dialog: the refusal stays there, beside the fields.
+      if (ident) setIdentErr(String((e as { message?: string })?.message ?? e));
+      else fail(e);
+    }
     setReqBusy(null);
     void projReqs.refresh();
   };
@@ -10447,6 +10483,17 @@ function App() {
             <button key={w.id} className="pop-item" data-testid="place-ws-pick" data-track="topbar.workspace.pick" data-ws={w.id} onClick={() => { setPlaceWsPick(null); fromWs(sel.repo, sel.slug, w.id); }}>{w.name}</button>
           ))}
         </CtxMenu>
+      )}
+      {identAsk && identAsk.kind === "create" && (
+        <IdentityDialog
+          title={`New project ${identAsk.name}`}
+          what={`Approve makes ${defaultLocation.replace(/\/+$/, "")}/${identAsk.name} and adds it to ${wsById(identAsk.ws)?.name ?? "the workspace"}. Who are its commits by?`}
+          goLabel="Approve"
+          busy={reqBusy === identAsk.id}
+          error={identErr}
+          onGo={(v) => void approveRequest(identAsk, v)}
+          onClose={() => { setIdentAsk(null); setIdentErr(""); }}
+        />
       )}
       {npOpen && (
         <NewProjectDialog

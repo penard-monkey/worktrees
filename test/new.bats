@@ -75,6 +75,11 @@ setup() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"no commits yet"* ]]
   [[ "$output" == *"commit --allow-empty"* ]]
+  # the remedy sets THIS repo's identity before the commit, never the global
+  # one (a bare `[[ ]]` mid-test asserts nothing in bats; grep does)
+  grep -qF "git -C $empty config user.email you@example.com" <<<"$output"
+  grep -qF "not your global one" <<<"$output"
+  ! grep -qF -- "--global" <<<"$output" || false
   # git's own riddle never reaches the user, and no half-made worktree is left
   [[ "$output" != *"not a valid object name"* ]]
   [ ! -e "$empty/.worktrees/feat-x" ]

@@ -895,6 +895,9 @@ export const CONSOLE_ROWS: readonly string[] = [
   "device_set_expiry", "device_set_stepup", "devices_revoke_all_others", "pair_begin", "pair_decide",
   "pair_cancel", "pair_status", "identity_rotate", "set_slot_capacity", "remote_enable", "remote_disable",
   "remote_status", "remote_advertise", "remote_candidates", "device_rename",
+  // who a new project's first commit could be by: other projects' identities
+  // and the global one are the host's personal data
+  "commit_identities",
   "push_key_import", "push_key_remove", "push_status", "push_dry_run", "push_allow_security",
   "ideas_list", "idea_read", "idea_create", "idea_write", "idea_rename", "idea_remove", "idea_adopt",
   "idea_relate", "idea_merge", "idea_combine", "idea_split", "idea_related", "idea_versions", "idea_restore",

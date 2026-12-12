@@ -2126,3 +2126,129 @@ fn a_resumed_sessions_transcript_is_read_from_the_folder_it_was_born_in() {
     assert_eq!(r["ok"]["turns"], json!([]), "{r}");
     assert_eq!(sb.terminate().code(), Some(0));
 }
+
+/// A new project's first commit is by the identity the CLIENT names, never
+/// the global one (the owner's rule, 2026-12-11), through the rows the app
+/// calls, in a spawned serve whose git has a global config of the test's own
+/// that HAS an identity:
+/// - `create_project` with none, half of one, or a `-`-led or control-
+///   character value is refused, and nothing is made;
+/// - with one, the new repository's own config holds it, its first commit's
+///   author and committer are it, and the global config is not written;
+/// - `commit_identities` offers that project's identity and the global one,
+///   and says a repository's own;
+/// - `create_initial_commit` asks nothing of an unborn repository with its
+///   own email, refuses one without, and takes the identity it is given;
+/// - `init_repo` of a plain folder refuses none and takes one.
+#[test]
+fn a_new_projects_first_commit_is_by_the_identity_the_client_names() {
+    let mut sb = Sandbox::new("ident");
+    let home = sb.root.join("home");
+    let global = home.join("gitconfig");
+    std::fs::write(&global, "[user]\n\tname = G Global\n\temail = g@g\n[commit]\n\tgpgsign = false\n").unwrap();
+    let before = std::fs::read(&global).unwrap();
+    let genv: [(&str, &str); 3] = [("GIT_CONFIG_GLOBAL", global.to_str().unwrap()), ("GIT_CONFIG_NOSYSTEM", "1"), ("HOME", home.to_str().unwrap())];
+    // This test's own git: the sandbox's HOME and global config, never the
+    // developer's, and no identity variables from the shell.
+    let xdg = sb.root.join("xdg");
+    let g = |dir: &Path, args: &[&str]| -> String {
+        let mut c = Command::new("git");
+        c.arg("-C").arg(dir).args(args).envs(genv).env("XDG_CONFIG_HOME", &xdg);
+        for k in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL", "GIT_DIR"] {
+            c.env_remove(k);
+        }
+        let o = c.output().unwrap();
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    let unborn = |sb: &Sandbox, name: &str| -> String {
+        let dir = sb.root.join("projects").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        g(&dir, &["init", "-q"]);
+        let root = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+        sb.register(&root, name);
+        root
+    };
+    let kept = unborn(&sb, "kept");
+    g(Path::new(&kept), &["config", "--local", "user.name", "K Kept"]);
+    g(Path::new(&kept), &["config", "--local", "user.email", "k@k"]);
+    let bare = unborn(&sb, "bare");
+    let code = sb.root.join("code");
+    std::fs::create_dir_all(&code).unwrap();
+    let code = std::fs::canonicalize(&code).unwrap();
+    let plain = code.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    // The TMUX of the shell running the test is never serve's: a socket that
+    // is not there, so nothing here can reach the developer's server.
+    let tmux = format!("{},1,0", sb.root.join("no-tmux").display());
+    let mut env: Vec<(&str, &str)> = genv.to_vec();
+    env.push(("TMUX", &tmux));
+    let sf = sb.launch_env(&[], &env);
+    let mut ws = connect(&sf, "tauri://localhost");
+    let mut n = 0;
+    let mut call = |ws: &mut WebSocket<TcpStream>, cmd: &str, args: Value| {
+        n += 1;
+        rpc(ws, n, cmd, args)
+    };
+    let err = |r: Value| r["err"].as_str().unwrap_or_else(|| panic!("refused: {r}")).to_string();
+
+    // Refused, and nothing is made.
+    let p = code.join("p");
+    for (who, words) in [
+        (json!({}), "give a name and an email"),
+        (json!({ "author_name": "T Tester" }), "email too"),
+        (json!({ "author_name": "-c", "author_email": "t@t" }), "may not begin with '-'"),
+        (json!({ "author_name": "T Tester", "author_email": "--global" }), "may not begin with '-'"),
+        (json!({ "author_name": "T\u{1b}[2J", "author_email": "t@t" }), "control"),
+        (json!({ "author_name": "T Tester", "author_email": "nobody" }), "not an address"),
+    ] {
+        let mut args = json!({ "location": code, "name": "p" });
+        args.as_object_mut().unwrap().extend(who.as_object().unwrap().clone());
+        let e = err(call(&mut ws, "create_project", args.clone()));
+        assert!(e.contains(words), "{args}: {e}");
+        assert!(!p.exists(), "{args}: nothing made");
+    }
+    // Made, by the identity given.
+    // The app's spelling (`identArgs`): the row takes camelCase as well.
+    let r = call(&mut ws, "create_project", json!({ "location": code, "name": "p", "authorName": "T Tester", "authorEmail": "t@t" }));
+    assert!(r["ok"]["projects"].is_array(), "{r}");
+    assert_eq!(g(&p, &["config", "--local", "user.name"]), "T Tester");
+    assert_eq!(g(&p, &["config", "--local", "user.email"]), "t@t");
+    assert_eq!(g(&p, &["log", "-1", "--format=%an|%ae|%cn|%ce|%s"]), "T Tester|t@t|T Tester|t@t|Initial commit");
+
+    // The choices: the new project's identity and the global one (the two
+    // unborn ones: `kept` has its own, `bare` none).
+    let r = call(&mut ws, "commit_identities", json!({}));
+    let choices = r["ok"]["choices"].as_array().unwrap_or_else(|| panic!("{r}")).clone();
+    let by = |email: &str| choices.iter().find(|c| c["email"] == json!(email)).cloned().unwrap_or_else(|| panic!("{email} in {choices:?}"));
+    assert_eq!((by("t@t")["name"].clone(), by("t@t")["projects"].clone(), by("t@t")["global"].clone()), (json!("T Tester"), json!(["p"]), json!(false)));
+    assert_eq!((by("g@g")["name"].clone(), by("g@g")["global"].clone()), (json!("G Global"), json!(true)));
+    assert_eq!(by("k@k")["projects"], json!(["kept"]));
+    assert!(r["ok"].get("local").is_none(), "{r}");
+    let r = call(&mut ws, "commit_identities", json!({ "repo": kept }));
+    assert_eq!(r["ok"]["local"], json!({ "name": "K Kept", "email": "k@k" }), "{r}");
+    let r = call(&mut ws, "commit_identities", json!({ "repo": bare }));
+    assert_eq!(r["ok"]["local"], json!({}), "{r}");
+
+    // An unborn repository with its own email: nothing asked, its own kept.
+    let r = call(&mut ws, "create_initial_commit", json!({ "repo": kept }));
+    assert!(r["ok"].is_object(), "{r}");
+    assert_eq!(g(Path::new(&kept), &["log", "-1", "--format=%an|%ae"]), "K Kept|k@k");
+    // Without one: refused until it is given.
+    let e = err(call(&mut ws, "create_initial_commit", json!({ "repo": bare })));
+    assert!(e.contains("give a name and an email") && e.contains("Nothing was committed"), "{e}");
+    assert_eq!(g(Path::new(&bare), &["rev-parse", "--verify", "-q", "HEAD"]), "", "no commit");
+    let r = call(&mut ws, "create_initial_commit", json!({ "repo": bare, "author_name": "B Bare", "author_email": "b@b" }));
+    assert!(r["ok"].is_object(), "{r}");
+    assert_eq!(g(Path::new(&bare), &["log", "-1", "--format=%an|%ae"]), "B Bare|b@b");
+
+    // A plain folder.
+    let e = err(call(&mut ws, "init_repo", json!({ "dir": plain })));
+    assert!(e.contains("give a name and an email"), "{e}");
+    assert!(!plain.join(".git").exists(), "nothing made");
+    let r = call(&mut ws, "init_repo", json!({ "dir": plain, "author_name": "T Tester", "author_email": "t@t" }));
+    assert!(r["ok"].is_object(), "{r}");
+    assert_eq!(g(&plain, &["log", "-1", "--format=%an|%ae"]), "T Tester|t@t");
+
+    assert_eq!(std::fs::read(&global).unwrap(), before, "the global config is never written");
+    assert_eq!(sb.terminate().code(), Some(0));
+}

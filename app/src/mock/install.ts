@@ -1023,6 +1023,53 @@ const mockPickPrefix = location.search.includes("empty")
     ? "unborn-"
     : "picked-";
 const mockInited = new Set<string>();
+// Commit identities (commitident.rs): each repo's OWN user.name/user.email, by
+// root, and the global one. Made-up values only. The fixture's projects have
+// one of two; `?noidents` takes them all away (and the global one), and
+// `?unbornident` gives a picked unborn repo one of its own, so "Create initial
+// commit" asks nothing there.
+type MockIdent = { name: string; email: string };
+const mockNoIdents = location.search.includes("noidents");
+const mockIdents = new Map<string, MockIdent>();
+if (!mockNoIdents) ws.projects.forEach((p, i) => mockIdents.set(p.root, i % 3 === 2
+  ? { name: "Work Persona", email: "persona@work.example" }
+  : { name: "Demo Person", email: "demo@example.com" }));
+/** A repo's own identity; a picked `unborn-*` repo has one under `?unbornident`. */
+function mockOwnIdent(root: string): MockIdent | undefined {
+  const own = mockIdents.get(root);
+  if (own) return own;
+  const base = root.split("/").pop() ?? "";
+  return location.search.includes("unbornident") && base.startsWith("unborn-") ? { name: "Unborn Own", email: "own@example.com" } : undefined;
+}
+const mockGlobalIdent: MockIdent | null = mockNoIdents ? null : { name: "Demo Global", email: "global@example.com" };
+const MOCK_NO_IDENT = "Say who this project's commits are by: give a name and an email for its first commit. They are written to the new repository's own git config (user.name, user.email); the global git identity is never used in their place";
+/** A row's `authorName`/`authorEmail`, checked as `commitident::given` does:
+ *  both absent is none, half of one is refused, and a value is refused that
+ *  is `-`-led, holds a control character or `<>`, or an email not name@host. */
+function mockIdentArgs(args: Record<string, unknown>): MockIdent | null {
+  const name = String(args.authorName ?? args.author_name ?? "").trim();
+  const email = String(args.authorEmail ?? args.author_email ?? "").trim();
+  if (!name && !email) return null;
+  if (!email) throw new Error("give the commit email too: an identity is a name and an email");
+  if (!name) throw new Error("give the commit name too: an identity is a name and an email");
+  for (const [what, v] of [["the commit name", name], ["the commit email", email]] as const) {
+    if (v.startsWith("-")) throw new Error(`${what} may not begin with '-' (it would be read as a command-line flag)`);
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(v)) throw new Error(`${what} contains a control or invisible character`);
+    if (/[<>]/.test(v)) throw new Error(`${what} may not contain '<' or '>': git leaves them out of a commit's author`);
+  }
+  if (/\s/.test(email)) throw new Error("the commit email may not contain spaces");
+  if (!/^[^@]+@[^@]+$/.test(email)) throw new Error(`the commit email '${email}' is not an address (name@host)`);
+  return { name, email };
+}
+/** What a first commit in `root` is by (commitident::needed): its own email
+ *  kept, else the given identity written as its own, else the refusal. */
+function mockFirstCommit(root: string, args: Record<string, unknown>, what: string, fresh = false): void {
+  const given = mockIdentArgs(args);
+  if (!fresh && mockOwnIdent(root)?.email) return;
+  if (!given) throw new Error(`${MOCK_NO_IDENT}. ${what}`);
+  mockIdents.set(root, given);
+}
 // `new` is the one command that is slow for real (git fetch + worktree add +
 // materialize + tmux — measured ~2s), and that latency is the whole reason the
 // nav shows a pending row. Instantly-resolving mock would render the row for a
@@ -3456,6 +3503,23 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       dialogCount += 1;
       return `/Users/demo/workspace/${mockPickPrefix}${dialogCount}`;
     }
+    // commitident::choices over the projects, and `repo`'s own (`local`).
+    case "commit_identities": {
+      const choices: { name: string; email: string; projects: string[]; global: boolean }[] = [];
+      const add = (i: MockIdent, project: string | null) => {
+        let c = choices.find((x) => x.name === i.name && x.email === i.email);
+        if (!c) { c = { ...i, projects: [], global: false }; choices.push(c); }
+        if (project) c.projects.push(project); else c.global = true;
+      };
+      for (const p of ws.projects) {
+        const own = mockIdents.get(p.root);
+        if (own) add(own, p.root.split("/").pop() || p.root);
+      }
+      if (mockGlobalIdent) add(mockGlobalIdent, null);
+      choices.sort((a, b) => Number(a.projects.length === 0) - Number(b.projects.length === 0) || b.projects.length - a.projects.length);
+      const repo = String(args.repo ?? "");
+      return repo ? { choices, local: { ...(mockOwnIdent(repo) ?? {}) } } : { choices };
+    }
     case "probe_dir": {
       const dir: string = args.dir;
       const kind = dirKind(dir);
@@ -3464,10 +3528,12 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     }
     case "init_repo": {
       // git init + empty first commit → the dir is a normal repo from here on.
+      mockFirstCommit(args.dir as string, args, "Nothing was made.");
       mockInited.add(args.dir as string);
       return mockInvoke("add_project", { dir: args.dir });
     }
     case "create_initial_commit": {
+      mockFirstCommit(args.repo as string, args, "Nothing was committed.");
       mockInited.add(args.repo as string);
       const pv = findProject(args.repo);
       if (pv?.snapshot) pv.snapshot.unborn = false;
@@ -3518,6 +3584,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (findProject(dir) || mockInited.has(dir)) {
         throw new Error(`${dir} already exists — pick another name or location.`);
       }
+      mockIdentArgs(args);
+      mockFirstCommit(dir, args, "Nothing was made.", true);
       mockInited.add(dir); // a real repo from here on (probe_dir/dirKind agree)
       await mockInvoke("add_project", { dir });
       emitEvent("places:changed", {});
@@ -5605,6 +5673,7 @@ Phase 3: Frontend pane and mock harness
         : r.kind === "add" ? r.dir!
         : `${loc}/${r.kind === "clone" ? (r.name || (r.url ?? "").replace(/\/+$/, "").split("/").pop()!.replace(/\.git$/, "")) : r.name}`;
       if (r.state === "pending" && r.kind !== "add" && findProject(root)) throw new Error(`${root} already exists: pick another name or location`);
+      if (r.state === "pending" && r.kind === "create") mockFirstCommit(root, args, "Nothing was made.", true);
       await mockInvoke("add_project", { dir: root });
       if (!w.projects.includes(root)) w.projects.push(root);
       mockAddedBy.set(`${w.id}\n${root}`, { kind: r.asker?.kind ?? "chat", id: r.chat, title: r.asker?.title ?? "", at: new Date().toISOString().replace(/\.\d+Z$/, "Z") });

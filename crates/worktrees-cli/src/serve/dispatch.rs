@@ -871,14 +871,18 @@ commands! { cx, a;
     list_workspace: Engine [read, filtered(workspace)] => workspace::list_workspace(&cx.ctx),
     add_project: Engine [admin, new_path(dir), filtered(workspace)] => workspace::add_project(&cx.ctx, a.get("dir")?),
     probe_dir: Engine [admin, new_path(dir)] => workspace::probe_dir(a.get("dir")?),
-    create_project: Engine [admin, new_path(location), filtered(workspace)] => workspace::create_project(&cx.ctx, a.get("location")?, a.get("name")?),
+    create_project: Engine [admin, new_path(location), filtered(workspace)] => workspace::create_project(&cx.ctx, a.get("location")?, a.get("name")?, a.get("author_name")?, a.get("author_email")?),
     clone_project: Engine [admin, new_path(parent), new_job(id), remote_url(url), filtered(cloned)] => {
         let mut sink = cx.frames.typed::<worktrees_core::clone::CloneProgress>(a.channel("on_progress")?);
         workspace::clone_project(&cx.ctx, a.get("id")?, a.get("url")?, a.get("parent")?, a.get("name")?, &mut sink)
     },
     clone_cancel: Engine [admin, job(id)] => workspace::clone_cancel(a.get("id")?),
-    init_repo: Engine [admin, new_path(dir), filtered(workspace)] => workspace::init_repo(&cx.ctx, a.get("dir")?),
-    create_initial_commit: Engine [admin, project(repo), filtered(workspace)] => workspace::create_initial_commit(&cx.ctx, a.get("repo")?),
+    init_repo: Engine [admin, new_path(dir), filtered(workspace)] => workspace::init_repo(&cx.ctx, a.get("dir")?, a.get("author_name")?, a.get("author_email")?),
+    create_initial_commit: Engine [admin, project(repo), filtered(workspace)] => workspace::create_initial_commit(&cx.ctx, a.get("repo")?, a.get("author_name")?, a.get("author_email")?),
+    // Who a new repository's first commit could be by: every registered
+    // project's own identity and the global one (personal data, so the
+    // console's), and `repo`'s own, so the dialog asks only when it has none.
+    commit_identities: HostConsole [console, opt_project(repo, Free)] => workspace::commit_identities(&cx.ctx, a.get("repo")?),
     remove_project: Engine [admin, project(root), filtered(workspace)] => workspace::remove_project(&cx.ctx, a.get("root")?),
     project_sessions: Engine [read, project(root)] => workspace::project_sessions(a.get("root")?),
     reorder_projects: Engine [write, all, roots(roots), filtered(workspace)] => workspace::reorder_projects(&cx.ctx, a.get("roots")?),
@@ -1525,7 +1529,7 @@ commands! { cx, a;
     // URL…, New project…, Add existing…) did the work. Console only.
     project_requests: HostConsole [console, workspace(id)] => projectrequests::project_requests(&cx.ctx, a.get("id")?),
     project_request_answer: HostConsole [console, workspace(id)] => projectrequests::project_request_answer(&cx.ctx, a.get("id")?, a.get("req")?, a.get("answer")?, a.get("made")?),
-    project_request_approve: HostConsole [console, workspace(id)] => projectrequests::project_request_approve(&cx.ctx, a.get("id")?, a.get("req")?, a.get("location")?),
+    project_request_approve: HostConsole [console, workspace(id)] => projectrequests::project_request_approve(&cx.ctx, a.get("id")?, a.get("req")?, a.get("location")?, a.get("author_name")?, a.get("author_email")?),
     workspace_chat_start: HostConsole [console, workspace(id)] => workspacechats::workspace_chat_start(&cx.ctx, a.get("id")?, a.get("harness")?, a.get("model")?),
     // Tidy…: a chat on the engine's own tidy file. It takes the id alone, so
     // no client text reaches what the chat is told.
@@ -1647,13 +1651,14 @@ mod tests {
     /// (`set_place_under`), Kimi's permission mode (`get_kimi_permissions`,
     /// `set_kimi_permissions`), the "where you left off" `digest` and its
     /// console-only visit log (`note_visit`), and a Codex
-    /// lane's queued model switch (`agent_model_switch`); the check scripts
-    /// hold the page's commands against them.
+    /// lane's queued model switch (`agent_model_switch`), and the console's
+    /// `commit_identities` (who a new project's first commit could be by);
+    /// the check scripts hold the page's commands against them.
     #[test]
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 337, "the table has 337 commands");
+        assert_eq!(TABLE.len(), 338, "the table has 338 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2082,7 +2087,7 @@ mod tests {
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
     /// two `guest` rows (`thread_read`, `thread_post`) and PR C's two
-    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); and Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console). A row that moves group
+    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data). A row that moves group
     /// fails here until the count (and the proposal's table) move with it.
     #[test]
     fn every_row_has_one_base_group_and_the_counts_are_section_3_4s() {
@@ -2099,7 +2104,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 148), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 149), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();
