@@ -875,6 +875,15 @@ this repo's settings in `.claude/close-out.md`).
   uses). Same version-bump cost as above; do both in one v2.
   _From: review of #496 (2026-10-15)._
 
+- **Rules block v2: plan work starts through the plan.** A project's
+  `worktrees mcp` now lists its items in the user's plans (`plan_items`) and
+  lets `(main)` start or link them (`plan_start_work`, `create_worktree`'s
+  `plan_item`, `plan_link_work`). Launched sessions are told so by
+  `guidance::PLANS` (in `rules_text()`, the skill and (main)'s MCP
+  instructions); a hand-started session reading only the managed block is
+  not. Left out of v1 for the version-bump cost above; add it to the same v2.
+  _From: feat/main-starts-plan-items (2026-12-12)._
+
 - **pi has no composer reader, so "Ask (main)" on a pi orchestrator checks
   only the trust modal.** A draft in pi's box would have the prompt glued
   onto it. A `pi::composer_on_screen` (Empty / Text / unknown → refuse),

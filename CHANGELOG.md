@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **A project's `(main)` agent starts the work your plans list for it through the plan.** When a plan's `## Projects` names a repository, that repository's `worktrees mcp` now lists its work items (`plan_items`), and from `(main)` it starts one (`plan_start_work`: the item's branch, brief and agent, with every check `create_worktree` makes), makes a place as one (`create_worktree` with `plan_item`), or records a place already running one (`plan_link_work`). The plan then shows the item's place, where a plain `create_worktree` left it "not started". A `create_worktree` whose branch is an item no place runs says so and how to record it; it is never refused for it. Only `(main)` starts or links, only its own project's items, and a plan is never written beyond the item's `started:` line.
+
 ## [0.61.0] - 2026-12-12
 
 ### Added

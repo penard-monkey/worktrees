@@ -397,6 +397,160 @@ pub fn link_place_in(f: &Files, plan: &str, line: usize, title: &str, root: &str
     ideas::plan_started_at(&f.ideas, plan, line, title, &s, replace, expected_mtime)
 }
 
+// ── a project's own work items (its `worktrees mcp`) ────────────────────────
+//
+// What a project's own MCP server reaches (`plan_items`, `plan_start_work`,
+// `plan_link_work`, `create_worktree`'s `plan_item`): the `## Work` items of
+// THAT project, in plans whose `## Projects` names it. Both, because the
+// plan's own project list is what the person wrote down as the plan's reach,
+// and an item's `project:` alone falls back to the registry by name. Never
+// another project's item, and the plan is changed only by the `started:`
+// line a start or a link writes ([`start_in`], [`link_place_in`]).
+
+/// Why a project that is not in the registry has no plan items: a plan names
+/// its projects by registry name or root.
+pub const NOT_REGISTERED: &str = "this project is not registered, so no plan can name it: register it (Add project) first";
+
+/// One work item as its project's own MCP server sees it.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct OwnItem {
+    /// The plan's live id.
+    pub plan: String,
+    pub plan_title: String,
+    pub line: usize,
+    pub title: String,
+    pub branch: Option<String>,
+    pub brief: Option<String>,
+    pub ai: Option<String>,
+    pub model: Option<String>,
+    /// A workspace chat proposed it and the person has not agreed to it yet.
+    pub proposed: bool,
+    /// `unstarted`; `started` (its place is there); `gone` (its place is not,
+    /// so a start replaces the line); `unreadable` (a `started:` line that is
+    /// not the app's shape).
+    pub state: &'static str,
+    /// The place its `started:` line names, when that place is this
+    /// project's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+}
+
+/// Whether the plan's `## Projects` names the registered project at `root`.
+fn names_root(v: &PlanView, root: &str) -> bool {
+    v.project_states.iter().any(|p| p.state == "registered" && p.root.as_deref() == Some(root))
+}
+
+/// Whether a work item's `project:` is the registered project at `root`.
+fn is_own(w: &WorkState, root: &str) -> bool {
+    w.project_state == Some("registered") && w.root.as_deref() == Some(root)
+}
+
+fn own_row(v: &PlanView, it: &WorkItem, w: &WorkState, root: &str, reg: &registry::Registry) -> OwnItem {
+    let state = match &it.place {
+        Some(s) if gone(reg, s) => "gone",
+        Some(_) => "started",
+        None if it.started.as_deref().is_some_and(|s| !s.trim().is_empty()) => "unreadable",
+        None => "unstarted",
+    };
+    OwnItem {
+        plan: v.plan.doc.idea.id.clone().unwrap_or_default(),
+        plan_title: v.plan.doc.idea.title.clone(),
+        line: it.line,
+        title: it.title.clone(),
+        branch: it.branch.clone(),
+        brief: it.brief.clone(),
+        ai: it.ai.clone(),
+        model: it.model.clone(),
+        proposed: it.proposal.is_some() || it.proposed.is_some(),
+        state,
+        place: it.place.as_ref().filter(|_| w.place_root.as_deref() == Some(root)).map(|s| s.slug.clone()),
+    }
+}
+
+/// Every work item of the registered project at `root`, in every plan whose
+/// `## Projects` names it, newest plan first. A plan that cannot be read is
+/// skipped: it names nothing.
+pub fn own_items_in(f: &Files, root: &str) -> Result<Vec<OwnItem>, String> {
+    let reg = registry::read_lenient_at(&f.reg);
+    if reg.by_root(root).is_none() {
+        return Err(NOT_REGISTERED.into());
+    }
+    let idx = ideas::list_at(&f.ideas)?;
+    let mut out = Vec::new();
+    for id in idx.ideas.iter().filter(|d| d.kind == Kind::Plan).filter_map(|d| d.id.as_deref()) {
+        let Ok(v) = read_in(f, id) else { continue };
+        if !names_root(&v, root) {
+            continue;
+        }
+        for (it, w) in v.plan.sections.work.iter().flatten().zip(&v.work_states) {
+            if is_own(w, root) {
+                out.push(own_row(&v, it, w, root, &reg));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The item (`plan`, `line`, `title`) when it is one of `root`'s
+/// ([`own_items_in`]'s rule), else why not, in words that name no other
+/// project.
+pub fn own_item_in(f: &Files, root: &str, plan: &str, line: usize, title: &str) -> Result<OwnItem, String> {
+    let reg = registry::read_lenient_at(&f.reg);
+    if reg.by_root(root).is_none() {
+        return Err(NOT_REGISTERED.into());
+    }
+    let v = read_in(f, plan)?;
+    if v.plan.doc.idea.id.as_deref() != Some(plan) {
+        return Err(format!("that plan was merged into “{}”: take its id from plan_items", v.plan.doc.idea.title));
+    }
+    if !names_root(&v, root) {
+        return Err(format!("the plan “{}” names no work for this project: its `## Projects` does not name this repository", v.plan.doc.idea.title));
+    }
+    let it = reader::find_item(&v.plan.sections, line, title)?;
+    let w = v.plan.sections.work.iter().flatten().position(|w| w.line == it.line).and_then(|i| v.work_states.get(i));
+    match w {
+        Some(w) if is_own(w, root) => Ok(own_row(&v, it, w, root, &reg)),
+        _ => Err(format!("“{title}” is not a work item of this project: its `project:` is another repository, or none")),
+    }
+}
+
+/// Refused for an item that has a place there, or a line this cannot read.
+fn free(it: &OwnItem) -> Result<(), String> {
+    match it.state {
+        "started" => Err(match &it.place {
+            Some(slug) => format!("“{}” already has a place: {slug}", it.title),
+            None => format!("“{}” already has a place", it.title),
+        }),
+        "unreadable" => Err(format!("“{}” has a `started:` line that cannot be read: fix or remove it in the plan first", it.title)),
+        _ => Ok(()),
+    }
+}
+
+/// [`start_in`] for a project's own server: only an item of the project at
+/// `r.root` ([`own_item_in`]) with no place there. Every check and the create
+/// are [`start_in`]'s; this adds only the reach.
+pub fn start_own_in(f: &Files, r: &Start, create: impl FnOnce(&Start) -> Result<CmdResult, String>) -> Result<StartDone, String> {
+    free(&own_item_in(f, &r.root, &r.plan, r.line, &r.title)?)?;
+    start_in(f, r, create)
+}
+
+/// [`link_place_in`] for a project's own server: only an item of the project
+/// at `root` with no place there, linked to a place of that project.
+pub fn link_own_in(f: &Files, root: &str, plan: &str, line: usize, title: &str, slug: &str) -> Result<Doc, String> {
+    free(&own_item_in(f, root, plan, line, title)?)?;
+    link_place_in(f, plan, line, title, root, slug, None)
+}
+
+/// The project's own items on `branch` that no place runs (`unstarted` or
+/// `gone`): what `create_worktree` warns of when it names no item.
+pub fn waiting_on_branch_in(f: &Files, root: &str, branch: &str) -> Vec<OwnItem> {
+    own_items_in(f, root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|it| it.branch.as_deref().map(str::trim) == Some(branch) && matches!(it.state, "unstarted" | "gone"))
+        .collect()
+}
+
 /// The name "Make workspace" gives a workspace: the plan's title without
 /// its `Plan:`.
 fn ws_name(title: &str) -> String {
@@ -807,6 +961,97 @@ mod tests {
         let d3 = link_place_in(&f, &pid, role.line, "Role", &root, "other", None).unwrap();
         assert!(d3.content.contains(&format!("started: {root} · other · ")) && d3.content.matches("started:").count() == 1, "{}", d3.content);
         assert!(link_place_in(&f, &pid, line("Ans"), "Ans", "/nowhere", "other", None).unwrap_err().contains("not a registered project"));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// A project's own server (`plan_items`, `plan_start_work`,
+    /// `plan_link_work`): the items of ITS project in plans whose `## Projects`
+    /// names it, and nothing else. Another project's item, or an item whose
+    /// `project:` is this one in a plan that does not name it, is refused
+    /// before any create, and the plan is not touched.
+    #[test]
+    fn a_projects_own_reach_is_its_items_in_plans_that_name_it() {
+        let (d, f) = files("own");
+        let mine = repo(&d.join("mine"));
+        let theirs = repo(&d.join("theirs"));
+        register(&f, &[(&mine, "mine"), (&theirs, "theirs")]);
+        let a = mk(&f, "Why");
+        let chat = worktrees_core::ulid::new();
+        let both = format!(
+            "# Plan: Both\n\n## Projects\n- mine (registered)\n- theirs (registered)\n\n## Work\n### Ours\nproject: mine\nbranch: ours\nbrief: |\n  Do ours.\n\n### Theirs\nproject: theirs\nbranch: theirs-b\nbrief: |\n  Do theirs.\n\n### Asked\nproject: mine\nbranch: asked\nbrief: Maybe.\nproposed: Chat 1 · {chat} · 2026-12-01 10:00\n\n### Moved\nproject: mine\nbranch: moved\nbrief: x\nstarted: {theirs} · there · 2026-12-01 10:00\n"
+        );
+        git(Path::new(&theirs), &["worktree", "add", "-q", "-b", "there", ".worktrees/there"]);
+        let p1 = ideas::make_plan_at(&f.ideas, std::slice::from_ref(&a), None, Some(&both)).unwrap();
+        let p1 = p1.idea.id.unwrap();
+        let elsewhere = "# Plan: Elsewhere\n\n## Projects\n- theirs (registered)\n\n## Work\n### Sneaky\nproject: mine\nbranch: sneaky\nbrief: x\n";
+        let p2 = ideas::make_plan_at(&f.ideas, std::slice::from_ref(&a), None, Some(elsewhere)).unwrap().idea.id.unwrap();
+        let text = |id: &str| ideas::read_at(&f.ideas, id).unwrap().content;
+        let (t1, t2) = (text(&p1), text(&p2));
+        let titles = |root: &str| {
+            let mut v: Vec<String> = own_items_in(&f, root).unwrap().into_iter().map(|i| i.title).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(titles(&mine), ["Asked", "Moved", "Ours"], "its own items, in the plan that names it only");
+        assert_eq!(titles(&theirs), ["Theirs"], "and not an item of another project in a plan that names it");
+        let ours = own_items_in(&f, &mine).unwrap().into_iter().find(|i| i.title == "Ours").unwrap();
+        assert_eq!((ours.plan.as_str(), ours.state, ours.branch.as_deref(), ours.brief.as_deref(), ours.proposed), (p1.as_str(), "unstarted", Some("ours"), Some("Do ours."), false));
+        assert!(own_items_in(&f, &mine).unwrap().iter().any(|i| i.title == "Asked" && i.proposed));
+        assert_eq!(own_items_in(&f, "/not/registered").unwrap_err(), NOT_REGISTERED);
+
+        let work = |id: &str| read_in(&f, id).unwrap().plan.sections.work.unwrap();
+        let line = |id: &str, t: &str| work(id).iter().find(|w| w.title == t).unwrap().line;
+        let never = |_: &Start| -> Result<CmdResult, String> { panic!("refused before the create") };
+        let start = |plan: &str, t: &str, branch: &str| Start { plan: plan.into(), line: line(plan, t), title: t.into(), root: mine.clone(), branch: branch.into(), brief: "b".into(), ..Default::default() };
+        // Another project's item, in a plan that names this one.
+        let e = own_item_in(&f, &mine, &p1, line(&p1, "Theirs"), "Theirs").unwrap_err();
+        assert!(e.contains("not a work item of this project") && !e.contains(&theirs), "{e}");
+        assert!(start_own_in(&f, &start(&p1, "Theirs", "theirs-b"), never).unwrap_err().contains("not a work item of this project"));
+        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Theirs"), "Theirs", "(main)").unwrap_err().contains("not a work item of this project"));
+        // This project's `project:`, in a plan whose `## Projects` does not name it.
+        assert!(own_item_in(&f, &mine, &p2, line(&p2, "Sneaky"), "Sneaky").unwrap_err().contains("names no work for this project"));
+        assert!(start_own_in(&f, &start(&p2, "Sneaky", "sneaky"), never).unwrap_err().contains("names no work for this project"));
+        assert!(link_own_in(&f, &mine, &p2, line(&p2, "Sneaky"), "Sneaky", "(main)").unwrap_err().contains("names no work for this project"));
+        assert!(start_own_in(&f, &Start { root: "/not/registered".into(), ..start(&p1, "Ours", "ours") }, never).unwrap_err().contains("not registered"));
+        assert_eq!((text(&p1), text(&p2)), (t1.clone(), t2.clone()), "no refusal wrote a byte");
+        assert_eq!(fs::read_dir(Path::new(&theirs).join(".worktrees")).unwrap().count(), 1, "nothing was made in the other project");
+        // Its item whose place is another project's: refused, naming neither.
+        let moved = own_items_in(&f, &mine).unwrap().into_iter().find(|i| i.title == "Moved").unwrap();
+        assert_eq!((moved.state, moved.place.as_deref()), ("started", None), "a place elsewhere is not named");
+        for e in [
+            start_own_in(&f, &start(&p1, "Moved", "moved"), never).unwrap_err(),
+            link_own_in(&f, &mine, &p1, line(&p1, "Moved"), "Moved", "(main)").unwrap_err(),
+        ] {
+            assert!(e.contains("already has a place") && !e.contains(&theirs) && !e.contains("there"), "{e}");
+        }
+
+        // Its own item: started through `start_in`, the line written, and then
+        // neither a second start nor a link replaces it.
+        let dir = Path::new(&mine);
+        let out = start_own_in(&f, &start(&p1, "Ours", "ours"), |r| {
+            assert_eq!(r.root, mine);
+            git(dir, &["worktree", "add", "-q", "-b", "ours", ".worktrees/ours"]);
+            Ok(done(true, 0, None))
+        })
+        .unwrap();
+        assert_eq!(out.started.map(|s| s.slug), Some("ours".into()));
+        let now = own_items_in(&f, &mine).unwrap().into_iter().find(|i| i.title == "Ours").unwrap();
+        assert_eq!((now.state, now.place.as_deref()), ("started", Some("ours")));
+        assert!(start_own_in(&f, &start(&p1, "Ours", "ours"), never).unwrap_err().contains("already has a place: ours"));
+        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Ours"), "Ours", "(main)").unwrap_err().contains("already has a place: ours"));
+        // A link: a place of this project, recorded as the proposed item's.
+        git(dir, &["worktree", "add", "-q", "-b", "asked", ".worktrees/asked"]);
+        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Asked"), "Asked", "nope").unwrap_err().contains("no place named nope"));
+        let doc = link_own_in(&f, &mine, &p1, line(&p1, "Asked"), "Asked", "asked").unwrap();
+        assert!(doc.content.contains(&format!("started: {mine} · asked · ")), "{}", doc.content);
+        assert_eq!(text(&p2), t2, "the other plan is untouched");
+        // `create_worktree`'s warning: only an item no place runs.
+        git(dir, &["worktree", "remove", "--force", ".worktrees/ours"]);
+        let waiting = |b: &str| waiting_on_branch_in(&f, &mine, b).into_iter().map(|i| (i.title, i.state)).collect::<Vec<_>>();
+        assert_eq!(waiting("ours"), [("Ours".to_string(), "gone")], "its place was removed");
+        assert_eq!(waiting("asked"), Vec::<(String, &str)>::new(), "linked and there");
+        assert_eq!(waiting("theirs-b"), Vec::<(String, &str)>::new(), "another project's item");
+        assert_eq!(waiting("sneaky"), Vec::<(String, &str)>::new(), "a plan that does not name it");
         let _ = fs::remove_dir_all(d);
     }
 

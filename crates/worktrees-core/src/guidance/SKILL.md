@@ -46,6 +46,14 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   (`close_session`), or send it the new work as a message.
 - A place with an agent running belongs to that agent. Do not edit its tree;
   talk to it.
+- **Work a user's plan lists for this project starts through the plan.**
+  `plan_items` lists this project's items in the user's plans. When the work
+  you are asked to start is one of them, start it with `plan_start_work {plan,
+  line, title}` (its branch, brief and agent), or `create_worktree` with
+  `plan_item` for your own brief, and record a place already running it with
+  `plan_link_work`. Then the plan shows its place; a plain `create_worktree`
+  leaves the item "not started". Only `(main)` starts or links an item, and only
+  this project's; a lane that finds its work in a plan tells `(main)`.
 - **Subscribe to a Claude lane when you start it**: `SendMessage` to its tmux
   session name (the launch result names it) with `notify_when_idle: true`.
   Nothing else tells you when a lane stops, and a lane's wrap-up in its own
