@@ -357,6 +357,33 @@ impl Outbox {
         self.0.cap - self.0.cap / 8
     }
 
+    /// Whether a reply of `n` bytes goes now: it fits in `reply_room`, or the
+    /// queue holds nothing it would wait behind.
+    fn reply_fits(&self, l: &Ledger, n: usize) -> bool {
+        l.main == 0 || l.main.saturating_add(n) <= self.reply_room()
+    }
+
+    /// Queue a request's reply NOW if it fits, from the body's own thread,
+    /// never waiting: `None` once it is queued (or the connection is gone and
+    /// it goes nowhere), the text back when it must wait for room
+    /// (`push_reply`). A reply that fits is queued the moment its body
+    /// returns, as it was before replies could wait, so it comes before
+    /// anything its channel sends after the body returned — a shell's first
+    /// prompt after `shell_open`'s answer — which clients (the iOS app,
+    /// `worktrees remote call`, the tests) count on. Handing every reply to
+    /// the runtime first let a busy runtime put that prompt ahead of it.
+    pub fn try_reply(&self, text: String) -> Option<String> {
+        let mut l = self.ledger();
+        if l.shut || *self.0.over.borrow() {
+            return None;
+        }
+        if self.reply_fits(&l, text.len()) {
+            let _ = self.enqueue(&mut l, Message::text(text), Share::Main);
+            return None;
+        }
+        Some(text)
+    }
+
     /// Queue a request's reply, WAITING for room: the one push that waits.
     /// It waits on the runtime, never on a blocking thread, and the body that
     /// made the reply has already run and given back its host-wide remote
@@ -375,7 +402,6 @@ impl Outbox {
     /// `Err`: the connection is gone.
     pub async fn push_reply(&self, text: String) -> Result<(), ()> {
         let n = text.len();
-        let room = self.reply_room();
         let mut seen = None;
         let mut since = Instant::now();
         loop {
@@ -392,7 +418,7 @@ impl Outbox {
                     seen = Some(l.written);
                     since = Instant::now();
                 }
-                if l.main == 0 || l.main.saturating_add(n) <= room {
+                if self.reply_fits(&l, n) {
                     return self.enqueue(&mut l, Message::text(text), Share::Main).map_err(|_| ());
                 }
             }
@@ -911,6 +937,30 @@ mod tests {
             assert!(!*closed.borrow());
             assert_eq!(out.peak(), 68, "the second reply never sat in the queue beside the first");
         });
+    }
+
+    /// **A reply that fits is queued at once, from the body's thread.**
+    /// `try_reply` queues by `push_reply`'s rule and never waits: a reply
+    /// that fits (or finds nothing to wait behind) is in the queue when it
+    /// returns, one that must wait comes back untouched with nothing queued,
+    /// and one for a connection that is gone goes nowhere.
+    #[test]
+    fn a_reply_that_fits_is_queued_at_once_and_one_that_must_wait_comes_back() {
+        let (out, mut rx) = Outbox::new(100, 40, Duration::from_secs(60));
+        assert_eq!(out.try_reply("a".repeat(60)), None, "an empty queue takes it");
+        assert_eq!(rx.try_recv().unwrap().into_text().unwrap().as_str(), "a".repeat(60), "queued before try_reply returned");
+        assert_eq!(out.try_reply("b".repeat(60)), Some("b".repeat(60)), "60 + 60 is past the replies' 88: handed back to wait");
+        assert!(rx.try_recv().is_err(), "and nothing of it queued");
+        assert_eq!(out.try_reply("c".repeat(20)), None, "60 + 20 fits");
+        assert_eq!(rx.try_recv().unwrap().into_text().unwrap().as_str(), "c".repeat(20));
+        out.sent();
+        out.sent();
+        assert_eq!(out.try_reply("x".repeat(500)), None, "larger than the room, into a queue that holds no reply: it goes");
+        assert!(!*out.closed().borrow(), "nothing here closes the connection");
+        out.shut();
+        assert_eq!(out.try_reply("late".into()), None, "a connection that is gone takes nothing");
+        assert_eq!(rx.try_recv().unwrap().into_text().unwrap().as_str(), "x".repeat(500));
+        assert!(rx.try_recv().is_err(), "the late reply went nowhere");
     }
 
     /// A reply larger than the replies' room goes alone: into a queue that

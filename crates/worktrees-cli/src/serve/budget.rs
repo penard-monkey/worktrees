@@ -126,6 +126,12 @@ pub struct PerConnection {
     pub outbox_stall: Duration,
     /// Streams with work queued or running at once. An idle lane is gone.
     pub lanes: usize,
+    /// Test seam: how long a reply that must wait sits on the runtime before
+    /// its wait begins, standing in for a busy runtime. It proves that a
+    /// reply that FITS never takes that hop (`wire::Outbox::try_reply`):
+    /// `a_reply_comes_before_what_its_channel_sends_after_its_body`.
+    #[cfg(test)]
+    pub reply_hop: Duration,
 }
 
 /// What ONE paired device may hold, across all of its connections. The
@@ -214,7 +220,7 @@ const MIB: usize = 1 << 20;
 ///   across every place in its scope, and never more than 100 MiB a place.
 pub const BUDGETS: Budgets = Budgets {
     loopback: LOOPBACK,
-    remote: PerConnection { in_flight: 32, outbox: 8 * MIB, outbox_stream: 2 * MIB, outbox_stall: STALL, lanes: 64 },
+    remote: PerConnection { in_flight: 32, outbox: 8 * MIB, outbox_stream: 2 * MIB, outbox_stall: STALL, lanes: 64, #[cfg(test)] reply_hop: Duration::ZERO },
     device: PerDevice {
         connections: 4,
         in_flight: 48,
@@ -241,7 +247,7 @@ pub const BUDGETS: Budgets = Budgets {
 /// (the drive above peaked at 217 KiB queued, a changelog, and no lane).
 /// In-flight is 64, twice the frontend's measured 29, because the desktop app
 /// is ONE socket carrying every pane at once.
-pub const LOOPBACK: PerConnection = PerConnection { in_flight: 64, outbox: 8 * MIB, outbox_stream: 2 * MIB, outbox_stall: STALL, lanes: 64 };
+pub const LOOPBACK: PerConnection = PerConnection { in_flight: 64, outbox: 8 * MIB, outbox_stream: 2 * MIB, outbox_stall: STALL, lanes: 64, #[cfg(test)] reply_hop: Duration::ZERO };
 
 /// The outbox stall, on both listeners (the note above `BUDGETS`).
 const STALL: Duration = Duration::from_secs(60);

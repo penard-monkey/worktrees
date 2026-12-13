@@ -1456,19 +1456,30 @@ pub(super) async fn serve_caller<S>(
                 // and the body all run inside `answer`'s `catch_unwind`.
                 let busy_id = rid.clone();
                 let au = au.clone();
-                // The reply WAITS for room in the outbox (`push_reply`), so a
-                // burst of large replies is written one after another instead
-                // of closing the connection. It waits on the runtime, holding
-                // the ticket's in-flight slots, so a client is admitted no
-                // more work than the replies it is reading; but its body has
-                // run, so the blocking thread and the remote body slot every
-                // device shares go back first. Waiting there, one device
-                // that read slowly kept another `busy`.
+                // A reply that fits is queued from this thread the moment the
+                // body returns (`try_reply`), so it comes before anything its
+                // channel sends after the body: a shell's first prompt after
+                // `shell_open`'s answer. One that does not fit WAITS for room
+                // (`push_reply`), so a burst of large replies is written one
+                // after another instead of closing the connection. It waits
+                // on the runtime, holding the ticket's in-flight slots, so a
+                // client is admitted no more work than the replies it is
+                // reading; but its body has run, so the blocking thread and
+                // the remote body slot every device shares go back first.
+                // Waiting there, one device that read slowly kept another
+                // `busy`.
                 let rt = runtime.clone();
+                #[cfg(test)]
+                let hop = account.limits.reply_hop;
                 let job: Job = Box::new(move || {
                     let text = answer(&req, &au, &rid, &cmd, &args);
                     ticket.body_done();
+                    let Some(text) = reply.try_reply(text) else { return };
                     rt.spawn(async move {
+                        #[cfg(test)]
+                        if !hop.is_zero() {
+                            tokio::time::sleep(hop).await;
+                        }
                         let _ = reply.push_reply(text).await;
                         drop(ticket);
                     });

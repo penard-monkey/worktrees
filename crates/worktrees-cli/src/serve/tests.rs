@@ -1207,22 +1207,73 @@ fn b64(v: &Value) -> Vec<u8> {
     out
 }
 
+/// The reply to request `id`, past any channel frame that comes first. Only
+/// for helpers that do not test the order: the order a reply and its
+/// channel's data arrive in is
+/// `a_reply_comes_before_what_its_channel_sends_after_its_body`'s to assert.
+fn reply_to(ws: &mut WebSocket<TcpStream>, id: &Value, wait: Duration) -> Value {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let f = frame(ws, left.max(Duration::from_millis(1))).unwrap_or_else(|| panic!("no reply to {id} in {wait:?}"));
+        if f.get("id") == Some(id) {
+            return f;
+        }
+    }
+}
+
 /// Open dock shell `index` of the scratch repo on `channel` and leave it
 /// quiet: a prompt that paints late would be indistinguishable from an echo.
 fn open_quiet_shell(ws: &mut WebSocket<TcpStream>, repo: &str, index: u32, channel: u64) -> u64 {
-    let r = rpc(
-        ws,
-        json!(1000 + index),
-        "shell_open",
-        json!({ "repo": repo, "slug": "(main)", "index": index, "cols": 80, "rows": 24, "onBytes": format!("__CHANNEL__:{channel}") }),
-    );
+    let id = json!(1000 + index);
+    send(ws, id.clone(), "shell_open", json!({ "repo": repo, "slug": "(main)", "index": index, "cols": 80, "rows": 24, "onBytes": format!("__CHANNEL__:{channel}") }));
+    let r = reply_to(ws, &id, Duration::from_secs(10));
     let gen = r["ok"]["gen"].as_u64().unwrap_or_else(|| panic!("shell_open: {r}"));
     drain(ws, Duration::from_millis(1500));
     // An empty prompt, so nothing the shell paints can be mistaken for input.
     let line: Vec<u8> = b"PS1=''\r".to_vec();
-    rpc(ws, json!(1100 + index), "shell_write", json!({ "repo": repo, "slug": "(main)", "index": index, "data": line }));
+    let id = json!(1100 + index);
+    send(ws, id.clone(), "shell_write", json!({ "repo": repo, "slug": "(main)", "index": index, "data": line }));
+    reply_to(ws, &id, Duration::from_secs(10));
     drain(ws, Duration::from_millis(1500));
     gen
+}
+
+/// **A reply comes before what its channel sends after its body.** A
+/// `shell_open` answer is queued the moment the body returns, from the
+/// body's own thread, so the shell's first prompt — which its pty reader
+/// sends once the shell has started — always comes after it, as it did
+/// before replies could wait. The iOS app, `worktrees remote call` and these
+/// tests count on that. When every reply took a hop through the runtime
+/// first, a busy runtime let the prompt go ahead of it (a gate run,
+/// 2026-12-12); `reply_hop` makes that hop slow on purpose, which only a
+/// reply that must WAIT takes.
+#[test]
+fn a_reply_comes_before_what_its_channel_sends_after_its_body() {
+    std::env::set_var("SHELL", "/bin/sh");
+    let mut b = BUDGETS;
+    b.loopback.reply_hop = Duration::from_secs(3);
+    let l = live_budgeted("replyfirst", b);
+    let repo = scratch_repo("replyfirst");
+    let repo_s = repo.to_string_lossy().into_owned();
+    let mut ws = client(&l);
+    send(&mut ws, json!(1), "shell_open", json!({ "repo": repo_s, "slug": "(main)", "index": 0, "cols": 80, "rows": 24, "onBytes": "__CHANNEL__:9" }));
+    let first = frame(&mut ws, Duration::from_secs(10)).expect("a frame after shell_open");
+    assert_eq!(first.get("id"), Some(&json!(1)), "the first frame after shell_open is its reply: {first}");
+    assert!(first["ok"]["gen"].as_u64().is_some(), "{first}");
+    // And there WAS something that could have gone first: the prompt.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let painted = loop {
+        match frame(&mut ws, Duration::from_millis(500)) {
+            Some(f) if f["channel"] == json!(9) && f.get("data").is_some() => break true,
+            _ if std::time::Instant::now() > deadline => break false,
+            _ => {}
+        }
+    };
+    assert!(painted, "the shell painted nothing on its channel, so the order was never tested");
+    send(&mut ws, json!(2), "close_shell_session", json!({ "repo": repo_s, "slug": "(main)", "index": 0, "keepCwd": false }));
+    reply_to(&mut ws, &json!(2), Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(&repo);
 }
 
 /// **The keystroke order.** 60 single-byte writes to one dock shell, sent

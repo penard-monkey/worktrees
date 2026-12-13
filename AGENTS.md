@@ -764,6 +764,13 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   shares first (`Ticket::body_done`), because a wait that held them let one
   device that read slowly keep another `busy` (the security review of the
   first cut, shown red by `a_device_that_stops_reading_holds_no_body_…`).
+  Only a reply that must wait goes to the runtime: one that fits is queued
+  from the body's own thread as it returns (`Outbox::try_reply`), so it
+  still comes before anything its channel sends after the body, a shell's
+  first prompt after `shell_open`'s answer, which the iOS app, `worktrees
+  remote call` and the tests count on. Sending every reply through the
+  runtime let a busy one put that prompt first
+  (`a_reply_comes_before_what_its_channel_sends_after_its_body`).
   Events and the reader's answers cannot wait, so replies leave them an
   eighth of the budget; and the stream share counts stream bytes only,
   because counted on the whole queue one image ended every terminal printing
