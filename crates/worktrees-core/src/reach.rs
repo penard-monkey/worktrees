@@ -299,6 +299,87 @@ pub enum Addr {
     Foreign { entry: Entry, slug: String },
 }
 
+/// What a `slug` argument names, resolved to a place that exists ([`target`]).
+pub enum Target {
+    /// A place of the caller's own project, by its bare slug.
+    Local(String),
+    /// A place of another registered project the caller may reach.
+    Foreign { project: crate::project::Project, name: String, place: crate::model::PlaceRef },
+}
+
+/// What `raw` names from project `here`: a place here, or — `reach`
+/// permitting — a place in another registered project. An exact local slug
+/// wins first. `registry` is the registry as it is NOW (the MCP server rereads
+/// it per call; the CLI reads it once). One resolution for MCP's every
+/// `slug`-taking tool and `worktrees wait`.
+pub fn target(here: &crate::project::Project, reach: &Reach, registry: &Registry, raw: &str) -> Result<Target, String> {
+    let raw = crate::argv::safe_arg(raw, "slug")?;
+    let places = here.place_index();
+    if places.iter().any(|p| p.slug == raw) {
+        return Ok(Target::Local(raw));
+    }
+    match reach.parse_in(registry, &raw)? {
+        Addr::Local(s) => {
+            if places.iter().any(|p| p.slug == s) {
+                Ok(Target::Local(s))
+            } else {
+                Err(format!("no such place: {s}"))
+            }
+        }
+        Addr::Foreign { entry, slug } => {
+            let (entry, project) = foreign_project(&here.main_root, reach, registry, &entry.name)?;
+            let place = project
+                .place_index()
+                .into_iter()
+                .find(|p| p.slug == slug)
+                .ok_or_else(|| format!("no such place: {}:{slug}", entry.name))?;
+            // The hub-copy refusal is per TARGET (§5.4); a read is still
+            // allowed there, exactly as it is locally.
+            Ok(Target::Foreign { project, name: entry.name, place })
+        }
+    }
+}
+
+/// Another registered project, by registry NAME, ready to act on or read:
+/// the one resolution every foreign path shares ([`target`], `create_worktree`
+/// `project`, `resources/read`). `here_root` is the caller's main root.
+///
+/// Consent is checked against `registry` as it is NOW, both sides — not the
+/// snapshot `reach` took at start: a project marked private (or this one) is
+/// out of reach for a running session's very next call, reads and `report`
+/// included. Then the root must still be that repository's main checkout — a
+/// registered repo nested in another whose own `.git` went away would
+/// otherwise discover the ENCLOSING repo and answer with its places. Never a
+/// root in a message: below `full` an agent gets none.
+pub fn foreign_project(here_root: &str, reach: &Reach, registry: &Registry, name: &str) -> Result<(Entry, crate::project::Project), String> {
+    let entry = reach.other_project_in(registry, name)?;
+    consent_now(here_root, registry, &entry)?;
+    let project = crate::project::Project::discover(std::path::Path::new(&entry.root)).map_err(|e| format!("{}: {}", entry.name, e.msg))?;
+    if project.main_root != entry.root {
+        return Err(format!(
+            "{}: the registered directory is no longer a repository's main checkout \
+             (`worktrees projects` lists it; the user can re-add or remove it)",
+            entry.name
+        ));
+    }
+    Ok((entry, project))
+}
+
+/// Both sides of consent, from `registry` as it is now: `entry` still
+/// registered and not private, and the caller's project (`here_root`) neither.
+pub fn consent_now(here_root: &str, registry: &Registry, entry: &Entry) -> Result<(), String> {
+    match registry.by_root(&entry.root) {
+        None => return Err(format!("'{}' is no longer a registered project", entry.name)),
+        Some(e) if e.private => return Err(format!("'{}' is private; its places cannot be reached from other projects", entry.name)),
+        Some(_) => {}
+    }
+    match registry.by_root(here_root) {
+        None => Err("this project is no longer registered, so it reaches no other project".into()),
+        Some(e) if e.private => Err(format!("this project ('{}') is now private, so it reaches no other project", e.name)),
+        Some(_) => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -43,7 +43,7 @@ use worktrees_core::ideasessions::{self as sessions, Conversation};
 use worktrees_core::ui::StartedFrom;
 use worktrees_core::workspacechats::{self as chats, Address, Answered};
 use worktrees_core::workspaces::{self as store, Workspace};
-use worktrees_core::{activity, agent, ideas, messages, ops, plans, registry, tmux, Project};
+use worktrees_core::{agent, ideas, messages, ops, plans, registry, tmux, Project};
 
 use super::wsmode::{ask_project, asked, clip, opt_bool, opt_str, wait_request};
 use super::{idea_doc, idea_result, ideas_listing, text_err, text_ok, tool};
@@ -668,15 +668,9 @@ impl IdeaMode {
                     std::thread::sleep(std::time::Duration::from_millis(ms));
                     pulse.tick(now_ms());
                 };
-                let path = project.place_dir(&slug);
-                let mut last = activity::Activity::none();
-                let mut prev: Option<activity::Activity> = None;
-                let got = super::poll_until(timeout_s * 1000, super::WAIT_IDLE_STEP_MS, now_ms, sleep_ms, || inflight.cancelled(), || {
-                    last = activity::place_activity(&project, &slug, &path);
-                    let done = super::settled(prev.as_ref(), &last);
-                    prev = Some(last.clone());
-                    done.then(|| last.clone())
-                });
+                let mut idle = worktrees_core::waitfor::Idle::new(&project, &slug);
+                let got = super::poll_until(timeout_s * 1000, super::WAIT_IDLE_STEP_MS, now_ms, sleep_ms, || inflight.cancelled(), || idle.check());
+                let last = idle.last().clone();
                 let waited = t0.elapsed().as_secs();
                 let address = format!("{name}:{slug}");
                 let v = match got {

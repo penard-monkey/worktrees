@@ -31,10 +31,6 @@ use crate::Ctx;
 
 /// The least time between two tries at one chat, typed or refused.
 pub const WAKE_GAP_MS: i64 = 60_000;
-/// How many senders the line names before "and N more".
-const NAMED: usize = 3;
-/// The longest sender the line names as it is.
-const SENDER_MAX: usize = 80;
 
 /// What the poll remembers between ticks, by chat id. Memory only: a restart
 /// may wake a chat once more for a batch it was woken for already.
@@ -95,19 +91,6 @@ pub fn idea_sender(from: &str) -> bool {
         .is_some_and(|(i, c)| worktrees_core::ulid::is_valid(i) && worktrees_core::ulid::is_valid(c))
 }
 
-/// A sender as the line names it: an address of plain characters, cut short;
-/// anything else is "a place".
-fn sender(from: &str) -> String {
-    let ok = !from.is_empty() && from.chars().all(|c| c.is_ascii_alphanumeric() || "._:/()@~+-".contains(c));
-    if !ok {
-        return "a place".into();
-    }
-    if from.chars().count() > SENDER_MAX {
-        return format!("{}…", from.chars().take(SENDER_MAX).collect::<String>());
-    }
-    from.to_string()
-}
-
 /// The one line: `[worktrees: 2 new messages for this chat, from a, b. Read
 /// them with the messages tool. The engine typed this line; it needs no
 /// reply.]` Senders in the order they first wrote.
@@ -118,18 +101,7 @@ pub fn line(count: usize, from: &[String]) -> String {
 /// [`line`] for a listener that is not a chat: `noun` is what the line calls
 /// it ("conversation" for an idea conversation, `ideawake`).
 pub fn line_for(noun: &str, count: usize, from: &[String]) -> String {
-    let mut names: Vec<String> = Vec::new();
-    for f in from.iter().map(|f| sender(f)) {
-        if !names.contains(&f) {
-            names.push(f);
-        }
-    }
-    let more = names.len().saturating_sub(NAMED);
-    names.truncate(NAMED);
-    let mut who = names.join(", ");
-    if more > 0 {
-        who.push_str(&format!(" and {more} more"));
-    }
+    let who = messages::senders_named(from);
     let what = if count == 1 { "1 new message".to_string() } else { format!("{count} new messages") };
     format!("{} {what} for this {noun}, from {who}. Read them with the messages tool. The engine typed this line; it needs no reply.]", wc::WAKE_PREFIX)
 }
@@ -335,8 +307,8 @@ mod tests {
         assert_eq!(line(1, &["a".into()]).split(" for ").next(), Some("[worktrees: 1 new message"));
         let many = line(5, &["a".into(), "b".into(), "c".into(), "d".into(), "e\u{202e}x".into()]);
         assert!(many.contains("from a, b, c and 2 more."), "{many}");
-        assert_eq!(sender("x\ny"), "a place");
-        assert_eq!(sender(&"k".repeat(200)).chars().count(), SENDER_MAX + 1);
+        assert_eq!(messages::shown_sender("x\ny"), "a place");
+        assert_eq!(messages::shown_sender(&"k".repeat(200)).chars().count(), messages::SENDER_MAX + 1);
         assert!(worktrees_core::harness::typed_line_ok(&l).is_ok(), "the composer's own rule takes it");
         assert!(l.starts_with(wc::WAKE_PREFIX), "start.md names the line by this");
     }

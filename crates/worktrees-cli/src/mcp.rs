@@ -119,6 +119,9 @@ use worktrees_core::model::PlaceRef;
 use worktrees_core::{activity, agent, harness, ideas, messages, ops, store, tmux, ui::{CaptureUi, StartedFrom}, Project};
 use worktrees_core::harness::SendOutcome;
 use worktrees_core::argv::{branch_arg, safe_arg};
+// `slug` resolution, and `wait`'s loop and rules: shared with `worktrees wait`.
+use worktrees_core::reach::Target;
+use worktrees_core::waitfor::poll_until;
 use worktrees_api::argv::Argv;
 
 /// Who is working in a place and what they are doing. `agents` lists every
@@ -482,10 +485,9 @@ impl Pulse {
 /// common), and a call that outlives the client's patience is a lost answer.
 const WAIT_MAX_S: u64 = 120;
 const WAIT_DEFAULT_S: u64 = 60;
-/// How often `wait` looks. A message check is one `read_dir`; an idle check is
-/// a probe scan plus a `list-panes` (and a capture while codex is mid-turn).
-const WAIT_MSG_STEP_MS: u64 = 1000;
-const WAIT_IDLE_STEP_MS: u64 = 2000;
+/// How often `wait` looks (`waitfor`, shared with `worktrees wait`).
+const WAIT_MSG_STEP_MS: u64 = worktrees_core::waitfor::MSG_STEP_MS;
+const WAIT_IDLE_STEP_MS: u64 = worktrees_core::waitfor::IDLE_STEP_MS;
 /// Messages returned per `messages` call.
 const MESSAGES_MAX: usize = 50;
 /// Said about every message body handed to a model.
@@ -1381,8 +1383,10 @@ impl Server {
                  returns it without marking it read — call `messages` to take it. Returns \
                  {\"event\": \"timeout\"} after timeout_s (default 60, max 120, because MCP clients \
                  time tool calls out; while it waits it sends progress to a client that asked \
-                 for it, which keeps pi's 60s timeout from firing): call wait again in a loop \
-                 until it returns something else. Right after handing a place a task its agent may not have started yet, \
+                 for it, which keeps pi's 60s timeout from firing): call wait again until it \
+                 returns something else. To wait out a lane's whole run, run `worktrees wait <slug> \
+                 --until message` in a background shell instead: it has no cap, exits when the lane \
+                 reports, and leaves this server free. Right after handing a place a task its agent may not have started yet, \
                  so an immediate idle can be the old turn — asking the peer to `report` and \
                  waiting for the message is the reliable handshake. While it waits it holds this \
                  server's stdio loop, so your other calls to this server queue behind it for up \
@@ -2488,7 +2492,8 @@ impl Server {
                         let mut out =
                             run_op_full(&target, self.launched_by.clone(), from, CREATE_REFUSED_NOTE, move |p, ui| ops::cmd_new(p, ui, &args));
                         if brief_given(&a) {
-                            subscribe_line(&mut out, &target, &branch.replace('/', "-"), &lane_harness(&a), CREATE_REFUSED_NOTE);
+                            let lane = branch.replace('/', "-");
+                            subscribe_line(&mut out, &target, &lane, &format!("{pn}:{lane}"), &lane_harness(&a), CREATE_REFUSED_NOTE);
                         }
                         if reused {
                             if let Some(c) = out["content"].as_array_mut() {
@@ -2541,6 +2546,7 @@ impl Server {
                 }
                 let briefed = brief.is_some();
                 let lane_slug = slug.clone();
+                let lane_addr = foreign.as_deref().map_or_else(|| slug.clone(), |pn| format!("{pn}:{slug}"));
                 let req = ops::OpenRequest {
                     name: slug,
                     ai: provider,
@@ -2555,7 +2561,7 @@ impl Server {
                 // with the host's reach.
                 let mut out = run_op_with(&project, self.launched_by.clone(), OPEN_REFUSED_NOTE, move |p, ui| ops::open_place(p, ui, &req));
                 if briefed {
-                    subscribe_line(&mut out, &project, &lane_slug, &lane_harness(&a), OPEN_REFUSED_NOTE);
+                    subscribe_line(&mut out, &project, &lane_slug, &lane_addr, &lane_harness(&a), OPEN_REFUSED_NOTE);
                 }
                 // Core's warning names the CLI; say the tools too.
                 let skipped = out["content"][0]["text"].as_str().is_some_and(|t| t.contains(ops::BRIEF_SKIPPED));
@@ -2815,7 +2821,7 @@ impl Server {
             c.push(serde_json::json!({ "type": "text", "text": say }));
         }
         if let Some(s) = &done.started {
-            subscribe_line(&mut out, project, &s.slug, harness, PLAN_REFUSED_NOTE);
+            subscribe_line(&mut out, project, &s.slug, &s.slug, harness, PLAN_REFUSED_NOTE);
         }
         out
     }
@@ -2966,15 +2972,9 @@ impl Server {
                          could never go idle. Wait on another place, or use until: message.",
                     ));
                 }
-                let path = project.place_dir(&slug);
-                let mut last = activity::Activity::none();
-                let mut prev: Option<activity::Activity> = None;
-                let got = poll_until(timeout_s * 1000, WAIT_IDLE_STEP_MS, now_ms, sleep_ms, stop, || {
-                    last = activity::place_activity(project, &slug, &path);
-                    let done = settled(prev.as_ref(), &last);
-                    prev = Some(last.clone());
-                    done.then(|| last.clone())
-                });
+                let mut idle = worktrees_core::waitfor::Idle::new(project, &slug);
+                let got = poll_until(timeout_s * 1000, WAIT_IDLE_STEP_MS, now_ms, sleep_ms, stop, || idle.check());
+                let last = idle.last().clone();
                 let waited = t0.elapsed().as_secs();
                 let mut v = match got {
                     Some(act) => serde_json::json!({
@@ -2982,7 +2982,8 @@ impl Server {
                     }),
                     None => serde_json::json!({
                         "event": "timeout", "slug": slug, "activity": last, "waited_s": waited,
-                        "note": "still busy — call wait again to keep waiting",
+                        "note": "still busy — call wait again to keep waiting, or run `worktrees wait <slug>` in a \
+                                 background shell, which has no cap and leaves this server free",
                     }),
                 };
                 // A lane that is idle because its turn FAILED did not finish: say so.
@@ -3001,35 +3002,15 @@ impl Server {
                     Ok(p) => p,
                     Err(e) => return Ok(text_err(&e)),
                 };
-                // The sender filter is what a message's `from` CARRIES: a bare
-                // slug for this project, `<name>:<slug>` for another one.
-                //
-                // A FOREIGN filter is matched literally on the carried `from`,
-                // never re-resolved through reach: mail that already landed
-                // must stay waitable even if reach was turned off since, and
-                // reading one's own log needs no reach at all.
-                let from = if slug_raw.is_empty() {
-                    None
-                } else {
-                    let here = project.place_index();
-                    let local = |s: &str| here.iter().any(|p| p.slug == s);
-                    match slug_raw.split_once(':') {
-                        _ if local(&slug_raw) => Some(slug_raw.clone()),
-                        Some((n, s)) if Some(n) == self.reach.my_name() && local(s) => Some(s.to_string()),
-                        Some((n, s)) if !n.is_empty() && !s.is_empty() => match safe_arg(&slug_raw, "slug") {
-                            Ok(v) => Some(v),
-                            Err(e) => return Ok(text_err(&e)),
-                        },
-                        _ => match self.known_slug(&slug_raw) {
-                            Ok(v) => Some(v),
-                            Err(e) => return Ok(text_err(&e)),
-                        },
-                    }
+                // The sender filter is what a message's `from` CARRIES
+                // (`waitfor::sender_filter`, which `worktrees wait` shares).
+                let from = match worktrees_core::waitfor::sender_filter(project, &self.reach, &self.fresh_registry(), &slug_raw) {
+                    Ok(f) => f,
+                    Err(e) => return Ok(text_err(&e)),
                 };
                 let dir = messages::dir(std::path::Path::new(&project.git_common));
                 let got = poll_until(timeout_s * 1000, WAIT_MSG_STEP_MS, now_ms, sleep_ms, stop, || {
-                    let un = messages::unread(&dir, &me.slug, from.as_deref(), messages::now_ms());
-                    (!un.is_empty()).then_some(un)
+                    worktrees_core::waitfor::mail(&dir, &me.slug, from.as_deref())
                 });
                 let waited = t0.elapsed().as_secs();
                 match got {
@@ -3040,7 +3021,8 @@ impl Server {
                     })),
                     None => answer(serde_json::json!({
                         "event": "timeout", "place": me.slug, "waited_s": waited,
-                        "note": "nothing yet — call wait again to keep waiting",
+                        "note": "nothing yet — call wait again to keep waiting, or run `worktrees wait <slug> --until \
+                                 message` in a background shell, which has no cap and leaves this server free",
                     })),
                 }
             }
@@ -3304,74 +3286,23 @@ impl Server {
     }
 
     /// What a `slug` argument names: a place here, or — reach permitting — a
-    /// place in another registered project. An exact local slug wins first.
+    /// place in another registered project (`reach::target`, which
+    /// `worktrees wait` shares), against the registry as it is now.
     fn target(&self, raw: &str) -> Result<Target, String> {
-        let raw = safe_arg(raw, "slug")?;
-        let here = self.proj()?.place_index();
-        if here.iter().any(|p| p.slug == raw) {
-            return Ok(Target::Local(raw));
-        }
-        match self.reach.parse_in(&self.fresh_registry(), &raw)? {
-            worktrees_core::reach::Addr::Local(s) => {
-                if here.iter().any(|p| p.slug == s) {
-                    Ok(Target::Local(s))
-                } else {
-                    Err(format!("no such place: {s}"))
-                }
-            }
-            worktrees_core::reach::Addr::Foreign { entry, slug } => {
-                let (entry, project) = self.foreign_project(&entry.name)?;
-                let place = project
-                    .place_index()
-                    .into_iter()
-                    .find(|p| p.slug == slug)
-                    .ok_or_else(|| format!("no such place: {}:{slug}", entry.name))?;
-                // The hub-copy refusal is per TARGET (§5.4); a read is still
-                // allowed there, exactly as it is locally.
-                Ok(Target::Foreign { project, name: entry.name, place })
-            }
-        }
+        worktrees_core::reach::target(self.proj()?, &self.reach, &self.fresh_registry(), raw)
     }
 
-    /// Another registered project, by registry NAME, ready to act on or read:
-    /// the one resolution every foreign path shares (`target`, `create_worktree`
-    /// `project`, `resources/read`).
-    ///
-    /// Consent is checked against the registry as it is NOW, both sides — not
-    /// the snapshot `Reach` took at start: a project marked private (or this
-    /// one) is out of reach for a running session's very next call, reads and
-    /// `report` included. Then the root must still be that repository's main
-    /// checkout — a registered repo nested in another whose own `.git` went
-    /// away would otherwise discover the ENCLOSING repo and answer with its
-    /// places. Never a root in a message: below `full` an agent gets none.
+    /// Another registered project, by registry NAME, ready to act on or read
+    /// (`reach::foreign_project`: consent rechecked NOW, and the root still
+    /// that repository's main checkout).
     fn foreign_project(&self, name: &str) -> Result<(worktrees_core::registry::Entry, Project), String> {
-        let entry = self.reach.other_project_in(&self.fresh_registry(), name)?;
-        self.consent_now(&entry)?;
-        let project = Project::discover(std::path::Path::new(&entry.root)).map_err(|e| format!("{}: {}", entry.name, e.msg))?;
-        if project.main_root != entry.root {
-            return Err(format!(
-                "{}: the registered directory is no longer a repository's main checkout \
-                 (`worktrees projects` lists it; the user can re-add or remove it)",
-                entry.name
-            ));
-        }
-        Ok((entry, project))
+        worktrees_core::reach::foreign_project(&self.proj()?.main_root, &self.reach, &self.fresh_registry(), name)
     }
 
-    /// Both sides of consent, from the registry on disk now: `entry` still
-    /// registered and not private, and this project neither.
+    /// Both sides of consent, from the registry on disk now
+    /// (`reach::consent_now`).
     fn consent_now(&self, entry: &worktrees_core::registry::Entry) -> Result<(), String> {
-        let reg = self.fresh_registry();
-        match reg.by_root(&entry.root) {
-            None => return Err(format!("'{}' is no longer a registered project", entry.name)),
-            Some(e) if e.private => return Err(format!("'{}' is private; its places cannot be reached from other projects", entry.name)),
-            Some(_) => {}
-        }
-        match reg.by_root(&self.proj()?.main_root) {
-            None => Err("this project is no longer registered, so it reaches no other project".into()),
-            Some(e) if e.private => Err(format!("this project ('{}') is now private, so it reaches no other project", e.name)),
-            Some(_) => Ok(()),
-        }
+        worktrees_core::reach::consent_now(&self.proj()?.main_root, &self.fresh_registry(), entry)
     }
 
     /// The workspace chat `raw` names, reached from this project
@@ -3820,7 +3751,8 @@ impl Server {
         let mut out = self.run_new_here(args);
         if brief_given(a) {
             if let Ok(project) = self.proj() {
-                subscribe_line(&mut out, project, &branch.replace('/', "-"), &lane_harness(a), CREATE_REFUSED_NOTE);
+                let lane = branch.replace('/', "-");
+                subscribe_line(&mut out, project, &lane, &lane, &lane_harness(a), CREATE_REFUSED_NOTE);
             }
         }
         self.say_waiting_items(&mut out, branch);
@@ -3852,11 +3784,6 @@ impl std::ops::Deref for Proj<'_> {
     }
 }
 
-/// What a `slug` argument resolved to (`Server::target`).
-enum Target {
-    Local(String),
-    Foreign { project: Project, name: String, place: PlaceRef },
-}
 
 /// One place as `resources/read` and a foreign `place_status` carry it: one
 /// `place_one` (never the `ls` fan-out), the agents in it, its plan, and every
@@ -4309,22 +4236,6 @@ fn op_answer(rc: i32, body: &str, refused: &str) -> serde_json::Value {
     }
 }
 
-/// Whether `wait until: idle` may answer on `cur`, given the sample before it.
-/// Claude's and Codex's non-busy states are recorded facts and one sample is
-/// enough. pi's can be a moment between writes: before the opener is
-/// submitted a fresh lane's screen shows no status yet, and a steering message
-/// lands as its own user entry ~2ms after the reply it follows — so a pi
-/// reading counts only when the sample before it was non-busy pi as well.
-fn settled(prev: Option<&activity::Activity>, cur: &activity::Activity) -> bool {
-    if cur.state == activity::State::Busy || cur.state == activity::State::Unknown {
-        return false;
-    }
-    if cur.provider != Some(worktrees_core::provider::PI.id) {
-        return true;
-    }
-    prev.is_some_and(|p| p.provider == cur.provider && p.state != activity::State::Busy)
-}
-
 /// `provider` and `model` as `create_worktree` and `open_place` take them: a
 /// provider of ours, and a model checked as DATA (`model_ok`) against the
 /// harness that will run it — the chosen one, else the project's AI command.
@@ -4347,7 +4258,11 @@ fn lane_harness(a: &serde_json::Value) -> String {
 /// that never reports is a miss only the caller can prevent by subscribing, so
 /// the launch says so at the moment it matters. A refused launch (`refused`
 /// is the note core adds then) started nothing and gets no line.
-fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, harness: &str, refused: &str) {
+///
+/// `addr` is how the CALLER names the lane: its slug, or `<project>:<slug>`
+/// for a lane started in another project, which is also the `from` its
+/// reports carry back here.
+fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, addr: &str, harness: &str, refused: &str) {
     if out["isError"].as_bool() == Some(true) || out["content"].as_array().is_some_and(|c| c.iter().any(|b| b["text"].as_str().is_some_and(|t| t.contains(refused)))) {
         return;
     }
@@ -4360,8 +4275,11 @@ fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, ha
         )
     } else {
         format!(
-            "To hear when '{slug}' finishes: wait {{ slug: \"{slug}\", until: \"idle\" }}, or read messages, which lists any \
-             lane that finished without reporting (unreported_finishes); place_status shows it as unreported_finish."
+            "To hear when '{addr}' finishes, run `worktrees wait {addr} --until message` in a background shell now (Claude: \
+             run_in_background): it exits when the lane reports, and its exit wakes you (`--until idle` exits when it stops \
+             working instead). Do not loop MCP wait for this: it returns within {WAIT_MAX_S} s and holds this server's other \
+             calls while it waits. messages also lists any lane that finished without reporting (unreported_finishes); \
+             place_status shows it as unreported_finish."
         )
     };
     if let Some(c) = out["content"].as_array_mut() {
@@ -4576,35 +4494,6 @@ fn record_send(
 /// be read as a composer command. The log copy stays raw.
 fn attributed(from: &str, text: &str) -> String {
     messages::send_label(from, text)
-}
-
-/// Poll `check` every `step_ms` until it answers or `timeout_ms` has passed —
-/// `wait`'s loop, with the clock and the sleep injected so a test runs it on
-/// virtual time. Always checks at least once, so a timeout of 0 is a look.
-/// `stop` is asked after every sleep: a cancelled call gives up at the next
-/// step rather than at its deadline.
-fn poll_until<T>(
-    timeout_ms: u64,
-    step_ms: u64,
-    now_ms: impl Fn() -> u64,
-    mut sleep_ms: impl FnMut(u64),
-    stop: impl Fn() -> bool,
-    mut check: impl FnMut() -> Option<T>,
-) -> Option<T> {
-    let start = now_ms();
-    loop {
-        if let Some(v) = check() {
-            return Some(v);
-        }
-        let elapsed = now_ms().saturating_sub(start);
-        if elapsed >= timeout_ms {
-            return None;
-        }
-        sleep_ms(step_ms.min(timeout_ms - elapsed).max(1));
-        if stop() {
-            return None;
-        }
-    }
 }
 
 /// Shorten for the picker: the client truncates a suggestion's description to
@@ -5109,23 +4998,6 @@ mod tests {
         assert!(!wt.join(ops::BRIEF_PATH).exists(), "nothing written");
     }
 
-    /// One non-busy sample ends a wait on Claude or Codex; pi needs two in a
-    /// row, so a startup gap or a steering write cannot end it early.
-    #[test]
-    fn a_pi_wait_needs_two_quiet_samples() {
-        use worktrees_core::activity::{Activity, State};
-        let a = |p: &'static str, s| Activity { provider: Some(p), state: s, last_done: None, session: None, reason: None };
-        assert!(settled(None, &a("claude", State::Idle)));
-        assert!(settled(None, &a("codex", State::Waiting)));
-        assert!(!settled(None, &a("pi", State::Idle)), "one pi sample is not enough");
-        assert!(!settled(Some(&a("pi", State::Busy)), &a("pi", State::Idle)));
-        assert!(settled(Some(&a("pi", State::Idle)), &a("pi", State::Idle)));
-        assert!(settled(Some(&a("pi", State::Idle)), &a("pi", State::Waiting)), "a trust modal twice is waiting");
-        assert!(!settled(Some(&a("pi", State::Idle)), &a("pi", State::Busy)));
-        assert!(settled(None, &Activity::none()), "nothing running ends the wait");
-        assert!(!settled(None, &Activity::unknown("repo-feat", "node")), "something nobody reports on does not");
-        assert!(!settled(Some(&Activity::unknown("repo-feat", "node")), &Activity::unknown("repo-feat", "node")));
-    }
 
     /// A model is data: the charset for every harness, and for pi the catalog
     /// too — refused by name, with the ready options listed.
@@ -5795,22 +5667,27 @@ mod tests {
         let last = |v: &serde_json::Value| v["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
 
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut out, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
         let say = last(&out);
         let session = project.session_name("docs-x");
         assert!(say.contains(&format!("SendMessage to \"{session}\" with notify_when_idle: true")), "{say}");
         assert!(say.contains("unreported_finish"), "{say}");
 
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "codex", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut out, &project, "docs-x", "docs-x", "codex", CREATE_REFUSED_NOTE);
         let say = last(&out);
-        assert!(say.contains("wait {") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+        assert!(say.contains("run `worktrees wait docs-x --until message` in a background shell"), "{say}");
+        assert!(say.contains("Do not loop MCP wait") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+        // A lane started in another project is named as its reports name it.
+        let mut out = ok();
+        subscribe_line(&mut out, &project, "docs-x", "beta:docs-x", "pi", CREATE_REFUSED_NOTE);
+        assert!(last(&out).contains("`worktrees wait beta:docs-x --until message`"), "{}", last(&out));
 
         let mut failed = serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "no" }] });
-        subscribe_line(&mut failed, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut failed, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
         assert_eq!(failed["content"].as_array().unwrap().len(), 1, "a failed launch started no lane");
         let mut refused = serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": format!("made it. {CREATE_REFUSED_NOTE}") }] });
-        subscribe_line(&mut refused, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut refused, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
         assert_eq!(refused["content"].as_array().unwrap().len(), 1, "a refused launch started no agent to subscribe to");
 
         assert!(brief_given(&serde_json::json!({ "brief": "x" })) && !brief_given(&serde_json::json!({})));
@@ -6330,6 +6207,8 @@ mod tests {
         let mut main = server_in(&sc.root, &sc.root, false);
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("timeout"));
+        // A timeout names the wait with no cap, so a loop of this one is not the plan.
+        assert!(w["note"].as_str().is_some_and(|n| n.contains("`worktrees wait <slug> --until message` in a background shell")), "{w}");
         call(&mut feat, "report", serde_json::json!({ "text": "ready for review" }));
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("message"));
