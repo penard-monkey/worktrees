@@ -1223,6 +1223,9 @@ commands! { cx, a;
     // `admin` required in the body for the sensitive tier, as
     // `agent_answer_text` requires `answer`. Its own row, never an argument
     // on `agent_send`, whose rule refuses a leading `/` for MCP `send` too.
+    // The name `!` is a shell line for Claude's shell mode (owner, 2026-12-12):
+    // the same row and path, with `admin` AND `stream` required in the body,
+    // since a device otherwise reaches a shell only through a dock shell.
     // The picture a Claude Read was shown (feat/chat-images), for a Read of a
     // file OUTSIDE the place, by the call's id: fetched when a thumbnail
     // mounts, never in the poll above. `read`, and the body refuses every

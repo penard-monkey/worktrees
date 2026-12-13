@@ -1,0 +1,40 @@
+
+  Read 1 file
+
+⏺ File 5 contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 6 contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 7 contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 8 contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 9 contains a short greeting line.
+
+  Read 1 file
+
+⏺ File 10 contains a short greeting line.
+
+  DONE
+
+✻ Crunched for 12s · done 4:09 PM
+
+! echo absorbed-test
+  ⎿  absorbed-test
+
+⏺ The shell check ran and printed absorbed-test.
+
+✻ Brewed for 1s · done 4:09 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+! # note
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ! for shell mode

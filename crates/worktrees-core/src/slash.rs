@@ -182,6 +182,43 @@ pub const ERR_UNKNOWN: &str = "not a command this session has:";
 /// The head of the refusal for an argument the chat does not send.
 pub const ERR_NO_ARGS: &str = "takes no argument from the chat";
 
+/// `agent_command`'s name for a SHELL line: its `args` are a command for
+/// Claude's shell mode, typed as `!<command>` ([`shell_line`]). A name, not a
+/// new argument: a host from before it refuses the name itself ([`ERR_SHELL`]),
+/// where an argument it did not know would be ignored.
+pub const SHELL: &str = "!";
+
+/// The longest `!` line typed, the `!` included. It goes in as ONE paste, and
+/// Claude 2.1.346 folds a paste of 1004 bytes into `! [Pasted text #1]` while
+/// it draws 512 whole (`claude-screen/2.1.346/bang/collapsed`, `wrapped-512`):
+/// `prompt`'s paste chunk, the margin already kept under 2.1.318's fold.
+pub const SHELL_LINE_MAX: usize = 512;
+
+/// Whether `agent_command`'s `name` asks for a shell line.
+pub fn is_shell(name: &str) -> bool {
+    name.trim() == SHELL
+}
+
+/// The line typed for shell command `command`: `!<command>`, the command
+/// trimmed, under `harness::typed_shell_ok` (one line, no control or invisible
+/// character; `/ @ ! #` are shell text there), the whole line at most
+/// [`SHELL_LINE_MAX`] bytes.
+pub fn shell_line(command: &str) -> Result<String, String> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Err("a shell line needs a command after its '!'".into());
+    }
+    let line = format!("{SHELL}{command}");
+    if line.len() > SHELL_LINE_MAX {
+        return Err(format!(
+            "the shell line is {} bytes; at most {SHELL_LINE_MAX} are typed, because Claude folds a longer paste into a placeholder",
+            line.len()
+        ));
+    }
+    crate::harness::typed_shell_ok(command, SHELL_LINE_MAX).map_err(|e| format!("its command: {}", e.trim_start_matches("text ")))?;
+    Ok(line)
+}
+
 /// The command `name` names (with or without its `/`) in `list`. `!` and `#`
 /// are refused as what they are; anything else unlisted as unknown.
 pub fn resolve<'a>(list: &'a [Command], name: &str) -> Result<&'a Command, String> {
@@ -747,6 +784,42 @@ mod tests {
             assert!(e.contains(why), "{bad:?}: {e}");
         }
         assert!(line(compact, &"x".repeat(crate::harness::LINE_MAX)).unwrap_err().contains("bytes"));
+    }
+
+    /// A shell line is `!` and the command, one line under the composer's
+    /// character rule, and short enough for ONE paste Claude does not fold.
+    /// `/ @ ! #` are the shell's text there (measured on 2.1.346), so no
+    /// leading character is refused — while the composer's own rule, which
+    /// MCP `send` shares, still refuses all four.
+    #[test]
+    fn a_shell_line_is_one_clean_command_after_its_bang() {
+        assert!(is_shell("!") && is_shell(" ! ") && !is_shell("!ls") && !is_shell("/x") && !is_shell(""));
+        assert_eq!(shell_line("worktrees trust codex"), Ok("!worktrees trust codex".into()));
+        assert_eq!(shell_line("  git status  "), Ok("!git status".into()));
+        for lead in ["/usr/bin/true", "# a comment", "!echo x", "@here", "ls @{u}"] {
+            assert_eq!(shell_line(lead), Ok(format!("!{lead}")), "{lead}");
+        }
+        for (bad, why) in [
+            ("", "needs a command"),
+            ("   ", "needs a command"),
+            ("ls\nrm -rf x", "control"),
+            ("ls\trm", "control"),
+            ("echo \u{1b}[2J", "control"),
+            ("echo look\u{202E}here", "invisible"),
+            ("echo a\u{2028}b", "invisible"),
+        ] {
+            let e = shell_line(bad).unwrap_err();
+            assert!(e.contains(why), "{bad:?}: {e}");
+        }
+        let at_most = format!("echo {}", "x".repeat(SHELL_LINE_MAX - 6));
+        assert_eq!(shell_line(&at_most).map(|l| l.len()), Ok(SHELL_LINE_MAX));
+        let over = format!("{at_most}x");
+        assert!(shell_line(&over).unwrap_err().contains(&format!("{} bytes", SHELL_LINE_MAX + 1)));
+        for typed in ["!ls", "/clear", "#note", "@file"] {
+            assert!(crate::harness::typed_line_ok(typed).is_err(), "the composer still refuses {typed}");
+        }
+        // A name that is a shell line, not the shell's name, is still refused as one.
+        assert_eq!(resolve(&claude(), "!ls").unwrap_err(), ERR_SHELL);
     }
 
     /// The tier is deny-by-default: a file this host cannot see whole or

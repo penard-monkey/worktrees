@@ -2219,13 +2219,21 @@ impl ConnAudit {
             }
             // A slash command (chat-slash-commands §2.2): its NAME, which the
             // host validated against the session's list, and its argument's
-            // length and hash, never the argument — and the session.
+            // length and hash, never the argument — and the session. A shell
+            // line is the name `!`, its command the argument: `!`, and the
+            // command's length and hash, never the command.
             "agent_command" => {
                 // Only a name's shape is recorded: what a device sent in its
                 // place may be anything, and the log keeps no free text.
                 if let Some(Value::String(n)) = arg(args, "name") {
                     let n = n.trim().trim_start_matches('/');
-                    let shown = if worktrees_core::slash::valid_name(n) { ident(n) } else { "(not a command name)".into() };
+                    let shown = if worktrees_core::slash::is_shell(n) {
+                        worktrees_core::slash::SHELL.into()
+                    } else if worktrees_core::slash::valid_name(n) {
+                        ident(n)
+                    } else {
+                        "(not a command name)".into()
+                    };
                     detail.insert("command".into(), json!(shown));
                 }
                 if let Some(Value::String(t)) = arg(args, "args").filter(|v| v.as_str().is_some_and(|t| !t.is_empty())) {
@@ -4623,6 +4631,26 @@ mod tests {
         assert_eq!(rec[0]["cap"], json!("instruct"));
         assert_eq!(rec[1]["detail"]["command"], json!("(not a command name)"));
         assert!(rec[1]["detail"].get("bytes").is_none());
+    }
+
+    /// A shell line is recorded as the name `!` and its command's length and
+    /// SHA-256, never the command — refused (this phone lacks admin and
+    /// stream) or not: the record is the same shape.
+    #[test]
+    fn a_shell_line_is_recorded_as_bang_never_its_command() {
+        let mut g = Gate::new("agentbang", phone_caller());
+        let (_pane, session) = g.agent(super::super::tests::CLAUDE_EMPTY);
+        let c = phone(&g.a, 9);
+        let cmd = "echo SECRET-SHELL-1";
+        let _ = through(&g.cx, &c, &g.w, "agent_command", json!({ "repo": g.root, "slug": "(main)", "session": session, "name": "!", "args": cmd }));
+        let raw = std::fs::read_to_string(g.d.join(FILE)).unwrap();
+        assert!(!raw.contains("SECRET-SHELL"), "the command reached the log:\n{raw}");
+        let rec = g.records("call", "agent_command");
+        assert_eq!(rec.len(), 1, "{rec:#?}");
+        assert_eq!(rec[0]["detail"]["command"], json!("!"));
+        assert_eq!(rec[0]["detail"]["bytes"], json!(cmd.len()));
+        assert_eq!(rec[0]["detail"]["sha256"], json!(sha256_hex(cmd.as_bytes())));
+        assert_eq!(rec[0]["cap"], json!("instruct"));
     }
 
     /// A file for the agent is recorded by its size, the SHA-256 of its

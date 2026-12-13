@@ -906,7 +906,7 @@ fn apply_sgr(params: &str, sgr: &mut Sgr) {
 /// corner (`╭───╮`). Any char from the Box Drawing block counts; the ASCII
 /// fallback needs a run of three, so a draft line that starts with a markdown
 /// bullet ("- add the tests") is not mistaken for the end of the box.
-fn is_box_edge(t: &str) -> bool {
+pub(crate) fn is_box_edge(t: &str) -> bool {
     t.starts_with("---") || matches!(t.chars().next(), Some('\u{2500}'..='\u{257f}'))
 }
 

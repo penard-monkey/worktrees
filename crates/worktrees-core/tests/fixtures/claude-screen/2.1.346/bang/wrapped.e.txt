@@ -1,0 +1,40 @@
+  11. Bristlecone pines are some of the oldest living organisms.
+  12. Tropical rainforests host more species than any other biome.
+  13. Rainfall in rainforests can be heavy and frequent.
+  14. Epiphytes grow on branches high above the ground.
+  15. Orchids often bloom in the upper canopy.
+  16. Vines climb toward light along thick trunks.
+  17. Boreal forests stretch across northern latitudes.
+  18. Spruce and fir trees tolerate long, cold winters.
+  19. Temperate forests change color dramatically each autumn.
+  20. Maple leaves turn brilliant red and orange in fall.
+  21. Deciduous trees drop their leaves before winter.
+  22. Evergreens keep their needles through the cold season.
+  23. Pine cones release seeds when heat or dryness opens them.
+  24. Some seeds need fire to germinate.
+  25. Wildfires can clear space
+
+[3m[38;5;246m∷ Interrupted · What should Claude do instead?[0m
+
+[38;5;211m[48;5;59m! [38;5;231mecho queued-then-esc[39m
+[38;5;246m[49m  ⎿  [39mqueued-then-esc
+
+[38;5;231m⏺[39m The shell check ran and printed [38;5;153mqueued-then-esc[39m. The forest list was interrupted at item 25, so it's incomplete. Do
+  you want me to finish it to 80 sentences, or start over?
+
+[38;5;246m✻[39m [38;5;246mBrewed for 1s · done 4:04 PM[39m
+
+[38;5;211m[48;5;59m! [38;5;231mecho bang[39m
+[38;5;246m[49m  ⎿  [39mbang
+
+[38;5;231m⏺[39m The shell check ran and printed [38;5;153mbang[39m. The forest list is still incomplete at item 25, so I'm waiting for your call on
+  finishing it or starting over.
+
+[38;5;246m✻[39m [38;5;246mBaked for 1s · done 4:05 PM[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+[38;5;211m! [39mecho word000 word001 word002 word003 word004 word005 word006 word007 word008 word009 word010 word011 word012 word013
+  word014 word015 word016 word017 word018 word019 word020 word021 word022 word023 word024 word025 word026 word027
+  word028 word029 word030 word031 word032 word033 word034 word035
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;211m! for shell mode[39m

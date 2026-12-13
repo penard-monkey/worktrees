@@ -31,7 +31,7 @@ import { loadCommands, ranItems, sendCommand, type SlashCommand } from "./chat";
 import { switchModel, switchWords, type AgentTurns } from "./chat";
 import { EffortPicker, ModelPicker, effortsFor, useAgentModels } from "./ModelPicker";
 import { chatLinkAction } from "./chatlink";
-import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands, menuFor, slashDraft, sourceWord, type Armed } from "./slash";
+import { commandProblem, commandWords, confirmStep, confirmWords, filterCommands, menuFor, shellDraft, shellProblem, slashDraft, sourceWord, SHELL, type Armed } from "./slash";
 import { HARNESS_LABEL, isHarness, type Harness } from "./harness";
 import * as Icons from "./icons";
 import { Markdown } from "./markdown";
@@ -1339,13 +1339,18 @@ function Composer(props: {
   // A line that starts with `/` is a slash command: the session's own list
   // (`agent_commands`) decides what it may be, and `agent_command` runs it.
   const slash = isDesk(target) ? null : slashDraft(text);
+  // A line that starts with `!` runs in Claude's shell, as at its own prompt:
+  // `agent_command` with the name `!` (the host checks who may, and proves the
+  // box in shell mode before Enter).
+  const shell = isDesk(target) || slash ? null : shellDraft(text);
   const cmds = v.commands.data?.commands ?? null;
+  const quote = props.quote?.on ? props.quote.text : null;
   const own = slash
     ? (files ? "Files go with a message, not a command: remove them, or write a message." : commandProblem(cmds, text, (a) => draftProblem(a)) ?? (v.commands.error && !cmds ? commandWords(v.commands.error, agent).line : null))
+    : shell ? (files || quote ? `${files ? "Files go" : "A quote goes"} with a message, not a shell line: remove ${files ? "them" : "it"}, or write a message.` : shellProblem(props.harness, agent, text))
     : files ? attachProblem(text, files, rules, prefix) : draftProblem(text, "message", rules);
   // The quote's own trouble, or the two being too long together: said as the
   // quote's, since removing it is what helps.
-  const quote = props.quote?.on ? props.quote.text : null;
   const withIt = quote && !own ? attachProblem(text, files, rules, prefix, quote) : null;
   const problem = own ?? (withIt && `With the quote: ${withIt}`);
   const cmd: SlashCommand | null = slash && cmds ? cmds.find((c) => c.name === slash.name) ?? null : null;
@@ -1461,7 +1466,7 @@ function Composer(props: {
   };
   const send = () => {
     if (!canSend) return;
-    if (slash) runCommand(); else if (!quote) void sendDraft(target, agent, rules); else {
+    if (slash) runCommand(); else if (shell) void sendCommand(target, SHELL, shell.command, (e) => commandWords(e, agent)); else if (!quote) void sendDraft(target, agent, rules); else {
       const sent = props.quote!.sent;
       void sendDraft(target, agent, rules, quote).then((ok) => { if (ok) sent(); });
     }
@@ -1501,6 +1506,7 @@ function Composer(props: {
   else if (props.followUp && !text.trim()) line = props.followUp;
   else if (quote && !text.trim()) line = "Write a message to go with the quote.";
   else if (cmd) line = `Enter runs /${cmd.name}${cmd.tier === "sensitive" ? " · a sensitive command, confirmed first" : confirmWords(cmd) ? " · confirmed first" : ""}`;
+  else if (shell) line = `Enter runs it in ${agent}’s shell · it and its output join the conversation`;
   else if (n >= rules.maxBytes - COUNT_LEFT) line = `${rules.lineBreaks ? "" : "One line · "}${n.toLocaleString()} of ${rules.maxBytes.toLocaleString()} bytes`;
   else {
     // A desk chat takes no slash commands: no hint of them.

@@ -1339,6 +1339,17 @@ pub fn typed_answer_ok(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The rule for the COMMAND of a `!` line (`agent_command` with the name `!`,
+/// `slash::shell_line`): [`typed_line_ok`]'s character rule (not empty, one
+/// line, no control or invisible format character, at most `max` bytes) and
+/// no leading-character rule. Once Claude is in shell mode, `/ @ ! #` are the
+/// shell's text: a pasted `!/clear`, `!# note`, `!!echo x` and `!ls @` open no
+/// menu and change no mode (measured on 2.1.346, `claude-screen/2.1.346/bang/`).
+/// The composer keeps [`typed_line_ok`]; do not merge the two.
+pub fn typed_shell_ok(command: &str, max: usize) -> Result<(), String> {
+    typed_chars_ok(command, max, false)
+}
+
 /// [`typed_answer_ok`] for the harness whose prompt the answer goes into.
 /// Only Claude's three fields are MEASURED (2.1.331: the free-text row, a
 /// preview question's notes, a permission prompt's amend field — `@ ! # /` all

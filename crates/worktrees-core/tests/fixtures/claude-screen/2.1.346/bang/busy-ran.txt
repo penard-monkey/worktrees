@@ -1,0 +1,40 @@
+  95. Karst rivers can vanish into sinkholes and reappear miles away.
+  96. Spring-fed rivers stay cool even in hot summers.
+  97. Tidal rivers rise and fall with the ocean.
+  98. Estuaries are where rivers meet the sea.
+  99. Brackish water mixes fresh river water with salt.
+  100. Saltwater marshes often border river mouths.
+  101. Mangroves grow where tidal rivers meet the coast.
+  102. Rivers feed great lakes and wetlands along their path.
+  103. Some rivers end in inland deserts without reaching the sea.
+  104. The Okavango River spreads into a vast delta in Botswana.
+  105. Rivers can disappear into the sand before reaching the ocean.
+  106. A river's source is often hidden high in the hills.
+  107. Explorers once searched for the true source of the Nile.
+  108. Rivers have inspired songs, paintings, and novels.
+  109. Many children grow up learning to swim in local rivers.
+  110. Swimmers should always respect strong currents.
+  111. Rivers can be dangerous when waters rise after storms.
+  112. Rivers remind us how connected the land and water truly are.
+  113. A river never stops moving, even when it looks still.
+  114. Rivers renew themselves with every rain.
+  115. Water that leaves a river may return as rain.
+  116. The same water may travel the planet many times over.
+  117. Rivers teach patience, since change happens gradually.
+  118. Each bend in a river tells a story of the land.
+  119. Rivers connect mountains, plains, and oceans into one system.
+  120. Long after we are gone, rivers will keep flowing.
+
+✻ Brewed for 21s · done 4:03 PM
+
+! echo mid-turn-1
+  ⎿  mid-turn-1
+
+⏺ The shell check ran and printed mid-turn-1. Nothing else was requested, so no further action.
+
+✻ Baked for 1s · done 4:03 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────── wb-lane ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← 1 agent

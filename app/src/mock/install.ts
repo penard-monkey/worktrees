@@ -7042,6 +7042,39 @@ Phase 3: Frontend pane and mock harness
       const path = mockPlacePath(args.repo, args.slug);
       const harness = mockHarnessAt(path);
       const raw = String(args.name ?? "").trim();
+      // A shell line (`slash::SHELL`): Claude's alone, admin AND stream from a
+      // device (`?agentcmd=device` holds neither), its command one clean line.
+      if (raw === "!") {
+        if (harness !== "claude") {
+          const label = harness === "codex" ? "Codex" : harness === "kimi" ? "Kimi" : "pi";
+          throw `${label}'s ! lines are not run from the chat: only Claude's shell mode is measured, so run it in its terminal`;
+        }
+        if (new URLSearchParams(location.search).get("agentcmd") === "device") throw "denied: a shell line runs a command in the agent's shell on the host, which needs the admin and stream capabilities";
+        const command = String(args.args ?? "").trim();
+        if (!command) throw "a shell line needs a command after its '!'";
+        // `slash::shell_line`'s order and words: the line's length, then the
+        // command's characters under `typed_chars_ok`'s words.
+        const lineBytes = new TextEncoder().encode("!" + command).length;
+        if (lineBytes > 512) throw `the shell line is ${lineBytes} bytes; at most ${512} are typed, because Claude folds a longer paste into a placeholder`;
+        if (/\p{Cc}/u.test(command)) throw `its command: ${"contains a control character (newline, tab, escape…); only ONE line is typed"}`;
+        if (/[\p{Cf}\p{Zl}\p{Zp}]/u.test(command)) {
+          const c = [...command].find((ch) => /[\p{Cf}\p{Zl}\p{Zp}]/u.test(ch))!.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+          const why = "contains an invisible format character, U+" + c + " (a bidi control, a zero-width character or another Unicode format or separator character): what the agent read would differ from what was shown";
+          throw `its command: ${why}`;
+        }
+        if (mockPromptUp(args.repo, args.slug)) throw "the agent is waiting on a prompt: answer it with agent_answer";
+        const busy = ACTIVITY_CYCLE[actIdx].busy.includes(path);
+        setTimeout(() => {
+          const at = Math.floor(Date.now() / 1000);
+          const output = `(A scripted shell line: the mock harness ran nothing.)\n`;
+          mockTurnsAt(args.repo, args.slug).push({ at, notice: { kind: "shell", command, output, stderr: "" }, user: `!${command}\n${output}`, reply: "", tools: [], truncated: false });
+          mockReplyEpoch = Math.max(at, mockReplyEpoch + 1);
+          emitEvent("sessions:done", { path, epoch: mockReplyEpoch });
+        }, busy ? 3000 : 400);
+        return busy
+          ? { delivered: true, queued: true, harness, session: args.session, command: "!", note: "Claude was working: the command is queued, and runs in its shell when the turn ends (stopping the turn runs it at once). It and its output then join the conversation." }
+          : { delivered: true, queued: false, harness, session: args.session, command: "!", note: "Run: the command runs in Claude's shell, and it and its output join the conversation." };
+      }
       if (raw.startsWith("!")) throw "a line starting with '!' runs a shell command in the agent's terminal: it is not a slash command, and is refused";
       if (raw.startsWith("#")) throw "a line starting with '#' writes to the agent's memory files: it is not a slash command, and is refused";
       const name = raw.replace(/^\//, "");

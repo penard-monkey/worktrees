@@ -1889,7 +1889,9 @@ export async function sendCommand(t: Target, name: string, args: string, words: 
     put(t.path, {
       sending: false, followUp: null, ran,
       draft: cur.draft === draft ? "" : cur.draft,
-      sendWords: r.delivered ? (r.queued ? { line: `/${r.command} is queued behind the running turn.` } : null) : { line: r.note, terminal: true },
+      sendWords: r.delivered
+        ? (r.queued ? { line: r.command === "!" ? "The command is queued: it runs in the shell when the running turn ends." : `/${r.command} is queued behind the running turn.` } : null)
+        : { line: r.note, terminal: true },
     });
     if (r.opened) void loadPrompt(t);
     void loadTurns(t);

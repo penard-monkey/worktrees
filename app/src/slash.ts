@@ -87,13 +87,57 @@ export function commandProblem(list: SlashCommand[] | null, draft: string, argPr
   return p ? `Its argument: ${p.charAt(0).toLowerCase()}${p.slice(1)}` : null;
 }
 
+// ── a shell line ────────────────────────────────────────────────────────────
+// A draft that starts with `!` runs in Claude's shell mode, as it does at
+// Claude's own prompt: `agent_command` with the name `!` and the command as its
+// argument (the owner's ask of 2026-12-12). The host is the authority; these
+// restate `slash::shell_line` and the body's harness rule so a refusal is said
+// where it is typed. `slashmenu-check.mjs` holds them to the Rust, code point by code point.
+
+/** `agent_command`'s name for a shell line (`slash::SHELL`). */
+export const SHELL = "!";
+/** The longest shell line, its `!` included (`slash::SHELL_LINE_MAX`): one
+ *  paste, short of the size Claude folds into a placeholder. */
+export const SHELL_LINE_MAX = 512;
+/** The one harness whose shell mode is measured (Claude 2.1.346). */
+export const SHELL_HARNESS = "claude";
+
+/** The draft as a shell line: the command after its `!`, trimmed as the host
+ *  trims it (Rust's `trim` is Unicode White_Space; JS's `trim` also takes
+ *  U+FEFF and leaves U+0085). Null for anything that is not one. */
+export function shellDraft(draft: string): { command: string } | null {
+  const d = draft.replace(/^\p{White_Space}+/u, "");
+  return d.startsWith(SHELL) ? { command: d.slice(SHELL.length).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") } : null;
+}
+
+/** Why the composer will not run the draft as a shell line, in words, or
+ *  null. `harness` is the lane's (`claude`, `codex`, …), `agent` its name. */
+export function shellProblem(harness: string, agent: string, draft: string): string | null {
+  const d = shellDraft(draft);
+  if (!d) return null;
+  if (harness !== SHELL_HARNESS) return `${agent}’s “!” isn’t run from the chat: only Claude’s shell mode is measured. Run it in ${agent}’s terminal.`;
+  // In `slash::shell_line`'s order: empty, length, then the characters.
+  if (!d.command) return "Type a shell command after the “!”.";
+  const n = new TextEncoder().encode(SHELL + d.command).length;
+  if (n > SHELL_LINE_MAX) return `Too long for a shell line: ${n.toLocaleString()} of ${SHELL_LINE_MAX} bytes.`;
+  if (/\p{Cc}/u.test(d.command)) return "Use one line: a shell command can’t hold line breaks, tabs or other control characters.";
+  if (/[\p{Cf}\p{Zl}\p{Zp}]/u.test(d.command)) return "Remove the invisible formatting characters: the shell would run something other than what you see.";
+  return null;
+}
+
 /** `agent_command`'s refusals, in words: which ones point at the terminal,
  *  and which at a prompt that is up. */
 export function commandWords(err: string, agent: string): { line: string; terminal?: boolean; prompt?: boolean } {
   if (err.startsWith("unknown command: agent_command")) return { line: "This host runs no slash commands from the chat yet: update Worktrees on it." };
   if (err.startsWith("denied: this command is in the sensitive tier")) return { line: "A sensitive command: this device needs the admin permission to run it." };
   if (err.startsWith("not a command this session has")) return { line: `${err.replace("not a command this session has:", "Not one of this agent’s commands:")}.` };
-  if (err.startsWith("a line starting with '!'")) return { line: "“!” runs a shell in the agent’s terminal; it is not a command, and the chat does not send it." };
+  // A host from before shell lines refuses the name `!` itself.
+  if (err.startsWith("a line starting with '!'")) return { line: "This host doesn’t run “!” lines from the chat yet: update Worktrees on it." };
+  if (err.startsWith("denied: a shell line runs a command")) return { line: "A shell line: this device needs the admin and stream permissions to run it." };
+  if (err.includes("! lines are not run from the chat")) return { line: `${err.charAt(0).toUpperCase()}${err.slice(1)}.`, terminal: true };
+  if (err.startsWith("the shell line was typed but")) {
+    return { line: `The line was typed, but ${agent} wasn’t seen in shell mode holding it, so it didn’t run. Clear it in the terminal (Ctrl+C, then Backspace) and try again.`, terminal: true };
+  }
   if (err.startsWith("a line starting with '#'")) return { line: "“#” writes to the agent’s memory; it is not a command, and the chat does not send it." };
   if (err.includes("takes no argument from the chat")) return { line: err.charAt(0).toUpperCase() + err.slice(1) + "." };
   if (err.startsWith("the agent's / menu lit another command")) return { line: `${agent}’s menu chose another command, so nothing ran; the line is in its input — clear it in the terminal.`, terminal: true };
