@@ -338,6 +338,128 @@ EOF
   [ "$(stamp_of agent-oi)" = null ]
 }
 
+# A project's (main) starts and links its own items of a user's plan (the
+# report of 2026-12-11: plan work started with a plain create_worktree left
+# the plan saying "not started"). The in-process tests in mcp.rs hold who may
+# and which items; these run the launch itself, under the fake tmux.
+plan_fixture() {
+  export WORKTREES_AI_CMD=claude
+  export WORKTREES_IDEAS_DIR="$BATS_TEST_TMPDIR/ideas"
+  run_wt -C "$BATS_TEST_TMPDIR" projects add "$REPO"
+  [ "$status" -eq 0 ]
+  mkdir -p "$WORKTREES_IDEAS_DIR"
+  cat > "$WORKTREES_IDEAS_DIR/plan-repo-work.md" <<'EOF'
+---
+id: 01KCB3X9Y2Z4M5N6P7Q8R9S0T1
+plan_of: []
+---
+# Plan: Repo work
+
+## Projects
+- repo (registered)
+
+## Work
+### Ours
+project: repo
+branch: ours
+brief: |
+  Do ours.
+
+### Later
+project: repo
+branch: later
+
+### Linked
+project: repo
+branch: linked
+EOF
+}
+PLAN_ID=01KCB3X9Y2Z4M5N6P7Q8R9S0T1
+# The line plan_items gives the item titled $1.
+item_line() {
+  mcp "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plan_items","arguments":{}}}'
+  printf '%s' "$output" | python3 -c 'import sys,json
+f=[json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+v=json.loads(f[-1]["result"]["content"][0]["text"])
+print([i["line"] for i in v["items"] if i["title"]==sys.argv[1]][0])' "$1"
+}
+item_state() {
+  mcp "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plan_items","arguments":{}}}'
+  printf '%s' "$output" | python3 -c 'import sys,json
+f=[json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+v=json.loads(f[-1]["result"]["content"][0]["text"])
+i=[i for i in v["items"] if i["title"]==sys.argv[1]][0]
+print(i["state"], i.get("place", "-"))' "$1"
+}
+
+@test "plan_start_work starts this project's item from (main): its place, its brief, the plan's record, (main)'s caller" {
+  plan_fixture
+  local phone='{"principal":"owner","device":{"kind":"paired","id":"phone"},"cross_project":"off"}'
+  python3 - "$REPO/.worktrees.places.json" "$phone" <<'EOF'
+import json, os, sys
+p, stamp = sys.argv[1], json.loads(sys.argv[2])
+d = json.load(open(p)) if os.path.exists(p) and os.path.getsize(p) else {"version": 1, "places": {}}
+d.setdefault("places", {}).setdefault("(main)", {})["launched_by"] = stamp
+json.dump(d, open(p, "w"))
+EOF
+  [ "$(item_state Ours)" = "unstarted -" ]
+  local line; line="$(item_line Ours)"
+  mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$line,\"title\":\"Ours\"}}}"
+  [ "$(last_result | head -n1)" = false ] || { last_result; false; }
+  grep -qF 'now records the place ours' <<<"$(last_result)"
+  tmux_session_exists repo-ours
+  [ "$(cat "$REPO/.worktrees/ours/.planning/brief.md")" = "Do ours." ]
+  [ "$(git -C "$REPO/.worktrees/ours" rev-parse --abbrev-ref HEAD)" = ours ]
+  grep -qE '^started: .* · ours · ' "$WORKTREES_IDEAS_DIR/plan-repo-work.md"
+  [ "$(item_state Ours)" = "started ours" ]
+  # Launched for the caller of the place the server runs in, as create_worktree.
+  local want got
+  want="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]), sort_keys=True))' "$phone")"
+  got="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["places"].get("ours", {}).get("launched_by"), sort_keys=True))' "$REPO/.worktrees.places.json")"
+  [ "$got" = "$want" ]
+  # Started is started: a second start makes nothing and says whose it is.
+  mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$line,\"title\":\"Ours\"}}}"
+  [ "$(last_result | head -n1)" = true ]
+  grep -qF 'already has a place: ours' <<<"$(last_result)"
+  [ "$(grep -c '^started:' "$WORKTREES_IDEAS_DIR/plan-repo-work.md")" -eq 1 ]
+  # An item with no brief is refused before anything is made.
+  mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$(item_line Later),\"title\":\"Later\"}}}"
+  [ "$(last_result | head -n1)" = true ]
+  grep -qF 'has no brief' <<<"$(last_result)"
+  [ ! -e "$REPO/.worktrees/later" ]
+}
+
+@test "create_worktree records a plan_item's place, and names an item its branch matches when none was given" {
+  plan_fixture
+  # With plan_item: the call's own brief, the item's record.
+  mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"create_worktree\",\"arguments\":{\"branch\":\"later\",\"brief\":\"My brief.\",\"plan_item\":{\"plan\":\"$PLAN_ID\",\"line\":$(item_line Later),\"title\":\"Later\"}}}}"
+  [ "$(last_result | head -n1)" = false ] || { last_result; false; }
+  [ "$(cat "$REPO/.worktrees/later/.planning/brief.md")" = "My brief." ]
+  [ "$(item_state Later)" = "started later" ]
+  # With no brief of its own, the item's.
+  mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"create_worktree\",\"arguments\":{\"branch\":\"ours\",\"plan_item\":{\"plan\":\"$PLAN_ID\",\"line\":$(item_line Ours),\"title\":\"Ours\"}}}}"
+  [ "$(last_result | head -n1)" = false ] || { last_result; false; }
+  [ "$(cat "$REPO/.worktrees/ours/.planning/brief.md")" = "Do ours." ]
+  [ "$(item_state Ours)" = "started ours" ]
+  # Without: made as asked, never refused, and the answer names the item and
+  # how to record the place; the plan is not written.
+  local before; before="$(cat "$WORKTREES_IDEAS_DIR/plan-repo-work.md")"
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"linked"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  grep -qF 'Note: the branch linked is the plan item "Linked"' <<<"$(last_result)"
+  grep -qF 'plan_link_work' <<<"$(last_result)"
+  [ "$(cat "$WORKTREES_IDEAS_DIR/plan-repo-work.md")" = "$before" ]
+  [ "$(item_state Linked)" = "unstarted -" ]
+  # A branch no item names gets no note.
+  mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"elsewhere"}}}'
+  [ "$(last_result | head -n1)" = false ]
+  ! grep -qF 'Note: the branch' <<<"$(last_result)" || false
+  # plan_link_work records the place the note named.
+  mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_link_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$(item_line Linked),\"title\":\"Linked\",\"slug\":\"linked\"}}}"
+  [ "$(last_result | head -n1)" = false ] || { last_result; false; }
+  [ "$(item_state Linked)" = "started linked" ]
+}
+
 @test "place_status reports the claude session(s) working in the place" {
   run_wt new feat-ag --no-tmux
   local q='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"feat-ag"}}}'

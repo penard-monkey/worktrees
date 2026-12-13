@@ -60,6 +60,17 @@ deploy or upload only when the user asked that lane to, and never hand it creden
 pub const IDEAS: &str = "The user's ideas (their own notes) are readable from any place with the MCP tools \
 ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks.";
 
+/// Plan work through the plan (`feat/main-starts-plan-items`), in
+/// `rules_text()` and (main)'s MCP instructions. Why: on 2026-12-11 another
+/// registered repo's (main) agent started work a workspace plan listed for its
+/// project with a plain `create_worktree`, so the plan still showed the item
+/// "not started" while its lane ran. The MCP server enforces who may (only
+/// (main), only its own project's items); this says the tools exist. NOT part
+/// of `HEAD`.
+pub const PLANS: &str = "When work the user asks for is one of this project's plan items (MCP plan_items), (main) \
+starts it with plan_start_work, or create_worktree with plan_item, and links a place already running it with \
+plan_link_work, so the plan shows its place; a plain create_worktree leaves the item not started.";
+
 /// How to show the user an image (`feat/chat-images`), ALWAYS ON: Claude gets it
 /// as the prompt plugin's SessionStart output, pi, Codex and kimi inside
 /// [`rules_text`]. It cannot live only in the skill: a skill loads on demand,
@@ -109,14 +120,15 @@ pub const SKILL_MD: &str = include_str!("guidance/SKILL.md");
 /// 7: lanes stay local; (main) pushes, opens the PR and merges.
 /// 8: the ideas tools: read from any place, written from (main).
 /// 9: subscribe to a lane when you start it; a lane reports before it stops.
-pub const VERSION: u32 = 9;
+/// 10: a plan's work item is started or linked through the plan, from (main).
+pub const VERSION: u32 = 10;
 
 /// The rule plus where the how-to lives, for the channels that take a prompt
 /// rather than a skill (pi's `--append-system-prompt`, Codex's
 /// `developer_instructions`). One line, so it survives any first-line cut.
 pub fn rules_text() -> String {
     format!(
-        "{HEAD} {HEAVY} {LANES} {IDEAS} For the how-to (handing work to another agent, messaging between places, finishing \
+        "{HEAD} {HEAVY} {LANES} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between places, finishing \
          and releasing from a place), use the worktrees skill if you have it, or run `worktrees guide`. {IMAGE_RULE}"
     )
 }
@@ -1388,6 +1400,21 @@ mod tests {
         let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
         for needle in ["ideas_list", "idea_read", "only `(main)` writes"] {
             assert!(skill.contains(needle), "{needle}");
+        }
+    }
+
+    /// Plan work: started or linked through the plan, from (main), in the
+    /// always-on line and in the skill.
+    #[test]
+    fn the_rules_line_and_the_skill_say_plan_work_starts_through_the_plan() {
+        let r = rules_text();
+        assert!(r.contains(PLANS) && !r.contains('\n'), "{r}");
+        for needle in ["plan_items", "plan_start_work", "plan_item", "plan_link_work", "(main)"] {
+            assert!(PLANS.contains(needle), "{needle}");
+        }
+        let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
+        for needle in ["plan_items", "plan_start_work", "plan_item", "plan_link_work", "Only `(main)` starts"] {
+            assert!(skill.contains(needle), "the skill: {needle}");
         }
     }
 
