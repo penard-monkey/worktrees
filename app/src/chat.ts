@@ -1014,7 +1014,7 @@ export function cardKey(e: CardKeyEvent, s: CardKeyState, p: ReadablePrompt): Ca
     if (s.focus !== "card" && s.focus !== "none") return null;
     return s.canSend ? { act: "send" } : { act: "hold" };
   }
-  if (!/^[1-9]$/.test(e.key)) return null;
+  if (!/^[1-9]$/.test(e.key) || isContinue(p)) return null;
   const n = Number(e.key);
   const c = p.choices.find((x) => x.n === n);
   // A choice the card draws disabled is not there for a key either.
@@ -1038,6 +1038,7 @@ export function cardTakesFocus(a: { fingerprint: string | null; seen: string | n
 /** The digits that choose on this card, as its hint says them: "1–3", "1", or
  *  null when no choice is open. */
 export function cardDigits(p: ReadablePrompt): string | null {
+  if (isContinue(p)) return null;
   const ns = p.choices.filter((c) => c.n >= 1 && c.n <= 9 && (p.multi && c.checked !== undefined ? choiceOpen(c).open : choiceWay(p, c).open)).map((c) => c.n);
   if (!ns.length) return null;
   const lo = Math.min(...ns);
@@ -1958,13 +1959,21 @@ export function setBoxText(path: string, text: string): void {
   put(path, { boxText: text, answerWords: null, ...(tick ? { ticks: [...ticks, freeBox.n].sort((a, b) => a - b), selected: null } : {}) });
 }
 
+/** A dialog whose one act is Enter (Claude's "Press Enter to continue", the
+ *  result of `/login`): a plain question with ONE choice, `Continue`, and no
+ *  picker. The card shows its rows and one button; the choice is selected
+ *  already, so Enter answers it. */
+export function isContinue(p: ReadablePrompt): boolean {
+  return p.kind === "question" && !p.picker && !p.multi && p.choices.length === 1 && p.choices[0].label === "Continue" && p.choices[0].checked === undefined && !p.choices[0].text && !p.choices[0].host_only;
+}
+
 /** Answer with the selected choice, against the fingerprint on screen: a
  *  plain choice, a field's text, or a choice with its note. */
 export async function sendAnswer(t: Target, agent: string): Promise<void> {
   const v = viewOf(t.path);
   const d = v.prompt.data;
-  if (v.answering || v.selected === null || !d || !d.waiting || !d.readable) return;
-  const c = d.choices.find((x) => x.n === v.selected);
+  if (v.answering || !d || !d.waiting || !d.readable) return;
+  const c = d.choices.find((x) => x.n === (v.selected ?? (isContinue(d) ? 1 : null)));
   if (!c || c.checked !== undefined) return;
   const way = choiceWay(d, c);
   const text = way.how === "plain" ? "" : v.answerText;

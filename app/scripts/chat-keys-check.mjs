@@ -42,7 +42,7 @@ if (/^import /m.test(src)) fail("chat.ts gained an import this check does not st
 const js = (await transformWithEsbuild(src, "chat.ts", { loader: "ts", format: "esm" })).code;
 const C = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 
-for (const name of ["cardKey", "keyFocusOf", "cardTakesFocus", "cardDigits"]) {
+for (const name of ["cardKey", "keyFocusOf", "cardTakesFocus", "cardDigits", "isContinue"]) {
   if (typeof C[name] !== "function") fail(`chat.ts exports no ${name}`);
 }
 if (failed) {
@@ -263,6 +263,21 @@ expect("…a preview question's options and Chat about this", C.cardDigits(PREVI
 expect("…none while its notes are open in the terminal", C.cardDigits(PREVIEW_OPEN), null);
 expect("…none when no choice is open", C.cardDigits(prompt([{ n: 1, label: "x", highlighted: true, host_only: "text" }])), null);
 
+// ── 7b. a one-act dialog ("Press Enter to continue") ────────────────────────
+// Claude 2.1.329's `/login` result: a plain question with ONE choice, Continue.
+// Its choice is selected already, so Enter answers it; no digit selects (and so
+// unselects) it, and no hint offers one.
+const CONTINUE = prompt([{ n: 1, label: "Continue", highlighted: true }], { kind: "question", lines: ["  Login", "", "  ✔ Login successful. Press Enter to continue"] });
+expect("a one-choice Continue question is a one-act dialog", C.isContinue(CONTINUE), true);
+expect("a one-choice question of another label is not", C.isContinue(prompt([{ n: 1, label: "Close", highlighted: true }], { kind: "question" })), false);
+expect("a one-choice Continue PERMISSION is not", C.isContinue(prompt([{ n: 1, label: "Continue", highlighted: true }])), false);
+expect("a Continue of a harness list (a picker) is not", C.isContinue(prompt([{ n: 1, label: "Continue", highlighted: true }], { kind: "question", picker: "menu" })), false);
+expect("two choices are not", C.isContinue(prompt([{ n: 1, label: "Continue", highlighted: true }, { n: 2, label: "Stop", highlighted: false }], { kind: "question" })), false);
+expect("Enter answers it with nothing selected (its button is enabled)", C.cardKey(key("Enter"), at({ canSend: true }), CONTINUE), { act: "send" });
+expect("Enter answers it from the focused card too", C.cardKey(key("Enter"), at({ focus: "card", canSend: true }), CONTINUE), { act: "send" });
+expect("a digit does not unselect its one choice", C.cardKey(key("1"), at(), CONTINUE), null);
+expect("no digit is offered for it", C.cardDigits(CONTINUE), null);
+
 // ── 8. the wiring in ChatPane.tsx ───────────────────────────────────────────
 {
   const pane = fs.readFileSync(PANE, "utf8");
@@ -285,6 +300,9 @@ expect("…none when no choice is open", C.cardDigits(prompt([{ n: 1, label: "x"
     if (!btnA || !btnM) fail(`Enter's send (${runA}/${runM} behind ${onA}/${onM}) is not what the Send buttons run and are enabled by`);
     else ok("Enter runs the Send button's own function, behind its own enabled state");
   }
+  // A one-act dialog's card: its choice is selected without a click, the one button says Continue, and no choice list is drawn.
+  if (!/const selected = others\.find\(\(c\) => c\.n === v\.selected\) \?\? \(cont \? others\[0\] : null\);/.test(pane) || !/cont \? "Continue"/.test(pane) || !/others\.length > 0 && !cont/.test(pane)) fail("ChatPane does not draw a one-act dialog as its rows and one Continue button");
+  else ok("a one-act dialog is drawn as its rows and one Continue button, selected already");
   // Each site on its own: the choice button, and both kinds of box.
   const SHORTCUT = "aria-keyshortcuts={c.n <= 9 ? String(c.n) : undefined}";
   const button = pane.match(/<button className=\{"chat-choice"[^]*?data-testid=\{`chat-choice-\$\{c\.n\}`\}>/)?.[0] ?? "";

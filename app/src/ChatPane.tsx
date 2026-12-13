@@ -16,7 +16,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
   blockedWords, dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
-  promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
+  isContinue, promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
   putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
 } from "./chat";
@@ -891,7 +891,9 @@ function PromptCard(props: {
   const { boxes, freeBox } = p.multi ? boxesOf(p) : { boxes: [] as PromptChoice[], freeBox: null };
   const others = p.multi ? p.choices.filter((c) => c.checked === undefined) : p.choices;
   const ticks = p.multi ? ticksOf(v, p) : [];
-  const selected = others.find((c) => c.n === v.selected) ?? null;
+  // A one-act dialog ("Press Enter to continue"): its one choice is selected already.
+  const cont = isContinue(p);
+  const selected = others.find((c) => c.n === v.selected) ?? (cont ? others[0] : null);
   const way = selected ? choiceWay(p, selected) : null;
   const typed = way && way.how !== "plain" ? v.answerText : "";
   const typedProblem = way && way.how !== "plain" ? draftProblem(typed, way.how === "field" ? "answer" : "note") : null;
@@ -905,9 +907,9 @@ function PromptCard(props: {
   // A list a slash command opened: a model or effort list (answered for this
   // session only), a dialog (its one choice, Close), or another list.
   const listed = p.picker === "model" || p.picker === "effort";
-  const kind = resume ? "Resume" : listed ? "Model" : p.picker === "view" ? "Screen" : p.picker === "menu" ? "List"
+  const kind = cont ? "Continue" : resume ? "Resume" : listed ? "Model" : p.picker === "view" ? "Screen" : p.picker === "menu" ? "List"
     : p.detail?.tool === "ExitPlanMode" ? "Plan" : p.kind === "question" ? "Question" : "Permission";
-  const heading = resume ? `${agent} is asking which conversation to resume`
+  const heading = cont ? `${agent} is waiting for you to continue` : resume ? `${agent} is asking which conversation to resume`
     : p.picker === "model" ? `${agent}’s models` : p.picker === "effort" ? `${agent}’s reasoning effort`
     : p.picker === "view" ? `${agent} is showing a screen` : `${agent} needs your answer`;
   const answer = () => { if (canAnswer) void sendAnswer(target, agent); };
@@ -1031,7 +1033,7 @@ function PromptCard(props: {
           })}
         </div>
       )}
-      {others.length > 0 && (
+      {others.length > 0 && !cont && (
         <div className={p.previews ? "chat-pv-wrap" : undefined}>
           <div className={p.previews ? "chat-pv" : undefined} data-testid={p.previews ? "chat-preview-grid" : undefined}>
             <div className="chat-choices" role="group" aria-label={p.multi ? "Or instead" : "Choices"}>
@@ -1069,9 +1071,10 @@ function PromptCard(props: {
                 : way.how === "field" ? (typed.trim() ? `Send answer: ${quote(typed)}` : "Type an answer to send")
                 : way.how === "amend" && typed.trim() ? `Send ${quote(selected.label)} with the note`
                 : resume ? `Resume ${quote(selected.label)}`
+                : cont ? "Continue"
                 : `Send answer: ${quote(selected.label)}`}
             </button>
-            <button className="ctrl sm" disabled={v.answering} onClick={() => selectChoice(target.path, null)}>Cancel</button>
+            {!cont && <button className="ctrl sm" disabled={v.answering} onClick={() => selectChoice(target.path, null)}>Cancel</button>}
           </>
         ) : p.multi ? (
           <>

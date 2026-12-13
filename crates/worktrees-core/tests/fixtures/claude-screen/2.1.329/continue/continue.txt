@@ -1,0 +1,21 @@
+⏺ Which option do you want?
+
+  1. Run the full test suite on both platforms, expecting:
+     - 0 failures
+     - 0 skipped tests
+     - 0 new warnings
+  2. The output of the report script changes only in the edited values.
+  3. The layout check passes after the corrections.
+
+  When I passed this on earlier, I added one optional step of my own to Option 1: once you've checked the new screen in
+  the app, shorten the long labels. The lane suggested shortening the labels only as part of Option 3.
+
+✻ Cooked for 23s · done 10:03 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Login
+
+  Logged in as u@example.com
+  ✔ Login successful. Press Enter to continue
+────────────────────────────────────────────────────────────────────────────────────────────────────────── demo-(main) ─
