@@ -97,28 +97,36 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
   await page.goto(`${baseURL}/?codexUsage=${mode}`); await page.bringToFront();
   await page.waitForFunction(()=>window.__planUsageCalls?.codex_usage>0);
   await page.locator('[data-testid="usage-meter"]').click();
+  // A CLI that is not installed appears on no usage surface (planUsage.ts
+  // `usageShown`): not in the strip, its label, or the panel.
+  if(mode==='missing'){
+   await page.waitForSelector('.usage-pop.pinned');
+   assert(!await meter.innerText().then(t=>t.includes('Codex')));
+   assert(!(await meter.getAttribute('aria-label')).includes('Codex'));
+   assert.equal(await page.locator('[data-provider="codex"]').count(),0);
+   assert(!(await page.locator('.usage-pop').innerText()).includes('Codex'));
+   results.push({engine,mode,detail:'(not drawn)'});
+   continue;
+  }
   const detail=await page.locator('[data-provider="codex"]').innerText();
   if(mode==='expired')assert(detail.includes('Awaiting update'));
   if(mode==='old'){assert(detail.includes('Could not read usage'));assert(!detail.includes('48%'));}
-  if(mode==='missing'){
-   assert(!await meter.innerText().then(t=>t.includes('Codex')));
-   assert.equal(detail,'Codex CLI was not found.');
-   assert.equal(await page.locator('.usage-provider-detail[data-provider="codex"]').count(),0);
-  }
   if(mode==='signedout')assert(detail.includes('Not signed in'));
   if(mode==='weekly'){assert(detail.includes('7d'));assert(!detail.includes('5h'));}
   if(mode==='edge')assert(detail.includes('105%'));
   results.push({engine,mode,detail});
  }
- // With only Codex enabled, keep a generic details trigger for the missing-CLI note.
+ // With only Codex enabled and not installed, nothing is left to show: the
+ // generic trigger, and one line that names no provider.
  await page.evaluate(()=>sessionStorage.setItem('wt-mock-ui-state',JSON.stringify({usage_claude:false,usage_codex:true})));
  await page.goto(baseURL+'/?codexUsage=missing'); await page.bringToFront();
  await page.waitForFunction(()=>window.__planUsageCalls?.codex_usage>0);
  await page.waitForFunction(()=>document.querySelector('.usage-minimal.only'));
  assert.equal((await meter.innerText()).trim(),'Usage ▾');
  await meter.click();
- assert.equal(await page.locator('[data-provider="codex"]').innerText(),'Codex CLI was not found.');
- results.push({engine,missingCliOnly:'generic trigger and one-line note'});
+ assert.equal(await page.locator('[data-provider="codex"]').count(),0);
+ assert.equal(await page.locator('[data-testid="usage-empty"]').innerText(),'No agent chosen under Settings → Agents → Plan usage is installed.');
+ results.push({engine,missingCliOnly:'generic trigger and one line naming no provider'});
  await page.goto(baseURL+'/?codexUsage=ready');
  // `goto` resolves at `load`, which does NOT wait for main.tsx's `import("./App")`.
  // Reloading before App renders cancels that import mid-fetch, and WebKit reports

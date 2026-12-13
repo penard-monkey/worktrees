@@ -4390,9 +4390,13 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     }
 
     // kimi plan usage (core `kimi_usage`: kimi's own `kimi web`, asked once).
-    // `?kimiUsage=missing|signedout|unavailable|stale|over` for the other states.
+    // `?kimiUsage=missing|signedout|unavailable|stale|over` for the other states,
+    // `?kimiUsageDelay=<ms>` for a slow answer (the real one starts `kimi web`).
     case "kimi_usage": {
-      const mode = new URLSearchParams(location.search).get("kimiUsage") ?? "ready";
+      const q = new URLSearchParams(location.search);
+      const delay = Number(q.get("kimiUsageDelay")) || 0;
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, Math.min(delay, 15000)));
+      const mode = q.get("kimiUsage") ?? "ready";
       const t = now();
       const states: Record<string, string> = { unavailable: "unavailable", signedout: "signed_out", missing: "missing_cli" };
       if (states[mode]) return { provider: "kimi", state: states[mode], source: "unavailable", fetched_at: null, retry_at: t + 120, reason: mode === "missing" ? "missing_cli" : mode === "signedout" ? "signed_out" : "timeout", limits: [] };

@@ -10411,7 +10411,7 @@ function App() {
       }} onClose={() => setSettingsAt(null)}
         update={upd} oneUpdate={oneUpd} onCheckUpdate={checkUpdate} onCatShown={onSettingsCat}
         onShowNotes={showReleaseNotes} onReset={onReset} onOpenProject={openProjectFromSettings}
-        repo={sel?.repo ?? ""} onReport={(m) => setNotice(m)} onFail={fail}
+        repo={sel?.repo ?? ""} onReport={(m) => setNotice(m)} onFail={fail} planUsage={usage.info}
         mcpStatus={mcpStatus} onMcpChanged={setMcpStatus}
         mcpOfferPending={!!mcpOffer} onSilenceMcpOffer={() => mcpOffer && silenceOffer(mcpOffer)}
         onCodexMcpChanged={setCodexMcp}

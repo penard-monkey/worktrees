@@ -86,8 +86,10 @@ export function stripLimits(info: PlanUsage, now: number): PlanLimit[] {
     Number(main(b)) - Number(main(a)) || a.bucket.localeCompare(b.bucket) ||
     (duration(a.label) - duration(b.label) || 0) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 }
+// No words for `missing_cli` below: `usageShown` keeps that state off every
+// surface, so a label for it would only be a way back in.
 export const stateLabel = (info: PlanUsage) => ({ checking: "checking...", signed_out: "sign in",
-  unsupported_auth: "plan unavailable", missing_cli: "CLI missing", stale: "stale" }[info.state]
+  unsupported_auth: "plan unavailable", stale: "stale" }[info.state]
   ?? (info.state === "ready" && info.limits.length ? "details" : "unavailable"));
 export function detailMessage(info: PlanUsage): string {
   switch (info.state) {
@@ -95,7 +97,6 @@ export function detailMessage(info: PlanUsage): string {
     case "signed_out": return info.provider === "kimi" ? "Not signed in. Run `kimi login`, then return here."
       : "Not signed in. Sign in through the Codex CLI, then return here.";
     case "unsupported_auth": return "This Codex login does not provide ChatGPT plan usage to this meter.";
-    case "missing_cli": return info.provider === "kimi" ? "kimi was not found." : "Codex CLI was not found.";
     case "stale": return info.source === "statusline" ? "Statusline snapshot."
       : info.source === "cached" ? "Could not refresh. Showing the last reading." : "Awaiting updated windows.";
     case "unavailable": return info.reason === "not_loopback" ? "kimi's server was reachable from the network, so it was not asked."
@@ -106,4 +107,38 @@ export function detailMessage(info: PlanUsage): string {
   }
 }
 
-export const compactUsage = (info: PlanUsage[]) => info.filter(i => !(AGED(i.provider) && i.state === "missing_cli"));
+/** The providers whose reader can answer `missing_cli`. Claude's cannot: it
+ *  has no such state (`adaptClaude`). pi has no plan and is never polled. */
+const MAY_BE_MISSING = (p: Harness) => p === "codex" || p === "kimi";
+/** The reader found no CLI for this provider on the host. */
+export const cliMissing = (info: PlanUsage) => info.state === "missing_cli";
+/** Whether ANY usage surface draws this provider: the strip, the rail tile, a
+ *  place's footer, the hover or pinned panel, and the trigger's aria-label and
+ *  title all take `shownUsage`, once, in `UsageMeter`. This is the one rule;
+ *  nothing else restates it.
+ *  - A CLI that is not installed is not an agent set up here, so its provider
+ *    is drawn nowhere (the owner, 2026-12-08).
+ *  - A provider that MAY be missing is not drawn until it has answered once.
+ *    Until then nothing says it is installed, and drawing its `checking` put
+ *    "Kimi checking..." in the strip on every launch of a machine with no kimi,
+ *    taken away a moment later. An installed one appears with its first
+ *    answer. Claude's own "checking" is drawn as before: it cannot be missing.
+ *  - Signed out IS drawn: that CLI is installed and needs one act from the
+ *    owner, which its "sign in" says. */
+export const usageShown = (info: PlanUsage) =>
+  !cliMissing(info) && !(info.state === "checking" && MAY_BE_MISSING(info.provider));
+export const shownUsage = (info: PlanUsage[]) => info.filter(usageShown);
+/** Settings → Agents' hint beside a plan's checkbox: the meter's own answer
+ *  says that provider's CLI is not installed. `info` is null while the meter
+ *  is off, and holds no provider whose checkbox is off: unknown is not said. */
+export const usageCliMissing = (info: PlanUsage[] | null | undefined, provider: Harness) =>
+  !!info?.some(i => i.provider === provider && cliMissing(i));
+/** The panel's one line when `shownUsage` leaves nothing: a provider is still
+ *  being asked, or every CLI whose usage is on is not installed. It names no
+ *  provider: one that is not installed appears on no usage surface, this line
+ *  included, so it points at the checkboxes instead. */
+export function emptyUsageMessage(info: PlanUsage[]): string {
+  if (info.some(i => i.state === "checking")) return "Checking usage...";
+  return info.length && info.every(cliMissing) ? "No agent chosen under Settings → Agents → Plan usage is installed."
+    : "No plan usage to show.";
+}

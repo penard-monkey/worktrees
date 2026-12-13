@@ -26,6 +26,7 @@ import type { LimitsSettings } from "../LimitsPanel";
 import type { PresetStatus } from "../presets";
 import type { PiStatus } from "../ModelPicker";
 import type { ResetScope } from "../settingsMap";
+import type { PlanUsage } from "../planUsage";
 import type { UpdateRuns } from "./updates";
 import {
   MODE_LABEL, PAGE, SECTION, effectiveTier, pageFooter, scopeChip, scopeSentence,
@@ -58,6 +59,9 @@ export type SheetProps = {
   onReset: (patch: Partial<Settings>, scope: ResetScope) => void;
   /** The project in focus — AI profiles can be bound per repo. "" is fine. */
   repo: string;
+  /** The usage meter's readings (App's `useUsage`), for Settings → Agents'
+   *  "not installed" beside a plan's checkbox. Null while the meter is off. */
+  planUsage?: PlanUsage[] | null;
   onReport: (msg: string) => void;
   /** App's `fail`: a refused host-policy change is an error, not a notice. */
   onFail: (e: unknown) => void;

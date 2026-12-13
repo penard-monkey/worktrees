@@ -14,9 +14,15 @@ const app = appSource();
 const ticks = [...app.matchAll(/^const USAGE_TICK_MS = ([\d_]+);/gm)];
 assert.equal(ticks.length, 1, "expected exactly one USAGE_TICK_MS in App.tsx");
 const USAGE_TICK_MS = Number(ticks[0][1].replaceAll("_", ""));
-const { adaptCodex, adaptClaude, adaptKimi, viewUsage, summaryLimit, windowLabel, checking, expired, CODEX_STALE_SECS, KIMI_STALE_SECS, compactUsage } = model;
-let checks = 0;
-function test(name, fn) { fn(); checks++; console.log(`ok ${name}`); }
+const { adaptCodex, adaptClaude, adaptKimi, viewUsage, summaryLimit, windowLabel, checking, expired, CODEX_STALE_SECS, KIMI_STALE_SECS,
+  shownUsage, usageCliMissing, emptyUsageMessage, stateLabel, detailMessage } = model;
+// Every test runs and says how it went; the script fails at the end if any
+// did, so one red rule does not hide the next.
+let checks = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); checks++; console.log(`ok ${name}`); }
+  catch (e) { failed++; console.log(`not ok ${name}\n  ${String(e?.message ?? e).split("\n").join("\n  ")}`); }
+}
 const limit = (role, minutes, percent, reset, bucket = "codex") => ({ id: `${bucket}:${role}`, bucket_id: bucket,
   bucket_label: bucket, window_role: role, window_minutes: minutes, percent, severity: "normal", resets_at: reset });
 const wire = { state: "ready", source: "app_server", fetched_at: 100, reason: null,
@@ -86,19 +92,74 @@ test("kimi rows are labelled by their window and summarised from kimi's own buck
   assert.equal(summaryLimit(later, 111).id, "kimi:monthTotal");
   assert.equal(viewUsage(info, 101 + KIMI_STALE_SECS).limits.length, 0, "never a number past its age");
 });
-test("missing kimi has no compact slot either", () => {
-  const missing = { ...checking("kimi"), state: "missing_cli" };
-  assert.deepEqual(compactUsage([checking("claude"), missing]).map(i => i.provider), ["claude"]);
-  assert.equal(compactUsage([{ ...missing, state: "signed_out" }]).length, 1);
+// A provider whose CLI is not installed is drawn on NO usage surface (the
+// owner, 2026-12-08): `shownUsage` is the one filter, and the render below
+// holds every surface of the real meter to it.
+const missingCli = provider => ({ ...checking(provider), state: "missing_cli", reason: "missing_cli" });
+test("missing kimi is shown nowhere", () => {
+  const missing = missingCli("kimi");
+  assert.deepEqual(shownUsage([checking("claude"), missing]).map(i => i.provider), ["claude"]);
+  assert.equal(shownUsage([{ ...missing, state: "signed_out" }]).length, 1);
 });
-test("missing Codex has no compact slot, while other states keep theirs", () => {
+test("missing Codex is shown nowhere, while other answered states are", () => {
   const claude = checking("claude");
-  const missing = { ...checking("codex"), state: "missing_cli" };
-  assert.deepEqual(compactUsage([claude, missing]), [claude]);
-  assert.deepEqual(compactUsage([missing]), []);
-  for (const state of ["signed_out", "unsupported_auth", "unavailable"]) {
-    assert.equal(compactUsage([{ ...missing, state }]).length, 1);
+  const missing = missingCli("codex");
+  assert.deepEqual(shownUsage([claude, missing]), [claude]);
+  assert.deepEqual(shownUsage([missing]), []);
+  for (const state of ["signed_out", "unsupported_auth", "unavailable", "stale", "ready"]) {
+    assert.equal(shownUsage([{ ...missing, state }]).length, 1, state);
   }
+});
+// No flash: `checking()` seeds every enabled provider, so drawing it put
+// "Kimi checking..." in the strip on every launch of a machine with no kimi,
+// gone a moment later. A provider that MAY be missing waits for its first
+// answer; Claude cannot be missing, so its "checking" stays.
+test("Codex and kimi are not drawn before their first answer; Claude's checking is", () => {
+  assert.deepEqual(shownUsage(["claude", "codex", "kimi"].map(checking)).map(i => i.provider), ["claude"]);
+  assert.deepEqual(shownUsage([checking("codex"), checking("kimi")]), []);
+});
+test("installed but signed out stays, with its sign-in prompt", () => {
+  for (const provider of ["codex", "kimi"]) {
+    const out = { ...checking(provider), state: "signed_out", reason: "signed_out" };
+    assert.deepEqual(shownUsage([out]), [out]);
+    assert.equal(stateLabel(out), "sign in");
+    assert.match(detailMessage(out), /^Not signed in\./);
+  }
+});
+test("no words remain for a missing CLI", () => {
+  for (const provider of ["codex", "kimi"]) {
+    assert.equal(detailMessage(missingCli(provider)), "", provider);
+    assert.notEqual(stateLabel(missingCli(provider)), "CLI missing", provider);
+  }
+});
+const LABEL = (() => {
+  const harness = fs.readFileSync(new URL("../src/harness.ts", import.meta.url), "utf8");
+  const found = [...harness.matchAll(/^export const HARNESS_LABEL: Record<Harness, string> = (\{[^}\n]*\});$/gm)];
+  assert.equal(found.length, 1, "expected exactly one HARNESS_LABEL in harness.ts");
+  return Function(`return (${found[0][1]});`)();
+})();
+const label = provider => LABEL[provider];
+const NONE_INSTALLED = "No agent chosen under Settings → Agents → Plan usage is installed.";
+test("nothing left to show: the panel's one line is true, and names nobody", () => {
+  assert.equal(emptyUsageMessage([missingCli("codex"), missingCli("kimi")]), NONE_INSTALLED);
+  assert.equal(emptyUsageMessage([missingCli("kimi")]), NONE_INSTALLED);
+  // Still being asked: not "not installed", which nobody has said yet.
+  assert.equal(emptyUsageMessage([checking("codex"), missingCli("kimi")]), "Checking usage...");
+  for (const line of [NONE_INSTALLED, emptyUsageMessage([checking("kimi")])]) {
+    assert(!line.includes("\n") && line.length <= 80, `one short line: ${line}`);
+    for (const name of Object.values(LABEL)) assert(!line.includes(name), `${name} named in "${line}"`);
+  }
+});
+test("Settings → Agents says \"not installed\" only on the meter's own answer", () => {
+  assert.equal(usageCliMissing(null, "kimi"), false, "meter off: unknown, not missing");
+  assert.equal(usageCliMissing([checking("kimi")], "kimi"), false, "not answered yet");
+  assert.equal(usageCliMissing([missingCli("kimi")], "kimi"), true);
+  assert.equal(usageCliMissing([missingCli("kimi")], "codex"), false, "box off: not in the reading");
+  assert.equal(usageCliMissing([{ ...missingCli("kimi"), state: "signed_out" }], "kimi"), false);
+  const sheet = fs.readFileSync(new URL("../src/pages/agents.tsx", import.meta.url), "utf8");
+  assert.equal([...sheet.matchAll(/usageCliMissing\(api\.planUsage, h\)/g)].length, 1, "the hint reads the sheet's planUsage");
+  for (const h of ["codex", "kimi"]) assert.match(sheet, new RegExp(`plan usage\\{missingHint\\("${h}"\\)\\}`), `${h}'s checkbox carries the hint`);
+  assert.match(app, /<SettingsSheet [^]*?planUsage=\{usage\.info\}/, "App hands the sheet the meter's own reading");
 });
 test("duration labels come from the window, not its role", () => {
   assert.equal(windowLabel(10080, "primary"), "7d"); assert.equal(windowLabel(300, "secondary"), "5h");
@@ -173,6 +234,95 @@ test("Claude known resets in the past are not unknown", () => {
   for (const reset of [99, 100]) assert(!row(reset).includes("Reset unknown"));
   assert(row(null).includes("Reset unknown"));
   assert(row(200).includes("in 1m"));
+});
+// The whole meter, rendered from its real source with the panel pinned open:
+// the strip (or tile), its aria-label and title, and the panel must draw
+// exactly the providers `shownUsage` keeps — one filter, every surface. The
+// hooks are stand-ins that hold the panel open; everything drawn is the file's.
+const meterFrom = app.indexOf("function fmtEta(");
+const meterAt = app.indexOf("function UsageMeter(", meterFrom);
+const meterTo = app.indexOf("\n}\n", meterAt) + 3;
+assert(meterFrom >= 0 && meterAt > meterFrom && meterTo > meterAt, "expected fmtEta … UsageMeter in Usage.tsx");
+const meterBody = app.slice(meterAt, meterTo);
+test("the meter filters once, and no surface walks the unfiltered readings", () => {
+  assert.equal([...meterBody.matchAll(/\bshownUsage\(info\)/g)].length, 1, "one shownUsage(info) in UsageMeter");
+  assert.equal([...meterBody.matchAll(/\binfo\.(map|filter|flatMap|forEach|some|every|find)\(/g)].length, 0,
+    "a surface that walks `info` itself draws what the filter left out");
+});
+const meterJs = (await transformWithEsbuild(app.slice(meterFrom, meterTo), "meter.tsx", { loader: "tsx" })).code;
+const held = {
+  React, Fragment, HARNESS_LABEL: LABEL,
+  useState: () => [true, () => {}], useRef: () => ({ current: null }), useEffect: () => {}, useEscape: () => {},
+  usePopPos: () => ({ trigRef: { current: null }, popRef: { current: null }, style: {} }),
+  Icons: { ChartColumn: () => null }, HARNESS_MARK: new Proxy({}, { get: () => () => null }),
+  statusLabel: s => s.label, StatusDetail: () => null,
+};
+const planNames = Object.keys(model).filter(n => !(n in held));
+const UsageMeter = new Function(...Object.keys(held), ...planNames, `${meterJs}; return UsageMeter;`)(
+  ...Object.values(held), ...planNames.map(n => model[n]));
+const NOW = 100;
+const claudeReady = adaptClaude({ source: "oauth", fetched_at: 90, limits: [
+  { kind: "session", label: "Session", percent: 20, severity: "normal", resets_at: 3000 }] });
+const codexReady = adaptCodex({ ...wire, limits: wire.limits.map(l => ({ ...l, resets_at: 3000 })) });
+const kimiReady = adaptKimi({ ...kimiWire, limits: kimiWire.limits.map(l => ({ ...l, resets_at: 3000 })) });
+const signedOut = provider => ({ ...checking(provider), state: "signed_out", reason: "signed_out" });
+function drawMeter(info, extra = {}) {
+  const html = renderToStaticMarkup(React.createElement(UsageMeter, { info, nowSec: NOW, shape: "line", side: "up", ...extra }));
+  const cut = html.indexOf('<div class="usage-pop');
+  assert(cut > 0, "the panel is held open");
+  const trigger = html.slice(0, cut), panel = html.slice(cut);
+  const attr = name => trigger.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
+  return { html, trigger, panel, aria: attr("aria-label"), title: attr("title"),
+    strip: [...trigger.matchAll(/class="usage-provider-text">([^<]*)</g)].map(m => m[1]),
+    sections: [...panel.matchAll(/data-provider="([^"]*)"/g)].map(m => m[1]) };
+}
+const SCENES = {
+  "Kimi missing": [claudeReady, codexReady, missingCli("kimi")],
+  "Codex missing": [claudeReady, missingCli("codex"), kimiReady],
+  "both missing": [claudeReady, missingCli("codex"), missingCli("kimi")],
+  "Kimi signed out": [claudeReady, codexReady, signedOut("kimi")],
+  "the first frame": ["claude", "codex", "kimi"].map(checking),
+  "Claude off, both missing": [missingCli("codex"), missingCli("kimi")],
+};
+for (const [scene, info] of Object.entries(SCENES)) {
+  test(`${scene}: strip, labels and panel draw exactly what shownUsage keeps`, () => {
+    const keep = shownUsage(info).map(i => i.provider);
+    const m = drawMeter(info);
+    assert.deepEqual(m.sections, keep, "panel");
+    assert.deepEqual(m.strip, keep.map(label), "strip");
+    for (const gone of info.map(i => i.provider).filter(p => !keep.includes(p))) {
+      for (const [where, text] of [["markup", m.html], ["aria-label", m.aria], ["title", m.title]]) {
+        assert(!text.includes(label(gone)) && !text.toLowerCase().includes(gone), `${gone} appears in the ${where}`);
+      }
+    }
+    assert(!/not found|CLI missing/i.test(m.html), "no missing-CLI words anywhere");
+    const tile = drawMeter(info, { shape: "tile" });
+    assert.deepEqual(tile.sections, keep, "the tile's panel");
+    assert.equal(tile.aria, m.aria, "the tile names what the strip names");
+  });
+}
+test("the first frame draws Claude's checking alone, so nothing appears only to vanish", () => {
+  const m = drawMeter(SCENES["the first frame"]);
+  assert.deepEqual(m.strip, ["Claude"]);
+  assert.deepEqual(m.sections, ["claude"]);
+  assert.equal(m.aria, "Claude plan usage: Claude checking...");
+});
+test("signed out is drawn as a prompt in the strip and the panel", () => {
+  const m = drawMeter(SCENES["Kimi signed out"]);
+  assert.match(m.trigger, /Kimi<\/span><\/span><span class="usage-state">sign in</);
+  assert.match(m.panel, /Not signed in\. Run `kimi login`, then return here\./);
+  assert.match(m.aria, /Kimi sign in/);
+});
+test("nothing left to show: Usage ▾, and one true line under the status band", () => {
+  const m = drawMeter(SCENES["Claude off, both missing"], { status: { severity: "minor", label: "Degraded performance" } });
+  assert.match(m.trigger, /class="usage-minimal only"[^>]*>Usage ▾</);
+  assert.equal(m.aria, `Plan usage: ${NONE_INSTALLED}`);
+  assert.equal(m.title, `${NONE_INSTALLED} · click to keep open`);
+  assert.match(m.panel, /Claude service status: Degraded performance/);
+  assert(m.panel.includes(`<p class="usage-message" data-testid="usage-empty">${NONE_INSTALLED}</p>`), "the panel's one line");
+  assert(!m.panel.includes("Account limits"), "no column legend over nothing");
+  const asking = drawMeter([checking("codex"), checking("kimi")]);
+  assert.match(asking.panel, /data-testid="usage-empty">Checking usage\.\.\.</);
 });
 // From the dispatch table the hook reads (`USAGE_READ`) through the hooks, so
 // the check runs the real per-harness dispatch rather than a stand-in for it.
@@ -258,4 +408,5 @@ test("hidden startup, transition and focus do not invoke", () => {
 assert.match(app, /useUsage\(settingsReady && settings\.usage_place !== "off"/,
   "saved Off must gate startup, before settings hydration");
 
-console.log(`plan-usage-check: ${checks} passed`);
+console.log(`plan-usage-check: ${checks} passed${failed ? `, ${failed} FAILED` : ""}`);
+if (failed) process.exit(1);
