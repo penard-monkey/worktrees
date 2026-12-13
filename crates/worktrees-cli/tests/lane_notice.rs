@@ -160,8 +160,11 @@ fn a_lane_that_finished_without_reporting_reaches_main_once_per_session() {
     let out = sb.notice(&repo, "sess-a", "prompt", "");
     assert!(out.contains("Lane docs-quiet's session ended 10m ago (1 commit ahead: "), "{out}");
     assert!(out.contains("and has not reported."), "{out}");
-    assert!(!out.contains("docs-told"), "a lane that reported is not news: {out}");
-    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(!out.contains("Lane docs-told"), "a lane that reported is no unreported finish: {out}");
+    // Its report is (main)'s unread mail: named by sender, never by its words.
+    assert!(out.contains("[worktrees] (main) has 1 new message, from docs-told."), "{out}");
+    assert!(!out.contains("done: b1"), "{out}");
+    assert_eq!(out.lines().count(), 2, "{out}");
 
     assert_eq!(sb.notice(&repo, "sess-a", "prompt", ""), "", "once per session");
     assert!(sb.notice(&repo, "sess-b", "prompt", "").contains("docs-quiet"), "another session has not heard");
@@ -183,9 +186,36 @@ fn a_lane_still_working_is_no_finish_and_a_late_report_ends_the_notice() {
     assert_eq!(sb.notice(&repo, "s1", "prompt", ""), "", "mid-turn is not a finish");
     probe(&sb, &busy, "idle");
     assert!(sb.notice(&repo, "s1", "prompt", "").contains("Lane docs-busy went idle"));
-    // It reports afterwards: a new session hears nothing.
+    // It reports afterwards: a new session hears of the report, not a finish.
     worktrees_core::messages::post(&repo.join(".git/worktrees-messages"), "docs-busy", "(main)", "done", None, None, t * 1000).unwrap();
-    assert_eq!(sb.notice(&repo, "s2", "prompt", ""), "");
+    let s2 = sb.notice(&repo, "s2", "prompt", "");
+    assert_eq!(s2, "[worktrees] (main) has 1 new message, from docs-busy. Read it with the worktrees messages tool.\n");
+}
+
+/// The bug of 2026-12-13 (filed on 0.60.0): a Codex lane reported to (main),
+/// and (main)'s Claude heard nothing — no finish (the lane DID report) and no
+/// mail note. Now its next prompt names the report, once per session, the
+/// message stays unread for `messages`, and once read it is said no more.
+#[test]
+fn a_lanes_report_reaches_main_at_its_next_prompt_and_stays_unread() {
+    let sb = Sandbox::new("report");
+    let repo = repo(&sb);
+    let codex = lane(&sb, &repo, "feat-codex");
+    let log = repo.join(".git/worktrees-messages");
+    let m = worktrees_core::messages::post(&log, "feat-codex", "(main)", "SECRET-WORDS: done at abc123", None, None, now() * 1000).unwrap();
+
+    let out = sb.notice(&repo, "sess-a", "prompt", "");
+    assert_eq!(out, "[worktrees] (main) has 1 new message, from feat-codex. Read it with the worktrees messages tool.\n");
+    assert_eq!(sb.notice(&repo, "sess-a", "prompt", ""), "", "once per session");
+    assert!(sb.notice(&repo, "sess-a", "session", "startup").is_empty(), "a plain start does not repeat");
+    assert!(sb.notice(&repo, "sess-b", "session", "startup").contains("from feat-codex"), "a new session hears at its start");
+    assert!(sb.notice(&repo, "sess-a", "session", "clear").contains("from feat-codex"), "a cleared context is told again");
+    assert_eq!(sb.notice(&codex, "sess-c", "prompt", ""), "", "the sender is not told of its own report");
+    // The hook marked nothing read; `messages` (an ack) does, and then it is over.
+    let unread = worktrees_core::messages::unread(&log, "(main)", None, now() * 1000);
+    assert_eq!(unread.len(), 1, "the hook never marks a message read");
+    worktrees_core::messages::ack(&log, "(main)", std::slice::from_ref(&m.id)).unwrap();
+    assert_eq!(sb.notice(&repo, "sess-d", "prompt", ""), "", "read mail is not news");
 }
 
 #[test]
@@ -199,8 +229,8 @@ fn it_prints_nothing_and_exits_0_outside_a_project_or_on_garbage() {
 }
 
 /// The auto-clean beta's report reaches (main)'s Claude at its next prompt,
-/// once per session, and only (main)'s; a place's own report is not repeated
-/// by this path.
+/// once per session, and only (main)'s; a place's report beside it is counted,
+/// never quoted.
 #[test]
 fn an_auto_clean_report_reaches_main_once_per_session() {
     let sb = Sandbox::new("clean");
@@ -214,8 +244,10 @@ fn an_auto_clean_report_reaches_main_once_per_session() {
     let out = sb.notice(&repo, "sess-a", "prompt", "");
     assert!(out.contains("[worktrees] Auto-clean (beta) cleaned up place docs-x: PR #7 merged."), "{out}");
     assert!(out.contains("from \"worktrees auto-clean\""), "{out}");
+    // A place's report is counted beside it, never said in its own words.
     assert!(!out.contains("a lane's own report"), "{out}");
-    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.contains("[worktrees] (main) has 1 new message, from docs-other."), "{out}");
+    assert_eq!(out.lines().count(), 2, "{out}");
     assert_eq!(sb.notice(&repo, "sess-a", "prompt", ""), "", "once per session");
     assert!(sb.notice(&repo, "sess-b", "prompt", "").contains("docs-x"), "another session has not heard");
     assert!(sb.notice(&repo, "sess-a", "session", "compact").contains("docs-x"), "a compacted context is told again");

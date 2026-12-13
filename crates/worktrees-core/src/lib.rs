@@ -108,6 +108,7 @@ pub mod ideasessions;
 pub mod plans;
 pub mod ulid;
 pub mod visits;
+pub mod waitfor;
 pub mod workspacechats;
 pub mod workspaces;
 pub mod pindir;

@@ -44,6 +44,9 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees doctor --codex              Codex folder trust: each allowed repo, and whether a launch here is trusted (--json)
   worktrees trust pi|kimi|codex [<repo>] [--revoke]  let a repo's own pi resources load / start kimi and Codex lanes trusted
   worktrees status <name>               health verdict for one worktree (--json)
+  worktrees wait <name> [--until idle|message] [--timeout <secs>]  block until its agent stops working
+                                        (idle, the default) or an unread message from it reaches this place;
+                                        no --timeout waits until then. Exit 0 met, 75 timeout, 2 refused
   worktrees du [<name>] [--json]        disk used by each place: what only it holds, what it shares
   worktrees show <file>[:line] [--line N]  ask the worktrees app to open a file (at a line)
   worktrees guide [--status] [--json]   what agents are told about places (--rules: the one-line rule;
@@ -319,6 +322,9 @@ fn run() -> i32 {
         // Read-only, so deliberately absent from MUTATING above — a health
         // verdict is part of finding out what a tree is, like `ls` and `doctor`.
         "status" => ops::cmd_status(&project, &mut ui, rest),
+        // Read-only: it reads activity and the message log, marks nothing
+        // read, and works on a hub copy like `status`.
+        "wait" => worktrees_core::waitfor::cmd_wait(&project, rest),
         // Read-only: it walks the places and writes nothing.
         "du" => worktrees_core::diskusage::cmd_du(&project, &mut ui, rest),
         // Read-only in the same sense as `status`: it writes a request into

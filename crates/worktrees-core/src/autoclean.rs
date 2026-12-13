@@ -17,7 +17,7 @@
 //! - **The act** ([`act`]): keep a copy of `.planning/`, end the place's
 //!   sessions, `git worktree remove`, and post one message to `(main)`'s log
 //!   ([`SENDER`]), which the lane-notice hook reads to `(main)`'s Claude at
-//!   its next prompt ([`notices`]).
+//!   its next prompt ([`notice`]).
 //!
 //! **Why the tip must EQUAL the merged head, not merely be merged.** A
 //! squash-merge writes a NEW commit on the base, so git can never say a
@@ -856,15 +856,14 @@ pub fn message_text(c: &Cleaned) -> String {
 
 // ── the report, at (main)'s next prompt ─────────────────────────────────────
 
-/// The unread auto-clean reports addressed to `me`, oldest first, as
-/// `(marker id, line)` for the lane-notice hook. The message stays unread in
-/// the log: the hook's marker is what says each once per Claude session, and
-/// `messages` is still where it is read and acknowledged.
-pub fn notices(dir: &Path, me: &str, now_ms: i64) -> Vec<(String, String)> {
-    messages::unread(dir, me, Some(SENDER), now_ms)
-        .into_iter()
-        .map(|m| (format!("clean:{}", m.id), format!("[worktrees] {} (In your messages, from \"{SENDER}\".)", m.text)))
-        .collect()
+/// An auto-clean report as the lane-notice hook says it, `(marker id, line)`,
+/// or `None` for a message auto-clean did not send. Its words are the
+/// engine's own ([`message_text`]), so it is said whole, where every other
+/// message is only counted (`lanefinish::mail_notices`). The message stays
+/// unread in the log: the hook's marker is what says each once per Claude
+/// session, and `messages` is still where it is read and acknowledged.
+pub fn notice(m: &messages::Message) -> Option<(String, String)> {
+    (m.from == SENDER).then(|| (format!("clean:{}", m.id), format!("[worktrees] {} (In your messages, from \"{SENDER}\".)", m.text)))
 }
 
 #[cfg(test)]
@@ -1108,19 +1107,16 @@ mod tests {
     }
 
     #[test]
-    fn notices_are_the_unread_reports_from_auto_clean_only() {
+    fn a_notice_is_an_auto_clean_report_said_whole_and_nothing_else() {
         let dir = std::env::temp_dir().join(format!("wt-autoclean-notices-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let t0 = messages::now_ms();
         let a = messages::post(&dir, SENDER, "(main)", "cleaned a", None, None, t0).unwrap();
-        messages::post(&dir, "feat-y", "(main)", "a lane's report", None, None, t0 + 1).unwrap();
-        messages::post(&dir, SENDER, "other", "not for main", None, None, t0 + 2).unwrap();
-        let n = notices(&dir, "(main)", t0 + 10);
-        assert_eq!(n.len(), 1, "{n:?}");
-        assert_eq!(n[0].0, format!("clean:{}", a.id));
-        assert!(n[0].1.contains("cleaned a"));
-        messages::ack(&dir, "(main)", &[a.id]).unwrap();
-        assert!(notices(&dir, "(main)", t0 + 10).is_empty(), "read in `messages` is said no more");
+        let lane = messages::post(&dir, "feat-y", "(main)", "a lane's report", None, None, t0 + 1).unwrap();
+        let (id, line) = notice(&a).unwrap();
+        assert_eq!(id, format!("clean:{}", a.id));
+        assert_eq!(line, "[worktrees] cleaned a (In your messages, from \"worktrees auto-clean\".)");
+        assert_eq!(notice(&lane), None, "a place's words are never said whole");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use worktrees_core::workspacechats::{self as chats, Address, Answered, Chat, Reads};
 use worktrees_core::workspaces::Workspace;
-use worktrees_core::{activity, agent, ideas, messages, ops, plans, registry, store, tmux, Project};
+use worktrees_core::{agent, ideas, messages, ops, plans, registry, store, tmux, Project};
 use worktrees_core::ui::{CaptureUi, StartedFrom};
 
 use super::{idea_doc, idea_result, ideas_listing, text_err, text_ok, tool};
@@ -884,15 +884,9 @@ impl WsMode {
                     Ok(x) => x,
                     Err(e) => return text_err(&e),
                 };
-                let path = project.place_dir(&slug);
-                let mut last = activity::Activity::none();
-                let mut prev: Option<activity::Activity> = None;
-                let got = super::poll_until(timeout_s * 1000, super::WAIT_IDLE_STEP_MS, now_ms, sleep_ms, stop, || {
-                    last = activity::place_activity(&project, &slug, &path);
-                    let done = super::settled(prev.as_ref(), &last);
-                    prev = Some(last.clone());
-                    done.then(|| last.clone())
-                });
+                let mut idle = worktrees_core::waitfor::Idle::new(&project, &slug);
+                let got = super::poll_until(timeout_s * 1000, super::WAIT_IDLE_STEP_MS, now_ms, sleep_ms, stop, || idle.check());
+                let last = idle.last().clone();
                 let waited = t0.elapsed().as_secs();
                 let address = format!("{name}:{slug}");
                 answer(match got {

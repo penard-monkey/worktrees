@@ -602,39 +602,112 @@ fn sweep(dir: &Path) {
 /// ignores the marker (a compacted or cleared context lost what it was told).
 /// Empty when nothing is pending, when `cwd` is in no place of a project, or on
 /// any failure.
+///
+/// Two sources, read once each: the lanes routed here that finished without
+/// reporting ([`Reader::pending_for`]), and this place's unread mail in the
+/// message log ([`mail_notices`]) — a lane that DID report has said so there,
+/// and before this nothing told a Claude so until it called `messages`.
 pub fn hook_output(cwd: &Path, session: &str, all: bool, marker_dir: Option<&Path>) -> String {
     let Ok(project) = Project::discover(cwd) else { return String::new() };
     let reader = Reader::new(&project);
     let Some(me) = reader.place_at(cwd).map(|r| r.slug.clone()) else { return String::new() };
     let pending = reader.pending_for(&me);
-    // The auto-clean beta's reports to this place (`autoclean`): unread
-    // messages in its log, said once per session by the same marker.
     let dir = messages::dir(Path::new(&project.git_common));
-    let cleaned = crate::autoclean::notices(&dir, &me, messages::now_ms());
+    let unread = messages::unread(&dir, &me, None, messages::now_ms());
     let now = crate::sysclock::now_epoch();
-    let items = pending.iter().map(|f| (f.id(), f.line(now))).chain(cleaned).collect();
+    let mut items: Vec<Notice> = pending.iter().map(|f| Notice::Line(f.id(), f.line(now))).collect();
+    items.extend(mail_notices(&me, &unread));
     say(items, session, all, marker_dir)
+}
+
+/// One thing the hook may say, and the ids its marker remembers it by.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    /// One line, said once by its id.
+    Line(String, String),
+    /// Unread messages for `to`, as `(id, from)`: said together in ONE line
+    /// that carries their count and senders and never a word of their text
+    /// ([`mail_line`]), each remembered as [`mail_id`], so a message is
+    /// counted once per Claude session and a later one makes a new line.
+    Mail { to: String, msgs: Vec<(String, String)> },
+}
+
+/// What the marker remembers a message by.
+pub fn mail_id(id: &str) -> String {
+    format!("msg:{id}")
+}
+
+/// `me`'s unread mail as notices: an auto-clean report in its own words
+/// (`autoclean::notice`: the engine wrote it, no agent did), and every other
+/// message in one [`Notice::Mail`]. Nothing is marked read: `messages` alone
+/// does that, and the message stays where `messages` and `wait` find it.
+pub fn mail_notices(me: &str, unread: &[messages::Message]) -> Vec<Notice> {
+    let mut out: Vec<Notice> = Vec::new();
+    let mut rest: Vec<(String, String)> = Vec::new();
+    for m in unread {
+        match crate::autoclean::notice(m) {
+            Some((id, line)) => out.push(Notice::Line(id, line)),
+            None => rest.push((m.id.clone(), m.from.clone())),
+        }
+    }
+    if !rest.is_empty() {
+        out.push(Notice::Mail { to: me.to_string(), msgs: rest });
+    }
+    out
+}
+
+/// The mail line: `fresh` senders (one per new message, oldest first) of
+/// `total` unread for `to`.
+pub fn mail_line(to: &str, fresh: &[String], total: usize) -> String {
+    let n = fresh.len();
+    let what = if n == 1 { "1 new message".to_string() } else { format!("{n} new messages") };
+    let all = if total > n { format!(" ({total} unread in all)") } else { String::new() };
+    let them = if n == 1 && total <= 1 { "it" } else { "them" };
+    format!(
+        "[worktrees] {} has {what}{all}, from {}. Read {them} with the worktrees messages tool.",
+        messages::shown_sender(to),
+        messages::senders_named(fresh)
+    )
 }
 
 /// The marker half of [`hook_output`], apart so it is testable.
 pub fn notices(pending: Vec<Finish>, session: &str, all: bool, marker_dir: Option<&Path>, now: i64) -> String {
-    say(pending.iter().map(|f| (f.id(), f.line(now))).collect(), session, all, marker_dir)
+    say(pending.iter().map(|f| Notice::Line(f.id(), f.line(now))).collect(), session, all, marker_dir)
 }
 
-/// `(id, line)` items this session has not been told, one line each, then
+/// The notices this session has not been told, one line each, then
 /// remembered by id.
-pub fn say(items: Vec<(String, String)>, session: &str, all: bool, marker_dir: Option<&Path>) -> String {
+pub fn say(items: Vec<Notice>, session: &str, all: bool, marker_dir: Option<&Path>) -> String {
     let marker = marker_dir.and_then(|d| Marker::for_session(d, session));
     let said = if all { Vec::new() } else { marker.as_ref().map(Marker::seen).unwrap_or_default() };
-    let fresh: Vec<&(String, String)> = items.iter().filter(|(id, _)| !said.contains(id)).collect();
-    if fresh.is_empty() {
+    let mut ids: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    for n in items {
+        match n {
+            Notice::Line(id, line) => {
+                if !said.contains(&id) {
+                    ids.push(id);
+                    lines.push(line);
+                }
+            }
+            Notice::Mail { to, msgs } => {
+                let total = msgs.len();
+                let fresh: Vec<&(String, String)> = msgs.iter().filter(|(id, _)| !said.contains(&mail_id(id))).collect();
+                if !fresh.is_empty() {
+                    ids.extend(fresh.iter().map(|(id, _)| mail_id(id)));
+                    lines.push(mail_line(&to, &fresh.iter().map(|(_, from)| from.clone()).collect::<Vec<_>>(), total));
+                }
+            }
+        }
+    }
+    if lines.is_empty() {
         return String::new();
     }
     if let Some(m) = &marker {
-        m.add(&fresh.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>());
+        m.add(&ids);
     }
     let mut out = String::new();
-    for (_, line) in &fresh {
+    for line in &lines {
         out.push_str(line);
         out.push('\n');
     }
@@ -819,6 +892,52 @@ mod tests {
         assert!(notices(one, "../evil", false, Some(&dir), NOW).contains("Lane a"), "no marker for it");
         assert!(!dir.join("../evil.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn msg(id: &str, from: &str, text: &str) -> messages::Message {
+        messages::Message { id: id.into(), from: from.into(), to: "(main)".into(), text: text.into(), created: NOW, reply_to: None, via: None, routed: None }
+    }
+
+    /// A lane that reported is no unreported finish, and until this nothing
+    /// told (main)'s Claude of the report before it called `messages`. The
+    /// note says the count and the senders, once per message per session, and
+    /// never a word of a message.
+    #[test]
+    fn unread_mail_is_named_once_per_session_by_count_and_senders_only() {
+        let dir = std::env::temp_dir().join(format!("wt-lanefinish-mail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let one = vec![msg("1", "feat-codex", "SECRET-WORDS: done, tests green")];
+        let say_now = |unread: &[messages::Message], sess: &str, all: bool| say(mail_notices("(main)", unread), sess, all, Some(&dir));
+        let first = say_now(&one, "s1", false);
+        assert_eq!(first, "[worktrees] (main) has 1 new message, from feat-codex. Read it with the worktrees messages tool.\n");
+        assert!(!first.contains("SECRET"), "{first}");
+        assert_eq!(say_now(&one, "s1", false), "", "said once");
+        assert!(say_now(&one, "s2", false).contains("from feat-codex"), "another session has not heard");
+        // A second report: a new line, counting only what is new.
+        let two = vec![msg("1", "feat-codex", "SECRET"), msg("2", "alpha:lane", "SECRET"), msg("3", "x\ny", "SECRET")];
+        let next = say_now(&two, "s1", false);
+        assert_eq!(next, "[worktrees] (main) has 2 new messages (3 unread in all), from alpha:lane, a place. Read them with the worktrees messages tool.\n");
+        assert_eq!(say_now(&two, "s1", false), "");
+        // A compacted context is told again, every unread message.
+        assert!(say_now(&two, "s1", true).starts_with("[worktrees] (main) has 3 new messages, from feat-codex, alpha:lane, a place."));
+        // Read in `messages`: nothing left to say, and nothing was acked here.
+        assert_eq!(say_now(&[], "s3", false), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Auto-clean's report is the engine's own words and is said whole, on
+    /// its own line; every other sender is only counted.
+    #[test]
+    fn an_auto_clean_report_keeps_its_line_beside_the_mail_count() {
+        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up place x."), msg("2", "feat-y", "SECRET")];
+        let n = mail_notices("(main)", &unread);
+        assert_eq!(n.len(), 2, "{n:?}");
+        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up place x")));
+        assert_eq!(n[1], Notice::Mail { to: "(main)".into(), msgs: vec![("2".into(), "feat-y".into())] });
+        assert!(mail_notices("(main)", &[]).is_empty());
+        let out = say(n, "s", false, None);
+        assert_eq!(out.lines().count(), 2, "{out}");
+        assert!(!out.contains("SECRET"), "{out}");
     }
 
     #[test]

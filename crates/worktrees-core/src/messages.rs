@@ -84,6 +84,45 @@ pub fn is_send_label(line: &str) -> bool {
     }
 }
 
+/// How many senders [`senders_named`] names before "and N more".
+const NAMED: usize = 3;
+/// The longest sender [`shown_sender`] names as it is.
+pub const SENDER_MAX: usize = 80;
+
+/// A sender as a line that carries no message text names it (the engine's
+/// wake lines, the lane-notice hook's note): an address of plain characters,
+/// cut short; anything else is "a place". A `from` is what the poster's server
+/// resolved, but a slug is whatever a directory was called, so it is shown
+/// only when it cannot carry anything but an address.
+pub fn shown_sender(from: &str) -> String {
+    let ok = !from.is_empty() && from.chars().all(|c| c.is_ascii_alphanumeric() || "._:/()@~+-".contains(c));
+    if !ok {
+        return "a place".into();
+    }
+    if from.chars().count() > SENDER_MAX {
+        return format!("{}…", from.chars().take(SENDER_MAX).collect::<String>());
+    }
+    from.to_string()
+}
+
+/// `from`'s senders as one phrase, each once, in the order they first wrote:
+/// `a, b, c and 2 more`.
+pub fn senders_named(from: &[String]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for f in from.iter().map(|f| shown_sender(f)) {
+        if !names.contains(&f) {
+            names.push(f);
+        }
+    }
+    let more = names.len().saturating_sub(NAMED);
+    names.truncate(NAMED);
+    let mut who = names.join(", ");
+    if more > 0 {
+        who.push_str(&format!(" and {more} more"));
+    }
+    who
+}
+
 /// One message. `from` is whatever the POSTER's server resolved its own place
 /// to — never an argument a model supplied — so a reader can trust it as far as
 /// it trusts the machine.
