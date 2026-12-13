@@ -104,7 +104,11 @@ Seven lanes starting the same monorepo gate at once have locked a machine up.
   blocks until a place's agent goes idle or a message arrives. With no `to`, an
   answer (`reply_to`) goes back to its asker, and anything else to the nearest
   place above yours with an agent running (the lane that started yours, then
-  the next one up), else `(main)`; the reply says where it went.
+  the next one up), else `(main)`; the reply says where it went. Filing wakes
+  no place: read the reply's `note` for whether an agent runs there and will
+  see it. If it calls the agent idle, notify it the way the note says (Claude's
+  own `SendMessage` to the session it names; `send` for a Codex, pi or kimi
+  place). It also says when the app will wake an idle chat or conversation.
 - A place you create from your place is recorded as started by it
   (`list_places` shows `lineage`; yours lists it in `started`). From `(main)`
   nothing is recorded. Only `(main)` moves a lane in the tree (`adopt_place`).

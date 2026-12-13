@@ -795,16 +795,19 @@ impl WsMode {
             (None, None) => return Err("to is required: <project>:<slug>, or a chat's workspace:<ws>/<chat>".into()),
         };
         let me = self.address().text();
-        let (dir, to_key, shown) = if Address::claims(&to) {
+        let (dir, to_key, shown, act) = if Address::claims(&to) {
             let addr = Address::parse(&to).ok_or_else(|| format!("{to:?} is not a chat's address: workspace:<ws>/<chat>"))?;
             if addr.conv == c.id {
                 return Err("that is this chat: a report goes to another agent".into());
             }
             chats::sibling_at(&self.root, &self.ws, &addr)?;
-            (chats::inbox_at(&self.root, &addr.ws)?, addr.conv.clone(), addr.text())
+            let text = addr.text();
+            let act = super::chat_recipient_activity(&text, &addr.conv);
+            (chats::inbox_at(&self.root, &addr.ws)?, addr.conv.clone(), text, act)
         } else {
             let (name, project, slug) = self.place(w, c, &to, true)?;
-            (messages::dir(Path::new(&project.git_common)), slug.clone(), format!("{name}:{slug}"))
+            let act = super::recipient_activity(&project, &slug);
+            (messages::dir(Path::new(&project.git_common)), slug.clone(), format!("{name}:{slug}"), act)
         };
         let m = messages::post_into(&dir, &own, &me, &to_key, text, reply_to.as_deref(), None, messages::now_ms()).map_err(|e| {
             if ["reply_to", "text", "from ", "to "].iter().any(|p| e.starts_with(p)) {
@@ -813,13 +816,18 @@ impl WsMode {
                 format!("could not file the message for {shown}: {}", e.rsplit(": ").next().unwrap_or("the write was refused"))
             }
         })?;
+        // A chat's message never wakes another chat (`workspacewake`): the
+        // engine's rule answers it, so the note cannot drift from it.
+        let wake = if Address::claims(&to) { super::chat_wake(&m.from) } else { None };
+        let (recipient, said) = super::recipient_report(&act, &shown, wake);
         Ok(json!({
             "id": m.id,
             "from": m.from,
             "to": shown,
             "created": m.created,
             "reply_to": m.reply_to,
-            "note": "Filed. Its agent sees it with messages, or wakes from wait, and replies to this chat's address.",
+            "note": format!("Filed; it replies to this chat's address. {said}"),
+            "recipient": recipient,
         }))
     }
 
