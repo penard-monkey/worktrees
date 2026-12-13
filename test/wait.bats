@@ -132,3 +132,16 @@ setup() {
   [ "$status" -eq 75 ]
   grep -qF "no unread message for feat-m" <<<"$output"
 }
+
+@test "wait: with no --timeout it blocks until the report lands" {
+  run_wt new feat-m --no-tmux
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"report","arguments":{"text":"done later"}}}' > "$BATS_TEST_TMPDIR/late.jsonl"
+  # The lane reports three seconds after the wait starts.
+  ( sleep 3; cd "$REPO/.worktrees/feat-m" && "$WT_BIN" mcp < "$BATS_TEST_TMPDIR/late.jsonl" >/dev/null 2>&1 ) &
+  local t0=$SECONDS
+  run_wt wait feat-m --until message
+  [ "$status" -eq 0 ]
+  grep -qF "1 unread message for (main) from feat-m" <<<"$output"
+  [ $(( SECONDS - t0 )) -ge 2 ]
+  wait
+}

@@ -1383,8 +1383,10 @@ impl Server {
                  returns it without marking it read — call `messages` to take it. Returns \
                  {\"event\": \"timeout\"} after timeout_s (default 60, max 120, because MCP clients \
                  time tool calls out; while it waits it sends progress to a client that asked \
-                 for it, which keeps pi's 60s timeout from firing): call wait again in a loop \
-                 until it returns something else. Right after handing a place a task its agent may not have started yet, \
+                 for it, which keeps pi's 60s timeout from firing): call wait again until it \
+                 returns something else. To wait out a lane's whole run, run `worktrees wait <slug> \
+                 --until message` in a background shell instead: it has no cap, exits when the lane \
+                 reports, and leaves this server free. Right after handing a place a task its agent may not have started yet, \
                  so an immediate idle can be the old turn — asking the peer to `report` and \
                  waiting for the message is the reliable handshake. While it waits it holds this \
                  server's stdio loop, so your other calls to this server queue behind it for up \
@@ -2490,7 +2492,8 @@ impl Server {
                         let mut out =
                             run_op_full(&target, self.launched_by.clone(), from, CREATE_REFUSED_NOTE, move |p, ui| ops::cmd_new(p, ui, &args));
                         if brief_given(&a) {
-                            subscribe_line(&mut out, &target, &branch.replace('/', "-"), &lane_harness(&a), CREATE_REFUSED_NOTE);
+                            let lane = branch.replace('/', "-");
+                            subscribe_line(&mut out, &target, &lane, &format!("{pn}:{lane}"), &lane_harness(&a), CREATE_REFUSED_NOTE);
                         }
                         if reused {
                             if let Some(c) = out["content"].as_array_mut() {
@@ -2543,6 +2546,7 @@ impl Server {
                 }
                 let briefed = brief.is_some();
                 let lane_slug = slug.clone();
+                let lane_addr = foreign.as_deref().map_or_else(|| slug.clone(), |pn| format!("{pn}:{slug}"));
                 let req = ops::OpenRequest {
                     name: slug,
                     ai: provider,
@@ -2557,7 +2561,7 @@ impl Server {
                 // with the host's reach.
                 let mut out = run_op_with(&project, self.launched_by.clone(), OPEN_REFUSED_NOTE, move |p, ui| ops::open_place(p, ui, &req));
                 if briefed {
-                    subscribe_line(&mut out, &project, &lane_slug, &lane_harness(&a), OPEN_REFUSED_NOTE);
+                    subscribe_line(&mut out, &project, &lane_slug, &lane_addr, &lane_harness(&a), OPEN_REFUSED_NOTE);
                 }
                 // Core's warning names the CLI; say the tools too.
                 let skipped = out["content"][0]["text"].as_str().is_some_and(|t| t.contains(ops::BRIEF_SKIPPED));
@@ -2817,7 +2821,7 @@ impl Server {
             c.push(serde_json::json!({ "type": "text", "text": say }));
         }
         if let Some(s) = &done.started {
-            subscribe_line(&mut out, project, &s.slug, harness, PLAN_REFUSED_NOTE);
+            subscribe_line(&mut out, project, &s.slug, &s.slug, harness, PLAN_REFUSED_NOTE);
         }
         out
     }
@@ -2978,7 +2982,8 @@ impl Server {
                     }),
                     None => serde_json::json!({
                         "event": "timeout", "slug": slug, "activity": last, "waited_s": waited,
-                        "note": "still busy — call wait again to keep waiting",
+                        "note": "still busy — call wait again to keep waiting, or run `worktrees wait <slug>` in a \
+                                 background shell, which has no cap and leaves this server free",
                     }),
                 };
                 // A lane that is idle because its turn FAILED did not finish: say so.
@@ -3016,7 +3021,8 @@ impl Server {
                     })),
                     None => answer(serde_json::json!({
                         "event": "timeout", "place": me.slug, "waited_s": waited,
-                        "note": "nothing yet — call wait again to keep waiting",
+                        "note": "nothing yet — call wait again to keep waiting, or run `worktrees wait <slug> --until \
+                                 message` in a background shell, which has no cap and leaves this server free",
                     })),
                 }
             }
@@ -3745,7 +3751,8 @@ impl Server {
         let mut out = self.run_new_here(args);
         if brief_given(a) {
             if let Ok(project) = self.proj() {
-                subscribe_line(&mut out, project, &branch.replace('/', "-"), &lane_harness(a), CREATE_REFUSED_NOTE);
+                let lane = branch.replace('/', "-");
+                subscribe_line(&mut out, project, &lane, &lane, &lane_harness(a), CREATE_REFUSED_NOTE);
             }
         }
         self.say_waiting_items(&mut out, branch);
@@ -4251,7 +4258,11 @@ fn lane_harness(a: &serde_json::Value) -> String {
 /// that never reports is a miss only the caller can prevent by subscribing, so
 /// the launch says so at the moment it matters. A refused launch (`refused`
 /// is the note core adds then) started nothing and gets no line.
-fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, harness: &str, refused: &str) {
+///
+/// `addr` is how the CALLER names the lane: its slug, or `<project>:<slug>`
+/// for a lane started in another project, which is also the `from` its
+/// reports carry back here.
+fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, addr: &str, harness: &str, refused: &str) {
     if out["isError"].as_bool() == Some(true) || out["content"].as_array().is_some_and(|c| c.iter().any(|b| b["text"].as_str().is_some_and(|t| t.contains(refused)))) {
         return;
     }
@@ -4264,8 +4275,11 @@ fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, ha
         )
     } else {
         format!(
-            "To hear when '{slug}' finishes: wait {{ slug: \"{slug}\", until: \"idle\" }}, or read messages, which lists any \
-             lane that finished without reporting (unreported_finishes); place_status shows it as unreported_finish."
+            "To hear when '{addr}' finishes, run `worktrees wait {addr} --until message` in a background shell now (Claude: \
+             run_in_background): it exits when the lane reports, and its exit wakes you (`--until idle` exits when it stops \
+             working instead). Do not loop MCP wait for this: it returns within {WAIT_MAX_S} s and holds this server's other \
+             calls while it waits. messages also lists any lane that finished without reporting (unreported_finishes); \
+             place_status shows it as unreported_finish."
         )
     };
     if let Some(c) = out["content"].as_array_mut() {
@@ -5653,22 +5667,27 @@ mod tests {
         let last = |v: &serde_json::Value| v["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
 
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut out, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
         let say = last(&out);
         let session = project.session_name("docs-x");
         assert!(say.contains(&format!("SendMessage to \"{session}\" with notify_when_idle: true")), "{say}");
         assert!(say.contains("unreported_finish"), "{say}");
 
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "codex", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut out, &project, "docs-x", "docs-x", "codex", CREATE_REFUSED_NOTE);
         let say = last(&out);
-        assert!(say.contains("wait {") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+        assert!(say.contains("run `worktrees wait docs-x --until message` in a background shell"), "{say}");
+        assert!(say.contains("Do not loop MCP wait") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+        // A lane started in another project is named as its reports name it.
+        let mut out = ok();
+        subscribe_line(&mut out, &project, "docs-x", "beta:docs-x", "pi", CREATE_REFUSED_NOTE);
+        assert!(last(&out).contains("`worktrees wait beta:docs-x --until message`"), "{}", last(&out));
 
         let mut failed = serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "no" }] });
-        subscribe_line(&mut failed, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut failed, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
         assert_eq!(failed["content"].as_array().unwrap().len(), 1, "a failed launch started no lane");
         let mut refused = serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": format!("made it. {CREATE_REFUSED_NOTE}") }] });
-        subscribe_line(&mut refused, &project, "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut refused, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
         assert_eq!(refused["content"].as_array().unwrap().len(), 1, "a refused launch started no agent to subscribe to");
 
         assert!(brief_given(&serde_json::json!({ "brief": "x" })) && !brief_given(&serde_json::json!({})));
@@ -6188,6 +6207,8 @@ mod tests {
         let mut main = server_in(&sc.root, &sc.root, false);
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("timeout"));
+        // A timeout names the wait with no cap, so a loop of this one is not the plan.
+        assert!(w["note"].as_str().is_some_and(|n| n.contains("`worktrees wait <slug> --until message` in a background shell")), "{w}");
         call(&mut feat, "report", serde_json::json!({ "text": "ready for review" }));
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("message"));

@@ -63,6 +63,14 @@ pub const COMMIT_IDENTITY: &str = "A repository with no `user.email` of its own:
 owner which name and email its commits are by and set them in that repository (`git config user.name …`, \
 `git config user.email …`), never the global config; never commit with the global identity.";
 
+/// How an orchestrator hears of a lane's finish (`fix/codex-report-reaches-main`),
+/// in `rules_text()`: a Codex, pi or kimi lane has no `notify_when_idle`, and
+/// a loop of MCP `wait` returns every two minutes while holding the server's
+/// other calls. NOT part of `HEAD` (Codex's cut).
+pub const WAIT: &str = "To hear when a lane you started finishes: for a Claude lane, SendMessage its session with \
+notify_when_idle; for a Codex, pi or kimi lane, run `worktrees wait <slug> --until message` in a background shell, which \
+exits when the lane reports, rather than looping MCP wait.";
+
 /// The user's ideas as MCP tools (`feat/ideas-mcp-tools`), in `rules_text()`:
 /// who reads and who writes. The MCP server enforces it; this says the tools
 /// are there to an agent whose client defers tool schemas. NOT part of `HEAD`.
@@ -131,14 +139,16 @@ pub const SKILL_MD: &str = include_str!("guidance/SKILL.md");
 /// 9: subscribe to a lane when you start it; a lane reports before it stops.
 /// 10: a plan's work item is started or linked through the plan, from (main).
 /// 11: commit identity: ask the owner before a repository's first commit.
-pub const VERSION: u32 = 11;
+/// 12: `worktrees wait` in a background shell for a Codex, pi or kimi lane;
+///     unread messages named at the next prompt.
+pub const VERSION: u32 = 12;
 
 /// The rule plus where the how-to lives, for the channels that take a prompt
 /// rather than a skill (pi's `--append-system-prompt`, Codex's
 /// `developer_instructions`). One line, so it survives any first-line cut.
 pub fn rules_text() -> String {
     format!(
-        "{HEAD} {HEAVY} {LANES} {COMMIT_IDENTITY} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between places, finishing \
+        "{HEAD} {HEAVY} {LANES} {COMMIT_IDENTITY} {WAIT} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between places, finishing \
          and releasing from a place), use the worktrees skill if you have it, or run `worktrees guide`. {IMAGE_RULE}"
     )
 }
@@ -1414,6 +1424,19 @@ mod tests {
         assert!(fin.contains(COMMIT_IDENTITY), "{fin}");
         assert!(COMMIT_IDENTITY.contains("never the global config") && COMMIT_IDENTITY.contains("`git config user.email …`"), "{COMMIT_IDENTITY}");
         assert!(!HEAD.contains("user.email"), "HEAD must stay inside Codex's cut");
+    }
+
+    /// How to hear of a Codex, pi or kimi lane's finish: the CLI wait in a
+    /// background shell, in the always-on line and in the skill.
+    #[test]
+    fn the_rules_line_and_the_skill_say_to_wait_in_a_background_shell() {
+        let r = rules_text();
+        assert!(r.contains(WAIT) && !r.contains('\n'), "{r}");
+        assert!(WAIT.contains("worktrees wait <slug> --until message") && WAIT.contains("background shell"), "{WAIT}");
+        let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
+        for needle in ["run `worktrees wait <slug> --until message` in a background shell", "Do not loop MCP `wait`", "at your next prompt (Claude)"] {
+            assert!(skill.contains(needle), "{needle}");
+        }
     }
 
     /// The ideas tools: who reads and who writes, in the always-on line and in

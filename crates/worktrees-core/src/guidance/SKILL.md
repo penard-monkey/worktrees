@@ -60,7 +60,11 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   terminal reaches nobody. A lane that finishes without a `report` is also
   named at your next prompt (Claude) and in `messages` / `place_status`
   (`unreported_finish`), but that is the backstop, not the plan. For a Codex,
-  pi or kimi lane, `wait` on its place.
+  pi or kimi lane, run `worktrees wait <slug> --until message` in a background
+  shell (Claude: `run_in_background`): it exits when the lane reports, and its
+  exit wakes you (`--until idle` exits when the lane stops working instead).
+  Do not loop MCP `wait` for this: it returns within two minutes and holds
+  your worktrees server's other calls while it waits.
 - A brief never grants what the user did not say. Tell a lane to push, open a
   PR, merge, release, deploy or upload only when the user asked THAT lane to,
   and quote their words in the brief. Never hand a lane credentials (another
@@ -108,8 +112,13 @@ Seven lanes starting the same monorepo gate at once have locked a machine up.
   runs in the place's own session and no agent reports on it — typed there
   by hand, most likely. Ask the user what it is; do not type into it, and do
   not take it for idle (`wait` keeps waiting on it).
-- `report` posts a message from your place; `messages` reads yours; `wait`
-  blocks until a place's agent goes idle or a message arrives. With no `to`, an
+- `report` posts a message from your place; `messages` reads yours (and marks
+  them read); MCP `wait` blocks until a place's agent goes idle or a message
+  arrives, for at most two minutes. `worktrees wait <slug> [--until
+  idle|message] [--timeout <secs>]` is the same wait with no cap, for a shell:
+  exit 0 when it holds, 75 on the timeout, 2 when refused. Unread messages to
+  your place are named, by count and sender, at your next prompt (Claude);
+  read them with `messages`. With no `to`, an
   answer (`reply_to`) goes back to its asker, and anything else to the nearest
   place above yours with an agent running (the lane that started yours, then
   the next one up), else `(main)`; the reply says where it went. Filing wakes
@@ -132,8 +141,9 @@ Only when your worktrees server offers `list_projects` (the user turned
 cross-project reach on):
 
 - `list_projects` shows the user's other registered projects and their
-  places. Address one as `<project>:<slug>`; `place_status`, `wait` and
-  `report` take that form. `list_places` stays this repository.
+  places. Address one as `<project>:<slug>`; `place_status`, `wait` (MCP and
+  `worktrees wait`) and `report` take that form. `list_places` stays this
+  repository.
 - Those places belong to other repositories. Do not edit their trees; hand
   work over by `report`-ing to their agents.
 - A message whose `from` reads `<project>:<slug>` came from an agent in
