@@ -32,6 +32,10 @@ it). Without worktrees installed, ignore this section.
   Branch work you did yourself, in your own place: push and open the PR from it.
   After it merges, remove the place or park it on a fresh `<place>-next`
   branch. At the end of a work stream, run the `close-out` skill.
+- **A repository with no `user.email` of its own:** before its first commit,
+  ask the owner which name and email its commits are by and set them in that
+  repository (`git config user.name …`, `git config user.email …`), never the
+  global config; never commit with the global identity.
 - **Never touch:** another place's working tree, a branch checked out in
   another worktree, a harness's own state files (`~/.claude.json`), or a
   running app you did not start.

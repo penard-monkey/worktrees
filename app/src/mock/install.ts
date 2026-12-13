@@ -1294,7 +1294,7 @@ const mockAgentRepos: Record<string, MockAgentReport> = {
 // cautious-barnacle has none yet (the apply path); a project not listed reads as
 // current, so the default sheet shows nothing to do.
 type MockRulesFound = { state: string; version: number | null; detail?: string };
-const MOCK_RULES_VERSION = 1;
+const MOCK_RULES_VERSION = 2; // core `rules::VERSION`
 const mockRules: Record<string, { block: MockRulesFound; skill: MockRulesFound; config: boolean; blocked: string | null }> = {
   [CDV_ROOT]: { block: { state: "absent", version: null }, skill: { state: "absent", version: null }, config: false, blocked: null },
   [WT_ROOT]: { block: { state: "outdated", version: 0 }, skill: { state: "foreign", version: null }, config: true, blocked: null },

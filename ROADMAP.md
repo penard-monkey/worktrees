@@ -854,7 +854,7 @@ this repo's settings in `.claude/close-out.md`).
   way, and assert every `rules-*` fixture gets the same answer from both.
   _From: [2026-10-15 project-rules](docs/sessions/2026-10-15-project-rules/summary.md)_
 
-- **Rules block v2: say `tmux -L <name>` under "Never touch".** The managed
+- **Rules block v3: say `tmux -L <name>` under "Never touch".** The managed
   block (`crates/worktrees-core/src/guidance/rules-block.md`) lists another
   place's tree, a shared branch, `~/.claude.json` and a running app, but not
   the user's tmux server. Inside a lane `$TMUX` is set, so a bare `tmux …`
@@ -862,26 +862,27 @@ this repo's settings in `.claude/close-out.md`).
   `kill-server` took every session down (AGENTS.md, the `-L` note). Launched
   sessions get it from the per-launch `worktrees` skill; a hand-started
   session reading only the block does not. Bumping the block's text is a
-  version bump: every repo carrying v1 reads `outdated` until re-applied.
+  version bump: every repo carrying v2 reads `outdated` until re-applied
+  (v2 went to the commit-identity rule, alone).
   _From: review of #496 (2026-10-15)._
 
-- **Rules block v2: one wording for where planning files live.** The block
+- **Rules block v3: one wording for where planning files live.** The block
   says plans are in `.planning/` inside each place; this repo's AGENTS.md
   ("Planning docs") and `.claude/close-out.md` say the three ROOT files,
   which is what `planning-with-files` writes. Both are gitignored and the
   close-out skill tars whichever exists, so nothing breaks, but two
   documents in one file now name two places. The block should say "either
   layout" (or the generator should pick the one `planning-with-files`
-  uses). Same version-bump cost as above; do both in one v2.
+  uses). Same version-bump cost as above; do both in one v3.
   _From: review of #496 (2026-10-15)._
 
-- **Rules block v2: plan work starts through the plan.** A project's
+- **Rules block v3: plan work starts through the plan.** A project's
   `worktrees mcp` now lists its items in the user's plans (`plan_items`) and
   lets `(main)` start or link them (`plan_start_work`, `create_worktree`'s
   `plan_item`, `plan_link_work`). Launched sessions are told so by
   `guidance::PLANS` (in `rules_text()`, the skill and (main)'s MCP
   instructions); a hand-started session reading only the managed block is
-  not. Left out of v1 for the version-bump cost above; add it to the same v2.
+  not. Left out for the version-bump cost above; add it to the same v3.
   _From: feat/main-starts-plan-items (2026-12-12)._
 
 - **pi has no composer reader, so "Ask (main)" on a pi orchestrator checks

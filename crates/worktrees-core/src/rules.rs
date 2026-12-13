@@ -29,7 +29,15 @@ use serde::Serialize;
 /// Bumped when what the pack tells agents changes enough to re-ask every
 /// project (the app's nudge fingerprints on it). A wording fix does not bump
 /// it — an apply still picks the wording up, but nothing asks.
-pub const VERSION: u32 = 1;
+///
+/// A NEW RULE always bumps it, because the version is also what keeps an
+/// older worktrees from taking the rule back out: `judge` reads a block
+/// stamped above its own `VERSION` as `Newer` and leaves it alone, while one
+/// stamped at its own version with other words reads `Outdated`, which its
+/// apply would replace with its older text.
+/// 2: commit identity: ask the owner before a repository's first commit,
+///    never commit with the global identity (the owner, after #799).
+pub const VERSION: u32 = 2;
 
 pub const BLOCK_BODY: &str = include_str!("guidance/rules-block.md");
 pub const CLOSE_OUT_SKILL: &str = include_str!("guidance/close-out/SKILL.md");
@@ -101,12 +109,18 @@ fn parse_stamp(rest: &str) -> Option<(u32, String)> {
 /// which replaces EDITED text, can never downgrade it. Line endings are
 /// compared as LF: a repository that commits CRLF has not edited anything.
 fn judge(version: u32, recorded: &str, body: &str, shipped: &str) -> State {
+    judge_as(VERSION, version, recorded, body, shipped)
+}
+
+/// [`judge`] as a worktrees that writes version `own` would: the seam a test
+/// uses to ask what an OLDER binary makes of what this one writes.
+fn judge_as(own: u32, version: u32, recorded: &str, body: &str, shipped: &str) -> State {
     let body = lf(body);
-    if version > VERSION {
+    if version > own {
         State::Newer
     } else if hash(&body) != recorded {
         State::Edited
-    } else if version == VERSION && body == shipped {
+    } else if version == own && body == shipped {
         State::Current
     } else {
         State::Outdated
@@ -783,7 +797,7 @@ mod tests {
         assert_eq!(block_state(Some(&text)).state, State::Outdated);
         let new = with_block(&text);
         assert_eq!(block_state(Some(&new)).state, State::Current);
-        assert!(new.starts_with("# Top\n\n<!-- worktrees:rules v1"), "{new}");
+        assert!(new.starts_with(&format!("# Top\n\n<!-- worktrees:rules v{VERSION} ")), "{new}");
         assert!(new.ends_with("<!-- worktrees:rules end -->\n\n## After\nmine\n"), "{new}");
         assert!(!new.contains("old words"));
     }
@@ -866,6 +880,67 @@ mod tests {
         assert!(CLOSE_OUT_CONFIG.contains("{project}"));
     }
 
+    /// The block's text and markup out of the way: what a reader is told.
+    fn words(md: &str) -> String {
+        md.replace("**", "").split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The commit-identity rule (the owner's "Add it", after #799) is in the
+    /// block in the approved words, as its own bullet between Finishing and
+    /// Never touch, and they are the same words every launch gets.
+    #[test]
+    fn the_block_carries_the_commit_identity_rule() {
+        let said = words(BLOCK_BODY);
+        assert!(said.contains(crate::guidance::COMMIT_IDENTITY), "{said}");
+        assert!(crate::guidance::COMMIT_IDENTITY.starts_with("A repository with no `user.email` of its own: before its first commit, ask the owner"));
+        assert!(crate::guidance::COMMIT_IDENTITY.ends_with("never the global config; never commit with the global identity."));
+        let bullet = BLOCK_BODY.find("\n- **A repository with no `user.email` of its own:**").expect("its own bullet");
+        assert!(BLOCK_BODY.find("\n- **Finishing:**").unwrap() < bullet, "after Finishing");
+        assert!(bullet < BLOCK_BODY.find("\n- **Never touch:**").unwrap(), "before Never touch");
+    }
+
+    /// The block every repository got from v1 (as v0.61.0 shipped it; its hash
+    /// is the one their markers carry).
+    const V1_BODY: &str = include_str!("../tests/fixtures/rules-block/v1.md");
+
+    fn v1_block() -> String {
+        format!("{BEGIN}v1 sha={} — managed by `worktrees rules apply`; edit outside this block, or it stops updating -->\n{V1_BODY}{END}\n", hash(V1_BODY))
+    }
+
+    /// A repository holding the v1 block, untouched since it was applied,
+    /// reads OUTDATED — never "edited by hand" — and says v1 → v2 (or later); apply
+    /// replaces it with the current block, the user's text around it kept.
+    /// A v1 block someone DID edit still reads edited.
+    #[test]
+    fn the_v1_block_reads_outdated_not_edited() {
+        assert_eq!(hash(V1_BODY), "69a0c1c2dd742cb8", "the fixture is v1's text exactly");
+        assert!(!words(V1_BODY).contains(crate::guidance::COMMIT_IDENTITY));
+        let text = format!("# Ours\n\n{}\n## After\nmine\n", v1_block());
+        let f = block_state(Some(&text));
+        assert_eq!((f.state.clone(), f.version), (State::Outdated, Some(1)), "{f:?}");
+        assert!(VERSION > 1, "a new rule bumps the version");
+        assert_eq!(state_words(&f), format!("outdated (v1 → v{VERSION}) — `worktrees rules apply` updates it"));
+        assert_eq!(verb(&f), format!("update (v1 → v{VERSION})"));
+        let applied = with_block(&text);
+        assert_eq!(block_state(Some(&applied)).state, State::Current);
+        assert!(words(&applied).contains(crate::guidance::COMMIT_IDENTITY));
+        assert!(applied.starts_with(&format!("# Ours\n\n<!-- worktrees:rules v{VERSION} ")) && applied.ends_with("<!-- worktrees:rules end -->\n\n## After\nmine\n"), "{applied}");
+
+        let edited = text.replace("Never `git worktree add`", "Sometimes `git worktree add`");
+        assert_eq!(block_state(Some(&edited)).state, State::Edited);
+    }
+
+    /// Why the new rule bumps the version: a worktrees still on v1 reads the
+    /// v2 block as NEWER and leaves it alone. At the same version it would
+    /// read the new words as outdated and its apply would take the rule out.
+    #[test]
+    fn an_older_worktrees_leaves_the_new_block_alone() {
+        let ours = find_block(&block()).unwrap().unwrap();
+        assert!(ours.version > 1, "a new rule bumps the version");
+        assert_eq!(judge_as(1, ours.version, &ours.sha, &ours.body, V1_BODY), State::Newer);
+        assert_eq!(judge_as(1, 1, &ours.sha, &ours.body, V1_BODY), State::Outdated, "what an unbumped stamp would invite");
+    }
+
     fn sh(dir: &std::path::Path, args: &[&str]) -> String {
         let o = std::process::Command::new("git").arg("-C").arg(dir).args(args)
             .env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t")
@@ -931,7 +1006,7 @@ mod tests {
         assert!(sh(&repo, &["ls-remote", "origin", "agent-instructions"]).is_empty(), "nothing was pushed");
         let b = "agent-instructions";
         let agents = sh(&repo, &["show", &format!("{b}:AGENTS.md")]);
-        assert!(agents.starts_with("# Our rules\nbe kind\n\n<!-- worktrees:rules v1"), "{agents}");
+        assert!(agents.starts_with(&format!("# Our rules\nbe kind\n\n<!-- worktrees:rules v{VERSION} ")), "{agents}");
         assert_eq!(sh(&repo, &["show", &format!("{b}:CLAUDE.md")]), agentfiles::STUB.trim_end());
         assert!(sh(&repo, &["show", &format!("{b}:{SKILL_PATH}")]).starts_with("---\nname: close-out"));
         assert!(sh(&repo, &["show", &format!("{b}:{CONFIG_PATH}")]).contains("# close-out overrides — myproj"));
