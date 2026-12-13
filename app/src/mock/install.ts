@@ -1655,10 +1655,10 @@ const MOCK_TALL_SCRIPT = [
 ].join("\n");
 function mockToolTurns(now: number, place: string, harness: string): MockTurn[] {
   let calls = 0;
-  const tool = (at: number, name: string, summary?: string, failed?: boolean, input?: unknown) => {
+  const tool = (at: number, name: string, summary?: string, failed?: boolean, input?: unknown, blocked?: { by: string; reason?: string }) => {
     const call_id = `toolu_mock_${harness}_${++calls}`;
     if (input !== undefined) mockCallInputs.set(call_id, { tool: name, input });
-    return { kind: "tool", at, name, call_id, ...(summary ? { summary } : {}), ...(failed ? { failed: true } : {}), ...(input !== undefined ? { detail: true } : {}) };
+    return { kind: "tool", at, name, call_id, ...(summary ? { summary } : {}), ...(failed || blocked ? { failed: true } : {}), ...(blocked ? { blocked } : {}), ...(input !== undefined ? { detail: true } : {}) };
   };
   const text = (at: number, t: string) => ({ kind: "text", at, text: t });
   const turn = (at: number, user: string, steps: Record<string, unknown>[]): MockTurn => ({
@@ -1714,6 +1714,7 @@ function mockToolTurns(now: number, place: string, harness: string): MockTurn[] 
       tool(now - 117, "mcp__claude-in-chrome__browser_batch", undefined, false, { tabId: 7, steps: [{ action: "navigate", url: "https://example.com/release" }, { action: "screenshot" }], note: "first line\nsecond line" }),
       tool(now - 110, "mcp__claude_ai_Tavily__tavily_search", undefined, false, { query: "codex-cli 0.160.1 release notes", max_results: 5 }),
       tool(now - 105, "mcp__x__ping"),
+      tool(now - 104, "mcp__worktrees__create_worktree", undefined, true, undefined, { by: "auto-mode", reason: "destructive_or_unwanted_actions" }),
       text(now - 100, "It renders. The notes are linked from the page."),
     ]),
   ];
