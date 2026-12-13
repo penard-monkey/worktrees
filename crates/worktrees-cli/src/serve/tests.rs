@@ -1207,22 +1207,73 @@ fn b64(v: &Value) -> Vec<u8> {
     out
 }
 
+/// The reply to request `id`, past any channel frame that comes first. Only
+/// for helpers that do not test the order: the order a reply and its
+/// channel's data arrive in is
+/// `a_reply_comes_before_what_its_channel_sends_after_its_body`'s to assert.
+fn reply_to(ws: &mut WebSocket<TcpStream>, id: &Value, wait: Duration) -> Value {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let f = frame(ws, left.max(Duration::from_millis(1))).unwrap_or_else(|| panic!("no reply to {id} in {wait:?}"));
+        if f.get("id") == Some(id) {
+            return f;
+        }
+    }
+}
+
 /// Open dock shell `index` of the scratch repo on `channel` and leave it
 /// quiet: a prompt that paints late would be indistinguishable from an echo.
 fn open_quiet_shell(ws: &mut WebSocket<TcpStream>, repo: &str, index: u32, channel: u64) -> u64 {
-    let r = rpc(
-        ws,
-        json!(1000 + index),
-        "shell_open",
-        json!({ "repo": repo, "slug": "(main)", "index": index, "cols": 80, "rows": 24, "onBytes": format!("__CHANNEL__:{channel}") }),
-    );
+    let id = json!(1000 + index);
+    send(ws, id.clone(), "shell_open", json!({ "repo": repo, "slug": "(main)", "index": index, "cols": 80, "rows": 24, "onBytes": format!("__CHANNEL__:{channel}") }));
+    let r = reply_to(ws, &id, Duration::from_secs(10));
     let gen = r["ok"]["gen"].as_u64().unwrap_or_else(|| panic!("shell_open: {r}"));
     drain(ws, Duration::from_millis(1500));
     // An empty prompt, so nothing the shell paints can be mistaken for input.
     let line: Vec<u8> = b"PS1=''\r".to_vec();
-    rpc(ws, json!(1100 + index), "shell_write", json!({ "repo": repo, "slug": "(main)", "index": index, "data": line }));
+    let id = json!(1100 + index);
+    send(ws, id.clone(), "shell_write", json!({ "repo": repo, "slug": "(main)", "index": index, "data": line }));
+    reply_to(ws, &id, Duration::from_secs(10));
     drain(ws, Duration::from_millis(1500));
     gen
+}
+
+/// **A reply comes before what its channel sends after its body.** A
+/// `shell_open` answer is queued the moment the body returns, from the
+/// body's own thread, so the shell's first prompt — which its pty reader
+/// sends once the shell has started — always comes after it, as it did
+/// before replies could wait. The iOS app, `worktrees remote call` and these
+/// tests count on that. When every reply took a hop through the runtime
+/// first, a busy runtime let the prompt go ahead of it (a gate run,
+/// 2026-12-12); `reply_hop` makes that hop slow on purpose, which only a
+/// reply that must WAIT takes.
+#[test]
+fn a_reply_comes_before_what_its_channel_sends_after_its_body() {
+    std::env::set_var("SHELL", "/bin/sh");
+    let mut b = BUDGETS;
+    b.loopback.reply_hop = Duration::from_secs(3);
+    let l = live_budgeted("replyfirst", b);
+    let repo = scratch_repo("replyfirst");
+    let repo_s = repo.to_string_lossy().into_owned();
+    let mut ws = client(&l);
+    send(&mut ws, json!(1), "shell_open", json!({ "repo": repo_s, "slug": "(main)", "index": 0, "cols": 80, "rows": 24, "onBytes": "__CHANNEL__:9" }));
+    let first = frame(&mut ws, Duration::from_secs(10)).expect("a frame after shell_open");
+    assert_eq!(first.get("id"), Some(&json!(1)), "the first frame after shell_open is its reply: {first}");
+    assert!(first["ok"]["gen"].as_u64().is_some(), "{first}");
+    // And there WAS something that could have gone first: the prompt.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let painted = loop {
+        match frame(&mut ws, Duration::from_millis(500)) {
+            Some(f) if f["channel"] == json!(9) && f.get("data").is_some() => break true,
+            _ if std::time::Instant::now() > deadline => break false,
+            _ => {}
+        }
+    };
+    assert!(painted, "the shell painted nothing on its channel, so the order was never tested");
+    send(&mut ws, json!(2), "close_shell_session", json!({ "repo": repo_s, "slug": "(main)", "index": 0, "keepCwd": false }));
+    reply_to(&mut ws, &json!(2), Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(&repo);
 }
 
 /// **The keystroke order.** 60 single-byte writes to one dock shell, sent
@@ -4179,6 +4230,36 @@ fn devices_cannot_take_the_bodies_the_desk_needs() {
     assert_eq!(replies(&mut phone, 2).len(), 2);
 }
 
+/// **A device that stops reading holds no body another device needs.** A
+/// reply that waits for room in its outbox has already run its body, so it
+/// gives the host-wide remote body slot back and waits on the runtime, not
+/// on a blocking thread; it keeps only its own device's in-flight slots.
+/// Here the phone asks for sixteen 4 MB replies (64 MB, past what the
+/// kernel's loopback buffers take) and reads none: the writer stops, the
+/// rest wait. While the waits held their bodies (the first cut of
+/// `fix/chat-image-unreadable-frame`), the tablet was `busy` for as long as
+/// the phone trickled a frame a minute.
+#[test]
+fn a_device_that_stops_reading_holds_no_body_another_device_needs() {
+    let mut b = BUDGETS;
+    b.remote_bodies = 3;
+    let l = live_budgeted("slowbodies", b);
+    as_device(&l, "phone");
+    let mut phone = client(&l);
+    as_device(&l, "tablet");
+    let mut tablet = client(&l);
+    for i in 0..16 {
+        send(&mut phone, json!(i), seams::SLEEP, json!({ "pad": 4_000_000 }));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let t = rpc(&mut tablet, json!(9), seams::SLEEP, json!({ "ms": 1 }));
+    assert_eq!(t["ok"], json!(1), "the tablet is served while the phone's replies wait: {t}");
+    let mut desk = client(&l);
+    assert!(rpc(&mut desk, json!(1), "get_settings", json!({})).get("ok").is_some(), "and the desk");
+    drop(phone);
+}
+
 /// **A device's connections are capped.** The third connection of a device
 /// allowed two is closed once it has authenticated; another device and the
 /// desk still get in.
@@ -4428,38 +4509,137 @@ fn a_stream_that_outruns_its_reader_ends_and_the_connection_lives() {
     let _ = std::fs::remove_dir_all(&repo);
 }
 
-/// **A reply into a full outbox closes the connection.** Fifty changelogs
-/// (~220 KB each) asked for and never read: the queue passes its budget, and
-/// the reply that arrives then ends the connection rather than wait in
-/// memory. Under the old unbounded queue all fifty were delivered.
+/// A PNG `check_image` reads as 2400×1600 (the header is all it reads),
+/// `len` bytes long, the rest pseudo-random: an agent's render, as far as
+/// serve can tell, and incompressible like one.
+fn big_png(path: &std::path::Path, len: usize, seed: u64) -> Vec<u8> {
+    let mut b = Vec::with_capacity(len + 8);
+    b.extend_from_slice(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
+    b.extend_from_slice(&2400u32.to_be_bytes());
+    b.extend_from_slice(&1600u32.to_be_bytes());
+    b.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut x = seed | 1;
+    while b.len() < len {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        b.extend_from_slice(&x.to_le_bytes());
+    }
+    b.truncate(len);
+    std::fs::write(path, &b).unwrap();
+    b
+}
+
+/// Every text frame until `n` replies have come or the socket ends: (the
+/// replies by id, whether it ended). Never panics on a close, so a test can
+/// say how far it got.
+fn replies_or_close(ws: &mut WebSocket<TcpStream>, n: usize, wait: Duration) -> (std::collections::HashMap<String, Value>, bool) {
+    let mut out = std::collections::HashMap::new();
+    ws.get_ref().set_read_timeout(Some(wait)).unwrap();
+    while out.len() < n {
+        match ws.read() {
+            Ok(Message::Text(t)) => {
+                let f: Value = serde_json::from_str(t.as_str()).unwrap_or_else(|e| panic!("a frame that is not JSON ({} bytes): {e}", t.len()));
+                if let Some(id) = f.get("id") {
+                    out.insert(id.to_string(), f);
+                }
+            }
+            Ok(_) => {}
+            Err(tokio_tungstenite::tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                return (out, false)
+            }
+            Err(_) => return (out, true),
+        }
+    }
+    (out, false)
+}
+
+/// **A burst of large replies reaches a client that reads them.** The chat
+/// shows an agent's six 2400×1600 renders at once: six `read_place_image`
+/// answers of 3–4 MB of JSON each, ~25 MB together, against an 8 MiB
+/// outbox. Each went into the queue only while less than the budget was
+/// queued, so the fourth found ~9.8 MB ahead of it and CLOSED the connection,
+/// every terminal on it too, its writer cut off mid-frame (2026-12-11:
+/// WebKit hands that cut frame to the page as a message, "JSON Parse error:
+/// Unterminated string"). A client that is reading is not a client that
+/// stopped: each reply waits for room, every one arrives whole, and the
+/// connection answers after.
 #[test]
-fn a_reply_into_a_full_outbox_closes_the_connection() {
+fn a_burst_of_large_image_replies_reaches_a_reading_client_whole() {
+    let l = live_budgeted("imgburst", BUDGETS);
+    let repo = scratch_repo("imgburst");
+    let dir = repo.join(".worktrees-attachments/agent");
+    std::fs::create_dir_all(&dir).unwrap();
+    let repo_s = repo.to_string_lossy().into_owned();
+    let mut want = Vec::new();
+    for i in 0..8u64 {
+        let name = format!(".worktrees-attachments/agent/render-{i}.png");
+        let bytes = big_png(&repo.join(&name), 2_500_000 + 60_000 * i as usize, i + 1);
+        want.push((name, bytes));
+    }
+    let mut ws = client(&l);
+    for (i, (p, _)) in want.iter().enumerate() {
+        send(&mut ws, json!(i), "read_place_image", json!({ "repo": repo_s, "slug": "(main)", "path": p }));
+    }
+    let (got, closed) = replies_or_close(&mut ws, want.len(), Duration::from_secs(20));
+    assert!(!closed && got.len() == want.len(), "{} of {} image replies came before the connection {}", got.len(), want.len(), if closed { "closed" } else { "went quiet" });
+    for (i, (p, bytes)) in want.iter().enumerate() {
+        let r = &got[&i.to_string()];
+        assert_eq!(r["ok"]["b64"].as_str().map(str::len), Some(bytes.len().div_ceil(3) * 4), "{p}: {}", r.get("err").unwrap_or(&Value::Null));
+        assert!(r["ok"]["b64"].as_str() == Some(worktrees_api::files::b64_encode(bytes).as_str()), "{p}: the bytes on disk");
+    }
+    assert!(rpc(&mut ws, json!("after"), "get_settings", json!({})).get("ok").is_some(), "the connection lives");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+/// **A client that stops reading is closed once its replies stall.** Sixteen
+/// 4 MB image replies (64 MB, far past what the kernel's loopback buffers
+/// take: 0.7 MiB on macOS, 2 MiB on Linux even with `tcp_rmem` raised to
+/// 32 MiB, measured) asked for and never read: the writer stops, every reply
+/// waits for room, and the first to wait the stall with nothing written ends
+/// the connection, as a reply into a full queue used to at once.
+///
+/// The client reads NOTHING until serve has decided, which its audit record
+/// says. The first cut slept 2 s and then read, and on both CI runners
+/// (2026-12-12) the sixteen bodies — a 3 MB read and encode each, in a debug
+/// build — were not done by then: 0.6 s here, 7.5 s starved under
+/// `taskpolicy -b`, measured. A client that is reading by the time the
+/// replies exist is a client that reads, which serve rightly does not close,
+/// so all sixteen came. Under a stall that never gives up there is no
+/// record, and the wait says so.
+#[test]
+fn a_client_that_stops_reading_is_closed_once_its_replies_stall() {
     let mut b = BUDGETS;
     b.loopback.outbox = 512 << 10;
     b.loopback.outbox_stream = 64 << 10;
+    b.loopback.outbox_stall = Duration::from_millis(500);
+    b.loopback.in_flight = 16;
     let l = live_budgeted("replycap", b);
+    let repo = scratch_repo("replycap");
+    std::fs::create_dir_all(repo.join(".worktrees-attachments/agent")).unwrap();
+    big_png(&repo.join(".worktrees-attachments/agent/big.png"), 3_000_000, 7);
+    let repo_s = repo.to_string_lossy().into_owned();
     let mut ws = client(&l);
-    for i in 0..50 {
-        send(&mut ws, json!(i), "get_changelog", json!({}));
+    for i in 0..16 {
+        send(&mut ws, json!(i), "read_place_image", json!({ "repo": repo_s, "slug": "(main)", "path": ".worktrees-attachments/agent/big.png" }));
     }
-    std::thread::sleep(Duration::from_secs(2));
-    let mut got = 0;
-    let closed = loop {
-        ws.get_ref().set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        match ws.read() {
-            Ok(Message::Text(_)) => got += 1,
-            Ok(_) => {}
-            Err(_) => break true,
+    let wait = Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + wait;
+    let r = loop {
+        if let Some(r) = audit_lines(&l).into_iter().find(|r| r["detail"]["limit"] == "outbox") {
+            break r;
         }
-        if got == 50 {
-            break false;
-        }
+        assert!(std::time::Instant::now() < deadline, "serve did not close a client that read none of its 16 replies in {wait:?}");
+        std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(closed && got < 50, "{got} of 50 replies delivered to a client that read none of them for 2 s");
-    let r = audit_record(&l, |r| r["detail"]["limit"] == "outbox");
     assert_eq!((r["kind"].as_str(), r["device"].as_str()), (Some("refused"), Some("loopback")), "a limit tripped (§5.1): {r}");
+    // What the kernel took before the writer stopped, and then the close; a
+    // socket that only goes quiet is not one serve closed.
+    let (got, closed) = replies_or_close(&mut ws, 16, Duration::from_secs(10));
+    assert!(closed && got.len() < 16, "{} of 16 replies reached a client that read none of them, then the socket {}", got.len(), if closed { "closed" } else { "went quiet" });
     let mut next = client(&l);
     assert!(rpc(&mut next, json!(1), "get_settings", json!({})).get("ok").is_some(), "the server lives on");
+    let _ = std::fs::remove_dir_all(&repo);
 }
 
 /// **Pings without reading cost the stream share, not memory.** 300,000

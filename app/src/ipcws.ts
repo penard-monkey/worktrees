@@ -452,7 +452,13 @@ export function connectSocket(d: SocketDeps): SocketDoor {
       if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not an object");
       f = v as Record<string, unknown>;
     } catch (e) {
-      shut(proven ? `worktrees serve sent an unreadable frame: ${String(e)}` : unproven("it sent an unreadable frame"));
+      // serve writes every frame as ONE JSON object, so one that does not end
+      // in `}` was cut short: WebKit hands a frame that a dropped connection
+      // cut off to `onmessage` as a whole message, where Chromium reports the
+      // close (measured, 2026-12-12). Said as the close it is.
+      if (!proven) shut(unproven("it sent an unreadable frame"));
+      else if (raw.trimEnd().endsWith("}")) shut(`worktrees serve sent an unreadable frame: ${String(e)}`);
+      else shut(`the connection to worktrees serve closed in the middle of a message (${raw.length} characters of it arrived)${d.remedy ? `. ${d.remedy}` : ""}`);
       return;
     }
     if (state === "hello" || state === "proving") {

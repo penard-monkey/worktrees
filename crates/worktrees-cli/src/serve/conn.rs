@@ -1293,7 +1293,9 @@ pub(super) async fn serve_caller<S>(
         return;
     };
     let (sink, mut stream) = ws.split();
-    let (outbox, mut rx) = Outbox::new(account.limits.outbox, account.limits.outbox_stream);
+    let (outbox, mut rx) = Outbox::new(account.limits.outbox, account.limits.outbox_stream, account.limits.outbox_stall);
+    // Where a body's reply waits for room, once the body is done.
+    let runtime = tokio::runtime::Handle::current();
     let mut over = outbox.closed();
     // THE writer: one task drains the one queue, so every frame for this
     // connection is written in the order it was queued.
@@ -1301,11 +1303,11 @@ pub(super) async fn serve_caller<S>(
     let mut writer = tokio::spawn(async move {
         let mut sink = sink;
         while let Some(m) = rx.recv().await {
-            let (n, close) = (wire::cost(&m), matches!(m, Message::Close(_)));
+            let close = matches!(m, Message::Close(_));
             if sink.send(m).await.is_err() || close {
                 break;
             }
-            out.sent(n);
+            out.sent();
         }
     });
     let frames = Frames::with_exporter(outbox.clone(), stepup_exporter);
@@ -1352,7 +1354,8 @@ pub(super) async fn serve_caller<S>(
                 break;
             }
             Either::Right((Either::Right((Either::Left(_), _)), _)) => {
-                info(&format!("serve: client {id}: a reply came while its outbox was over budget ({} KiB); closing", outbox.peak() >> 10));
+                let why = outbox.why().unwrap_or(wire::OVER_BUDGET);
+                info(&format!("serve: client {id}: {why} (peak {} KiB queued); closing", outbox.peak() >> 10));
                 au.limit("outbox");
                 break;
             }
@@ -1453,9 +1456,33 @@ pub(super) async fn serve_caller<S>(
                 // and the body all run inside `answer`'s `catch_unwind`.
                 let busy_id = rid.clone();
                 let au = au.clone();
+                // A reply that fits is queued from this thread the moment the
+                // body returns (`try_reply`), so it comes before anything its
+                // channel sends after the body: a shell's first prompt after
+                // `shell_open`'s answer. One that does not fit WAITS for room
+                // (`push_reply`), so a burst of large replies is written one
+                // after another instead of closing the connection. It waits
+                // on the runtime, holding the ticket's in-flight slots, so a
+                // client is admitted no more work than the replies it is
+                // reading; but its body has run, so the blocking thread and
+                // the remote body slot every device shares go back first.
+                // Waiting there, one device that read slowly kept another
+                // `busy`.
+                let rt = runtime.clone();
+                #[cfg(test)]
+                let hop = account.limits.reply_hop;
                 let job: Job = Box::new(move || {
-                    let _ = reply.push(answer(&req, &au, &rid, &cmd, &args));
-                    drop(ticket);
+                    let text = answer(&req, &au, &rid, &cmd, &args);
+                    ticket.body_done();
+                    let Some(text) = reply.try_reply(text) else { return };
+                    rt.spawn(async move {
+                        #[cfg(test)]
+                        if !hop.is_zero() {
+                            tokio::time::sleep(hop).await;
+                        }
+                        let _ = reply.push_reply(text).await;
+                        drop(ticket);
+                    });
                 });
                 match lane {
                     Some(key) => {
@@ -1492,6 +1519,8 @@ pub(super) async fn serve_caller<S>(
         }
     }
 
+    // Replies still waiting for room give up now, and their tickets go.
+    outbox.shut();
     clients.remove(id);
     if killed {
         // `end_device`, or the keepalive above, queued a close frame saying
@@ -1618,7 +1647,9 @@ fn precheck_of(
 pub(crate) mod seams {
     use super::*;
 
-    /// `{ms, lane?}`: sleeps `ms`, on lane `test:<lane>` when given.
+    /// `{ms, lane?, pad?}`: sleeps `ms`, on lane `test:<lane>` when given,
+    /// and answers `ms`, or with `pad` a string of that many bytes: a large
+    /// reply that needs no project, grant or file.
     pub const SLEEP: &str = "__test_sleep";
 
     pub fn body(cmd: &str, args: &Args) -> Option<Result<Value, Value>> {
@@ -1626,7 +1657,10 @@ pub(crate) mod seams {
         match cmd {
             SLEEP => {
                 std::thread::sleep(std::time::Duration::from_millis(ms));
-                Some(Ok(Value::from(ms)))
+                match args.0.get("pad").and_then(Value::as_u64) {
+                    Some(n) => Some(Ok(Value::from("x".repeat(n as usize)))),
+                    None => Some(Ok(Value::from(ms))),
+                }
             }
             _ => None,
         }

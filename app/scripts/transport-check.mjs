@@ -812,9 +812,24 @@ for (const [label, opts, stage, reason, want] of [
   const h = harness();
   await h.ready();
   const p = settle(h.door.invoke("list_workspace"));
-  h.recv("{not json");
+  h.recv("{not json}"); // whole (it ends in `}`), and still not JSON
   const r = await p;
   check(/unreadable/.test(r.err ?? "") && h.errors.length === 1, "an unreadable frame ends the connection visibly rather than leaving a call to hang");
+}
+{
+  // WebKit hands a frame that a dropped connection cut short to `onmessage`
+  // as a whole message (measured, fix/chat-image-unreadable-frame: 227,461
+  // characters of a 3 MB image reply; Chromium reports the close). serve
+  // writes every frame as ONE JSON object, so a frame that does not end in
+  // `}` was cut: the words say the connection closed mid-message, not that
+  // serve wrote something unreadable, which sent a report looking at serve.
+  const h = harness({ remedy: "Reconnect." });
+  await h.ready();
+  const p = settle(h.door.invoke("read_place_image"));
+  h.recv(JSON.stringify({ [K.id]: 1, [K.ok]: { b64: "iVBORw0KGgo".repeat(1000) } }).slice(0, 5000));
+  const r = await p;
+  check(r.err === "the connection to worktrees serve closed in the middle of a message (5000 characters of it arrived). Reconnect." && h.errors.length === 1,
+    `a frame cut short is the connection closing mid-message, said once with the host's remedy (${r.err})`);
 }
 {
   // http://localhost is a secure context, a LAN address is not — and without
