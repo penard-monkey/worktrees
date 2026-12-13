@@ -374,6 +374,24 @@ fn codex_choices(launch: &mut AiLaunch, catalog: &[crate::codexmodels::CodexMode
     Ok(())
 }
 
+/// What a refused Codex launch in `slug` is retried with once its folder is
+/// trusted: `worktrees open`, carrying the model and effort the caller asked
+/// for (a bare `open` starts the configured ones) — and the brief already
+/// written, which `open` sends to a harness that never ran there
+/// (`ops::plan_opener`). `(main)` is launched again as it was.
+fn trust_retry(slug: &str, launch: &AiLaunch) -> String {
+    if slug == "(main)" {
+        return "launch again".to_string();
+    }
+    let mut retry = format!("worktrees open {} --ai codex", shell_quote(slug));
+    for (flag, word) in [("--model", &launch.model), ("--effort", &launch.effort)] {
+        if let Some(w) = word.as_deref().filter(|w| !w.trim().is_empty()) {
+            retry.push_str(&format!(" {flag} {}", shell_quote(w)));
+        }
+    }
+    retry
+}
+
 /// The effort levels `claude --effort` takes (its `--help` lists them; an
 /// unknown value is only a warning there, which a lane's pane would hide).
 pub const CLAUDE_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
@@ -595,15 +613,13 @@ impl Adapter for Codex {
         // Before the quota gate: no usage probe for a launch that would only
         // sit at Codex's folder-trust prompt. Trust is the user's to give, so
         // this READS Codex's config and the user's allowance, never writes it.
+        // Only Codex's own screen asks: a lane on its own app-server runs the
+        // `--remote` terminal, which never does (`codextrust::Terminal`), so
+        // the terminal is asked only once the config says Codex would ask.
         if !launch.force {
-            crate::codextrust::check(std::path::Path::new(wt)).map_err(|why| {
-                let then = if slug == "(main)" {
-                    "launch again".to_string()
-                } else {
-                    format!("worktrees open {} --ai codex", shell_quote(slug))
-                };
-                Refusal::Soft(format!("{why}, then: {then}"))
-            })?;
+            let terminal = || if crate::codexlane::drives(launch) { crate::codextrust::Terminal::Remote } else { crate::codextrust::Terminal::Plain };
+            crate::codextrust::check(std::path::Path::new(wt), terminal)
+                .map_err(|why| Refusal::Soft(format!("{why}, then: {}", trust_retry(slug, launch))))?;
         }
         // The model comes from Codex's own list, never from a name kept here;
         // a fresh launch only (a resume keeps its thread's model).
@@ -1492,6 +1508,20 @@ pub(crate) fn may_type(label: &str, state: State) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A refused Codex launch's retry names the model and effort it was asked
+    /// for: `open` alone starts the configured ones, and the 2026-12-12 retry
+    /// would have dropped `astra` at `xhigh`. Quoted like any other word.
+    #[test]
+    fn a_trust_retry_carries_the_model_and_effort_asked_for() {
+        let mut l = AiLaunch::plain("codex");
+        assert_eq!(trust_retry("concepts", &l), "worktrees open 'concepts' --ai codex");
+        (l.model, l.effort) = (Some("astra".into()), Some("xhigh".into()));
+        assert_eq!(trust_retry("concepts", &l), "worktrees open 'concepts' --ai codex --model 'astra' --effort 'xhigh'");
+        l.model = Some("it's".into());
+        assert_eq!(trust_retry("feat-x", &l), "worktrees open 'feat-x' --ai codex --model 'it'\\''s' --effort 'xhigh'");
+        assert_eq!(trust_retry("(main)", &l), "launch again");
+    }
 
     /// The rule both `send`s type by refuses what would make the line an
     /// agent READS differ from the one a person SAW (Trojan Source, CVE-2021-

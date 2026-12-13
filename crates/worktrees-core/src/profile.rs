@@ -794,27 +794,39 @@ impl AiLaunch {
 }
 
 impl AiLaunch {
+    /// Whether `worktrees codex-lane` runs this launch, given a CLI that has
+    /// the helper: Codex's own executable, with the app-server not turned off
+    /// (`WORKTREES_CODEX_APPSERVER=0`, which the bats suite's fake Codex
+    /// needs). `pane0_body_lane`'s rule, and `codexlane::drives`'s: which
+    /// terminal a launch starts decides whether Codex can ask for folder trust.
+    pub fn lane_eligible(&self) -> bool {
+        if std::env::var("WORKTREES_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
+            return false;
+        }
+        let Some(adapter) = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty()) else { return false };
+        let first = self.cmd.split_whitespace().next().unwrap_or("");
+        adapter.provider().id == crate::provider::CODEX.id
+            && std::path::Path::new(first).file_name().and_then(|f| f.to_str()) == Some("codex")
+    }
+
     /// `pane0_body_for` for a Codex lane on its OWN app-server: the same command,
     /// run through `worktrees codex-lane` (`codexlane`), which starts the
     /// server, waits for its socket and runs the `--remote` terminal — or the
     /// usual launch, saying why, when it cannot. `None` for any other
-    /// launch (not Codex's own executable, or turned off with
-    /// `WORKTREES_CODEX_APPSERVER=0`, which the bats suite's fake Codex needs).
+    /// launch (`lane_eligible`). A forced launch says so (`--force`): the
+    /// usual launch the helper falls back to can stop at Codex's folder-trust
+    /// prompt, and only a forced one is started there.
     pub fn pane0_body_lane(&self, keep: &str, session: &str, wt: &str, helper: &str) -> Option<String> {
-        if std::env::var("WORKTREES_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
-            return None;
-        }
-        let adapter = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty())?;
-        let first = self.cmd.split_whitespace().next()?;
-        if adapter.provider().id != crate::provider::CODEX.id || std::path::Path::new(first).file_name()?.to_str()? != "codex" {
+        if !self.lane_eligible() {
             return None;
         }
         Some(format!(
-            "{}{} codex-lane --session {} --dir {} -- {}; {}",
+            "{}{} codex-lane --session {} --dir {}{} -- {}; {}",
             self.shell_prefix(),
             shell_quote(helper),
             shell_quote(session),
             shell_quote(wt),
+            if self.force { " --force" } else { "" },
             self.launch_cmd(session),
             keep
         ))
@@ -1724,6 +1736,16 @@ mod tests {
         assert_eq!(AiLaunch::plain("claude").pane0_body_lane("k", "s", "/w", "/b"), None);
         assert_eq!(AiLaunch::plain("env X=1 codex").pane0_body_lane("k", "s", "/w", "/b"), None, "a wrapper is not Codex's own executable");
         assert!(AiLaunch::plain("/opt/bin/codex").pane0_body_lane("k", "s", "/w", "/b").is_some());
+        // `lane_eligible` is the same rule, asked before the launch.
+        for (cmd, lane) in [("codex", true), ("/opt/bin/codex", true), ("claude", false), ("env X=1 codex", false)] {
+            assert_eq!(AiLaunch::plain(cmd).lane_eligible(), lane, "{cmd}");
+        }
+        // A forced launch tells the helper, whose fallback may start Codex at
+        // its folder-trust prompt only then.
+        let mut forced = AiLaunch::plain("codex");
+        forced.force = true;
+        let body = forced.pane0_body_lane("exec sh", "proj-feat", "/w/t", "/bin/worktrees").unwrap();
+        assert!(body.starts_with("'/bin/worktrees' codex-lane --session 'proj-feat' --dir '/w/t' --force -- codex "), "{body}");
     }
 
     use super::*;

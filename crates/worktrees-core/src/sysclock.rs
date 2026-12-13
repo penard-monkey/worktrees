@@ -151,6 +151,13 @@ pub fn stamp_now() -> String {
         .unwrap_or_else(|| now_epoch().to_string())
 }
 
+/// Unix time in milliseconds, for an order inside one second (a lane's
+/// record against the launch that started it, `codexlane::refused`).
+pub fn now_epoch_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
 pub fn now_epoch() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()

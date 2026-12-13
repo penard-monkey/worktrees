@@ -606,10 +606,14 @@ pub(crate) const APPROVAL_FOOTER: &str = "Press enter to confirm or esc to cance
 /// The footers of a plan-mode `request_user_input` modal: one question, or
 /// the last of several (the key-hint strings in the 0.157.1 binary).
 pub(crate) const QUESTION_FOOTERS: [&str; 2] = ["to submit answer", "to submit all"];
-/// The footers of the folder-access prompt (0.160.1), which comes before any
-/// rollout exists: Codex on its own (`esc quit`, fixture `codex-trust/`) and
-/// attached to its daemon (`esc back`, upstream's own snapshots).
-pub(crate) const TRUST_FOOTERS: [&str; 2] = ["enter continue · esc quit", "enter continue · esc back"];
+/// The footers of the folder-access prompt, which comes before any rollout
+/// exists: 0.160.1 on its own (`esc quit`, fixture `codex-trust/0.160.1`) and
+/// attached to its daemon (`esc back`, upstream's own snapshots), and 0.177.3,
+/// which says `esc back` at startup too and adds `· ⌃c quit` when the row
+/// has room for it (fixtures `codex-trust/0.177.3`; upstream drops the quit
+/// hint rather than wrap it). Matched at the END of the screen.
+pub(crate) const TRUST_FOOTERS: [&str; 3] =
+    ["enter continue · esc quit", "enter continue · esc back", "enter continue · esc back · ⌃c quit"];
 
 /// Whether a captured Codex pane is sitting on a modal that waits for the
 /// user: an approval (command, edits, permissions), a plan-mode question, or

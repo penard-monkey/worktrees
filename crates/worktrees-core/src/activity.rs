@@ -171,16 +171,29 @@ pub enum StartOutcome {
     Started,
     /// The turn ended in an error: Codex's own words.
     Failed(String),
+    /// worktrees' lane helper did not start Codex (`codexlane::refused`):
+    /// its words, which end on what to do.
+    Refused(String),
     /// Nothing said either way in time. Not a failure: Codex may be slow.
     Unknown,
 }
 
-/// Poll `turn` (the lane's newest turn since the launch) every `step_ms` for up
-/// to `total_ms`. Pure over its clock and sleep, so a test drives it with a
+/// Poll `turn` (the lane's newest turn since the launch) and `refused` (the
+/// lane helper's refusal, before any turn can exist) every `step_ms` for up to
+/// `total_ms`. Pure over its clock and sleep, so a test drives it with a
 /// script. A refusal landed 1.7 s after launch in the 2026-12-06 measurement.
-pub fn wait_for_start(total_ms: u64, step_ms: u64, mut turn: impl FnMut() -> Option<Turn>, mut sleep: impl FnMut(u64)) -> StartOutcome {
+pub fn wait_for_start(
+    total_ms: u64,
+    step_ms: u64,
+    mut turn: impl FnMut() -> Option<Turn>,
+    mut refused: impl FnMut() -> Option<String>,
+    mut sleep: impl FnMut(u64),
+) -> StartOutcome {
     let mut waited = 0;
     loop {
+        if let Some(why) = refused() {
+            return StartOutcome::Refused(why);
+        }
         match turn() {
             Some(Turn::Failed { message, .. }) => return StartOutcome::Failed(message),
             Some(Turn::Busy | Turn::Done { .. }) => return StartOutcome::Started,
@@ -200,9 +213,11 @@ pub fn launch_wait_ms() -> u64 {
     std::env::var("WORKTREES_LAUNCH_WAIT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(6000)
 }
 
-/// Watch a Codex lane just launched in `path` (after `since`, epoch seconds)
-/// for its first turn.
-pub fn codex_start_outcome(path: &str, since: i64) -> StartOutcome {
+/// Watch a Codex lane just launched in `path` (at `since_ms`, epoch
+/// milliseconds) in tmux session `session` for its first turn, or its
+/// helper's refusal.
+pub fn codex_start_outcome(path: &str, since_ms: i64, session: &str) -> StartOutcome {
+    let since = since_ms / 1000;
     let total = launch_wait_ms();
     if total == 0 {
         return StartOutcome::Unknown;
@@ -215,6 +230,7 @@ pub fn codex_start_outcome(path: &str, since: i64) -> StartOutcome {
             let m = std::fs::metadata(&r).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
             (m >= since - 1).then(|| codex_tail(&r).1).flatten()
         },
+        || crate::codexlane::refused(session, since_ms),
         |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
     )
 }
@@ -570,18 +586,25 @@ pub fn place_activity(project: &Project, slug: &str, path: &str) -> Activity {
 mod tests {
     use super::*;
 
-    /// Codex's first-run folder-trust prompt (real 0.160.1 capture) comes
-    /// before any rollout: no turn, and still waiting on the user.
+    /// Codex's first-run folder-trust prompt (real 0.160.1 and 0.177.3
+    /// captures) comes before any rollout: no turn, and still waiting on the
+    /// user. 0.177.3 ends it on `enter continue · esc back · ⌃c quit`, which
+    /// read as no prompt at all until it was listed. The lane's `--remote`
+    /// terminal shows none (`lane-remote.txt`): its composer is not waiting.
     #[test]
     fn a_turnless_codex_trust_prompt_is_waiting() {
         for screen in [
             include_str!("../tests/fixtures/codex-trust/0.160.1/subdirectory.txt"),
             include_str!("../tests/fixtures/codex-trust/0.160.1/linked-worktree-80col.txt"),
+            include_str!("../tests/fixtures/codex-trust/0.177.3/plain-linked-worktree.txt"),
+            include_str!("../tests/fixtures/codex-trust/0.177.3/plain-no-commits.txt"),
+            include_str!("../tests/fixtures/codex-trust/0.177.3/lane-remote-cd.txt"),
         ] {
             let pane = codex_pane("codex", screen);
-            assert_eq!(pane, CodexPane::Waiting);
+            assert_eq!(pane, CodexPane::Waiting, "{screen}");
             assert_eq!(codex_state(None, Some(pane)), (State::Waiting, None));
         }
+        assert_ne!(codex_pane("codex", include_str!("../tests/fixtures/codex-trust/0.177.3/lane-remote.txt")), CodexPane::Waiting);
         assert!(codex_needs_pane(None), "a turn-less session must be captured to be seen");
     }
 
@@ -632,12 +655,17 @@ mod tests {
         let failed = Turn::Failed { at: Some(100), message: "The 'x' model is not supported".into(), kind: None };
         let mut script = vec![None, None, Some(failed.clone())].into_iter();
         let mut slept = 0;
-        assert_eq!(wait_for_start(6000, 300, || script.next().flatten(), |ms| slept += ms), StartOutcome::Failed("The 'x' model is not supported".into()));
+        assert_eq!(wait_for_start(6000, 300, || script.next().flatten(), || None, |ms| slept += ms), StartOutcome::Failed("The 'x' model is not supported".into()));
         assert_eq!(slept, 600, "stops at the first answer");
-        assert_eq!(wait_for_start(6000, 300, || Some(Turn::Busy), |_| panic!("no wait once it runs")), StartOutcome::Started);
+        assert_eq!(wait_for_start(6000, 300, || Some(Turn::Busy), || None, |_| panic!("no wait once it runs")), StartOutcome::Started);
         let mut total = 0;
-        assert_eq!(wait_for_start(900, 300, || None, |ms| total += ms), StartOutcome::Unknown);
+        assert_eq!(wait_for_start(900, 300, || None, || None, |ms| total += ms), StartOutcome::Unknown);
         assert_eq!(total, 900, "gives up at the bound and says nothing");
+        // The lane helper's refusal comes before any turn, and is said.
+        let mut helper = vec![None, Some("not started".to_string())].into_iter();
+        let mut slept = 0;
+        assert_eq!(wait_for_start(6000, 300, || None, || helper.next().flatten(), |ms| slept += ms), StartOutcome::Refused("not started".into()));
+        assert_eq!(slept, 300, "stops at the refusal");
         assert_eq!(codex_state(Some(&failed), None), (State::Idle, None), "a failed turn has no completion stamp");
         assert!(codex_failure(Some(&failed)).unwrap().starts_with("failed: Codex stopped with an error: The 'x' model"));
         assert_eq!(codex_failure(Some(&done)), None);
