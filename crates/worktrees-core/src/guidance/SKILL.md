@@ -206,6 +206,10 @@ cross-project reach on):
   there.
 - **Branch work you did yourself, in your own place:** commit, push and open
   the pull request from that place, as far as the user asked.
+- **A repository with no `user.email` of its own:** before its first commit,
+  ask the owner which name and email its commits are by and set them in that
+  repository (`git config user.name …`, `git config user.email …`), never the
+  global config; never commit with the global identity.
 - After it merges, remove the place (`remove_worktree`, destructive tools need
   `confirm: true`) or park it on a fresh branch.
 - If the repository has a close-out or release ritual, it is in its own docs.

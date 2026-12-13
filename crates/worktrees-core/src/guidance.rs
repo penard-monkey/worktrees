@@ -54,6 +54,15 @@ pub const LANES: &str = "A lane commits, runs its gates and reports to the place
 normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a lane to push, open a PR, merge, \
 deploy or upload only when the user asked that lane to, and never hand it credentials or send it to change anything live.";
 
+/// Whose name a new repository's commits carry, in `rules_text()`, the
+/// skill's Finishing and the managed rules block (`guidance/rules-block.md`),
+/// the same words in all three (tests hold them together). The owner approved the wording after #799, where the
+/// app's own project creation stopped committing with the global identity:
+/// an agent that runs `git init` and commits must not undo that by hand.
+pub const COMMIT_IDENTITY: &str = "A repository with no `user.email` of its own: before its first commit, ask the \
+owner which name and email its commits are by and set them in that repository (`git config user.name …`, \
+`git config user.email …`), never the global config; never commit with the global identity.";
+
 /// The user's ideas as MCP tools (`feat/ideas-mcp-tools`), in `rules_text()`:
 /// who reads and who writes. The MCP server enforces it; this says the tools
 /// are there to an agent whose client defers tool schemas. NOT part of `HEAD`.
@@ -121,14 +130,15 @@ pub const SKILL_MD: &str = include_str!("guidance/SKILL.md");
 /// 8: the ideas tools: read from any place, written from (main).
 /// 9: subscribe to a lane when you start it; a lane reports before it stops.
 /// 10: a plan's work item is started or linked through the plan, from (main).
-pub const VERSION: u32 = 10;
+/// 11: commit identity: ask the owner before a repository's first commit.
+pub const VERSION: u32 = 11;
 
 /// The rule plus where the how-to lives, for the channels that take a prompt
 /// rather than a skill (pi's `--append-system-prompt`, Codex's
 /// `developer_instructions`). One line, so it survives any first-line cut.
 pub fn rules_text() -> String {
     format!(
-        "{HEAD} {HEAVY} {LANES} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between places, finishing \
+        "{HEAD} {HEAVY} {LANES} {COMMIT_IDENTITY} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between places, finishing \
          and releasing from a place), use the worktrees skill if you have it, or run `worktrees guide`. {IMAGE_RULE}"
     )
 }
@@ -1389,6 +1399,21 @@ mod tests {
         assert!(r.contains(LANES) && !r.contains('\n'), "{r}");
         assert!(LANES.contains("reports to the place that briefed it") && LANES.contains("(main)"), "{LANES}");
         assert!(!HEAD.contains("lane"), "HEAD must stay inside Codex's cut");
+    }
+
+    /// Commit identity rides the always-on line whole, so pi, Codex and kimi
+    /// get it on every launch, and the skill's Finishing says it in the same
+    /// words, which is how a launched Claude gets it (the rules block carries
+    /// them too).
+    #[test]
+    fn the_rules_line_and_the_skill_carry_the_commit_identity_rule() {
+        let r = rules_text();
+        assert!(r.contains(COMMIT_IDENTITY) && !r.contains('\n'), "{r}");
+        let fin = SKILL_MD.split("## Finishing").nth(1).unwrap().split("\n## ").next().unwrap();
+        let fin = fin.replace("**", "").split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(fin.contains(COMMIT_IDENTITY), "{fin}");
+        assert!(COMMIT_IDENTITY.contains("never the global config") && COMMIT_IDENTITY.contains("`git config user.email …`"), "{COMMIT_IDENTITY}");
+        assert!(!HEAD.contains("user.email"), "HEAD must stay inside Codex's cut");
     }
 
     /// The ideas tools: who reads and who writes, in the always-on line and in

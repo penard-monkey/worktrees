@@ -9,6 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **A project's `(main)` agent starts the work your plans list for it through the plan.** When a plan's `## Projects` names a repository, that repository's `worktrees mcp` now lists its work items (`plan_items`), and from `(main)` it starts one (`plan_start_work`: the item's branch, brief and agent, with every check `create_worktree` makes), makes a place as one (`create_worktree` with `plan_item`), or records a place already running one (`plan_link_work`). The plan then shows the item's place, where a plain `create_worktree` left it "not started". A `create_worktree` whose branch is an item no place runs says so and how to record it; it is never refused for it. Only `(main)` starts or links, only its own project's items, and a plan is never written beyond the item's `started:` line.
 
+### Changed
+
+- **The worktrees rules tell agents whose name a new repository's commits carry.** The block `worktrees rules apply` writes into AGENTS.md has a new rule: a repository with no `user.email` of its own: before its first commit, ask the owner which name and email its commits are by and set them in that repository (`git config user.name …`, `git config user.email …`), never the global config; never commit with the global identity. The rules are now v2, so every repository holding the v1 block reads "outdated (v1 → v2)" in `worktrees rules status` and "from an older worktrees (v1 → v2)" in the project sheet, never "edited by hand", until `worktrees rules apply` is run there; a hand-edited block is still left alone. An older worktrees reads the v2 block as newer and does not take the rule back out. The close-out skill's marker moves to v2 with it, its text unchanged. Every launch gets the same rule too: Codex, pi and Kimi in their always-on rules line, Claude in the `worktrees` skill's Finishing section.
+
 ## [0.61.0] - 2026-12-12
 
 ### Added
