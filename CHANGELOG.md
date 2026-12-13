@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-12
+
 ### Added
 
 - **Clean up merged lanes (beta).** Turn it on in Settings → General → Beta features. When a lane's pull request has merged and the branch's tip is exactly the head that merged (a squash-merge counts), worktrees cleans the lane up on its own: it keeps a copy of `.planning/` under `~/.cache/worktrees/<project>/<place>/`, closes the place's session, removes the worktree and keeps the branch. It then leaves `(main)` a message naming the place, the branch, the PR and its merge commit, and `(main)`'s Claude is told at its next prompt. A lane stays as it is when it has a commit past what merged, any changed, staged or untracked file, a busy or waiting agent, an unsent draft, an open dock terminal, a pin, a lock, a session someone opened by hand, or a project with a compose stack, or when it was opened again after the merge. git will not remove a worktree with a checked-out submodule, so such a lane is removed with `--force`, but only when every submodule is clean, at the commit the merged branch records, and holds no commit of its own; otherwise it stays too. It never forces past a lock, never deletes a branch and never touches `(main)`. It uses the pull requests the app has already fetched, so a project's PRs must have been on screen once.
