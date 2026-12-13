@@ -406,6 +406,9 @@ pub fn claude(screen: &str) -> Option<Modal> {
     if let Some(m) = claude_sheet(&rows, last) {
         return Some(m);
     }
+    if let Some(m) = claude_continue(screen, &rows, last, width) {
+        return Some(m);
+    }
     // First: in a wide pane the picker's footer wraps onto a row of its own,
     // `Esc to cancel`, which read below as a permission of its first two rows.
     if let Some(list) = resume_list(&rows, last, width) {
@@ -545,6 +548,49 @@ pub fn claude(screen: &str) -> Option<Modal> {
         m.on_submit = on;
     }
     Some(m)
+}
+
+/// What the last row of Claude's login result ends on, compared without case:
+/// 2.1.329's `✔ Login successful. Press Enter to continue`. From 2.1.340 that
+/// literal is in no binary (2.1.340, 2.1.341, 2.1.346, read as data) while
+/// `Login successful. ` is, with the rest composed elsewhere — and 2.1.341
+/// writes every key hint in lower case — so `press enter to continue` and a
+/// bare `enter to continue` read too. Not measured on a live screen after
+/// 2.1.329: `/login` is never run to capture it.
+const CLAUDE_CONTINUE: &str = "enter to continue";
+/// What the login result says above or before [`CLAUDE_CONTINUE`]. Other
+/// dialogs end on `Press enter to continue` (2.1.329's usage-limit notices,
+/// whose Enter may do more than dismiss); this keeps them out.
+const CLAUDE_LOGGED_IN: &str = "Login successful.";
+
+/// `row` ends on [`CLAUDE_CONTINUE`] as a word of its own, in any case.
+fn ends_on_continue(row: &str) -> bool {
+    let t = row.trim_end().to_lowercase();
+    t.strip_suffix(CLAUDE_CONTINUE).is_some_and(|head| head.is_empty() || head.ends_with(char::is_whitespace))
+}
+
+/// Claude's login result, a dialog whose one act is Enter (fixtures
+/// `2.1.329/continue/`): drawn where the composer sits, under a column-0
+/// full-width rule, its LAST row ending on [`CLAUDE_CONTINUE`], one of its
+/// rows saying [`CLAUDE_LOGGED_IN`], and NO composer on the screen. A
+/// transcript row that quotes it sits above a live composer, whose footer is
+/// the last row and whose box this refuses. One choice, `Continue`,
+/// highlighted: answered through `agent_answer` like any question, with a
+/// bare Enter. A dialog whose last row is something else (a notice under the
+/// phrase) is not read: its shape was not captured.
+fn claude_continue(screen: &str, rows: &[String], last: usize, width: usize) -> Option<Modal> {
+    if !ends_on_continue(&rows[last]) || agent::prompt_box_on_screen(screen) {
+        return None;
+    }
+    // The dialog's top: the nearest full rule above, with nothing but the
+    // dialog's own rows between (no rule inside, none of a choice list).
+    let top = (0..last).rev().find(|&i| full_rule(&rows[i], width))?;
+    let dialog = &rows[top + 1..=last];
+    if top + 1 >= last || last - top > 12 || dialog.iter().any(|r| is_rule(r) || numbered(r).is_some()) || !dialog.iter().any(|r| r.contains(CLAUDE_LOGGED_IN)) {
+        return None;
+    }
+    let go = Choice { n: 1, label: "Continue".into(), more: Vec::new(), highlighted: true, host_only: None, checked: None, text: None, preview: None, preview_hidden: None };
+    Some(modal(provider::CLAUDE.id, Kind::Question, rows, top + 1, last, last + 1, vec![go]))
 }
 
 /// AskUserQuestion's tab bar exactly as Claude draws it (every fixture from
@@ -3356,6 +3402,111 @@ mod tests {
         ($name:literal) => {
             include_str!(concat!("../tests/fixtures/claude-screen/2.1.314/", $name))
         };
+    }
+
+    macro_rules! continue_fx {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.329/continue/", $name))
+        };
+    }
+
+    /// Claude's `/login` ends on a dialog whose one act is Enter (2.1.329,
+    /// fixtures `2.1.329/continue/`, derived from the owner's screenshot): a
+    /// question with ONE choice, highlighted, that the chat answers with a
+    /// bare Enter. `kind` stays `question` and nothing new rides the wire.
+    #[test]
+    fn a_press_enter_to_continue_dialog_is_a_question_with_one_choice() {
+        let m = claude(continue_fx!("continue.txt")).expect("the login dialog reads");
+        assert_eq!(m.kind, Kind::Question);
+        assert_eq!(m.picker, None, "additive: no new wire value");
+        assert_eq!(labels(&m), vec![("Continue", true, None)]);
+        assert_eq!(m.lines.first().map(String::as_str), Some("  Login"), "the dialog under its rule, none of the transcript");
+        assert_eq!(m.lines.last().map(String::as_str), Some("  ✔ Login successful. Press Enter to continue"));
+        assert_eq!(answer_key(&m), Key::Enter);
+        assert_eq!(steps(&m, 1), Some(vec![]), "already highlighted: no move");
+        assert_eq!(m.summary(), "Login Logged in as u@example.com ✔ Login successful. Press Enter to continue");
+        assert_eq!(asking("claude", continue_fx!("continue.txt")).as_deref(), Some(m.summary().as_str()));
+        assert_eq!(composer_empty("claude", continue_fx!("continue.txt")), None, "no composer under it");
+    }
+
+    /// The phrase quoted in the transcript above a live composer is no
+    /// dialog: the screen ends on the composer's footer, and a composer is
+    /// on it. And once Enter is pressed the composer is back and the dialog
+    /// is gone.
+    #[test]
+    fn a_quoted_press_enter_to_continue_above_a_composer_is_no_dialog() {
+        assert!(claude(continue_fx!("quoted.txt")).is_none());
+        assert_eq!(composer_empty("claude", continue_fx!("quoted.txt")), Some(true));
+        assert!(claude(continue_fx!("after.txt")).is_none());
+        assert_eq!(composer_empty("claude", continue_fx!("after.txt")), Some(true));
+        // The phrase as the last row with a composer still on the screen
+        // above it (a torn capture): not a dialog either.
+        let torn = format!("{}{}", continue_fx!("quoted.txt").trim_end().rsplit_once('\n').map(|(a, _)| a).unwrap_or(""), "\n\n  Login\n\n  ✔ Login successful. Press Enter to continue\n");
+        assert!(claude(&torn).is_none());
+        // Other words, same shape: not matched.
+        let other = continue_fx!("continue.txt").replace("Press Enter to continue", "Press Enter to retry");
+        assert!(claude(&other).is_none());
+    }
+
+    /// From 2.1.340 the login result's `Press Enter to continue` is no
+    /// literal of Claude's (composed elsewhere), and 2.1.341 writes every key
+    /// hint in lower case: the phrase reads in any case, with or without
+    /// `Press`, but only as a word of its own and only beside `Login
+    /// successful.`, because 2.1.329's usage-limit notices also end on
+    /// `Press enter to continue`. Not measured live after 2.1.329.
+    #[test]
+    fn the_login_result_reads_in_lower_case_and_nothing_else_does() {
+        let shown = continue_fx!("continue.txt");
+        for tail in ["press enter to continue", "Press enter to continue", "enter to continue", "Enter to continue"] {
+            let s = shown.replace("Press Enter to continue", tail);
+            let m = claude(&s).unwrap_or_else(|| panic!("{tail}: the login result reads"));
+            assert_eq!(labels(&m), vec![("Continue", true, None)], "{tail}");
+            // The hint on a row of its own, under the result.
+            let s = shown.replace(" Press Enter to continue", &format!("\n  {tail}"));
+            assert!(claude(&s).is_some_and(|m| labels(&m) == vec![("Continue", true, None)]), "{tail} on its own row");
+        }
+        // A dialog of the same shape without `Login successful.`, ending on
+        // the usage-limit notices' words: not read.
+        let usage = shown.replace("Logged in as u@example.com", "Your usage limit has reset").replace("✔ Login successful. Press Enter to continue", "Press enter to continue");
+        assert!(claude(&usage).is_none());
+        // Not a word of its own.
+        assert!(claude(&shown.replace("Press Enter to continue", "Re-enter to continue")).is_none());
+        assert!(claude(&shown.replace("Press Enter to continue", "Press Enter to continue.")).is_none());
+    }
+
+    /// No other screen in the fixtures reads as the login result: every
+    /// Claude screen captured or derived, from 2.1.309 to 2.1.346 (2.1.340's
+    /// and 2.1.341's redrawn prompts, 2.1.346's folder trust), with and
+    /// without escapes.
+    #[test]
+    fn no_other_claude_screen_reads_as_the_login_result() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "txt") {
+                    out.push(p);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-screen");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        files.sort();
+        let is_login = |m: &Modal| m.kind == Kind::Question && m.picker.is_none() && labels(m) == vec![("Continue", true, None)];
+        let mut checked = 0;
+        for f in &files {
+            let rel = f.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
+            let s = std::fs::read_to_string(f).unwrap();
+            let hit = claude(&s).is_some_and(|m| is_login(&m));
+            assert_eq!(hit, rel == "2.1.329/continue/continue.txt", "{rel}");
+            checked += 1;
+        }
+        for v in ["2.1.340", "2.1.341", "2.1.346"] {
+            assert!(files.iter().any(|f| f.starts_with(root.join(v))), "{v}'s screens are in the sweep");
+        }
+        assert!(checked > 300, "the sweep read the fixtures: {checked}");
     }
 
     fn labels(m: &Modal) -> Vec<(&str, bool, Option<HostOnly>)> {

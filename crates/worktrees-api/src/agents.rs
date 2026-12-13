@@ -3503,6 +3503,26 @@ mod tests {
         assert_eq!((r.unwrap()["label"].as_str().map(str::to_string), keys), (Some("Close".into()), vec![Key::Escape]));
     }
 
+    /// Claude's "Press Enter to continue" dialog (`/login`'s result, fixtures
+    /// `2.1.329/continue/`) is a question with ONE choice that the existing
+    /// answer path presses a bare Enter for: no move, the composer back after,
+    /// and, when the dialog is still drawn, `confirmed: false` and no second
+    /// Enter.
+    #[test]
+    fn a_press_enter_to_continue_dialog_is_answered_with_one_enter() {
+        let shown = include_str!("../../worktrees-core/tests/fixtures/claude-screen/2.1.329/continue/continue.txt");
+        let after = include_str!("../../worktrees-core/tests/fixtures/claude-screen/2.1.329/continue/after.txt");
+        let (r, keys, v) = answer_on(Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![shown], after))])), "continue", 1, true);
+        assert_eq!((v["readable"].as_bool(), v["kind"].as_str(), v["choices"][0]["label"].as_str()), (Some(true), Some("question"), Some("Continue")));
+        assert!(v.get("picker").is_none(), "no new wire field: {v}");
+        let r = r.unwrap();
+        assert_eq!((r["confirmed"].as_bool(), r["label"].as_str()), (Some(true), Some("Continue")));
+        assert_eq!(keys, vec![Key::Enter]);
+        let (r, keys, _) = answer_on(Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![shown], shown))])), "continue-stuck", 1, true);
+        assert_eq!(r.unwrap()["confirmed"], false, "still drawn: unconfirmed");
+        assert_eq!(keys, vec![Key::Enter], "never pressed twice");
+    }
+
     /// Codex's model list opens its effort list with Enter — but only for a
     /// model its cache says has several effort levels: one with fewer, or
     /// one not in the cache, would be applied AND SAVED by that Enter, so it
