@@ -164,7 +164,7 @@ function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | nu
   const dir = cliDir ? ` WORKTREES_INSTALL_DIR="${cliDir}"` : "";
   const rows = [
     { id: "cli", label: "CLI only", cmd: `${script} | WORKTREES_INSTALL_VERSION=${tag}${dir} WORKTREES_INSTALL_APP=0 bash` },
-    { id: "both", label: "App + CLI (quit worktrees first)", cmd: `${script} | WORKTREES_INSTALL_VERSION=${tag}${dir} WORKTREES_INSTALL_APP=1 bash` },
+    { id: "both", label: "App + CLI (quit Riverpup first)", cmd: `${script} | WORKTREES_INSTALL_VERSION=${tag}${dir} WORKTREES_INSTALL_APP=1 bash` },
   ];
   const copy = (id: string, cmd: string) =>
     copyToClipboard(cmd).then(() => { setCopied(id); setTimeout(() => setCopied(""), 2000); }).catch(() => {});
@@ -291,7 +291,7 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
       )}
       {plan.unresumable > 0 && (
         <div className="harness-update-meta">
-          {plan.unresumable === 1 ? "1 of them" : `${plan.unresumable} of them`} can't be resumed exactly, so Worktrees leaves {plan.unresumable === 1 ? "it" : "them"} running.
+          {plan.unresumable === 1 ? "1 of them" : `${plan.unresumable} of them`} can't be resumed exactly, so Riverpup leaves {plan.unresumable === 1 ? "it" : "them"} running.
         </div>
       )}
       {outside && <div className="harness-update-meta" data-testid={`restart-outside-${tool}`}>{outside}</div>}
@@ -325,7 +325,7 @@ export function UpdatesPage() {
         </label>
         <div className="hint">Hourly while this window is open. “Check for updates” below always works regardless of this setting.</div>
         <div className="ver-rows">
-          <div className="ver-row">app <b>{update?.app_version ?? "…"}</b></div>
+          <div className="ver-row">Riverpup <b>{update?.app_version ?? "…"}</b></div>
           <div className="ver-row">
             cli{" "}
             {update?.cli_version ? (
@@ -394,7 +394,7 @@ export function UpdatesPage() {
               </div>
               {known && h.installed_version && <div className="harness-update-meta">
                 {h.manual ? h.manual.why
-                  : method === "unknown" || method === "legacy-python" ? "Worktrees can't update this install itself."
+                  : method === "unknown" || method === "legacy-python" ? "Riverpup can't update this install itself."
                   : method === "not-installed" ? "Not installed"
                   : `Installed ${method === "standalone" ? "standalone" : `with ${method}`}${h.update_command ? ` · ${h.update_command}` : ""}`}
               </div>}

@@ -237,8 +237,8 @@ function mockPiHostEdit(e: Record<string, unknown>) {
     case "add":
       if (!okId(id)) throw `host '${id}' may contain only letters, digits and . _ : -`;
       if (!okUrl(String(e.base_url))) throw "the base URL must start with http:// or https://";
-      if (mockOwnHosts.has(id)) throw `worktrees already has a host named ${id}`;
-      if (MOCK_PI_HOSTS.some((h) => h.backend === id)) throw `pi's own config declares ${id}; use "Override in worktrees" on it instead`;
+      if (mockOwnHosts.has(id)) throw `Riverpup already has a host named ${id}`;
+      if (MOCK_PI_HOSTS.some((h) => h.backend === id)) throw `pi's own config declares ${id}; use "Override in Riverpup" on it instead`;
       mockOwnHosts.set(id, { base_url: String(e.base_url).replace(/\/+$/, ""), api: String(e.api ?? "openai-completions"), override: false, models: [] });
       return null;
     case "override": {
@@ -248,7 +248,7 @@ function mockPiHostEdit(e: Record<string, unknown>) {
       return null;
     }
   }
-  if (!own) throw `worktrees has no host named ${id}`;
+  if (!own) throw `Riverpup has no host named ${id}`;
   const model = String(e.model ?? "");
   switch (e.op) {
     case "set_url":
@@ -442,7 +442,7 @@ const mockOutside: Record<string, { version: string | null }[]> = mockReleaseQ.h
 // The host's steps for its "unknown" Kimi (harness_updates.rs, KIMI_OTHER).
 const mockHarnessManual: Record<string, { why: string; steps: { text: string; command?: string }[] }> = {
   kimi: {
-    why: "Worktrees can't tell how this Kimi Code was installed, for example the install script with a custom KIMI_INSTALL_DIR.",
+    why: "Riverpup can't tell how this Kimi Code was installed, for example the install script with a custom KIMI_INSTALL_DIR.",
     steps: [
       { text: "Let Kimi Code update itself:", command: "kimi upgrade" },
       { text: "Installed with npm:", command: "npm install -g @moonshot-ai/kimi-code@latest" },
@@ -3774,7 +3774,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (level === "show" && !path) throw "show only needs a path";
       if (level === "show" && path && (path.startsWith("/") || path.split("/").includes(".."))) throw `${path}: outside the project`;
       if (level === "full" && new URLSearchParams(location.search).get("plantracked") === "1")
-        throw "`.planning/` holds tracked files in this repo, so worktrees cannot own it — choose show only to see your own plans instead.";
+        throw "`.planning/` holds tracked files in this repo, so Riverpup cannot own it — choose show only to see your own plans instead.";
       mockPlanProjects.set(String(args.root), {
         level, plan_path: level === "show" ? path : null, plan_scope: level === "show" && args.scope === "main" ? "main" : null,
       });
@@ -4104,7 +4104,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return mockKeepAwake();
     case "set_keep_awake": {
       if (typeof args.on !== "boolean") throw "invalid args `on`: invalid type: expected a boolean";
-      if (!mockKeepAwake().supported) throw "this computer has nothing Worktrees can hold sleep off with (Linux needs systemd and systemd-inhibit)";
+      if (!mockKeepAwake().supported) throw "this computer has nothing Riverpup can hold sleep off with (Linux needs systemd and systemd-inhibit)";
       setHostPolicy("set_keep_awake", { keep_awake: args.on });
       mockKeepAwakeLost = false;
       emitEvent("keep_awake:changed", mockKeepAwake());
@@ -4627,7 +4627,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const banner = readmeBanner
         ? mockReadmeTerminal()
         :
-        "\x1b[38;5;110m worktrees \x1b[0m mock terminal — design harness\r\n" +
+        "\x1b[38;5;110m Riverpup \x1b[0m mock terminal — design harness\r\n" +
         "\x1b[90m(real tmux attach only in the Tauri app)\x1b[0m\r\n\r\n" +
         "\x1b[1m⏺\x1b[0m Edited src/lib.rs:6:4 and src/App.tsx(3,1); see README.md line 2\r\n" +
         "  not here: src/ghost.ts · https://github.com/acme/app/blob/main/src/App.tsx\r\n\r\n" +
@@ -6010,7 +6010,7 @@ Phase 3: Frontend pane and mock harness
 
       const saved = savedScrollback.get(tk);
       const banner =
-        "\x1b[38;5;110m worktrees \x1b[0m mock shell — design harness\r\n" +
+        "\x1b[38;5;110m Riverpup \x1b[0m mock shell — design harness\r\n" +
         "\x1b[90m(a real login shell only in the Tauri app)\x1b[0m\r\n\r\n" +
         `\x1b[32m➜\x1b[0m  \x1b[36m${args.repo === "~" ? "~" : args.slug} sh ${i}\x1b[0m $ \x1b[5m▌\x1b[0m\r\n`;
       // `replay_cols` is snake_case because it comes off a Rust struct verbatim
@@ -6089,7 +6089,7 @@ Phase 3: Frontend pane and mock harness
     case "update_harness": {
       const tool = String(args.tool);
       if (!(tool in mockHarnessVersions) || !mockHarnessCommands[tool]) {
-        throw "Worktrees can't update this install itself; follow the steps shown for it in Settings → Updates";
+        throw "Riverpup can't update this install itself; follow the steps shown for it in Settings → Updates";
       }
       if (mockReleaseQ.get("harnessslow") === tool) await sleep(2200);
       if (mockReleaseQ.get("harnessfail") === tool) return { ok: false, code: 42, output: `${tool} update failed: network unavailable`, warnings: [] };
@@ -6885,7 +6885,7 @@ Phase 3: Frontend pane and mock harness
     // git/tmux, and tails app.log; none of that exists in the harness).
     case "diagnostics":
       return [
-        "worktrees diagnostics",
+        "Riverpup diagnostics",
         "=====================",
         "app version : 0.2.4",
         "cli version : 0.2.4",
@@ -7275,7 +7275,7 @@ Phase 3: Frontend pane and mock harness
     case "agent_turn_text": {
       const mode = new URLSearchParams(location.search).get("turntext");
       if (mode === "slow") await sleep(1500);
-      if (mode === "fail") throw "the claude in this place has a session file worktrees can't read";
+      if (mode === "fail") throw "the claude in this place has a session file Riverpup can't read";
       const held = mockTurnsAt(args.repo, args.slug).find((t) => mockTurnId(t) === String(args.turn_id));
       if (mode === "gone" || !held) throw "gone";
       const turn: MockTurn = clone(held);
@@ -7314,7 +7314,7 @@ Phase 3: Frontend pane and mock harness
     case "agent_tool_call": {
       const mode = new URLSearchParams(location.search).get("toolcall");
       if (mode === "slow") await sleep(1500);
-      if (mode === "fail") throw "the claude in this place has a session file worktrees can't read";
+      if (mode === "fail") throw "the claude in this place has a session file Riverpup can't read";
       const held = mockCallInputs.get(String(args.call_id));
       if (mode === "gone" || !held) throw "gone";
       const whole = typeof held.input === "string" ? held.input : JSON.stringify(held.input, null, 2);

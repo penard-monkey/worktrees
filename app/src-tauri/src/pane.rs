@@ -204,7 +204,7 @@ pub fn title_of(key: &str, given: Option<&str>) -> String {
         }
         Ok(Key::WsChat { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Workspace chat".into()),
         Ok(Key::Idea { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Idea".into()),
-        Ok(Key::Ws { .. }) | Err(_) => "worktrees".into(),
+        Ok(Key::Ws { .. }) | Err(_) => "Riverpup".into(),
     }
 }
 
@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn a_title_is_the_slug_and_its_project() {
         assert_eq!(title_of("place:/Users/me/worktrees/release-order", Some("ignored")), "release-order · worktrees");
-        assert_eq!(title_of("nonsense", Some("x")), "worktrees");
+        assert_eq!(title_of("nonsense", Some("x")), "Riverpup");
         // A chat's title is main's, taken as text.
         assert_eq!(title_of("wschat:w/c", Some("  Release order · Q4\u{7}\n ")), "Release order · Q4");
         assert_eq!(title_of("wschat:w/c", Some(" \n")), "Workspace chat");

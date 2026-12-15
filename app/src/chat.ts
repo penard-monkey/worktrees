@@ -1714,7 +1714,7 @@ async function uploadAll(t: Target): Promise<string[] | null> {
       const old = unsupportedFeature(e, "attachments");
       if (old) {
         const group = attachGroup(t.path);
-        const off = `${old}: update Worktrees on it to attach files`;
+        const off = `${old}: update Riverpup on it to attach files`;
         attachOff.set(group, off);
         emptyOff.delete(group);
         views = new Map([...views].map(([k, w]) => [k, attachGroup(k) === group ? { ...w, attachOff: off } : w]));

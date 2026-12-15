@@ -270,7 +270,7 @@ pub fn decide(f: &Facts, real_ident: &str, version: &str) -> Verdict {
 /// The refusal, as the dialog and the log say it.
 pub fn refusal_text(exe: &Path, why: &[String]) -> String {
     format!(
-        "This build of worktrees ({}) is not an installed release, and it would run as your real app:\n\n{}\n\nIt stopped before reaching any engine or tmux session.\n\nTo test a build, run app/scripts/sandbox.sh --app: it gives the app its own identifier and its own tmux server. To run this build as your real app on purpose, start it with {ALLOW_REAL}=1.",
+        "This build of Riverpup ({}) is not an installed release, and it would run as your real app:\n\n{}\n\nIt stopped before reaching any engine or tmux session.\n\nTo test a build, run app/scripts/sandbox.sh --app: it gives the app its own identifier and its own tmux server. To run this build as your real app on purpose, start it with {ALLOW_REAL}=1.",
         exe.display(),
         why.iter().map(|w| format!("• {w}")).collect::<Vec<_>>().join("\n"),
     )

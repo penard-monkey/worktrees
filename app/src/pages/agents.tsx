@@ -215,9 +215,9 @@ export function AgentsPage() {
         </label>
         <div className="hint">
           When a lane reports to (main), or a Codex, pi or Kimi lane stops without reporting,
-          worktrees types one line into (main)'s Claude once it is idle: how many messages and
-          from whom, and which lanes stopped. It never includes a message's words. Claude lanes
-          already tell (main) themselves. This works only while worktrees is running on this
+          Riverpup sends one line to (main)'s Claude once it is idle. It lists the message count,
+          who sent them and which lanes stopped. It never includes a message's words. Claude lanes
+          already tell (main) themselves. This works only while Riverpup is running on this
           computer, in the app or as <code>worktrees serve</code>.
         </div>
       </section>
@@ -225,7 +225,7 @@ export function AgentsPage() {
 
     <Sec id="connections">
       <section className="setting">
-        <label>Worktrees tools for agents</label>
+        <label>Riverpup tools for agents</label>
         <div className="hint">Every agent can be connected at the same time. Their setup is independent of the default agent.</div>
         <div className="conn-rows" data-testid="agent-connections">
           {shown.map((h) => (

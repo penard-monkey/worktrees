@@ -701,7 +701,7 @@ function useTerm(makeTransport: () => Transport, key: string, termVersion: numbe
           });
           term.focus();
         } catch (e) {
-          term.writeln(`\r\n\x1b[31m[worktrees] ${e}\x1b[0m\r\n`);
+          term.writeln(`\r\n\x1b[31m[Riverpup] ${e}\x1b[0m\r\n`);
         }
       })();
     };

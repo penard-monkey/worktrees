@@ -116,7 +116,7 @@ export const HOST_PROTO_MIN = 1;
 /** A host's 1008 reason for a client below its `proto_min`, and this
  *  client's words when it finds one. */
 export const UPDATE_APP = "Update the app";
-export const updateHost = (host: string) => `Update Worktrees on ${host}`;
+export const updateHost = (host: string) => `Update Riverpup on ${host}`;
 /** How the remote pipe words a host's close (worktrees-remote's
  *  `pipe::HOST_CLOSED`); the host's reason follows. */
 export const HOST_CLOSED = "the host closed the connection: ";

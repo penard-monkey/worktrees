@@ -53,7 +53,7 @@ pub fn disk_delete(
     let expect = match scanned.as_deref() {
         // A two-part id (`<dev>:<ino>`, from before the time was recorded)
         // cannot tell a replaced folder from the scanned one: refused.
-        Some(s) => Some(diskusage::parse_id(s).ok_or_else(|| format!("{path} was scanned by an older worktrees or the scan's identity is unreadable ({s}); rescan"))?),
+        Some(s) => Some(diskusage::parse_id(s).ok_or_else(|| format!("{path} was scanned by an older Riverpup release or the scan's identity is unreadable ({s}); rescan"))?),
         None => None,
     };
     let r = diskusage::delete_in_place(&project.main_root, &root, is_main, &path, expect);

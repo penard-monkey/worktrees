@@ -222,7 +222,7 @@ pub fn tracked_planning(root: &str) -> bool {
     crate::git::git_out(root, &["ls-files", "--", crate::ops::PLANNING_DIR]).is_some_and(|o| !o.trim().is_empty())
 }
 
-pub const TRACKED_REFUSAL: &str = "`.planning/` holds tracked files in this repo, so worktrees cannot own it — full planning would write `.active_plan` and topic folders into a committed folder that info/exclude cannot hide. Choose show only to see your own plans instead.";
+pub const TRACKED_REFUSAL: &str = "`.planning/` holds tracked files in this repo, so Riverpup cannot own it — full planning would write `.active_plan` and topic folders into a committed folder that info/exclude cannot hide. Choose show only to see your own plans instead.";
 
 /// Whether the repo at `root` suggests owned planning: a `[plan]` table in its
 /// `.worktrees.toml`. A suggestion only pre-sets the Add existing dialog
@@ -379,7 +379,7 @@ pub const ROOT_PLAN_FILES: [&str; 3] = ["task_plan.md", "findings.md", "progress
 /// Said where a root plan file is TRACKED. Not a refusal of full planning:
 /// `.planning/` is still ours, and the repo's committed plan files are its own
 /// business, which an exclude line could not hide anyway.
-pub const ROOT_TRACKED: &str = "task_plan.md, findings.md or progress.md is tracked at this repo's root, so plan files there are the repo's own business — worktrees adds no exclude line for them. Keep each place's plan in .planning/<topic>/.";
+pub const ROOT_TRACKED: &str = "task_plan.md, findings.md or progress.md is tracked at this repo's root, so plan files there are the repo's own business — Riverpup adds no exclude line for them. Keep each place's plan in .planning/<topic>/.";
 
 /// Both outcomes of making full planning's files invisible to git.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

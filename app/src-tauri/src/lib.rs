@@ -598,7 +598,7 @@ fn refuse(mut context: tauri::Context<tauri::Wry>, text: String) {
             let h = app.handle().clone();
             app.dialog()
                 .message(text)
-                .title("worktrees: not started")
+                .title("Riverpup: not started")
                 .kind(MessageDialogKind::Error)
                 .show(move |_| h.exit(2));
             Ok(())
@@ -738,7 +738,9 @@ pub fn run() {
                 // A build that is not an installed release says so in its
                 // title bar as well as in the page (devguard.rs).
                 if let Some(m) = devguard::marker() {
-                    let _ = w.set_title(&format!("{} — DEV v{}", app.config().product_name.as_deref().unwrap_or("worktrees"), m.version));
+                    // Keep the sandbox's branch-specific title when it overrides the bundle name.
+                    let name = app.config().product_name.as_deref().unwrap_or("Riverpup").replacen("worktrees", "Riverpup", 1);
+                    let _ = w.set_title(&format!("{name} — DEV v{}", m.version));
                 }
                 winstate::attach(&w, &config_dir, restore, winstate::MAIN_MIN);
             }

@@ -50,7 +50,7 @@ export function QuotaSection({ q }: { q: Quota }) {
         Don't start an agent on a nearly spent plan
       </label>
       <div className="hint">
-        Before starting Claude or Codex, worktrees reads the plan's usage and refuses the launch when a
+        Before starting Claude or Codex, Riverpup reads the plan's usage and refuses the launch when a
         window is nearly spent. The worktree and its brief are still created, and Launch anyway overrides it once.
       </div>
       {/* Hue in the glyph only, words in --txt-dim: `.hint`'s --txt-mute is

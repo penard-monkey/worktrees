@@ -305,7 +305,7 @@ pub fn restart_with(io: &dyn RestartIo, roots: &[String], lock: &dyn Fn(&str) ->
         }
         let now = now.expect("refusal checked it");
         if io.hosts_us(&now) {
-            results.push(Some(result(&now, "skipped", None, Some("Worktrees' own server runs in this session".into()))));
+            results.push(Some(result(&now, "skipped", None, Some("Riverpup's own server runs in this session".into()))));
             continue;
         }
         match io.respawn(&now, tool) {
@@ -790,7 +790,7 @@ mod tests {
         assert_eq!(outcome(&r, "a"), ("restarted", None));
         assert_eq!(outcome(&r, "bb"), ("failed", Some("tmux respawn-pane exited 1")));
         assert_eq!(outcome(&r, "slow"), ("restarted", Some("its new version did not show within 20 s")));
-        assert_eq!(outcome(&r, "us"), ("skipped", Some("Worktrees' own server runs in this session")));
+        assert_eq!(outcome(&r, "us"), ("skipped", Some("Riverpup's own server runs in this session")));
         assert_eq!(outcome(&r, "nofile").0, "skipped");
         assert_eq!(*s.respawned.lock().unwrap(), ["a", "slow"]);
         assert_eq!((r.restarted, r.skipped, r.failed), (2, 2, 1));

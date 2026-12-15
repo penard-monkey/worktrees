@@ -1113,7 +1113,7 @@ pub fn diagnostics(_ctx: &Ctx, gh: Option<bool>, viewer_path: String) -> Result<
     };
 
     let block = format!(
-        "worktrees diagnostics\n\
+        "Riverpup diagnostics\n\
          =====================\n\
          app version : {app_version}\n\
          cli version : {cli_version}\n\

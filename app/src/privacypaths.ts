@@ -9,4 +9,4 @@ export function privacyArea(path: string, mac: boolean): "Documents" | "Desktop"
   return ({ documents: "Documents", desktop: "Desktop", downloads: "Downloads" } as const)[m[1].toLowerCase() as "documents"];
 }
 export const privacyWords = (area: string): string =>
-  `This is in your ${area} folder: macOS asks before worktrees and its agents may read it, and again after each update. A folder such as ~/workspace asks nothing.`;
+  `This is in your ${area} folder: macOS asks before Riverpup and its agents may read it, and again after each update. A folder such as ~/workspace asks nothing.`;

@@ -212,7 +212,7 @@ export function projectTodos(
     if (rules && !repo.pending && !rules.pending) {
       if (rules.block.state === "malformed" || rules.skill.state === "malformed") {
         out.push({
-          id: "rules-damaged", label: "The worktrees rules' markers are damaged — fix them by hand",
+          id: "rules-damaged", label: "The Riverpup rules' markers are damaged — fix them by hand",
           action: null, section: "rules", n: 0, sev: "warn",
         });
       } else if ((!rules.blocked && rules.block.state === "outdated") || rules.skill.state === "outdated") {
@@ -220,12 +220,12 @@ export function projectTodos(
         // `applicable`, the sheet's `rulesTodo`), so it is not an update Apply
         // can make — and Repair would land on a disabled button.
         out.push({
-          id: "rules-outdated", label: `The worktrees rules are from an older worktrees — Apply updates them to v${rules.version}`,
+          id: "rules-outdated", label: `The Riverpup rules are from an earlier Riverpup release — Apply updates them to v${rules.version}`,
           action: null, section: "rules", n: 0, sev: "info",
         });
       } else if (rules.block.state === "absent" && !rules.blocked) {
         out.push({
-          id: "rules-apply", label: "Teach every agent here how this repo is worked on — apply the worktrees rules",
+          id: "rules-apply", label: "Teach every agent here how this repo is worked on — apply the Riverpup rules",
           action: null, section: "rules", n: 0, sev: "info",
         });
       }

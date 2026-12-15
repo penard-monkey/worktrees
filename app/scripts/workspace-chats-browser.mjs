@@ -399,7 +399,7 @@ async function trust(page, tag, name) {
   await row(page, "Who can see what").click();
   await page.waitForSelector("[data-testid=ws-chat-col] .chat-card");
   await page.waitForTimeout(300);
-  ok(/This is the workspace's own folder\. Worktrees made it/.test(await page.locator("[data-testid=ws-chat-trust]").innerText()), `${tag} the folder-trust question says what the folder is`);
+  ok(/This is the workspace's own folder\. Riverpup made it/.test(await page.locator("[data-testid=ws-chat-trust]").innerText()), `${tag} the folder-trust question says what the folder is`);
   const tall = await page.evaluate(() => document.querySelector(".chat-card").getBoundingClientRect().height > document.querySelector(".chat-scroll").getBoundingClientRect().height);
   ok(tall, `${tag} the card is taller than the pane`);
   await page.locator(".chat-scroll").evaluate((e) => { e.scrollTop = e.scrollTop - 60; });

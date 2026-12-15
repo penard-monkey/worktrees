@@ -16,8 +16,8 @@ export function createMockFeedback(callbacks: FeedbackCallbacks, appVersion: str
       host = document.createElement("div");
       host.className = "modal-scrim stacked";
       host.dataset.feedbackMock = "";
-      host.innerHTML = `<section class="modal feedback-mock" role="dialog" aria-modal="true" aria-label="Send feedback about Worktrees">
-        <h2>Send feedback about Worktrees</h2>
+      host.innerHTML = `<section class="modal feedback-mock" role="dialog" aria-modal="true" aria-label="Send feedback about Riverpup">
+        <h2>Send feedback about Riverpup</h2>
         <p>Offline preview. Nothing is sent or saved. A report would carry version <span data-version></span>.</p>
         <label>Your message<textarea aria-label="Your message"></textarea></label>
         <div class="ver-actions">

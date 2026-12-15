@@ -15,7 +15,7 @@
 //! `caffeinate -i` makes. Measured on 27.2.1 with `pmset -g assertions`: both
 //! end with their process, SIGKILL included (`caffeinate` needs `-w <pid>` for
 //! that), so nothing needs reaping either way. The difference is the name:
-//! ours reads `pid N(worktrees) … named: "worktrees: Keep awake is on"`, and
+//! ours reads `pid N(worktrees) … named: "Riverpup: Keep awake is on"`, and
 //! every `caffeinate` reads `caffeinate command-line tool`, Claude Code's own
 //! among them. No crate and no child. `caffeinate -s` (`PreventSystemSleep`)
 //! is deliberately not matched: IOPMLib.h deprecates that type ("not supported
@@ -42,7 +42,7 @@ use crate::{hostpolicy, log, Ctx};
 
 /// How the assertion names itself to the system (`pmset -g assertions`,
 /// `systemd-inhibit --list`).
-const NAME: &str = "worktrees: Keep awake is on";
+const NAME: &str = "Riverpup: Keep awake is on";
 
 /// How long a hold that died on its own (somebody ended the child) waits
 /// before the poll tries again.
@@ -216,7 +216,7 @@ impl KeepAwake {
 }
 
 fn unsupported() -> String {
-    "this computer has nothing Worktrees can hold sleep off with (Linux needs systemd and systemd-inhibit)".into()
+    "this computer has nothing Riverpup can hold sleep off with (Linux needs systemd and systemd-inhibit)".into()
 }
 
 /// The rail button and Settings → General → Keep awake: HOST policy,
@@ -381,7 +381,7 @@ mod inhibit {
     const LET_GO: Duration = Duration::from_secs(2);
 
     pub fn argv(what: &str) -> Vec<String> {
-        ["systemd-inhibit", &format!("--what={what}"), "--who=worktrees", &format!("--why={NAME}"), "--mode=block", "sh", "-c", HOLDER]
+        ["systemd-inhibit", &format!("--what={what}"), "--who=Riverpup", &format!("--why={NAME}"), "--mode=block", "sh", "-c", HOLDER]
             .iter()
             .map(|s| s.to_string())
             .collect()
@@ -727,10 +727,10 @@ mod tests {
     }
 
     #[test]
-    fn the_inhibit_command_names_worktrees_and_blocks() {
+    fn the_inhibit_command_names_riverpup_and_blocks() {
         let a = inhibit::argv("idle:sleep");
         assert_eq!(a[0], "systemd-inhibit");
-        for want in ["--what=idle:sleep", "--who=worktrees", "--mode=block"] {
+        for want in ["--what=idle:sleep", "--who=Riverpup", "--mode=block"] {
             assert!(a.iter().any(|x| x == want), "{a:?}");
         }
     }

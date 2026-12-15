@@ -125,10 +125,10 @@ function CodexInstallDialog({ onClose, onReport }: { onClose: () => void; onRepo
       onClick={(e) => e.stopPropagation()}>
       <header className="sync-h"><b>Install Codex CLI</b></header>
       <div className="sync-body">
-        <div>Worktrees could not find the Codex CLI. Install it to open a Codex session here, or add an existing installation to your PATH.</div>
+        <div>Riverpup could not find the Codex CLI. Install it to open a Codex session here, or add an existing installation to your PATH.</div>
         <div>Run this in a terminal:</div>
         <code className="codex-install-command">curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>
-        <div>Then run <code>codex login</code> and sign in with your ChatGPT account. Open Codex in Worktrees again after installation.</div>
+        <div>Then run <code>codex login</code> and sign in with your ChatGPT account. Open Codex in Riverpup again after installation.</div>
       </div>
       <footer className="sync-foot">
         <button className="ctrl" onClick={onClose}>Later</button>
@@ -832,7 +832,7 @@ function WhatsNewModal({ version, notes, manual, offers, onTakeOffer, onSilenceO
     <div className="modal-scrim stacked" onClick={onClose}>
       <aside className="modal whatsnew-modal" onClick={(e) => e.stopPropagation()}>
         <header className="settings-h">
-          <b>{manual ? "Release notes" : `What's new — v${version}`}</b>
+          <b>{manual ? "Riverpup release notes" : `What's new in Riverpup — v${version}`}</b>
           {openable.length > 0 && (
             <button className="icon-btn" onClick={() => setOpen(allOpen ? new Set() : new Set(openable))}>
               {allOpen ? "Hide details" : "Show details"}
@@ -2295,7 +2295,7 @@ function RemoveProjectDialog({ name, root, sessions, busy, error, onClose, onKee
             <div>
               <span className="rmproj-warn">⚠</span> {n} live {n === 1 ? "session" : "sessions"}
               {agents > 0 && <>, {agents} running an agent</>}. Removing the project closes nothing, and
-              worktrees will no longer show {n === 1 ? "it" : "them"}:
+              Riverpup will no longer show {n === 1 ? "it" : "them"}:
             </div>
             {sessions.map((s) => (
               <div key={s.session} className="rmproj-row">
@@ -10017,9 +10017,9 @@ function App() {
                       the same buttons, the same place on screen. */}
                   <div className="navhist-home">{navButtons}</div>
                   <div className="home-hero">
-                    <img className="home-logo" src={logoUrl} alt="worktrees logo" />
+                    <img className="home-logo" src={logoUrl} alt="Riverpup logo" />
                     <div className="home-id">
-                      <h1>worktrees</h1>
+                      <h1>Riverpup</h1>
                       <div className="home-tag">a place for every work stream</div>
                     </div>
                   </div>
@@ -10290,7 +10290,7 @@ function App() {
           )}
           {!err && !notice && planHint && (
             <div className="err err-float notice plan-hint" data-testid="plan-hint">
-              <span>{planHint.name} uses worktrees planning — turn it on for this project?</span>
+              <span>{planHint.name} uses Riverpup planning — turn it on for this project?</span>
               <button className="ctrl sm" data-testid="plan-hint-on" onClick={async () => {
                 const h = planHint;
                 setPlanHint(null);

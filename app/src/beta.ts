@@ -67,7 +67,7 @@ export const BETA_FEATURES: readonly BetaFeature[] = [
   {
     key: "beta_auto_clean",
     label: "Clean up merged lanes",
-    what: "When a lane's pull request has merged with the branch exactly as the lane left it, and the lane is clean and idle, worktrees closes its session and removes its worktree, keeps the branch and a copy of .planning/, and tells (main). Needs the project's pull requests on screen at least once. Set it in the app on the computer that runs the lanes.",
+    what: "When a lane's pull request has merged with the branch exactly as the lane left it, and the lane is clean and idle, Riverpup closes its session and removes its worktree, keeps the branch and a copy of .planning/, and tells (main). Needs the project's pull requests on screen at least once. Set it in the app on the computer that runs the lanes.",
     testId: "beta-auto-clean",
   },
 ];

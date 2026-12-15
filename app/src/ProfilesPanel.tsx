@@ -174,7 +174,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
       }
       onReport(
         left.length
-          ? `Removed the profile. Left behind: ${left.join(" and ")} — worktrees never touches credentials, so remove those by hand if you want them gone.`
+          ? `Removed the profile. Left behind: ${left.join(" and ")} — Riverpup never touches credentials, so remove those by hand if you want them gone.`
           : "Removed the profile.",
       );
     } catch (e) {
@@ -301,7 +301,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
       <section className="setting">
         <label>Profiles</label>
         <div className="hint">
-          A profile replaces your global <code>~/.claude</code> setup for sessions worktrees launches —
+          A profile replaces your global <code>~/.claude</code> setup for sessions Riverpup launches —
           rules, skills, MCP servers and model. Your normal terminal <code>claude</code> is untouched.
         </div>
         <div className="ver-rows">

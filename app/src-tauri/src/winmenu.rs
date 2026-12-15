@@ -241,7 +241,7 @@ fn cycle<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(target_os = "macos")]
 mod bar {
     use super::{At, Item, CYCLE, IDEAS_AT, ITEMS, LAYOUT};
-    use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+    use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
     use tauri::{AppHandle, Runtime};
 
     fn make<R: Runtime>(app: &AppHandle<R>, i: &Item, on: bool) -> tauri::Result<MenuItem<R>> {
@@ -264,6 +264,28 @@ mod bar {
     /// tauri's default menu (Cut, Copy, Minimize, Quit…) with ours laid in.
     pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let menu = Menu::default(app)?;
+        // Tauri uses the package name for About, and macOS derives three
+        // labels from the installed bundle. Keep the native actions and the
+        // rest of the default menu (including Window and Help) intact.
+        let about = AboutMetadata {
+            name: Some("Riverpup".into()),
+            version: Some(app.package_info().version.to_string()),
+            copyright: app.config().bundle.copyright.clone(),
+            authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
+            ..Default::default()
+        };
+        let app_menu = Submenu::with_items(app, "Riverpup", true, &[
+            &PredefinedMenuItem::about(app, Some("About Riverpup"), Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, Some("Hide Riverpup"))?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, Some("Quit Riverpup"))?,
+        ])?;
+        menu.remove_at(0)?;
+        menu.prepend(&app_menu)?;
         for (title, at, ids) in LAYOUT {
             let Some(s) = sub(&menu, title) else {
                 crate::applog("warn", &format!("menu: no {title:?} submenu in tauri's default menu"));

@@ -807,7 +807,7 @@ function DeleteDialog({ target, slug, name, busy, snaps, onClose, now, later, on
           <div className="dk-free"><span>Frees about</span><b>{gb(target.bytes)}</b></div>
           <ul className="dk-bullets">
             <li>Deleted permanently, not moved to the Trash: the Trash would free nothing.</li>
-            <li>Only if git ignores it and tracks nothing inside it; worktrees checks before anything goes.</li>
+            <li>Only if git ignores it and tracks nothing inside it; Riverpup checks before anything goes.</li>
             {rebuild && <li>{rebuild}</li>}
           </ul>
           {busy && <div className="sync-live"><b>An agent is working in this place.</b> Deleting under a build that is running can make it fail. Delete when idle waits until the agent stops.</div>}

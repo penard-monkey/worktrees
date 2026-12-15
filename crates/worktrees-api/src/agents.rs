@@ -2268,7 +2268,7 @@ fn no_probe(session: &str, unreadable: &[agent::UnreadableProbe], pids_on_pane: 
         let on_pane = pids_on_pane();
         if let Some(u) = unreadable.iter().find(|u| on_pane.contains(&u.pid)) {
             return format!(
-                "the claude in {session} has a session file worktrees can't read ({}): restart that Claude (/exit, then reopen it)",
+                "the claude in {session} has a session file Riverpup can't read ({}): restart that Claude (/exit, then reopen it)",
                 u.shown()
             );
         }
@@ -4757,7 +4757,7 @@ mod tests {
             mtime: None,
         }];
         let err = no_probe("worktrees-(main)", &unreadable, || vec![812, 5389, 5402]);
-        assert!(err.starts_with("the claude in worktrees-(main) has a session file worktrees can't read ("), "{err}");
+        assert!(err.starts_with("the claude in worktrees-(main) has a session file Riverpup can't read ("), "{err}");
         assert!(err.contains("/.claude/sessions/5389.json)"), "{err}");
         assert!(err.contains("/exit"), "the remedy is a restart: {err}");
 

@@ -467,7 +467,7 @@ fn keep_awake_is_this_serves_own_assertion_and_ends_with_it() {
         let out = Command::new("/usr/bin/pmset").args(["-g", "assertions"]).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(text.contains("Listed by owning process"), "{text}");
-        text.lines().any(|l| l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep") && l.contains("worktrees: Keep awake is on"))
+        text.lines().any(|l| l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep") && l.contains("Riverpup: Keep awake is on"))
     }
     let until = |pid: u32, want: bool| {
         let deadline = Instant::now() + Duration::from_secs(10);

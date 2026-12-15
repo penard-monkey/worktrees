@@ -684,7 +684,7 @@ for (const [label, v, protocol] of [
 
 // 2i'. the remote door (iOS Q10): its hello names this client's protocol, and
 // a PROVEN host's protocol decides — never its release, which differs here in
-// every case. A host too old, or one that names none, is "Update Worktrees on
+// every case. A host too old, or one that names none, is "Update Riverpup on
 // <host>"; one that no longer serves this client is "Update the app"; neither
 // is sent a request or a declaration.
 async function remoteProof(h) { h.open(); h.hello(); h.challenge(); return h.proof(); }
@@ -692,12 +692,12 @@ for (const [label, protocol, want] of [
   ["a host on another release, same protocol", { proto: 1, proto_min: 1 }, null],
   ["a newer host that still serves this protocol", { proto: 2, proto_min: 1 }, null],
   ["a host that serves pre-protocol clients too", { proto: 1, proto_min: 0 }, null],
-  ["a host below HOST_PROTO_MIN", { proto: 0, proto_min: 0 }, "Update Worktrees on Studio"],
-  ["a host that names no protocol", {}, "Update Worktrees on Studio"],
+  ["a host below HOST_PROTO_MIN", { proto: 0, proto_min: 0 }, "Update Riverpup on Studio"],
+  ["a host that names no protocol", {}, "Update Riverpup on Studio"],
   ["a host that serves only newer clients", { proto: 2, proto_min: 2 }, "Update the app"],
-  ["a host whose proto is not a number", { proto: "1", proto_min: 1 }, "Update Worktrees on Studio"],
-  ["a host that names no proto_min", { proto: 1 }, "Update Worktrees on Studio"],
-  ["a host whose proto_min is above its proto", { proto: 1, proto_min: 2 }, "Update Worktrees on Studio"],
+  ["a host whose proto is not a number", { proto: "1", proto_min: 1 }, "Update Riverpup on Studio"],
+  ["a host that names no proto_min", { proto: 1 }, "Update Riverpup on Studio"],
+  ["a host whose proto_min is above its proto", { proto: 1, proto_min: 2 }, "Update Riverpup on Studio"],
 ]) {
   const h = harness({ remoteHost: "Studio" });
   const p = settle(h.door.invoke("future_feature"));
@@ -723,8 +723,8 @@ for (const [label, protocol, want] of [
 // A close during the handshake. Over the pipe a host's reason arrives in its
 // words (HOST_CLOSED), and the engine door never reads one.
 for (const [label, opts, stage, reason, want] of [
-  ["a pre-protocol host drops the remote hello", { remoteHost: "Studio" }, "hello", "", "Update Worktrees on Studio"],
-  ["…as the pipe words it", { remoteHost: "Studio" }, "hello", "the connection ended", "Update Worktrees on Studio"],
+  ["a pre-protocol host drops the remote hello", { remoteHost: "Studio" }, "hello", "", "Update Riverpup on Studio"],
+  ["…as the pipe words it", { remoteHost: "Studio" }, "hello", "the connection ended", "Update Riverpup on Studio"],
   ["a host refuses this client's protocol", { remoteHost: "Studio" }, "proof", "the host closed the connection: Update the app", "Update the app"],
   ["…unwrapped", { remoteHost: "Studio" }, "proof", "Update the app", "Update the app"],
   ["a host closes at the proof for another reason", { remoteHost: "Studio" }, "proof", "the host closed the connection: revoked", /refused this client's proof/],
@@ -758,7 +758,7 @@ for (const [label, opts, stage, reason, want] of [
   h.welcome({ protocol: { proto: 1, proto_min: 1 } });
   await h.verified();
   const r = await settle(h.door.ready);
-  check(r.err === "Update Worktrees on Studio", `(proto) a client whose HOST_PROTO_MIN is 2 refuses a protocol-1 host it would otherwise speak to (${r.err})`);
+  check(r.err === "Update Riverpup on Studio", `(proto) a client whose HOST_PROTO_MIN is 2 refuses a protocol-1 host it would otherwise speak to (${r.err})`);
 }
 
 // 2j. refusals, a dead stack, a silent server — all surfaced, none swallowed.

@@ -64,7 +64,7 @@ function deliveryLine(h: GuidanceHarness): string {
     case "skipped":
       return `not given it: ${h.reason}`;
     case "unchecked":
-      return "decided the next time Worktrees launches it (it checks for your own developer_instructions first)";
+      return "decided the next time Riverpup launches it (it checks for your own developer_instructions first)";
   }
 }
 
@@ -203,7 +203,7 @@ export function GuidanceSection({ status, onStatus, onReport, offerPending = fal
   };
   return <section className="setting" data-testid="agent-guidance">
     <label>Agent guidance</label>
-    <div className="hint">In a worktrees-managed repo, agents launched from Worktrees are told to do their branch work in a place, and get a <code>worktrees</code> skill for the rest: handing work to another agent, messaging between places, finishing and releasing. The text ships with Worktrees and you can edit the skill; nothing is written to any agent's own settings.</div>
+    <div className="hint">In a managed repo, Riverpup tells agents it launches to do their branch work in a place and gives them a <code>worktrees</code> skill for the rest: handing work to another agent, messaging between places, finishing and releasing. The text ships with Riverpup and you can edit the skill; nothing is written to any agent's own settings.</div>
     {!status ? <div className="hint">Checking…</div> : <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={status.settings.enabled}
         disabled={busy || status.enabled_origin?.source === "env"} data-testid="guidance-enabled"

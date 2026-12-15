@@ -53,7 +53,7 @@ The media box and the two apps that run on it.
 
 ## Projects
 
-- **worktrees**: the app everything is built with.
+- **Riverpup**: the app everything is built with.
 - **the media box**: compose files and backups.${o.storage ? " See [NAS layout](topics/nas-layout.md)." : ""}
 
 ## Decisions

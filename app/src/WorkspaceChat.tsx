@@ -411,7 +411,7 @@ export function WorkspaceChatColumn(props: {
       </header>
       {(props.mcp || c.access === "stale" || (term && running && now)) && (
         <div className="wsc-status" role="status">
-          {props.mcp && <span data-testid="ws-chat-no-mcp" title={props.mcp.words}>No worktrees tools</span>}
+          {props.mcp && <span data-testid="ws-chat-no-mcp" title={props.mcp.words}>No Riverpup tools</span>}
           {c.access === "stale" && <span data-testid="ws-chat-stale-chip">Read access changed</span>}
           {term && running && now && <span>{now.state === "waiting" ? "The fold is waiting on your answer." : now.state === "checking" ? "Checking the fold…" : "Folding into memory…"}</span>}
         </div>

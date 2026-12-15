@@ -304,7 +304,7 @@ export function SettingsSheet(props: SheetProps) {
           terminal keeps painting underneath either way. */}
       <aside className="modal settings-modal" onClick={(e) => e.stopPropagation()}>
         <header className="settings-h">
-          <b>Settings</b>
+          <b>Riverpup Settings</b>
           {/* The search (SettingsSearchBox.tsx): a hit opens its page at the
               section, through the same `goto` a pointer line takes, so a
               section the mode hides is revealed and the mode stays. */}

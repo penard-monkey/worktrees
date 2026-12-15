@@ -258,7 +258,7 @@ export const SECTIONS: readonly SectionDef[] = [
   // Read by the host's serve from the host's own ui-state.json
   // (`mainwake::setting_on`), so a remote window's copy would change nothing.
   { id: "wake-main", page: "agents", tier: "beginner", label: "Wake (main) for lanes", keywords: ["wake", "lane reports", "report", "finished", "codex", "pi", "kimi", "remind main", "watch lanes"], keys: ["wake_main"], localOnly: true },
-  { id: "connections", page: "agents", tier: "beginner", label: "Worktrees tools for agents", keywords: ["mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
+  { id: "connections", page: "agents", tier: "beginner", label: "Riverpup tools for agents", keywords: ["mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
   { id: "plan-usage", page: "agents", tier: "advanced", label: "Plan usage", keywords: ["usage", "quota", "rate limit", "subscription", "account usage"], keys: ["usage_claude", "usage_codex", "usage_kimi"] },
   { id: "ai-command", page: "agents", tier: "expert", label: "AI command (CLI)", keywords: ["cli", "ai flag", "default command", "launch command"], scope: "computer" },
   // ── Claude

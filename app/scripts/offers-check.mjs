@@ -348,7 +348,7 @@ if (modals.length !== 1) {
   const uses = body.slice(body.indexOf("}) {") + 4)
     .split("\n").filter((l) => /\bmanual\b/.test(l) && !/^\s*(\/\/|\*)/.test(l));
   if (!body) fail("App.tsx has no WhatsNewModal");
-  else if (uses.length !== 1 || !/manual \? "Release notes"/.test(uses[0])) {
+  else if (uses.length !== 1 || !/manual \? "Riverpup release notes"/.test(uses[0])) {
     fail(`WhatsNewModal reads \`manual\` beyond its header title: ${uses.map((l) => l.trim()).join(" | ")}`);
   } else ok("inside the modal, `manual` only retitles the header");
 }

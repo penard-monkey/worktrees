@@ -142,13 +142,13 @@ pub fn forbid_new_path(roots: &[PathBuf], target: &Path) -> Result<(), String> {
 pub fn forbidden_message(shown: &str, canon: &Path) -> String {
     if worktrees_core::pathclass::has_git_component(canon) {
         format!(
-            "{shown}: worktrees never writes inside .git, for any caller — a change to its config or \
-             hooks runs code the next time git runs, and worktrees runs git every few seconds. \
+            "{shown}: Riverpup never writes inside .git, for any caller — a change to its config or \
+             hooks runs code the next time git runs, and Riverpup runs git every few seconds. \
              Use a terminal if you mean to."
         )
     } else {
         format!(
-            "{shown}: worktrees never writes this file directly — it is worktrees' own state \
+            "{shown}: Riverpup never writes this file directly — it is Riverpup's own state \
              (.worktrees/ or .worktrees.places.json), changed only through its own controls."
         )
     }

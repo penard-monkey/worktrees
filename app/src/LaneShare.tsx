@@ -487,7 +487,7 @@ function PairStep({ w, invitee, onClose, onPaired }: {
             </select>
           )}
           {pick?.warning && <div className="ra-cand-warn">{pick.warning}</div>}
-          <div className="ra-note">Change it or turn it off any time in Settings → Remote. Quitting worktrees turns it off.</div>
+          <div className="ra-note">Change it or turn it off any time in Settings → Remote. Quitting Riverpup turns it off.</div>
         </div>
       )}
       {w.phase === "idle" && !off && !problem && <div className="ra-note">Opening the pairing window…</div>}
