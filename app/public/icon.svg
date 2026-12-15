@@ -1,28 +1,58 @@
-<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Riverpup">
+  <!-- Desktop master: render at 1024 with the tile unclipped, using the
+       existing app-icon-1024.png alpha for the system silhouette and shadow.
+       Run tauri icon on the master. The web icon uses the vector clip. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0b7a58"/>
-      <stop offset="1" stop-color="#022c22"/>
+    <linearGradient id="river" x2="0" y2="1">
+      <stop stop-color="#39cdb9"/>
+      <stop offset=".58" stop-color="#09847e"/>
+      <stop offset="1" stop-color="#06414d"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.28" r="0.75">
-      <stop offset="0" stop-color="#10b981" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="fur" x2=".2" y2="1">
+      <stop stop-color="#e49a55"/>
+      <stop offset=".56" stop-color="#bd6735"/>
+      <stop offset="1" stop-color="#86411e"/>
+    </linearGradient>
+    <linearGradient id="cream" x2="0" y2="1">
+      <stop stop-color="#fff3d8"/>
+      <stop offset="1" stop-color="#ffd299"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <path d="M406 100H618C734 100 792 100 847 143C870 161 888 184 901 211C924 260 924 312 924 406V618C924 734 924 792 881 847C863 870 840 888 813 901C764 924 712 924 618 924H406C290 924 232 924 177 881C154 863 136 840 123 813C100 764 100 712 100 618V406C100 290 100 232 143 177C161 154 184 136 211 123C260 100 312 100 406 100Z"/>
+    </clipPath>
+    <g id="ear">
+      <circle r="79" fill="#71351f"/>
+      <circle r="48" fill="#492a22"/>
+    </g>
+    <g id="eye">
+      <ellipse rx="37" ry="43" fill="#211c1e"/>
+      <circle cx="-10" cy="-14" r="11" fill="#fff9e9"/>
+    </g>
+    <g id="whiskers" fill="none" stroke="#fff1ce" stroke-width="16" stroke-linecap="round">
+      <path d="M310 518L170 477M312 550L166 553"/>
+    </g>
   </defs>
-  <!-- squircle ~83% of canvas, Apple-style corner radius -->
-  <rect x="88" y="88" width="848" height="848" rx="186" fill="url(#bg)"/>
-  <rect x="88" y="88" width="848" height="848" rx="186" fill="url(#glow)"/>
-  <!-- trunk -->
-  <path d="M 512 800 L 512 452" stroke="#f0fdf4" stroke-width="56" stroke-linecap="round" fill="none"/>
-  <!-- left branch -->
-  <path d="M 512 640 C 512 520, 322 576, 322 428" stroke="#f0fdf4" stroke-width="56" stroke-linecap="round" fill="none"/>
-  <!-- right branch -->
-  <path d="M 512 584 C 512 464, 702 520, 702 372" stroke="#f0fdf4" stroke-width="56" stroke-linecap="round" fill="none"/>
-  <!-- leaf nodes (commits) -->
-  <circle cx="322" cy="358" r="64" fill="#6ee7b7"/>
-  <circle cx="702" cy="302" r="64" fill="#6ee7b7"/>
-  <circle cx="512" cy="330" r="88" fill="#34d399"/>
-  <circle cx="512" cy="330" r="36" fill="#022c22"/>
-  <!-- root node -->
-  <circle cx="512" cy="800" r="56" fill="#f0fdf4"/>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#river)"/>
+    <g transform="rotate(-7 512 510)">
+      <use href="#ear" x="277" y="355"/>
+      <use href="#ear" x="747" y="355"/>
+      <path d="M512 214C690 214 818 334 818 506C818 663 698 730 512 730S206 663 206 506C206 334 334 214 512 214Z" fill="url(#fur)"/>
+      <path d="M209 552C244 574 277 585 315 579C371 570 396 480 512 480S653 570 709 579C747 585 780 574 815 552C794 686 675 795 512 795S230 686 209 552Z" fill="url(#cream)"/>
+      <use href="#eye" x="357" y="458"/>
+      <use href="#eye" x="667" y="458"/>
+      <path d="M512 568V598M430 612Q472 647 512 597Q552 647 594 612" fill="none" stroke="#40271e" stroke-width="19" stroke-linecap="round"/>
+      <path d="M512 496C565 496 592 506 592 529C592 553 545 588 512 588S432 553 432 529C432 506 459 496 512 496Z" fill="#261e20"/>
+      <path d="M475 521Q493 514 516 515" fill="none" stroke="#806457" stroke-width="10" stroke-linecap="round"/>
+      <g fill="#b56c3c">
+        <circle cx="372" cy="570" r="8"/><circle cx="405" cy="557" r="8"/><circle cx="396" cy="589" r="8"/>
+        <circle cx="652" cy="570" r="8"/><circle cx="619" cy="557" r="8"/><circle cx="628" cy="589" r="8"/>
+      </g>
+      <use href="#whiskers"/>
+      <use href="#whiskers" transform="translate(1024) scale(-1 1)"/>
+    </g>
+    <path d="M100 710C278 611 415 775 578 770C725 766 801 653 924 711V924H100Z" fill="#065763"/>
+    <path d="M100 689C278 588 415 757 578 746C725 736 801 628 924 687V729C810 679 763 789 575 799C406 808 270 652 100 730Z" fill="#78edd6"/>
+    <path d="M327 775C433 797 541 861 700 811C609 876 448 856 327 775Z" fill="#2da69f"/>
+  </g>
 </svg>
