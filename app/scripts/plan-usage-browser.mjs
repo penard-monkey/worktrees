@@ -37,7 +37,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
   'strip shows every provider window in stable order');
  assert(layout.labels.every(l=>l.width>0)); assert(layout.bars.every(w=>w===40)); assert(layout.button>=layout.inner); assert(layout.reached);
  results.push({engine,layout});
- for (const theme of ['tokyo-night','tokyo-day','catppuccin-mocha','catppuccin-latte','nord','gruvbox-dark']) {
+ for (const theme of ['tokyo-night','tokyo-day','catppuccin-mocha','catppuccin-latte','nord','gruvbox-dark','hecaton','hecaton-light']) {
   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
   const contrast=await page.evaluate(()=>{
    function rgba(s) {

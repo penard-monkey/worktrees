@@ -65,7 +65,7 @@ const snapshot = (page) => page.evaluate(() => {
   return Object.fromEntries(controls.map((selector) => [selector, [...document.querySelectorAll(selector)].map(visible)]));
 });
 
-const themes = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const themes = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 async function checkChips(page) {
   const ratios = await page.locator(".project-notice summary").evaluateAll((chips, themes) => {
     const root = document.documentElement;

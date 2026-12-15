@@ -15,14 +15,14 @@
 //   folding halo 3px out, nothing for a closed chat;
 // - the row's height and the label's left edge are what the dot gave them
 //   (the dot put back in the same row, measured, then the bubble again);
-// - the bubble's contrast against the row in six themes (printed, and the
+// - the bubble's contrast against the row in every theme (printed, and the
 //   same as the dot's, since the colour is the same);
 // - IDEAS_SCREENSHOTS / NAVCHAT_SHOTS=<dir>: a grid of every state, a lane
 //   dot beside each chat bubble, in three themes.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.NAVCHAT_MOCK_URL ?? "http://localhost:1531";
 const SHOTS = process.env.NAVCHAT_SHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const GRID_THEMES = ["tokyo-night", "tokyo-day", "catppuccin-latte"];
 const STATES = ["waiting", "fold-failed", "busy", "folding", "checking", "running", "ended"];
 let failed = 0;

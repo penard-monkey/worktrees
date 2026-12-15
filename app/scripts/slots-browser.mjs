@@ -17,14 +17,14 @@
 //     is set), − stops at 1 and + at the reply's `max`;
 //   - the busy count, the machine line, the built-in fallback and the
 //     problems line render;
-//   - contrast in all six themes: words in neutral tokens (--txt-hi /
+//   - contrast in every theme: words in neutral tokens (--txt-hi /
 //     --txt-dim), ≥ 4.5:1 for the name and the count, and the busy dot the one
 //     place the accent appears.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 import fs from "node:fs";
 const BASE = process.env.SLOTS_MOCK_URL ?? "http://localhost:1473";
 const SHOTS = process.env.SLOTS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const SECTION = "[data-testid=slots-settings]";
 
 let failed = 0;
@@ -133,7 +133,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   ok(await p3.locator("[data-testid=slots-problems]").count() === 1, "a hand-edit core ignored is shown");
   await c3.close();
 
-  // ── contrast, six themes ──
+  // ── contrast, every theme ──
   const c2 = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   const p2 = await c2.newPage();
   await open(p2);

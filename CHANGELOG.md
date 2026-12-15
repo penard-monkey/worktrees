@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **Two new themes, Hecaton and Hecaton Light.** Hecaton is a near-black navy theme with a blue accent, and mint marks live sessions. Hecaton Light uses warm paper surfaces and a deeper blue. Choose either in Settings → Appearance → Theme. The default theme does not change.
+
 ## [0.62.0] - 2026-12-13
 
 ### Added

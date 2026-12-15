@@ -10,11 +10,11 @@
 // projects, a relaunch and a project that leaves; a picker when several hold it and
 // nobody said; the crumb goes back to where you were; the dock tab reads Memory, Plan
 // and Ideas (each under its own beta), with no editor and no chat, links in place;
-// Edit goes to the workspace view in Edit; both dock sides; layout and six themes.
+// Edit goes to the workspace view in Edit; both dock sides; layout and every theme.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const JELLY = "01JC8Z4K3M9QX2T7VB00000901", GPU = "01JC8Z4K3M9QX2T7VB00000902";
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };

@@ -5,7 +5,7 @@
 //   PLAYWRIGHT_MODULE=<…>/playwright/index.mjs LANEMARK_URL=http://localhost:1461 \
 //     SHOTS=<dir> node app/scripts/lanemark-browser.mjs
 //
-// Holds, in all six themes: the mark is drawn on exactly the two rows the
+// Holds, in every theme: the mark is drawn on exactly the two rows the
 // engine flagged and on no other, its title is the owner's words, the text is
 // visible (its dot against its composited tint, >= 3:1), a click on the row selects it and leaves
 // the mark, and it is not the status-dot slot. SHOTS saves the nav in a dark
@@ -13,7 +13,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.LANEMARK_URL ?? "http://localhost:1461";
 const SHOTS = process.env.SHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 let bad = 0;
 const ok = (c, m) => { if (!c) { console.error(`FAIL ${m}`); bad++; } };
 

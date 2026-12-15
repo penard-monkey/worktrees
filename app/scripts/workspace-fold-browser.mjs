@@ -11,11 +11,11 @@
 // beside it unless the person edits (then the dot); no memory changes; failed, with
 // what it holds, Try again and Close without folding; checking; the ended lines, Fold
 // now, a transcript that is gone; Undo and Redo; the nav row; a change's live chats;
-// what a chat reads of the plan and the ideas; a fold twice; six themes.
+// what a chat reads of the plan and the ideas; a fold twice; every theme.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
 const until = (page, fn, arg, ms = 6000) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);

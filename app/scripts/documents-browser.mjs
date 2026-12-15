@@ -30,11 +30,11 @@
 //   - the editor's keys are its own (⌘[ indents less and does not navigate,
 //     ⌃B does not toggle the nav), and the beta gate hides it;
 //   - layout (every control reachable, the editor fills, no sideways scroll)
-//     and the six themes.
+//     and every theme.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const JELLY = "01JC8Z4K3M9QX2T7VB00000901";
 const GPU = "01JC8Z4K3M9QX2T7VB00000902";
 const TIDY = "01JC8Z4K3M9QX2T7VB00000903";
@@ -348,7 +348,7 @@ async function flow(page, tag, name) {
   }
   await page.setViewportSize({ width: 1500, height: 900 });
 
-  // ── the six themes ──
+  // ── every theme ──
   for (const theme of THEMES) {
     await page.evaluate((t) => { if (t === "tokyo-night") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }, theme);
     const low = await page.evaluate(() => {
