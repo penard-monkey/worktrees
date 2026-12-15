@@ -86,7 +86,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
         const out = {};
         const was = document.documentElement.dataset.theme;
-        for (const t of ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"]) {
+        for (const t of ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"]) {
           if (t === "tokyo-night") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
           const text = el.querySelector('[role="status"]');
           const bg = bgOf(text);

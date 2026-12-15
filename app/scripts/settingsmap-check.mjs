@@ -299,6 +299,24 @@ for (const [blob, want, why] of [
 }
 if (S.SETTINGS_REV !== 5) fail(`SETTINGS_REV is ${S.SETTINGS_REV}, expected 5`);
 
+// A new palette is for fresh installs only. In particular, loading System
+// from before the pair pickers existed must still follow the Tokyo pair.
+for (const [blob, want] of [
+  [null, ["riverpup-dark", "riverpup-light", "riverpup-dark"]],
+  [{}, ["riverpup-dark", "riverpup-light", "riverpup-dark"]],
+  [{ settings_rev: 4 }, ["tokyo-night", "tokyo-day", "tokyo-night"]],
+  [{ theme: "dark" }, ["tokyo-night", "tokyo-day", "tokyo-night"]],
+  [{ theme: "system" }, ["system", "tokyo-day", "tokyo-night"]],
+  [{ theme: "system", theme_light: "catppuccin-latte", theme_dark: "nord" }, ["system", "catppuccin-latte", "nord"]],
+  ...S.THEMES.map(({ id }) => [{ theme: id, theme_dark: "gruvbox-dark" }, [id, "tokyo-day", "gruvbox-dark"]]),
+]) {
+  stored = blob;
+  const { settings: s } = await S.readSettings();
+  const got = [s.theme, s.theme_light, s.theme_dark];
+  if (got.join() !== want.join()) fail(`themes: ${JSON.stringify(blob)} loaded as ${got}, expected ${want}`);
+  else ok(`themes: ${JSON.stringify(blob)} loads as ${want}`);
+}
+
 // ── 6. reset scope ──────────────────────────────────────────────────────────
 {
   const c = ctx({ mode: "beginner" });

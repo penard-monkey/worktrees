@@ -22,7 +22,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.NAVCHAT_MOCK_URL ?? "http://localhost:1531";
 const SHOTS = process.env.NAVCHAT_SHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 const GRID_THEMES = ["tokyo-night", "tokyo-day", "catppuccin-latte"];
 const STATES = ["waiting", "fold-failed", "busy", "folding", "checking", "running", "ended"];
 let failed = 0;

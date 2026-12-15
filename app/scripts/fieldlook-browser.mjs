@@ -28,8 +28,8 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 import fs from "node:fs";
 const BASE = process.env.FIELDLOOK_MOCK_URL ?? "http://localhost:1471";
 const SHOTS = process.env.FIELDLOOK_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
-const LIGHT = new Set(["tokyo-day", "catppuccin-latte"]);
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
+const LIGHT = new Set(["tokyo-day", "catppuccin-latte", "hecaton-light", "riverpup-light"]);
 const PAGES = ["remote", "general", "agents"];
 
 let failed = 0;
