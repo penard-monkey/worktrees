@@ -110,6 +110,12 @@ pub struct Finish {
     /// Every turn it ran failed: it never started on its brief.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub never_started: bool,
+    /// The harness whose turn this is (a provider id: `claude`, `codex`,
+    /// `pi`, `kimi`). Not on the wire: it decides who must be told — a Claude
+    /// lane tells its starter itself (`notify_when_idle`), every other lane's
+    /// finish is the engine's to wake (main) for (`worktrees_api::mainwake`).
+    #[serde(skip)]
+    pub provider: &'static str,
 }
 
 impl Finish {
@@ -165,6 +171,83 @@ fn codex_failed_turn(path: &str) -> Option<Failed> {
         crate::codex::Turn::Failed { at, message, .. } => Some(Failed { at, message: format!("Codex stopped with an error: {message}"), only: crate::codex::only_failed(&rollout) }),
         _ => None,
     }
+}
+
+/// What an exited lane's own harness file says of its last turn.
+struct Gone {
+    provider: &'static str,
+    ended: i64,
+    failed: Option<Failed>,
+}
+
+/// The last turn of a Codex, pi or kimi lane whose agent is no longer running
+/// in `path`, from that harness's own file, the newest of them; read only,
+/// never a file of the harness's written. `None` for a turn the person
+/// interrupted (Esc writes it as aborted: they were at the prompt) and where no
+/// harness wrote anything for this place.
+///
+/// A turn the file shows still running is one the agent left mid-way: a kill
+/// writes no `turn_aborted`, and nothing runs in the place to finish it. It is
+/// dated from the newest record in the file.
+fn gone_turn(path: &str) -> Option<Gone> {
+    [codex_gone(path), pi_gone(path), kimi_gone(path)].into_iter().flatten().max_by_key(|g| g.ended)
+}
+
+/// The lane's own Codex thread: `codex::latest_rollout`, which counts only a
+/// thread a person talks to in this folder (`is_user_thread`: never the
+/// auto-review guardian's or an `exec` run's rollout, which share the cwd and
+/// start later), the same rule a resume picks its thread by. The lane's
+/// helper keeps no record of its thread past its own end (`codexlane`'s
+/// directory goes with it), so the folder's newest user thread is the lane's.
+fn codex_gone(path: &str) -> Option<Gone> {
+    let rollout = crate::codex::latest_rollout(path)?;
+    let newest = || last_turn(&activity::tail_lines_checked(&rollout, TAIL_BYTES).ok()?).map(|t| t.ended);
+    let gone = |ended| Some(Gone { provider: crate::provider::CODEX.id, ended, failed: None });
+    match activity::codex_tail(&rollout).1? {
+        crate::codex::Turn::Done { at, .. } => gone(at.or_else(newest)?),
+        crate::codex::Turn::Busy => gone(newest()?),
+        crate::codex::Turn::Failed { at, message, .. } => {
+            let ended = at.or_else(newest)?;
+            let failed = Failed { at: Some(ended), message: format!("Codex stopped with an error: {message}"), only: crate::codex::only_failed(&rollout) };
+            Some(Gone { provider: crate::provider::CODEX.id, ended, failed: Some(failed) })
+        }
+        crate::codex::Turn::Aborted => None,
+    }
+}
+
+/// The place's current pi session (`pi::current_session`: started in this
+/// place, not a folder's older one).
+fn pi_gone(path: &str) -> Option<Gone> {
+    use crate::pi::{self, PiTurn};
+    let s = pi::current_session(&pi::session_dir(path), path)?;
+    let last = || pi::last_entry_at(&s.path);
+    let gone = |ended| Some(Gone { provider: crate::provider::PI.id, ended, failed: None });
+    match pi::session_tail(&s.path).1? {
+        PiTurn::Done { at } => gone(at.or_else(last)?),
+        PiTurn::Busy => gone(last()?),
+        // pi keeps no words for it: its retries ran out.
+        PiTurn::Failed => {
+            let ended = last()?;
+            let failed = Failed { at: Some(ended), message: "pi stopped with an error: its retries ran out".into(), only: false };
+            Some(Gone { provider: crate::provider::PI.id, ended, failed: Some(failed) })
+        }
+        PiTurn::Aborted => None,
+    }
+}
+
+/// The place's current kimi session (`kimi::current_session`). kimi's wire
+/// log has no failed turn of its own; a session's `updatedAt` dates one it
+/// left mid-way.
+fn kimi_gone(path: &str) -> Option<Gone> {
+    use crate::kimi::{self, KimiTurn};
+    let s = kimi::current_session(path)?;
+    let last = (s.updated_ms > 0).then_some(s.updated_ms / 1000);
+    let ended = match kimi::session_tail(&s.wire()).1? {
+        KimiTurn::Done { at } => at.or(last)?,
+        KimiTurn::Busy | KimiTurn::Waiting => last?,
+        KimiTurn::Aborted => return None,
+    };
+    Some(Gone { provider: crate::provider::KIMI.id, ended, failed: None })
 }
 
 // ── the transcript ──────────────────────────────────────────────────────────
@@ -323,10 +406,20 @@ impl<'a> Reader<'a> {
         let failure = (act.provider == Some("codex") && act.reason.as_deref().is_some_and(|r| r.starts_with("failed:")))
             .then(|| codex_failed_turn(&path))
             .flatten();
-        let turn = match (act.provider, &failure) {
-            (Some("claude") | None, _) => claude,
-            (Some(_), Some(f)) => f.at.map(|d| Turn { started: None, ended: d, sent: false }),
-            (Some(_), None) => act.last_done.map(|d| Turn { started: None, ended: d, sent: false }),
+        // Nothing runs in the place and it has no Claude turn: a Codex, pi or
+        // kimi lane whose agent went away. The live readers see only a running
+        // program, so its own file says how its last turn ended ([`gone_turn`]).
+        let gone = (act.provider.is_none() && act.state == State::None && claude.is_none()).then(|| gone_turn(&path)).flatten();
+        let (provider, turn, failure) = match (act.provider, gone) {
+            (None, Some(g)) => (g.provider, Some(Turn { started: None, ended: g.ended, sent: false }), g.failed),
+            (Some("claude") | None, _) => (crate::provider::CLAUDE.id, claude, failure),
+            (Some(p), _) => {
+                let turn = match &failure {
+                    Some(f) => f.at.map(|d| Turn { started: None, ended: d, sent: false }),
+                    None => act.last_done.map(|d| Turn { started: None, ended: d, sent: false }),
+                };
+                (p, turn, failure)
+            }
         };
         let facts = Facts { briefed: true, brief_at, state: act.state, turn, reports, now: self.now };
         let finished = unreported(&facts)?;
@@ -335,7 +428,17 @@ impl<'a> Reader<'a> {
             Some(f) => (Some(f.message), f.only),
             None => (None, false),
         };
-        Some(Finish { lane: lane.to_string(), finished, ended: act.state == State::None, ahead, commits, reports_to: to.to_string(), failed, never_started })
+        Some(Finish {
+            lane: lane.to_string(),
+            finished,
+            ended: act.state == State::None,
+            ahead,
+            commits,
+            reports_to: to.to_string(),
+            failed,
+            never_started,
+            provider,
+        })
     }
 
     /// The transcript of the lane's Claude: the live probe's session, else the
@@ -837,7 +940,7 @@ mod tests {
     }
 
     fn finish(lane: &str, at: i64) -> Finish {
-        Finish { lane: lane.into(), finished: at, ended: false, ahead: 1, commits: vec!["b0342698".into()], reports_to: "(main)".into(), failed: None, never_started: false }
+        Finish { lane: lane.into(), finished: at, ended: false, ahead: 1, commits: vec!["b0342698".into()], reports_to: "(main)".into(), failed: None, never_started: false, provider: "codex" }
     }
 
     #[test]

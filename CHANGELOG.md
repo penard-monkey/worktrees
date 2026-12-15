@@ -9,6 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **Two new themes, Hecaton and Hecaton Light.** Hecaton is a near-black navy theme with a blue accent, and mint marks live sessions. Hecaton Light uses warm paper surfaces and a deeper blue. Choose either in Settings → Appearance → Theme. The default theme does not change.
 
+### Fixed
+
+- **A Codex, pi or Kimi lane whose agent exited is no longer silent.** When the agent in such a lane quit, crashed or was killed, nothing said so: the note at `(main)`'s next prompt, `place_status` and the lane's mark in the sidebar saw only an agent that was still running. They now read the lane's own record of its last turn (Codex's rollout, pi's session file, Kimi's log) and say the lane's session ended and has not reported, or, for a turn that ended in an error, that it stopped on one, in Codex's words. For Codex that is the lane's own conversation, never the auto-review's beside it. A turn you interrupted with Esc is not news, as before.
+
 ## [0.62.0] - 2026-12-13
 
 ### Added

@@ -253,3 +253,127 @@ fn an_auto_clean_report_reaches_main_once_per_session() {
     assert!(sb.notice(&repo, "sess-a", "session", "compact").contains("docs-x"), "a compacted context is told again");
     assert_eq!(sb.notice(&other, "sess-o", "prompt", ""), "", "a lane is not told (main)'s mail");
 }
+
+/// One Codex rollout in the sandbox's `~/.codex/sessions`, the 0.174.0 shape
+/// (`codex-rollout/0.174.0`): its `session_meta` for `cwd` (`meta` adds
+/// fields: a sub-agent's `parent_thread_id`), then `events`, each an
+/// `event_msg` payload stamped at its time.
+fn rollout(sb: &Sandbox, cwd: &Path, start: i64, id: &str, meta: serde_json::Value, events: &[(i64, serde_json::Value)]) {
+    let stamp = iso(start);
+    let day = sb.home().join(".codex/sessions").join(&stamp[0..4]).join(&stamp[5..7]).join(&stamp[8..10]);
+    std::fs::create_dir_all(&day).unwrap();
+    let mut payload = serde_json::json!({"id": id, "timestamp": stamp, "cwd": cwd, "originator": "codex-tui", "cli_version": "0.174.0", "source": "cli"});
+    for (k, v) in meta.as_object().unwrap() {
+        payload[k] = v.clone();
+    }
+    let mut lines = vec![serde_json::json!({"timestamp": stamp, "type": "session_meta", "payload": payload}).to_string()];
+    lines.extend(events.iter().map(|(at, p)| serde_json::json!({"timestamp": iso(*at), "type": "event_msg", "payload": p}).to_string()));
+    let name = format!("rollout-{}-{id}.jsonl", stamp.replace(':', "-").trim_end_matches(".000Z"));
+    std::fs::write(day.join(name), lines.join("\n") + "\n").unwrap();
+}
+
+fn started(at: i64) -> (i64, serde_json::Value) {
+    (at, serde_json::json!({"type": "task_started", "turn_id": "t1", "started_at": at}))
+}
+
+fn completed(at: i64) -> (i64, serde_json::Value) {
+    (at, serde_json::json!({"type": "task_complete", "turn_id": "t1", "last_agent_message": null, "completed_at": at}))
+}
+
+/// The bug of 2026-12-15: a Codex lane whose agent EXITED had no finish at
+/// all, because the live reader sees only a running program, so neither the
+/// hook nor `place_status` said it ended. Its own rollout says so now — the
+/// lane's thread, never the auto-review guardian's that shares its folder and
+/// starts later.
+#[test]
+fn an_exited_codex_lane_is_a_finish_from_its_own_rollout() {
+    let sb = Sandbox::new("codex-gone");
+    let repo = repo(&sb);
+    let gone = lane(&sb, &repo, "feat-codex-gone");
+    let told = lane(&sb, &repo, "feat-codex-told");
+    let t = now();
+    rollout(&sb, &gone, t - 900, "01a24dd4-eda4-70b2-84bb-f8a2261c2931", serde_json::json!({}), &[started(t - 900), completed(t - 600)]);
+    // The guardian: same folder, later, still "running" — never the lane's.
+    rollout(
+        &sb,
+        &gone,
+        t - 550,
+        "01a24dd4-eda4-70b2-84bb-f8a2261c2932",
+        serde_json::json!({"parent_thread_id": "01a24dd4-eda4-70b2-84bb-f8a2261c2931", "source": {"subagent": "guardian"}}),
+        &[started(t - 550)],
+    );
+    rollout(&sb, &told, t - 900, "01a24dd4-eda4-70b2-84bb-f8a2261c2933", serde_json::json!({}), &[started(t - 900), completed(t - 600)]);
+    worktrees_core::messages::post(&repo.join(".git/worktrees-messages"), "feat-codex-told", "(main)", "done", None, None, (t - 650) * 1000).unwrap();
+
+    let out = sb.notice(&repo, "sess-a", "prompt", "");
+    assert!(out.contains("Lane feat-codex-gone's session ended 10m ago (1 commit ahead: "), "{out}");
+    assert!(!out.contains("Lane feat-codex-told"), "it reported: {out}");
+}
+
+/// An exited Codex lane whose last turn FAILED says so in Codex's words; one
+/// killed mid-turn (its rollout ends on `task_started`: a kill writes no
+/// `turn_aborted`) ended; one the person interrupted is no finish.
+#[test]
+fn an_exited_codex_lane_that_failed_or_was_killed_says_so() {
+    let sb = Sandbox::new("codex-fail");
+    let repo = repo(&sb);
+    let failed = lane(&sb, &repo, "feat-codex-failed");
+    let killed = lane(&sb, &repo, "feat-codex-killed");
+    let aborted = lane(&sb, &repo, "feat-codex-esc");
+    let t = now();
+    let refused = serde_json::json!({"type": "task_complete", "turn_id": "t1", "last_agent_message": null, "completed_at": t - 600,
+        "error": {"message": "The 'astra' model is not supported when using Codex with a ChatGPT account.", "codex_error_info": "model_not_found"}});
+    rollout(&sb, &failed, t - 900, "01a24dd4-eda4-70b2-84bb-f8a2261c2941", serde_json::json!({}), &[started(t - 900), (t - 600, refused)]);
+    rollout(&sb, &killed, t - 900, "01a24dd4-eda4-70b2-84bb-f8a2261c2942", serde_json::json!({}), &[started(t - 900), completed(t - 800), started(t - 720)]);
+    rollout(&sb, &aborted, t - 900, "01a24dd4-eda4-70b2-84bb-f8a2261c2943", serde_json::json!({}), &[started(t - 900), (t - 600, serde_json::json!({"type": "turn_aborted", "turn_id": "t1"}))]);
+
+    let out = sb.notice(&repo, "sess-a", "prompt", "");
+    assert!(
+        out.contains("Lane feat-codex-failed did not start 10m ago (1 commit ahead: ") && out.contains("Codex stopped with an error: The 'astra' model is not supported"),
+        "{out}"
+    );
+    assert!(out.contains("Lane feat-codex-killed's session ended 12m ago"), "{out}");
+    assert!(!out.contains("feat-codex-esc"), "an interrupted turn is no finish: {out}");
+}
+
+/// pi and kimi lanes whose agent exited are read from their own logs, in the
+/// shapes their fixtures pin (`pi-session/restart`, `kimi-wire/2.2.0`).
+#[test]
+fn an_exited_pi_or_kimi_lane_is_a_finish_from_its_own_log() {
+    let sb = Sandbox::new("pi-kimi-gone");
+    let repo = repo(&sb);
+    let pi = lane(&sb, &repo, "feat-pi-gone");
+    let kimi = lane(&sb, &repo, "feat-kimi-gone");
+    // Both count only a session created no earlier than the place's folder
+    // (a removed place's sessions are not a new one's), and the folders were
+    // made just now: the turns are stamped a second on.
+    let t = now() + 1;
+    // pi: `<agent dir>/sessions/--<cwd with / as ->--/<ts>_<id>.jsonl`.
+    let mangled: String = pi.to_string_lossy().trim_start_matches('/').chars().map(|c| if c == '/' { '-' } else { c }).collect();
+    let dir = sb.home().join(".pi/agent/sessions").join(format!("--{mangled}--"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lines = [
+        serde_json::json!({"type": "session", "version": 3, "id": "01a0efd0-474f-7028-bbf8-2f7684397b16", "timestamp": iso(t), "cwd": pi}),
+        serde_json::json!({"type": "message", "id": "b86eb3f5", "parentId": null, "timestamp": iso(t), "message": {"role": "user"}}),
+        serde_json::json!({"type": "message", "id": "22c484a6", "parentId": "b86eb3f5", "timestamp": iso(t), "message": {"role": "assistant", "stopReason": "stop"}}),
+    ];
+    let body: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    std::fs::write(dir.join(format!("{}_01a0efd0-474f-7028-bbf8-2f7684397b16.jsonl", iso(t).replace(':', "-"))), body.join("\n") + "\n").unwrap();
+    // kimi: `<home>/sessions/wd_<folder>_<x>/<session>/state.json` + its wire log.
+    let session = sb.home().join(".kimi-code/sessions/wd_feat-kimi-gone_1/session_0f8b1a52-3c1e-4c55-8a39-6e3e8d2b9f00");
+    std::fs::create_dir_all(session.join("agents/main")).unwrap();
+    let state = serde_json::json!({"id": "session_0f8b1a52-3c1e-4c55-8a39-6e3e8d2b9f00", "cwd": kimi, "createdAt": t * 1000, "updatedAt": t * 1000});
+    std::fs::write(session.join("state.json"), state.to_string()).unwrap();
+    let wire = [
+        serde_json::json!({"type": "metadata", "protocol_version": "1.5", "created_at": t * 1000}),
+        serde_json::json!({"type": "turn.prompt", "agentId": "main", "input": [{"type": "text", "text": "Read .planning/brief.md and begin."}], "origin": {"kind": "user"}, "turnId": 0, "time": t * 1000}),
+        serde_json::json!({"type": "turn.ended", "agentId": "main", "turnId": 0, "reason": "completed", "durationMs": 1000, "time": t * 1000}),
+    ];
+    let body: Vec<String> = wire.iter().map(|l| l.to_string()).collect();
+    std::fs::write(session.join("agents/main/wire.jsonl"), body.join("\n") + "\n").unwrap();
+
+    let out = sb.notice(&repo, "sess-a", "prompt", "");
+    for l in ["feat-pi-gone", "feat-kimi-gone"] {
+        assert!(out.lines().any(|x| x.starts_with(&format!("Lane {l}'s session ended ")) && x.contains("and has not reported.")), "{l}: {out}");
+    }
+}
