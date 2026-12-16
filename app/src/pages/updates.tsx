@@ -182,9 +182,9 @@ function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | nu
       ))}
       <div className="hint">
         Run in any terminal. The app goes to /Applications (or ~/Applications) and is checksum-verified. Or download{" "}
-        <code>worktrees-app-&lt;arch&gt;.app.tar.gz</code> from the{" "}
+        <code>riverpup-app-&lt;arch&gt;.app.tar.gz</code> from the{" "}
         <a href="#" onClick={(e) => { e.preventDefault(); openUrl(`${RELEASES_URL}/tag/${tag}`).catch(() => {}); }}>{tag} release page</a>, unpack it into
-        /Applications and run <code>xattr -cr /Applications/worktrees.app</code>.
+        /Applications and run <code>xattr -cr /Applications/Riverpup.app</code>.
       </div>
     </details>
   );

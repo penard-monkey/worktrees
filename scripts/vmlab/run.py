@@ -182,10 +182,10 @@ class Run:
 
     def restart_app(self, vm):
         if vm.os == "linux":
-            vm.sh("pkill -x worktrees-app; sleep 5; ~/launch-app.sh >/dev/null; sleep 12", timeout=60)
+            vm.sh("pkill -x riverpup-app; sleep 5; ~/launch-app.sh >/dev/null; sleep 12", timeout=60)
         else:
-            vm.sh('osascript -e \'tell application "worktrees" to quit\'; sleep 5; '
-                  'open -a /Applications/worktrees.app; sleep 10', timeout=60)
+            vm.sh('osascript -e \'tell application id "net.casadelvalle.riverpup" to quit\'; sleep 5; '
+                  'open -a /Applications/Riverpup.app; sleep 10', timeout=60)
 
     def linux_session(self, vm):
         """The Linux VM's GNOME session: the helper that runs a command in it
@@ -288,11 +288,11 @@ class Run:
         if vm.os == "linux":
             # The AppImage's window is maximized on the VM's one screen; the
             # Linux coordinates are measured for that.
-            vm.sh("~/sess.sh xdotool search --class worktrees-app windowactivate 2>/dev/null", timeout=20, quiet=True)
+            vm.sh("~/sess.sh xdotool search --class riverpup-app windowactivate 2>/dev/null", timeout=20, quiet=True)
             return
         x, y, w, h = self.cfg["window"]
-        proc = '(first process whose bundle identifier is "net.casadelvalle.worktrees")'
-        lines = ['tell application "worktrees" to activate', "delay 1"]
+        proc = '(first process whose bundle identifier is "net.casadelvalle.riverpup")'
+        lines = ['tell application id "net.casadelvalle.riverpup" to activate', "delay 1"]
         if dismiss:
             lines.append('tell application "System Events" to key code 53')
         lines += [f'tell application "System Events" to tell {proc} to set position of window 1 to {{{x}, {y}}}',
@@ -412,7 +412,7 @@ class Run:
         self.log(f"{who}: paired as {mine['id']} with host {res[0]}")
         if p["drive"] == "ui":
             # The app reads its hosts at launch.
-            g.sh('osascript -e \'tell application "worktrees" to quit\'; sleep 4; open -a /Applications/worktrees.app; sleep 8',
+            g.sh('osascript -e \'tell application id "net.casadelvalle.riverpup" to quit\'; sleep 4; open -a /Applications/Riverpup.app; sleep 8',
                  timeout=60)
             self.normalize_window(g, dismiss=True)
         return {"reused": False, "host": res[0], "principal": mine["id"]}

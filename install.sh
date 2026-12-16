@@ -24,10 +24,11 @@
 # prints your distribution's install command and exits without running anything.
 #
 # Desktop app: with a terminal attached the installer OFFERS to install it,
-# checksum-verified. macOS: worktrees.app to /Applications (then the quarantine
+# checksum-verified. macOS: Riverpup.app to /Applications (then the quarantine
 # attr is stripped — the bundle is unsigned; you explicitly chose to install it).
-# Linux: the AppImage to ~/Applications/worktrees.AppImage plus a desktop entry
-# in ~/.local/share/applications. Neither puts anything on PATH: the CLI the app
+# Linux: the AppImage to ~/Applications/Riverpup.AppImage plus a desktop entry
+# in ~/.local/share/applications. Either replaces the app as it was named before
+# Riverpup (worktrees.app, worktrees.AppImage and its entry) when it is ours. Neither puts anything on PATH: the CLI the app
 # carries inside it is private, and the CLI you run is the one installed above.
 # Both use the system's tmux and git.
 #
@@ -115,16 +116,25 @@ require_tmux() {
 # the app can never sit on PATH beside the CLI.
 linux_app_dir() { echo "$HOME/Applications"; }
 
-# Download the desktop-app asset for this host and verify its checksum. Returns
-# 1 (after saying so) when the release has no such asset; exits on a mismatch.
-fetch_app_asset() {  # $1 version  $2 release download url  $3 tmp dir  $4 asset
-  local version="$1" dl="$2" tmp="$3" asset="$4"
-  echo "fetching $asset ..."
-  if ! curl -fsSL -o "$tmp/$asset" "$dl/$asset" 2>/dev/null; then
-    echo "NOTE: release $version has no desktop-app bundle ($asset) — app install skipped." >&2
+# Download the desktop-app asset for this host and verify its checksum, and set
+# APP_ASSET to the name it had. A release before Riverpup's names it
+# worktrees-app-<triple>.<ext>, which is tried second, so a pinned older version
+# still installs. Returns 1 (after saying so) when the release has neither;
+# exits on a mismatch.
+APP_ASSET=""
+fetch_app_asset() {  # $1 version  $2 release download url  $3 tmp dir  $4 triple  $5 ext
+  local version="$1" dl="$2" tmp="$3" asset
+  APP_ASSET=""
+  for asset in "riverpup-app-$4.$5" "worktrees-app-$4.$5"; do
+    echo "fetching $asset ..."
+    if curl -fsSL -o "$tmp/$asset" "$dl/$asset" 2>/dev/null; then APP_ASSET="$asset"; break; fi
+  done
+  if [ -z "$APP_ASSET" ]; then
+    echo "NOTE: release $version has no desktop-app bundle (riverpup-app-$4.$5) — app install skipped." >&2
     echo "      From a clone: make install-app" >&2
     return 1
   fi
+  asset="$APP_ASSET"
   if [ -f "$tmp/checksums.txt" ] || curl -fsSL -o "$tmp/checksums.txt" "$dl/checksums.txt" 2>/dev/null; then
     ( cd "$tmp" && grep "  $asset\$" checksums.txt | sha256_check ) \
       || { echo "ERROR: app checksum verification FAILED" >&2; exit 1; }
@@ -144,15 +154,18 @@ install_app() {  # $1 version  $2 release download url  $3 tmp dir
 install_app_linux() {  # $1 version  $2 release download url  $3 tmp dir
   local version="$1" dl="$2" tmp="$3"
   local triple; triple="$(detect_triple)"
-  local asset="worktrees-app-$triple.AppImage"
-  fetch_app_asset "$version" "$dl" "$tmp" "$asset" || return 0
+  fetch_app_asset "$version" "$dl" "$tmp" "$triple" AppImage || return 0
+  local asset="$APP_ASSET"
+  # A release before Riverpup's is installed under its own names.
+  local name=Riverpup id=riverpup gui=riverpup-app
+  case "$asset" in worktrees-app-*) name=worktrees id=worktrees gui=worktrees-app ;; esac
   local appdir; appdir="$(linux_app_dir)"
-  local app="$appdir/worktrees.AppImage"
+  local app="$appdir/$name.AppImage"
   mkdir -p "$appdir"
   chmod 0755 "$tmp/$asset"
   # Beside the target, then renamed over it: a running copy keeps its own inode.
-  mv -f "$tmp/$asset" "$appdir/.worktrees.AppImage.new"
-  mv -f "$appdir/.worktrees.AppImage.new" "$app"
+  mv -f "$tmp/$asset" "$appdir/.$name.AppImage.new"
+  mv -f "$appdir/.$name.AppImage.new" "$app"
   echo "installed: $app"
 
   # The icon comes out of the AppImage itself. `--appimage-extract` runs the
@@ -164,54 +177,81 @@ install_app_linux() {  # $1 version  $2 release download url  $3 tmp dir
   fi
   if [ -n "$icon" ]; then
     mkdir -p "$data/icons/hicolor/128x128/apps"
-    cp "$icon" "$data/icons/hicolor/128x128/apps/worktrees.png"
+    cp "$icon" "$data/icons/hicolor/128x128/apps/$id.png"
   fi
   mkdir -p "$data/applications"
   # StartupWMClass is the GUI binary's name (tauri.linux.conf.json's
   # mainBinaryName), which is what the window reports — so the dock groups it.
-  cat > "$data/applications/worktrees.desktop" <<EOF
+  cat > "$data/applications/$id.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=worktrees
-Comment=worktrees — one place per branch (desktop app)
+Name=$name
+Comment=$name desktop app
 Exec="$app"
-Icon=worktrees
+Icon=$id
 Terminal=false
 Categories=Development;
-StartupWMClass=worktrees-app
+StartupWMClass=$gui
 EOF
+  echo "desktop entry: $data/applications/$id.desktop"
+  # The app as it was named before Riverpup, when this installer put it there:
+  # its entry runs exactly that AppImage. Left beside Riverpup it would be a
+  # second launcher for an older build.
+  if [ "$name" = Riverpup ]; then
+    local old="${appdir:?}/worktrees.AppImage" entry="${data:?}/applications/worktrees.desktop"
+    if [ -f "$entry" ] && grep -qxF "Exec=\"$old\"" "$entry"; then
+      rm -f -- "$old" "$entry" "${data:?}/icons/hicolor/128x128/apps/worktrees.png"
+      echo "removed: $old and its desktop entry (Riverpup replaces it)"
+    fi
+  fi
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$data/applications" >/dev/null 2>&1 || true
   fi
-  echo "desktop entry: $data/applications/worktrees.desktop"
-  # -x on the process NAME: the GUI is worktrees-app in an AppImage and a .deb
-  # alike, and the CLI it carries (usr/lib/worktrees/worktrees) is not.
-  if pgrep -x worktrees-app >/dev/null 2>&1; then
-    echo "NOTE: the worktrees desktop app is currently running — quit + reopen to pick up the new version."
+  # -x on the process NAME: the GUI is riverpup-app (worktrees-app before) in
+  # an AppImage and a .deb alike, and the CLI it carries is not.
+  if pgrep -x riverpup-app >/dev/null 2>&1 || pgrep -x worktrees-app >/dev/null 2>&1; then
+    echo "NOTE: the desktop app is currently running — quit + reopen to pick up the new version."
   fi
 }
 
 install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   local version="$1" dl="$2" tmp="$3"
   local triple; triple="$(detect_triple)"
-  local asset="worktrees-app-$triple.app.tar.gz"
-  fetch_app_asset "$version" "$dl" "$tmp" "$asset" || return 0
+  fetch_app_asset "$version" "$dl" "$tmp" "$triple" app.tar.gz || return 0
+  local asset="$APP_ASSET"
+  # Riverpup.app, or worktrees.app from a release before Riverpup's.
+  local name=Riverpup
+  case "$asset" in worktrees-app-*) name=worktrees ;; esac
   local appdir="/Applications"
   [ -w "$appdir" ] || appdir="$HOME/Applications"
   mkdir -p "$appdir"
   tar -xzf "$tmp/$asset" -C "$tmp"
+  [ -d "$tmp/$name.app" ] || { echo "ERROR: $asset holds no $name.app" >&2; exit 1; }
   # Downloaded bundles carry the quarantine attr and the app is unsigned, so
   # Gatekeeper would refuse it. The user explicitly opted into installing our
   # unsigned build; integrity was just checksum-verified — strip the attr.
-  xattr -cr "$tmp/worktrees.app" 2>/dev/null || true
-  rm -rf "$appdir/worktrees.app"
-  ditto "$tmp/worktrees.app" "$appdir/worktrees.app"
-  echo "installed: $appdir/worktrees.app  (open -a worktrees)"
+  xattr -cr "$tmp/$name.app" 2>/dev/null || true
+  rm -rf -- "${appdir:?}/${name:?}.app"
+  ditto "$tmp/$name.app" "$appdir/$name.app"
+  echo "installed: $appdir/$name.app  (open -a $name)"
+  # The app as it was named before Riverpup, when it is ours (either
+  # identifier: an in-app update keeps the folder's name). Left beside
+  # Riverpup.app it would be a second launcher for an older build.
+  local oldid=""
+  if [ "$name" = Riverpup ] && [ -d "${appdir:?}/worktrees.app" ]; then
+    oldid="$(plutil -extract CFBundleIdentifier raw "$appdir/worktrees.app/Contents/Info.plist" 2>/dev/null || true)"
+    case "$oldid" in
+      net.casadelvalle.worktrees|net.casadelvalle.riverpup)
+        rm -rf -- "${appdir:?}/worktrees.app"
+        echo "removed: $appdir/worktrees.app (Riverpup.app replaces it)" ;;
+    esac
+  fi
   # The GUI binary by name: the bundle also carries the CLI beside it
   # (Contents/MacOS/worktrees), and a running `worktrees serve` from there is
   # not the app.
-  if pgrep -f "worktrees.app/Contents/MacOS/app" >/dev/null 2>&1; then
-    echo "NOTE: worktrees.app is currently running — quit + reopen to pick up the new version."
+  if pgrep -f "worktrees.app/Contents/MacOS/app" >/dev/null 2>&1 \
+     || pgrep -f "$name.app/Contents/MacOS/app" >/dev/null 2>&1; then
+    echo "NOTE: the desktop app is currently running — quit + reopen $name.app to pick up the new version."
   fi
 }
 
@@ -229,13 +269,19 @@ main() {
     else
       echo "nothing installed at $target"
     fi
-    if [ -d "/Applications/worktrees.app" ] || [ -d "$HOME/Applications/worktrees.app" ]; then
-      echo "desktop app left in place — remove with: rm -rf /Applications/worktrees.app"
-    fi
-    if [ -f "$(linux_app_dir)/worktrees.AppImage" ]; then
-      echo "desktop app left in place — remove with: rm -f $(linux_app_dir)/worktrees.AppImage" \
-        "${XDG_DATA_HOME:-$HOME/.local/share}/applications/worktrees.desktop"
-    fi
+    local n id d
+    for n in Riverpup worktrees; do
+      id="$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')"
+      for d in /Applications "$HOME/Applications"; do
+        if [ -d "$d/$n.app" ]; then
+          echo "desktop app left in place — remove with: rm -rf \"$d/$n.app\""
+        fi
+      done
+      if [ -f "$(linux_app_dir)/$n.AppImage" ]; then
+        echo "desktop app left in place — remove with: rm -f $(linux_app_dir)/$n.AppImage" \
+          "${XDG_DATA_HOME:-$HOME/.local/share}/applications/$id.desktop"
+      fi
+    done
     return 0
   fi
 
@@ -350,8 +396,8 @@ main() {
   # ── desktop app (macOS, Linux) ─────────────────────────────────────────────
   local os; os="$(uname -s)"
   if [ "$os" = Darwin ] || [ "$os" = Linux ]; then
-    local what="worktrees.app -> /Applications"
-    [ "$os" = Linux ] && what="worktrees.AppImage -> $(linux_app_dir)"
+    local what="Riverpup.app -> /Applications"
+    [ "$os" = Linux ] && what="Riverpup.AppImage -> $(linux_app_dir)"
     if [ -z "$with_app" ]; then
       # curl|bash: stdin is the script itself — ask on the controlling terminal.
       # ([ -r /dev/tty ] passes even with NO controlling tty; actually open it.)

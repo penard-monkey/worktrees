@@ -6,7 +6,7 @@
 # on the host. V1 is the shipped surface with group chat behind its beta
 # switch. ui/v1.toml is calibrated on main plus PR #669; a run against a build
 # someone else installed in the VMs keeps it with `--skip-install`.
-bundle = "~/.cache/worktrees/parallels/build-main/worktrees.app"
+bundle = "~/.cache/worktrees/parallels/build-main/Riverpup.app"
 
 # Beta switches turned on in each VM's ui-state.json before the app starts.
 beta = ["beta_group_chat"]

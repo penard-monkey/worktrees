@@ -179,7 +179,7 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
   if (appMove) {
     const swap = local?.install === "appimage" ? "replaces this AppImage file"
       : local?.install === "deb" ? "installs the .deb with pkexec, which asks for your password,"
-      : "replaces worktrees.app";
+      : "replaces the app bundle";
     notes.push(cliMove
       ? `Update downloads and verifies the app first, then installs the CLI, then ${swap} and relaunches. If the download fails, nothing changes; if the CLI fails, the app is not touched.`
       : `Update downloads and verifies the app, then ${swap} and relaunches.`);

@@ -360,8 +360,9 @@ pub fn serve_args(config_dir: &Path, dev_origin: Option<&str>) -> Vec<OsString> 
 ///
 /// A release build looks where the bundle puts the private CLI: beside the
 /// app binary on macOS (`Contents/MacOS/worktrees`), and in the resource dir on
-/// Linux (`/usr/lib/worktrees/worktrees` for the .deb, `$APPDIR/usr/lib/
-/// worktrees/worktrees` for the AppImage — both `resource_dir()/worktrees`).
+/// Linux (`/usr/lib/Riverpup/worktrees` for the .deb, `$APPDIR/usr/lib/
+/// Riverpup/worktrees` for the AppImage — both `resource_dir()/worktrees`,
+/// tauri's `<exe dir>/../lib/<productName>`).
 /// A dev build never looks there: `tauri dev`'s resource dir is
 /// `target/debug`, which can hold a debug CLI, so "found there" would not mean
 /// "the bundle". Dev takes `WORKTREES_SERVE_BIN`, else the newer of the

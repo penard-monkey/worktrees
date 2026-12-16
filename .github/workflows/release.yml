@@ -154,7 +154,7 @@ jobs:
   # verification. install.sh still strips quarantine on an explicit,
   # checksum-verified install; Developer ID + notarization is the later tier.
   # Each bundle carries the CLI for its own arch as a private sidecar — macOS
-  # Contents/MacOS/worktrees, Linux usr/lib/worktrees/worktrees — the app's to
+  # Contents/MacOS/worktrees, Linux usr/lib/Riverpup/worktrees — the app's to
   # use, never put on PATH by us. tmux and git are not bundled anywhere: the
   # .deb Depends on the distro's, and the AppImage, like the .app, uses the
   # system's.
@@ -196,7 +196,7 @@ jobs:
       #
       # The browser page. It ships INSIDE the bundle (tauri.conf.json bundles
       # `viewer/*` as resources: Contents/Resources/ on macOS,
-      # usr/lib/worktrees/ in the AppImage and .deb) and is served by the app's own
+      # usr/lib/Riverpup/ in the AppImage and .deb) and is served by the app's own
       # loopback server at `GET /<token>/viewer.js`. Nothing executes it: it is
       # a file the user's browser fetches.
       #
@@ -363,11 +363,11 @@ jobs:
           v="${TAG#v}"
           b="target/$t/release/bundle"
           if [ "$RUNNER_OS" = macOS ]; then
-            app/scripts/sidecar.sh check "$b/macos/worktrees.app" "$t" "$v"
+            app/scripts/sidecar.sh check "$b/macos/Riverpup.app" "$t" "$v"
             shipped="$RUNNER_TEMP/shipped-$t"
             rm -rf "$shipped" && mkdir -p "$shipped"
-            tar -xzf "$b/macos/worktrees.app.tar.gz" -C "$shipped"
-            app/scripts/sidecar.sh check "$shipped/worktrees.app" "$t" "$v"
+            tar -xzf "$b/macos/Riverpup.app.tar.gz" -C "$shipped"
+            app/scripts/sidecar.sh check "$shipped/Riverpup.app" "$t" "$v"
           else
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
               app/scripts/sidecar.sh check "$pkg" "$t" "$v"
@@ -393,13 +393,13 @@ jobs:
             echo "bundled viewer: $2 ($(du -h "$1" | cut -f1))"
           }
           if [ "$RUNNER_OS" = macOS ]; then
-            viewer "$b/macos/worktrees.app/Contents/Resources/viewer/viewer.js" Contents/Resources/viewer/viewer.js
+            viewer "$b/macos/Riverpup.app/Contents/Resources/viewer/viewer.js" Contents/Resources/viewer/viewer.js
           else
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
               root="$RUNNER_TEMP/viewer-${pkg##*/}"
               rm -rf "$root"
               app/scripts/sidecar.sh unpack "$pkg" "$root"
-              viewer "$root/usr/lib/worktrees/viewer/viewer.js" "usr/lib/worktrees/viewer/viewer.js in ${pkg##*/}"
+              viewer "$root/usr/lib/Riverpup/viewer/viewer.js" "usr/lib/Riverpup/viewer/viewer.js in ${pkg##*/}"
             done
           fi
       # tmux and git are the SYSTEM's on every platform: a bundled tmux talking
@@ -419,6 +419,17 @@ jobs:
               case ", $deps," in
                 *", $d,"*|*", $d ("*) ;;
                 *) echo "::error::${deb##*/} does not depend on $d"; exit 1 ;;
+              esac
+            done
+            # The package before Riverpup was `worktrees`: dpkg removes it in
+            # this one's favour only when this one both conflicts with it and
+            # replaces it, which is what a worktrees .deb's in-app update needs.
+            for f in Conflicts Replaces; do
+              v="$(dpkg-deb -f "$deb" "$f")"
+              echo "${deb##*/} $f: $v"
+              case ", $v," in
+                *", worktrees,"*) ;;
+                *) echo "::error::${deb##*/} does not declare $f: worktrees"; exit 1 ;;
               esac
             done
           done
@@ -443,9 +454,9 @@ jobs:
             # updater. The .sig is over the whole tarball, so it covers the
             # sidecar with the rest of the bundle; nothing about signing
             # changes for it.
-            asset="worktrees-app-$t.app.tar.gz"
-            cp "$b/macos/worktrees.app.tar.gz" "dist/$asset"
-            cp "$b/macos/worktrees.app.tar.gz.sig" "dist/$asset.sig"
+            asset="riverpup-app-$t.app.tar.gz"
+            cp "$b/macos/Riverpup.app.tar.gz" "dist/$asset"
+            cp "$b/macos/Riverpup.app.tar.gz.sig" "dist/$asset.sig"
             (cd dist && shasum -a 256 "$asset" > "$asset.sha256")
           else
             # No tarball on Linux: the AppImage is signed as it is, and so is
@@ -453,7 +464,7 @@ jobs:
             # .deb updates with `pkexec dpkg -i`, an AppImage by rewriting
             # itself — and each .sig is over the whole file, sidecar included.
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
-              asset="worktrees-app-$t.${pkg##*.}"
+              asset="riverpup-app-$t.${pkg##*.}"
               cp "$pkg" "dist/$asset"
               cp "$pkg.sig" "dist/$asset.sig"
               (cd dist && sha256sum "$asset" > "$asset.sha256")
@@ -462,7 +473,7 @@ jobs:
           cat dist/*.sha256
       - uses: actions/upload-artifact@v7
         with:
-          name: worktrees-app-${{ matrix.target }}
+          name: riverpup-app-${{ matrix.target }}
           path: dist/*
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
@@ -481,7 +492,7 @@ jobs:
       - name: assemble binaries + combined checksums
         run: |
           mkdir -p dist
-          find art -type f -name 'worktrees-*' ! -name '*.sha256' -exec cp {} dist/ \;
+          find art -type f \( -name 'worktrees-*' -o -name 'riverpup-*' \) ! -name '*.sha256' -exec cp {} dist/ \;
           cat art/*/*.sha256 > dist/checksums.txt
           echo "── checksums ──"; cat dist/checksums.txt
       # The updater looks up `<os>-<arch>-<installer>` first and `<os>-<arch>`
@@ -512,9 +523,9 @@ jobs:
           platforms='{}'
           for e in "${entries[@]}"; do
             read -r key t ext <<<"$e"
-            sig="$(cat "art/worktrees-app-$t/worktrees-app-$t.$ext.sig")"
-            [ -n "$sig" ] || { echo "::error::empty signature: worktrees-app-$t.$ext.sig"; exit 1; }
-            platforms="$(jq -c --arg k "$key" --arg url "$base/worktrees-app-$t.$ext" --arg sig "$sig" \
+            sig="$(cat "art/riverpup-app-$t/riverpup-app-$t.$ext.sig")"
+            [ -n "$sig" ] || { echo "::error::empty signature: riverpup-app-$t.$ext.sig"; exit 1; }
+            platforms="$(jq -c --arg k "$key" --arg url "$base/riverpup-app-$t.$ext" --arg sig "$sig" \
               '. + {($k): {url: $url, signature: $sig}}' <<<"$platforms")"
           done
           want="darwin-aarch64 darwin-x86_64 linux-aarch64 linux-aarch64-deb linux-x86_64 linux-x86_64-deb"
@@ -529,7 +540,7 @@ jobs:
         run: |
           v="${TAG#v}"
           awk -v v="$v" '$0 ~ "^## \\["v"\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > dist/notes.md || true
-          [ -s dist/notes.md ] || echo "worktrees $TAG" > dist/notes.md
+          [ -s dist/notes.md ] || echo "Riverpup $TAG" > dist/notes.md
           cat dist/notes.md
       - name: what the release would carry
         run: ls -la dist

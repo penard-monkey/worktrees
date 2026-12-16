@@ -1,0 +1,5 @@
+#!/bin/sh
+# Riverpup's GUI was /usr/bin/worktrees-app in the `worktrees` package. That
+# package's in-app update installs Riverpup's .deb, which replaces it, and
+# then relaunches the path it started from: this one. Keep it through 1.x.
+exec /usr/bin/riverpup-app "$@"

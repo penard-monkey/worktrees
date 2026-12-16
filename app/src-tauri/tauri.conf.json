@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "worktrees",
+  "productName": "Riverpup",
   "identifier": "net.casadelvalle.riverpup",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -46,13 +46,16 @@
     "linux": {
       "deb": {
         "depends": ["tmux", "git"],
+        "conflicts": ["worktrees"],
+        "replaces": ["worktrees"],
         "files": {
-          "/usr/lib/worktrees/worktrees": "binaries/worktrees"
+          "/usr/lib/Riverpup/worktrees": "binaries/worktrees",
+          "/usr/bin/worktrees-app": "linux/worktrees-app"
         }
       },
       "appimage": {
         "files": {
-          "/usr/lib/worktrees/worktrees": "binaries/worktrees"
+          "/usr/lib/Riverpup/worktrees": "binaries/worktrees"
         }
       }
     }

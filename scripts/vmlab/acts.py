@@ -373,7 +373,7 @@ class Acts:
         app_up = _until(lambda: self.owner.serve_call("shares_all", timeout=20), 60, 3)
         if not app_up:
             # Nothing reopened the app at login: Dana opens it herself.
-            self.owner.sh("open -a /Applications/worktrees.app", timeout=20)
+            self.owner.sh("open -a /Applications/Riverpup.app", timeout=20)
             self.owner.counts["click"] += 1
             r["app_reopened_by_hand"] = True
             app_up = _until(lambda: self.owner.serve_call("shares_all", timeout=20), 90, 3)

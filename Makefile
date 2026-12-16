@@ -91,10 +91,12 @@ dev-app:
 # (`package_json_file: app/package.json`), which is why these stayed broken
 # locally while every CI run was green.
 #
-# Build the Tauri desktop app + install it: macOS → /Applications/worktrees.app
+# Build the Tauri desktop app + install it: macOS → /Applications/Riverpup.app
 # (ad-hoc signed as a complete bundle, but not quarantined); Linux → the AppImage
-# at ~/Applications/worktrees.AppImage (install.sh --with-app also writes a
-# desktop entry; this does not). App updates = git pull + this.
+# at ~/Applications/Riverpup.AppImage (install.sh --with-app also writes a
+# desktop entry; this does not). App updates = git pull + this. On macOS it
+# also removes $(APPDIR)/worktrees.app, the name before Riverpup, when that
+# bundle carries either of the app's identifiers.
 # APPDIR=<dir> installs somewhere else — a scratch dir, to inspect a build
 # without replacing the app you are sitting in.
 install-app:
@@ -124,7 +126,7 @@ install-app:
 	@# neither flag and needs both behaviours.
 	@#
 	@# The bundle carries the CLI as a private sidecar (Contents/MacOS/worktrees;
-	@# usr/lib/worktrees/worktrees in the AppImage), mapped in by tauri.conf.json's
+	@# usr/lib/Riverpup/worktrees in the AppImage), mapped in by tauri.conf.json's
 	@# `files` keys, which make the bundler FAIL if nothing is staged — so stage
 	@# comes first. app/scripts/sidecar.sh says why it is done this way, and
 	@# `check` is the same assertion release.yml makes.
@@ -132,24 +134,28 @@ install-app:
 ifeq ($(UNAME_S),Darwin)
 	cd app && corepack pnpm tauri build --bundles app \
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'
-	app/scripts/sidecar.sh check "$(TARGET_DIR)/release/bundle/macos/worktrees.app" \
+	app/scripts/sidecar.sh check "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" \
 	  "$$(rustc -vV | sed -n 's/^host: //p')" "$$(sed -n 's/^version = "\(.*\)"$$/\1/p' Cargo.toml)"
-	rm -rf "$(APPDIR)/worktrees.app"
-	ditto "$(TARGET_DIR)/release/bundle/macos/worktrees.app" "$(APPDIR)/worktrees.app"
-	@echo "installed: $(APPDIR)/worktrees.app ($$(plutil -extract CFBundleShortVersionString raw "$(APPDIR)/worktrees.app/Contents/Info.plist"))"
+	rm -rf "$(APPDIR)/Riverpup.app"
+	ditto "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" "$(APPDIR)/Riverpup.app"
+	@echo "installed: $(APPDIR)/Riverpup.app ($$(plutil -extract CFBundleShortVersionString raw "$(APPDIR)/Riverpup.app/Contents/Info.plist"))"
+	@old="$(APPDIR)/worktrees.app"; \
+	  case "$$(plutil -extract CFBundleIdentifier raw "$$old/Contents/Info.plist" 2>/dev/null)" in \
+	    net.casadelvalle.worktrees|net.casadelvalle.riverpup) rm -rf "$$old" && echo "removed: $$old (Riverpup.app replaces it)" ;; \
+	  esac
 else
 	cd app && corepack pnpm tauri build --bundles appimage \
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'
-	@# tauri names it worktrees_<version>_<arch>.AppImage; an older version's
+	@# tauri names it <productName>_<version>_<arch>.AppImage; an older version's
 	@# can still be lying beside it, so this version's, and exactly one.
 	ver="$$(sed -n 's/^version = "\(.*\)"$$/\1/p' Cargo.toml)"; \
-	  set -- "$(TARGET_DIR)/release/bundle/appimage/worktrees_$${ver}_"*.AppImage; \
+	  set -- "$(TARGET_DIR)/release/bundle/appimage/Riverpup_$${ver}_"*.AppImage; \
 	  if [ $$# -ne 1 ] || [ ! -f "$$1" ]; then echo "expected one AppImage for $$ver, found: $$*"; exit 1; fi; \
 	  app/scripts/sidecar.sh check "$$1" "$$(rustc -vV | sed -n 's/^host: //p')" "$$ver" && \
 	  mkdir -p "$(APPDIR)" && \
-	  cp "$$1" "$(APPDIR)/.worktrees.AppImage.new" && chmod 0755 "$(APPDIR)/.worktrees.AppImage.new" && \
-	  mv -f "$(APPDIR)/.worktrees.AppImage.new" "$(APPDIR)/worktrees.AppImage" && \
-	  echo "installed: $(APPDIR)/worktrees.AppImage ($$ver)"
+	  cp "$$1" "$(APPDIR)/.Riverpup.AppImage.new" && chmod 0755 "$(APPDIR)/.Riverpup.AppImage.new" && \
+	  mv -f "$(APPDIR)/.Riverpup.AppImage.new" "$(APPDIR)/Riverpup.AppImage" && \
+	  echo "installed: $(APPDIR)/Riverpup.AppImage ($$ver)"
 endif
 
 uninstall:

@@ -3,8 +3,9 @@
 # Installs a PUBLISHED release the way a user does: quit the app, then
 # `curl …/<tag>/install.sh | WORKTREES_INSTALL_APP=1 bash`, which fetches that
 # tag's CLI and app from GitHub, checksum-verified. Then starts the app again.
-# macOS (osascript quit, /Applications/worktrees.app) and Linux (the AppImage
-# in ~/Applications, started inside the GNOME session by ~/launch-app.sh).
+# macOS (osascript quit, /Applications/Riverpup.app, or worktrees.app from a
+# release before it) and Linux (the AppImage in ~/Applications, started inside
+# the GNOME session by ~/launch-app.sh).
 # Beta switches are NOT set here: the run turns them on through the UI.
 # Prints one JSON line the driver reads.
 set -u
@@ -12,16 +13,19 @@ tag="${1:?tag}"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 os=$(uname -s)
 
+# The config dir under either identifier: a release before Riverpup's uses
+# the old one, and Riverpup moves it to the new one and links the old path.
 if [ "$os" = Darwin ]; then
-  D="$HOME/Library/Application Support/net.casadelvalle.worktrees"
-  osascript -e 'tell application "worktrees" to quit' >/dev/null 2>&1
-  for _ in $(seq 1 10); do pgrep -f 'worktrees.app/Contents/MacOS/app' >/dev/null || break; sleep 1; done
+  base="$HOME/Library/Application Support"
+  osascript -e 'tell application id "net.casadelvalle.riverpup" to quit' >/dev/null 2>&1
+  osascript -e 'tell application id "net.casadelvalle.worktrees" to quit' >/dev/null 2>&1
+  for _ in $(seq 1 10); do pgrep -f '[.]app/Contents/MacOS/app' >/dev/null || break; sleep 1; done
   for _ in $(seq 1 10); do pgrep -f 'worktrees serve' >/dev/null || break; sleep 1; done
-  pkill -f 'worktrees.app/Contents/MacOS/worktrees serve' 2>/dev/null; sleep 1
+  pkill -f '[.]app/Contents/MacOS/worktrees serve' 2>/dev/null; sleep 1
 else
-  D="$HOME/.config/net.casadelvalle.worktrees"
-  pkill -x worktrees-app 2>/dev/null
-  for _ in $(seq 1 10); do pgrep -x worktrees-app >/dev/null || break; sleep 1; done
+  base="$HOME/.config"
+  pkill -x riverpup-app 2>/dev/null; pkill -x worktrees-app 2>/dev/null
+  for _ in $(seq 1 10); do pgrep -x riverpup-app >/dev/null || pgrep -x worktrees-app >/dev/null || break; sleep 1; done
   pkill -f 'worktrees serve' 2>/dev/null; sleep 1
 fi
 
@@ -31,15 +35,18 @@ curl -fsSL "https://raw.githubusercontent.com/penard-monkey/worktrees/$tag/insta
 rc=$?
 
 if [ "$os" = Darwin ]; then
-  open -a /Applications/worktrees.app
-  app_v=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' /Applications/worktrees.app/Contents/Info.plist 2>/dev/null)
+  bundle=/Applications/Riverpup.app
+  [ -d "$bundle" ] || bundle=/Applications/worktrees.app
+  open -a "$bundle"
+  app_v=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Contents/Info.plist" 2>/dev/null)
 else
   "$HOME/launch-app.sh" >/dev/null 2>&1
   # The AppImage carries the CLI beside the GUI: its version is the bundle's.
   app_v=$(grep -o 'installed: .*AppImage.*' "$log" | head -1)
 fi
 for _ in $(seq 1 40); do
-  [ -s "$D/serve.json" ] && worktrees serve call shares_all >/dev/null 2>&1 && break
+  { [ -s "$base/net.casadelvalle.riverpup/serve.json" ] || [ -s "$base/net.casadelvalle.worktrees/serve.json" ]; } \
+    && worktrees serve call shares_all >/dev/null 2>&1 && break
   sleep 1
 done
 v=$(worktrees --version 2>/dev/null | awk '{print $2}')

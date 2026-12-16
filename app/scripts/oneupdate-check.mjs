@@ -34,7 +34,7 @@ eq(p.steps, ["cli", "app"], "both behind: both move");
 eq(p.label, "Update to 0.58.0", "one button, named by the release");
 eq(p.tag, "v0.58.0", "both at the SAME tag");
 eq(p.summary, "The app and the CLI are 0.57.0: Update brings both to 0.58.0.", "both behind: the sentence");
-ok(p.notes.some((n) => n.startsWith("Update downloads and verifies the app first, then installs the CLI, then replaces worktrees.app")), "the order is said");
+ok(p.notes.some((n) => n.startsWith("Update downloads and verifies the app first, then installs the CLI, then replaces the app bundle")), "the order is said");
 ok(p.available && p.pinnable, "an update is available, and another version may be installed");
 
 // ── mismatch ───────────────────────────────────────────────────────────────

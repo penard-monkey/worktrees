@@ -271,7 +271,7 @@ async fn app_build() -> AppBuild {
 /// an AppImage with none is still one the updater replaces (with no marker it
 /// takes its AppImage path, updater.rs `install_inner`). The one exception is
 /// the .deb: the updater runs `dpkg` ONLY when the marker says Deb and would
-/// otherwise write an AppImage over `/usr/bin/worktrees-app`, so a .deb place
+/// otherwise write an AppImage over `/usr/bin/riverpup-app`, so a .deb place
 /// without that marker is `other` (install by hand), never a run that fails
 /// after the CLI has moved.
 fn install_kind(
