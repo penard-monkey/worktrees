@@ -30,8 +30,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// The server's name in `mcpServers`; kimi names its tools `mcp__worktrees__*`.
-pub const SERVER_KEY: &str = "worktrees";
+/// The server's name in `mcpServers`; kimi names its tools `mcp__riverpup__*`.
+/// The file is ours and rewritten at each launch, so a place written under the
+/// old name, `worktrees`, takes the new one at its next kimi launch.
+pub const SERVER_KEY: &str = crate::mcpsetup::SERVER_KEY;
 /// The mark in our `mcp.json` (its `"//"` key) and the start of AGENTS.md's.
 pub const MARK: &str = "written by worktrees for this place";
 /// What the server is told about its client.
@@ -573,12 +575,12 @@ mod tests {
         let s = render_mcp("/x/worktrees", true);
         assert!(is_ours(&s));
         let v: serde_json::Value = serde_json::from_str(&s).unwrap();
-        let e = &v["mcpServers"]["worktrees"];
+        let e = &v["mcpServers"]["riverpup"];
         assert_eq!(e["command"], "/x/worktrees");
         assert_eq!(e["args"], serde_json::json!(["mcp", "--mutations"]));
         assert_eq!(e["env"]["WORKTREES_MCP_PROVIDER"], "kimi");
         let ro: serde_json::Value = serde_json::from_str(&render_mcp("/x/worktrees", false)).unwrap();
-        assert_eq!(ro["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(ro["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp"]));
         assert!(!is_ours(r#"{"mcpServers":{"worktrees":{"command":"/x/worktrees"}}}"#), "no mark, not ours");
         assert!(!is_ours("{not json"));
     }

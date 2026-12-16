@@ -53,7 +53,7 @@ const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
 export function kimiTrustText(t: KimiLaunchTrust): string {
   switch (t.source) {
     case "allowance": return "Allowed below: kimi workers here start trusted, for that launch only.";
-    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
+    case "shadowed": return "kimi asks here even though the repo is allowed: an MCP server named riverpup or worktrees that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
     default: return "kimi asks, once per den: \"Trust this folder?\". The den's dot shows it as waiting until you answer it in the terminal.";
   }
 }

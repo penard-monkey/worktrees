@@ -1012,8 +1012,14 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
         }
     }
     if p.worktrees_mcp {
+        // Ours goes under the name the user's own registration has
+        // (`mcpsetup::stanza_key`), so tools keep one name across sessions;
+        // an inherited copy of ours under another name would run the same
+        // tools twice.
+        let key = crate::mcpsetup::stanza_key(&user);
         match paths.worktrees_bin.clone().filter(|b| b.is_absolute()) {
             Some(bin) => {
+                servers.retain(|k, v| *k == key || !crate::mcpsetup::is_ours(v));
                 let mut args: Vec<&str> = if p.worktrees_mcp_mutations { vec!["mcp", "--mutations"] } else { vec!["mcp"] };
                 // Only a value the server understands is passed; anything else
                 // would be read there as `off` anyway (it fails closed), but a
@@ -1022,7 +1028,7 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
                     args.extend(["--cross-project", l.as_str()]);
                 }
                 servers.insert(
-                    "worktrees".to_string(),
+                    key,
                     serde_json::json!({
                         "type": "stdio",
                         "command": bin.to_string_lossy(),
@@ -1033,7 +1039,7 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
             // Resolved at materialize time, not baked in: the CLI may be
             // installed, moved or absent independently of the app bundle.
             None => out.warnings.push(
-                "profile asks for the worktrees MCP server but no `worktrees` binary was found — skipping it".into(),
+                "profile asks for the riverpup MCP server but no `riverpup` binary was found — skipping it".into(),
             ),
         }
     }
@@ -2446,31 +2452,70 @@ mod tests {
         let p = Profile { id: "work".into(), name: "W".into(), worktrees_mcp: true, ..Default::default() };
         let out = materialize_with(&paths, &p, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/worktrees"));
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/worktrees"));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp"]));
 
         // the mutating tools are opt-in — an orchestrator's profile needs them
         let pm = Profile { worktrees_mcp_mutations: true, ..p.clone() };
         let out = materialize_with(&paths, &pm, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations"]));
 
         // a profile may narrow cross-project reach; the server takes the lower
         let pn = Profile { worktrees_mcp_cross_project: Some("off".into()), ..pm.clone() };
         let out = materialize_with(&paths, &pn, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations", "--cross-project", "off"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations", "--cross-project", "off"]));
         let pj = Profile { worktrees_mcp_cross_project: Some("junk".into()), ..pm.clone() };
         let out = materialize_with(&paths, &pj, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations"]));
 
         // unresolvable → warn and carry on, never a failed launch
         paths.worktrees_bin = None;
         let out = materialize_with(&paths, &p, "/w", "/repo").unwrap();
-        assert!(out.warnings.iter().any(|w| w.contains("no `worktrees` binary")), "{:?}", out.warnings);
+        assert!(out.warnings.iter().any(|w| w.contains("no `riverpup` binary")), "{:?}", out.warnings);
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert!(mcp["mcpServers"].get("worktrees").is_none());
+        assert!(mcp["mcpServers"].get("riverpup").is_none());
+    }
+
+    #[test]
+    fn the_stanza_takes_the_name_the_users_own_registration_has() {
+        let t = tmp("wtmcpkey");
+        let mut paths = paths_in(&t.0);
+        paths.worktrees_bin = Some(PathBuf::from("/opt/bin/riverpup"));
+        let theirs = serde_json::json!({ "command": "npx", "args": ["other"] });
+        let old = serde_json::json!({ "command": "/old/bin/worktrees", "args": ["mcp"] });
+        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": old, "other": theirs } }), &[]);
+        let mcp_of = |p: &Profile| -> serde_json::Value {
+            let out = materialize_with(&paths, p, "/w", "/repo").unwrap();
+            serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap()
+        };
+        // Not renamed yet: ours keeps the old name, so the session's tools are
+        // the ones its permission rules name.
+        let strict = Profile { id: "s".into(), name: "S".into(), worktrees_mcp: true, ..Default::default() };
+        let mcp = mcp_of(&strict);
+        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/riverpup"));
+        assert!(mcp["mcpServers"].get("riverpup").is_none());
+        // Inheriting: the user's copy is replaced by ours under the same key,
+        // and the other servers stay.
+        let inherit = Profile { inherit_global_mcp: true, ..strict.clone() };
+        let mcp = mcp_of(&inherit);
+        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/riverpup"));
+        assert_eq!(mcp["mcpServers"]["other"], theirs);
+        assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 2);
+        // Registered under both names: one server, the new name.
+        let new = serde_json::json!({ "command": "/new/bin/riverpup", "args": ["mcp"] });
+        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": old, "riverpup": new, "other": theirs } }), &[]);
+        let mcp = mcp_of(&inherit);
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
+        assert!(mcp["mcpServers"].get("worktrees").is_none(), "{mcp}");
+        assert_eq!(mcp["mcpServers"]["other"], theirs);
+        // Someone else's server on the old name is theirs: ours is `riverpup`.
+        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": theirs } }), &[]);
+        let mcp = mcp_of(&inherit);
+        assert_eq!(mcp["mcpServers"]["worktrees"], theirs);
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
     }
 
     /// An executable `worktrees` at `rel` under `root`.

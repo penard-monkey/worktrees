@@ -15,8 +15,11 @@
 use std::path::{Path, PathBuf};
 use serde::Serialize;
 
-/// The server's name in `mcpServers`; pi names its tools `mcp__worktrees__*`.
-pub const SERVER_KEY: &str = "worktrees";
+/// The server's name in `mcpServers`; pi names its tools `mcp__riverpup__*`.
+/// One of ours under the old name, `worktrees`, still works and is `renamed`
+/// until an install replaces it; someone else's `worktrees` is left alone.
+pub const SERVER_KEY: &str = crate::mcpsetup::SERVER_KEY;
+use crate::mcpsetup::LEGACY_SERVER_KEY;
 /// Decided 2026-09-29 (pi-harness Q9): tools declared like built-ins.
 pub const EXPOSURE: &str = "direct";
 /// What the server is told about its client (see `cmd_mcp`).
@@ -36,12 +39,18 @@ pub struct Entry {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Status {
-    /// `installed` · `read-only` · `disabled` · `stale` · `foreign` ·
-    /// `unreadable` · `absent` · `cli-missing` · `pi-missing`.
+    /// `installed` · `read-only` · `renamed` · `disabled` · `stale` ·
+    /// `foreign` · `unreadable` · `absent` · `cli-missing` · `pi-missing`.
     pub state: &'static str,
     pub pi_bin: Option<String>,
     pub worktrees_bin: Option<String>,
+    /// The one under `riverpup` when there is one (ours or not), else ours
+    /// under `worktrees`.
     pub entry: Option<Entry>,
+    /// The key `entry` is under.
+    pub key: Option<String>,
+    /// Ours is also under `worktrees` while `entry` is under `riverpup`.
+    pub also_old: bool,
     pub command: Option<String>,
     pub config_path: String,
 }
@@ -57,10 +66,28 @@ pub fn config_path() -> PathBuf {
     crate::pi::agent_dir().join("mcp.json")
 }
 
-/// `Err` when the file exists and is not an `mcp.json` pi could read either.
+/// The entry under [`SERVER_KEY`]. `Err` when the file exists and is not an
+/// `mcp.json` pi could read either.
 pub fn parse_entry(text: &str) -> Result<Option<Entry>, String> {
+    parse_entry_at(text, SERVER_KEY)
+}
+
+/// The entry to judge, its key, and whether ours is ALSO under the old key:
+/// the one under [`SERVER_KEY`] (ours or not) first, else ours under the old
+/// name.
+pub fn parse_entries(text: &str) -> Result<(Option<Entry>, Option<String>, bool), String> {
+    let new = parse_entry_at(text, SERVER_KEY)?;
+    let old = parse_entry_at(text, LEGACY_SERVER_KEY)?.filter(|e| e.ours);
+    Ok(match (new, old) {
+        (Some(e), old) => (Some(e), Some(SERVER_KEY.to_string()), old.is_some()),
+        (None, Some(e)) => (Some(e), Some(LEGACY_SERVER_KEY.to_string()), false),
+        (None, None) => (None, None, false),
+    })
+}
+
+fn parse_entry_at(text: &str, key: &str) -> Result<Option<Entry>, String> {
     let root: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let Some(server) = root.get("mcpServers").and_then(|m| m.get(SERVER_KEY)) else {
+    let Some(server) = root.get("mcpServers").and_then(|m| m.get(key)) else {
         return Ok(None);
     };
     let command = server.get("command").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -86,14 +113,16 @@ pub fn parse_entry(text: &str) -> Result<Option<Entry>, String> {
     }))
 }
 
-/// The state, from what was read and what is on PATH.
-pub fn state_of(entry: Option<&Entry>, unreadable: bool, pi: bool, worktrees: bool) -> &'static str {
+/// The state, from what was read and what is on PATH. `renamed`: ours,
+/// working, under the old key (alone, or beside the new one).
+pub fn state_of(entry: Option<&Entry>, renamed: bool, unreadable: bool, pi: bool, worktrees: bool) -> &'static str {
     match entry {
         _ if unreadable => "unreadable",
         Some(e) if !e.ours => "foreign",
         Some(e) if !e.command_ok => "stale",
         Some(e) if !e.enabled => "disabled",
         Some(e) if !e.mutations => "read-only",
+        Some(_) if renamed => "renamed",
         Some(_) => "installed",
         None if !pi => "pi-missing",
         None if !worktrees => "cli-missing",
@@ -115,22 +144,23 @@ pub fn add_args(wt: &str, mutations: bool) -> Vec<String> {
 
 pub fn status() -> Status {
     let path = config_path();
-    let (entry, unreadable) = match std::fs::read_to_string(&path) {
-        Ok(text) => match parse_entry(&text) {
+    let ((entry, key, also_old), unreadable) = match std::fs::read_to_string(&path) {
+        Ok(text) => match parse_entries(&text) {
             Ok(e) => (e, false),
-            Err(_) => (None, true),
+            Err(_) => ((None, None, false), true),
         },
-        Err(_) => (None, false),
+        Err(_) => ((None, None, false), false),
     };
     let pi_bin = crate::pimodels::pi_bin().map(|p| p.to_string_lossy().into_owned());
     let worktrees_bin = crate::profile::worktrees_bin().map(|p| p.to_string_lossy().into_owned());
-    let state = state_of(entry.as_ref(), unreadable, pi_bin.is_some(), worktrees_bin.is_some());
+    let renamed = key.as_deref() == Some(LEGACY_SERVER_KEY) || also_old;
+    let state = state_of(entry.as_ref(), renamed, unreadable, pi_bin.is_some(), worktrees_bin.is_some());
     let command = pi_bin.as_ref().zip(worktrees_bin.as_ref()).map(|(pi, wt)| {
         let mut words = vec![crate::profile::shell_quote(pi)];
         words.extend(add_args(wt, true).iter().map(|w| crate::profile::shell_quote(w)));
         words.join(" ")
     });
-    Status { state, pi_bin, worktrees_bin, entry, command, config_path: path.to_string_lossy().into_owned() }
+    Status { state, pi_bin, worktrees_bin, entry, key, also_old, command, config_path: path.to_string_lossy().into_owned() }
 }
 
 fn run(pi: &str, args: &[String]) -> Result<(bool, String), String> {
@@ -153,16 +183,29 @@ fn guard(s: &Status) -> Result<(), String> {
     }
 }
 
+/// Whether ours is under the old key, to remove once the new one is in.
+fn old_is_ours(s: &Status) -> bool {
+    s.also_old || (s.key.as_deref() == Some(LEGACY_SERVER_KEY) && s.entry.as_ref().is_some_and(|e| e.ours))
+}
+
 pub fn install(mutations: bool) -> Result<Outcome, String> {
     let before = status();
     guard(&before)?;
-    let pi = before.pi_bin.ok_or("pi is not installed")?;
-    let wt = before.worktrees_bin.ok_or("worktrees is not on PATH")?;
+    let pi = before.pi_bin.clone().ok_or("pi is not installed")?;
+    let wt = before.worktrees_bin.clone().ok_or("riverpup is not on PATH")?;
     // `add` replaces an entry of the same name, so an existing one of ours
-    // (read-only, stale, disabled) needs no `remove` first.
-    let (ok, output) = run(&pi, &add_args(&wt, mutations))?;
+    // (read-only, stale, disabled) needs no `remove` first. Ours under the
+    // old name goes once the new one is in, so a failed add leaves the server
+    // that worked.
+    let (mut ok, mut output) = run(&pi, &add_args(&wt, mutations))?;
+    let added = |s: &Status| s.key.as_deref() == Some(SERVER_KEY) && s.entry.as_ref().is_some_and(|e| e.ours && e.enabled && e.mutations == mutations);
+    if ok && old_is_ours(&before) && added(&status()) {
+        let (o, text) = run(&pi, &["mcp".into(), "remove".into(), LEGACY_SERVER_KEY.into()])?;
+        ok &= o;
+        output.push_str(&text);
+    }
     let after = status();
-    let landed = after.entry.as_ref().is_some_and(|e| e.ours && e.enabled && e.mutations == mutations);
+    let landed = added(&after) && !after.also_old;
     Ok(Outcome { ok: ok && landed, output, status: after })
 }
 
@@ -170,10 +213,22 @@ pub fn uninstall() -> Result<Outcome, String> {
     let before = status();
     guard(&before)?;
     if before.entry.is_none() {
-        return Err("no worktrees MCP server is installed in pi".into());
+        return Err("no Riverpup MCP server is installed in pi".into());
     }
-    let pi = before.pi_bin.ok_or("pi is not installed")?;
-    let (ok, output) = run(&pi, &["mcp".into(), "remove".into(), SERVER_KEY.into()])?;
+    let pi = before.pi_bin.clone().ok_or("pi is not installed")?;
+    let mut keys = Vec::new();
+    if before.key.as_deref() == Some(SERVER_KEY) {
+        keys.push(SERVER_KEY);
+    }
+    if old_is_ours(&before) {
+        keys.push(LEGACY_SERVER_KEY);
+    }
+    let (mut ok, mut output) = (true, String::new());
+    for key in keys {
+        let (o, text) = run(&pi, &["mcp".into(), "remove".into(), key.into()])?;
+        ok &= o;
+        output.push_str(&text);
+    }
     let after = status();
     Ok(Outcome { ok: ok && after.entry.is_none(), output, status: after })
 }
@@ -182,17 +237,17 @@ pub fn uninstall() -> Result<Outcome, String> {
 mod tests {
     use super::*;
 
-    const OURS: &str = r#"{"mcpServers":{"worktrees":{"command":"/bin/sh","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#;
+    const OURS: &str = r#"{"mcpServers":{"riverpup":{"command":"/bin/sh","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#;
 
     /// What `pi mcp add` wrote on 0.99.1 (§13.1), with the command pointed at
     /// an executable that exists everywhere; basename is what makes it ours.
     #[test]
     fn reads_the_entry_pi_writes() {
         let e = parse_entry(OURS).unwrap().unwrap();
-        assert!(!e.ours, "/bin/sh is not worktrees");
+        assert!(!e.ours, "/bin/sh is not riverpup");
         assert!(e.command_ok && e.mutations && e.enabled);
         assert_eq!(e.exposure.as_deref(), Some("direct"));
-        let text = OURS.replace("/bin/sh", "/opt/x/worktrees");
+        let text = OURS.replace("/bin/sh", "/opt/x/riverpup");
         let e = parse_entry(&text).unwrap().unwrap();
         assert!(e.ours && !e.command_ok);
         assert_eq!(parse_entry(r#"{"mcpServers":{}}"#).unwrap(), None);
@@ -208,18 +263,37 @@ mod tests {
         let e = |ours, ok, enabled, mutations| Entry {
             command: "worktrees".into(), args: vec![], ours, command_ok: ok, mutations, exposure: None, enabled,
         };
-        assert_eq!(state_of(Some(&e(true, true, true, true)), false, true, true), "installed");
-        assert_eq!(state_of(Some(&e(true, true, true, false)), false, true, true), "read-only");
-        assert_eq!(state_of(Some(&e(true, true, false, true)), false, true, true), "disabled");
-        assert_eq!(state_of(Some(&e(true, false, false, true)), false, true, true), "stale");
-        assert_eq!(state_of(Some(&e(false, true, true, true)), false, true, true), "foreign");
-        assert_eq!(state_of(None, true, true, true), "unreadable");
-        assert_eq!(state_of(None, false, false, true), "pi-missing");
-        assert_eq!(state_of(None, false, true, false), "cli-missing");
-        assert_eq!(state_of(None, false, true, true), "absent");
+        assert_eq!(state_of(Some(&e(true, true, true, true)), false, false, true, true), "installed");
+        assert_eq!(state_of(Some(&e(true, true, true, false)), false, false, true, true), "read-only");
+        assert_eq!(state_of(Some(&e(true, true, false, true)), false, false, true, true), "disabled");
+        assert_eq!(state_of(Some(&e(true, false, false, true)), false, false, true, true), "stale");
+        assert_eq!(state_of(Some(&e(false, true, true, true)), false, false, true, true), "foreign");
+        assert_eq!(state_of(None, false, true, true, true), "unreadable");
+        assert_eq!(state_of(None, false, false, false, true), "pi-missing");
+        assert_eq!(state_of(None, false, false, true, false), "cli-missing");
+        assert_eq!(state_of(None, false, false, true, true), "absent");
         // An entry of ours still reads as installed with pi gone: the file is
         // the truth about the install, and pi-missing is about installing.
-        assert_eq!(state_of(Some(&e(true, true, true, true)), false, false, true), "installed");
+        assert_eq!(state_of(Some(&e(true, true, true, true)), false, false, false, true), "installed");
+        // Ours under the old name: renamed once it works, and a broken one
+        // says so first.
+        assert_eq!(state_of(Some(&e(true, true, true, true)), true, false, true, true), "renamed");
+        assert_eq!(state_of(Some(&e(true, false, true, true)), true, false, true, true), "stale");
+        assert_eq!(state_of(Some(&e(true, true, true, false)), true, false, true, true), "read-only");
+    }
+
+    #[test]
+    fn the_old_name_is_ours_only_when_it_runs_us() {
+        let old = OURS.replace("riverpup", "worktrees").replace("/bin/sh", "/x/worktrees");
+        let (e, key, also) = parse_entries(&old).unwrap();
+        assert!(e.unwrap().ours);
+        assert_eq!((key.as_deref(), also), (Some("worktrees"), false));
+        let theirs = r#"{"mcpServers":{"worktrees":{"command":"npx","args":["other"]}}}"#;
+        assert_eq!(parse_entries(theirs).unwrap(), (None, None, false), "not ours: none of our business");
+        let both = r#"{"mcpServers":{"worktrees":{"command":"/x/worktrees","args":["mcp"]},"riverpup":{"command":"/x/riverpup","args":["mcp"]}}}"#;
+        let (e, key, also) = parse_entries(both).unwrap();
+        assert_eq!((e.unwrap().command.as_str(), key.as_deref(), also), ("/x/riverpup", Some("riverpup"), true));
+        assert!(parse_entries("{ nope").is_err());
     }
 
     /// The decided install line (pi-harness Q9/Q10): user scope (no `-l`),
@@ -227,10 +301,10 @@ mod tests {
     #[test]
     fn add_args_are_the_decided_line() {
         assert_eq!(
-            add_args("/x/worktrees", true).join(" "),
-            "mcp add worktrees --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- /x/worktrees mcp --mutations"
+            add_args("/x/riverpup", true).join(" "),
+            "mcp add riverpup --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- /x/riverpup mcp --mutations"
         );
-        assert!(!add_args("/x/worktrees", false).contains(&"--mutations".to_string()));
-        assert!(!add_args("/x/worktrees", true).iter().any(|a| a == "-l" || a == "--local"));
+        assert!(!add_args("/x/riverpup", false).contains(&"--mutations".to_string()));
+        assert!(!add_args("/x/riverpup", true).iter().any(|a| a == "-l" || a == "--local"));
     }
 }

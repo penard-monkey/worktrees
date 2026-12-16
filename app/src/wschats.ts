@@ -240,11 +240,11 @@ export const accessWords = (c: AccessChange): string =>
 export function mcpWords(status: { state?: string | null; worktrees_bin?: string | null } | null | undefined, noun: "chat" | "conversation" = "chat"): string | null {
   if (!status || status.worktrees_bin) return null;
   switch (status.state) {
-    case "installed": case "elsewhere": case "not-applicable": case undefined: case null: return null;
+    case "installed": case "renamed": case "elsewhere": case "not-applicable": case undefined: case null: return null;
     case "read-only":
-      return `Read-only Riverpup tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, runs on Claude's own read-only server and cannot start workers or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+      return `Read-only Riverpup tools: the riverpup command-line tool was not found, so this ${noun}, started or resumed now, runs on Claude's own read-only server and cannot start workers or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
     default:
-      return `No Riverpup tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, cannot start workers, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+      return `No Riverpup tools: the riverpup command-line tool was not found, so this ${noun}, started or resumed now, cannot start workers, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
   }
 }
 

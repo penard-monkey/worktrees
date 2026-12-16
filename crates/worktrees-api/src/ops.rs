@@ -1355,7 +1355,7 @@ mod tests {
             registered: true,
         }];
         let into_b = drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).unwrap_err();
-        assert!(into_b.contains("no worktrees MCP server") && !into_b.contains(&ghost), "{into_b}");
+        assert!(into_b.contains("no Riverpup MCP server") && !into_b.contains(&ghost), "{into_b}");
         let into_a = drop_token(&places, "lane", &a.to_string_lossy(), "lane", &cj).unwrap_err();
         assert!(into_a.contains(&ghost), "{into_a}");
         // With a server in user scope, the token itself.

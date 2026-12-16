@@ -117,14 +117,14 @@ pub fn uri_for(places: &[PlaceRef], slug: &str) -> Option<String> {
     uri_map(places).into_iter().find(|(_, p)| p.slug == slug).map(|(u, _)| u)
 }
 
-/// The name the worktrees MCP server is registered under in this user's
+/// The name the Riverpup MCP server is registered under in this user's
 /// `~/.claude.json`, if it is there.
 ///
 /// Delegates to `mcpsetup::our_key`, which is the judgement the setup wizard's
 /// status and install already use — "is this stanza ours" is one question and
-/// must not have two answers. A profile launch does not consult this at all: it
-/// writes its own stanza under [`DEFAULT_SERVER`] and passes
-/// `--strict-mcp-config`, which drops user scope entirely.
+/// must not have two answers. A profile that provides the server writes its own
+/// stanza, under the name the user's registration has, else [`DEFAULT_SERVER`]
+/// (`mcpsetup::stanza_key`).
 pub fn server_name_in(user_claude_json: &serde_json::Value) -> Option<String> {
     crate::mcpsetup::our_key(user_claude_json)
 }
@@ -156,13 +156,10 @@ pub fn server_name_for(
     into_slug: &str,
     user_claude_json: &Path,
 ) -> Result<String, String> {
-    let user_scope = || {
-        std::fs::read(user_claude_json)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .as_ref()
-            .and_then(server_name_in)
+    let user_json = || {
+        std::fs::read(user_claude_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
     };
+    let user_scope = || user_json().as_ref().and_then(server_name_in);
     let stamped = crate::store::read_lenient(repo)
         .places
         .get(into_slug)
@@ -170,7 +167,7 @@ pub fn server_name_for(
 
     let Some(pid) = stamped else {
         return user_scope().ok_or_else(|| {
-            "that session has no worktrees MCP server \u{2014} add one from Settings \u{2192} Claude"
+            "that session has no Riverpup MCP server \u{2014} add one from Settings \u{2192} Claude"
                 .to_string()
         });
     };
@@ -184,15 +181,16 @@ pub fn server_name_for(
         });
     };
     if p.worktrees_mcp {
-        return Ok(DEFAULT_SERVER.to_string());
+        // The key `profile::materialize` wrote the stanza under.
+        return Ok(user_json().map(|v| crate::mcpsetup::stanza_key(&v)).unwrap_or_else(|| DEFAULT_SERVER.to_string()));
     }
     if p.inherit_global_mcp {
         return user_scope().ok_or_else(|| {
-            format!("profile '{}' does not provide the worktrees MCP server", p.name)
+            format!("profile '{}' does not provide the Riverpup MCP server", p.name)
         });
     }
     Err(format!(
-        "profile '{}' runs with --strict-mcp-config and no worktrees MCP server",
+        "profile '{}' runs with --strict-mcp-config and no Riverpup MCP server",
         p.name
     ))
 }
@@ -413,10 +411,10 @@ mod tests {
     #[test]
     fn a_mention_is_shaped_the_way_the_client_parses_it() {
         let m = mention(DEFAULT_SERVER, "place://bug-fixes");
-        assert_eq!(m, "@worktrees:place://bug-fixes");
+        assert_eq!(m, "@riverpup:place://bug-fixes");
         // The client splits on the FIRST colon: server, then the rest as uri.
         let (server, uri) = m[1..].split_once(':').expect("a mention carries a colon");
-        assert_eq!(server, "worktrees");
+        assert_eq!(server, "riverpup");
         assert_eq!(uri, "place://bug-fixes");
         assert!(!m.contains(char::is_whitespace), "whitespace would end the token");
     }

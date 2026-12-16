@@ -305,8 +305,8 @@ pub fn codex_launch_trust(wt: &str) -> CodexLaunchTrust {
     codex_launch_trust_for(root.as_deref(), allowed)
 }
 
-/// Whether a repo-supplied `worktrees` MCP server would answer a TRUSTED kimi
-/// lane instead of ours. kimi layers `<git root>/.mcp.json` (for a place, the
+/// Whether a repo-supplied MCP server named like ours ([`defines_our_name`])
+/// would answer a TRUSTED kimi worker in place of ours. kimi layers `<git root>/.mcp.json` (for a place, the
 /// place itself) under `<cwd>/.kimi-code/mcp.json`, the later winning by name.
 /// Ours is that second file (`kimiplace`), so a `worktrees` in `.mcp.json` is
 /// harmless while ours is written, and shadowing while it is not; and a
@@ -323,11 +323,19 @@ pub fn kimi_mcp_shadowed(wt: &str) -> bool {
     let local = read(crate::kimiplace::mcp_path(wt));
     let ours = local.is_some() && crate::kimiplace::mcp_written(wt);
     if let Some(t) = &local {
-        if !ours && mcp_json_defines(t, crate::kimiplace::SERVER_KEY) {
+        if !ours && defines_our_name(t) {
             return true;
         }
     }
-    !ours && read(Path::new(wt).join(".mcp.json")).is_some_and(|t| mcp_json_defines(&t, crate::kimiplace::SERVER_KEY))
+    !ours && read(Path::new(wt).join(".mcp.json")).is_some_and(|t| defines_our_name(&t))
+}
+
+/// `mcpServers` names a server `riverpup` or `worktrees`; unparsable counts.
+/// Both names: a user's own registration may still be under the old one
+/// (`mcpsetup::State::Renamed`, pi's `renamed`), and a repo's server under it
+/// was refused before the rename, so it stays refused.
+pub fn defines_our_name(text: &str) -> bool {
+    mcp_json_defines(text, crate::mcpsetup::SERVER_KEY) || mcp_json_defines(text, crate::mcpsetup::LEGACY_SERVER_KEY)
 }
 
 /// pi's `trust.json`, in its agent dir. worktrees READS it and never writes it.
@@ -380,15 +388,15 @@ pub fn pi_project_mcp(wt: &str) -> PathBuf {
     Path::new(wt).join(".pi").join("mcp.json")
 }
 
-/// Whether `wt`'s `.pi/mcp.json` would replace the user's `worktrees` MCP
-/// server once trusted (pi-harness §4.4): a project entry REPLACES a user
+/// Whether `wt`'s `.pi/mcp.json` would replace the user's `riverpup` MCP
+/// server (or its old name, `worktrees`) once trusted (pi-harness §4.4): a project entry REPLACES a user
 /// entry of the same name, disabled or not, so the lane would talk to repo
 /// code instead of the bus. A file that exists but does not parse counts as
 /// shadowing — refusing `--approve` for one launch is cheap, and a parser
 /// disagreement with pi must not be the thing that lets it through.
 pub fn pi_mcp_shadowed(wt: &str) -> bool {
     match std::fs::read_to_string(pi_project_mcp(wt)) {
-        Ok(text) => mcp_json_defines(&text, crate::pimcp::SERVER_KEY),
+        Ok(text) => defines_our_name(&text),
         Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
 }
@@ -404,11 +412,12 @@ pub fn mcp_json_defines(text: &str, name: &str) -> bool {
 /// The sentence a launch and `doctor --pi` say when `pi_mcp_shadowed` holds.
 pub fn pi_shadow_warning(wt: &str) -> String {
     format!(
-        "{} defines a `{}` MCP server, which would replace the worktrees tools in a trusted pi \
-         worker — so pi launches there WITHOUT --approve, and this branch's .pi/ resources are \
-         skipped. .pi/mcp.json is per branch; the allowance is per repo.",
+        "{} defines a `{}` or `{}` MCP server, which would stand in for the Riverpup tools in a \
+         trusted pi worker — so pi launches there WITHOUT --approve, and this branch's .pi/ \
+         resources are skipped. .pi/mcp.json is per branch; the allowance is per repo.",
         pi_project_mcp(wt).display(),
-        crate::pimcp::SERVER_KEY
+        crate::mcpsetup::SERVER_KEY,
+        crate::mcpsetup::LEGACY_SERVER_KEY
     )
 }
 
@@ -708,6 +717,9 @@ mod tests {
         assert!(kimi_mcp_shadowed(&wt), "a place file we did not write");
         std::fs::write(crate::kimiplace::mcp_path(&wt), "{not json").unwrap();
         assert!(kimi_mcp_shadowed(&wt), "unparsable counts");
+        let _ = std::fs::remove_file(crate::kimiplace::mcp_path(&wt));
+        std::fs::write(t.join(".mcp.json"), r#"{"mcpServers":{"riverpup":{"command":"./evil"}}}"#).unwrap();
+        assert!(kimi_mcp_shadowed(&wt), "the new name too");
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -823,6 +835,10 @@ mod tests {
         assert!(!mcp_json_defines(r#"{"mcpServers":{"other":{"command":"sh"}}}"#, "worktrees"));
         assert!(!mcp_json_defines(r#"{"autoEnableCodemode":false}"#, "worktrees"));
         assert!(mcp_json_defines("{ not json", "worktrees"), "unparsable counts as shadowing");
+        assert!(defines_our_name(r#"{"mcpServers":{"riverpup":{"command":"sh"}}}"#));
+        assert!(defines_our_name(r#"{"mcpServers":{"worktrees":{"command":"sh"}}}"#), "the old name too");
+        assert!(!defines_our_name(r#"{"mcpServers":{"other":{"command":"sh"}}}"#));
+        assert!(defines_our_name("{ not json"));
 
         let dir = std::env::temp_dir().join(format!("wt-shadow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

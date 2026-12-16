@@ -1088,7 +1088,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     // holds (this HOME has none), just before `--name`: the flag is variadic.
     assert_eq!(got[1], "--mcp-config", "{got:?}");
     let mcp: Value = serde_json::from_str(&got[2]).unwrap();
-    assert_eq!(mcp, json!({"mcpServers": {"worktrees": {"type": "stdio", "command": bin(), "args": ["mcp", "--mutations"]}}}));
+    assert_eq!(mcp, json!({"mcpServers": {"riverpup": {"type": "stdio", "command": bin(), "args": ["mcp", "--mutations"]}}}));
     assert_eq!(&got[3..7], ["--name", &session, "--session-id", sid]);
     assert_eq!(got.last().unwrap(), &format!("Read chats/{conv}/start.md and begin."));
     let rules = format!(r#"{{"autoMemoryEnabled":false,"permissions":{{"allow":["Read(/{a}/**)","Read(/{})"],"deny":["Edit(/{a}/**)","Edit(/{}/**)","Edit(/{}/.claude/**)","Edit(/{}/.engine/**)","Read(/{private}/**)"]}}}}"#, doc.display(), ideas.display(), home.display(), std::fs::canonicalize(&folder).unwrap().display());
