@@ -78,6 +78,9 @@ pub struct Moved {
     /// `info` for a clean move, `error` for a failed one, `warn` otherwise.
     pub level: &'static str,
     pub line: String,
+    /// The folder moved in this process: said once, where a failure or two
+    /// folders found side by side come back on every run.
+    pub moved: bool,
 }
 
 static ADOPTED: OnceLock<Vec<Moved>> = OnceLock::new();
@@ -98,7 +101,7 @@ pub fn adopt_legacy() -> &'static [Moved] {
                     Adopted::Failed(_) => "error",
                     _ => "warn",
                 };
-                out.push(Moved { level, line: format!("{what} dir: {line}") });
+                out.push(Moved { level, line: format!("{what} dir: {line}"), moved: matches!(got, Adopted::Moved { .. }) });
             }
         }
         out
