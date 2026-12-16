@@ -10017,7 +10017,7 @@ function App() {
                       the same buttons, the same place on screen. */}
                   <div className="navhist-home">{navButtons}</div>
                   <div className="home-hero">
-                    <img className="home-logo" src={logoUrl} alt="Riverpup logo" />
+                    <img className="home-logo" src={logoUrl} alt="Riverpup logo, a river otter pup peeking over a wave" />
                     <div className="home-id">
                       <h1>Riverpup</h1>
                       <div className="home-tag">a place for every work stream</div>

@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Changed
 
-- **The desktop app is now called Riverpup.** The window, Settings, menus and feedback form use the new name. The command is still `worktrees`, and existing projects and settings stay in place.
+- **The desktop app is now called Riverpup.** The new Stillwater icon shows a river otter pup peeking over a wave. The window, Settings, menus and feedback form use the new name. The command is still `worktrees`, and existing projects and settings stay in place.
 
 ### Fixed
 
