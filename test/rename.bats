@@ -59,6 +59,10 @@ seed_old_install() {
   ! grep -qF '"oldname"' <<<"$output" || false
   [ -d "$HOME/.config/worktrees" ] && [ ! -L "$HOME/.config/worktrees" ]
   grep -qF '"oldname"' "$HOME/.config/worktrees/projects.json"
+  # doctor names the old one, which nothing reads now; the cache moved.
+  run_wt doctor
+  grep -qF "$HOME/.config/worktrees and $HOME/.config/riverpup both exist" <<<"$output"
+  ! grep -qF "$HOME/.cache/worktrees" <<<"$output" || false
 }
 
 @test "an XDG_CONFIG_HOME install moves there, beside the old name" {

@@ -3238,6 +3238,16 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     if !json && rc != 1 {
+        let left = crate::userdirs::leftovers();
+        if !left.is_empty() {
+            ui.plain("");
+            ui.header("folders");
+            for line in &left {
+                ui.warn(line);
+            }
+        }
+    }
+    if !json && rc != 1 {
         let mut lines = unreadable_session_lines(&crate::agent::scan_probes().unreadable);
         lines.extend(mcp_rename_lines(&crate::mcpsetup::status(Some(&p.main_root))));
         if !lines.is_empty() {

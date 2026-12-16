@@ -73,6 +73,28 @@ pub fn cache_root() -> Option<PathBuf> {
     cache_base().map(|b| pick(&b))
 }
 
+/// What `doctor` says about an old folder still standing as a real folder at
+/// `base`: beside the new one (which is the one in use), or alone because the
+/// move did not happen. `None` once it is a link, or gone.
+pub fn leftover_in(base: &Path) -> Option<String> {
+    let (old, new) = (base.join(LEGACY_NAME), base.join(NAME));
+    let real_dir = std::fs::symlink_metadata(&old).map(|m| m.is_dir()).unwrap_or(false);
+    if !real_dir {
+        return None;
+    }
+    let (o, n) = (old.display(), new.display());
+    Some(if new.exists() {
+        format!("{o} and {n} both exist: {n} is in use and {o} is not read. Move what you need from it, then remove it")
+    } else {
+        format!("{o} has not moved to {n}, so it is still the one in use. Check that its parent folder is writable; the next command tries again")
+    })
+}
+
+/// [`leftover_in`] for the config and cache folders.
+pub fn leftovers() -> Vec<String> {
+    [Some(config_base()), cache_base()].into_iter().flatten().filter_map(|b| leftover_in(&b)).collect()
+}
+
 /// One line for a log about a folder this process moved, or found unmovable.
 pub struct Moved {
     /// `info` for a clean move, `error` for a failed one, `warn` otherwise.
@@ -122,6 +144,22 @@ mod tests {
         let d = std::env::temp_dir().join(format!("wt-userdirs-{}-{}", std::process::id(), crate::fsx::random_u64()));
         std::fs::create_dir_all(&d).unwrap();
         Tmp(std::fs::canonicalize(&d).unwrap())
+    }
+
+    #[test]
+    fn doctor_names_an_old_folder_only_while_it_is_a_real_one() {
+        let t = tmp();
+        let (old, new) = (t.0.join(LEGACY_NAME), t.0.join(NAME));
+        assert_eq!(leftover_in(&t.0), None, "a fresh install");
+        std::fs::create_dir(&old).unwrap();
+        let alone = leftover_in(&t.0).expect("not moved yet");
+        assert!(alone.contains("has not moved") && alone.contains("still the one in use"), "{alone}");
+        assert!(matches!(adopt(&old, &new), Adopted::Moved { link: true, .. }));
+        assert_eq!(leftover_in(&t.0), None, "moved and linked: nothing to say");
+        std::fs::remove_file(&old).unwrap();
+        std::fs::create_dir(&old).unwrap();
+        let both = leftover_in(&t.0).expect("both are folders");
+        assert!(both.contains("both exist") && both.contains("is not read"), "{both}");
     }
 
     #[test]
