@@ -67,9 +67,14 @@ owner which name and email its commits are by and set them in that repository (`
 /// in `rules_text()`: a Codex, pi or kimi lane has no `notify_when_idle`, and
 /// a loop of MCP `wait` returns every two minutes while holding the server's
 /// other calls. NOT part of `HEAD` (Codex's cut).
+///
+/// `--until message` waits for mail to the place its shell is in, so it runs
+/// from the caller's place root; `--timeout` ends a wait a lane never answers
+/// (`fix/wake-main-for-lanes`). Also in (main)'s MCP instructions.
 pub const WAIT: &str = "To hear when a lane you started finishes: for a Claude lane, SendMessage its session with \
-notify_when_idle; for a Codex, pi or kimi lane, run `worktrees wait <slug> --until message` in a background shell, which \
-exits when the lane reports, rather than looping MCP wait.";
+notify_when_idle; for a Codex, pi or kimi lane, run `worktrees wait <slug> --until message --timeout <secs>` in a \
+background shell from your place's root (in (main), the repository root), which exits when the lane reports. Use MCP \
+wait only for a check under two minutes: it returns within two and holds the server's other calls.";
 
 /// The user's ideas as MCP tools (`feat/ideas-mcp-tools`), in `rules_text()`:
 /// who reads and who writes. The MCP server enforces it; this says the tools
@@ -1432,9 +1437,18 @@ mod tests {
     fn the_rules_line_and_the_skill_say_to_wait_in_a_background_shell() {
         let r = rules_text();
         assert!(r.contains(WAIT) && !r.contains('\n'), "{r}");
-        assert!(WAIT.contains("worktrees wait <slug> --until message") && WAIT.contains("background shell"), "{WAIT}");
+        for needle in ["worktrees wait <slug> --until message --timeout <secs>", "background shell from your place's root", "only for a check under two minutes"] {
+            assert!(WAIT.contains(needle), "{needle}: {WAIT}");
+        }
         let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
-        for needle in ["run `worktrees wait <slug> --until message` in a background shell", "Do not loop MCP `wait`", "at your next prompt (Claude)"] {
+        for needle in [
+            "run `worktrees wait <slug> --until message --timeout <secs>` in a background shell",
+            "from your place's root",
+            "Use MCP `wait` only for a check under two minutes",
+            "Do not loop MCP `wait`",
+            "Wake (main) for lanes",
+            "at your next prompt (Claude)",
+        ] {
             assert!(skill.contains(needle), "{needle}");
         }
     }

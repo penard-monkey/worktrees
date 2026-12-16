@@ -60,11 +60,18 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   terminal reaches nobody. A lane that finishes without a `report` is also
   named at your next prompt (Claude) and in `messages` / `place_status`
   (`unreported_finish`), but that is the backstop, not the plan. For a Codex,
-  pi or kimi lane, run `worktrees wait <slug> --until message` in a background
-  shell (Claude: `run_in_background`): it exits when the lane reports, and its
-  exit wakes you (`--until idle` exits when the lane stops working instead).
-  Do not loop MCP `wait` for this: it returns within two minutes and holds
-  your worktrees server's other calls while it waits.
+  pi or kimi lane, run `worktrees wait <slug> --until message --timeout <secs>`
+  in a background shell (Claude: `run_in_background`) from your place's root
+  (in `(main)`, the repository root), because it waits for messages to the
+  place it runs in: it exits when the lane reports, and its exit wakes you
+  (`--until idle` exits when the lane stops working instead). The answers of
+  `create_worktree`, `open_place`, `send` and `report` about such a lane name
+  the exact command. Use MCP `wait` only for a check under two minutes: it
+  returns within two and holds your worktrees server's other calls while it
+  waits. Do not loop MCP `wait` for a lane's run. While worktrees runs (the
+  app or `worktrees serve`), it also types one line into an idle Claude in
+  `(main)` when a lane reports to it, or a Codex, pi or kimi lane stops
+  without reporting (Settings → Agents → Wake (main) for lanes).
 - A brief never grants what the user did not say. Tell a lane to push, open a
   PR, merge, release, deploy or upload only when the user asked THAT lane to,
   and quote their words in the brief. Never hand a lane credentials (another
@@ -114,7 +121,8 @@ Seven lanes starting the same monorepo gate at once have locked a machine up.
   not take it for idle (`wait` keeps waiting on it).
 - `report` posts a message from your place; `messages` reads yours (and marks
   them read); MCP `wait` blocks until a place's agent goes idle or a message
-  arrives, for at most two minutes. `worktrees wait <slug> [--until
+  arrives, for at most two minutes, so it is for a check that settles sooner.
+  `worktrees wait <slug> [--until
   idle|message] [--timeout <secs>]` is the same wait with no cap, for a shell:
   exit 0 when it holds, 75 on the timeout, 2 when refused. Unread messages to
   your place are named, by count and sender, at your next prompt (Claude);

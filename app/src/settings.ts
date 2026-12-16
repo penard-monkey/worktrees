@@ -450,6 +450,12 @@ export type Settings = {
    *  New chat starts on. Absent: Claude on its default. */
   ws_chat_pick: Record<string, { harness: string; model: string }>;
   ai_auto_resume: boolean; // single-click Enter resumes the selected provider when possible
+  // Settings → Agents → Wake (main) for lanes. ON by default (the owner's
+  // choice, 2026-12-15): serve's poll types one line into a project's idle
+  // (main) Claude when a lane reports to it or a Codex, pi or Kimi lane stops
+  // without reporting (`worktrees_api::mainwake`). Serve READS it from this
+  // file and never writes it; only an explicit `false` turns the wake off.
+  wake_main: boolean;
   update_auto_check: boolean; // poll for releases hourly while visible (manual check always works)
   // The release tag whose update bubble was closed ("" = none). Per VERSION, so
   // a newer release asks again; the gear's dot is not affected (updatepoll.ts).
@@ -660,6 +666,7 @@ export const DEFAULTS: Settings = {
   default_provider: "claude",
   default_models: {},
   ai_auto_resume: true,
+  wake_main: true,
   update_auto_check: true,
   update_dismissed: "",
   restore_last: true,
@@ -1055,6 +1062,8 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     if (s.beta_workspace_chats !== true) s.beta_workspace_chats = false;
     if (s.beta_left_off !== true) s.beta_left_off = false;
     if (s.beta_auto_clean !== true) s.beta_auto_clean = false;
+    // On unless explicitly off: serve reads the same rule (`mainwake::setting_on`).
+    if (s.wake_main !== false) s.wake_main = true;
     if (s.left_off_last_active !== undefined
       && (typeof s.left_off_last_active !== "number" || !Number.isFinite(s.left_off_last_active) || s.left_off_last_active < 0))
       delete s.left_off_last_active;

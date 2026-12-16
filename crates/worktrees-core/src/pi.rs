@@ -342,6 +342,12 @@ fn tail_info(path: &Path) -> TailInfo {
     info
 }
 
+/// When `path`'s newest entry was written (epoch seconds), from its own
+/// `timestamp`: what dates a turn the file shows still running once pi is gone.
+pub fn last_entry_at(path: &Path) -> Option<i64> {
+    tail_info(path).last_at.as_deref().and_then(crate::sysclock::parse_iso8601)
+}
+
 /// `path`'s (model, turn).
 pub fn session_tail(path: &Path) -> (Option<String>, Option<PiTurn>) {
     let i = tail_info(path);

@@ -855,6 +855,11 @@ print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) fo
   mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
   [[ "$output" == *'"isError":false'* ]]
   [[ "$output" == *'\"delivered\": true'* ]]
+  # How to hear back: the background wait, from the caller's place root, and
+  # MCP wait only for a short check.
+  grep -qF '&& worktrees wait feat-s --until message --timeout 3600' <<<"$output"
+  grep -qF '\"wait\": \"cd ' <<<"$output"
+  grep -qF 'Use MCP wait only for a check under 2 minutes' <<<"$output"
   # Typed literally, labelled, then Enter as its own keystroke — in that order.
   local typed enter
   typed="$(grep -n -F 'tmux send-keys -t %0 -l -- [worktrees: message from place "(main)", not from the user] hi' "$TMUX_LOG" | cut -d: -f1)"

@@ -1198,7 +1198,11 @@ impl Server {
                     worktrees_core::guidance::LANES,
                     // (main) is who starts a plan's item; a lane is told by the
                     // refusal, if it ever tries.
-                    if matches!(self.role(p), Role::Main) { format!(" {}", worktrees_core::guidance::PLANS) } else { String::new() },
+                    if matches!(self.role(p), Role::Main) {
+                        format!(" {} {}", worktrees_core::guidance::PLANS, worktrees_core::guidance::WAIT)
+                    } else {
+                        String::new()
+                    },
                     if self.mutations {
                         "Mutating tools are enabled; destructive ones need confirm: true."
                     } else {
@@ -1319,10 +1323,13 @@ impl Server {
                  `state` (none, busy, waiting, idle, unknown), `provider`, `session` (the name a \
                  Claude is messaged by), for an idle agent `notify` — the one line that \
                  reaches it now (Claude's own SendMessage to its session, or `send` to a Codex, \
-                 pi or kimi place) — and `engine_wakes` when the app, while it runs with that \
-                 beta on, types one line into an idle workspace chat or idea conversation to say \
-                 a message waits (it never does so for a place). If the agent is idle and it \
-                 matters, do what `notify` says. \
+                 pi or kimi place) — `engine_wakes` when the app, while it runs with that \
+                 setting on, types one line into the recipient to say a message waits (an idle \
+                 workspace chat or idea conversation under its beta, or this project's (main) \
+                 Claude for a report from one of its places, under Wake (main) for lanes; never \
+                 another place), and for a Codex, pi or kimi recipient `wait`, the background \
+                 command that waits for its answer. If the agent is idle and it matters, do what \
+                 `notify` says. \
                  Plain text, up to 8 KB.",
                 serde_json::json!({
                     "type": "object",
@@ -1383,10 +1390,13 @@ impl Server {
                  returns it without marking it read — call `messages` to take it. Returns \
                  {\"event\": \"timeout\"} after timeout_s (default 60, max 120, because MCP clients \
                  time tool calls out; while it waits it sends progress to a client that asked \
-                 for it, which keeps pi's 60s timeout from firing): call wait again until it \
-                 returns something else. To wait out a lane's whole run, run `worktrees wait <slug> \
-                 --until message` in a background shell instead: it has no cap, exits when the lane \
-                 reports, and leaves this server free. Right after handing a place a task its agent may not have started yet, \
+                 for it, which keeps pi's 60s timeout from firing). Use it only for a check you \
+                 expect to settle within 2 minutes. To wait out a lane's whole run, run `cd <your \
+                 place's root> && worktrees wait <slug> --until message --timeout <secs>` in a \
+                 background shell instead (in (main), the root is the repository's): it waits for \
+                 messages to the place it runs in, exits when the lane reports, and leaves this \
+                 server free; the answers that launch, open, send to or report to a Codex, pi or \
+                 kimi place name the exact command. Right after handing a place a task its agent may not have started yet, \
                  so an immediate idle can be the old turn — asking the peer to `report` and \
                  waiting for the message is the reliable handshake. While it waits it holds this \
                  server's stdio loop, so your other calls to this server queue behind it for up \
@@ -2168,6 +2178,7 @@ impl Server {
                                     &act,
                                     &addr,
                                     idea_wake(&m.from),
+                                    None,
                                 ))
                                 .unwrap_or_default(),
                             ))
@@ -2206,6 +2217,7 @@ impl Server {
                                     &act,
                                     &addr,
                                     chat_wake(&m.from),
+                                    None,
                                 ))
                                 .unwrap_or_default(),
                             ))
@@ -2259,6 +2271,7 @@ impl Server {
                                 &act,
                                 &addr,
                                 None,
+                                Some(&self.caller_root()),
                             ))
                             .unwrap_or_default(),
                         ))
@@ -2285,6 +2298,7 @@ impl Server {
                     Ok(m) => {
                         let act = recipient_activity(project, &m.to);
                         let base = routed_note.as_deref().unwrap_or("Filed.");
+                        let wake = main_wake(&m.from, &m.to, &act);
                         Ok(text_ok(
                             &serde_json::to_string_pretty(&with_recipient(
                                 serde_json::json!({
@@ -2297,7 +2311,8 @@ impl Server {
                                 base,
                                 &act,
                                 &m.to,
-                                None,
+                                wake,
+                                Some(&self.caller_root()),
                             ))
                             .unwrap_or_default(),
                         ))
@@ -2491,9 +2506,9 @@ impl Server {
                         };
                         let mut out =
                             run_op_full(&target, self.launched_by.clone(), from, CREATE_REFUSED_NOTE, move |p, ui| ops::cmd_new(p, ui, &args));
-                        if brief_given(&a) {
+                        if brief_given(&a) || !is_claude(&lane_harness(&a)) {
                             let lane = branch.replace('/', "-");
-                            subscribe_line(&mut out, &target, &lane, &format!("{pn}:{lane}"), &lane_harness(&a), CREATE_REFUSED_NOTE);
+                            subscribe_line(&mut out, &target, &lane, &format!("{pn}:{lane}"), &lane_harness(&a), CREATE_REFUSED_NOTE, &self.caller_root());
                         }
                         if reused {
                             if let Some(c) = out["content"].as_array_mut() {
@@ -2560,8 +2575,12 @@ impl Server {
                 // (§7.5): a scoped device's lane must not start, or re-brief, an agent
                 // with the host's reach.
                 let mut out = run_op_with(&project, self.launched_by.clone(), OPEN_REFUSED_NOTE, move |p, ui| ops::open_place(p, ui, &req));
-                if briefed {
-                    subscribe_line(&mut out, &project, &lane_slug, &lane_addr, &lane_harness(&a), OPEN_REFUSED_NOTE);
+                // The harness the place now runs: the one asked for, else the
+                // agent the open found running there, else the default. A
+                // Codex, pi or kimi place gets the wait line on every open.
+                let harness = opened_harness(&a, || recipient_activity(&project, &lane_slug).provider);
+                if briefed || !is_claude(&harness) {
+                    subscribe_line(&mut out, &project, &lane_slug, &lane_addr, &harness, OPEN_REFUSED_NOTE, &self.caller_root());
                 }
                 // Core's warning names the CLI; say the tools too.
                 let skipped = out["content"][0]["text"].as_str().is_some_and(|t| t.contains(ops::BRIEF_SKIPPED));
@@ -2821,7 +2840,7 @@ impl Server {
             c.push(serde_json::json!({ "type": "text", "text": say }));
         }
         if let Some(s) = &done.started {
-            subscribe_line(&mut out, project, &s.slug, &s.slug, harness, PLAN_REFUSED_NOTE);
+            subscribe_line(&mut out, project, &s.slug, &s.slug, harness, PLAN_REFUSED_NOTE, &self.caller_root());
         }
         out
     }
@@ -2924,6 +2943,20 @@ impl Server {
         place_containing(project, here)
     }
 
+    /// The root of the place this server runs in, where a background
+    /// `worktrees wait --until message` for this caller must run
+    /// ([`lane_wait_command`]): the repository root for `(main)`, and for a
+    /// server that cannot name its place.
+    fn idle_wait_command(&self, slug: &str) -> String {
+        format!("cd {} && worktrees wait {} --until idle --timeout {LANE_WAIT_S}", sh_word(&self.caller_root()), sh_word(slug))
+    }
+
+    /// The root of the place this server runs in, see [`Self::caller_root`].
+    fn caller_root(&self) -> String {
+        let Ok(project) = self.proj() else { return String::new() };
+        self.caller_place().map_or_else(|_| project.main_root.clone(), |me| project.place_dir(&me.slug))
+    }
+
     /// `wait` — block until the watched agent stops being busy, or until a
     /// message for the caller arrives; `timeout` otherwise. Capped at
     /// `WAIT_MAX_S` (see there); `timeout_s: 0` looks exactly once.
@@ -2982,8 +3015,11 @@ impl Server {
                     }),
                     None => serde_json::json!({
                         "event": "timeout", "slug": slug, "activity": last, "waited_s": waited,
-                        "note": "still busy — call wait again to keep waiting, or run `worktrees wait <slug>` in a \
-                                 background shell, which has no cap and leaves this server free",
+                        "note": format!(
+                            "still busy. MCP wait is for a check under 2 minutes: to wait out its run, run `{}` in a \
+                             background shell instead (`--until message` exits when it reports), which leaves this server free",
+                            self.idle_wait_command(&slug)
+                        ),
                     }),
                 };
                 // A lane that is idle because its turn FAILED did not finish: say so.
@@ -3021,8 +3057,14 @@ impl Server {
                     })),
                     None => answer(serde_json::json!({
                         "event": "timeout", "place": me.slug, "waited_s": waited,
-                        "note": "nothing yet — call wait again to keep waiting, or run `worktrees wait <slug> --until \
-                                 message` in a background shell, which has no cap and leaves this server free",
+                        "note": format!(
+                            "nothing yet. MCP wait is for a check under 2 minutes: to keep waiting, run `{}` in a \
+                             background shell instead, which leaves this server free",
+                            match slug_raw.trim() {
+                                "" => format!("cd {} && worktrees wait <slug> --until message --timeout {LANE_WAIT_S}", sh_word(&self.caller_root())),
+                                slug => lane_wait_command(&self.caller_root(), slug),
+                            }
+                        ),
                     })),
                 }
             }
@@ -3053,7 +3095,7 @@ impl Server {
         };
         let shown = foreign.map_or_else(|| slug.clone(), |n| format!("{n}:{slug}"));
         let text = a.get("text").and_then(|v| v.as_str()).unwrap_or("");
-        Ok(send_into(project, &slug, &from, &shown, text))
+        Ok(send_into(project, &slug, &from, &shown, text, Some(&self.caller_root())))
     }
 
     /// A slug that is flag-safe AND names a place that actually exists.
@@ -3745,14 +3787,15 @@ impl Server {
 
     /// `cmd_new` in this server's own project, recording this place as the
     /// starter.
-    /// [`Self::run_new_here`], then, for a launch with a brief, the line that
-    /// tells the caller how to hear of the lane's finish (`subscribe_line`).
+    /// [`Self::run_new_here`], then, for a launch with a brief or of a Codex, pi
+    /// or kimi lane, the line that tells the caller how to hear of the lane's
+    /// finish (`subscribe_line`).
     fn new_here_with_line(&self, args: Vec<String>, a: &serde_json::Value, branch: &str) -> serde_json::Value {
         let mut out = self.run_new_here(args);
-        if brief_given(a) {
+        if brief_given(a) || !is_claude(&lane_harness(a)) {
             if let Ok(project) = self.proj() {
                 let lane = branch.replace('/', "-");
-                subscribe_line(&mut out, project, &lane, &lane, &lane_harness(a), CREATE_REFUSED_NOTE);
+                subscribe_line(&mut out, project, &lane, &lane, &lane_harness(a), CREATE_REFUSED_NOTE, &self.caller_root());
             }
         }
         self.say_waiting_items(&mut out, branch);
@@ -3881,12 +3924,13 @@ fn report_live(project: &Project) -> Box<dyn Fn(&str) -> bool + '_> {
 /// sender should not have to know that.
 ///
 /// The one thing that does wake a recipient is the engine's wake line
-/// (`worktrees_api::workspacewake`, `ideawake`): while the app runs with that
-/// beta on, serve's poll types one line into an idle workspace chat or idea
-/// conversation that has a message its rule covers. `wake` is that rule's
-/// answer for this sender and recipient ([`chat_wake`], [`idea_wake`]); a
-/// place is never woken. This server cannot see whether the app runs, so the
-/// note says it as a condition.
+/// (`worktrees_api::workspacewake`, `ideawake`, `mainwake`): while the app
+/// runs with that setting on, serve's poll types one line into an idle
+/// workspace chat or idea conversation that has a message its rule covers, or
+/// into a project's idle `(main)` Claude for a report from one of its places.
+/// `wake` is that rule's answer for this sender and recipient ([`chat_wake`],
+/// [`idea_wake`], [`main_wake`]); no other place is ever woken. This server
+/// cannot see whether the app runs, so the note says it as a condition.
 ///
 /// `recipient` is the machine-readable half: `state`, and when there is an
 /// agent, `provider`, `session` (the name a Claude is messaged by) and, for an
@@ -3904,7 +3948,7 @@ pub(crate) fn recipient_report(act: &activity::Activity, addr: &str, wake: Optio
     };
     let woken = |when: &str| {
         wake.map_or_else(String::new, |w| {
-            format!(" While the app runs with the {} beta on, it types one line into the {} {when} to say a message waits.", w.beta, w.noun)
+            format!(" While the app runs {}, it types one line into {} {when} to say a message waits.", w.on, w.into)
         })
     };
     let (note, notify) = match act.state {
@@ -3923,10 +3967,10 @@ pub(crate) fn recipient_report(act: &activity::Activity, addr: &str, wake: Optio
                     notify.clone().unwrap_or_default()
                 ),
                 Some(w) => format!(
-                    "{} is running but idle. While the app runs with the {} beta on, it types one line into the {} within a minute to say a message waits; otherwise, unless it is inside `wait`, it will not see this until it calls `messages`. To notify it now: {}.",
+                    "{} is running but idle. While the app runs {}, it types one line into {} within a minute to say a message waits; otherwise, unless it is inside `wait`, it will not see this until it calls `messages`. To notify it now: {}.",
                     cap(&who),
-                    w.beta,
-                    w.noun,
+                    w.on,
+                    w.into,
                     notify.clone().unwrap_or_default()
                 ),
             },
@@ -3974,25 +4018,36 @@ fn cap(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// The engine's wake line, where its rule covers a message: the beta it runs
-/// under and what the recipient is called.
+/// The engine's wake line, where its rule covers a message: the setting it
+/// runs under, as the note says it, and what it types into.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Wake {
-    beta: &'static str,
-    noun: &'static str,
+    on: &'static str,
+    into: &'static str,
+}
+
+/// The (main) wake (`worktrees_api::mainwake`) as a `report` note says it.
+const MAIN_WAKE: Wake = Wake { on: "with Wake (main) for lanes on (Settings → Agents, on by default)", into: "its Claude" };
+
+/// Whether a report from `from` to `to`, read as `act`, is one the engine
+/// types its line into `(main)` for: a place of this project to this
+/// project's `(main)` (`mainwake::wakes_for`), and only into a Claude.
+fn main_wake(from: &str, to: &str, act: &activity::Activity) -> Option<Wake> {
+    (to == worktrees_core::lineage::MAIN && worktrees_api::mainwake::wakes_for(from) && act.provider.is_none_or(|p| p == worktrees_core::provider::CLAUDE.id))
+        .then_some(MAIN_WAKE)
 }
 
 /// Whether a message signed `from` wakes an idle workspace chat: the
 /// engine's own rule (`workspacewake::wakes_for`: a place or an idea
 /// conversation, never another chat).
 pub(crate) fn chat_wake(from: &str) -> Option<Wake> {
-    worktrees_api::workspacewake::wakes_for(from).then_some(Wake { beta: "Workspace chats", noun: "chat" })
+    worktrees_api::workspacewake::wakes_for(from).then_some(Wake { on: "with the Workspace chats beta on", into: "the chat" })
 }
 
 /// Whether a message signed `from` wakes an idle idea conversation: the
 /// engine's own rule (`ideawake::wakes_for`: a place's message only).
 pub(crate) fn idea_wake(from: &str) -> Option<Wake> {
-    worktrees_api::ideawake::wakes_for(from).then_some(Wake { beta: "Ideas", noun: "conversation" })
+    worktrees_api::ideawake::wakes_for(from).then_some(Wake { on: "with the Ideas beta on", into: "the conversation" })
 }
 
 /// A place's agent as `report` reads it: the core reader, or a test's fixed
@@ -4042,8 +4097,17 @@ thread_local! {
 
 /// Put the sender's note and the recipient's state into a `report` result.
 /// `base` is the note the path already had (a route's words, or "Filed.").
-fn with_recipient(mut result: serde_json::Value, base: &str, act: &activity::Activity, addr: &str, wake: Option<Wake>) -> serde_json::Value {
-    let (r, said) = recipient_report(act, addr, wake);
+/// `root` is the caller's place root when the caller is a place: a Codex, pi
+/// or kimi recipient then adds how to hear its answer ([`lane_wait_hint`]),
+/// in the note and as `recipient.wait`.
+fn with_recipient(mut result: serde_json::Value, base: &str, act: &activity::Activity, addr: &str, wake: Option<Wake>, root: Option<&str>) -> serde_json::Value {
+    let (mut r, mut said) = recipient_report(act, addr, wake);
+    if let (Some(root), Some(p)) = (root, act.provider) {
+        if p != worktrees_core::provider::CLAUDE.id {
+            r["wait"] = serde_json::json!(lane_wait_command(root, addr));
+            said = format!("{said} {}", lane_wait_hint(root, addr));
+        }
+    }
     result["note"] = serde_json::json!(format!("{base} {said}"));
     result["recipient"] = r;
     result
@@ -4246,6 +4310,21 @@ fn brief_given(a: &serde_json::Value) -> bool {
 
 /// The harness a launch call asks for: its `provider`, else the configured
 /// default (the rule `agent_choice` uses for a model).
+/// Whether a harness id is Claude's: the one harness with its own idle
+/// notice (`notify_when_idle`).
+fn is_claude(harness: &str) -> bool {
+    harness == worktrees_core::provider::CLAUDE.id
+}
+
+/// The harness an `open_place` leaves running: the `provider` asked for, else
+/// the agent `running` finds in the place, else the default.
+fn opened_harness(a: &serde_json::Value, running: impl FnOnce() -> Option<&'static str>) -> String {
+    match a.get("provider").and_then(|p| p.as_str()) {
+        Some(p) => p.to_string(),
+        None => running().map_or_else(|| lane_harness(a), str::to_string),
+    }
+}
+
 fn lane_harness(a: &serde_json::Value) -> String {
     a.get("provider")
         .and_then(|p| p.as_str())
@@ -4262,7 +4341,10 @@ fn lane_harness(a: &serde_json::Value) -> String {
 /// `addr` is how the CALLER names the lane: its slug, or `<project>:<slug>`
 /// for a lane started in another project, which is also the `from` its
 /// reports carry back here.
-fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, addr: &str, harness: &str, refused: &str) {
+///
+/// `root` is the caller's place root ([`Server::caller_root`]), where the
+/// background wait for a Codex, pi or kimi lane must run.
+fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, addr: &str, harness: &str, refused: &str, root: &str) {
     if out["isError"].as_bool() == Some(true) || out["content"].as_array().is_some_and(|c| c.iter().any(|b| b["text"].as_str().is_some_and(|t| t.contains(refused)))) {
         return;
     }
@@ -4275,16 +4357,57 @@ fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, ad
         )
     } else {
         format!(
-            "To hear when '{addr}' finishes, run `worktrees wait {addr} --until message` in a background shell now (Claude: \
-             run_in_background): it exits when the lane reports, and its exit wakes you (`--until idle` exits when it stops \
-             working instead). Do not loop MCP wait for this: it returns within {WAIT_MAX_S} s and holds this server's other \
-             calls while it waits. messages also lists any lane that finished without reporting (unreported_finishes); \
-             place_status shows it as unreported_finish."
+            "To hear when '{addr}' finishes, run `{}` in a background shell now (Claude: run_in_background): it exits when \
+             the lane reports, and its exit wakes you (`--until idle` exits when it stops working instead). It runs from your \
+             place's root because it waits for messages to the place it runs in, and it gives up after {} minutes: raise \
+             --timeout for a longer run. Use MCP wait only for a check under 2 minutes: it returns within {WAIT_MAX_S} s and \
+             holds this server's other calls while it waits. messages also lists any lane that finished without reporting \
+             (unreported_finishes); place_status shows it as unreported_finish.",
+            lane_wait_command(root, addr),
+            LANE_WAIT_S / 60
         )
     };
     if let Some(c) = out["content"].as_array_mut() {
         c.push(serde_json::json!({ "type": "text", "text": text }));
     }
+}
+
+/// How long the background `worktrees wait` the hints name waits, in seconds:
+/// an hour, enough for most lanes' runs, so a lane that never answers does
+/// not leave a wait running all day. A longer run takes a larger `--timeout`.
+const LANE_WAIT_S: u64 = 3600;
+
+/// A word for the shell: as it is when it holds only letters, digits and
+/// `- _ . : /` (a slug, `<project>:<slug>`, most paths), else single-quoted
+/// (`(main)`, a path with a space).
+fn sh_word(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// The background command that waits for `addr`'s next message to the
+/// caller. `worktrees wait --until message` waits for mail to the place its
+/// shell is in, so it runs from `root`, the caller's place root (`(main)`'s
+/// is the repository root).
+fn lane_wait_command(root: &str, addr: &str) -> String {
+    format!("cd {} && worktrees wait {} --until message --timeout {LANE_WAIT_S}", sh_word(root), sh_word(addr))
+}
+
+/// What every answer about a Codex, pi or kimi place's agent adds (`send`,
+/// `report`, `open_place`): the background command, and that MCP `wait` is
+/// for a check under two minutes.
+fn lane_wait_hint(root: &str, addr: &str) -> String {
+    format!(
+        "To hear back from '{addr}', run `{}` in a background shell (Claude: run_in_background): it exits when \
+         '{addr}' sends your place a message, and its exit wakes you; it gives up after {} minutes, so raise --timeout \
+         for a longer run. Use MCP wait only for a check under 2 minutes: it returns within {WAIT_MAX_S} s and holds \
+         this server's other calls while it waits.",
+        lane_wait_command(root, addr),
+        LANE_WAIT_S / 60
+    )
 }
 
 fn agent_choice(a: &serde_json::Value) -> Result<(Option<String>, Option<String>), String> {
@@ -4376,7 +4499,10 @@ fn model_ok(harness: &str, model: &str, options: &[worktrees_core::choice::Model
 /// `text`, labelled as `from`'s, into `slug`'s agent in `project`, or say how
 /// to reach it. `shown` is how the target is named in a refusal. Shared by a
 /// place's server and a workspace chat's (`wsmode`).
-fn send_into(project: &Project, slug: &str, from: &str, shown: &str, text: &str) -> serde_json::Value {
+/// `root` is the caller's place root when the caller is a place (MCP `send`):
+/// the answer then says how to hear back ([`lane_wait_hint`]). A workspace
+/// chat or an idea conversation is no place, so it gets no such line.
+fn send_into(project: &Project, slug: &str, from: &str, shown: &str, text: &str, root: Option<&str>) -> serde_json::Value {
     if let Err(e) = send_text_ok(text) {
         return text_err(&e);
     }
@@ -4428,6 +4554,12 @@ fn send_into(project: &Project, slug: &str, from: &str, shown: &str, text: &str)
                 });
                 // How a Codex lane was reached: its app-server, or its screen
                 // (and why, when it has a server that did not answer).
+                // Only a Codex, pi or kimi agent is ever typed into here: how to
+                // hear its answer (`lane_wait_hint`).
+                if let Some(root) = root {
+                    v["wait"] = serde_json::json!(lane_wait_command(root, shown));
+                    v["hear_back"] = serde_json::json!(lane_wait_hint(root, shown));
+                }
                 if a.provider().id == worktrees_core::provider::CODEX.id {
                     let via = matches!(outcome, SendOutcome::Started | SendOutcome::Steered);
                     v["via"] = serde_json::json!(if via { "app-server" } else { "screen" });
@@ -5667,27 +5799,29 @@ mod tests {
         let last = |v: &serde_json::Value| v["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
 
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut out, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE, "/r/my repo");
         let say = last(&out);
         let session = project.session_name("docs-x");
         assert!(say.contains(&format!("SendMessage to \"{session}\" with notify_when_idle: true")), "{say}");
         assert!(say.contains("unreported_finish"), "{say}");
 
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "docs-x", "codex", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut out, &project, "docs-x", "docs-x", "codex", CREATE_REFUSED_NOTE, "/r/my repo");
         let say = last(&out);
-        assert!(say.contains("run `worktrees wait docs-x --until message` in a background shell"), "{say}");
-        assert!(say.contains("Do not loop MCP wait") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
+        // The exact command, from the caller's place root (quoted), with a
+        // timeout; MCP wait only for a short check.
+        assert!(say.contains("run `cd '/r/my repo' && worktrees wait docs-x --until message --timeout 3600` in a background shell"), "{say}");
+        assert!(say.contains("Use MCP wait only for a check under 2 minutes") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
         // A lane started in another project is named as its reports name it.
         let mut out = ok();
-        subscribe_line(&mut out, &project, "docs-x", "beta:docs-x", "pi", CREATE_REFUSED_NOTE);
-        assert!(last(&out).contains("`worktrees wait beta:docs-x --until message`"), "{}", last(&out));
+        subscribe_line(&mut out, &project, "docs-x", "beta:docs-x", "pi", CREATE_REFUSED_NOTE, "/r/my repo");
+        assert!(last(&out).contains("&& worktrees wait beta:docs-x --until message --timeout 3600`"), "{}", last(&out));
 
         let mut failed = serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "no" }] });
-        subscribe_line(&mut failed, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut failed, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE, "/r/my repo");
         assert_eq!(failed["content"].as_array().unwrap().len(), 1, "a failed launch started no lane");
         let mut refused = serde_json::json!({ "isError": false, "content": [{ "type": "text", "text": format!("made it. {CREATE_REFUSED_NOTE}") }] });
-        subscribe_line(&mut refused, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE);
+        subscribe_line(&mut refused, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE, "/r/my repo");
         assert_eq!(refused["content"].as_array().unwrap().len(), 1, "a refused launch started no agent to subscribe to");
 
         assert!(brief_given(&serde_json::json!({ "brief": "x" })) && !brief_given(&serde_json::json!({})));
@@ -5764,15 +5898,16 @@ mod tests {
     /// The four states a sender must be told about, for ONE filing path.
     /// `file` files a report and answers the result's body; `key` is how the
     /// path's recipient is looked up and `addr` what a sender passes to `send`.
-    /// `wake` is the beta under which the engine's wake line covers this
-    /// sender and recipient (`workspacewake`, `ideawake`), or `None` when it
-    /// never wakes it: every note then says so, or says nothing of it.
+    /// `wake` is the setting under which the engine's wake line covers this
+    /// sender and recipient (`workspacewake`, `ideawake`, `mainwake`), as the
+    /// note says it, or `None` when it never wakes it: every note then says
+    /// so, or says nothing of it.
     fn check_recipient_states(key: &str, addr: &str, wake: Option<&str>, file: &mut dyn FnMut() -> serde_json::Value) {
         let woke = |r: &serde_json::Value| {
             let note = r["note"].as_str().unwrap();
             match wake {
-                Some(beta) => {
-                    assert!(note.contains(&format!("While the app runs with the {beta} beta on, it types one line into the")), "{note}");
+                Some(on) => {
+                    assert!(note.contains(&format!("While the app runs {on}, it types one line into ")), "{note}");
                     assert_eq!(r["recipient"]["engine_wakes"], true, "{r}");
                 }
                 None => {
@@ -5826,8 +5961,76 @@ mod tests {
         let c = family(&sc);
         let mut kid = server_in(&sc.root, &c, false);
         check_recipient_states("b", "b", None, &mut || body(&call(&mut kid, "report", serde_json::json!({ "text": "done", "to": "b" }))));
-        // (main) too, by its own name.
-        check_recipient_states("(main)", "(main)", None, &mut || body(&call(&mut kid, "report", serde_json::json!({ "text": "done", "to": "(main)" }))));
+        // (main) too, by its own name: a place of this project reporting to
+        // it is the (main) wake's own trigger (`mainwake`).
+        check_recipient_states("(main)", "(main)", Some("with Wake (main) for lanes on (Settings → Agents, on by default)"), &mut || {
+            body(&call(&mut kid, "report", serde_json::json!({ "text": "done", "to": "(main)" })))
+        });
+    }
+
+    /// The (main) wake covers a report from a place of this project to its
+    /// (main), and only into a Claude: a Codex (main) is not woken, and gets
+    /// the background wait instead.
+    #[test]
+    fn a_report_to_main_says_the_engine_wakes_only_its_claude() {
+        let sc = scratch("rec-mainwake");
+        let c = family(&sc);
+        let mut kid = server_in(&sc.root, &c, false);
+        let mut to_main = || body(&call(&mut kid, "report", serde_json::json!({ "text": "done", "to": "(main)" })));
+        let r = with_activity(&[("(main)", agent_act("claude", activity::State::Idle, "proj-(main)"))], &mut to_main);
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("it types one line into its Claude within a minute"), "{note}");
+        assert_eq!(r["recipient"]["engine_wakes"], true, "{r}");
+        assert!(!note.contains("worktrees wait") && r["recipient"].get("wait").is_none(), "a Claude needs no wait: {r}");
+        let r = with_activity(&[("(main)", agent_act("codex", activity::State::Idle, "proj-(main)~agent~codex"))], &mut to_main);
+        let note = r["note"].as_str().unwrap();
+        assert!(!note.contains("types one line") && r["recipient"].get("engine_wakes").is_none(), "{r}");
+        assert!(r["recipient"]["wait"].as_str().is_some_and(|w| w.ends_with("&& worktrees wait '(main)' --until message --timeout 3600")), "{r}");
+    }
+
+    /// A report or a send to a Codex, pi or kimi place names the exact
+    /// background command, run from the CALLER's place root (`worktrees wait
+    /// --until message` waits for mail to the place its shell is in); a
+    /// Claude recipient gets none.
+    #[test]
+    fn a_report_to_a_codex_pi_or_kimi_place_names_the_background_wait() {
+        let sc = scratch("rec-wait");
+        let c = family(&sc);
+        let project = Project::discover(&sc.root).unwrap();
+        for (from, root) in [(c.clone(), project.place_dir("c")), (sc.root.clone(), project.main_root.clone())] {
+            let mut s = server_in(&sc.root, &from, false);
+            for harness in ["codex", "pi", "kimi"] {
+                let r = with_activity(&[("b", agent_act(harness, activity::State::Busy, "x"))], || {
+                    body(&call(&mut s, "report", serde_json::json!({ "text": "go", "to": "b" })))
+                });
+                let cmd = format!("cd {} && worktrees wait b --until message --timeout 3600", sh_word(&root));
+                assert_eq!(r["recipient"]["wait"], cmd.as_str(), "{harness}: {r}");
+                let note = r["note"].as_str().unwrap();
+                assert!(note.contains(&format!("run `{cmd}` in a background shell")) && note.contains("Use MCP wait only for a check under 2 minutes"), "{note}");
+            }
+            let r = with_activity(&[("b", agent_act("claude", activity::State::Busy, "x"))], || body(&call(&mut s, "report", serde_json::json!({ "text": "go", "to": "b" }))));
+            assert!(r["recipient"].get("wait").is_none() && !r["note"].as_str().unwrap().contains("worktrees wait"), "{r}");
+        }
+    }
+
+    /// The command quotes what the shell would split or read: `(main)`, a
+    /// path with a space or a quote.
+    #[test]
+    fn the_background_wait_command_is_one_safe_shell_line() {
+        assert_eq!(lane_wait_command("/r/repo", "feat-x"), "cd /r/repo && worktrees wait feat-x --until message --timeout 3600");
+        assert_eq!(lane_wait_command("/r/my repo", "beta:feat-x"), "cd '/r/my repo' && worktrees wait beta:feat-x --until message --timeout 3600");
+        assert_eq!(lane_wait_command("/r/it's", "(main)"), "cd '/r/it'\\''s' && worktrees wait '(main)' --until message --timeout 3600");
+        assert_eq!(sh_word(""), "''");
+    }
+
+    /// The harness an open leaves running decides the line: the one asked for,
+    /// else the agent found there, else the default.
+    #[test]
+    fn an_open_names_the_harness_it_leaves_running() {
+        let asked = serde_json::json!({ "provider": "codex" });
+        assert_eq!(opened_harness(&asked, || panic!("not asked when a provider is given")), "codex");
+        assert_eq!(opened_harness(&serde_json::json!({}), || Some("pi")), "pi");
+        assert_eq!(opened_harness(&serde_json::json!({}), || None), lane_harness(&serde_json::json!({})));
     }
 
     /// A routed default (no `to`) keeps the route's words and adds the state.
@@ -6208,7 +6411,7 @@ mod tests {
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("timeout"));
         // A timeout names the wait with no cap, so a loop of this one is not the plan.
-        assert!(w["note"].as_str().is_some_and(|n| n.contains("`worktrees wait <slug> --until message` in a background shell")), "{w}");
+        assert!(w["note"].as_str().is_some_and(|n| n.contains("&& worktrees wait <slug> --until message --timeout 3600` in a background shell") && n.contains("a check under 2 minutes")), "{w}");
         call(&mut feat, "report", serde_json::json!({ "text": "ready for review" }));
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("message"));
@@ -7903,7 +8106,7 @@ mod tests {
         let f = ws_fix("ws-rec");
         let me = chat_addr(&f);
         let mut lane = lane_server(&f, &f.sc.root, false);
-        check_recipient_states(&me, &me, Some("Workspace chats"), &mut || body(&call(&mut lane, "report", serde_json::json!({ "to": me, "text": "hi" }))));
+        check_recipient_states(&me, &me, Some("with the Workspace chats beta on"), &mut || body(&call(&mut lane, "report", serde_json::json!({ "to": me, "text": "hi" }))));
         let mut chat = ws_server(&f, Some(&f.conv), false);
         check_recipient_states("(main)", "proj:(main)", None, &mut || body(&call(&mut chat, "report", serde_json::json!({ "to": "proj:(main)", "text": "hi" }))));
         // Another chat of the workspace: a chat's message never wakes a chat.
@@ -7926,11 +8129,11 @@ mod tests {
         let c = sessions::prepare_at(&f.ideas, &idea).unwrap();
         let addr = format!("idea:{idea}/{}", c.id);
         let mut lane = lane_server(&f, &f.sc.root, false);
-        check_recipient_states(&addr, &addr, Some("Ideas"), &mut || body(&call(&mut lane, "report", serde_json::json!({ "to": addr, "text": "hi" }))));
+        check_recipient_states(&addr, &addr, Some("with the Ideas beta on"), &mut || body(&call(&mut lane, "report", serde_json::json!({ "to": addr, "text": "hi" }))));
         let mut conv = idea_server(&f, Some(&c.id), true);
         check_recipient_states("(main)", "proj:(main)", None, &mut || body(&call(&mut conv, "report", serde_json::json!({ "to": "proj:(main)", "text": "hi" }))));
         let chat = chat_addr(&f);
-        check_recipient_states(&chat, &chat, Some("Workspace chats"), &mut || body(&call(&mut conv, "report", serde_json::json!({ "to": chat, "text": "hi" }))));
+        check_recipient_states(&chat, &chat, Some("with the Workspace chats beta on"), &mut || body(&call(&mut conv, "report", serde_json::json!({ "to": chat, "text": "hi" }))));
     }
 
     /// The lane tools are refused, in words, outside the workspace's
@@ -8667,5 +8870,21 @@ mod tests {
         let says = |here: &std::path::Path| f.server(here, true).initialize(&serde_json::json!({}))["instructions"].as_str().unwrap().to_string();
         assert!(says(&f.sc.root).contains(worktrees_core::guidance::PLANS));
         assert!(!says(&f.lane).contains("plan_start_work"));
+    }
+
+    /// (main)'s instructions say how to hear of a Codex, pi or kimi lane: the
+    /// background wait from its root, MCP wait only for a short check. And the
+    /// wait tool says so itself.
+    #[test]
+    fn mains_instructions_and_the_wait_tool_say_wait_in_a_background_shell() {
+        let f = plan_fix("wait-instr");
+        let says = |here: &std::path::Path| f.server(here, true).initialize(&serde_json::json!({}))["instructions"].as_str().unwrap().to_string();
+        assert!(says(&f.sc.root).contains(worktrees_core::guidance::WAIT), "{}", says(&f.sc.root));
+        assert!(!says(&f.lane).contains("--timeout <secs>"));
+        let tools = f.server(&f.sc.root, true).tools();
+        let wait = tools.iter().find(|t| t["name"] == "wait").unwrap()["description"].as_str().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+        for needle in ["Use it only for a check you expect to settle within 2 minutes", "worktrees wait <slug> --until message --timeout <secs>` in a background shell", "launch, open, send to or report to a Codex, pi or kimi place"] {
+            assert!(wait.contains(needle), "{needle}: {wait}");
+        }
     }
 }

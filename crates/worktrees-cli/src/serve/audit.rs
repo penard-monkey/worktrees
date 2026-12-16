@@ -1680,6 +1680,16 @@ impl Audit {
         ));
     }
 
+    /// The engine's wake line into a project's idle `(main)` Claude
+    /// (`mainwake`): kind `main`, the project, the count, the line's length
+    /// and hash, never the line, which names the lanes and senders.
+    pub fn main_wake(&self, n: &worktrees_api::mainwake::MainWakeNote) {
+        self.record(Record::new(
+            "wake",
+            json!({ "event": n.event, "kind": "main", "repo": n.repo, "count": n.count, "len": n.line.len(), "sha256": sha256_hex(n.line.as_bytes()) }),
+        ));
+    }
+
     /// The auto-clean beta removed a merged lane, as the poll decided it: no
     /// request did, so the record names no actor. The place, its branch, the
     /// PR and its merge commit, and the message filed in (main)'s log; never
@@ -4525,6 +4535,26 @@ mod tests {
             (Some("wake"), &json!({ "event": "woke", "kind": "idea", "idea": idea, "conversation": conv, "count": 1, "len": line.len(), "sha256": sha256_hex(line.as_bytes()) }))
         );
         assert!(!std::fs::read_to_string(d.join(FILE)).unwrap().contains("jf-site:kid"), "never the line");
+        assert_eq!(l[1]["principal"], Value::Null, "no caller made it");
+        assert_eq!(verify(&d).broken, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The (main) wake is a record of its own too, kind `main`, and never the
+    /// line.
+    #[test]
+    fn a_main_wake_the_poll_typed_is_a_record_without_its_line() {
+        let d = dir("mainwake");
+        let (a, _) = Audit::open(&d, None, Fleet::none());
+        let line = worktrees_api::mainwake::line(1, &["feat-codex".into()], &[("feat-pi".into(), "failed")]);
+        a.main_wake(&worktrees_api::mainwake::MainWakeNote { repo: "/r/repo".into(), event: "woke", count: 2, line: line.clone() });
+        let l = live(&d);
+        assert_eq!(
+            (l[1]["kind"].as_str(), &l[1]["detail"]),
+            (Some("wake"), &json!({ "event": "woke", "kind": "main", "repo": "/r/repo", "count": 2, "len": line.len(), "sha256": sha256_hex(line.as_bytes()) }))
+        );
+        let file = std::fs::read_to_string(d.join(FILE)).unwrap();
+        assert!(!file.contains("feat-codex") && !file.contains("feat-pi"), "never the line");
         assert_eq!(l[1]["principal"], Value::Null, "no caller made it");
         assert_eq!(verify(&d).broken, None);
         let _ = std::fs::remove_dir_all(&d);

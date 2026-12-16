@@ -91,6 +91,14 @@ impl Watch {
         self.lanes.lock().unwrap_or_else(|e| e.into_inner()).get_mut(root).is_some_and(|(_, c)| c.moved())
     }
 
+    /// `root`'s project and its lanes' unreported finishes, from the cache the
+    /// poll keeps current (`lane_refresh`): what the (main) wake reads
+    /// (`mainwake`), so it derives nothing of its own. `None` for a root the
+    /// cache does not hold.
+    pub fn lane_view(&self, root: &str) -> Option<(Project, Vec<worktrees_core::lanefinish::Finish>)> {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner()).get(root).map(|(p, c)| (p.clone(), c.finishes().to_vec()))
+    }
+
     /// `slug`'s `unreported_finish` mark in `root`, from the cache.
     pub fn lane_mark(&self, root: &str, slug: &str) -> Option<worktrees_core::lanefinish::Mark> {
         self.lanes.lock().unwrap_or_else(|e| e.into_inner()).get(root).and_then(|(_, c)| c.mark(slug))

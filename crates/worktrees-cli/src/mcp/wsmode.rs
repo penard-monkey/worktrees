@@ -996,7 +996,7 @@ impl WsMode {
 
     fn send(&self, w: &Workspace, c: &Chat, place: &str, text: &str) -> Value {
         match self.place(w, c, place, true) {
-            Ok((name, project, slug)) => super::send_into(&project, &slug, &self.address().text(), &format!("{name}:{slug}"), text),
+            Ok((name, project, slug)) => super::send_into(&project, &slug, &self.address().text(), &format!("{name}:{slug}"), text, None),
             Err(e) => text_err(&e),
         }
     }

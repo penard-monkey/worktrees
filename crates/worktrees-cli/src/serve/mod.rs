@@ -533,6 +533,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         let audit = running.listener.audit();
         let woke = audit.clone();
         let idea_woke = audit.clone();
+        let main_woke = audit.clone();
         let switched = audit.clone();
         let cleaned = audit.clone();
         host::start(
@@ -541,6 +542,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
                 on_fold: Some(Box::new(move |n| audit.fold(n))),
                 on_wake: Some(Box::new(move |n| woke.wake(n))),
                 on_idea_wake: Some(Box::new(move |n| idea_woke.idea_wake(n))),
+                on_main_wake: Some(Box::new(move |n| main_woke.main_wake(n))),
                 on_switch: Some(Box::new(move |s, a| switched.switched(s, a))),
                 on_clean: Some(Box::new(move |n| cleaned.cleaned(n))),
                 ..host::Hooks::default()
