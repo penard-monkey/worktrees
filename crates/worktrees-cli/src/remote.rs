@@ -115,6 +115,7 @@ pub fn cmd_remote(args: &[String]) -> i32 {
             return 2;
         }
     };
+    crate::serve::adopt_config_dir(&o.dir);
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {

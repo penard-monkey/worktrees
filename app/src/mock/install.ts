@@ -152,7 +152,7 @@ const mockOrigin = (which: "codex" | "pi", setter: string) => {
 function setHostPolicy(cmd: string, patch: Partial<MockHostPolicy>) {
   mockHostPolicySets.push({ cmd, mode: Object.keys(patch).length === 1 ? String(Object.values(patch)[0]) : JSON.stringify(patch) });
   if (location.search.includes("hostpolicyfail")) {
-    throw "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/host-policy.json is not valid JSON (EOF while parsing an object at line 1 column 30); not overwriting it";
+    throw "/Users/demo/Library/Application Support/net.casadelvalle.riverpup/host-policy.json is not valid JSON (EOF while parsing an object at line 1 column 30); not overwriting it";
   }
   Object.assign(mockHostPolicy, patch);
   try { sessionStorage.setItem(MOCK_HOST_POLICY_KEY, JSON.stringify(mockHostPolicy)); } catch { /* private mode */ }
@@ -992,7 +992,7 @@ const MOCK_SETTINGS_KEY = "wt-mock-ui-state"; // sessionStorage: see get_setting
 // they don't collide, but check both when you add a third.
 type MockUiEvent = { t: number; k: string; key: string; s: string; ms?: number };
 let mockUiEvents: MockUiEvent[] = [];
-const MOCK_USAGE_FILE = "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/ui-events.jsonl";
+const MOCK_USAGE_FILE = "/Users/demo/Library/Application Support/net.casadelvalle.riverpup/ui-events.jsonl";
 if (location.search.includes("usage=demo")) {
   const day = 86_400_000;
   const t0 = Date.now();
@@ -3183,7 +3183,7 @@ serde_json = "1"
 `;
 
 const MOCK_JSON = `{
-  "identifier": "net.casadelvalle.worktrees",
+  "identifier": "net.casadelvalle.riverpup",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -4086,7 +4086,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "term_history_info": {
       let bytes = 0;
       savedScrollback.forEach((v) => { bytes += v.text.length; });
-      return { dir: "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/term-history", bytes, tabs: savedScrollback.size };
+      return { dir: "/Users/demo/Library/Application Support/net.casadelvalle.riverpup/term-history", bytes, tabs: savedScrollback.size };
     }
     case "term_history_clear":
       savedScrollback.clear();
@@ -4150,7 +4150,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       console.info(`[mock applog ${args.level}]`, args.msg);
       return null;
     case "log_info":
-      return { dir: "/Users/demo/Library/Logs/net.casadelvalle.worktrees", file: "/Users/demo/Library/Logs/net.casadelvalle.worktrees/app.log" };
+      return { dir: "/Users/demo/Library/Logs/net.casadelvalle.riverpup", file: "/Users/demo/Library/Logs/net.casadelvalle.riverpup/app.log" };
     case "log_tail":
       return "2026-07-25 20:00:01Z [info] startup v0.2.1 PATH=/usr/bin:...\n2026-07-25 20:00:09Z [info] open messaging fresh=false ok repo=/Users/demo/workspace/cdv\n2026-07-25 20:01:12Z [warn] close api rc=1 repo=/Users/demo/workspace/cdv: no live session";
 
@@ -4190,8 +4190,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const dm = new URLSearchParams(location.search).get("devmarker");
       if (dm === null) return null;
       return dm === "real"
-        ? { version: "0.57.0", ident: "net.casadelvalle.worktrees", tmux: "/tmp/tmux-501/default", allow_real: true }
-        : { version: "0.57.0", ident: "net.casadelvalle.worktrees.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
+        ? { version: "0.57.0", ident: "net.casadelvalle.riverpup", tmux: "/tmp/tmux-501/default", allow_real: true }
+        : { version: "0.57.0", ident: "net.casadelvalle.riverpup.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
     }
     // A browser tab has no menu bar, and no zoom of its own the shim kept.
     case "menu_ideas":
@@ -7730,7 +7730,7 @@ Phase 3: Frontend pane and mock harness
       };
 
     case "settings_info":
-      return { dir: "/Users/demo/Library/Application Support/net.casadelvalle.worktrees", file: "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/ui-state.json" };
+      return { dir: "/Users/demo/Library/Application Support/net.casadelvalle.riverpup", file: "/Users/demo/Library/Application Support/net.casadelvalle.riverpup/ui-state.json" };
 
     // ── local usage metrics ──────────────────────────────────────────────
     // Same contract as lib.rs, INCLUDING the refusal: an event whose key or
@@ -8829,7 +8829,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
       ? "x-apple.systempreferences:com.apple.preference.security?Privacy_RemovableVolume"
       : "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
     fsDenied.set(path, { area, label, path, pane,
-      reset_command: `tccutil reset ${service} net.casadelvalle.worktrees` });
+      reset_command: `tccutil reset ${service} net.casadelvalle.riverpup` });
     return path;
   },
   allowFolder(path: string) {

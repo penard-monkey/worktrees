@@ -57,8 +57,8 @@ pub const USAGE: &str = "\
 usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
 
   --config-dir DIR      the app's config dir (default: the desktop app's own —
-                        ~/Library/Application Support/net.casadelvalle.worktrees
-                        on macOS, $XDG_CONFIG_HOME/net.casadelvalle.worktrees on Linux)
+                        ~/Library/Application Support/net.casadelvalle.riverpup
+                        on macOS, $XDG_CONFIG_HOME/net.casadelvalle.riverpup on Linux)
   --port N              listen on 127.0.0.1:N (default: an ephemeral port)
   --allow-origin ORIGIN also accept this Origin (DEV ONLY; repeatable; a flag,
                         never a config key, so a dev entry cannot ship)
@@ -122,6 +122,19 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
         return Err("--config-dir: empty".into());
     }
     Ok(Some(o))
+}
+
+/// Move the config dir of the identifier before Riverpup's to `dir` and link
+/// it, when `dir` is the real app's (`hostenv::adopt_legacy_config_dir`), so
+/// a serve or a console client started from a terminal finds what the app
+/// kept there. Never in this crate's unit tests, which may name the default
+/// dir under the user's own `HOME`; the binary tests run it under a
+/// throwaway one.
+pub(crate) fn adopt_config_dir(dir: &std::path::Path) {
+    #[cfg(not(test))]
+    worktrees_api::hostenv::adopt_legacy_config_dir(dir);
+    #[cfg(test)]
+    let _ = dir;
 }
 
 // ── the log ──────────────────────────────────────────────────────────────────
@@ -462,6 +475,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     // The preamble every engine process shares: log sink, panic hook, PATH,
     // locale, core's log, the startup line.
     host::boot(Arc::new(ServeLog));
+    adopt_config_dir(&opts.config_dir);
     let me = std::process::id();
     worktrees_api::log::info(&format!(
         "serve: pid={me} config_dir={} owner={}",

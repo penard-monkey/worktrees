@@ -56,7 +56,7 @@ const APP_IDENT: &str = worktrees_api::hostenv::APP_IDENT;
 
 /// The identifier this PROCESS is actually running as, which is not always
 /// `APP_IDENT`: `sandbox.sh --app` passes
-/// `--config '{"identifier":"net.casadelvalle.worktrees.sbx"}'`, and while the
+/// `--config '{"identifier":"net.casadelvalle.riverpup.sbx"}'`, and while the
 /// log read a `const` instead, every sandbox wrote into the REAL app's log —
 /// the gap AGENTS.md records under `sandbox.sh`. Resolved once at startup from
 /// the live config. A `OnceLock` and not a parameter because the panic hook
@@ -647,6 +647,13 @@ pub fn run() {
             refuse(context, text);
             return;
         }
+    }
+    // The config dir is named by the identifier. The first start of a release
+    // under Riverpup's moves worktrees' dir to it and links the old path, so
+    // settings, paired devices and a running serve's `serve.json` carry over;
+    // a sandbox's identifier names another dir and is left alone.
+    if ident() == APP_IDENT {
+        worktrees_api::hostenv::adopt_legacy_config_dir(&worktrees_api::hostenv::default_config_dir());
     }
     // The menu bar: tauri's default plus Window → Cycle Through Windows
     // (winmenu.rs). macOS only.

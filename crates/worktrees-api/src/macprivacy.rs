@@ -490,8 +490,8 @@ mod tests {
             label: Area::Documents.label().into(),
             path: "/Users/t/Documents/r".into(),
             pane: Area::Documents.pane().into(),
-            reset_command: format!("tccutil reset {} {}", Area::Documents.service(), "net.casadelvalle.worktrees"),
+            reset_command: format!("tccutil reset {} {}", Area::Documents.service(), "net.casadelvalle.riverpup"),
         };
-        assert_eq!(d.reset_command, "tccutil reset SystemPolicyDocumentsFolder net.casadelvalle.worktrees");
+        assert_eq!(d.reset_command, "tccutil reset SystemPolicyDocumentsFolder net.casadelvalle.riverpup");
     }
 }
