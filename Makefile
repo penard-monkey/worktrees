@@ -16,7 +16,7 @@ endif
 # cargo's output dir, honouring CARGO_TARGET_DIR as cargo and tauri both do.
 TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CURDIR)/target)
 BATS   := ./test/lib/bats-core/bin/bats
-RELEASE_BIN := $(CURDIR)/target/release/worktrees
+RELEASE_BIN := $(CURDIR)/target/release/riverpup
 
 .PHONY: build build-debug install install-copy install-app dev-app uninstall lint \
         test test-real-tmux test-mcp test-frontend check release
@@ -27,16 +27,20 @@ build:
 build-debug:
 	cargo build -p worktrees-cli
 
+# The CLI is `riverpup`; `worktrees`, its name before Riverpup, is kept beside
+# it (install.sh does the same).
 install: build
 	mkdir -p $(BINDIR)
+	ln -sfn $(RELEASE_BIN) $(BINDIR)/riverpup
 	ln -sfn $(RELEASE_BIN) $(BINDIR)/worktrees
-	@echo "installed: $(BINDIR)/worktrees -> $(RELEASE_BIN)"
+	@echo "installed: $(BINDIR)/riverpup and $(BINDIR)/worktrees -> $(RELEASE_BIN)"
 	@case ":$$PATH:" in *:"$(BINDIR)":*) ;; *) echo "WARNING: $(BINDIR) is not on your PATH";; esac
 
 install-copy: build
 	mkdir -p $(BINDIR)
-	install -m 0755 $(RELEASE_BIN) $(BINDIR)/worktrees
-	@echo "installed (copy): $(BINDIR)/worktrees"
+	install -m 0755 $(RELEASE_BIN) $(BINDIR)/riverpup
+	ln -sfn riverpup $(BINDIR)/worktrees
+	@echo "installed (copy): $(BINDIR)/riverpup, and $(BINDIR)/worktrees linked to it"
 
 # Development loop for the desktop app: builds the app crate and serves the
 # frontend on 1420 with hot reload. NOT an install — see install-app for that.
@@ -125,8 +129,8 @@ install-app:
 	@# Do NOT "fix" either by narrowing tauri.conf.json: release.yml builds with
 	@# neither flag and needs both behaviours.
 	@#
-	@# The bundle carries the CLI as a private sidecar (Contents/MacOS/worktrees;
-	@# usr/lib/Riverpup/worktrees in the AppImage), mapped in by tauri.conf.json's
+	@# The bundle carries the CLI as a private sidecar (Contents/MacOS/riverpup;
+	@# usr/lib/Riverpup/riverpup in the AppImage), mapped in by tauri.conf.json's
 	@# `files` keys, which make the bundler FAIL if nothing is staged — so stage
 	@# comes first. app/scripts/sidecar.sh says why it is done this way, and
 	@# `check` is the same assertion release.yml makes.
@@ -159,8 +163,8 @@ else
 endif
 
 uninstall:
-	rm -f $(BINDIR)/worktrees
-	@echo "removed: $(BINDIR)/worktrees"
+	rm -f $(BINDIR)/riverpup $(BINDIR)/worktrees
+	@echo "removed: $(BINDIR)/riverpup and $(BINDIR)/worktrees"
 
 lint:
 	shellcheck -x bin/worktrees install.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash

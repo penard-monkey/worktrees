@@ -45,7 +45,7 @@ fn registered_entry(path: &Path) -> Option<Entry> {
     let args: Vec<String> = server.get("args").and_then(toml::Value::as_array)
         .map(|xs| xs.iter().filter_map(toml::Value::as_str).map(str::to_string).collect())
         .unwrap_or_default();
-    let ours = command.rsplit('/').next() == Some("worktrees") && args.iter().any(|s| s == "mcp");
+    let ours = command.rsplit('/').next().is_some_and(crate::profile::is_cli_name) && args.iter().any(|s| s == "mcp");
     let command_ok = if command.contains('/') {
         crate::profile::is_exec(Path::new(&command))
     } else {

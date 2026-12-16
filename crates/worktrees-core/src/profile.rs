@@ -1284,7 +1284,22 @@ fn global_mcp_servers(user: &serde_json::Value) -> Map<String, serde_json::Value
     user.get("mcpServers").and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
-/// Absolute path to a `worktrees` binary for the MCP stanza. Resolved fresh on
+/// The CLI's executable name.
+pub const CLI_NAME: &str = "riverpup";
+
+/// Its name before Riverpup. install.sh and `make install` keep it beside
+/// [`CLI_NAME`], linked to it, through 1.x, and the MCP registrations, hooks
+/// and pane commands written before 1.0 name it.
+pub const LEGACY_CLI_NAME: &str = "worktrees";
+
+/// Whether `name`, an executable's file name, is one the CLI answers to:
+/// what "a command that runs our CLI" means for every config we read back
+/// (MCP registrations, a `serve` process).
+pub fn is_cli_name(name: &str) -> bool {
+    name == CLI_NAME || name == LEGACY_CLI_NAME
+}
+
+/// Absolute path to the CLI binary for the MCP stanza. Resolved fresh on
 /// every materialization — an absolute path baked into a profile goes stale the
 /// moment the binary moves or the profile is carried to another machine.
 pub fn worktrees_bin() -> Option<PathBuf> {
@@ -1307,13 +1322,23 @@ fn worktrees_bin_in(over: Option<PathBuf>, exe: Option<PathBuf>, path: Option<&s
         return Some(bin);
     }
     if let Some(exe) = exe {
-        if exe.file_name().and_then(|s| s.to_str()) == Some("worktrees") && !is_bundled_cli(&exe) {
+        let name = exe.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if is_cli_name(name) && !is_bundled_cli(&exe) {
+            // Run as `worktrees`, the name kept beside `riverpup`: what is
+            // written down names `riverpup`, which outlives the old name.
+            if name == LEGACY_CLI_NAME {
+                if let Some(new) = exe.parent().map(|d| d.join(CLI_NAME)).filter(|p| is_exec(p)) {
+                    return Some(new);
+                }
+            }
             return Some(exe);
         }
     }
     // The app links core in-process, so current_exe() is the app bundle; serve
-    // runs as the bundle's CLI. Either way, whatever `worktrees` is on PATH.
-    on_path(path, "worktrees").find(|c| !is_bundled_cli(c))
+    // runs as the bundle's CLI. Either way, the CLI on PATH, by either name.
+    on_path(path, CLI_NAME)
+        .chain(on_path(path, LEGACY_CLI_NAME))
+        .find(|c| !is_bundled_cli(c))
 }
 
 /// True for the CLI an app bundle carries for its own use (`sidecar.sh`):
@@ -2511,6 +2536,28 @@ mod tests {
     }
 
     #[test]
+    fn the_cli_answers_to_both_names_and_what_is_written_names_riverpup() {
+        assert!(is_cli_name("riverpup") && is_cli_name("worktrees"));
+        assert!(!is_cli_name("worktrees-app") && !is_cli_name("Riverpup") && !is_cli_name(""));
+        let t = tmp("names");
+        // install.sh's layout: the binary, and the old name linked beside it.
+        let new = exe_at(&t.0, "home/.local/bin/riverpup");
+        let old = new.parent().unwrap().join("worktrees");
+        std::os::unix::fs::symlink("riverpup", &old).unwrap();
+        let path = format!("{}:/usr/bin", new.parent().unwrap().display());
+        // Run as either name, the one written down is riverpup.
+        assert_eq!(worktrees_bin_in(None, Some(new.clone()), Some(&path)), Some(new.clone()));
+        assert_eq!(worktrees_bin_in(None, Some(old.clone()), Some(&path)), Some(new.clone()));
+        // A `worktrees` with no riverpup beside it (a release before Riverpup's) is itself.
+        let lone = exe_at(&t.0, "opt/bin/worktrees");
+        assert_eq!(worktrees_bin_in(None, Some(lone.clone()), Some(&path)), Some(lone.clone()));
+        // From PATH (the app, serve): riverpup on any entry before worktrees on any.
+        let only_old = format!("{}:{}", lone.parent().unwrap().display(), new.parent().unwrap().display());
+        assert_eq!(worktrees_bin_in(None, None, Some(&only_old)), Some(new.clone()));
+        assert_eq!(worktrees_bin_in(None, None, Some(&lone.parent().unwrap().display().to_string())), Some(lone));
+    }
+
+    #[test]
     fn a_bundled_cli_is_told_apart_by_where_it_is() {
         for p in [
             "/Applications/worktrees.app/Contents/MacOS/worktrees",
@@ -2552,7 +2599,7 @@ mod tests {
             (&b["linux"]["appimage"]["files"], "/tmp/.mount_worktrAbC123"),
         ] {
             for (dest, src) in files.as_object().expect("a `files` table") {
-                if src == "binaries/worktrees" {
+                if src == "binaries/riverpup" {
                     let at = Path::new(root).join(dest.trim_start_matches('/'));
                     assert!(is_bundled_cli(&at), "{} is not recognised as the bundle's CLI", at.display());
                     seen += 1;

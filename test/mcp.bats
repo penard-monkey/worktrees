@@ -908,8 +908,8 @@ print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) fo
 @test "a running MCP server reports a replaced binary without executing it" {
   local root
   root="$(cd "$(dirname "$WT_BIN")/.." && pwd)"
-  local binary="$root/target/release/worktrees"
-  [ -x "$binary" ] || binary="$root/target/debug/worktrees"
+  local binary="$root/target/release/riverpup"
+  [ -x "$binary" ] || binary="$root/target/debug/riverpup"
   run bash -c 'cd "$1" && python3 "$2/scripts/mcp-stale-check.py" "$3"' _ "$REPO" "$root" "$binary"
   [ "$status" -eq 0 ]
 }

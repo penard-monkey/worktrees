@@ -48,7 +48,7 @@ SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-
 SLUG="${SLUG:-branch}"
 PREFIX="sbx-$SLUG"
 SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
-BIN="$ROOT_DIR/target/release/worktrees"
+BIN="$ROOT_DIR/target/release/riverpup"
 # The sandbox's own tmux server. Short on purpose: macOS refuses a socket path
 # over 104 bytes, measured AFTER /tmp resolves to /private/tmp, and tmux adds
 # `tmux-<uid>/default` under it.
@@ -100,6 +100,11 @@ export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" WORKTREES_PREFIX=
 mkdir -p "$TMUX_DIR" && chmod 700 "$(dirname "$TMUX_DIR")" "$TMUX_DIR"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
+# The CLI under both its names, so a `worktrees` typed in the sandbox runs this
+# build and never the installed one PATH would otherwise find.
+mkdir -p "$SBX/bin"
+ln -sfn "$BIN" "$SBX/bin/riverpup"
+ln -sfn "$BIN" "$SBX/bin/worktrees"
 
 if [ "$MODE" = app ]; then
   # A serve already running on the sandbox identifier's config dir is one the
@@ -178,7 +183,7 @@ export XDG_DATA_HOME="$XDG_DATA_HOME"
 export WORKTREES_PREFIX="$PREFIX"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
-export PATH="$(dirname "$BIN"):\$PATH"
+export PATH="$SBX/bin:\$PATH"
 cd "$REPO"
 EOF
 

@@ -6,8 +6,8 @@
 # `bash "$WT_BIN"` works with zero harness edits). The legacy bash engine lives
 # at bin/worktrees.bash (a parallel gate until the migration completes).
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-for b in "$here/target/release/worktrees" "$here/target/debug/worktrees"; do
+for b in "$here/target/release/riverpup" "$here/target/debug/riverpup"; do
   if [ -x "$b" ]; then exec "$b" "$@"; fi
 done
-echo "worktrees: compiled binary not found — build it with: cargo build --release -p worktrees-cli" >&2
+echo "worktrees: compiled binary (riverpup) not found — build it with: cargo build --release -p worktrees-cli" >&2
 exit 127

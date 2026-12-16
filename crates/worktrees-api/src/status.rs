@@ -308,14 +308,16 @@ pub fn fallback_hard(now: i64, why: String) -> ClaudeStatus {
 
 /// Find the installed CLI: whatever `command -v` resolves in the USER'S login
 /// shell (zsh reads ~/.zprofile; plain sh would not — the app may be launched
-/// from Finder with a bare PATH), then the common install dirs. Chatty profiles
-/// are filtered by taking the last absolute-path line. Returns (path, version).
+/// from Finder with a bare PATH), then the common install dirs, each under
+/// `riverpup` and then `worktrees`, its name before Riverpup (install.sh keeps
+/// that one as a link beside it). Chatty profiles are filtered by taking the
+/// last absolute-path line. Returns (path, version).
 pub fn cli_binary() -> Option<(String, String)> {
     let home = std::env::var("HOME").unwrap_or_default();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut candidates: Vec<String> = Vec::new();
     let mut probe = worktrees_core::childenv::command(&shell);
-    probe.args(["-lc", "command -v -- worktrees"]);
+    probe.args(["-lc", "command -v -- riverpup || command -v -- worktrees"]);
     if let Ok(out) = run_deadline(probe, 5) {
         if out.status.success() {
             if let Some(p) = String::from_utf8_lossy(&out.stdout)
@@ -328,10 +330,11 @@ pub fn cli_binary() -> Option<(String, String)> {
             }
         }
     }
-    candidates.push(format!("{home}/.local/bin/worktrees"));
-    candidates.push(format!("{home}/bin/worktrees"));
-    candidates.push("/opt/homebrew/bin/worktrees".into());
-    candidates.push("/usr/local/bin/worktrees".into());
+    for dir in [format!("{home}/.local/bin"), format!("{home}/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()] {
+        for name in [worktrees_core::profile::CLI_NAME, worktrees_core::profile::LEGACY_CLI_NAME] {
+            candidates.push(format!("{dir}/{name}"));
+        }
+    }
     for path in candidates {
         let mut c = worktrees_core::childenv::command(&path);
         c.arg("--version");

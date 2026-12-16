@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_worktrees")
+    env!("CARGO_BIN_EXE_riverpup")
 }
 
 struct Sandbox {

@@ -156,7 +156,7 @@ update() {
   # Build what has not been built: a commit, not "HEAD moved", so a build that
   # failed last tick is tried again on the next one.
   if [ -f "$BUILT" ]; then built="$(cat "$BUILT")"; fi
-  if [ "$FORCE_BUILD" = 0 ] && [ "$built" = "$PLACE $new" ] && [ -x "$PLACE/target/release/worktrees" ] \
+  if [ "$FORCE_BUILD" = 0 ] && [ "$built" = "$PLACE $new" ] && [ -x "$PLACE/target/release/riverpup" ] \
      && [ -d "$PLACE/app/node_modules" ]; then
     say "  built already"
     return 0

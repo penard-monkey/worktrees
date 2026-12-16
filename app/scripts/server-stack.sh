@@ -42,7 +42,7 @@ PREFIX="sbx-${SLUG:-branch}"
 SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
 CFG="$SBX/serve-config"
 PIDFILE="$SBX/serve.pid"
-BIN="$ROOT_DIR/target/release/worktrees"
+BIN="$ROOT_DIR/target/release/riverpup"
 
 MODE=start PORT=0 ORIGINS=("http://localhost:1420")
 while [ $# -gt 0 ]; do

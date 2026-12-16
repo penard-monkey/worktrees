@@ -11,9 +11,9 @@
 # mappings, so moving one without the rule fails it.
 #
 # Where each format carries it, which is where the app is to look:
-#   macOS     Riverpup.app/Contents/MacOS/worktrees    beside current_exe()
-#   .deb      /usr/lib/Riverpup/worktrees              resource_dir()/worktrees
-#   AppImage  $APPDIR/usr/lib/Riverpup/worktrees       resource_dir()/worktrees
+#   macOS     Riverpup.app/Contents/MacOS/riverpup     beside current_exe()
+#   .deb      /usr/lib/Riverpup/riverpup               resource_dir()/riverpup
+#   AppImage  $APPDIR/usr/lib/Riverpup/riverpup        resource_dir()/riverpup
 # tauri resolves a Linux resource_dir as <exe dir>/../lib/<productName>, so both
 # Linux rows are one lookup. The GUI binary is Contents/MacOS/app on macOS and
 # usr/bin/riverpup-app on Linux (tauri.linux.conf.json renames it there: a
@@ -23,7 +23,7 @@
 #
 #   app/scripts/sidecar.sh stage [<target-triple>]
 #       Build the CLI (release, --locked) and copy it to the one path all three
-#       `files` mappings in tauri.conf.json read: app/src-tauri/binaries/worktrees.
+#       `files` mappings in tauri.conf.json read: app/src-tauri/binaries/riverpup.
 #       With no triple it builds for this host.
 #
 #   app/scripts/sidecar.sh check <bundle> <target-triple> <version>
@@ -33,7 +33,8 @@
 #       the ELF header), the same as the GUI binary beside it, at <version>.
 #       On macOS it also verifies the complete bundle's signature and resource
 #       seal; without it Finder can report a browser download as damaged. On
-#       Linux it asserts that nothing called worktrees is in usr/bin, and that a
+#       Linux it asserts that the CLI is in usr/bin under neither of its names
+#       (riverpup, worktrees), and that a
 #       .deb's usr/bin/worktrees-app only execs the GUI. `--version` is
 #       RUN only when the sidecar is native to this machine; a cross-arch one is
 #       never executed and its version is read as data instead, from the marker
@@ -66,8 +67,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
-STAGED="$ROOT/app/src-tauri/binaries/worktrees"   # tauri.conf.json's `binaries/worktrees`
-NAME=worktrees
+STAGED="$ROOT/app/src-tauri/binaries/riverpup"   # tauri.conf.json's `binaries/riverpup`
+NAME=riverpup
 PRODUCT=Riverpup   # tauri.conf.json's productName: the Linux resource dir's name
 GUI=riverpup-app   # tauri.linux.conf.json's mainBinaryName
 
@@ -165,7 +166,7 @@ stage() {
   case "$triple" in
     *-apple-darwin) codesign --force --sign - "$STAGED" || die "could not ad-hoc sign $STAGED" ;;
   esac
-  echo "staged: ${STAGED#"$ROOT/"} (worktrees $(marker_version "$STAGED"), $triple)"
+  echo "staged: ${STAGED#"$ROOT/"} ($NAME $(marker_version "$STAGED"), $triple)"
 }
 
 # Everything after "where is it": the same assertions for every format.
@@ -195,7 +196,7 @@ verify() {   # $1 sidecar  $2 its path as shown  $3 GUI binary  $4 macos|linux  
   host="$(uname -m)"
   if [ "$host" = "$arch" ]; then
     out="$("$sc" --version </dev/null)" || die "$shown --version exited non-zero"
-    [ "$out" = "worktrees $want" ] || die "$shown --version says '$out', expected 'worktrees $want'"
+    [ "$out" = "riverpup $want" ] || die "$shown --version says '$out', expected 'riverpup $want'"
     echo "sidecar ok: $shown, $got, ran --version: $out"
   else
     echo "sidecar ok: $shown, $got, version marker $marks (not run: $arch binary, $host host)"
@@ -247,9 +248,12 @@ check() {
       unpack "$bundle" "$root"
       # What `files` is FOR: a .deb's usr/bin is the system PATH, and an
       # AppImage's is first on the app's own. externalBin would put it there.
-      if [ -e "$root/usr/bin/$NAME" ] || [ -L "$root/usr/bin/$NAME" ]; then
-        die "${bundle##*/} has usr/bin/$NAME — that puts the CLI on PATH; it belongs in usr/lib/$PRODUCT/"
-      fi
+      local n
+      for n in "$NAME" worktrees; do
+        if [ -e "$root/usr/bin/$n" ] || [ -L "$root/usr/bin/$n" ]; then
+          die "${bundle##*/} has usr/bin/$n — that puts the CLI on PATH; it belongs in usr/lib/$PRODUCT/"
+        fi
+      done
       # tauri's resource_dir on Linux is <exe dir>/../lib/<productName>, the
       # one place engine.rs looks.
       verify "$root/usr/lib/$PRODUCT/$NAME" "usr/lib/$PRODUCT/$NAME in ${bundle##*/}" \

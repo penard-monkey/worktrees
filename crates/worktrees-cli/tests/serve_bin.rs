@@ -21,7 +21,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocket};
 use tokio_tungstenite::tungstenite::Message;
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_worktrees")
+    env!("CARGO_BIN_EXE_riverpup")
 }
 
 struct Sandbox {

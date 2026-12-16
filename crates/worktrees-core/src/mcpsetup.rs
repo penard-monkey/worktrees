@@ -115,7 +115,7 @@ impl Entry {
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
         let base = command.rsplit('/').next().unwrap_or(&command);
-        let ours = base == "worktrees" && args.iter().any(|a| a == "mcp");
+        let ours = crate::profile::is_cli_name(base) && args.iter().any(|a| a == "mcp");
         Some(Entry {
             mutations: args.iter().any(|a| a == "--mutations"),
             command_ok: crate::profile::is_exec(Path::new(&command)),

@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 pub const WAIT: Duration = Duration::from_secs(5);
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_worktrees")
+    env!("CARGO_BIN_EXE_riverpup")
 }
 
 // ── the host ─────────────────────────────────────────────────────────────────

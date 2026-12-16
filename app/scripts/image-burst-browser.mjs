@@ -3,7 +3,7 @@
 // (fix/chat-image-unreadable-frame).
 //
 //   node app/scripts/image-burst-browser.mjs            # from the repo root
-//   WT_SERVE_BIN=<a worktrees binary>                   # default target/release/worktrees
+//   WT_SERVE_BIN=<a riverpup binary>                    # default target/release/riverpup
 //   PLAYWRIGHT_MODULE=<…/node_modules/playwright/index.mjs>
 //   IMAGE_BURST_N=8                                     # images asked for at once
 //   --engine=webkit|chromium                            # one engine only
@@ -45,7 +45,7 @@ const root = path.resolve(here, "../..");
 const pw = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const engines = pw.chromium ? pw : pw.default;
 const ts = createRequire(path.join(root, "app/package.json"))("typescript");
-const bin = process.env.WT_SERVE_BIN ?? path.join(root, "target/release/worktrees");
+const bin = process.env.WT_SERVE_BIN ?? path.join(root, "target/release/riverpup");
 const N = Number(process.env.IMAGE_BURST_N ?? 8);
 const only = process.argv.find((a) => a.startsWith("--engine="))?.slice(9);
 

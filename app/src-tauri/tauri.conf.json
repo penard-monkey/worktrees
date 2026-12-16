@@ -40,7 +40,7 @@
     "macOS": {
       "signingIdentity": "-",
       "files": {
-        "MacOS/worktrees": "binaries/worktrees"
+        "MacOS/riverpup": "binaries/riverpup"
       }
     },
     "linux": {
@@ -49,13 +49,13 @@
         "conflicts": ["worktrees"],
         "replaces": ["worktrees"],
         "files": {
-          "/usr/lib/Riverpup/worktrees": "binaries/worktrees",
+          "/usr/lib/Riverpup/riverpup": "binaries/riverpup",
           "/usr/bin/worktrees-app": "linux/worktrees-app"
         }
       },
       "appimage": {
         "files": {
-          "/usr/lib/Riverpup/worktrees": "binaries/worktrees"
+          "/usr/lib/Riverpup/riverpup": "binaries/riverpup"
         }
       }
     }

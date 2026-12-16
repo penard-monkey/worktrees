@@ -69,7 +69,7 @@ pub fn parse_entry(text: &str) -> Result<Option<Entry>, String> {
         .and_then(|v| v.as_array())
         .map(|xs| xs.iter().filter_map(|x| x.as_str()).map(str::to_string).collect())
         .unwrap_or_default();
-    let ours = command.rsplit('/').next() == Some("worktrees") && args.first().map(String::as_str) == Some("mcp");
+    let ours = command.rsplit('/').next().is_some_and(crate::profile::is_cli_name) && args.first().map(String::as_str) == Some("mcp");
     let command_ok = if command.contains('/') {
         crate::profile::is_exec(Path::new(&command))
     } else {

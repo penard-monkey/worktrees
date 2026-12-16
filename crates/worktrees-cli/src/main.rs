@@ -161,7 +161,7 @@ fn run() -> i32 {
             return 0;
         }
         Some("-V") | Some("--version") => {
-            println!("worktrees {}", stale::version());
+            println!("riverpup {}", stale::version());
             return 0;
         }
         // The skill store is USER-GLOBAL, so managing it must not require

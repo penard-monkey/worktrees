@@ -130,8 +130,10 @@ jobs:
       - name: package + checksum
         run: |
           mkdir -p dist
-          asset="worktrees-${{ matrix.target }}"
-          cp "target/${{ matrix.target }}/release/worktrees" "dist/$asset"
+          # The CLI is `riverpup` (install.sh also takes an older tag's
+          # worktrees-<target>, the name before Riverpup).
+          asset="riverpup-${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/riverpup" "dist/$asset"
           cd dist
           if command -v sha256sum >/dev/null 2>&1; then sha256sum "$asset" > "$asset.sha256"
           else shasum -a 256 "$asset" > "$asset.sha256"; fi
@@ -140,7 +142,7 @@ jobs:
       # 0 means the repository's default.
       - uses: actions/upload-artifact@v7
         with:
-          name: worktrees-${{ matrix.target }}
+          name: riverpup-${{ matrix.target }}
           path: dist/*
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
@@ -154,7 +156,7 @@ jobs:
   # verification. install.sh still strips quarantine on an explicit,
   # checksum-verified install; Developer ID + notarization is the later tier.
   # Each bundle carries the CLI for its own arch as a private sidecar — macOS
-  # Contents/MacOS/worktrees, Linux usr/lib/Riverpup/worktrees — the app's to
+  # Contents/MacOS/riverpup, Linux usr/lib/Riverpup/riverpup — the app's to
   # use, never put on PATH by us. tmux and git are not bundled anywhere: the
   # .deb Depends on the distro's, and the AppImage, like the .app, uses the
   # system's.
@@ -304,7 +306,7 @@ jobs:
       # path that makes it is the one `make install-app` runs on every local
       # install rather than one whose first exercise is a release.
       # tauri.conf.json's per-format `files` mappings carry it from
-      # app/src-tauri/binaries/worktrees into every bundle; the bundler is the
+      # app/src-tauri/binaries/riverpup into every bundle; the bundler is the
       # only thing that reads them, and it FAILS with nothing staged ("Failed to
       # copy custom files"), so this step cannot be skipped by accident.
       - name: stage the CLI sidecar for this target
@@ -492,7 +494,7 @@ jobs:
       - name: assemble binaries + combined checksums
         run: |
           mkdir -p dist
-          find art -type f \( -name 'worktrees-*' -o -name 'riverpup-*' \) ! -name '*.sha256' -exec cp {} dist/ \;
+          find art -type f -name 'riverpup-*' ! -name '*.sha256' -exec cp {} dist/ \;
           cat art/*/*.sha256 > dist/checksums.txt
           echo "── checksums ──"; cat dist/checksums.txt
       # The updater looks up `<os>-<arch>-<installer>` first and `<os>-<arch>`

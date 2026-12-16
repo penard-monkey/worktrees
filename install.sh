@@ -7,16 +7,20 @@
 # after v0.29.0. v0.29.0 and older predate that and install latest unless you
 # also set WORKTREES_INSTALL_VERSION on the `bash` side of the pipe.
 #
-# Installs the LATEST RELEASE (not main) to ~/.local/bin/worktrees. worktrees is
-# a compiled binary: this fetches the prebuilt binary for your platform, or (if
-# none matches, or you set WORKTREES_INSTALL_FROM_SOURCE=1) builds it from source
-# with cargo.
-#   WORKTREES_INSTALL_VERSION=v0.1.0     pin a specific release
-#   WORKTREES_INSTALL_DIR=~/bin          alternate target dir
-#   WORKTREES_INSTALL_FROM_SOURCE=1      force a cargo build from source
-#   WORKTREES_INSTALL_APP=1|0            also install the desktop app / never ask
-#   install.sh --with-app                same as WORKTREES_INSTALL_APP=1
+# Installs the LATEST RELEASE (not main) to ~/.local/bin/riverpup, with
+# ~/.local/bin/worktrees, its name before Riverpup, linked to it. The CLI is a
+# compiled binary: this fetches the prebuilt binary for your platform, or (if
+# none matches, or you set RIVERPUP_INSTALL_FROM_SOURCE=1) builds it from source
+# with cargo. A release before Riverpup's installs as `worktrees`, as it always did.
+#   RIVERPUP_INSTALL_VERSION=v0.1.0      pin a specific release
+#   RIVERPUP_INSTALL_DIR=~/bin           alternate target dir
+#   RIVERPUP_INSTALL_FROM_SOURCE=1       force a cargo build from source
+#   RIVERPUP_INSTALL_APP=1|0             also install the desktop app / never ask
+#   RIVERPUP_INSTALL_FORCE=1             replace a clone's `make install` links
+#   install.sh --with-app                same as RIVERPUP_INSTALL_APP=1
 #   install.sh --uninstall               remove the installed binary (only that)
+# Each RIVERPUP_INSTALL_* is also read as WORKTREES_INSTALL_*, its name before
+# Riverpup, which an older app passes when it runs this script.
 #
 # Requirements: curl, git >= 2.23 and tmux. tmux is NOT optional — a place is a
 # tmux session, so the installer stops if it is missing: on macOS it offers to
@@ -39,7 +43,10 @@
 set -euo pipefail
 
 REPO="penard-monkey/worktrees"
-BIN_NAME="worktrees"
+BIN_NAME="riverpup"
+# The CLI's name before Riverpup: kept beside it as a link through 1.x, and
+# what a release before Riverpup's installs.
+LEGACY_BIN_NAME="worktrees"
 # The release this copy of the script belongs to. A script piped into bash
 # cannot see the URL it came from, so a tagged copy knows its tag only by
 # carrying it. Kept equal to the workspace version in Cargo.toml — test/misc.bats,
@@ -255,19 +262,35 @@ install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   fi
 }
 
+# One of our own links between the CLI's two names: `worktrees -> riverpup`,
+# or `riverpup -> worktrees` after a release before Riverpup's was installed.
+# Any other link is a clone's `make install`.
+is_name_link() {  # $1 path
+  [ -L "$1" ] || return 1
+  case "$(readlink "$1")" in "$BIN_NAME"|"$LEGACY_BIN_NAME") return 0 ;; esac
+  return 1
+}
+
 main() {
-  local dir="${WORKTREES_INSTALL_DIR:-$HOME/.local/bin}"
-  local target="$dir/$BIN_NAME"
+  local dir="${RIVERPUP_INSTALL_DIR:-${WORKTREES_INSTALL_DIR:-$HOME/.local/bin}}"
+  local target="$dir/$BIN_NAME" legacy="$dir/$LEGACY_BIN_NAME"
+  local force="${RIVERPUP_INSTALL_FORCE:-${WORKTREES_INSTALL_FORCE:-}}"
 
   # "" = ask when a terminal is attached · 1 = install · 0 = never
-  local with_app="${WORKTREES_INSTALL_APP:-}"
+  local with_app="${RIVERPUP_INSTALL_APP:-${WORKTREES_INSTALL_APP:-}}"
   if [ "${1:-}" = "--with-app" ]; then with_app=1; fi
 
   if [ "${1:-}" = "--uninstall" ]; then
-    if [ -e "$target" ] || [ -L "$target" ]; then
-      rm -f "$target"; echo "removed $target (worktrees/.worktrees data in your repos is untouched)"
+    local any="" f
+    for f in "$target" "$legacy"; do
+      if [ -e "$f" ] || [ -L "$f" ]; then
+        rm -f -- "$f"; echo "removed $f"; any=1
+      fi
+    done
+    if [ -n "$any" ]; then
+      echo "(the .worktrees data in your repos is untouched)"
     else
-      echo "nothing installed at $target"
+      echo "nothing installed at $target or $legacy"
     fi
     local n id d
     for n in Riverpup worktrees; do
@@ -305,16 +328,20 @@ main() {
     require_tmux
   fi
 
-  # Existing clone-managed symlink? Don't fight `make install`.
-  if [ -L "$target" ] && [ "${WORKTREES_INSTALL_FORCE:-}" != "1" ]; then
-    echo "ERROR: $target is a symlink (managed by a git clone — upgrade with 'git pull' + 'make install' there)." >&2
-    echo "       Set WORKTREES_INSTALL_FORCE=1 to overwrite with a copy." >&2
-    exit 1
-  fi
+  # Existing clone-managed symlink? Don't fight `make install`. Our own link
+  # between the two names is not one.
+  local f
+  for f in "$target" "$legacy"; do
+    if [ -L "$f" ] && ! is_name_link "$f" && [ "$force" != "1" ]; then
+      echo "ERROR: $f is a symlink (managed by a git clone — upgrade with 'git pull' + 'make install' there)." >&2
+      echo "       Set RIVERPUP_INSTALL_FORCE=1 to overwrite with a copy." >&2
+      exit 1
+    fi
+  done
 
   # ── resolve version ────────────────────────────────────────────────────────
-  # WORKTREES_INSTALL_VERSION, else this script's own release, else latest.
-  local version="${WORKTREES_INSTALL_VERSION:-}"
+  # RIVERPUP_INSTALL_VERSION, else this script's own release, else latest.
+  local version="${RIVERPUP_INSTALL_VERSION:-${WORKTREES_INSTALL_VERSION:-}}"
   if [ -z "$version" ] \
      && curl -fsSLI -o /dev/null "https://github.com/$REPO/releases/tag/$SCRIPT_VERSION" 2>/dev/null; then
     version="$SCRIPT_VERSION"
@@ -334,17 +361,26 @@ main() {
   trap 'rm -rf "${TMP_DIR:-}"' EXIT
   local tmp="$TMP_DIR"
   local old=""
-  [ -x "$target" ] && old="$("$target" --version 2>/dev/null || true)"
+  if [ -x "$target" ]; then old="$("$target" --version 2>/dev/null || true)"
+  elif [ -x "$legacy" ]; then old="$("$legacy" --version 2>/dev/null || true)"; fi
   mkdir -p "$dir"
 
   local triple; triple="$(detect_triple)"
   local dl="https://github.com/$REPO/releases/download/$version"
   local installed_via=""
+  # The name the installed binary takes: riverpup, or worktrees for a release
+  # before Riverpup's (its asset, or its source tree, says which).
+  local name="$BIN_NAME" asset=""
 
   # ── prefer a prebuilt binary; fall back to building from source ─────────────
-  if [ "${WORKTREES_INSTALL_FROM_SOURCE:-}" != "1" ] && [ -n "$triple" ] \
-     && curl -fsSL -o "$tmp/worktrees-$triple" "$dl/worktrees-$triple" 2>/dev/null; then
-    local asset="worktrees-$triple"
+  if [ "${RIVERPUP_INSTALL_FROM_SOURCE:-${WORKTREES_INSTALL_FROM_SOURCE:-}}" != "1" ] && [ -n "$triple" ]; then
+    for asset in "$BIN_NAME-$triple" "$LEGACY_BIN_NAME-$triple"; do
+      if curl -fsSL -o "$tmp/$asset" "$dl/$asset" 2>/dev/null; then break; fi
+      asset=""
+    done
+  fi
+  if [ -n "$asset" ]; then
+    case "$asset" in "$LEGACY_BIN_NAME"-*) name="$LEGACY_BIN_NAME" ;; esac
     if curl -fsSL -o "$tmp/checksums.txt" "$dl/checksums.txt" 2>/dev/null; then
       ( cd "$tmp" && grep "  $asset\$" checksums.txt | sha256_check ) \
         || { echo "ERROR: checksum verification FAILED" >&2; exit 1; }
@@ -353,7 +389,7 @@ main() {
       echo "WARNING: no checksums.txt on release $version — skipping verification" >&2
     fi
     chmod +x "$tmp/$asset"
-    mv -f "$tmp/$asset" "$target"
+    mv -f "$tmp/$asset" "$dir/$name"
     installed_via="prebuilt $triple"
   else
     # from source
@@ -362,17 +398,29 @@ main() {
       echo "       Install Rust (https://rustup.rs) and re-run, or: git clone https://github.com/$REPO && cd worktrees && make install" >&2
       exit 1
     }
-    echo "building worktrees $version from source with cargo ..."
+    echo "building $version from source with cargo ..."
     git clone --depth 1 --branch "$version" "https://github.com/$REPO" "$tmp/src" >/dev/null 2>&1 \
       || { echo "ERROR: git clone of $version failed" >&2; exit 1; }
     ( cd "$tmp/src" && cargo build --release -p worktrees-cli ) \
       || { echo "ERROR: cargo build failed" >&2; exit 1; }
-    chmod +x "$tmp/src/target/release/worktrees"
-    mv -f "$tmp/src/target/release/worktrees" "$target"
+    [ -f "$tmp/src/target/release/$BIN_NAME" ] || name="$LEGACY_BIN_NAME"
+    chmod +x "$tmp/src/target/release/$name"
+    mv -f "$tmp/src/target/release/$name" "$dir/$name"
     installed_via="source build"
   fi
 
+  # The other name, linked to the binary: `worktrees` beside riverpup, and
+  # after a release before Riverpup's, a `riverpup` that was already here, so
+  # whatever names it (an MCP registration, a hook) runs the one installed.
+  if [ "$name" = "$BIN_NAME" ]; then
+    ln -sfn "$BIN_NAME" "$legacy"
+  elif [ -e "$target" ] || [ -L "$target" ]; then
+    ln -sfn "$LEGACY_BIN_NAME" "$target"
+  fi
+  target="$dir/$name"
+
   echo "installed: $target ($("$target" --version)) [$installed_via]"
+  [ "$name" = "$BIN_NAME" ] && echo "linked:    $legacy -> $BIN_NAME (the CLI's name before Riverpup)"
   [ -n "$old" ] && echo "upgraded from: $old"
 
   # ── PATH + shadowing checks ────────────────────────────────────────────────
@@ -386,12 +434,15 @@ main() {
       ;;
   esac
   # An earlier PATH hit (e.g. an old ~/bin/worktrees symlink to a repo script) silently wins.
-  local first
-  first="$(command -v "$BIN_NAME" 2>/dev/null || true)"
-  if [ -n "$first" ] && [ "$first" != "$target" ]; then
-    echo "WARNING: '$BIN_NAME' currently resolves to $first (earlier on PATH than $target)." >&2
-    echo "         Remove/rename it or reorder PATH, or you'll keep running the old one." >&2
-  fi
+  local first n
+  for n in "$BIN_NAME" "$LEGACY_BIN_NAME"; do
+    [ -e "$dir/$n" ] || continue
+    first="$(command -v "$n" 2>/dev/null || true)"
+    if [ -n "$first" ] && [ "$first" != "$dir/$n" ]; then
+      echo "WARNING: '$n' currently resolves to $first (earlier on PATH than $dir/$n)." >&2
+      echo "         Remove/rename it or reorder PATH, or you'll keep running the old one." >&2
+    fi
+  done
 
   # ── desktop app (macOS, Linux) ─────────────────────────────────────────────
   local os; os="$(uname -s)"
@@ -407,7 +458,7 @@ main() {
         case "$ans" in y|Y|yes|YES) with_app=1 ;; *) with_app=0 ;; esac
       else
         echo ""
-        echo "NOTE: desktop app not installed — rerun with WORKTREES_INSTALL_APP=1 (or --with-app) to add it ($what)."
+        echo "NOTE: desktop app not installed — rerun with RIVERPUP_INSTALL_APP=1 (or --with-app) to add it ($what)."
       fi
     fi
     if [ "$with_app" = 1 ]; then

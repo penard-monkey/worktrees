@@ -261,7 +261,7 @@ class Run:
 
     def install(self):
         bundle = expand(self.cfg["bundle"])
-        if not (bundle / "Contents" / "MacOS" / "worktrees").exists():
+        if not (bundle / "Contents" / "MacOS" / "riverpup").exists():
             raise SystemExit(f"no bundle at {bundle}: run `make install-app APPDIR=…` on the host first")
         out = {}
         for vm in self.vms.values():

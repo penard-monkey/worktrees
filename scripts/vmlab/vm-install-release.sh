@@ -20,13 +20,13 @@ if [ "$os" = Darwin ]; then
   osascript -e 'tell application id "net.casadelvalle.riverpup" to quit' >/dev/null 2>&1
   osascript -e 'tell application id "net.casadelvalle.worktrees" to quit' >/dev/null 2>&1
   for _ in $(seq 1 10); do pgrep -f '[.]app/Contents/MacOS/app' >/dev/null || break; sleep 1; done
-  for _ in $(seq 1 10); do pgrep -f 'worktrees serve' >/dev/null || break; sleep 1; done
-  pkill -f '[.]app/Contents/MacOS/worktrees serve' 2>/dev/null; sleep 1
+  for _ in $(seq 1 10); do pgrep -f '(riverpup|worktrees) serve' >/dev/null || break; sleep 1; done
+  pkill -f '[.]app/Contents/MacOS/(riverpup|worktrees) serve' 2>/dev/null; sleep 1
 else
   base="$HOME/.config"
   pkill -x riverpup-app 2>/dev/null; pkill -x worktrees-app 2>/dev/null
   for _ in $(seq 1 10); do pgrep -x riverpup-app >/dev/null || pgrep -x worktrees-app >/dev/null || break; sleep 1; done
-  pkill -f 'worktrees serve' 2>/dev/null; sleep 1
+  pkill -f '(riverpup|worktrees) serve' 2>/dev/null; sleep 1
 fi
 
 log="$HOME/vmlab-install-$tag.log"

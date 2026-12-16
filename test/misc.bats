@@ -22,7 +22,7 @@ write_config() {
   [ -n "$ver" ]
   run_wt -C "$BATS_TEST_TMPDIR" --version
   [ "$status" -eq 0 ]
-  [ "$output" = "worktrees $ver" ]
+  [ "$output" = "riverpup $ver" ]
 }
 
 @test "install.sh's SCRIPT_VERSION is the workspace version" {

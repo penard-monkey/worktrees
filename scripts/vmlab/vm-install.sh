@@ -15,13 +15,14 @@ osascript -e 'tell application id "net.casadelvalle.worktrees" to quit' >/dev/nu
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f '[.]app/Contents/MacOS/app' >/dev/null || break; sleep 1; done
 # An app-owned serve stops itself once its app is gone; one that lingers past
 # the wait is the old build's and must not answer the new app.
-for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f 'worktrees serve' >/dev/null || break; sleep 1; done
-pkill -f '[.]app/Contents/MacOS/worktrees serve' 2>/dev/null; sleep 1
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f '(riverpup|worktrees) serve' >/dev/null || break; sleep 1; done
+pkill -f '[.]app/Contents/MacOS/(riverpup|worktrees) serve' 2>/dev/null; sleep 1
 
 rm -rf /Applications/Riverpup.app /Applications/worktrees.app
 cp -R "$HOME/vmlab-build/Riverpup.app" /Applications/Riverpup.app
 mkdir -p "$HOME/.local/bin"
-cp /Applications/Riverpup.app/Contents/MacOS/worktrees "$HOME/.local/bin/worktrees"
+cp /Applications/Riverpup.app/Contents/MacOS/riverpup "$HOME/.local/bin/riverpup"
+ln -sfn riverpup "$HOME/.local/bin/worktrees"
 
 # The app moves a worktrees config dir to its own name at its first start;
 # the betas are written where it will read them.
