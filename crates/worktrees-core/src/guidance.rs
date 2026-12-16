@@ -72,10 +72,17 @@ owner which name and email its commits are by and set them in that repository (`
 /// `--until message` waits for mail to the place its shell is in, so it runs
 /// from the caller's place root; `--timeout` ends a wait a lane never answers
 /// (`fix/wake-main-for-lanes`). Also in (main)'s MCP instructions.
+///
+/// When to subscribe, and how to answer a notice (the owner, 2026-12-16): a
+/// (main) subscribed to a lane already idle on its own background gate run,
+/// the notice fired at once, twice, and (main) answered each automatic notice
+/// with a full reply that repeated the same pending question.
 pub const WAIT: &str = "To hear when a worker you started finishes: for a Claude worker, SendMessage its session with \
-notify_when_idle; for a Codex, pi or kimi worker, run `worktrees wait <slug> --until message --timeout <secs>` in a \
-background shell from your den's root (in (main), the repository root), which exits when the worker reports. Use MCP \
-wait only for a check under two minutes: it returns within two and holds the server's other calls.";
+notify_when_idle after giving it work (a subscription to an idle worker fires at once); for a Codex, pi or kimi worker, \
+run `worktrees wait <slug> --until message --timeout <secs>` in a background shell from your den's root (in (main), the \
+repository root), which exits when the worker reports. Use MCP wait only for a check under two minutes: it returns \
+within two and holds the server's other calls. Answer a notice that changes nothing in one line or none, and do not \
+repeat a question you already asked the user.";
 
 /// The user's ideas as MCP tools (`feat/ideas-mcp-tools`), in `rules_text()`:
 /// who reads and who writes. The MCP server enforces it; this says the tools
@@ -1434,12 +1441,21 @@ mod tests {
     }
 
     /// How to hear of a Codex, pi or kimi lane's finish: the CLI wait in a
-    /// background shell, in the always-on line and in the skill.
+    /// background shell, in the always-on line and in the skill. And when to
+    /// subscribe to a Claude lane, and how to answer a notice that changes
+    /// nothing, in both.
     #[test]
     fn the_rules_line_and_the_skill_say_to_wait_in_a_background_shell() {
         let r = rules_text();
         assert!(r.contains(WAIT) && !r.contains('\n'), "{r}");
-        for needle in ["worktrees wait <slug> --until message --timeout <secs>", "background shell from your den's root", "only for a check under two minutes"] {
+        for needle in [
+            "worktrees wait <slug> --until message --timeout <secs>",
+            "background shell from your den's root",
+            "only for a check under two minutes",
+            "notify_when_idle after giving it work (a subscription to an idle worker fires at once)",
+            "Answer a notice that changes nothing in one line or none",
+            "do not repeat a question you already asked the user",
+        ] {
             assert!(WAIT.contains(needle), "{needle}: {WAIT}");
         }
         let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1450,6 +1466,10 @@ mod tests {
             "Do not loop MCP `wait`",
             "Wake (main) for workers",
             "at your next prompt (Claude)",
+            "Subscribe after you give it work (a launch, a re-brief, or a message with new work)",
+            "a subscription to a worker that is already idle fires at once, so never re-subscribe to one that sits idle waiting on its own background job",
+            "A notice that changes nothing (an idle notice, that wake line, an unreported-finish note about a worker still waiting on its own job) gets at most one line to the user, or none",
+            "Ask the user a pending question once; do not repeat it with every notice",
         ] {
             assert!(skill.contains(needle), "{needle}");
         }

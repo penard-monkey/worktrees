@@ -4350,7 +4350,8 @@ fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, ad
     let session = project.session_name(slug);
     let text = if harness == worktrees_core::provider::CLAUDE.id {
         format!(
-            "To hear when '{slug}' finishes, subscribe now: SendMessage to \"{session}\" with notify_when_idle: true. \
+            "To hear when '{slug}' finishes, subscribe now: SendMessage to \"{session}\" with notify_when_idle: true, \
+             and again only after giving it new work (a subscription to an idle worker fires at once). \
              Nothing else tells you when a worker stops; worktrees also names an unreported finish at your next prompt, \
              and place_status shows it as unreported_finish."
         )
@@ -5802,6 +5803,7 @@ mod tests {
         let say = last(&out);
         let session = project.session_name("docs-x");
         assert!(say.contains(&format!("SendMessage to \"{session}\" with notify_when_idle: true")), "{say}");
+        assert!(say.contains("again only after giving it new work (a subscription to an idle worker fires at once)"), "{say}");
         assert!(say.contains("unreported_finish"), "{say}");
 
         let mut out = ok();

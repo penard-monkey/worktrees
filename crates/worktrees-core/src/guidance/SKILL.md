@@ -70,7 +70,11 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   Nothing else tells you when a worker stops, and a worker's wrap-up in its own
   terminal reaches nobody. A worker that finishes without a `report` is also
   named at your next prompt (Claude) and in `messages` / `place_status`
-  (`unreported_finish`), but that is the backstop, not the plan. For a Codex,
+  (`unreported_finish`), but that is the backstop, not the plan. Subscribe
+  after you give it work (a launch, a re-brief, or a message with new work): a
+  subscription to a worker that is already idle fires at once, so never
+  re-subscribe to one that sits idle waiting on its own background job. Its
+  `report`, or the unreported-finish note, will come. For a Codex,
   pi or kimi worker, run `worktrees wait <slug> --until message --timeout <secs>`
   in a background shell (Claude: `run_in_background`) from your den's root
   (in `(main)`, the repository root), because it waits for messages to the
@@ -82,7 +86,11 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   waits. Do not loop MCP `wait` for a worker's run. While worktrees runs (the
   app or `worktrees serve`), it also types one line into an idle Claude in
   `(main)` when a worker reports to it, or a Codex, pi or kimi worker stops
-  without reporting (Settings → Agents → Wake (main) for workers).
+  without reporting (Settings → Agents → Wake (main) for workers). A notice
+  that changes nothing (an idle notice, that wake line, an unreported-finish
+  note about a worker still waiting on its own job) gets at most one line to
+  the user, or none. Ask the user a pending question once; do not repeat it
+  with every notice.
 - A brief never grants what the user did not say. Tell a worker to push, open a
   PR, merge, release, deploy or upload only when the user asked THAT worker to,
   and quote their words in the brief. Never hand a worker credentials (another

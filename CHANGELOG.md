@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Changed
 
 - A place is now a **den** and a lane is a **worker**. When a worker creates a den, that den is a **nest**. In the app, worktree becomes den, harness becomes agent CLI, provider becomes agent, and subscription plan becomes usage. Git terms, pi providers, planning, commands and tool names stay the same.
+- **Agents that run workers subscribe at the right moment and stop repeating themselves.** The `worktrees` skill, the always-on rule, `(main)`'s MCP instructions and a Claude worker's launch result now say to subscribe with `notify_when_idle` after giving the worker work, because a subscription to a worker that is already idle fires at once. They also say to answer a notice that changes nothing in one line or none, and to ask a pending question once instead of with every notice.
 - **The desktop app is now called Riverpup.** The new Stillwater icon shows a river otter pup peeking over a wave. The window, Settings, menus and feedback form use the new name. The command is still `worktrees`, and existing projects and settings stay in place.
 
 ### Fixed
