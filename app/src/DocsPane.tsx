@@ -482,7 +482,7 @@ export function DocsPane({ root, repo, slug, place, reloadToken, pageVisible, se
         {/* Said out loud, because a long index scrolls and a mark you never
             scroll to is a mark that did not happen. */}
         {fresh > 0 && (
-          <div className="docs-fresh" title="Changed since you last looked at this place">
+          <div className="docs-fresh" title="Changed since you last looked at this den">
             <span className="docs-new on" aria-hidden />
             {fresh} {fresh === 1 ? "document" : "documents"} new since you looked
           </div>
@@ -537,7 +537,7 @@ export function DocsPane({ root, repo, slug, place, reloadToken, pageVisible, se
         {loading && !idx && <div className="docs-note">reading…</div>}
         {idx && !total && !loading && (
           <div className="docs-note">
-            No markdown in this place yet.
+            No markdown in this den yet.
             <span className="docs-note-sub">README, CLAUDE, DESIGN, ROADMAP, CHANGELOG, a brief, and anything under <code>docs/</code>.</span>
           </div>
         )}
@@ -564,7 +564,7 @@ export function DocsPane({ root, repo, slug, place, reloadToken, pageVisible, se
         />
         {idx?.truncated && (
           <div className="docs-note docs-trunc">
-            Stopped at {total} documents — this place has more. The Files tab lists everything.
+            Stopped at {total} documents — this den has more. The Files tab lists everything.
           </div>
         )}
       </div>
@@ -576,13 +576,13 @@ export function DocsPane({ root, repo, slug, place, reloadToken, pageVisible, se
         <button
           className="ctrl sm docs-browse"
           data-track="docs.browser"
-          title="Open this place in the browser — diagrams render there"
+          title="Open this den in the browser — diagrams render there"
           disabled={viewerBusy || !total}
           {...hostOnly(VIEWER_REMOTE)}
           onClick={() => void browse(null)}
         >
           <Icons.ExternalLink size={13} />
-          <span>Open this place in the browser</span>
+          <span>Open this den in the browser</span>
         </button>
         {viewerErr && (
           <div className="docs-foot-err" title={viewerErr}>{viewerErr}</div>

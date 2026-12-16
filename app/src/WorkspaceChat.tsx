@@ -564,7 +564,7 @@ function PickPanel(props: { picks: readonly HarnessPick[] | undefined; value: Ch
   return (
     <div className="wsc-pick" data-testid="ws-chat-pick">
       <div className="pop-head">New chat with</div>
-      <div className="seg" role="group" aria-label="Agent provider">
+      <div className="seg" role="group" aria-label="Agent">
         {picks.map((p) => (
           <button key={p.id} type="button" data-testid="ws-chat-pick-harness" data-harness={p.id} className={h === p.id ? "on" : ""} aria-pressed={h === p.id}
             disabled={!!p.why} title={p.why} onClick={() => { setH(p.id); setM(""); }}>{p.label}</button>

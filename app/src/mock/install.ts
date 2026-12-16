@@ -590,7 +590,7 @@ const mockDiskScans = new Map<string, ReturnType<typeof mockDiskUsage>>();
 const mockDiskTree = (repo: string, slug: string) => {
   const pv = ws.projects.find((p) => p.root === repo);
   const pl = pv?.snapshot?.places.find((p) => p.slug === slug);
-  if (!pl) throw `no place ${slug}`;
+  if (!pl) throw `no den ${slug}`;
   const usage = mockDiskPlace(repo, pl);
   const leaf = (n: string, p: string, own: number, c: string, sh = 0) => ({ n, p, own, shared: sh, files: 1, c, id: `16777233:${p.length}` });
   const kids = usage.cleanable.map((d) => ({
@@ -878,15 +878,15 @@ const withNames = (w: Workspace): Workspace =>
 // `stale` (based on an older default — the update case, and the
 // `agent-guidance-changed` offer), `nobase` (an edit whose base record is
 // lost), `invalid` (an edit agents do not get). The default is an excerpt.
-const MOCK_SKILL_OLD = "---\nname: worktrees\ndescription: Use BEFORE any branch work in a repository managed by worktrees.\n---\n\n# Working in a worktrees-managed repository\n\nA **place** is a git worktree under `.worktrees/<slug>` with its own tmux session.\n\n## Handing work to another agent\n\nWrite a brief, then create the place.\n\n## Finishing\n\nOpen a PR from the place.\n";
+const MOCK_SKILL_OLD = "---\nname: worktrees\ndescription: Use BEFORE any branch work in a repository managed by worktrees.\n---\n\n# Working in a worktrees-managed repository\n\nA **den** is a git worktree under `.worktrees/<slug>` with its own tmux session.\n\n## Handing work to another agent\n\nWrite a brief, then create the den.\n\n## Finishing\n\nOpen a PR from the den.\n";
 const MOCK_SKILL_DEFAULT = MOCK_SKILL_OLD
-  .replace("Write a brief, then create the place.", "Write the brief to `.planning/brief.md`, then create the place with `--ai claude`.")
-  .replace("## Finishing", "## Across projects\n\nAddress a place in another project as `project:slug`.\n\n## Finishing");
+  .replace("Write a brief, then create the den.", "Write the brief to `.planning/brief.md`, then create the den with `--ai claude`.")
+  .replace("## Finishing", "## Across projects\n\nAddress a den in another project as `project:slug`.\n\n## Finishing");
 const mockHash = (t: string) => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h.toString(16).padStart(16, "0"); };
 type MockSkillEdit = { text: string; base: { version: number; hash: string; text: string } | null; stale: boolean; invalid: string | null };
 let mockSkillEdit: MockSkillEdit | null = (() => {
   const mode = new URLSearchParams(location.search).get("skill") ?? "";
-  const mine = (from: string) => from.replace("Open a PR from the place.", "Open a PR from the place. Never merge it yourself.");
+  const mine = (from: string) => from.replace("Open a PR from the den.", "Open a PR from the den. Never merge it yourself.");
   if (mode === "edited") return { text: mine(MOCK_SKILL_DEFAULT), base: { version: 3, hash: mockHash(MOCK_SKILL_DEFAULT), text: MOCK_SKILL_DEFAULT }, stale: false, invalid: null };
   if (mode === "stale") return { text: mine(MOCK_SKILL_OLD), base: { version: 2, hash: mockHash(MOCK_SKILL_OLD), text: MOCK_SKILL_OLD }, stale: true, invalid: null };
   if (mode === "nobase") return { text: mine(MOCK_SKILL_OLD), base: null, stale: true, invalid: null };
@@ -944,7 +944,7 @@ function mockGuidance(): Record<string, unknown> {
     skill_hash: mockHash(MOCK_SKILL_DEFAULT),
     skill_edit: mockSkillEdit,
     edit_path: "/Users/demo/.config/worktrees/guidance/SKILL.md",
-    rules: "Managed by worktrees: every branch lives in its own PLACE (a git worktree under .worktrees/ plus a tmux session). Do branch work in a place: create_worktree or `worktrees new <branch>`. Never `git worktree add`; never switch branches in (main). Run gates, builds and full test suites as `worktrees run --slot gate -- <cmd>` (the machine is shared with every lane); nudge or launch lanes at most three at a time. A lane commits, runs its gates and reports to the place that briefed it; that place, normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a lane to push, open a PR, merge, deploy or upload only when the user asked that lane to, and never hand it credentials or send it to change anything live. The user's ideas (their own notes) are readable from any place with the MCP tools ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks. When work the user asks for is one of this project's plan items (MCP plan_items), (main) starts it with plan_start_work, or create_worktree with plan_item, and links a place already running it with plan_link_work, so the plan shows its place; a plain create_worktree leaves the item not started. For the how-to (handing work to another agent, messaging between places, finishing and releasing from a place), use the worktrees skill if you have it, or run `worktrees guide`.",
+    rules: "Managed by worktrees: every branch lives in its own DEN (a git worktree under .worktrees/ plus a tmux session). Do branch work in a den: create_worktree or `worktrees new <branch>`. Never `git worktree add`; never switch branches in (main). Run gates, builds and full test suites as `worktrees run --slot gate -- <cmd>` (the machine is shared with every worker); nudge or launch workers at most three at a time. A worker commits, runs its gates and reports to the den that briefed it; that den, normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a worker to push, open a PR, merge, deploy or upload only when the user asked that worker to, and never hand it credentials or send it to change anything live. The user's ideas (their own notes) are readable from any den with the MCP tools ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks. When work the user asks for is one of this project's plan items (MCP plan_items), (main) starts it with plan_start_work, or create_worktree with plan_item, and links a den already running it with plan_link_work, so the plan shows its den; a plain create_worktree leaves the item not started. For the how-to (handing work to another agent, messaging between dens, finishing and releasing from a den), use the worktrees skill if you have it, or run `worktrees guide`.",
   };
 }
 let mockMcp: Record<string, unknown> = (() => {
@@ -1342,8 +1342,8 @@ function mockCommitOutcome(root: string, push: boolean) {
   const notes = ["Committed 3f9a1c2 on branch 'agent-instructions' (off origin/main)."];
   if (!push) {
     notes.push(r.has_origin === false
-      ? "Nothing was pushed (there is no origin remote). Review it in its place: `worktrees rules land` merges it into main, `worktrees rules abandon --yes` deletes it."
-      : "Nothing was pushed. Review it in its place: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.");
+      ? "Nothing was pushed (there is no origin remote). Review it in its den: `worktrees rules land` merges it into main, `worktrees rules abandon --yes` deletes it."
+      : "Nothing was pushed. Review it in its den: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.");
     return { branch: "agent-instructions", base: "origin/main", commit, pushed: false, pr_url: null, left_alone: [], notes };
   }
   const url = "https://github.com/demo/cautious-barnacle/pull/412";
@@ -1744,7 +1744,7 @@ function mockImageTurns(now: number, place: string, filler: number, extra = fals
       "![Design preview](.worktrees-attachments/wide-preview.svg)",
       "And the small one, by absolute path: ![Small](" + shot + ")",
       "A remote one: ![Remote logo](https://example.com/logo.png)",
-      "Outside the place: ![Secret](/etc/secret.png)",
+      "Outside the den: ![Secret](/etc/secret.png)",
       "Escaping with dots: ![Up](../other/secret.png)",
       "A link out: ![Linked](shots/linked.png)",
       "Not an image: ![Notes](notes.txt)",
@@ -1956,11 +1956,11 @@ function mockTurnsAt(repo: string, slug: string) {
     });
     t = [
       notice(now - 720, { kind: "task", status: "completed", summary: "The full test suite finished." }),
-      notice(now - 660, { kind: "peer_message", from_name: "review lane", text: "I checked the prompt parser. The test case for a long peer message should stay collapsed until someone opens it. ".repeat(4) }),
+      notice(now - 660, { kind: "peer_message", from_name: "review worker", text: "I checked the prompt parser. The test case for a long peer message should stay collapsed until someone opens it. ".repeat(4) }),
       notice(now - 600, { kind: "command", name: "model", args: "", output: "Kept model as Haiku 5.5" }),
       notice(now - 540, { kind: "shell", command: "echo shell-probe", output: "shell-probe\n".repeat(80), stderr: "" }),
       notice(now - 480, { kind: "interrupt" }),
-      notice(now - 420, { kind: "summary", text: "The earlier conversation covered the test suite and the review lane's findings. ".repeat(25) }),
+      notice(now - 420, { kind: "summary", text: "The earlier conversation covered the test suite and the review worker's findings. ".repeat(25) }),
     ];
     mockTurns.set(key, t);
     return t;
@@ -2387,7 +2387,7 @@ let mockPortFindings: Record<string, MockFinding[]> = {
     },
     {
       severity: "info", code: "port-busy", place: "messaging", path: null,
-      message: "API=3101 is already bound — expected while this place's stack is up",
+      message: "API=3101 is already bound — expected while this den's stack is up",
     },
     // Placeless and EDIT-only (the config's `future_thing` warning, as doctor
     // reports it): neither relink nor provision clears it, so the To do list
@@ -2952,7 +2952,7 @@ const mockPlanItem = (d: MockIdea, line: number, title: string) => {
   if (n < 0) throw `the plan has no item “${title}”`;
   const item = v.work![n], state = v.work_states[n];
   const there = !!item.place && !!state.place_root && !!findProject(state.place_root)?.snapshot?.places.some((p) => p.slug === item.place!.slug);
-  if (there) throw `“${title}” already has a place: ${item.place!.slug} in ${item.place!.project}`;
+  if (there) throw `“${title}” already has a den: ${item.place!.slug} in ${item.place!.project}`;
   return { item, state };
 };
 /** The mtime an outside act gives a file: later than anything before it,
@@ -3105,7 +3105,7 @@ durable _place_; a branch is work that flows through it.
 
 ## Why
 
-> A place you return to beats a directory you recreate.
+> A den you return to beats a directory you recreate.
 
 - One engine, two frontends
 - State split into **derived** and **declared**
@@ -3480,9 +3480,9 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const to = (args.under as string | null | undefined)?.trim() || null;
       if (slug === LINEAGE_MAIN) throw "(main) is the top of every project; it cannot be moved";
       const pl = places.find((p) => p.slug === slug);
-      if (!pl) throw `no such place: ${slug}`;
+      if (!pl) throw `no such den: ${slug}`;
       if (to && to !== LINEAGE_MAIN) {
-        if (!places.some((p) => p.slug === to)) throw `no such place to move it under: ${to}`;
+        if (!places.some((p) => p.slug === to)) throw `no such den to move it under: ${to}`;
         if (to === slug) throw `${slug} cannot be drawn under itself`;
         const lin = lineageOf(places);
         for (let cur: string | undefined = to, n = 0; cur && n < 64; cur = lin.get(cur)?.parent, n++)
@@ -3747,7 +3747,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     // the reports on `__mock.visits` for a check to read.
     case "note_visit": {
       const t = args.target as { kind?: string } | undefined;
-      if (!t || !["place", "chat", "idea"].includes(String(t.kind))) throw "a visit names a place, a chat or an idea conversation";
+      if (!t || !["place", "chat", "idea"].includes(String(t.kind))) throw "a visit names a den, a chat or an idea conversation";
       ((window as unknown as { __mockVisits?: unknown[] }).__mockVisits ??= []).push({ target: clone(t), dwell: args.dwell });
       return null;
     }
@@ -3823,7 +3823,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "disk_delete": {
       const path = String(args.path ?? "");
       const first = path.split("/")[0];
-      if (!path || path.startsWith("/") || path.split("/").includes("..")) throw `not a path inside the place: "${path}"`;
+      if (!path || path.startsWith("/") || path.split("/").includes("..")) throw `not a path inside the den: "${path}"`;
       if (first === ".git") throw "git's own folder is never deleted here";
       if (first === "src") throw `git tracks files in ${path}; change them with git, not here`;
       if (!findProject(args.repo)?.snapshot?.places.some((p) => p.slug === args.slug)) throw `${path} is not there any more; rescan`;
@@ -3910,7 +3910,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "plan_ask_main": {
       const owner = ws.projects.find((pv) => pv.snapshot?.places.some((p) => p.path === args.root));
       const place = owner?.snapshot?.places.find((p) => p.path === args.root);
-      if (!place || place.is_main) throw "only a place under .worktrees/ can ask (main) about its plan";
+      if (!place || place.is_main) throw "only a den under .worktrees/ can ask (main) about its plan";
       const up = owner?.snapshot?.places.some((p) => p.is_main && p.tmux_session.name === args.session && p.tmux_session.up);
       if (!up) throw `no claude running in (main)'s session ${args.session}`;
       mockAskMain.push({ slug: place.slug, session: args.session, provider: args.provider ?? null });
@@ -4221,7 +4221,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (mockPaneSelf() !== null) throw "only the main window asks this";
       mockPaneCalls.push({ cmd: "pane_open", key });
       // pane.rs's `poppable`: a place, a workspace chat or an idea, never a workspace's view.
-      if (!key.startsWith("place:") && !/^(wschat:[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}|idea:[A-Za-z0-9_-]{1,64})$/.test(key)) throw new Error("only a place, a workspace chat or an idea can pop out here");
+      if (!key.startsWith("place:") && !/^(wschat:[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}|idea:[A-Za-z0-9_-]{1,64})$/.test(key)) throw new Error("only a den, a workspace chat or an idea can pop out here");
       if (args?.title != null) mockPaneCalls.push({ cmd: "pane_title", key: String(args.title) });
       for (const [l, k] of mockPanes) if (k === key) { mockPaneTabs.get(l)?.focus(); return l; }
       const label = `pane-${++mockPaneSeq}`;
@@ -4879,7 +4879,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         mk("DESIGN.md", "Design"),
         mk("ROADMAP.md", "Roadmap"),
         mk("CHANGELOG.md", "Changelog"),
-        mk(".planning/brief.md", "live-docs — per-place documentation"),
+        mk(".planning/brief.md", "live-docs — per-den documentation"),
         // Other root-level markdown lands HERE, with the named files — not
         // below the tree. Core's `every_group_is_one_contiguous_run` is the
         // contract; the harness has to hold it or it stops being parity.
@@ -4892,7 +4892,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         // purpose — one is the shape that made the brief's exception right, and
         // it is not the shape a place driven by the planning skill has.
         mk(".planning/review-pr7.md", "Review — PR #7", ".planning"),
-        mk(".planning/live-docs/task_plan.md", "Task plan — per-place docs", ".planning/live-docs"),
+        mk(".planning/live-docs/task_plan.md", "Task plan — per-den docs", ".planning/live-docs"),
         mk(".planning/live-docs/findings.md", "Findings", ".planning/live-docs"),
         mk(".planning/live-docs/progress.md", "Progress", ".planning/live-docs"),
         mk(".planning/w5-aws-staging/task_plan.md", "Task plan — staging on AWS", ".planning/w5-aws-staging"),
@@ -4900,7 +4900,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         mk("docs/adr/0001-no-repo-supplied-argv.md", "ADR 0001 — a cloned repo never supplies argv", "docs/adr"),
         mk("docs/architecture/overview.md", "Platform overview", "docs/architecture"),
         mk("docs/architecture/message-flow.md", "Message flow", "docs/architecture"),
-        mk("docs/proposals/place-docs.md", "Proposal — per-place docs", "docs/proposals"),
+        mk("docs/proposals/place-docs.md", "Proposal — per-den docs", "docs/proposals"),
         mk("docs/proposals/project-settings.md", "Proposal — project settings", "docs/proposals"),
         // Depth THREE, under a directory that also has files of its own — the
         // tree has to nest these rather than show two sibling headers, and the
@@ -4959,7 +4959,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const briefPath = `${root}/.planning/brief.md`;
       const briefMd = `# Project status pane
 
-A fourth dock tab that says what a place is for, how far along it is, and
+A fourth dock tab that says what a den is for, how far along it is, and
 whether a Claude session is working on it — read from the files the session
 already writes.
 
@@ -4971,7 +4971,7 @@ already writes.
       const briefFields = {
         brief_path: briefPath,
         brief_title: "Project status pane",
-        brief_lead: "A fourth dock tab that says what a place is for, how far along it is, and whether a Claude session is working on it — read from the files the session already writes.",
+        brief_lead: "A fourth dock tab that says what a den is for, how far along it is, and whether a Claude session is working on it — read from the files the session already writes.",
       };
       fsFiles.set(briefPath, { content: briefMd, binary: false, mtime: Date.now() });
       const none = {
@@ -5044,7 +5044,7 @@ Expo still wants paper for large parties. See [the findings](findings.md).
 
 ## Goal
 
-Show, per place, what the place is for and how far along its plan is, from the
+Show, per den, what the den is for and how far along its plan is, from the
 files the session already writes — without the app ever writing them.
 
 ## Current Phase
@@ -5110,7 +5110,7 @@ Phase 3: Frontend pane and mock harness
       return {
         ...none, source: "plan", how_resolved: "active_plan", plan_path: planPath, plan_rel: planRel, mtime_ms: mtime,
         title: "Task Plan: Plan dock tab",
-        goal: "Show, per place, what the place is for and how far along its plan is, from the files the session already writes — without the app ever writing them.",
+        goal: "Show, per den, what the den is for and how far along its plan is, from the files the session already writes — without the app ever writing them.",
         current: "Phase 3: Frontend pane and mock harness",
         checks_done: 12, checks_total: 20,
         phases: [
@@ -5162,7 +5162,7 @@ Phase 3: Frontend pane and mock harness
         throw new Error(`${String(args.slug ?? "place")} has no documents to show`);
       }
       if (vmode === "notindexed") {
-        throw new Error(`${String(args.path ?? "?")} is not in this place's documentation index`);
+        throw new Error(`${String(args.path ?? "?")} is not in this den's documentation index`);
       }
       // The real URL form: the port, the per-launch path token, the place's
       // route segment, and the document as a FRAGMENT. The harness fakes the
@@ -5232,7 +5232,7 @@ Phase 3: Frontend pane and mock harness
       const given = String(args.path ?? "").trim();
       const outside = `outside this place: ${args.path}`;
       let rel: string;
-      if (!given || given.includes("://") || given.startsWith("data:")) throw `not a file in this place: ${args.path}`;
+      if (!given || given.includes("://") || given.startsWith("data:")) throw `not a file in this den: ${args.path}`;
       if (given.startsWith("/")) {
         if (!given.startsWith(place + "/")) throw outside;
         rel = given.slice(place.length + 1);
@@ -5543,7 +5543,7 @@ Phase 3: Frontend pane and mock harness
       if (!state.root || state.root !== args.repo) throw `“${item.project}” is not a registered project`;
       if (!String(args.brief ?? "").trim()) throw "the brief is empty: say what the agent is to do";
       const holder = findProject(state.root)?.snapshot?.places.find((p) => p.branch === args.branch);
-      if (holder) throw `the branch ${String(args.branch)} is already in the place ${holder.slug}: link that place to the item instead`;
+      if (holder) throw `the branch ${String(args.branch)} is already in the den ${holder.slug}: link that den to the item instead`;
       const r = await mockInvoke("new_place", { repo: args.repo, branch: args.branch, provider: args.provider, model: args.model }) as { ok: boolean; code: number; output: string; slug?: string };
       if (!r.slug) return { result: r, started: null, doc: null };
       let result: typeof r & { warnings?: string[] } = /Second/.test(item.title) ? { ...r, warnings: [".planning/ is not ignored by git in this repo"] } : r;
@@ -5564,7 +5564,7 @@ Phase 3: Frontend pane and mock harness
       const d = ideaById(args.id as string);
       ideaCas(d, args.expectedMtime ?? args.expected_mtime);
       const { item } = mockPlanItem(d, args.line as number, args.title as string);
-      if (!findProject(args.repo)?.snapshot?.places.some((p) => p.slug === args.slug)) throw `no place named ${String(args.slug)}`;
+      if (!findProject(args.repo)?.snapshot?.places.some((p) => p.slug === args.slug)) throw `no den named ${String(args.slug)}`;
       mockSetStarted(d, item.line, `${String(args.repo)} · ${String(args.slug)} · 2026-11-23 10:05`);
       return { ...ideaRow(d), content: d.content };
     }
@@ -6342,7 +6342,7 @@ Phase 3: Frontend pane and mock harness
           `2. **Where it ended up.** It ended ${facts.dirty_files > 0 ? `mid-edit: ${facts.dirty_files} file${plural(facts.dirty_files)} are uncommitted` : "at a clean tree"}` +
           `${facts.ahead > 0 ? `, with ${facts.ahead} commit${plural(facts.ahead)} that are not on \`${facts.base}\`` : ", with nothing ahead of the base"}` +
           `${facts.upstream ? `. The branch tracks \`${facts.upstream}\`` : ". The branch has **no upstream**, so those commits exist only on this machine"}.\n\n` +
-          `3. **What to do with it.** ${facts.ahead > 0 || facts.dirty_files > 0 ? (facts.upstream ? "The work is worth keeping but not worth reopening: get it off this machine and let the place go." : "This is the only copy of it, and the shape of the change suggests it was close.") : "Nothing here does not already exist on the base branch."}\n\n` +
+          `3. **What to do with it.** ${facts.ahead > 0 || facts.dirty_files > 0 ? (facts.upstream ? "The work is worth keeping but not worth reopening: get it off this machine and let the den go." : "This is the only copy of it, and the shape of the change suggests it was close.") : "Nothing here does not already exist on the base branch."}\n\n` +
           `**Recommend: ${facts.ahead > 0 || facts.dirty_files > 0 ? (facts.upstream ? "push-then-abandon" : "resume") : "abandon"}.**\n\n` +
           `*(canned text from the mock harness — the real command runs your repo's AI profile)*`,
         epoch: now(),
@@ -6658,7 +6658,7 @@ Phase 3: Frontend pane and mock harness
       const root = args.repo as string;
       const slug = mockLanePlace(root);
       if (slug && findProject(root)?.snapshot?.places.find((p) => p.slug === slug)?.dirty) {
-        return { ok: false, code: 1, output: "the review place has uncommitted changes — commit or discard them there first; nothing was removed:\n M README.md", warnings: [] };
+        return { ok: false, code: 1, output: "the review den has uncommitted changes — commit or discard them there first; nothing was removed:\n M README.md", warnings: [] };
       }
       if (!mockPrMerged[root]) return { ok: false, code: 1, output: "the pull request for 'agent-instructions' is OPEN, not merged — nothing was removed", warnings: [] };
       const pv = findProject(root);
@@ -6666,7 +6666,7 @@ Phase 3: Frontend pane and mock harness
       if (mockAgentRepos[root]) mockAgentRepos[root] = { ...mockAgentRepos[root], pending: null, pending_on_origin: false };
       delete mockPrMerged[root];
       emitEvent("places:changed", {});
-      return { ok: true, code: 0, output: `removed worktree ${slug}\ndeleted branch agent-instructions\nThe pull request is merged. The review place is removed; this session ends now.`, warnings: [] };
+      return { ok: true, code: 0, output: `removed worktree ${slug}\ndeleted branch agent-instructions\nThe pull request is merged. The review den is removed; this session ends now.`, warnings: [] };
     }
     case "agent_setup_fix": {
       const root = args.repo as string;
@@ -6709,7 +6709,7 @@ Phase 3: Frontend pane and mock harness
       // `git merge-file` is not here: the user's one change replayed onto the
       // new default, which is what the real merge gives for the `stale` fixture.
       if (!mockSkillEdit?.base) throw "there is no edited skill to merge";
-      const merged = MOCK_SKILL_DEFAULT.replace("Open a PR from the place.", "Open a PR from the place. Never merge it yourself.");
+      const merged = MOCK_SKILL_DEFAULT.replace("Open a PR from the den.", "Open a PR from the den. Never merge it yourself.");
       return { text: merged, conflicts: 0 };
     }
     case "agent_user_skills":
@@ -7258,7 +7258,7 @@ Phase 3: Frontend pane and mock harness
       // fallback), with its queued and last applied model switch.
       const codexDriver = harness === "codex"
         ? new URLSearchParams(location.search).get("codexdriver") === "screen"
-          ? { driver: "screen", driver_reason: "its app-server has exited: close and reopen the lane" }
+          ? { driver: "screen", driver_reason: "its app-server has exited: close and reopen the den" }
           : { driver: "app-server", switch_pending: mockSwitches.get(mockPlacePath(args.repo, args.slug))?.pending ?? null, switched: mockSwitches.get(mockPlacePath(args.repo, args.slug))?.applied ?? null }
         : {};
       return {
@@ -7275,7 +7275,7 @@ Phase 3: Frontend pane and mock harness
     case "agent_turn_text": {
       const mode = new URLSearchParams(location.search).get("turntext");
       if (mode === "slow") await sleep(1500);
-      if (mode === "fail") throw "the claude in this place has a session file Riverpup can't read";
+      if (mode === "fail") throw "the claude in this den has a session file Riverpup can't read";
       const held = mockTurnsAt(args.repo, args.slug).find((t) => mockTurnId(t) === String(args.turn_id));
       if (mode === "gone" || !held) throw "gone";
       const turn: MockTurn = clone(held);
@@ -7314,7 +7314,7 @@ Phase 3: Frontend pane and mock harness
     case "agent_tool_call": {
       const mode = new URLSearchParams(location.search).get("toolcall");
       if (mode === "slow") await sleep(1500);
-      if (mode === "fail") throw "the claude in this place has a session file Riverpup can't read";
+      if (mode === "fail") throw "the claude in this den has a session file Riverpup can't read";
       const held = mockCallInputs.get(String(args.call_id));
       if (mode === "gone" || !held) throw "gone";
       const whole = typeof held.input === "string" ? held.input : JSON.stringify(held.input, null, 2);
@@ -7490,7 +7490,7 @@ Phase 3: Frontend pane and mock harness
       consoleOnly(cmd);
       const repo = String(args.repo), slug = String(args.slug);
       const place = findProject(repo)?.snapshot?.places.find((p) => p.slug === slug);
-      if (!place) throw `no such place: ${slug}`;
+      if (!place) throw `no such den: ${slug}`;
       const live = Object.entries(place.agent_sessions ?? {}).find(([, a]) => (a as { up?: boolean }).up);
       if (!live || mockQuery.get("share") === "unnamed") throw "no agent session is running in this place, or it has not named its session yet: start it, then share";
       if (!["claude", "codex"].includes(live[0])) throw `${live[0]} sessions cannot be shared yet`;
@@ -8325,7 +8325,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 // Home resume line.
 type MockDraft = { path: string; text: string; queued: boolean };
 let drafts: MockDraft[] = [
-  { path: `${WT}/feat-redesign`, text: "make the nav overlay auto-hide on a place click", queued: false },
+  { path: `${WT}/feat-redesign`, text: "make the nav overlay auto-hide on a den click", queued: false },
   { path: `${CDV}/billing-refactor`, text: "and after that, regenerate the invoice fixtures", queued: true },
 ];
 setTimeout(() => emitEvent("sessions:drafts", { drafts }), 500);

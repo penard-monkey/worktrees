@@ -161,7 +161,7 @@ export function AgentsPage() {
             </button>
           ))}
         </div>
-        <div className="hint">Preselected for new worktrees when more than one agent is installed. Entering a place keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
+        <div className="hint">Preselected for new dens when more than one agent is installed. Entering a den keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
       </section>
     </Sec>
 
@@ -169,7 +169,7 @@ export function AgentsPage() {
       <section className="setting">
         <label>Default model</label>
         <div className="model-rows">{shown.map((h) => <ModelRow key={h} harness={h} />)}</div>
-        <div className="hint">Preselected in New worktree and Switch agent. The CLI's default leaves the choice to the agent. pi always needs one, or it asks each time.</div>
+        <div className="hint">Preselected in New den and Switch agent. The CLI's default leaves the choice to the agent. pi always needs one, or it asks each time.</div>
       </section>
     </Sec>
 
@@ -194,7 +194,7 @@ export function AgentsPage() {
           Show a Chat | Terminal switch on each agent (preview)
         </label>
         <div className="hint">
-          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each place
+          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each den
           remembers your choice. Chat shows recent turns, waiting prompts, and a message box.
           Terminal is one click away for tool output, diffs, and slash commands.
         </div>
@@ -207,16 +207,16 @@ export function AgentsPage() {
 
     <Sec id="wake-main">
       <section className="setting">
-        <label>Wake (main) for lanes</label>
+        <label>Wake (main) for workers</label>
         <label className="tier-toggle setting-check">
           <input type="checkbox" checked={settings.wake_main} data-testid="setting-wake-main"
             onChange={(e) => onChange({ wake_main: e.currentTarget.checked })} />
-          Tell an idle Claude in (main) when a lane has news
+          Tell an idle Claude in (main) when a worker has news
         </label>
         <div className="hint">
-          When a lane reports to (main), or a Codex, pi or Kimi lane stops without reporting,
+          When a worker reports to (main), or a Codex, pi or Kimi worker stops without reporting,
           Riverpup sends one line to (main)'s Claude once it is idle. It lists the message count,
-          who sent them and which lanes stopped. It never includes a message's words. Claude lanes
+          who sent them and which workers stopped. It never includes a message's words. Claude workers
           already tell (main) themselves. This works only while Riverpup is running on this
           computer, in the app or as <code>worktrees serve</code>.
         </div>
@@ -241,14 +241,14 @@ export function AgentsPage() {
 
     <Sec id="plan-usage">
       <section className="setting">
-        <label>Plan usage</label>
+        <label>Usage</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_claude}
-          onChange={(e) => onChange({ usage_claude: e.target.checked })} /> Claude plan usage</label>
+          onChange={(e) => onChange({ usage_claude: e.target.checked })} /> Claude usage</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_codex}
-          onChange={(e) => onChange({ usage_codex: e.target.checked })} /> Codex plan usage{missingHint("codex")}</label>
+          onChange={(e) => onChange({ usage_codex: e.target.checked })} /> Codex usage{missingHint("codex")}</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_kimi}
-          onChange={(e) => onChange({ usage_kimi: e.target.checked })} /> Kimi plan usage{missingHint("kimi")}</label>
-        <div className="hint">Account limits use your existing CLI sign-ins. Turning a provider off stops its usage checks. Kimi's are read by starting kimi's own local server (<code>kimi web</code>) for one request, at most every two minutes. Where the meter sits is under Layout.</div>
+          onChange={(e) => onChange({ usage_kimi: e.target.checked })} /> Kimi usage{missingHint("kimi")}</label>
+        <div className="hint">Account limits use your existing CLI sign-ins. Turning an agent off stops its usage checks. Kimi's are read by starting kimi's own local server (<code>kimi web</code>) for one request, at most every two minutes. Where the meter sits is under Layout.</div>
       </section>
     </Sec>
 

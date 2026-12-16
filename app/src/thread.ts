@@ -122,7 +122,7 @@ export function eventWords(e: ThreadEntry, ownerName: string): string | null {
     case "session_ended":
       return "The session ended. What came before stays readable; the new session is not shared.";
     case "shared_again":
-      return `${ownerName} shared the lane's new session.`;
+      return `${ownerName} shared the den's new session.`;
   }
 }
 

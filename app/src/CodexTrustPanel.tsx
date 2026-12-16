@@ -35,7 +35,7 @@ export type CodexTrustStatus = {
 /** What decided the trust of a Codex lane in the repo in focus, in words. */
 export function codexTrustText(t: CodexLaunchTrust, ownTrusted: boolean | null): string {
   switch (t.source) {
-    case "allowance": return "Allowed below: Codex lanes here start trusted, for that launch only.";
+    case "allowance": return "Allowed below: Codex workers here start trusted, for that launch only.";
     case "unspellable": return `Allowed, but not trusted: ${t.reason ?? "this path cannot be passed to Codex safely"}.`;
     default: return ownTrusted
       ? "Codex's own config already trusts this repo; nothing is passed."
@@ -70,7 +70,7 @@ export function CodexTrustSection({ status, allow }: {
   return (
     <section className="setting" data-testid="codex-trust">
       <label>Codex folder trust</label>
-      <div className="hint">Codex asks to trust every repo it has not seen, and a lane cannot answer for you. Turning a repo on makes its Codex lanes start trusted: Codex then reads the repo's <code>AGENTS.md</code> and <code>.codex/</code> config and runs without its folder prompt — so code the repo ships runs inside Codex with no question. Off for every repo until you turn it on.</div>
+      <div className="hint">Codex asks to trust every repo it has not seen, and a worker cannot answer for you. Turning a repo on makes its Codex workers start trusted: Codex then reads the repo's <code>AGENTS.md</code> and <code>.codex/</code> config and runs without its folder prompt — so code the repo ships runs inside Codex with no question. Off for every repo until you turn it on.</div>
       {status?.launch && <div className="hint" data-testid="codex-trust-source"><b>This repo:</b> {codexTrustText(status.launch, status.own_trusted)}</div>}
       {!status ? <div className="hint">reading…</div> : status.projects.length === 0
         ? <div className="hint">No registered projects yet.</div>
@@ -79,7 +79,7 @@ export function CodexTrustSection({ status, allow }: {
             <label key={p.root} className="tier-toggle setting-check" data-project={p.name}>
               <input type="checkbox" data-testid="codex-allow" checked={p.allowed}
                 onChange={(e) => allow(p.root, e.currentTarget.checked)} />
-              <span><b>{p.name}</b> — start Codex lanes trusted</span>
+              <span><b>{p.name}</b> — start Codex workers trusted</span>
             </label>
           ))}
         </div>}

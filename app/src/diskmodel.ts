@@ -116,9 +116,9 @@ export const isGone = (st: Stale, root: string, slug: string): boolean => st.gon
 export function staleWords(st: Stale, projectName: (root: string) => string): string[] {
   const w: string[] = [];
   if (st.gone.length === 1) w.push(`${st.gone[0].slug} was removed after this scan. These numbers still include it.`);
-  else if (st.gone.length > 1) w.push(`${st.gone.length} places were removed after this scan. These numbers still include them.`);
+  else if (st.gone.length > 1) w.push(`${st.gone.length} dens were removed after this scan. These numbers still include them.`);
   if (st.added.length === 1) w.push(`${st.added[0].slug} was added after this scan and is not counted.`);
-  else if (st.added.length > 1) w.push(`${st.added.length} places were added after this scan and are not counted.`);
+  else if (st.added.length > 1) w.push(`${st.added.length} dens were added after this scan and are not counted.`);
   if (st.unscanned.length === 1) w.push(`${projectName(st.unscanned[0])} has not been scanned and is not counted.`);
   else if (st.unscanned.length > 1) w.push(`${st.unscanned.length} projects have not been scanned and are not counted.`);
   return w;

@@ -20,10 +20,10 @@ export function launchTrustText(t: PiLaunchTrust, trustPath: string): string {
   switch (t.source) {
     case "shadowed": return "Launches with --no-approve: this repo's .pi/mcp.json defines its own worktrees server, which would replace the Riverpup tools. Nothing else overrides that.";
     case "allowance": return "Allowed below: launches with --approve.";
-    case "pi-trusted": return `pi's own trust applies: ${trustPath} trusts ${at}, so lanes here launch with --approve.`;
-    case "pi-untrusted": return `pi's own trust applies: ${trustPath} marks ${at} as not trusted, so lanes here launch with --no-approve. Allowing the repo below overrides it.`;
+    case "pi-trusted": return `pi's own trust applies: ${trustPath} trusts ${at}, so workers here launch with --approve.`;
+    case "pi-untrusted": return `pi's own trust applies: ${trustPath} marks ${at} as not trusted, so workers here launch with --no-approve. Allowing the repo below overrides it.`;
     case "ask": return "Neither Riverpup nor pi's trust.json decides for this repo: pi will ask.";
-    default: return "Neither Riverpup nor pi's trust.json allows this repo: lanes launch with --no-approve.";
+    default: return "Neither Riverpup nor pi's trust.json allows this repo: workers launch with --no-approve.";
   }
 }
 
@@ -210,7 +210,7 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
     arm.confirm(key, act);
   };
   const usedBy = (key: string) => (users?.key === key && users.places.length > 0 && arm.armed === key
-    ? <div className="hint" data-testid="pi-remove-users">In use by pi in {users.places.join(", ")}. A running lane keeps it until it is restarted; after that, it cannot start on it.</div> : null);
+    ? <div className="hint" data-testid="pi-remove-users">In use by pi in {users.places.join(", ")}. A running worker keeps it until it is restarted; after that, it cannot start on it.</div> : null);
   const dflt = settings.default_models.pi ?? "";
   const row = (backend: string, model: string) => models?.find((o) => o.model.backend === backend && o.model.model === model);
   const shown = new Set((hosts?.hosts ?? []).filter((h) => !(h.origin === "pi" && h.overridden)).map((h) => h.backend));
@@ -371,7 +371,7 @@ export function PiTrustSection({ pi }: { pi: PiState }) {
         ))}
       </div>
       <div className="hint">{status?.trust === "never" ? <b>Skip:</b> : "Skip:"} pi launches with --no-approve, so a repo's .pi/ extensions, settings and .agents/skills do not load. AGENTS.md and CLAUDE.md still do.</div>
-      <div className="hint">{status?.trust === "ask" ? <b>Ask:</b> : "Ask:"} pi shows its own trust prompt, whose highlighted choice is Trust. The place's dot shows it as waiting, and nothing is typed into it for you.</div>
+      <div className="hint">{status?.trust === "ask" ? <b>Ask:</b> : "Ask:"} pi shows its own trust prompt, whose highlighted choice is Trust. The den's dot shows it as waiting, and nothing is typed into it for you.</div>
       <div className="hint">Either way, a folder pi itself already trusts (its own trust.json, e.g. from "Trust parent folder") launches with --approve, and one pi marks as not trusted with --no-approve.</div>
       <EnvLine origin={status?.trust_origin} outranks="control" />
       {status?.launch && <div className="hint" data-testid="pi-trust-source"><b>This repo:</b> {launchTrustText(status.launch, status.pi_trust_path ?? "trust.json")}</div>}
@@ -380,9 +380,9 @@ export function PiTrustSection({ pi }: { pi: PiState }) {
         <div className="ver-row" key={r}><code>{r}</code>
           <button className={"ctrl sm danger" + (arm.armed === r ? " armed" : "")} data-testid="pi-revoke"
             onClick={() => arm.confirm(r, () => allow(r, false))}>{arm.armed === r ? "Revoke — sure?" : "Revoke"}</button></div>
-      ))}</div> : <div className="hint">None. pi lanes in an allowed repo launch with --approve and load its own resources — code from that repo runs inside pi.</div>}
-      {arm.armed && <div className="hint">A pi lane in that repo launches with --no-approve from its next start.</div>}
-      <div className="hint">Allowed means: the repo's pi extensions, skills and .pi/mcp.json servers run with no prompt when a lane starts. .pi/mcp.json comes with each BRANCH while the allowance covers the whole repo, so a branch you check out — a fork's PR included — brings its own. One that defines a worktrees server is never approved.</div>
+      ))}</div> : <div className="hint">None. pi workers in an allowed repo launch with --approve and load its own resources — code from that repo runs inside pi.</div>}
+      {arm.armed && <div className="hint">A pi worker in that repo launches with --no-approve from its next start.</div>}
+      <div className="hint">Allowed means: the repo's pi extensions, skills and .pi/mcp.json servers run with no prompt when a worker starts. .pi/mcp.json comes with each BRANCH while the allowance covers the whole repo, so a branch you check out — a fork's PR included — brings its own. One that defines a worktrees server is never approved.</div>
       {status?.repo_root && !status.repo_allowed && (
         <div className="ver-actions">
           <button className="ctrl sm" data-testid="pi-allow-repo" onClick={() => allow(status.repo_root!, true)}>

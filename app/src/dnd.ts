@@ -99,7 +99,7 @@ export function landingNote(target: Tier, lands: Tier): string | null {
   if (lands === "active")
     return `still Active — the tmux session is running. Close it to reach ${TIER_LABEL[target]}.`;
   if (target === "idle")
-    return `Idle is derived from when a place was last opened — this one reads ${TIER_LABEL[lands]}.`;
+    return `Idle is derived from when a den was last opened — this one reads ${TIER_LABEL[lands]}.`;
   return `landed in ${TIER_LABEL[lands]}.`;
 }
 

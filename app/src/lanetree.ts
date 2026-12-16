@@ -231,6 +231,6 @@ export function laneLines(
   if (lin.reports_to && (lin.reports_to === chat || lin.reports_to === idea)) out.push("reports to it");
   else if (lin.reports_to && lin.reports_to !== (lin.parent ?? "(main)")) out.push(`reports to ${lin.reports_to}`);
   const n = lin.started?.length ?? 0;
-  if (n) out.push(`started ${n} lane${n === 1 ? "" : "s"}`);
+  if (n) out.push(`started ${n} nest${n === 1 ? "" : "s"}`);
   return out;
 }

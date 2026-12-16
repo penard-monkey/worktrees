@@ -61,7 +61,7 @@ The media box and the two apps that run on it.
 ${o.naming ? `- Roles are named for what they read. → [note](${o.naming})\n` : ""}${o.storage ? `- Media lives on the NAS, never in a container. → [note](${o.storage})\n` : ""}${o.edited ? "- Deploys go out on Fridays. See [how we work](notes/2026-11-19-how-we-work.md).\n" : ""}
 ## How we work here
 
-One place per branch. Work is proposed in the plan.
+One den per branch. Work is proposed in the plan.
 
 ## Open
 
@@ -125,7 +125,7 @@ function seed(ws: string, noteFor: NoteFor): Mem {
     set("MEMORY.md", INDEX(ws, { storage }));
   });
   at(0.2, "Edited: MEMORY.md, files/rack.svg, notes/2026-11-19-how-we-work.md and 1 more", "edit", (set) => {
-    set("notes/2026-11-19-how-we-work.md", "# How we work\n\nOne place per branch, and nothing merges on a Friday afternoon.\n");
+    set("notes/2026-11-19-how-we-work.md", "# How we work\n\nOne den per branch, and nothing merges on a Friday afternoon.\n");
     set("MEMORY.md", INDEX(ws, { storage, edited: true }));
     set("topics/nas-layout.md", NAS("four 8 TB disks", storage));
     set("files/rack.svg", null, rack("#e06c75"));

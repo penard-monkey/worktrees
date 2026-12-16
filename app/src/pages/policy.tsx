@@ -26,7 +26,7 @@ import { Page, Sec, useSheet } from "./kit";
 /** The line a Full access click must be confirmed against (§6 item 3): the one
  *  control that widens what an agent may do on the machine gets the friction
  *  the other two do not need. */
-export const FULL_ACCESS_CONFIRM = "Full access: every Codex lane this computer launches runs with no prompts and no sandbox.";
+export const FULL_ACCESS_CONFIRM = "Full access: every Codex worker this computer launches runs with no prompts and no sandbox.";
 
 /** Codex → Permissions. HOST policy, not a setting of this client: the host
  *  keeps it (`host-policy.json`) and decides every lane it launches, so the
@@ -118,7 +118,7 @@ function CodexPermissionsSection({ onFail, onMirror }: { onFail: (e: unknown) =>
 }
 
 /** The line a Never Ask click must be confirmed against, as Full access is. */
-export const NEVER_ASK_CONFIRM = "Never Ask: every Kimi lane this computer launches runs every command without asking, with no sandbox.";
+export const NEVER_ASK_CONFIRM = "Never Ask: every Kimi worker this computer launches runs every command without asking, with no sandbox.";
 
 /** Agent policy → Kimi permissions: kimi's own three modes, HOST policy like
  *  Codex's (`host-policy.json`), read back after every set, newest read wins.
@@ -175,7 +175,7 @@ function KimiPermissionsSection({ onFail }: { onFail: (e: unknown) => void }) {
       </div>
       {arm.armed && <div className="hint confirm-line" data-testid="kimi-never-confirm">{NEVER_ASK_CONFIRM} Click again to confirm.</div>}
       {([
-        ["ask", "Always Ask", "Kimi asks before every command that is not read-only. It edits files in the place without asking."],
+        ["ask", "Always Ask", "Kimi asks before every command that is not read-only. It edits files in the den without asking."],
         ["ask-when-needed", "Ask When Needed", "routine edits and commands run. Kimi still asks for rm -rf, power-off and disk commands, .git internals, secret files, questions and plans."],
         ["never-ask", "Never Ask", "everything runs; only a plan in plan mode waits for you."],
       ] as const).map(([m, label, line]) => (

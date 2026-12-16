@@ -59,7 +59,7 @@ export function LaneShareBar({ repo, slug, harness, up }: { repo: string; slug: 
               </span>
             ))}
             {ended && (
-              <button className="ctrl sm" data-track="share-again" disabled={!up} title={up ? undefined : "No agent is running in this lane"} onClick={() => setDialog({ mode: "again", share: sh })}>
+              <button className="ctrl sm" data-track="share-again" disabled={!up} title={up ? undefined : "No agent is running in this den"} onClick={() => setDialog({ mode: "again", share: sh })}>
                 Share again
               </button>
             )}
@@ -623,7 +623,7 @@ function AgainDialog({ s, share, onClose }: { s: SharesState; share: Share; onCl
       <button className="ctrl" onClick={onClose}>Cancel</button>
       <button className="enter-btn" disabled={busy} onClick={go}>{busy ? "Sharing…" : "Share again"}</button>
     </>}>
-      <div className="ra-line">The session this lane shared is not the one running here now. Share again binds the session running here now, with the same guests.</div>
+      <div className="ra-line">The session this den shared is not the one running here now. Share again binds the session running here now, with the same guests.</div>
       <div className="ls-warn" role="note">{shareWarning(namesOf(s, share))}</div>
       <div className="ra-note">The ended session stays readable beside it, as it was when it ended.</div>
       {err && <div className="ra-err" role="alert">{err}</div>}
@@ -671,7 +671,7 @@ function ManageDialog({ s, share: first, onClose, onAdd }: { s: SharesState; sha
       <div className="ra-line">
         {share.binding?.state === "active"
           ? `Shared since ${new Date(share.binding.bound_at * 1000).toLocaleString()}. Everything this session prints is readable to the guests let in.`
-          : "The session ended: guests read it as it was, with no new turns. Share again on the lane binds the session running now."}
+          : "The session ended: guests read it as it was, with no new turns. Share again on the den binds the session running now."}
         {share.ended.length > 0 && ` ${share.ended.length} earlier ${share.ended.length === 1 ? "session stays" : "sessions stay"} readable too.`}
       </div>
       <ul className="ls-guests">
@@ -717,7 +717,7 @@ export function LaneThread({ repo, slug, session, up, askNote, onNeverAsk }: {
         refresh={s.tick}
         pollMs={10_000}
         title={<>Thread · {joinNames(namesOf(s, share))}</>}
-        banner={ended ? "The shared session ended. Guests read it as it was; Share again on the lane to share the new one." : null}
+        banner={ended ? "The shared session ended. Guests read it as it was; Share again on the den to share the new one." : null}
         select={{
           picked: picked ?? new Set(),
           toggle: (seq) => setPicked((cur) => {
@@ -992,7 +992,7 @@ export function ShareAlerts() {
  *  `live` null: not known yet (no snapshot), so the Share is offered and the
  *  host decides. */
 export function requestWords(r: Pick<ShareRequest, "project">, live: boolean | null, shared: boolean): { why: string | null; share: boolean; letIn: boolean } {
-  if (r.project === null) return { why: "It is not a place this host shows.", share: false, letIn: false };
+  if (r.project === null) return { why: "It is not a den this host shows.", share: false, letIn: false };
   if (shared) return { why: "It is shared already.", share: false, letIn: true };
   if (live === false) return { why: "It has no live session: start its agent there, then share it.", share: false, letIn: false };
   return { why: null, share: true, letIn: false };

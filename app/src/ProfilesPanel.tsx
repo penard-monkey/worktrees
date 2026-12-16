@@ -495,7 +495,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
                 checked={!!draft.worktrees_mcp && !!draft.worktrees_mcp_mutations}
                 onChange={(e) => patch({ worktrees_mcp_mutations: e.target.checked })}
               />
-              …with its mutating tools too (create, close and remove worktrees) — what an orchestrating session needs
+              …with its mutating tools too (create, close and remove dens) — what an orchestrating session needs
             </label>
             <label className="setting-check">
               <input

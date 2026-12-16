@@ -450,7 +450,7 @@ export function UpdatesPage() {
         <div className="hint">
           {plan.pinnable
             ? <>For when a release breaks something. Installs the app{update?.cli_version && !update.cli_link ? " and the CLI" : ""} at
-              that version and relaunches, in the order Update uses; “Update” brings you back to the latest. Your places and settings are kept.</>
+              that version and relaunches, in the order Update uses; “Update” brings you back to the latest. Your dens and settings are kept.</>
             : "This window cannot install a release over its app (see Version above); the by-hand route below works in any terminal."}
         </div>
         <ManualInstall

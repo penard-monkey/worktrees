@@ -102,7 +102,7 @@ impl Item {
 const ITEMS: &[Item] = &[
     chord("settings", "Settings…", "Cmd+,", ",", "Comma"),
     act("updates", "Check for Updates…"),
-    chord("new-worktree", "New Worktree…", "Cmd+N", "n", "KeyN"),
+    chord("new-worktree", "New Den…", "Cmd+N", "n", "KeyN"),
     chord("new-terminal", "New Terminal", "Cmd+T", "t", "KeyT"),
     act("add-project", "Add Project…"),
     act("new-idea", "New Idea").scope(Scope::Ideas),

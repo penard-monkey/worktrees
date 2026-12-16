@@ -339,16 +339,16 @@ export function attachWords(err: string, name: string, scope: "workspace" | "ide
   }
   if (err.startsWith(`${ATTACH_ERR.size}: `)) return { line: `Not attached: ${shown} is over the ${sizeWords(Number(detail(ATTACH_ERR.size)))} limit.` };
   if (err.startsWith(`${ATTACH_ERR.files}: `)) {
-    return { line: `Not attached: this place already holds ${detail(ATTACH_ERR.files)} attachments. Each is removed after 7 days.` };
+    return { line: `Not attached: this den already holds ${detail(ATTACH_ERR.files)} attachments. Each is removed after 7 days.` };
   }
   if (err.startsWith(`${ATTACH_ERR.bytes}: `)) {
-    return { line: `Not attached: this place’s attachments already take ${sizeWords(Number(detail(ATTACH_ERR.bytes)))}. Each is removed after 7 days.` };
+    return { line: `Not attached: this den’s attachments already take ${sizeWords(Number(detail(ATTACH_ERR.bytes)))}. Each is removed after 7 days.` };
   }
   if (err.startsWith(`${ATTACH_ERR.budget}: `)) return { line: `Not attached: too much was uploaded too quickly. Try again in ${detail(ATTACH_ERR.budget)} s.` };
   if (err === ATTACH_ERR.unsafe) {
     if (scope === "workspace") return { line: "Not attached: this workspace’s memory/files folder isn’t safe to write to.", terminal: true };
     if (scope === "idea") return { line: "Not attached: this conversation’s files folder isn’t safe to write to.", terminal: true };
-    return { line: "Not attached: this place’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
+    return { line: "Not attached: this den’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
   }
   return { line: `Not attached: ${err}` };
 }

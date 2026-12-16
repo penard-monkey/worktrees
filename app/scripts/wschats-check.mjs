@@ -166,7 +166,7 @@ eq("…a document, the rules, and what this build does not know", [...["unlinked
   const rows = W.chatRows([chat("a"), chat("b")], live);
   eq("a live chat carries its unread count; an ended one shows none", rows.map((r) => [r.chat.id, r.unread]), [["a", 2], ["b", 0]]);
   eq("an older engine's push has none", W.chatRows([chat("a")], ev({ live: ["s~a"] }))[0].unread, 0);
-  eq("the mark's words", W.unreadWords(1), "1 message from lanes, not read yet. The chat reads them when it checks its messages.");
+  eq("the mark's words", W.unreadWords(1), "1 message from workers, not read yet. The chat reads them when it checks its messages.");
 }
 
 // ── a chat with no worktrees MCP server says so ──

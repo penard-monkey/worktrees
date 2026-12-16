@@ -50,7 +50,7 @@ export const PRESET_KEY_LABEL: Record<PresetKey, string> = {
   main_guard: "Claude in (main)",
   pi_trust: "pi project trust",
   cross_project: "Other projects",
-  quota_gate: "Plan limits",
+  quota_gate: "Usage limits",
   quota_weekly_pct: "Weekly threshold",
   max_live_agents: "Live agents",
 };
@@ -75,8 +75,8 @@ export function presetWords(key: PresetKey, v: PresetValues): string {
     case "main_guard": return v.main_guard ? "Guarded" : "Not guarded";
     case "pi_trust": return v.pi_trust === "ask" ? "Let pi ask" : "Skip repo resources";
     case "cross_project": return ({ off: "Off", read: "Read", full: "Full" } as Record<string, string>)[v.cross_project] ?? v.cross_project;
-    case "quota_gate": return v.quota_gate ? "Stop on a nearly spent plan" : "No check";
-    case "quota_weekly_pct": return !v.quota_gate ? "—" : v.quota_weekly_pct === null ? "The provider's warning" : `${v.quota_weekly_pct}% used`;
+    case "quota_gate": return v.quota_gate ? "Stop near a usage limit" : "No check";
+    case "quota_weekly_pct": return !v.quota_gate ? "—" : v.quota_weekly_pct === null ? "The agent's warning" : `${v.quota_weekly_pct}% used`;
     case "max_live_agents": return v.max_live_agents === null ? "This machine's default" : v.max_live_agents === 0 ? "No cap" : `${v.max_live_agents}`;
   }
 }

@@ -60,10 +60,12 @@ const sheetOrder = M.PAGES.flatMap((p) => M.SECTIONS.filter((s) => s.page === p.
 {
   const before = bad;
   if (index.map((d) => d.id).join() !== sheetOrder.join()) fail("the index is not in sheet order (the rail's, top to bottom)");
-  // name prefix, in sheet order: Agents › Plan usage, Agent policy › Plan
-  // limits, Projects › Planning — ahead of every synonym ("plan meter", "plan files").
-  eq(find("plan", all).slice(0, 3).map((h) => [h.id, h.rank]),
-    [["plan-usage", "name"], ["plan-limits", "name"], ["planning", "name"]], "\"plan\": the three labels that start with it come first");
+  // Planning keeps its name. Subscription settings still match old searches.
+  eq(find("plan", all).slice(0, 1).map((h) => [h.id, h.rank]),
+    [["planning", "name"]], "planning comes before synonyms");
+  for (const [q, id] of [["plan usage", "plan-usage"], ["plan limits", "plan-limits"], ["place", "place-sort"], ["worktree", "place-sort"], ["den", "place-sort"]]) {
+    if (!find(q, all).some((h) => h.id === id)) fail(q + " should find " + id);
+  }
   // label word > synonym: the four MCP servers' labels hold "server"; the
   // agents' Connections only has it as a keyword ("mcp server").
   eq(find("server", all).map((h) => [h.id, h.rank]),

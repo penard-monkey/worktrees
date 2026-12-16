@@ -60,11 +60,11 @@ export type McpOutcome = { ok: boolean; output: string; status: McpStatus };
 function verdict(s: McpStatus): { tone: "ok" | "warn" | "off"; line: string } {
   switch (s.state) {
     case "installed":
-      return { tone: "ok", line: "Connected — Claude can create, inspect and close worktrees here." };
+      return { tone: "ok", line: "Connected — Claude can create, inspect and close dens here." };
     case "read-only":
       return {
         tone: "warn",
-        line: "Connected, but read-only. Claude can look at your worktrees and cannot create or close one.",
+        line: "Connected, but read-only. Claude can look at your dens and cannot create or close one.",
       };
     case "stale":
       return {
@@ -79,7 +79,7 @@ function verdict(s: McpStatus): { tone: "ok" | "warn" | "off"; line: string } {
     case "elsewhere":
       return { tone: "ok", line: `Already configured (${s.found_in.join(", ")}) — nothing to do.` };
     case "absent":
-      return { tone: "off", line: "Not set up. Claude has no way to drive your worktrees directly." };
+      return { tone: "off", line: "Not set up. Claude has no way to drive your dens directly." };
     case "cli-missing":
       return {
         tone: "off",
@@ -174,7 +174,7 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
         {status.state === "absent" && <span className="upd-tag">not set up</span>}
       </label>
       <div className="hint">
-        Lets a Claude session manage worktrees as tools — list them, read their status, create and close
+        Lets a Claude session manage dens as tools — list them, read their status, create and close
         them — instead of driving git by hand. Installed once, for every project: the server works out
         which repo it is in from the session's directory.
       </div>
@@ -191,7 +191,7 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
           </div>
           <div className="ver-row">
             tools <b>{status.user.mutations ? "read + write" : "read-only"}</b>
-            {status.user.mutations && " — create, close and remove worktrees"}
+            {status.user.mutations && " — create, close and remove dens"}
           </div>
         </div>
       )}
@@ -200,14 +200,14 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
         <>
           <label className="tier-toggle setting-check">
             <input type="checkbox" checked={mutations} onChange={(e) => setMutations(e.currentTarget.checked)} />
-            Let Claude create and close worktrees
+            Let Claude create and close dens
           </label>
           {/* Said plainly, because the guard is thinner than it looks: the
               destructive tools ask for a `confirm: true` argument, and the model
               is the one that sets it. What actually holds is that it happens in
               a pane you are watching. */}
           <div className="hint">
-            Unticked, Claude can only read. Ticked, it can also create worktrees and close or remove them —
+            Unticked, Claude can only read. Ticked, it can also create dens and close or remove them —
             removing one discards uncommitted work in it. Turn this off if you want to watch before you trust it.
           </div>
         </>

@@ -118,7 +118,7 @@ eq("no lanes, no sentence", handoffLine([], "y"), null);
 // 13. The header lines (§8).
 const d = () => "25 Nov";
 eq("adopted lane", laneLines({ starter: { place: "combined", at: 1 }, under: { place: "(main)", at: 2, by: "(main)" }, reports_to: "combined", started: ["probe"] }, () => false, d),
-  ["started by combined", "moved to top level by (main), 25 Nov", "reports to combined", "started 1 lane"]);
+  ["started by combined", "moved to top level by (main), 25 Nov", "reports to combined", "started 1 nest"]);
 eq("closed starter, reports further up", laneLines({ starter: { place: "s", at: 1 }, parent: "s", reports_to: "(main)" }, (x) => x === "s", d),
   ["started by s (closed)", "reports to (main)"]);
 eq("handed lane", laneLines({ starter: { place: "gone", at: 1, removed: true }, handed_to: { place: "a", at: 2 }, parent: "a", reports_to: "a" }, () => false, d),

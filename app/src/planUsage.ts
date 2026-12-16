@@ -89,20 +89,20 @@ export function stripLimits(info: PlanUsage, now: number): PlanLimit[] {
 // No words for `missing_cli` below: `usageShown` keeps that state off every
 // surface, so a label for it would only be a way back in.
 export const stateLabel = (info: PlanUsage) => ({ checking: "checking...", signed_out: "sign in",
-  unsupported_auth: "plan unavailable", stale: "stale" }[info.state]
+  unsupported_auth: "usage unavailable", stale: "stale" }[info.state]
   ?? (info.state === "ready" && info.limits.length ? "details" : "unavailable"));
 export function detailMessage(info: PlanUsage): string {
   switch (info.state) {
     case "checking": return "Checking usage...";
     case "signed_out": return info.provider === "kimi" ? "Not signed in. Run `kimi login`, then return here."
       : "Not signed in. Sign in through the Codex CLI, then return here.";
-    case "unsupported_auth": return "This Codex login does not provide ChatGPT plan usage to this meter.";
+    case "unsupported_auth": return "This Codex login does not provide ChatGPT usage to this meter.";
     case "stale": return info.source === "statusline" ? "Statusline snapshot."
       : info.source === "cached" ? "Could not refresh. Showing the last reading." : "Awaiting updated windows.";
     case "unavailable": return info.reason === "not_loopback" ? "kimi's server was reachable from the network, so it was not asked."
       : info.reason === "unexpected_host" ? "kimi's server reported an address that is not this machine's loopback, so it was not asked."
-      : info.reason === "unsupported_protocol" ? "This Codex version cannot provide plan usage."
-      : info.reason === "no_limits" ? "No plan-limit windows were reported." : "Could not read usage.";
+      : info.reason === "unsupported_protocol" ? "This Codex version cannot provide usage."
+      : info.reason === "no_limits" ? "No usage windows were reported." : "Could not read usage.";
     default: return "";
   }
 }
@@ -139,6 +139,6 @@ export const usageCliMissing = (info: PlanUsage[] | null | undefined, provider: 
  *  included, so it points at the checkboxes instead. */
 export function emptyUsageMessage(info: PlanUsage[]): string {
   if (info.some(i => i.state === "checking")) return "Checking usage...";
-  return info.length && info.every(cliMissing) ? "No agent chosen under Settings → Agents → Plan usage is installed."
-    : "No plan usage to show.";
+  return info.length && info.every(cliMissing) ? "No agent chosen under Settings → Agents → Usage is installed."
+    : "No usage to show.";
 }

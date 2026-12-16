@@ -42,7 +42,7 @@ export type KimiStatus = {
 };
 
 const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
-  mutations: "Connected — kimi lanes can report, wait for and message other places, and create or close worktrees.",
+  mutations: "Connected — kimi workers can report, wait for and message other dens, and create or close dens.",
   "read-only": "Connected with read-only tools.",
   off: "Not connected to kimi.",
   "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
@@ -52,9 +52,9 @@ const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
 /** What decided the trust of a kimi lane in the repo in focus, in words. */
 export function kimiTrustText(t: KimiLaunchTrust): string {
   switch (t.source) {
-    case "allowance": return "Allowed below: kimi lanes here start trusted, for that launch only.";
-    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Riverpup's own would answer a trusted lane (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
-    default: return "kimi asks, once per place: \"Trust this folder?\". The place's dot shows it as waiting until you answer it in the terminal.";
+    case "allowance": return "Allowed below: kimi workers here start trusted, for that launch only.";
+    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
+    default: return "kimi asks, once per den: \"Trust this folder?\". The den's dot shows it as waiting until you answer it in the terminal.";
   }
 }
 
@@ -90,7 +90,7 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
   const fromEnv = status?.source === "env";
   return <section className="setting" data-focus={focusId} data-testid="kimi-mcp">
     <label>Riverpup tools</label>
-    <div className="hint">Connect the Riverpup tools to kimi lanes, the same server Claude, Codex and pi use.</div>
+    <div className="hint">Connect the Riverpup tools to kimi workers, the same server Claude, Codex and pi use.</div>
     <div className="hint" data-testid="kimi-mcp-state">{status ? MCP_VERDICT[status.state] : "Checking…"}</div>
     {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">WORKTREES_KIMI_MCP is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
     {status && status.state !== "kimi-missing" && <>
@@ -106,8 +106,8 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
           onClick={() => arm.confirm("off", () => void set("off"))}>{arm.armed ? "Disconnect — sure?" : "Disconnect"}</button>}
         {offerPending && onSilenceOffer && <button className="mcp-dismiss" onClick={onSilenceOffer}>Stop suggesting this</button>}
       </div>
-      {arm.armed && <div className="hint">Every kimi lane loses the Riverpup tools at its next launch.</div>}
-      <div className="hint">kimi has no setting Riverpup can add a server to without editing kimi's own files, so each kimi launch writes it into the place itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
+      {arm.armed && <div className="hint">Every kimi worker loses the Riverpup tools at its next launch.</div>}
+      <div className="hint">kimi has no setting Riverpup can add a server to without editing kimi's own files, so each kimi launch writes it into the den itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
       <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>worktrees mcp --install --ai kimi [--read-only]</code>.</div>
     </>}
   </section>;
@@ -192,15 +192,15 @@ export function KimiTrustSection({ status, allow }: {
     <section className="setting" data-testid="kimi-trust">
       <label>Kimi</label>
       <label className="sub">Folder trust</label>
-      <div className="hint">kimi asks to trust every folder it has not seen, and every place is a new folder. Answering "Trust and continue" lets the repo's <code>.mcp.json</code> start its servers inside kimi.</div>
+      <div className="hint">kimi asks to trust every folder it has not seen, and every den is a new folder. Answering "Trust and continue" lets the repo's <code>.mcp.json</code> start its servers inside kimi.</div>
       {status?.launch && <div className="hint" data-testid="kimi-trust-source"><b>This repo:</b> {kimiTrustText(status.launch)}</div>}
       <label className="sub">Allowed repos</label>
       {status?.allowed.length ? <div className="ver-rows">{status.allowed.map((r) => (
         <div className="ver-row" key={r}><code>{r}</code>
           <button className={"ctrl sm danger" + (arm.armed === r ? " armed" : "")} data-testid="kimi-revoke"
             onClick={() => arm.confirm(r, () => allow(r, false))}>{arm.armed === r ? "Revoke — sure?" : "Revoke"}</button></div>
-      ))}</div> : <div className="hint">None. kimi lanes in an allowed repo start trusted, with no prompt — code from that repo's MCP servers runs inside kimi.</div>}
-      {arm.armed && <div className="hint">A kimi lane in that repo asks "Trust this folder?" again from its next start.</div>}
+      ))}</div> : <div className="hint">None. kimi workers in an allowed repo start trusted, with no prompt — code from that repo's MCP servers runs inside kimi.</div>}
+      {arm.armed && <div className="hint">A kimi worker in that repo asks "Trust this folder?" again from its next start.</div>}
       {status?.repo_root && !status.repo_allowed && (
         <div className="ver-actions">
           <button className="ctrl sm" data-testid="kimi-allow-repo" onClick={() => allow(status.repo_root!, true)}>

@@ -99,7 +99,7 @@ function IdeasCard(props: WsParts) {
 }
 
 const placeWords = (p: WsProjectRow): string =>
-  [`${p.places} place${p.places === 1 ? "" : "s"}`, p.waiting ? `${p.waiting} waiting on you` : "", p.working ? `${p.working} working` : ""].filter(Boolean).join(" · ");
+  [`${p.places} den${p.places === 1 ? "" : "s"}`, p.waiting ? `${p.waiting} waiting on you` : "", p.working ? `${p.working} working` : ""].filter(Boolean).join(" · ");
 
 function ProjectsCard(props: { projects: WsProjectRow[]; takeOut(root: string): void; addProject(e: React.MouseEvent): void }) {
   return (
