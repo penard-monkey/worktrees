@@ -23,7 +23,7 @@ reads the logs afterwards.
 
 Run on macOS 27.0 in `sandbox.sh --app` (tauri dev, so the page origin was
 `http://localhost:1420`), on an isolated tmux server, with
-`WORKTREES_SERVE_BIN` pointing at this branch's release CLI. There were
+`RIVERPUP_SERVE_BIN` pointing at this branch's release CLI. There were
 0 `[panic]` lines in app.log and serve.log.
 
 | Step | app.log says | Result |
@@ -36,7 +36,7 @@ Run on macOS 27.0 in `sandbox.sh --app` (tauri dev, so the page origin was
 
 ### Automatic reconnection, verified the same way (2026-10-21)
 
-Same setup, with `WORKTREES_SERVE_BIN` pointing at a stand-in that runs the
+Same setup, with `RIVERPUP_SERVE_BIN` pointing at a stand-in that runs the
 branch's release CLI unless a flag file exists (3c's script). No click was
 made. There were 0 `[panic]` and 0 `[error]` lines in the bytes appended to
 app.log and serve.log.
@@ -72,11 +72,11 @@ app/scripts/sandbox.sh --app        # builds the CLI, launches tauri dev under t
 Keep two terminals open on the logs, reading only what is appended from now on:
 
 ```sh
-tail -n0 -F ~/Library/Logs/net.casadelvalle.worktrees.sbx/app.log
-tail -n0 -F ~/.cache/worktrees/serve.log        # every line carries the writing serve's pid
+tail -n0 -F ~/Library/Logs/net.casadelvalle.riverpup.sbx/app.log
+tail -n0 -F ~/.cache/riverpup/serve.log        # every line carries the writing serve's pid
 ```
 
-`serve.json` lives in `~/Library/Application Support/net.casadelvalle.worktrees.sbx/`.
+`serve.json` lives in `~/Library/Application Support/net.casadelvalle.riverpup.sbx/`.
 Its `pid` is the serve to watch. The token is in that file too; do not paste
 the file anywhere.
 
@@ -167,10 +167,10 @@ T=/tmp/claude-$(id -u)/ar; mkdir -p "$T"
 cat > "$T/serve-bin" <<EOF
 #!/bin/sh
 [ -e "$T/crash" ] && { echo "stand-in serve: exiting at once" >&2; exit 1; }
-exec "$PWD/target/release/worktrees" "\$@"
+exec "$PWD/target/release/riverpup" "\$@"
 EOF
 chmod 755 "$T/serve-bin"
-WORKTREES_SERVE_BIN="$T/serve-bin" app/scripts/sandbox.sh --app   # sandbox.sh keeps a preset value
+RIVERPUP_SERVE_BIN="$T/serve-bin" app/scripts/sandbox.sh --app   # sandbox.sh keeps a preset value
 ```
 
 1. Wait more than a minute after launch, then `touch "$T/crash"` and
@@ -185,7 +185,7 @@ WORKTREES_SERVE_BIN="$T/serve-bin" app/scripts/sandbox.sh --app   # sandbox.sh k
 - The banner turns red: "Disconnected from the engine. worktrees serve was
   started 3 times in the last 60 s and did not stay up, so the app has stopped
   starting it. Last: worktrees serve exited before it was ready … Its log:
-  ~/.cache/worktrees/serve.log".
+  ~/.cache/riverpup/serve.log".
 - `rm "$T/crash"`, then press **Reconnect now**: one `started serve … on
   request`, and the app is back.
 
@@ -214,10 +214,10 @@ minimised, then one `automatic retry 1` line the moment it is visible again.
 From the repo root, with the app quit:
 
 ```sh
-R=$PWD CFG="$HOME/Library/Application Support/net.casadelvalle.worktrees.sbx"
+R=$PWD CFG="$HOME/Library/Application Support/net.casadelvalle.riverpup.sbx"
 ( eval "$(app/scripts/sandbox.sh)"   # the sandbox's XDG dirs and prefix, so serve reads its registry
   nohup python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
-    "$R/target/release/worktrees" serve --config-dir "$CFG" --allow-origin http://localhost:1420 \
+    "$R/target/release/riverpup" serve --config-dir "$CFG" --allow-origin http://localhost:1420 \
     >/dev/null 2>&1 </dev/null & )
 ```
 

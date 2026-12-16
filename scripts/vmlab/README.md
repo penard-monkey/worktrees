@@ -58,7 +58,7 @@ A run takes about ten minutes with the install; the owner VM's reboot is under a
    and snapshots the thread and the shared turns.
 3. **Captures** every `capture_every_s` (5 s) of every VM, beside the
    per-intent ones, as half-size JPEGs in `shots/` with `shots/index.jsonl`.
-4. **Collect**: both VMs' `~/.cache/worktrees/serve.log` and `audit.jsonl`
+4. **Collect**: both VMs' `~/.cache/riverpup/serve.log` and `audit.jsonl`
    from the run's start, the thread and the turns as last seen (a stop
    deletes the thread, so they are snapshotted before it), the driver's log.
 
@@ -116,7 +116,7 @@ in points. `linux`: xdotool inside the logged-in GNOME session through
 borrows DISPLAY, WAYLAND_DISPLAY, the D-Bus address and mutter's XAUTHORITY from
 `gsd-xsettings`), coordinates in pixels (a capture is 1:1), the app maximized
 and started by `lin-launch-app.sh`. Its config dir is
-`~/.config/net.casadelvalle.worktrees`. Clipboard checks need `xclip`.
+`~/.config/net.casadelvalle.riverpup`. Clipboard checks need `xclip`.
 
 UI files name one section per person and role: `<person>_host` (their own
 share) and `<person>_guest` (reading someone else's). `ui/v1.toml`'s

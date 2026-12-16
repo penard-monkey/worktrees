@@ -171,7 +171,7 @@
         </p>
         <ul class="ticks">
           <li><code>worktrees open</code> from a terminal applies the same profile the app would</li>
-          <li><code>WORKTREES_PROFILE=none</code> opts a single launch out</li>
+          <li><code>RIVERPUP_PROFILE=none</code> opts a single launch out</li>
           <li>The picker disables itself if an environment variable already decided</li>
         </ul>
         <div class="note">
@@ -343,7 +343,7 @@
     <div class="cards">
       <div class="card">
         <h4>Profiles</h4>
-        <p><code>~/.config/worktrees/profiles.json</code> is plain JSON, hand-editable, and read by
+        <p><code>~/.config/riverpup/profiles.json</code> is plain JSON, hand-editable, and read by
           both the CLI and the app.</p>
       </div>
       <div class="card">
@@ -353,7 +353,7 @@
       </div>
       <div class="card">
         <h4>Escape hatch</h4>
-        <p><code>WORKTREES_PROFILE=none</code> on a single launch, or <code>"none"</code> anywhere in
+        <p><code>RIVERPUP_PROFILE=none</code> on a single launch, or <code>"none"</code> anywhere in
           the chain, opts out entirely.</p>
       </div>
     </div>
@@ -372,7 +372,7 @@
 <span class="p">$</span> worktrees open feat-x
 
 <span class="c"># …or deliberately without it</span>
-<span class="p">$</span> WORKTREES_PROFILE=none worktrees open feat-x
+<span class="p">$</span> RIVERPUP_PROFILE=none riverpup open feat-x
 
 <span class="c"># the MCP server, if you want to wire it up by hand</span>
 <span class="p">$</span> worktrees mcp <span class="c"># stdio; add --mutations to allow changes to dens</span></pre>
@@ -384,7 +384,7 @@
     <h2>Try it</h2>
     <pre class="term"><span class="c"># in the app: Settings → AI profiles → New profile</span>
 <span class="c"># or by hand, shared with the CLI:</span>
-<span class="p">$</span> $EDITOR ~/.config/worktrees/profiles.json
+<span class="p">$</span> $EDITOR ~/.config/riverpup/profiles.json
 
 <span class="c"># skills</span>
 <span class="p">$</span> worktrees skills add ~/my-skill
