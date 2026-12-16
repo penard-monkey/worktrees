@@ -287,7 +287,7 @@ fn run() -> i32 {
     // tree is, and `doctor` is where the finding is reported.
     const MUTATING: &[&str] = &[
         "new", "create", "co", "checkout", "switch", "sw", "branch", "open", "reopen", "attach",
-        "a", "close", "rm", "remove", "delete", "relink", "provision", "init", "place",
+        "a", "close", "rm", "remove", "delete", "relink", "provision", "init", "place", "den",
     ];
     if MUTATING.contains(&sub) {
         if let Some(msg) =
@@ -315,7 +315,9 @@ fn run() -> i32 {
         "open" | "reopen" | "attach" | "a" => ops::cmd_open(&project, &mut ui, rest),
         "close" => ops::cmd_close(&project, &mut ui, rest),
         "rm" | "remove" | "delete" => ops::cmd_rm(&project, &mut ui, rest),
-        "place" => ops::cmd_place(&project, &mut ui, rest),
+        // `den` is the terminology proposal's word, accepted and not yet in
+        // the help (proposals/riverpup-internal-rename.md §3.6).
+        "place" | "den" => ops::cmd_place(&project, &mut ui, rest),
         "relink" => ops::cmd_relink(&project, &mut ui, rest),
         "provision" => ops::cmd_provision(&project, &mut ui, rest),
         "doctor" => ops::cmd_doctor(&project, &mut ui, rest),
