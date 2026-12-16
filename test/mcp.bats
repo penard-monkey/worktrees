@@ -406,7 +406,7 @@ EOF
   local line; line="$(item_line Ours)"
   mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$line,\"title\":\"Ours\"}}}"
   [ "$(last_result | head -n1)" = false ] || { last_result; false; }
-  grep -qF 'now records the place ours' <<<"$(last_result)"
+  grep -qF 'now records the den ours' <<<"$(last_result)"
   tmux_session_exists repo-ours
   [ "$(cat "$REPO/.worktrees/ours/.planning/brief.md")" = "Do ours." ]
   [ "$(git -C "$REPO/.worktrees/ours" rev-parse --abbrev-ref HEAD)" = ours ]
@@ -490,7 +490,7 @@ print(p["agent_state"], len(p["agents"]), a.get("name", "-"), a.get("tmux", "-")
   # record for a place that never existed.
   mcp "" '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"set_note","arguments":{"slug":"ghost","note":"x"}}}'
   [[ "$output" == *'"isError":true'* ]]
-  [[ "$output" == *"no such place"* ]]
+  [[ "$output" == *"no such den"* ]]
   [ ! -f "$REPO/.worktrees.places.json" ]
 }
 
@@ -1073,7 +1073,7 @@ ideas_in() {
   ! grep -qF '"name":"idea_create"' <<<"$output" || false
   grep -qF 'without --mutations' <<<"$output"
   ideas_in "$wt" "--mutations" "$create"
-  grep -qF 'works only from (main); this server runs in the place feat-i' <<<"$output"
+  grep -qF 'works only from (main); this server runs in the den feat-i' <<<"$output"
   [ ! -e "$ideas" ]
 
   ideas_in "$REPO" "--mutations" "$create"

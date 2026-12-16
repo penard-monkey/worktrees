@@ -223,7 +223,7 @@ srv_in() {
   srv "--mutations" create_worktree '{"branch":"agent-b","project":"beta","brief":"# Task\n- do x"}'
   [ "$(is_error)" = false ]
   local brief="$BETA/.worktrees/agent-b/.planning/brief.md"
-  head -1 "$brief" | grep -q '^> \*\*Provenance\.\*\* This brief was written by an AI agent in the project '"'"'alpha'"'"' (place '"'"'(main)'"'"')'
+  head -1 "$brief" | grep -q '^> \*\*Provenance\.\*\* This brief was written by an AI agent in the project '"'"'alpha'"'"' (den '"'"'(main)'"'"')'
   grep -q "not by the user directly" "$brief"
   grep -q '^# Task' "$brief"
   # The same branch again: the place is reused and its brief REPLACED — said.

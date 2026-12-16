@@ -204,7 +204,7 @@ PY
   run_wt -C "$REPO/.worktrees/a" new b --no-tmux
   run_wt -C "$REPO/.worktrees/a" place under b x
   [ "$status" -eq 1 ]
-  grep -qF "a lane cannot move places in the tree" <<<"$output"
+  grep -qF "a worker cannot move dens in the tree" <<<"$output"
   [ "$(decl b under)" = - ]
   run_wt place under b x
   [ "$status" -eq 0 ]
