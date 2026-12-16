@@ -96,7 +96,7 @@ wt open feat --ai pi -r --no-attach --no-spare
 - [ ] The command is the same **minus `--model`**, with the same `-g1` id.
 - [ ] pi reopens the conversation on its recorded model (the footer shows it),
       and the JSONL gains no `model_change`.
-- [ ] A resume with no session file (close the lane before any message was
+- [ ] A resume with no session file (close the worker before any message was
       submitted — e.g. while a trust modal holds the opener — then `open -r`)
       launches FRESH instead, with `-g2` and a `--model`.
 
@@ -115,7 +115,7 @@ WORKTREES_PI_PROJECT_TRUST=ask wt open feat --ai pi --no-attach   # after a clos
 
 - [ ] Neither `--approve` nor `--no-approve` is on the command line.
 - [ ] pi shows `Trust project folder?`, and `place_status` says **waiting**.
-- [ ] MCP `send` to the place is refused, naming the prompt. No key reaches
+- [ ] MCP `send` to the den is refused, naming the prompt. No key reaches
       the pane (the highlighted choice is Trust).
 - [ ] Answer it by hand; the opener then runs.
 
@@ -184,11 +184,11 @@ wt doctor --pi
 - [ ] Adding `"<repo root>": false` beside it (the nearest entry wins) gives
       `--no-approve`; `wt trust pi` then gives `--approve` again (the
       allowance grants over pi's distrust).
-- [ ] With the allowance on, a place whose `.pi/mcp.json` defines a
+- [ ] With the allowance on, a den whose `.pi/mcp.json` defines a
       `worktrees` server launches with `--no-approve`, the launch prints the
       "WITHOUT --approve" warning, and pi does not start the repo's server
       (make its command `touch` a marker file).
-- [ ] Know the limit: that check runs at LAUNCH. In a lane already running
+- [ ] Know the limit: that check runs at LAUNCH. In a session already running
       with `--approve`, a `.pi/mcp.json` that appears later is picked up by
       pi's `/reload` (ROADMAP).
 
@@ -203,14 +203,14 @@ cat $PI_CODING_AGENT_DIR/mcp.json
       WORKTREES_MCP_PROVIDER=pi`, `"exposure": "direct"`, `mcp --mutations`.
       `wt mcp --status --ai pi` says `installed, exposure direct` and starts
       no server (`pi mcp list` would).
-- [ ] In a pi lane (a new one: running sessions need `/reload`), ask it to
-      `report` "hi": `messages` in `(main)` shows it `from` that place.
-- [ ] Ask the lane to call `wait` with `until: message, timeout_s: 90` (take
+- [ ] In a pi worker (a new one: running sessions need `/reload`), ask it to
+      `report` "hi": `messages` in `(main)` shows it `from` that den.
+- [ ] Ask the worker to call `wait` with `until: message, timeout_s: 90` (take
       its unread messages first, or it answers at once): it returns
       `{"event": "timeout", "waited_s": 90}` — not pi's `MCP request timed out
       after 60000ms`.
-- [ ] MCP `send` from `(main)` while the lane is idle: `delivered: true`,
-      `queued: false`, and the lane answers it.
+- [ ] MCP `send` from `(main)` while the worker is idle: `delivered: true`,
+      `queued: false`, and the worker answers it.
 - [ ] `send` a long task, then a second `send` while it runs: the second says
       `queued: true`, shows as `Steering: …` above pi's prompt, and is
       answered after the first.
@@ -219,8 +219,8 @@ cat $PI_CODING_AGENT_DIR/mcp.json
 
 ## 11. A pi restarted by hand
 
-- [ ] In a lane, `/new` and send a message: the dot stays, and
-      `place_status` shows the lane busy then idle.
+- [ ] In a den, run `/new` and send a message: the dot stays, and
+      `place_status` shows the worker busy then idle.
 - [ ] Exit pi (Ctrl-D on an empty prompt) and run a bare `pi` in the pane
       shell: the dot follows the new session.
 - [ ] `wt close feat -y && wt open feat --ai pi -r --no-attach`: the command
@@ -233,11 +233,11 @@ Run against a scratch `PI_CODING_AGENT_DIR` AND a scratch `XDG_CONFIG_HOME`:
 the hosts file is `$XDG_CONFIG_HOME/worktrees/pi-models.json`.
 
 - [ ] Settings → pi → Models: add a host (`http://127.0.0.1:1234/v1`) and
-      declare a model it serves. `worktrees doctor --pi` and the new-place
+      declare a model it serves. `worktrees doctor --pi` and the New den
       model picker both list it, ready.
-- [ ] Launch a lane on it: the pane's command starts `pi -e '<…>/worktrees-models.js'`,
+- [ ] Launch a worker on it: the pane's command starts `pi -e '<…>/worktrees-models.js'`,
       and pi's footer names the model.
-- [ ] Close and reopen the lane (a resume): still on that model.
+- [ ] Close and reopen the worker (a resume): still on that model.
 - [ ] **The trap, on purpose:** in a plain shell, `pi --session-id <that id>`
       without `-e` starts on ANOTHER model with no warning. This is expected
       (pi started by hand never sees worktrees' hosts), and the page says so.
@@ -245,12 +245,12 @@ the hosts file is `$XDG_CONFIG_HOME/worktrees/pi-models.json`.
       copied, `pi -e … --list-models` lists them, and the host still
       authenticates with pi's key (none was copied). "Remove override" brings
       pi's own list back.
-- [ ] A running pi lane does not see a change until it is restarted.
+- [ ] A running pi worker does not see a change until it is restarted.
 - [ ] Break the hosts file by hand (`{`): the page says worktrees cannot use
       it, and pi still starts with its own hosts.
 
 Last run: 2026-11-09, pi 1.5.0, on the extension and `--list-models` by
-hand (no LM Studio server was up, so no lane reached a model).
+hand (no LM Studio server was up, so no worker reached a model).
 
 ## Afterwards
 
