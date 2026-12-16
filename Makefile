@@ -19,7 +19,7 @@ BATS   := ./test/lib/bats-core/bin/bats
 RELEASE_BIN := $(CURDIR)/target/release/riverpup
 
 .PHONY: build build-debug install install-copy install-app dev-app uninstall lint \
-        test test-real-tmux test-mcp test-frontend check release
+        test test-real-tmux test-mcp test-frontend check release migrate-check
 
 build:
 	cargo build --release -p worktrees-cli
@@ -167,7 +167,7 @@ uninstall:
 	@echo "removed: $(BINDIR)/riverpup and $(BINDIR)/worktrees"
 
 lint:
-	shellcheck -x bin/worktrees install.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
+	shellcheck -x bin/worktrees install.sh scripts/riverpup-migrate-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
 	bash -n bin/worktrees && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/staging.sh
 	@# bash-4-ism gate on the shim, the installer, the sidecar script, which
 	@# `make install-app` runs, and staging.sh, which launchd runs with
@@ -196,6 +196,13 @@ test-mcp: build
 # are a dozen of them and until now not one ran anywhere but by hand, so a
 # regression they were written to catch would have been found by a person.
 # Pure and fast — no browser, no harness, no network.
+# An existing worktrees install meets this build: a real pre-Riverpup build
+# makes the install in a throwaway HOME, and the check reads what the new one
+# did with each piece (scripts/riverpup-migrate-check.sh says what and how).
+# OLD_BIN names that build; by default the `worktrees` on PATH, if it is one.
+migrate-check: build
+	bash scripts/riverpup-migrate-check.sh
+
 test-frontend:
 	@for f in app/scripts/*-check.mjs; do \
 	  printf '%-34s ' "$$(basename $$f)"; \
