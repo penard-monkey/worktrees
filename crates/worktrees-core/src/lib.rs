@@ -31,6 +31,7 @@ pub mod commitident;
 pub mod codexmcp;
 pub mod derive;
 pub mod diag;
+pub mod dirmove;
 pub mod digest;
 pub mod diskusage;
 pub mod docs;
