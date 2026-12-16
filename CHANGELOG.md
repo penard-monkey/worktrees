@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Added
 
 - **Two new themes, Hecaton and Hecaton Light.** Hecaton is a near-black navy theme with a blue accent, and mint marks live sessions. Hecaton Light uses warm paper surfaces and a deeper blue. Choose either in Settings → Appearance → Theme. The default theme does not change.
+- **`(main)`'s Claude hears about a lane's news without being asked.** When a lane reports to `(main)`, or a Codex, pi or Kimi lane stops without reporting (its turn ended, failed, or its agent exited), worktrees now types one line into `(main)`'s Claude once it is idle, for example `[worktrees: 1 new message for this place, from feat-x; lane feat-y failed. Read the messages with the messages tool and check the lanes with place_status. …]`. The line gives counts and names only, never a word of a message or an error. It is typed only into an idle Claude in `(main)`, with nothing in its input box and no question on screen, once for each new report or stop and at most once a minute. A Claude lane's finish is still left to Claude's own idle notice. Only a place of the same project sets it off: a message from `(main)` itself, another project, a workspace chat or an idea conversation does not. It is on by default; turn it off in Settings → Agents → Wake (main) for lanes. It works only while worktrees is running on that computer, in the app or as `worktrees serve`, and each line typed is recorded in serve's audit log without its text.
 
 ### Fixed
 

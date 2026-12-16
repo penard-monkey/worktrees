@@ -104,6 +104,9 @@ pub struct Hooks {
     /// The engine typed its wake line into an idle idea conversation
     /// (`ideawake`). Serve writes it to its audit log.
     pub on_idea_wake: Option<Box<dyn Fn(&crate::ideawake::IdeaWakeNote) + Send + 'static>>,
+    /// The engine typed its wake line into a project's idle `(main)` Claude
+    /// (`mainwake`). Serve writes it to its audit log.
+    pub on_main_wake: Option<Box<dyn Fn(&crate::mainwake::MainWakeNote) + Send + 'static>>,
     /// A Codex lane's helper applied a queued model switch (`codexlane`):
     /// the request was audited when it was made, the switch is when it lands.
     pub on_switch: Option<Box<dyn Fn(&str, &worktrees_core::codexlane::Applied) + Send + 'static>>,
@@ -179,6 +182,7 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     let mut last_chats: Option<crate::watch::WorkspaceSessions> = None;
     let mut wakes = crate::workspacewake::Wakes::default();
     let mut idea_wakes = crate::ideawake::IdeaWakes::default();
+    let mut main_wakes = crate::mainwake::MainWakes::default();
     let mut switches_seen = std::collections::HashSet::new();
     let started_at = worktrees_core::sysclock::now_epoch();
     let mut last_models: Option<Vec<(i32, Option<String>)>> = None;
@@ -387,9 +391,10 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
             lane_ticks = 0;
         }
         let mut lanes_moved = false;
-        for root in read_projects(&pollctx) {
-            if watch.lane_refresh(&root, Some(&fp), lane_force) {
-                lanes_moved |= watch.lane_moved(&root);
+        let roots = read_projects(&pollctx);
+        for root in &roots {
+            if watch.lane_refresh(root, Some(&fp), lane_force) {
+                lanes_moved |= watch.lane_moved(root);
             }
         }
         if lanes_moved {
@@ -475,6 +480,17 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
                 })
                 .collect();
         let Activity { busy, waiting, edges } = merge_activity(busy, waiting, lanes.iter().map(|(_, t)| t));
+        // A project's idle (main) Claude with a lane's news gets the engine's
+        // one line (`mainwake`): read off the lane cache refreshed above, and
+        // never while anything in (main) is busy or waiting.
+        {
+            let active: HashSet<&str> = busy.iter().chain(waiting.iter()).map(String::as_str).collect();
+            for note in crate::mainwake::tick(&pollctx, &roots, &active, &mut main_wakes, worktrees_core::messages::now_ms()) {
+                if let Some(f) = &hooks.on_main_wake {
+                    f(&note);
+                }
+            }
+        }
         // Change-gated: emit only when a set shifts, so an idle machine stays
         // silent (the client just re-applies the last set) — and on the first
         // tick whatever they are (`BusyGate`).

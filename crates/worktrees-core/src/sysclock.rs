@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Mutex, OnceLock};
 
+#[derive(Clone, Copy)]
 pub struct SysClock {
     stat_gnu: bool,
     date_gnu: bool,

@@ -182,13 +182,39 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `WAKE_GAP_MS`. A chat's or another conversation's message waits in the count
   and never wakes it. Each line is an audit record (`Audit::idea_wake`, kind
   `idea`: ids, count, length and hash), and nothing reaches a paired device.
-  The engine never wakes a place, and a chat cannot write to an idea inbox, so
-  a chain the engine alone drives is at most place → conversation → chat. Do
-  not widen either. **So a transcript's newest user
+  The engine wakes no place but a project's `(main)` (below), whose wake
+  only a place of its own project triggers, and a chat cannot write to an idea
+  inbox, so a chain the engine alone drives is at most lane → `(main)` →
+  conversation → chat. Do not widen either. **The third is the `(main)`
+  wake** (the owner's yes of 2026-12-15, `fix/wake-main-for-lanes`,
+  `worktrees_api::mainwake`): serve's poll types ONE fixed line
+  (`mainwake::line`: a count and the senders' addresses, and the lanes that
+  stopped by name with one word each, `failed`, `ended without reporting` or
+  `went idle without reporting`, never a word of a message or of an error)
+  into a project's `(main)` Claude, the pane-0 Claude the agent rows find
+  there (`agents::main_wake`), through `agents::wake_at`'s same lock, prompt
+  and empty-composer checks and `turn_shown` Idle on that capture. `wake_at`
+  refuses any lane but a Claude (`ERR_WAKE_NOT_CLAUDE`), for all three. Two
+  triggers, no others: an unread message to `(main)` from a place of THIS
+  project (`mainwake::wakes_for`: a bare slug; a message from `(main)`,
+  another project, a chat, an idea conversation or auto-clean waits in the
+  count), and the unreported finish of a Codex, pi or kimi lane whose reports
+  route to `(main)` (`finish_wakes`), read off the poll's `lanefinish` cache
+  (`Watch::lane_view`), the ONE derivation the lane-notice hook and
+  `place_status` read: done, failed or gone (`lanefinish::gone_turn` reads an
+  exited lane's own file). A Claude lane's finish is left to its own
+  `notify_when_idle`. Only while the poll sees nothing busy or waiting in
+  `(main)`, with `wake_main` on (ON by default, the owner's choice; read from
+  `ui-state.json`, never written, only `false` turns it off; Settings →
+  Agents), once per batch, at most one try per project per `WAKE_GAP_MS`.
+  Each line is an audit record (`Audit::main_wake`, kind `main`: the repo,
+  count, length and hash), and nothing reaches a paired device. It works only
+  while serve runs. Do not widen it: no other place, no other harness, no
+  other trigger, never a word of what a lane wrote. **So a transcript's newest user
   line is not always the person's.** Anything that reads "what the person
   asked" from one excludes, besides a turn with `turns::Turn.notice`
   (`turns::Notice`) or `.engine` (`turns::Engine`, an engine opener),
-  `ops::BRIEF_OPENER`, either wake line (it starts with
+  `ops::BRIEF_OPENER`, any of the three wake lines (each starts with
   `workspacechats::WAKE_PREFIX` and ends `it needs no reply.]`) and MCP
   `send`'s label, which Codex, pi and kimi record as a user turn
   (`messages::send_label`, recognized by `messages::is_send_label`;

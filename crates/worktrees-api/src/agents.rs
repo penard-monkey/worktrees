@@ -1283,13 +1283,30 @@ pub(crate) fn send_at(ctx: &Ctx, at: &Locus, session: String, text: String) -> R
 /// What the engine's wake line meets when the agent is not plainly idle.
 pub const ERR_NOT_IDLE: &str = "the agent is not idle at an empty composer: the engine types nothing now";
 
-/// [`send_at`]'s body for the ENGINE's one line (`workspacewake`): the same
-/// lock, prompt and empty-composer checks, and before them one more on the
-/// same fresh capture: the screen must show the turn idle
+/// What the engine's wake line meets in a lane that is not a Claude: it types
+/// into Claude alone (`workspacewake`, `ideawake`, `mainwake`).
+pub const ERR_WAKE_NOT_CLAUDE: &str = "the engine's wake line is typed into a Claude only";
+
+/// [`send_at`]'s body for the ENGINE's one line (`workspacewake`, `ideawake`,
+/// `mainwake`): the same lock, prompt and empty-composer checks, and before
+/// them one more on the same fresh capture: the screen must show the turn idle
 /// (`prompt::turn_shown`), so a turn that began after the poll looked gets
-/// nothing ([`ERR_NOT_IDLE`]). The text is the engine's own, never a person's.
+/// nothing ([`ERR_NOT_IDLE`]). Only a Claude lane is typed into
+/// ([`ERR_WAKE_NOT_CLAUDE`]). The text is the engine's own, never a person's.
 pub(crate) fn wake_at(ctx: &Ctx, at: &Locus, session: String, text: String) -> Result<Value, String> {
     send_checked(ctx, at, session, text, true)
+}
+
+/// No Claude runs in the project's `(main)`: the (main) wake has nowhere to go.
+pub const ERR_NO_MAIN_CLAUDE: &str = "no Claude is running in (main)";
+
+/// The engine's wake line into `project`'s `(main)` Claude (`mainwake`): the
+/// pane-0 Claude the agent rows find there ([`AgentIo::lanes`]), through
+/// [`wake_at`]'s checks. Never another place, never another harness.
+pub(crate) fn main_wake(ctx: &Ctx, project: Project, line: String) -> Result<Value, String> {
+    let at = Locus::Place { project, slug: worktrees_core::lineage::MAIN.to_string() };
+    let session = ctx.agents.io.lanes(&at).into_iter().find(|l| l.harness == provider::CLAUDE.id).map(|l| l.session).ok_or(ERR_NO_MAIN_CLAUDE)?;
+    wake_at(ctx, &at, session, line)
 }
 
 fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only: bool) -> Result<Value, String> {
@@ -1306,6 +1323,9 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
             Some(d) if io.session_up(d.session) => ERR_NOT_STARTED.to_string(),
             _ => format!("no agent this place launched is running in {session}"),
         })?;
+    if idle_only && lane.harness != provider::CLAUDE.id {
+        return Err(ERR_WAKE_NOT_CLAUDE.into());
+    }
     let text = harness::typed_message(lane.harness, &text)?;
     // A Codex lane on its own app-server: the message goes through the
     // protocol, and no screen is read — nor needed: a draft in the terminal's

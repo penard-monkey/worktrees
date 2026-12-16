@@ -255,6 +255,9 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "auto-resume", page: "agents", tier: "beginner", label: "Resume on open", keywords: ["continue conversation", "last conversation", "auto resume", "reattach"], keys: ["ai_auto_resume"] },
   { id: "chat-view", page: "agents", tier: "beginner", label: "Chat view", keywords: ["chat", "transcript", "conversation view", "messages"], keys: ["chat_view"] },
   { id: "notifications", page: "agents", tier: "beginner", label: "Notifications", keywords: ["notify", "alerts", "banner", "when done", "notification center"], keys: ["notify_hidden"] },
+  // Read by the host's serve from the host's own ui-state.json
+  // (`mainwake::setting_on`), so a remote window's copy would change nothing.
+  { id: "wake-main", page: "agents", tier: "beginner", label: "Wake (main) for lanes", keywords: ["wake", "lane reports", "report", "finished", "codex", "pi", "kimi", "remind main", "watch lanes"], keys: ["wake_main"], localOnly: true },
   { id: "connections", page: "agents", tier: "beginner", label: "Worktrees tools for agents", keywords: ["mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
   { id: "plan-usage", page: "agents", tier: "advanced", label: "Plan usage", keywords: ["usage", "quota", "rate limit", "subscription", "account usage"], keys: ["usage_claude", "usage_codex", "usage_kimi"] },
   { id: "ai-command", page: "agents", tier: "expert", label: "AI command (CLI)", keywords: ["cli", "ai flag", "default command", "launch command"], scope: "computer" },

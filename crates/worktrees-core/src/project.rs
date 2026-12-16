@@ -13,6 +13,7 @@ use crate::render::{self, Row};
 use crate::sysclock::{now_epoch, SysClock};
 use crate::{git, tmux};
 
+#[derive(Clone)]
 pub struct Project {
     pub main_root: String,
     pub git_common: String,

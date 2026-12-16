@@ -142,9 +142,10 @@ fn is_persons(u: &str) -> bool {
 }
 
 /// The engine's wake line, typed into an idle workspace chat or idea
-/// conversation when messages arrive (`worktrees_api::workspacewake`): its
-/// own frame, start and end, so a person's line that merely mentions it
-/// still counts as theirs.
+/// conversation when messages arrive (`worktrees_api::workspacewake`), or into
+/// a project's `(main)` Claude when a lane has news (`mainwake`): its own
+/// frame, start and end, so a person's line that merely mentions it still
+/// counts as theirs.
 fn is_wake_line(u: &str) -> bool {
     u.starts_with(crate::workspacechats::WAKE_PREFIX) && u.ends_with("it needs no reply.]")
 }

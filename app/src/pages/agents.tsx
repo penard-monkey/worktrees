@@ -205,6 +205,24 @@ export function AgentsPage() {
       <NotificationsSection />
     </Sec>
 
+    <Sec id="wake-main">
+      <section className="setting">
+        <label>Wake (main) for lanes</label>
+        <label className="tier-toggle setting-check">
+          <input type="checkbox" checked={settings.wake_main} data-testid="setting-wake-main"
+            onChange={(e) => onChange({ wake_main: e.currentTarget.checked })} />
+          Tell an idle Claude in (main) when a lane has news
+        </label>
+        <div className="hint">
+          When a lane reports to (main), or a Codex, pi or Kimi lane stops without reporting,
+          worktrees types one line into (main)'s Claude once it is idle: how many messages and
+          from whom, and which lanes stopped. It never includes a message's words. Claude lanes
+          already tell (main) themselves. This works only while worktrees is running on this
+          computer, in the app or as <code>worktrees serve</code>.
+        </div>
+      </section>
+    </Sec>
+
     <Sec id="connections">
       <section className="setting">
         <label>Worktrees tools for agents</label>
