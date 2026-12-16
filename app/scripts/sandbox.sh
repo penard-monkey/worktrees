@@ -96,7 +96,7 @@ else
   fi
 fi
 
-export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" WORKTREES_PREFIX="$PREFIX"
+export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" RIVERPUP_PREFIX="$PREFIX"
 mkdir -p "$TMUX_DIR" && chmod 700 "$(dirname "$TMUX_DIR")" "$TMUX_DIR"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
@@ -141,21 +141,22 @@ if [ "$MODE" = app ]; then
     fi
   done
   # MCP setup from this app must register the branch under test, not a possibly
-  # older `worktrees` installed in ~/.local/bin.
-  export WORKTREES_CLI_BIN="$BIN"
+  # older `riverpup` installed in ~/.local/bin.
+  export RIVERPUP_CLI_BIN="$BIN"
   # …and the engine the app finds or starts must be this branch's too: a dev
-  # build runs `worktrees serve` from WORKTREES_SERVE_BIN, else from the
+  # build runs `riverpup serve` from RIVERPUP_SERVE_BIN, else from the
   # workspace's newest target/{release,debug} build (app.log says which).
   # One already set wins, so a drive can hand the app a stand-in (a serve that
   # exits at once, for the crash-loop limit) without touching target/release,
   # which the gates believe in.
-  : "${WORKTREES_SERVE_BIN:=$BIN}"
-  export WORKTREES_SERVE_BIN
+  # (WORKTREES_SERVE_BIN, its old spelling, is still honoured.)
+  : "${RIVERPUP_SERVE_BIN:=${WORKTREES_SERVE_BIN:-$BIN}}"
+  export RIVERPUP_SERVE_BIN
   echo "→ launching the app against the sandbox" >&2
   echo "   window title / dock name: 'worktrees (sbx $SLUG)'" >&2
   echo "   tmux sessions:            $PREFIX-<slug>, on the sandbox's own server" >&2
   echo "   inspect it:               env -u TMUX tmux -S $SOCK ls" >&2
-  echo "   engine:                   $WORKTREES_SERVE_BIN serve (its log: ~/.cache/worktrees/serve.log)" >&2
+  echo "   engine:                   $RIVERPUP_SERVE_BIN serve (its log: ~/.cache/riverpup/serve.log)" >&2
   if "$BIN" agent-hook --version >/dev/null 2>&1; then
     echo "   prompt hook:              $("$BIN" agent-hook --version | head -1) (Claudes launched from now on)" >&2
   else
@@ -180,7 +181,7 @@ fi
 cat <<EOF
 export XDG_CONFIG_HOME="$XDG_CONFIG_HOME"
 export XDG_DATA_HOME="$XDG_DATA_HOME"
-export WORKTREES_PREFIX="$PREFIX"
+export RIVERPUP_PREFIX="$PREFIX"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
 export PATH="$SBX/bin:\$PATH"

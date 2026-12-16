@@ -2,7 +2,7 @@
 //! (`docs/proposals/idea-board-phases.md` §2.1, §5, phase 1).
 //!
 //! The folder is `$XDG_DATA_HOME/worktrees/ideas/` (default
-//! `~/.local/share/worktrees/ideas/`), or whatever `WORKTREES_IDEAS_DIR`
+//! `~/.local/share/worktrees/ideas/`), or whatever `RIVERPUP_IDEAS_DIR`
 //! names ([`OVERRIDE_ENV`]). That variable moves THIS folder only: a test or a
 //! sandbox must never move `XDG_DATA_HOME` to isolate it, because a scratch
 //! Claude given its own `XDG_DATA_HOME` reinstalls itself there and relinks
@@ -71,7 +71,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 /// The variable that names the ideas folder, and nothing else.
-pub const OVERRIDE_ENV: &str = "WORKTREES_IDEAS_DIR";
+pub const OVERRIDE_ENV: &str = "RIVERPUP_IDEAS_DIR";
 
 /// The frontmatter key that makes a document a plan and names its ideas.
 pub const PLAN_OF: &str = "plan_of";
@@ -89,7 +89,7 @@ pub const SLUG_MAX: usize = 64;
 /// The ideas folder: [`OVERRIDE_ENV`] when it is set and not empty, else
 /// [`default_dir`].
 pub fn dir() -> PathBuf {
-    match std::env::var_os(OVERRIDE_ENV).filter(|v| !v.is_empty()) {
+    match crate::envname::var_os(OVERRIDE_ENV).filter(|v| !v.is_empty()) {
         Some(v) => PathBuf::from(v),
         None => default_dir(),
     }

@@ -177,7 +177,7 @@ EOF
   [ "$status" -eq 0 ]
   local f="$REPO/.worktrees/feat-x/.kimi-code/mcp.json"
   [ -f "$f" ]
-  grep -qF '"WORKTREES_MCP_PROVIDER": "kimi"' "$f"
+  grep -qF '"RIVERPUP_MCP_PROVIDER": "kimi"' "$f"
   grep -qF '"--mutations"' "$f"
   grep -qF 'written by worktrees for this place' "$f"
   grep -qxF '/.kimi-code/mcp.json' "$REPO/.git/info/exclude"

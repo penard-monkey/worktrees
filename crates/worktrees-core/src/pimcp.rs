@@ -23,7 +23,7 @@ use crate::mcpsetup::LEGACY_SERVER_KEY;
 /// Decided 2026-09-29 (pi-harness Q9): tools declared like built-ins.
 pub const EXPOSURE: &str = "direct";
 /// What the server is told about its client (see `cmd_mcp`).
-pub const PROVIDER_ENV: &str = "WORKTREES_MCP_PROVIDER=pi";
+pub const PROVIDER_ENV: &str = "RIVERPUP_MCP_PROVIDER=pi";
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Entry {
@@ -237,7 +237,7 @@ pub fn uninstall() -> Result<Outcome, String> {
 mod tests {
     use super::*;
 
-    const OURS: &str = r#"{"mcpServers":{"riverpup":{"command":"/bin/sh","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#;
+    const OURS: &str = r#"{"mcpServers":{"riverpup":{"command":"/bin/sh","args":["mcp","--mutations"],"env":{"RIVERPUP_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#;
 
     /// What `pi mcp add` wrote on 0.99.1 (§13.1), with the command pointed at
     /// an executable that exists everywhere; basename is what makes it ours.
@@ -302,7 +302,7 @@ mod tests {
     fn add_args_are_the_decided_line() {
         assert_eq!(
             add_args("/x/riverpup", true).join(" "),
-            "mcp add riverpup --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- /x/riverpup mcp --mutations"
+            "mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- /x/riverpup mcp --mutations"
         );
         assert!(!add_args("/x/riverpup", false).contains(&"--mutations".to_string()));
         assert!(!add_args("/x/riverpup", true).iter().any(|a| a == "-l" || a == "--local"));

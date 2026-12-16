@@ -722,7 +722,7 @@ pub fn run() {
             let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
             let bin = engine::serve_bin(
                 cfg!(dev),
-                std::env::var_os("WORKTREES_SERVE_BIN").map(PathBuf::from).as_deref(),
+                worktrees_core::envname::var_os("RIVERPUP_SERVE_BIN").map(PathBuf::from).as_deref(),
                 Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")),
                 exe_dir.as_deref(),
                 resource_dir.as_deref(),
@@ -760,21 +760,21 @@ pub fn run() {
             // The Ideas companion comes back if it was open when the app last
             // ran, under the same setting as the frames (winstate.rs), and only
             // with Settings → Beta features → Ideas on (companion.rs). A debug
-            // build also opens it on WORKTREES_OPEN_COMPANION=1, so a sandbox
+            // build also opens it on RIVERPUP_OPEN_COMPANION=1, so a sandbox
             // run can show it without anyone scripting a click.
-            let dev_open = cfg!(debug_assertions) && std::env::var_os("WORKTREES_OPEN_COMPANION").is_some_and(|v| v == "1");
+            let dev_open = cfg!(debug_assertions) && worktrees_core::envname::var_os("RIVERPUP_OPEN_COMPANION").is_some_and(|v| v == "1");
             if dev_open || companion::reopens_at_launch(&config_dir, winstate::seed(app.handle(), &config_dir).was_open(companion::LABEL)) {
-                let why = if dev_open { "WORKTREES_OPEN_COMPANION" } else { "open when the app last ran" };
+                let why = if dev_open { "RIVERPUP_OPEN_COMPANION" } else { "open when the app last ran" };
                 let _ = companion::open(app.handle(), &config_dir, why);
             }
             // A debug build pops a selection out at launch on
-            // WORKTREES_OPEN_PANE=<key> (pane.rs), for the same reason: a sandbox
+            // RIVERPUP_OPEN_PANE=<key> (pane.rs), for the same reason: a sandbox
             // run can show a pane window and its remembered frame (§4.10)
             // without anyone scripting a click.
             if cfg!(debug_assertions) {
-                if let Some(key) = std::env::var("WORKTREES_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
+                if let Some(key) = worktrees_core::envname::var("RIVERPUP_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
                     if let Err(e) = pane::open(app.handle(), &key, None) {
-                        applog("warn", &format!("pane: WORKTREES_OPEN_PANE: {e}"));
+                        applog("warn", &format!("pane: RIVERPUP_OPEN_PANE: {e}"));
                     }
                 }
             }

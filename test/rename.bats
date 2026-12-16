@@ -89,3 +89,17 @@ seed_old_install() {
   [ -f "$HOME/.config/riverpup/projects.json" ]
   [ ! -e "$HOME/.config/worktrees" ] && [ ! -L "$HOME/.config/worktrees" ]
 }
+
+@test "a RIVERPUP_ variable wins over its old WORKTREES_ spelling, which still works" {
+  run_wt new feat-p --no-tmux
+  local wt="$REPO/.worktrees/feat-p" in="$BATS_TEST_TMPDIR/in.jsonl"
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"report","arguments":{"text":"hi"}}}' > "$in"
+  # pi's server signs from its cwd; Claude's trusts CLAUDE_PROJECT_DIR.
+  run bash -c "cd '$wt' && CLAUDE_PROJECT_DIR='$REPO' RIVERPUP_MCP_PROVIDER=pi '$WT_BIN' mcp < '$in' 2>/dev/null"
+  grep -qF '\"from\": \"feat-p\"' <<<"$output"
+  run bash -c "cd '$wt' && CLAUDE_PROJECT_DIR='$REPO' WORKTREES_MCP_PROVIDER=pi '$WT_BIN' mcp < '$in' 2>/dev/null"
+  grep -qF '\"from\": \"feat-p\"' <<<"$output"
+  run bash -c "cd '$wt' && CLAUDE_PROJECT_DIR='$REPO' RIVERPUP_MCP_PROVIDER=claude WORKTREES_MCP_PROVIDER=pi '$WT_BIN' mcp < '$in' 2>/dev/null"
+  # Claude's: it signs as (main), which a report cannot go from to itself.
+  grep -qF 'you are in (main)' <<<"$output"
+}

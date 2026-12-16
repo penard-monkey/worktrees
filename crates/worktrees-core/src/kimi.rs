@@ -34,12 +34,12 @@ pub fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".kimi-code")
 }
 
-/// The `kimi` binary: `$WORKTREES_KIMI_BIN` (authoritative: one that is not
+/// The `kimi` binary: `$RIVERPUP_KIMI_BIN` (authoritative: one that is not
 /// executable means none), the PATH, then the installer's own `<home>/bin/kimi`
 /// — the installer adds that dir to an interactive shell's rc only, which a
 /// GUI's login-shell PATH does not read.
 pub fn kimi_bin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WORKTREES_KIMI_BIN").filter(|p| !p.is_empty()) {
+    if let Some(p) = crate::envname::var_os("RIVERPUP_KIMI_BIN").filter(|p| !p.is_empty()) {
         let p = PathBuf::from(p);
         return crate::profile::is_exec(&p).then_some(p);
     }
@@ -371,7 +371,7 @@ impl Permissions {
 pub const DEFAULT_PERMISSIONS: Permissions = Permissions::AskWhenNeeded;
 
 /// The variable `permissions()` reads below host policy.
-pub const PERMISSIONS_ENV: &str = "WORKTREES_KIMI_PERMISSIONS";
+pub const PERMISSIONS_ENV: &str = "RIVERPUP_KIMI_PERMISSIONS";
 
 /// The engine's host policy (worktrees-api `hostpolicy`), as for Codex's
 /// `codex::set_permissions_override`: set at the engine's boot and by the
@@ -382,7 +382,7 @@ pub fn set_permissions_override(p: Option<Permissions>) {
     *PERMISSIONS_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = p;
 }
 
-/// host policy > `$WORKTREES_KIMI_PERMISSIONS` > `kimi_permissions` user
+/// host policy > `$RIVERPUP_KIMI_PERMISSIONS` > `kimi_permissions` user
 /// config > ask-when-needed. An unknown value falls through.
 pub fn permissions() -> Permissions {
     permissions_origin().0
@@ -1122,7 +1122,7 @@ pub fn cmd_opener(args: &[String]) -> i32 {
         return 2;
     };
     let since: i64 = val("--since").and_then(|s| s.parse().ok()).unwrap_or(0);
-    let wait = std::env::var("WORKTREES_KIMI_OPENER_WAIT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(OPENER_WAIT_MS);
+    let wait = crate::envname::var("RIVERPUP_KIMI_OPENER_WAIT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(OPENER_WAIT_MS);
     let opener = crate::ops::BRIEF_OPENER;
     let prefix = send_prefix(opener);
     let root = sessions_root();
@@ -1430,7 +1430,7 @@ mod tests {
         for bad in ["yolo", "auto", "manual", "never_ask", ""] {
             assert_eq!(Permissions::parse(bad), None, "{bad}");
         }
-        let env = |v: &str| Some(EnvVar { name: PERMISSIONS_ENV, value: v.into() });
+        let env = |v: &str| Some(EnvVar { name: PERMISSIONS_ENV.into(), value: v.into() });
         assert_eq!(permissions_origin_from(None, None, None), (Permissions::AskWhenNeeded, crate::config::Origin { source: Source::Default, env: None }));
         assert_eq!(permissions_origin_from(None, None, Some("ask")).0, Permissions::Ask);
         assert_eq!(permissions_origin_from(None, env("never-ask"), Some("ask")).0, Permissions::NeverAsk);

@@ -23,7 +23,7 @@ export type KimiMcpStatus = {
   kimi_bin: string | null;
   worktrees_bin: string | null;
   file: string;
-  /** `env` while $WORKTREES_KIMI_MCP decides: Settings cannot change it then. */
+  /** `env` while $RIVERPUP_KIMI_MCP (or $WORKTREES_KIMI_MCP) decides: Settings cannot change it then. */
   source: "env" | "config";
   config_path: string;
 };
@@ -92,7 +92,7 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
     <label>Riverpup tools</label>
     <div className="hint">Connect the Riverpup tools to kimi workers, the same server Claude, Codex and pi use.</div>
     <div className="hint" data-testid="kimi-mcp-state">{status ? MCP_VERDICT[status.state] : "Checking…"}</div>
-    {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">WORKTREES_KIMI_MCP is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
+    {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">RIVERPUP_KIMI_MCP (or the older WORKTREES_KIMI_MCP) is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
     {status && status.state !== "kimi-missing" && <>
       {!on && <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}
         onChange={(e) => setMutations(e.currentTarget.checked)} />Allow create and close tools</label>}

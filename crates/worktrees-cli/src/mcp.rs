@@ -841,7 +841,7 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
     let mutations = args.iter().any(|a| a == "--mutations");
     // Pin the project once, here. `CLAUDE_PROJECT_DIR` is what claude exports for
     // the session's root; fall back to the process cwd.
-    let root = trusts_claude_project_dir(std::env::var("WORKTREES_MCP_PROVIDER").ok().as_deref())
+    let root = trusts_claude_project_dir(worktrees_core::envname::var("RIVERPUP_MCP_PROVIDER").ok().as_deref())
         .then(|| std::env::var("CLAUDE_PROJECT_DIR").ok())
         .flatten()
         .filter(|s| !s.is_empty())
@@ -952,12 +952,12 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
 /// named (`workspacechats::CHAT_ENV`), pinned, or why none was; `(None,
 /// None)` outside every workspace's folder.
 fn workspace_mode(dir: &std::path::Path) -> (Option<Mode>, Option<String>) {
-    let conv = std::env::var(worktrees_core::workspacechats::CHAT_ENV).ok();
+    let conv = worktrees_core::envname::var(worktrees_core::workspacechats::CHAT_ENV).ok();
     let ws = workspace_mode_at(worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref());
     if ws.0.is_some() || ws.1.is_some() {
         return ws;
     }
-    let conv = std::env::var(worktrees_core::ideasessions::CONV_ENV).ok();
+    let conv = worktrees_core::envname::var(worktrees_core::ideasessions::CONV_ENV).ok();
     idea_mode_at(worktrees_core::ideas::dir(), worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref())
 }
 
@@ -999,7 +999,7 @@ fn workspace_mode_at(
 
 /// Whether `CLAUDE_PROJECT_DIR` names this server's place. Only for a Claude
 /// client — or one that does not say, which is how Claude's install has always
-/// looked. Every other client says who it is (`--env WORKTREES_MCP_PROVIDER=…`
+/// looked. Every other client says who it is (`--env RIVERPUP_MCP_PROVIDER=…`
 /// in its install) and gets the cwd, which its harness sets to the place: a
 /// server inherits its client's WHOLE environment (pi's stdio transport spreads
 /// `process.env`), so a `CLAUDE_PROJECT_DIR` that leaked into a pi or Codex

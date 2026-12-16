@@ -35,6 +35,7 @@ pub mod dirmove;
 pub mod digest;
 pub mod diskusage;
 pub mod docs;
+pub mod envname;
 pub mod error;
 pub mod fetchpolicy;
 pub mod fsx;

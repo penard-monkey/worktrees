@@ -432,9 +432,9 @@ pub fn fix(p: &crate::project::Project, push: bool) -> Result<FixOutcome, String
     fix_with(p, &gh_bin(), push)
 }
 
-/// `WORKTREES_GH_BIN` is a seam for the bats suite, which must not reach GitHub.
+/// `RIVERPUP_GH_BIN` is a seam for the bats suite, which must not reach GitHub.
 pub(crate) fn gh_bin() -> String {
-    std::env::var("WORKTREES_GH_BIN").unwrap_or_else(|_| "gh".into())
+    crate::envname::var("RIVERPUP_GH_BIN").unwrap_or_else(|_| "gh".into())
 }
 
 pub fn fix_with(p: &crate::project::Project, gh_bin: &str, push: bool) -> Result<FixOutcome, String> {

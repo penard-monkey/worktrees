@@ -19,7 +19,7 @@
 #                  all live in the config dir, so the stack gets its own under
 #                  ~/.cache/worktrees/sandbox/<slug>/serve-config. The TOKEN is
 #                  in that serve.json, mode 0600; this script never prints it.
-#   tmux prefix    WORKTREES_PREFIX=sbx-<slug>, so places the stack opens are
+#   tmux prefix    RIVERPUP_PREFIX=sbx-<slug>, so places the stack opens are
 #                  `sbx-<slug>-<place>` in `tmux ls` and never attach to yours.
 #   XDG dirs       The registry, profiles and the skill store are the stack's
 #                  own — it starts with NO projects. Add one through the client.
@@ -127,7 +127,7 @@ echo "→ building $BRANCH" >&2
 ( cd "$ROOT_DIR" && cargo build --release -p worktrees-cli >&2 )
 
 mkdir -p "$CFG" "$SBX/config" "$SBX/data"
-export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" WORKTREES_PREFIX="$PREFIX"
+export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" RIVERPUP_PREFIX="$PREFIX"
 
 args=(serve --config-dir "$CFG" --port "$PORT")
 for o in "${ORIGINS[@]}"; do args+=(--allow-origin "$o"); done

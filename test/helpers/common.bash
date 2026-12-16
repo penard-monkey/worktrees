@@ -9,6 +9,11 @@
 WT_BIN="${WT_BIN:-$BATS_TEST_DIRNAME/../bin/worktrees}"
 
 common_setup() {
+  # The suite sets the old spellings (WORKTREES_*), which is how it covers
+  # their fallback (envname.rs). A RIVERPUP_* one from the caller's shell
+  # would outrank every one of them, so none comes in.
+  local v
+  for v in $(compgen -e | grep '^RIVERPUP_' || true); do unset "$v"; done
   export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME"
   export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
   git config --global user.email t@t

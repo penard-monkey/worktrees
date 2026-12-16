@@ -943,7 +943,7 @@ fn human(b: u64) -> String {
 
 /// `worktrees du [--json] [<place>]`: every place's own and shared bytes.
 pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
-    let mut json = std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+    let mut json = crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
     let mut names: Vec<String> = Vec::new();
     let (opts, rest) = crate::argv::split_options(args);
     for a in opts {

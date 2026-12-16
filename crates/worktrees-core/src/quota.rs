@@ -448,7 +448,7 @@ pub fn until(resets_at: Option<i64>, now: i64) -> Option<String> {
 /// or `curl` — so every bats `new` took the allow path and "382/382 green"
 /// said nothing whatever about this gate. It also kept every CLI `new` paying
 /// for a real keychain read and a real GET.
-pub const PROBE_ENV: &str = "WORKTREES_USAGE_PROBE";
+pub const PROBE_ENV: &str = "RIVERPUP_USAGE_PROBE";
 
 /// `off` → no reading at all. A path → that JSON file IS the reading.
 #[derive(Debug, Clone, PartialEq)]
@@ -459,7 +459,7 @@ pub enum Probe {
 }
 
 pub fn probe() -> Probe {
-    match std::env::var(PROBE_ENV) {
+    match crate::envname::var(PROBE_ENV) {
         Err(_) => Probe::Live,
         Ok(v) if v.is_empty() => Probe::Live,
         Ok(v) if v == "off" => Probe::Off,
@@ -553,7 +553,7 @@ pub fn refusal(provider_label: &str, w: &Window, now: i64, others: &[&str], poli
 /// `Ok` even with no `claude` on PATH, and that is deliberate rather than an
 /// oversight to patch here: Claude is the default harness, and it is routinely
 /// reached through things a PATH lookup cannot see — the installer's shell
-/// alias under `~/.claude/local`, a profile's wrapper, `WORKTREES_CLAUDE_CMD`.
+/// alias under `~/.claude/local`, a profile's wrapper, `RIVERPUP_CLAUDE_CMD`.
 /// A PATH check would drop it from the alternatives for exactly those users;
 /// naming it where it turns out absent costs one failed launch the user chose.
 pub fn other_harnesses(this: &'static crate::provider::Provider) -> Vec<&'static str> {

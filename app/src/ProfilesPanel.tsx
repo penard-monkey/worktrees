@@ -292,8 +292,9 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
             Overridden <span className="upd-tag warn">env</span>
           </label>
           <div className="hint">
-            <code>WORKTREES_PROFILE={info.env_override}</code> is set in this app's environment, so it wins
-            over everything below. Unset it for these choices to take effect.
+            <code>RIVERPUP_PROFILE</code> (or the older <code>WORKTREES_PROFILE</code>) is set to{" "}
+            <code>{info.env_override}</code> in this app's environment, so it wins over everything below. Unset it
+            for these choices to take effect.
           </div>
         </section>
       ) : null}

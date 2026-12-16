@@ -106,12 +106,12 @@ impl Sandbox {
             .env("XDG_CONFIG_HOME", self.root.join("xdg"))
             .env("SHELL", "/bin/sh")
             // Host policy's env tier would outrank a test's file; hermetic.
-            .env_remove("WORKTREES_CODEX_PERMISSIONS")
-            .env_remove("WORKTREES_PI_PROJECT_TRUST")
-            .env_remove("WORKTREES_AGENT_GUIDANCE")
+            .env_remove("RIVERPUP_CODEX_PERMISSIONS").env_remove("WORKTREES_CODEX_PERMISSIONS")
+            .env_remove("RIVERPUP_PI_PROJECT_TRUST").env_remove("WORKTREES_PI_PROJECT_TRUST")
+            .env_remove("RIVERPUP_AGENT_GUIDANCE").env_remove("WORKTREES_AGENT_GUIDANCE")
             // `worktrees_bin()` honours this first, and a sandbox shell
             // exports it: a chat's server would name that binary, not ours.
-            .env_remove("WORKTREES_CLI_BIN")
+            .env_remove("RIVERPUP_CLI_BIN").env_remove("WORKTREES_CLI_BIN")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -721,7 +721,7 @@ fn idea_term_open_attaches_the_conversations_own_session() {
     assert!(made.status.success(), "private tmux: {}", String::from_utf8_lossy(&made.stderr));
     let sf = sb.launch_env(
         &["--allow-origin", "http://localhost:1420"],
-        &[("TMUX", &tmux.env()), ("WORKTREES_IDEAS_DIR", folder.to_str().unwrap())],
+        &[("TMUX", &tmux.env()), ("RIVERPUP_IDEAS_DIR", folder.to_str().unwrap())],
     );
     let mut ws = connect(&sf, "http://localhost:1420");
     let open = |id: &str, conv: &str, ch: u32| json!({ "id": id, "conv": conv, "cols": 80, "rows": 24, "onBytes": format!("__CHANNEL__:{ch}") });
@@ -803,10 +803,10 @@ fn a_tidy_chat_opens_on_the_engines_file_and_one_runs_at_a_time() {
         &["--allow-origin", "http://localhost:1420"],
         &[
             ("TMUX", &tmux.env()),
-            ("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()),
-            ("WORKTREES_IDEAS_DIR", sb.root.join("ideas").to_str().unwrap()),
+            ("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()),
+            ("RIVERPUP_IDEAS_DIR", sb.root.join("ideas").to_str().unwrap()),
             ("PATH", &path),
-            ("WORKTREES_USAGE_PROBE", "off"),
+            ("RIVERPUP_USAGE_PROBE", "off"),
             ("DISABLE_AUTOUPDATER", "1"),
         ],
     );
@@ -895,10 +895,10 @@ fn a_chat_is_not_launched_on_a_registry_that_cannot_be_read_and_stale_access_is_
         &["--allow-origin", "http://localhost:1420"],
         &[
             ("TMUX", &tmux.env()),
-            ("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()),
-            ("WORKTREES_IDEAS_DIR", ideas.to_str().unwrap()),
+            ("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()),
+            ("RIVERPUP_IDEAS_DIR", ideas.to_str().unwrap()),
             ("PATH", &path),
-            ("WORKTREES_USAGE_PROBE", "off"),
+            ("RIVERPUP_USAGE_PROBE", "off"),
             ("DISABLE_AUTOUPDATER", "1"),
         ],
     );
@@ -1006,10 +1006,10 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
         &["--allow-origin", "http://localhost:1420"],
         &[
             ("TMUX", &tmux.env()),
-            ("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()),
-            ("WORKTREES_IDEAS_DIR", ideas.to_str().unwrap()),
+            ("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()),
+            ("RIVERPUP_IDEAS_DIR", ideas.to_str().unwrap()),
             ("PATH", &path),
-            ("WORKTREES_USAGE_PROBE", "off"),
+            ("RIVERPUP_USAGE_PROBE", "off"),
             ("DISABLE_AUTOUPDATER", "1"),
         ],
     );
@@ -1052,7 +1052,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     }
     let e = call("clone_project", json!({ "id": "c1", "url": "https://example.invalid/x.git", "parent": folder, "name": "cl", "onProgress": "__CHANNEL__:9" })).unwrap_err();
     assert!(e.contains("never a project"), "{e}");
-    let cli = |args: &[&str]| Command::new(bin()).args(args).env("HOME", sb.root.join("home")).env("XDG_CONFIG_HOME", sb.root.join("xdg")).env("WORKTREES_WORKSPACES_DIR", &folder).output().unwrap();
+    let cli = |args: &[&str]| Command::new(bin()).args(args).env("HOME", sb.root.join("home")).env("XDG_CONFIG_HOME", sb.root.join("xdg")).env("RIVERPUP_WORKSPACES_DIR", &folder).output().unwrap();
     let o = cli(&["projects", "add", mem.to_str().unwrap()]);
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("never a project"), "{o:?}");
     assert!(!mem.join(".git/refs/heads/main").exists() && std::fs::read_dir(mem.join(".git/refs/heads")).unwrap().count() == 0, "init_repo committed before it refused");
@@ -1298,7 +1298,7 @@ fn serve_writes_its_file_answers_the_workspace_and_cleans_up_on_sigterm() {
         .env("HOME", sb.root.join("home"))
         .env("XDG_CONFIG_HOME", sb.root.join("xdg"))
         .env("SHELL", "/bin/sh")
-        .env_remove("WORKTREES_CLI_BIN")
+        .env_remove("RIVERPUP_CLI_BIN").env_remove("WORKTREES_CLI_BIN")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -1833,7 +1833,7 @@ fn remove_project_names_the_sessions_it_leaves_running() {
 fn a_spawned_serve_moves_an_earlier_memory_and_reads_its_history() {
     let mut sb = Sandbox::new("wsmig");
     let folder = sb.root.join("ws-here");
-    let env = [("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap())];
+    let env = [("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap())];
     let sf = sb.launch_env(&[], &env);
     let mut ws = connect(&sf, "tauri://localhost");
     let made = rpc(&mut ws, 1, "workspace_create", json!({ "name": "Personal" }))["ok"].clone();
@@ -1892,7 +1892,7 @@ fn a_spawned_serve_moves_an_earlier_memory_and_reads_its_history() {
 }
 
 /// A workspace's memory over the wire, in a SPAWNED serve: made under the
-/// folder `WORKTREES_WORKSPACES_DIR` names and never `$HOME`'s, a save the next
+/// folder `RIVERPUP_WORKSPACES_DIR` names and never `$HOME`'s, a save the next
 /// tick names by the rev the row answered with, an edit made outside at one no
 /// row did, a commit and its event, its diff, an undo. The audit log has the workspace,
 /// the change and a save's hash, never its text; the reads are no records.
@@ -1900,7 +1900,7 @@ fn a_spawned_serve_moves_an_earlier_memory_and_reads_its_history() {
 fn a_spawned_serves_workspace_memory_end_to_end() {
     let mut sb = Sandbox::new("wsmem");
     let folder = sb.root.join("ws-here");
-    let sf = sb.launch_env(&[], &[("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()), ("GIT_DIR", "/nonexistent"), ("GIT_AUTHOR_NAME", "Somebody")]);
+    let sf = sb.launch_env(&[], &[("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()), ("GIT_DIR", "/nonexistent"), ("GIT_AUTHOR_NAME", "Somebody")]);
     let mut ws = connect(&sf, "tauri://localhost");
     listen(&mut ws, &["workspaces:memory", "workspaces:history"]);
     let mut n = 0;
@@ -1998,7 +1998,7 @@ fn a_spawned_serves_workspace_memory_end_to_end() {
     }
 }
 
-/// The ideas folder of a SPAWNED serve is the one `WORKTREES_IDEAS_DIR`
+/// The ideas folder of a SPAWNED serve is the one `RIVERPUP_IDEAS_DIR`
 /// names, never `$HOME`'s, and an edit made outside the app reaches a client
 /// as `ideas:changed` carrying an mtime no row answered with — which is how a
 /// client tells it from its own save, whose mtime the row DID answer with.
@@ -2006,7 +2006,7 @@ fn a_spawned_serves_workspace_memory_end_to_end() {
 fn a_spawned_serves_ideas_live_where_the_override_says_and_an_outside_edit_is_an_event() {
     let mut sb = Sandbox::new("ideas");
     let folder = sb.root.join("ideas-here");
-    let sf = sb.launch_env(&[], &[("WORKTREES_IDEAS_DIR", folder.to_str().unwrap())]);
+    let sf = sb.launch_env(&[], &[("RIVERPUP_IDEAS_DIR", folder.to_str().unwrap())]);
     let mut ws = connect(&sf, "tauri://localhost");
     // The poll's first tick takes the folder's baseline, and the same tick
     // always pushes `sessions:busy` (after the ideas beat): act only after

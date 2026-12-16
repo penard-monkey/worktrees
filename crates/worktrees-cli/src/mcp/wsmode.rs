@@ -4,7 +4,7 @@
 //! workspace chat's folder.
 //!
 //! - **The launch names the chat; the server pins it.** A chat's Claude is
-//!   started with `WORKTREES_WORKSPACE_CHAT=<conv>` (`workspacechats::
+//!   started with `RIVERPUP_WORKSPACE_CHAT=<conv>` (`workspacechats::
 //!   chat_env`), and the server checks that name against the engine's record
 //!   of the workspace whose folder it was started in (`pin_at`). No tool takes
 //!   a workspace id, a chat id or a path.

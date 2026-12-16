@@ -3180,7 +3180,7 @@ fn root_plan_files_seen(dir: &str) -> Vec<&'static str> {
 pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // Every scan stops at `--`: a place NAMED `--pi` is a name (`argv`).
     let (opts, rest) = crate::argv::split_options(args);
-    let json = opts.iter().any(|a| a == "--json") || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+    let json = opts.iter().any(|a| a == "--json") || crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
     if opts.iter().any(|a| a == "--pi") {
         if let Some(extra) = opts.iter().chain(rest).find(|a| *a != "--pi" && *a != "--json") {
             ui.error(&format!("doctor --pi takes only --json (got '{extra}')"));
@@ -3435,13 +3435,14 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
     ui.info(&format!("kimi  {}  {}", or_none(bin.as_ref().map(|b| b.to_string_lossy().into_owned())), or_none(version)));
     let trust = match launch.source {
         "allowance" => "this repo is ALLOWED — kimi workers start trusted (KIMI_CODE_TRUST_WORKSPACE=1, that launch only)",
-        "shadowed" => "kimi asks: a `worktrees` MCP server that is not ours would answer a trusted worker here",
+        "shadowed" => "kimi asks: an MCP server named `riverpup` or `worktrees` that is not ours would answer a trusted worker here",
         _ => "kimi asks once per den (worktrees trust kimi to allow this repo)",
     };
     ui.info(&format!("trust {trust}"));
     let from = match perm_origin.source {
         crate::config::Source::Host => "this computer's Settings",
-        crate::config::Source::Env => crate::kimi::PERMISSIONS_ENV,
+        // The name that is set: the new one, or its old spelling.
+        crate::config::Source::Env => perm_origin.env.as_ref().map_or(crate::kimi::PERMISSIONS_ENV, |e| e.name.as_str()),
         crate::config::Source::Config => "kimi_permissions in config.toml",
         _ => "the default",
     };
@@ -3604,7 +3605,7 @@ fn doctor_config(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     // Same env override as `ls --json` (main.rs:64-73), so a JSON-mode caller
     // sets it once for every command.
-    let json = json || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+    let json = json || crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
 
     // Same ordering rule as relink: a named place that does not exist is a usage
     // guard (exit 1), decided before the config is even read.
@@ -4002,12 +4003,12 @@ fn prefix_findings(p: &Project, cfg: &ProjectConfig) -> Vec<Finding> {
         return Vec::new();
     }
     // WHICH one is in effect is a question about `p.prefix`, not about these two
-    // strings: `$WORKTREES_PREFIX` outranks both project sources (§5). Saying
+    // strings: `$RIVERPUP_PREFIX` outranks both project sources (§5). Saying
     // "the file wins" while every session is named from the env value sends the
     // reader hunting a bug that is not there.
-    let env = std::env::var("WORKTREES_PREFIX").ok().filter(|s| !s.trim().is_empty());
+    let env = crate::envname::var("RIVERPUP_PREFIX").ok().filter(|s| !s.trim().is_empty());
     let winner = match &env {
-        Some(v) => format!("$WORKTREES_PREFIX (`{v}`) outranks both"),
+        Some(v) => format!("$RIVERPUP_PREFIX (`{v}`) outranks both"),
         None => format!("{} wins", init::PREFIX_FILE),
     };
     vec![Finding::warn(
@@ -4224,7 +4225,7 @@ fn emit_report(ui: &mut dyn Ui, report: &Report) {
 /// (`CaptureUi` + `--json`) and deserializes the line it emits, so the CLI and
 /// the app can never disagree about what a verdict means.
 ///
-/// ⚠ `WORKTREES_STATUS_NOW` (epoch seconds) overrides the clock. It is a TEST
+/// ⚠ `RIVERPUP_STATUS_NOW` (epoch seconds) overrides the clock. It is a TEST
 /// SEAM, not user surface: `test/status.bats` has to age a just-made commit past
 /// `STALE_SECS`, and `test/helpers/common.bash` unsets it in `common_setup` so a
 /// leaked export cannot warp the rest of the suite. ONE `now` is resolved here
@@ -4257,7 +4258,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     // Same env override as `ls --json` / `doctor --json`, so a JSON-mode caller
     // sets it once for every command.
-    let json = json || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+    let json = json || crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
 
     // Resolve exactly like `close` does — the slug DIR wins first (a worktree
     // literally named "main" is its own place), then bare `main` falls through
@@ -4285,7 +4286,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     };
 
-    let now = std::env::var("WORKTREES_STATUS_NOW")
+    let now = crate::envname::var("RIVERPUP_STATUS_NOW")
         .ok()
         .and_then(|v| v.trim().parse::<i64>().ok())
         .unwrap_or_else(crate::sysclock::now_epoch);

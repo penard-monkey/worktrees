@@ -174,8 +174,8 @@ const KIMI_LEGACY: Manual = Manual {
     ],
 };
 const KIMI_OVERRIDE: Manual = Manual {
-    why: "WORKTREES_KIMI_BIN points Riverpup at this Kimi, so updating it is up to you.",
-    steps: &[say("Update the copy it names, or unset WORKTREES_KIMI_BIN to use your installed Kimi Code.")],
+    why: "RIVERPUP_KIMI_BIN points Riverpup at this Kimi, so updating it is up to you.",
+    steps: &[say("Update the copy it names, or unset RIVERPUP_KIMI_BIN (or WORKTREES_KIMI_BIN) to use your installed Kimi Code.")],
 };
 const KIMI_NODE: Manual = Manual {
     why: OTHER_NODE,
@@ -193,8 +193,8 @@ const PI_CUSTOM: Manual = Manual {
     steps: &[run("In a terminal, run:", "pi update")],
 };
 const PI_OVERRIDE: Manual = Manual {
-    why: "WORKTREES_PI_BIN points Riverpup at this Pi, so updating it is up to you.",
-    steps: &[say("Update the copy it names, or unset WORKTREES_PI_BIN to use your installed Pi.")],
+    why: "RIVERPUP_PI_BIN points Riverpup at this Pi, so updating it is up to you.",
+    steps: &[say("Update the copy it names, or unset RIVERPUP_PI_BIN (or WORKTREES_PI_BIN) to use your installed Pi.")],
 };
 const PI_NODE: Manual = Manual {
     why: OTHER_NODE,
@@ -365,8 +365,8 @@ fn codex_standalone_release(real: &Path, home: &Path) -> Option<PathBuf> {
 /// Pure ownership rule. `path` is the PATH entry; `real` is its canonical
 /// target. The npm prefix is the one the current npm would modify.
 fn method(tool: Tool, path: &Path, real: &Path, p: &Probe) -> Method {
-    if (tool == Tool::Kimi && std::env::var_os("WORKTREES_KIMI_BIN").is_some())
-        || (tool == Tool::Pi && std::env::var_os("WORKTREES_PI_BIN").is_some()) {
+    if (tool == Tool::Kimi && worktrees_core::envname::var_os("RIVERPUP_KIMI_BIN").is_some())
+        || (tool == Tool::Pi && worktrees_core::envname::var_os("RIVERPUP_PI_BIN").is_some()) {
         // Development overrides are not an install method, even if they
         // happen to point at a familiar directory.
         return Method::Unknown;
@@ -422,8 +422,8 @@ fn method(tool: Tool, path: &Path, real: &Path, p: &Probe) -> Method {
 /// Pure origin rule, consulted only for an install `method` left without a
 /// fixed command: which by-hand steps fit where this executable lives.
 fn origin(tool: Tool, path: &Path, real: &Path, p: &Probe) -> Origin {
-    if (tool == Tool::Kimi && std::env::var_os("WORKTREES_KIMI_BIN").is_some())
-        || (tool == Tool::Pi && std::env::var_os("WORKTREES_PI_BIN").is_some()) {
+    if (tool == Tool::Kimi && worktrees_core::envname::var_os("RIVERPUP_KIMI_BIN").is_some())
+        || (tool == Tool::Pi && worktrees_core::envname::var_os("RIVERPUP_PI_BIN").is_some()) {
         return Origin::Override;
     }
     if EDITOR_EXTENSIONS.iter().any(|d| {

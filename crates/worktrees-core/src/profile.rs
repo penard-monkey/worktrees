@@ -302,11 +302,11 @@ pub struct Profiles {
 /// Which profile applies, as a pure function:
 ///
 /// ```text
-/// $WORKTREES_PROFILE > assignments[repo] > default_id > none
+/// $RIVERPUP_PROFILE > assignments[repo] > default_id > none
 /// ```
 ///
 /// `none` in any tier means "explicitly unprofiled" and stops the chain — the
-/// same escape-hatch spelling `ai_cmd` already uses, so `WORKTREES_PROFILE=none
+/// same escape-hatch spelling `ai_cmd` already uses, so `RIVERPUP_PROFILE=none
 /// worktrees open foo` gives you a plain session without editing config.
 ///
 /// An id that no longer exists resolves to `None` rather than erroring: a profile
@@ -329,7 +329,7 @@ pub fn resolve_profile_id_from(
 /// The profile in effect for a repo, if any.
 pub fn resolve_profile(repo_root: &str) -> Option<Profile> {
     let ps = read_lenient();
-    let env = std::env::var("WORKTREES_PROFILE").ok();
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     let id = resolve_profile_id_from(
         env.as_deref(),
@@ -346,7 +346,7 @@ pub fn resolve_profile(repo_root: &str) -> Option<Profile> {
 /// this it would read and parse the file a second time in the same tick, and the
 /// two reads could disagree if a save landed between them.
 pub fn resolve_profile_id_in(ps: &Profiles, repo_root: &str) -> Option<String> {
-    let env = std::env::var("WORKTREES_PROFILE").ok();
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     resolve_profile_id_from(
         env.as_deref(),
@@ -359,7 +359,7 @@ pub fn resolve_profile_id_in(ps: &Profiles, repo_root: &str) -> Option<String> {
 /// Live resolution for one repo root.
 pub fn resolve_profile_id(repo_root: &str) -> Option<String> {
     let ps = read_lenient();
-    let env = std::env::var("WORKTREES_PROFILE").ok();
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     resolve_profile_id_from(
         env.as_deref(),
@@ -791,11 +791,11 @@ impl AiLaunch {
 impl AiLaunch {
     /// Whether `worktrees codex-lane` runs this launch, given a CLI that has
     /// the helper: Codex's own executable, with the app-server not turned off
-    /// (`WORKTREES_CODEX_APPSERVER=0`, which the bats suite's fake Codex
+    /// (`RIVERPUP_CODEX_APPSERVER=0`, which the bats suite's fake Codex
     /// needs). `pane0_body_lane`'s rule, and `codexlane::drives`'s: which
     /// terminal a launch starts decides whether Codex can ask for folder trust.
     pub fn lane_eligible(&self) -> bool {
-        if std::env::var("WORKTREES_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
+        if crate::envname::var("RIVERPUP_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
             return false;
         }
         let Some(adapter) = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty()) else { return false };
@@ -1305,7 +1305,7 @@ pub fn is_cli_name(name: &str) -> bool {
 /// moment the binary moves or the profile is carried to another machine.
 pub fn worktrees_bin() -> Option<PathBuf> {
     worktrees_bin_in(
-        std::env::var_os("WORKTREES_CLI_BIN").map(PathBuf::from),
+        crate::envname::var_os("RIVERPUP_CLI_BIN").map(PathBuf::from),
         std::env::current_exe().ok(),
         std::env::var("PATH").ok().as_deref(),
     )
@@ -1495,7 +1495,7 @@ pub struct ProfilesInfo {
 /// Gather it. `repo_root` may be empty for a global-only view.
 pub fn info_for(repo_root: &str) -> ProfilesInfo {
     let ps = read_lenient();
-    let env = std::env::var("WORKTREES_PROFILE").ok().filter(|s| !s.is_empty());
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok().filter(|s| !s.is_empty());
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     let assigned = ps.assignments.get(repo_root).cloned();
     let effective = resolve_profile_id_from(
@@ -1847,7 +1847,7 @@ mod tests {
     #[test]
     fn none_is_an_explicit_opt_out_that_stops_the_chain() {
         let known = vec!["a".to_string()];
-        // `WORKTREES_PROFILE=none worktrees open foo` = a plain session, even
+        // `RIVERPUP_PROFILE=none worktrees open foo` = a plain session, even
         // though both the project and the global default name a profile.
         assert_eq!(resolve_profile_id_from(Some("none"), Some("a"), Some("a"), &known), None);
         assert_eq!(resolve_profile_id_from(None, Some("none"), Some("a"), &known), None);
@@ -2777,7 +2777,7 @@ mod tests {
     #[test]
     fn info_reports_the_effective_choice_and_the_env_override() {
         // The picker must not present a choice that has no effect: with
-        // WORKTREES_PROFILE set, the chain is already decided elsewhere.
+        // RIVERPUP_PROFILE set, the chain is already decided elsewhere.
         let known = vec!["a".to_string(), "b".to_string()];
         assert_eq!(
             resolve_profile_id_from(Some("a"), Some("b"), None, &known).as_deref(),

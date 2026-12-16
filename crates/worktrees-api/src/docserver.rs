@@ -783,7 +783,7 @@ fn bundle(ctx: &Ctx) -> Response<Full<Bytes>> {
     let Some(path) = ctx.bundle.as_deref() else {
         return text(
             StatusCode::NOT_FOUND,
-            "this build carries no documentation viewer bundle (set WORKTREES_VIEWER_JS to one)",
+            "this build carries no documentation viewer bundle (set RIVERPUP_VIEWER_JS to one)",
         );
     };
     match std::fs::read(path) {

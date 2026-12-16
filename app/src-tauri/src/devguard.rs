@@ -35,7 +35,7 @@ use serde::Serialize;
 /// The one override: a developer who means to run an unbundled build as the
 /// real app (the real identifier, the default tmux server) sets this to `1`.
 /// It is logged at startup and named in the window's DEV marker.
-pub const ALLOW_REAL: &str = "WORKTREES_DEV_ALLOW_REAL";
+pub const ALLOW_REAL: &str = "RIVERPUP_DEV_ALLOW_REAL";
 
 /// What the process can see about itself, gathered once by `Facts::current`.
 #[derive(Debug, Clone)]
@@ -67,7 +67,7 @@ impl Facts {
             std::env::current_exe().unwrap_or_default(),
             cfg!(debug_assertions),
             unsafe { libc::getuid() },
-            |k| std::env::var_os(k),
+            |k| worktrees_core::envname::var_os(k),
         )
     }
 
@@ -549,6 +549,6 @@ mod tests {
     #[test]
     fn the_refusal_names_both_ways_out() {
         let t = refusal_text(Path::new("/r/target/debug/app"), &["x".into()]);
-        assert!(t.contains("sandbox.sh --app") && t.contains("WORKTREES_DEV_ALLOW_REAL=1") && t.contains("/r/target/debug/app"), "{t}");
+        assert!(t.contains("sandbox.sh --app") && t.contains("RIVERPUP_DEV_ALLOW_REAL=1") && t.contains("/r/target/debug/app"), "{t}");
     }
 }

@@ -461,7 +461,7 @@ async function run(engine, name) {
   await go(ep, "policy");
   await ep.waitForSelector(".sec[data-sec=codex-permissions] [data-testid=env-origin]");
   const codexEnv = await ep.locator(".sec[data-sec=codex-permissions] [data-testid=env-origin]").textContent();
-  ok(codexEnv.includes("WORKTREES_CODEX_PERMISSIONS=full") && codexEnv.includes("wins over it from then on"), `[${name}] Codex: the environment is named, and a choice here is said to win`);
+  ok(codexEnv.includes("RIVERPUP_CODEX_PERMISSIONS=full") && codexEnv.includes("wins over it from then on"), `[${name}] Codex: the environment is named, and a choice here is said to win`);
   ok(await ep.evaluate(() => !document.querySelector("[data-testid=codex-permissions-ask]").disabled), `[${name}] …so the control stays usable`);
   ok(await ep.locator(".sec[data-sec=pi-trust] [data-testid=env-origin]").count() === 1, `[${name}] pi trust names its variable too`);
   await ep.click("[data-testid=codex-permissions-ask]");
@@ -469,7 +469,7 @@ async function run(engine, name) {
   ok(await ep.evaluate(() => document.querySelector(".sec[data-sec=codex-permissions] [data-testid=env-origin]")?.dataset.source) === "host", `[${name}] after a choice, the host's own setting is said to win over the variable`);
   await go(ep, "guidance");
   const gEnv = await ep.locator(".sec[data-sec=agent-guidance] [data-testid=env-origin]").textContent();
-  ok(gEnv.includes("WORKTREES_AGENT_GUIDANCE=off") && gEnv.includes("wins over this switch"), `[${name}] Guidance: the variable wins over the switch, and says so`);
+  ok(gEnv.includes("RIVERPUP_AGENT_GUIDANCE=off") && gEnv.includes("wins over this switch"), `[${name}] Guidance: the variable wins over the switch, and says so`);
   ok(await ep.evaluate(() => document.querySelector("[data-testid=guidance-enabled]").disabled), `[${name}] …and the switch it outranks is disabled`);
   await ectx.close();
 

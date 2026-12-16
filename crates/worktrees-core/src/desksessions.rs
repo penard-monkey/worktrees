@@ -509,7 +509,7 @@ impl Launch<'_> {
 /// never the app's bundled copy).
 ///
 /// The server inherits the launch's environment, which is how it learns its
-/// mode (`WORKTREES_IDEA_CONVERSATION`, `WORKTREES_WORKSPACE_CHAT`): nothing
+/// mode (`RIVERPUP_IDEA_CONVERSATION`, `RIVERPUP_WORKSPACE_CHAT`): nothing
 /// about the chat is in this JSON.
 pub fn tools_config() -> Option<String> {
     let bin = crate::profile::worktrees_bin()?;

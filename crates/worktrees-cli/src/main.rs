@@ -310,7 +310,7 @@ fn run() -> i32 {
     match sub {
         "ls" | "list" => {
             let json = rest.iter().any(|a| a == "--json")
-                || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+                || worktrees_core::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
             if json {
                 print!("{}", project.ls_json());
             } else {

@@ -132,16 +132,17 @@ function mockKeepAwake() {
   };
 }
 const mockHostPolicySets: { cmd: string; mode: string }[] = [];
-// `?env=codex,pi,guidance`: the engine was started with WORKTREES_CODEX_
-// PERMISSIONS=full / WORKTREES_PI_PROJECT_TRUST=ask / WORKTREES_AGENT_GUIDANCE
+// `?env=codex,pi,guidance`: the engine was started with RIVERPUP_CODEX_
+// PERMISSIONS=full / RIVERPUP_PI_PROJECT_TRUST=ask / RIVERPUP_AGENT_GUIDANCE
 // =off (settings-reorg §6 item 4). Codex's and pi's lose to a value this
 // session's Settings set (host policy outranks them, as in core); guidance's
 // wins over the switch.
 const mockEnv = new Set((new URLSearchParams(location.search).get("env") ?? "").split(",").filter(Boolean));
+// pi keeps the old spelling: the engine names whichever one is set.
 const MOCK_ENV_VARS: Record<string, { name: string; value: string }> = {
-  codex: { name: "WORKTREES_CODEX_PERMISSIONS", value: "full" },
+  codex: { name: "RIVERPUP_CODEX_PERMISSIONS", value: "full" },
   pi: { name: "WORKTREES_PI_PROJECT_TRUST", value: "ask" },
-  guidance: { name: "WORKTREES_AGENT_GUIDANCE", value: "off" },
+  guidance: { name: "RIVERPUP_AGENT_GUIDANCE", value: "off" },
 };
 /** `Origin` for one of the two host-policy agent settings. */
 const mockOrigin = (which: "codex" | "pi", setter: string) => {

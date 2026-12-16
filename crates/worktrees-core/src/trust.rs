@@ -64,20 +64,20 @@ pub fn set_pi_trust_override(t: Option<PiTrust>) {
     *PI_TRUST_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = t;
 }
 
-/// host policy > `$WORKTREES_PI_PROJECT_TRUST` > `pi_project_trust` user
+/// host policy > `$RIVERPUP_PI_PROJECT_TRUST` > `pi_project_trust` user
 /// config > `never`. An unknown value falls through to the next tier — and in
 /// the end to `never`, the narrow choice.
 pub fn pi_trust() -> PiTrust {
     if let Some(t) = *PI_TRUST_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) {
         return t;
     }
-    let env = std::env::var("WORKTREES_PI_PROJECT_TRUST").ok();
+    let env = crate::envname::var("RIVERPUP_PI_PROJECT_TRUST").ok();
     let cfg = crate::config::user_cfg("pi_project_trust");
     env.as_deref().and_then(PiTrust::parse).or_else(|| cfg.as_deref().and_then(PiTrust::parse)).unwrap_or(PiTrust::Never)
 }
 
 /// The variable `pi_trust()` reads below host policy.
-pub const PI_TRUST_ENV: &str = "WORKTREES_PI_PROJECT_TRUST";
+pub const PI_TRUST_ENV: &str = "RIVERPUP_PI_PROJECT_TRUST";
 
 /// `pi_trust()`, and what decided it, in the same order (host policy > env >
 /// user config > default).
@@ -617,7 +617,7 @@ mod tests {
     #[test]
     fn pi_trust_origin_agrees_with_pi_trust_order() {
         use crate::config::{EnvVar, Source};
-        let ev = |v: &str| Some(EnvVar { name: PI_TRUST_ENV, value: v.into() });
+        let ev = |v: &str| Some(EnvVar { name: PI_TRUST_ENV.into(), value: v.into() });
         assert_eq!(pi_trust_origin_from(None, None, None), (PiTrust::Never, crate::config::Origin { source: Source::Default, env: None }));
         assert_eq!(pi_trust_origin_from(None, ev("ask"), Some("never")).0, PiTrust::Ask);
         assert_eq!(pi_trust_origin_from(None, ev("ask"), Some("never")).1.source, Source::Env);

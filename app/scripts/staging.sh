@@ -30,9 +30,9 @@
 set -euo pipefail
 
 LABEL_BASE="net.casadelvalle.worktrees.staging"
-# Lock, log and build marker. WORKTREES_STAGING_CACHE moves them (a test
+# Lock, log and build marker. RIVERPUP_STAGING_CACHE (or WORKTREES_STAGING_CACHE) moves them (a test
 # must not write into the real one); the agent is handed the same value.
-CACHE="${WORKTREES_STAGING_CACHE:-$HOME/.cache/worktrees/staging}"
+CACHE="${RIVERPUP_STAGING_CACHE:-${WORKTREES_STAGING_CACHE:-$HOME/.cache/worktrees/staging}}"
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "✗ $*"; exit 1; }
@@ -188,7 +188,7 @@ watch() {
   mkdir -p "$CACHE" "$HOME/Library/LaunchAgents"
   # launchd gives an agent a bare PATH (no cargo, no homebrew, no tmux): hand
   # it the one this was installed from, and the config dir if one is set.
-  for k in PATH XDG_CONFIG_HOME NVM_DIR CARGO_HOME RUSTUP_HOME WORKTREES_STAGING_CACHE; do
+  for k in PATH XDG_CONFIG_HOME NVM_DIR CARGO_HOME RUSTUP_HOME RIVERPUP_STAGING_CACHE WORKTREES_STAGING_CACHE; do
     v="$(eval "printf '%s' \"\${$k:-}\"")"
     if [ -n "$v" ]; then
       env_xml="$env_xml    <key>$k</key><string>$(xml "$v")</string>

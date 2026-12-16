@@ -1236,21 +1236,21 @@ pub fn list_drafts() -> Result<Vec<Draft>, String> {
 /// Draft TEXT is something a person typed, so it never reaches the log — same
 /// rule the usage metrics live under. `applog` records counts only.
 ///
-/// `WORKTREES_TRACE_DRAFTS=<path substring>` is the one exception, for proving
+/// `RIVERPUP_TRACE_DRAFTS=<path substring>` is the one exception, for proving
 /// the pipeline end to end against a scratch place. It is a FILTER rather than
 /// an on/off switch on purpose: `app.log` is keyed to `APP_IDENT`, which the
 /// dev/sandbox build shares with the installed app, and a session that scans
 /// every config root would otherwise write the user's real drafts into the
 /// file they paste into bug reports.
 pub fn draft_trace_filter() -> Option<String> {
-    std::env::var("WORKTREES_TRACE_DRAFTS").ok().filter(|v| !v.is_empty())
+    worktrees_core::envname::var("RIVERPUP_TRACE_DRAFTS").ok().filter(|v| !v.is_empty())
 }
 
-/// `WORKTREES_TRACE_SPAWNS=1` logs what the draft pass costs in subprocesses —
+/// `RIVERPUP_TRACE_SPAWNS=1` logs what the draft pass costs in subprocesses —
 /// the app cannot be measured with the CLI's PATH shim (`fixup_gui_path` puts
 /// the real tmux back in front), so the counter has to live here.
 pub fn trace_spawns() -> bool {
-    std::env::var("WORKTREES_TRACE_SPAWNS").is_ok_and(|v| v == "1")
+    worktrees_core::envname::var("RIVERPUP_TRACE_SPAWNS").is_ok_and(|v| v == "1")
 }
 
 

@@ -18,7 +18,7 @@ export type Hub = {
   connected: boolean;
   /** Position in the chosen list (0 = primary), or null. */
   chosen: number | null;
-  /** `[sync] hub` / `$WORKTREES_SYNC_HUB` — outranks the choice. */
+  /** `[sync] hub` / `$RIVERPUP_SYNC_HUB` — outranks the choice. */
   configured: boolean;
   /** What the CLI would auto-detect with nothing chosen. */
   auto: boolean;

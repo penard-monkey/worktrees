@@ -244,12 +244,12 @@ pub fn machine_capacity(cores: u32, ram_bytes: u64) -> u32 {
 }
 
 /// The machine, read once per process. The test seam is
-/// `WORKTREES_SLOTS_PROBE` (guard's `WORKTREES_GUARD_PROBE` shape): `off`
+/// `RIVERPUP_SLOTS_PROBE` (guard's `RIVERPUP_GUARD_PROBE` shape): `off`
 /// reads nothing, which is the `built-in` answer, and the bats suite pins it so
 /// a test's capacity does not depend on the runner; a path reads a JSON
 /// `Machine` from that file. Unset reads the machine.
 pub fn machine() -> Option<Machine> {
-    match std::env::var("WORKTREES_SLOTS_PROBE").ok().filter(|s| !s.is_empty()) {
+    match crate::envname::var("RIVERPUP_SLOTS_PROBE").ok().filter(|s| !s.is_empty()) {
         Some(v) if v == "off" => None,
         Some(path) => fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()),
         None => {

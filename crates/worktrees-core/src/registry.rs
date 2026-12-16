@@ -275,7 +275,7 @@ fn clean_name(raw: &str) -> String {
 
 /// The name a newly registered repo starts with: the REPO's own prefix sources
 /// (`.worktree-prefix`, `[project] prefix`, then the basename) — never
-/// `$WORKTREES_PREFIX` or the user config's `prefix`, which are global and
+/// `$RIVERPUP_PREFIX` or the user config's `prefix`, which are global and
 /// would seed every project with the same word.
 pub fn seed_name(root: &str) -> String {
     let file = crate::project::prefix_file(root);
@@ -696,7 +696,7 @@ mod tests {
         let t = Tmp::new("seed");
         let a = t.repo("checkout");
         fs::write(Path::new(&a).join(crate::init::PREFIX_FILE), "Shop.Front\n").unwrap();
-        // `WORKTREES_PREFIX` is global — honouring it would give every project
+        // `RIVERPUP_PREFIX` is global — honouring it would give every project
         // the same seed. `seed_name` never consults it, so no env poke needed
         // to prove that: the file wins over the basename, and nothing else
         // enters. The seed goes through the prefix sanitiser, exactly as the

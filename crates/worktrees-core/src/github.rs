@@ -22,8 +22,8 @@
 //!    `origin/main`), plus the per-PR chip state and the attention count, so the
 //!    frontend renders and never re-decides.
 //!
-//! `WORKTREES_GH_BIN` is the seam (as in `agentfiles.rs`): no test reaches GitHub.
-//! `WORKTREES_SSH_BIN` is ssh's, though unit tests pass the binary explicitly.
+//! `RIVERPUP_GH_BIN` is the seam (as in `agentfiles.rs`): no test reaches GitHub.
+//! `RIVERPUP_SSH_BIN` is ssh's, though unit tests pass the binary explicitly.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -31,10 +31,10 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The `gh` binary: `$WORKTREES_GH_BIN`, else `gh` on PATH (which, in the app,
+/// The `gh` binary: `$RIVERPUP_GH_BIN`, else `gh` on PATH (which, in the app,
 /// is the login-shell PATH `fixup_gui_path` installed before any command runs).
 pub fn gh_bin() -> String {
-    std::env::var("WORKTREES_GH_BIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "gh".into())
+    crate::envname::var("RIVERPUP_GH_BIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "gh".into())
 }
 
 /// The query. One round trip: open PRs with their review/merge/CI state, plus
@@ -195,11 +195,11 @@ fn split_remote(remote: &str, host_of: HostOf) -> Option<(String, String)> {
 /// costs one deadline per host per process, then the cache answers.
 const SSH_DEADLINE_SECS: u64 = 3;
 
-/// The `ssh` binary: `$WORKTREES_SSH_BIN`, else `ssh` on PATH — the one git
+/// The `ssh` binary: `$RIVERPUP_SSH_BIN`, else `ssh` on PATH — the one git
 /// itself runs. In the app that is the login-shell PATH `fixup_gui_path`
 /// installed, and launchd's bare PATH already holds `/usr/bin/ssh`.
 pub fn ssh_bin() -> String {
-    std::env::var("WORKTREES_SSH_BIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "ssh".into())
+    crate::envname::var("RIVERPUP_SSH_BIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "ssh".into())
 }
 
 /// SSH-over-443 endpoints an `ssh_config` points at to get through a firewall:

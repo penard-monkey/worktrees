@@ -277,7 +277,7 @@ pub fn record_made_at(root: &Path, idea: &str, conv: &str, made: &str) -> Result
 /// The variable an idea conversation's Claude is started with, naming the
 /// conversation: what its `worktrees mcp` pins (`workspace-chat-powers.md`
 /// §11.3). Never read from anything a model wrote.
-pub const CONV_ENV: &str = "WORKTREES_IDEA_CONVERSATION";
+pub const CONV_ENV: &str = "RIVERPUP_IDEA_CONVERSATION";
 
 /// The environment conversation `conv` is launched with: its name, and the
 /// folders the launching engine used, so its MCP server reads the same
@@ -589,7 +589,7 @@ mod tests {
         let fresh = launch_line(root, "claude", &idea, &c, &s, Start::Fresh, hook.clone()).unwrap();
         // The conversation is named to its MCP server, which pins it (§11.3),
         // and the ideas folder's `.claude/` is denied to it.
-        let env = format!("{CONV_ENV}='{}' WORKTREES_IDEAS_DIR='/r/ideas' WORKTREES_WORKSPACES_DIR='{}' ", c.id, crate::wsfolder::root().display());
+        let env = format!("{CONV_ENV}='{}' RIVERPUP_IDEAS_DIR='/r/ideas' RIVERPUP_WORKSPACES_DIR='{}' ", c.id, crate::wsfolder::root().display());
         let ws = crate::wsfolder::resolved(&crate::wsfolder::root()).display().to_string();
         let settings = format!(r#"'{{"permissions":{{"deny":["Edit(//r/ideas/.claude/**)","Edit(//r/ideas/.desk/*/sessions.json)","Edit(//r/ideas/.history/**)","Edit(/{ws}/**)"]}}}}'"#);
         let want = format!("{env}claude --name '{s}' --session-id '{}' --plugin-dir '/data/claude-prompt' --settings {settings} 'Read .desk/{idea}/{}/start.md and begin.'", c.session_id, c.id);
@@ -603,9 +603,9 @@ mod tests {
         // Fails closed: a folder no rule can name starts nothing, and says so.
         let odd = Path::new("/r/idé");
         let e = launch_line(odd, "claude", &idea, &c, &s, Start::Fresh, vec![]).unwrap_err();
-        assert!(e.contains("/r/idé/.claude cannot be named in a permission rule") && e.contains("was not started") && e.contains("WORKTREES_IDEAS_DIR"), "{e}");
+        assert!(e.contains("/r/idé/.claude cannot be named in a permission rule") && e.contains("was not started") && e.contains("RIVERPUP_IDEAS_DIR"), "{e}");
         let e = conv_settings(root, Path::new("/w/peña")).unwrap_err();
-        assert!(e.contains("/w/peña") && e.contains("WORKTREES_WORKSPACES_DIR"), "{e}");
+        assert!(e.contains("/w/peña") && e.contains("RIVERPUP_WORKSPACES_DIR"), "{e}");
     }
 
     #[test]

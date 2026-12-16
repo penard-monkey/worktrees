@@ -85,7 +85,7 @@ use std::path::{Path, PathBuf};
 /// this process: its bundle id, set by the app on the serve it starts
 /// (`engine.rs`) and inherited along the same spawn edges TCC's attribution
 /// follows. Unset in a serve started from a terminal (see the module note).
-pub const RESPONSIBLE_APP_ENV: &str = "WORKTREES_RESPONSIBLE_APP";
+pub const RESPONSIBLE_APP_ENV: &str = "RIVERPUP_RESPONSIBLE_APP";
 
 /// A protected area, in the vocabulary of the pane that unlocks it.
 ///
@@ -284,7 +284,7 @@ fn refused(path: &Path) -> bool {
 /// the app [`RESPONSIBLE_APP_ENV`] names. The row's `file(path)` has already
 /// placed the path in a registered project and canonicalized it.
 pub fn privacy_denial(path: String) -> Option<Denial> {
-    let app = std::env::var(RESPONSIBLE_APP_ENV).ok().filter(|a| !a.is_empty());
+    let app = worktrees_core::envname::var(RESPONSIBLE_APP_ENV).ok().filter(|a| !a.is_empty());
     denial_at(Path::new(&path), &home_dir(), app.as_deref(), cfg!(target_os = "macos"))
 }
 

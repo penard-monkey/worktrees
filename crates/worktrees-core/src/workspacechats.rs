@@ -1571,7 +1571,7 @@ pub fn earlier_notes(root: &Path, ws: &str, except: Option<&str>) -> Vec<(String
 
 /// The variable a chat's Claude is started with, naming the chat: what its
 /// `worktrees mcp` pins ([`pin_at`]). Never read from anything a model wrote.
-pub const CHAT_ENV: &str = "WORKTREES_WORKSPACE_CHAT";
+pub const CHAT_ENV: &str = "RIVERPUP_WORKSPACE_CHAT";
 
 /// The environment a chat is launched with: its name, and the two folders the
 /// engine that launched it used, so its MCP server reads the same record and
@@ -2635,7 +2635,7 @@ mod tests {
         let mut l = launch(Path::new("/w"), &c, &s, Start::Fresh, Some(opener(&c.id)), "{}".into());
         l.env = env;
         let line = l.line("claude", vec![]).unwrap();
-        assert!(line.starts_with(&format!("{CHAT_ENV}='{}' WORKTREES_WORKSPACES_DIR='/r/ws' WORKTREES_IDEAS_DIR='/r/ideas' claude --name ", c.id)), "{line}");
+        assert!(line.starts_with(&format!("{CHAT_ENV}='{}' RIVERPUP_WORKSPACES_DIR='/r/ws' RIVERPUP_IDEAS_DIR='/r/ideas' claude --name ", c.id)), "{line}");
     }
 
     /// The pin: a workspace's own folder, a chat its record holds, a

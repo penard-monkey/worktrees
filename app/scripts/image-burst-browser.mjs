@@ -114,8 +114,9 @@ const origin = `http://localhost:${page.address().port}`;
 
 // ── the serve ───────────────────────────────────────────────────────────────
 const version = execFileSync(bin, ["--version"], { encoding: "utf8" }).trim().split(/\s+/).pop();
-const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), XDG_DATA_HOME: path.join(tmp, "data"), TMUX_TMPDIR: path.join(tmp, "tmux"), WORKTREES_PREFIX: "wt-ib", SHELL: "/bin/sh" };
+const env = { ...process.env, XDG_CONFIG_HOME: path.join(tmp, "config"), XDG_DATA_HOME: path.join(tmp, "data"), TMUX_TMPDIR: path.join(tmp, "tmux"), RIVERPUP_PREFIX: "wt-ib", SHELL: "/bin/sh" };
 delete env.TMUX;
+delete env.RIVERPUP_VIEWER_JS;
 delete env.WORKTREES_VIEWER_JS;
 const serve = spawn(bin, ["serve", "--config-dir", cfg, "--port", "0", "--allow-origin", origin], { env, stdio: "ignore", detached: true });
 let sj = null;

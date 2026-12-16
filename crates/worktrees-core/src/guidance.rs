@@ -244,16 +244,16 @@ pub fn settings_path() -> PathBuf {
     crate::profile::config_root_pub().join("agent-guidance.json")
 }
 
-/// The file, then `$WORKTREES_AGENT_GUIDANCE` (`off` / `on`) over `enabled`.
+/// The file, then `$RIVERPUP_AGENT_GUIDANCE` (`off` / `on`) over `enabled`.
 /// An unreadable or malformed file reads as the defaults: guidance on, guard
 /// off — the guard never turns itself on.
 pub fn settings() -> Settings {
     let file = std::fs::read_to_string(settings_path()).ok();
-    settings_from(file.as_deref(), std::env::var("WORKTREES_AGENT_GUIDANCE").ok().as_deref())
+    settings_from(file.as_deref(), crate::envname::var("RIVERPUP_AGENT_GUIDANCE").ok().as_deref())
 }
 
 /// The variable `settings()` reads over the file's `enabled`.
-pub const GUIDANCE_ENV: &str = "WORKTREES_AGENT_GUIDANCE";
+pub const GUIDANCE_ENV: &str = "RIVERPUP_AGENT_GUIDANCE";
 
 /// What decided `settings().enabled`: the variable (`on`/`off`) OUTRANKS the
 /// file, so a Settings switch cannot move it while it is set — the one of the
@@ -1386,7 +1386,7 @@ mod tests {
     #[test]
     fn the_variable_outranks_the_file_for_enabled_and_says_so() {
         use crate::config::{EnvVar, Source};
-        let ev = |v: &str| Some(EnvVar { name: GUIDANCE_ENV, value: v.into() });
+        let ev = |v: &str| Some(EnvVar { name: GUIDANCE_ENV.into(), value: v.into() });
         let file = Some(r#"{"enabled": true, "guard": false}"#);
         assert_eq!(enabled_origin_from(file, ev("off")).source, Source::Env);
         assert!(!settings_from(file, Some("off")).enabled, "the origin names what settings_from applies");

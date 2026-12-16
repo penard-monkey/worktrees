@@ -264,7 +264,7 @@ export function AgentsPage() {
         <div className="ver-actions">
           <button className="ctrl sm" onClick={revealConfig} disabled={!aiConfig} {...hostOnly("Reveal in Finder")}>Reveal config file</button>
         </div>
-        <div className="hint">The CLI uses this command when you omit --ai, and <code>[model] pi</code> / <code>[model] kimi</code> in the same file for those two. The app uses Default agent and Default model above. Shell env vars (WORKTREES_AI_CMD) don't reach the GUI.</div>
+        <div className="hint">The CLI uses this command when you omit --ai, and <code>[model] pi</code> / <code>[model] kimi</code> in the same file for those two. The app uses Default agent and Default model above. Shell env vars (RIVERPUP_AI_CMD) don't reach the GUI.</div>
       </section>
     </Sec>
   </Page>;

@@ -497,9 +497,11 @@ fn run_installer(base: &Path, url: &str, tag: &str, install_dir: Option<&Path>) 
     let mut run = worktrees_core::childenv::command("bash");
     // The app is the app's own updater's to replace (Settings → Updates runs
     // both halves); `0` keeps install.sh from offering, or noting, its copy.
-    run.arg(&script).env("WORKTREES_INSTALL_VERSION", tag).env("WORKTREES_INSTALL_APP", "0");
+    // Both spellings: the script is the latest tag's, which may predate
+    // Riverpup's names (`envname`).
+    run.arg(&script).envs(worktrees_core::envname::both("RIVERPUP_INSTALL_VERSION", tag)).envs(worktrees_core::envname::both("RIVERPUP_INSTALL_APP", "0"));
     if let Some(dir) = install_dir {
-        run.env("WORKTREES_INSTALL_DIR", dir);
+        run.envs(worktrees_core::envname::both("RIVERPUP_INSTALL_DIR", dir));
     }
     let out = run_deadline(run, 600).map_err(|e| {
         applog("error", &format!("update_cli {tag}: installer run failed: {e}"));
@@ -776,7 +778,7 @@ mod tests {
             &src,
             format!(
                 "printf '%s' \"$0\" > '{}'\nls -l \"$0\" > '{}'\nls -ld \"$(dirname \"$0\")\" > '{}'\n\
-                 printf '%s %s %s' \"$WORKTREES_INSTALL_VERSION\" \"$WORKTREES_INSTALL_DIR\" \"$WORKTREES_INSTALL_APP\" > '{}'\necho installed\n",
+                 printf '%s %s %s' \"$RIVERPUP_INSTALL_VERSION\" \"$RIVERPUP_INSTALL_DIR\" \"$RIVERPUP_INSTALL_APP\" > '{}'\necho installed\n",
                 at("argv0"),
                 at("mode"),
                 at("dirmode"),

@@ -376,7 +376,7 @@ fn effective_profile_exposes_it(repo: Option<&str>) -> bool {
     let ps = crate::profile::read_lenient();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     let id = crate::profile::resolve_profile_id_from(
-        std::env::var("WORKTREES_PROFILE").ok().as_deref(),
+        crate::envname::var("RIVERPUP_PROFILE").ok().as_deref(),
         repo.and_then(|r| ps.assignments.get(r)).map(|s| s.as_str()),
         ps.default_id.as_deref(),
         &known,

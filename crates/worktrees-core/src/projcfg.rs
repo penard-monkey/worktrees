@@ -448,9 +448,9 @@ pub fn parse(text: &str) -> Result<(ProjectConfig, Vec<Finding>), CfgError> {
     Ok((ProjectConfig { files, ports, compose, project, docs }, findings))
 }
 
-/// §5's audit switch: `WORKTREES_NO_PROJECT_CONFIG=1` disables the project rung
+/// §5's audit switch: `RIVERPUP_NO_PROJECT_CONFIG=1` disables the project rung
 /// wholesale — "I am auditing an untrusted clone". Pure form for testing;
-/// exactly `1` counts, like `WORKTREES_JSON` (ops.rs).
+/// exactly `1` counts, like `RIVERPUP_JSON` (ops.rs).
 pub fn disabled_from(val: Option<&str>) -> bool {
     val == Some("1")
 }
@@ -459,7 +459,7 @@ pub fn disabled_from(val: Option<&str>) -> bool {
 /// through (prefix resolution, materialize, ports, compose, doctor) — so the
 /// switch cannot be honored in some paths and forgotten in others.
 pub fn disabled() -> bool {
-    disabled_from(std::env::var("WORKTREES_NO_PROJECT_CONFIG").ok().as_deref())
+    disabled_from(crate::envname::var("RIVERPUP_NO_PROJECT_CONFIG").ok().as_deref())
 }
 
 /// Read `<main_root>/.worktrees.toml`. `Ok((None, vec![]))` when it is absent —

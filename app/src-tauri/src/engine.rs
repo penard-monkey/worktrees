@@ -365,7 +365,7 @@ pub fn serve_args(config_dir: &Path, dev_origin: Option<&str>) -> Vec<OsString> 
 /// tauri's `<exe dir>/../lib/<productName>`).
 /// A dev build never looks there: `tauri dev`'s resource dir is
 /// `target/debug`, which can hold a debug CLI, so "found there" would not mean
-/// "the bundle". Dev takes `WORKTREES_SERVE_BIN`, else the newer of the
+/// "the bundle". Dev takes `RIVERPUP_SERVE_BIN`, else the newer of the
 /// workspace's `target/release/riverpup` and `target/debug/riverpup`.
 pub fn serve_bin(
     dev: bool,
@@ -378,9 +378,9 @@ pub fn serve_bin(
     if dev {
         if let Some(p) = env {
             return if file(p) {
-                Ok((p.to_path_buf(), "WORKTREES_SERVE_BIN".into()))
+                Ok((p.to_path_buf(), "RIVERPUP_SERVE_BIN".into()))
             } else {
-                Err(format!("WORKTREES_SERVE_BIN={} is not a file", p.display()))
+                Err(format!("RIVERPUP_SERVE_BIN={} is not a file", p.display()))
             };
         }
         let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -396,7 +396,7 @@ pub fn serve_bin(
             .map(|(p, prof)| (p, format!("the workspace's newest build (target/{prof})")))
             .ok_or_else(|| {
                 format!(
-                    "a dev build needs a riverpup CLI to run serve: set WORKTREES_SERVE_BIN, or build one \
+                    "a dev build needs a riverpup CLI to run serve: set RIVERPUP_SERVE_BIN, or build one \
                      (cargo build --release -p worktrees-cli) — looked in {}/{{release,debug}}",
                     workspace_target.display()
                 )
@@ -499,7 +499,7 @@ pub struct Engine {
     pub dev_origin: Option<String>,
     pub bin: Result<(PathBuf, String), String>,
     /// The docs viewer's browser bundle, handed to a serve we start as
-    /// `WORKTREES_VIEWER_JS` (serve has no resource dir of its own).
+    /// `RIVERPUP_VIEWER_JS` (serve has no resource dir of its own).
     pub viewer_js: Option<PathBuf>,
     /// This app's bundle id, handed to a serve we start as
     /// `RESPONSIBLE_APP_ENV`: macOS charges that serve's file reads to this
@@ -657,9 +657,9 @@ impl Engine {
         cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         // The bundle is handed over only when nobody named one already: an
         // override set on purpose wins, exactly as `viewer::bundle_path` reads it.
-        if std::env::var_os("WORKTREES_VIEWER_JS").is_none() {
+        if worktrees_core::envname::var_os("RIVERPUP_VIEWER_JS").is_none() {
             if let Some(js) = &self.viewer_js {
-                cmd.env("WORKTREES_VIEWER_JS", js);
+                cmd.env("RIVERPUP_VIEWER_JS", js);
             }
         }
         // Always ours, never an inherited value: this app is the spawner, so it
@@ -1288,7 +1288,7 @@ mod tests {
         // Nothing built: an error that says what to do — the resource dir's
         // copy is NOT taken.
         let e = serve_bin(true, None, &target, Some(&res), Some(&res)).unwrap_err();
-        assert!(e.contains("WORKTREES_SERVE_BIN") && e.contains("cargo build"), "{e}");
+        assert!(e.contains("RIVERPUP_SERVE_BIN") && e.contains("cargo build"), "{e}");
         std::fs::write(target.join("debug").join(CLI), "x").unwrap();
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(target.join("release").join(CLI), "x").unwrap();
@@ -1300,7 +1300,7 @@ mod tests {
         assert_eq!(serve_bin(true, None, &target, None, None).unwrap().0, target.join("debug").join(CLI));
         let over = d.join("mine");
         std::fs::write(&over, "x").unwrap();
-        assert_eq!(serve_bin(true, Some(&over), &target, None, None).unwrap(), (over.clone(), "WORKTREES_SERVE_BIN".to_string()));
+        assert_eq!(serve_bin(true, Some(&over), &target, None, None).unwrap(), (over.clone(), "RIVERPUP_SERVE_BIN".to_string()));
         assert!(serve_bin(true, Some(&d.join("nope")), &target, None, None).is_err(), "a broken override does not fall through");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1316,7 +1316,7 @@ mod tests {
         std::fs::create_dir_all(&res).unwrap();
         let over = d.join("override");
         std::fs::write(&over, "x").unwrap();
-        assert!(serve_bin(false, Some(&over), &d, Some(&exe), Some(&res)).is_err(), "release ignores WORKTREES_SERVE_BIN");
+        assert!(serve_bin(false, Some(&over), &d, Some(&exe), Some(&res)).is_err(), "release ignores RIVERPUP_SERVE_BIN");
         let want = if cfg!(target_os = "macos") { exe.join(CLI) } else { res.join(CLI) };
         std::fs::write(&want, "x").unwrap();
         assert_eq!(serve_bin(false, Some(&over), &d, Some(&exe), Some(&res)).unwrap().0, want);

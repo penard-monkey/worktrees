@@ -3,7 +3,7 @@
 //! folder by an idea conversation's Claude.
 //!
 //! - **The launch names the conversation; the server pins it.** Its Claude is
-//!   started with `WORKTREES_IDEA_CONVERSATION=<conv>` (`ideasessions::
+//!   started with `RIVERPUP_IDEA_CONVERSATION=<conv>` (`ideasessions::
 //!   conv_env`), and the server checks that name against the record of the
 //!   idea whose `.desk/` folder holds it (`ideasessions::idea_of_conv`,
 //!   `find_at`). No tool takes an idea id for scope, a conversation id or a

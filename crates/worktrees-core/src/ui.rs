@@ -109,12 +109,12 @@ impl Ui for CliUi {
             }
         }
     }
-    /// `WORKTREES_NO_PROMPT=1` is a caller declaring it cannot answer — a script,
+    /// `RIVERPUP_NO_PROMPT=1` is a caller declaring it cannot answer — a script,
     /// CI, a hook. Deliberately NOT derived from isatty: a piped `n` and an EOF
     /// are both real answers from a real invocation, and the bats suite feeds
     /// every prompt through a pipe or `/dev/null`.
     fn can_confirm(&self) -> bool {
-        std::env::var("WORKTREES_NO_PROMPT").ok().as_deref() != Some("1")
+        crate::envname::var("RIVERPUP_NO_PROMPT").ok().as_deref() != Some("1")
     }
 }
 

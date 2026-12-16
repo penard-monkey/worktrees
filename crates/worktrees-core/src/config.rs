@@ -243,7 +243,9 @@ pub enum Source {
 /// A variable set in the environment of the process that answered.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct EnvVar {
-    pub name: &'static str,
+    /// The name that is set: `RIVERPUP_<NAME>`, or its old spelling
+    /// (`envname`).
+    pub name: String,
     pub value: String,
 }
 
@@ -256,9 +258,13 @@ pub struct Origin {
     pub env: Option<EnvVar>,
 }
 
-/// `$name`, when set to something non-empty.
-pub fn env_var(name: &'static str) -> Option<EnvVar> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty()).map(|value| EnvVar { name, value })
+/// `$name` or its old spelling (`envname`), whichever is set to something
+/// non-empty, the new one first.
+pub fn env_var(name: &str) -> Option<EnvVar> {
+    [name.to_string(), crate::envname::legacy(name)].into_iter().find_map(|n| {
+        let value = std::env::var(&n).ok().filter(|v| !v.trim().is_empty())?;
+        Some(EnvVar { name: n, value })
+    })
 }
 
 pub fn user_cfg_from(toml_val: Option<&str>, kv_val: Option<&str>) -> Option<String> {
@@ -277,7 +283,7 @@ pub fn user_cfg(key: &str) -> Option<String> {
     )
 }
 
-/// AI pane command: flag > `$WORKTREES_AI_CMD` > `$WORKTREES_CLAUDE_CMD` (deprecated)
+/// AI pane command: flag > `$RIVERPUP_AI_CMD` > `$RIVERPUP_CLAUDE_CMD` (deprecated)
 /// > `ai_cmd` config > default `claude`. `none` → empty (plain shell). Pure form
 /// for testing.
 pub fn resolve_ai_cmd_from(
@@ -302,7 +308,7 @@ pub fn resolve_ai_cmd_from(
 /// The prefix chain (§5), as a pure function:
 ///
 /// ```text
-/// $WORKTREES_PREFIX > .worktree-prefix > [project] prefix > user config > basename(main_root)
+/// $RIVERPUP_PREFIX > .worktree-prefix > [project] prefix > user config > basename(main_root)
 /// ```
 ///
 /// The legacy `.worktree-prefix` file comes FIRST among the two project-scoped
@@ -366,7 +372,7 @@ fn prefix_source<'a>(
         .unwrap_or(fallback)
 }
 
-/// Resume arg as SETTINGS shows it: `$WORKTREES_AI_RESUME_ARG` >
+/// Resume arg as SETTINGS shows it: `$RIVERPUP_AI_RESUME_ARG` >
 /// `ai_resume_arg` > the default harness's display form. A display string, not
 /// argv: a harness that resumes an exact session derives it per PLACE
 /// (`resolve_ai_resume_arg_for`), and has no place to derive it from here.
@@ -392,14 +398,14 @@ pub fn default_model(harness: &str) -> Option<String> {
 
 /// Live resolution reading env + user config.
 pub fn resolve_ai_cmd(flag: Option<&str>) -> String {
-    let env_ai = std::env::var("WORKTREES_AI_CMD").ok();
-    let env_claude = std::env::var("WORKTREES_CLAUDE_CMD").ok();
+    let env_ai = crate::envname::var("RIVERPUP_AI_CMD").ok();
+    let env_claude = crate::envname::var("RIVERPUP_CLAUDE_CMD").ok();
     let cfg = user_cfg("ai_cmd");
     resolve_ai_cmd_from(flag, env_ai.as_deref(), env_claude.as_deref(), cfg.as_deref())
 }
 
 pub fn resolve_ai_resume_arg() -> String {
-    let env = std::env::var("WORKTREES_AI_RESUME_ARG").ok();
+    let env = crate::envname::var("RIVERPUP_AI_RESUME_ARG").ok();
     let cfg = user_cfg("ai_resume_arg");
     resolve_ai_resume_arg_from(env.as_deref(), cfg.as_deref())
 }
@@ -414,7 +420,7 @@ pub fn resolve_ai_resume_arg_for(ai_cmd: &str, cwd: &str) -> String {
     if let Some(a) = crate::harness::for_cmd(ai_cmd).filter(|a| a.exact_resume()) {
         return a.resume_arg(cwd);
     }
-    let env = std::env::var("WORKTREES_AI_RESUME_ARG").ok();
+    let env = crate::envname::var("RIVERPUP_AI_RESUME_ARG").ok();
     let cfg = user_cfg("ai_resume_arg");
     if let Some(arg) = env.as_deref().filter(|s| !s.is_empty()).or(cfg.as_deref().filter(|s| !s.is_empty())) {
         return arg.to_string();

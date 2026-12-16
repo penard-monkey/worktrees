@@ -676,7 +676,7 @@ SH
   run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" WORKTREES_CLI_BIN="$WT_BIN" "$WT_BIN" mcp --install --ai pi --json
   [ "$status" -eq 0 ]
   grep -qF '"state":"installed"' <<<"$output"
-  grep -qF "$agent :: mcp add riverpup --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- $WT_BIN mcp --mutations" "$bin/calls"
+  grep -qF "$agent :: mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- $WT_BIN mcp --mutations" "$bin/calls"
   ! grep -qE -- ' (-l|--local)( |$)' "$bin/calls" || false
 }
 

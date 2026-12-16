@@ -104,7 +104,7 @@ pub fn status() -> Status {
     let worktrees_bin = crate::profile::worktrees_bin().map(|p| p.to_string_lossy().into_owned());
     let state = state_of(entry.as_ref(), key.as_deref(), also_old, worktrees_bin.is_some());
     let command = codex_bin.as_ref().zip(worktrees_bin.as_ref()).map(|(codex, wt)| format!(
-        "{} mcp add {SERVER_KEY} --env WORKTREES_MCP_PROVIDER=codex -- {} mcp --mutations",
+        "{} mcp add {SERVER_KEY} --env RIVERPUP_MCP_PROVIDER=codex -- {} mcp --mutations",
         crate::profile::shell_quote(codex), crate::profile::shell_quote(wt)
     ));
     Status { state, codex_bin, worktrees_bin, entry, key, also_old, command, config_path: path.to_string_lossy().into_owned() }
@@ -169,7 +169,7 @@ pub fn install(mutations: bool) -> Result<Outcome, String> {
         output.push_str(&text);
         if !ok { return Err(format!("codex mcp remove failed: {output}")); }
     }
-    let mut args = vec!["mcp", "add", SERVER_KEY, "--env", "WORKTREES_MCP_PROVIDER=codex", "--", &wt, "mcp"];
+    let mut args = vec!["mcp", "add", SERVER_KEY, "--env", "RIVERPUP_MCP_PROVIDER=codex", "--", &wt, "mcp"];
     if mutations { args.push("--mutations"); }
     let (mut ok, text) = run(&codex, &args)?;
     output.push_str(&text);

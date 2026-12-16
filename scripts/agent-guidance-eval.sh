@@ -17,7 +17,7 @@
 #   - repos, transcripts and a private tmux server live under $EVAL_ROOT
 #     (default ~/.cache/worktrees/worktrees/agent-guidance-eval); TMUX is
 #     unset so nothing reaches your real tmux server, which is killed at exit;
-#   - WORKTREES_AI_CMD=none, so create_worktree never starts a nested agent;
+#   - RIVERPUP_AI_CMD=none, so create_worktree never starts a nested agent;
 #   - --strict-mcp-config, so your own MCP servers are not loaded;
 #   - a tool allowlist: file tools, git, worktrees, and the worktrees MCP tools.
 # $EVAL_ROOT is NOT the whole footprint: `claude -p` still writes each run's
@@ -121,7 +121,7 @@ run_one() {
   git -C "$d/repo" -c user.email=eval@example.invalid -c user.name=eval commit -qm init
   git -C "$d/repo" worktree add -q .worktrees/other-work -b other-work
   local env_json cmd args
-  env_json="\"TMUX_TMPDIR\":\"$TMUX_DIR\",\"WORKTREES_AI_CMD\":\"none\",\"WORKTREES_PREFIX\":\"ev$2\""
+  env_json="\"TMUX_TMPDIR\":\"$TMUX_DIR\",\"RIVERPUP_AI_CMD\":\"none\",\"RIVERPUP_PREFIX\":\"ev$2\""
   if [ -n "$instr" ]; then
     cmd=python3 args="[\"$proxy\"]"
     env_json="$env_json,\"EVAL_BIN\":\"$bin\",\"EVAL_INSTR\":\"$instr\""
@@ -131,7 +131,7 @@ run_one() {
   printf '{"mcpServers":{"worktrees":{"command":"%s","args":%s,"env":{%s}}}}\n' "$cmd" "$args" "$env_json" > "$d/mcp.json"
   (
     cd "$d/repo"
-    env -u TMUX TMUX_TMPDIR="$TMUX_DIR" WORKTREES_AI_CMD=none WORKTREES_PREFIX="ev$2" PATH="$(dirname "$bin"):$PATH" \
+    env -u TMUX TMUX_TMPDIR="$TMUX_DIR" RIVERPUP_AI_CMD=none RIVERPUP_PREFIX="ev$2" PATH="$(dirname "$bin"):$PATH" \
       claude -p "$PROMPT" --mcp-config "$d/mcp.json" --strict-mcp-config --max-turns 30 \
       --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git:*),Bash(worktrees:*),Bash(ls:*),Bash(cat:*),Bash(cd:*),mcp__worktrees__*" \
       --output-format stream-json --verbose < /dev/null > "$d/stream.jsonl" 2> "$d/stderr.txt" || true
