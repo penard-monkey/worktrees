@@ -379,7 +379,7 @@ pub const ROOT_PLAN_FILES: [&str; 3] = ["task_plan.md", "findings.md", "progress
 /// Said where a root plan file is TRACKED. Not a refusal of full planning:
 /// `.planning/` is still ours, and the repo's committed plan files are its own
 /// business, which an exclude line could not hide anyway.
-pub const ROOT_TRACKED: &str = "task_plan.md, findings.md or progress.md is tracked at this repo's root, so plan files there are the repo's own business — Riverpup adds no exclude line for them. Keep each place's plan in .planning/<topic>/.";
+pub const ROOT_TRACKED: &str = "task_plan.md, findings.md or progress.md is tracked at this repo's root, so plan files there are the repo's own business — Riverpup adds no exclude line for them. Keep each den's plan in .planning/<topic>/.";
 
 /// Both outcomes of making full planning's files invisible to git.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

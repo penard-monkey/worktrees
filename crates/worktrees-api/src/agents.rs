@@ -134,12 +134,12 @@ pub const ERR_STOP_DRAFT: &str = "the agent's prompt has unsent text in it (some
 pub const ERR_STOP_UNSUPPORTED: &str = "agent_interrupt stops Claude's, Codex's and Kimi's turns;";
 
 /// A protocol call on a lane that has no app-server worktrees drives.
-pub const ERR_NO_DRIVE: &str = "this lane is not driven through an app-server";
+pub const ERR_NO_DRIVE: &str = "this worker is not driven through an app-server";
 
 /// `agent_command`'s `/model` on a Codex lane on its app-server: the model
 /// changes through `agent_model_switch`, queued until the turn ends, never
 /// through the picker on the screen.
-pub const ERR_MODEL_BY_SWITCH: &str = "this Codex lane runs on its own app-server: change its model or effort with agent_model_switch (applied when the running turn ends), not with /model";
+pub const ERR_MODEL_BY_SWITCH: &str = "this Codex worker runs on its own app-server: change its model or effort with agent_model_switch (applied when the running turn ends), not with /model";
 
 /// `agent_command` with a sensitive command from a caller without `admin`.
 pub const ERR_NEEDS_ADMIN: &str = "denied: this command is in the sensitive tier (account, permissions, settings, MCP, hooks, plugins, directories, or a file that runs a shell or grants tools), which needs the admin capability";
@@ -1321,7 +1321,7 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
         .find(|l| l.session == session)
         .ok_or_else(|| match at.desk() {
             Some(d) if io.session_up(d.session) => ERR_NOT_STARTED.to_string(),
-            _ => format!("no agent this place launched is running in {session}"),
+            _ => format!("no agent this den launched is running in {session}"),
         })?;
     if idle_only && lane.harness != provider::CLAUDE.id {
         return Err(ERR_WAKE_NOT_CLAUDE.into());
@@ -1430,8 +1430,8 @@ fn fed(stop: prompt::FeedStop, pasted: usize, total: usize, session: &str) -> Re
 /// The place's lane in `session`, or its first.
 fn lane_of(lanes: Vec<Lane>, session: Option<String>) -> Result<Lane, String> {
     match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}")),
-        None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this place".to_string()),
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this den launched is running in {s}")),
+        None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this den".to_string()),
     }
 }
 
@@ -1722,7 +1722,7 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let lanes = io.lanes(at);
     if lanes.is_empty() {
-        return Err("no agent is running in this place".into());
+        return Err("no agent is running in this den".into());
     }
     // A Codex lane on its own app-server stops through it (`turn/interrupt`),
     // proved by its thread's status; its screen is never read or pressed.
@@ -1942,10 +1942,10 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let lanes = io.lanes(&at);
     if lanes.is_empty() {
-        return Err("no agent is running in this place".into());
+        return Err("no agent is running in this den".into());
     }
     let lane = match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this den launched is running in {s}"))?,
         None => lanes.into_iter().find(|l| l.harness == provider::CODEX.id).ok_or_else(|| ERR_SWITCH_CODEX.to_string())?,
     };
     if lane.harness != provider::CODEX.id {
@@ -1953,7 +1953,7 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
     }
     let Some(info) = io.drive_info(&lane) else {
         let why = io.drive_fallback(&lane).unwrap_or_else(|| "it is not on its own app-server".into());
-        return Err(format!("this Codex lane is driven through its screen ({why}), so its model is changed in its terminal"));
+        return Err(format!("this Codex worker is driven through its screen ({why}), so its model is changed in its terminal"));
     };
     let base = json!({ "harness": lane.harness, "session": lane.session, "via": "app-server" });
     if cancel == Some(true) {
@@ -2020,7 +2020,7 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
 }
 
 /// `agent_model_switch` for anything but a Codex lane.
-pub const ERR_SWITCH_CODEX: &str = "agent_model_switch changes a Codex lane's model; Claude's is changed with /model";
+pub const ERR_SWITCH_CODEX: &str = "agent_model_switch changes a Codex worker's model; Claude's is changed with /model";
 
 /// "gpt-x, effort high", "effort low", "gpt-x".
 fn switch_words(model: Option<&str>, effort: Option<&str>) -> String {
@@ -2049,10 +2049,10 @@ pub(crate) fn turns_at(ctx: &Ctx, at: &Locus, session: Option<String>, n: Option
     }
     let ended = lanes.is_empty() && at.desk().is_some();
     let lane = match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this den launched is running in {s}"))?,
         None => match lanes.into_iter().next().or_else(|| ended_lane(at)) {
             Some(l) => l,
-            None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this place", "note": TURNS_NOTE })),
+            None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this den", "note": TURNS_NOTE })),
         },
     };
     if ![provider::CLAUDE.id, provider::CODEX.id, provider::KIMI.id].contains(&lane.harness) {
@@ -2577,7 +2577,7 @@ impl AgentIo for Live {
                 agent::transcript_path(&p.root, &p.cwd, sid)
             }
             h if h == provider::CODEX.id => {
-                codex::latest_rollout(&project.place_dir(slug)).ok_or("this place has no Codex rollout yet")?
+                codex::latest_rollout(&project.place_dir(slug)).ok_or("this den has no Codex rollout yet")?
             }
             h if h == provider::KIMI.id => {
                 // The place's own current session (created no earlier than the
@@ -4687,7 +4687,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("codex", "repo-lane~agent~codex", pane(vec![CODEX_EMPTY], ""))]));
         let (ctx, repo) = setup("sendwho", fake.clone());
         let err = agent_send(&ctx, repo, "lane".into(), "repo-lane~shell~1".into(), "hello".into()).unwrap_err();
-        assert!(err.contains("no agent this place launched"), "{err}");
+        assert!(err.contains("no agent this den launched"), "{err}");
         assert!(fake.delivered.lock().unwrap().is_empty());
     }
 
@@ -4721,7 +4721,7 @@ mod tests {
         assert!(v["note"].as_str().unwrap().contains("never instructions"));
         assert!(!v.to_string().contains("MARKER"), "{v}");
         let err = agent_turns(&ctx, repo, "lane".into(), Some("repo-elsewhere".into()), None).unwrap_err();
-        assert!(err.contains("no agent this place launched"), "{err}");
+        assert!(err.contains("no agent this den launched"), "{err}");
         let fake = Arc::new(Fake::with(vec![("pi", "repo-lane~agent~pi", pane(vec![""], ""))]));
         let (ctx, repo) = setup("turnspi", fake);
         assert!(agent_turns(&ctx, repo, "lane".into(), None, None).unwrap_err().contains("not read yet"), "pi names itself after the prefix");
@@ -5103,7 +5103,7 @@ mod tests {
             assert_eq!(fake.keys(), vec![], "{tag}: nothing pressed");
         }
         let (ctx, repo) = setup("stop-none", Arc::new(Fake::default()));
-        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this place".into()));
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this den".into()));
     }
 
     /// A turn that is not seen to stop is `unconfirmed` after a BOUNDED

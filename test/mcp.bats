@@ -268,7 +268,7 @@ claude_ran() {
   [ "$(last_result | head -n1)" = false ]
   tmux_session_exists repo-agent-ow
   ! grep -qF "$OPENER" <<<"$(tmux_pane0_cmd repo-agent-ow)" || false
-  grep -qF "this place has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$(last_result)"
+  grep -qF "this den has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$(last_result)"
   # The MCP result names the TOOL to re-brief with, not only the CLI.
   grep -qF "open_place with brief" <<<"$(last_result)"
 }
@@ -420,7 +420,7 @@ EOF
   # Started is started: a second start makes nothing and says whose it is.
   mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$line,\"title\":\"Ours\"}}}"
   [ "$(last_result | head -n1)" = true ]
-  grep -qF 'already has a place: ours' <<<"$(last_result)"
+  grep -qF 'already has a den: ours' <<<"$(last_result)"
   [ "$(grep -c '^started:' "$WORKTREES_IDEAS_DIR/plan-repo-work.md")" -eq 1 ]
   # An item with no brief is refused before anything is made.
   mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$(item_line Later),\"title\":\"Later\"}}}"

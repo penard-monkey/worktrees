@@ -15,7 +15,7 @@ use crate::Ctx;
 /// What a caller other than the host's console is told. The digest names
 /// every registered project's places, and the first version is the console's
 /// alone (plan, "Contract: the row").
-pub const ERR_DIGEST_CONSOLE: &str = "not on this device: the digest lists every project's places, and only the host's own console may ask for it";
+pub const ERR_DIGEST_CONSOLE: &str = "not on this device: the digest lists every project's dens, and only the host's own console may ask for it";
 
 /// The row: `since` (epoch seconds), `limit` (default 5), `offset`.
 pub fn digest(ctx: &Ctx, since: Option<i64>, limit: Option<u32>, offset: Option<u32>) -> Result<Answer, String> {

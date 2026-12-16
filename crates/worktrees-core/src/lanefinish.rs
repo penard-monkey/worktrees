@@ -138,12 +138,12 @@ impl Finish {
             // Codex's message ends a sentence of its own.
             let why = why.trim_end().trim_end_matches('.');
             return format!(
-                "Lane {} {head} {age} ago ({work}): {why}. Check it: place_status {}, then reopen it on another model or message it.",
+                "Worker {} {head} {age} ago ({work}): {why}. Check it: place_status {}, then reopen it on another model or message it.",
                 self.lane, self.lane
             );
         }
         format!(
-            "Lane {}{what} {age} ago ({work}) and has not reported. Check it: place_status {}, then read its terminal or message it.",
+            "Worker {}{what} {age} ago ({work}) and has not reported. Check it: place_status {}, then read its terminal or message it.",
             self.lane, self.lane
         )
     }
@@ -949,10 +949,10 @@ mod tests {
         let never = Finish { failed: Some(why.into()), never_started: true, ahead: 0, commits: vec![], ..finish("lane-x", NOW - 120) };
         assert_eq!(
             never.line(NOW),
-            "Lane lane-x did not start 2m ago (no commits): Codex stopped with an error: The 'astra' model is not supported when using Codex with a ChatGPT account. Check it: place_status lane-x, then reopen it on another model or message it."
+            "Worker lane-x did not start 2m ago (no commits): Codex stopped with an error: The 'astra' model is not supported when using Codex with a ChatGPT account. Check it: place_status lane-x, then reopen it on another model or message it."
         );
         let later = Finish { failed: Some(why.into()), ..finish("lane-y", NOW - 60) }.line(NOW);
-        assert!(later.starts_with("Lane lane-y stopped on an error 60s ago (1 commit ahead: b0342698): Codex stopped"), "{later}");
+        assert!(later.starts_with("Worker lane-y stopped on an error 60s ago (1 commit ahead: b0342698): Codex stopped"), "{later}");
         let mark = serde_json::to_value(Mark::from(&never)).unwrap();
         assert_eq!((mark["failed"].as_str(), mark["never_started"].as_bool()), (Some(why), Some(true)));
         let plain = serde_json::to_value(Mark::from(&finish("z", NOW))).unwrap();
@@ -964,10 +964,10 @@ mod tests {
         let l = finish("docs-readme-chat-refresh", NOW - 600).line(NOW);
         assert_eq!(
             l,
-            "Lane docs-readme-chat-refresh went idle 10m ago (1 commit ahead: b0342698) and has not reported. Check it: place_status docs-readme-chat-refresh, then read its terminal or message it."
+            "Worker docs-readme-chat-refresh went idle 10m ago (1 commit ahead: b0342698) and has not reported. Check it: place_status docs-readme-chat-refresh, then read its terminal or message it."
         );
         let gone = Finish { ended: true, ahead: 0, commits: vec![], ..finish("x", NOW - 7300) }.line(NOW);
-        assert!(gone.starts_with("Lane x's session ended 2h ago (no commits) and has not reported."), "{gone}");
+        assert!(gone.starts_with("Worker x's session ended 2h ago (no commits) and has not reported."), "{gone}");
     }
 
     #[test]
@@ -976,13 +976,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let one = vec![finish("a", NOW - 60)];
         let first = notices(one.clone(), "sess-1", false, Some(&dir), NOW);
-        assert!(first.contains("Lane a went idle"), "{first}");
+        assert!(first.contains("Worker a went idle"), "{first}");
         assert_eq!(notices(one.clone(), "sess-1", false, Some(&dir), NOW), "", "said once");
-        assert!(notices(one.clone(), "sess-2", false, Some(&dir), NOW).contains("Lane a"), "another session has not heard");
+        assert!(notices(one.clone(), "sess-2", false, Some(&dir), NOW).contains("Worker a"), "another session has not heard");
         let next = vec![finish("a", NOW - 60), finish("a", NOW + 500), finish("b", NOW)];
         let out = notices(next.clone(), "sess-1", false, Some(&dir), NOW + 600);
         assert_eq!(out.lines().count(), 2, "{out}");
-        assert!(out.contains("Lane b"), "{out}");
+        assert!(out.contains("Worker b"), "{out}");
         // A compacted context lost what it was told: `all` says it again.
         assert_eq!(notices(next, "sess-1", true, Some(&dir), NOW + 600).lines().count(), 3);
         // The marker is 0600, in a 0700 folder.
@@ -991,8 +991,8 @@ mod tests {
         assert_eq!(mode(&dir.join("sess-1.json")), 0o600);
         assert_eq!(mode(&dir), 0o700);
         // An unsafe session id is no session: nothing is remembered, nothing breaks.
-        assert!(notices(one.clone(), "../evil", false, Some(&dir), NOW).contains("Lane a"));
-        assert!(notices(one, "../evil", false, Some(&dir), NOW).contains("Lane a"), "no marker for it");
+        assert!(notices(one.clone(), "../evil", false, Some(&dir), NOW).contains("Worker a"));
+        assert!(notices(one, "../evil", false, Some(&dir), NOW).contains("Worker a"), "no marker for it");
         assert!(!dir.join("../evil.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1032,10 +1032,10 @@ mod tests {
     /// its own line; every other sender is only counted.
     #[test]
     fn an_auto_clean_report_keeps_its_line_beside_the_mail_count() {
-        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up place x."), msg("2", "feat-y", "SECRET")];
+        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up den x."), msg("2", "feat-y", "SECRET")];
         let n = mail_notices("(main)", &unread);
         assert_eq!(n.len(), 2, "{n:?}");
-        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up place x")));
+        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up den x")));
         assert_eq!(n[1], Notice::Mail { to: "(main)".into(), msgs: vec![("2".into(), "feat-y".into())] });
         assert!(mail_notices("(main)", &[]).is_empty());
         let out = say(n, "s", false, None);

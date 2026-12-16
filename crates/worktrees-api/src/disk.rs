@@ -12,7 +12,7 @@ use crate::Ctx;
 fn place(repo: &str, slug: &str) -> Result<(Project, PathBuf, bool), String> {
     let project = Project::discover(Path::new(repo)).map_err(|e| e.to_string())?;
     if slug != "(main)" && (slug.is_empty() || slug.contains('/') || slug.starts_with('-') || slug == ".." || slug == ".") {
-        return Err(format!("not a place: {slug}"));
+        return Err(format!("not a den: {slug}"));
     }
     let root = PathBuf::from(project.place_dir(slug));
     Ok((project, root, slug == "(main)"))
@@ -33,7 +33,7 @@ pub fn disk_usage(_ctx: &Ctx, repo: String, refresh: Option<bool>, cached: Optio
 pub fn disk_place_tree(_ctx: &Ctx, repo: String, slug: String) -> Result<PlaceTree, String> {
     let (_, root, is_main) = place(&repo, &slug)?;
     if !root.is_dir() {
-        return Err(format!("no place {slug}"));
+        return Err(format!("no den {slug}"));
     }
     Ok(diskusage::scan_place_tree(&root, &slug, is_main))
 }

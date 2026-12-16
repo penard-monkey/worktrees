@@ -138,7 +138,7 @@ write_ports_config() {   # $1 = max_slots (default 5)
   run_wt new feat-b --no-tmux
   [ "$status" -eq 1 ]
   [[ "$output" == *"no free slot in 1..=1"* ]]
-  [[ "$output" == *"declared by other places"* ]]
+  [[ "$output" == *"declared by other dens"* ]]
   [ ! -e "$(env_f feat-b)" ]
   [ -d "$(wt feat-b)" ]   # creation is non-transactional: the worktree survives
 }
@@ -391,7 +391,7 @@ write_ports_config() {   # $1 = max_slots (default 5)
 @test "provision: usage guards, no config, and a config with no [ports]" {
   run_wt provision
   [ "$status" -eq 1 ]
-  [[ "$output" == *"needs a worktree"* ]]
+  [[ "$output" == *"needs a den"* ]]
   run_wt provision --bogus
   [ "$status" -eq 1 ]
   [[ "$output" == *"Unknown flag: --bogus"* ]]

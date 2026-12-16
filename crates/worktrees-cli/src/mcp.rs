@@ -8882,7 +8882,7 @@ mod tests {
         assert!(!says(&f.lane).contains("--timeout <secs>"));
         let tools = f.server(&f.sc.root, true).tools();
         let wait = tools.iter().find(|t| t["name"] == "wait").unwrap()["description"].as_str().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-        for needle in ["Use it only for a check you expect to settle within 2 minutes", "worktrees wait <slug> --until message --timeout <secs>` in a background shell", "launch, open, send to or report to a Codex, pi or kimi place"] {
+        for needle in ["Use it only for a check you expect to settle within 2 minutes", "worktrees wait <slug> --until message --timeout <secs>` in a background shell", "launch, open, send to or report to a Codex, pi or kimi den"] {
             assert!(wait.contains(needle), "{needle}: {wait}");
         }
     }

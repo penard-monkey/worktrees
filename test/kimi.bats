@@ -131,7 +131,7 @@ EOF
   WORKTREES_KIMI_PERMISSIONS=ask run_wt open feat-x --ai kimi -r --no-attach --no-spare
   [ "$status" -eq 0 ]
   has "kimi -S '$id'; exec" "$(kimi_cmd feat-x)"
-  has "resumes this place's conversation in Ask When Needed, not Always Ask" "$output"
+  has "resumes this den's conversation in Ask When Needed, not Always Ask" "$output"
   # The doctor says the mode and where it came from, and the same warning.
   WORKTREES_KIMI_PERMISSIONS=ask run_wt -C "$REPO/.worktrees/feat-x" doctor --kimi
   has "perms Always Ask, from WORKTREES_KIMI_PERMISSIONS" "$output"

@@ -2615,7 +2615,7 @@ function mockOwned(id: string) {
   const owners = [d.id!, ...ideaList(d.content, "absorbed")];
   return { d, rows: owners.flatMap((o) => (mockConvs.get(o) ?? []).map(mockConvRow)).sort((a, b) => (a.id < b.id ? 1 : -1)) };
 }
-const NOT_LIVE = (c: MockConv) => `no agent this place launched is running in ${convSession(c)}`;
+const NOT_LIVE = (c: MockConv) => `no agent this den launched is running in ${convSession(c)}`;
 
 // `?ideaconvs=1`: the seeded idea 01JC…0901 has two conversations with
 // fixed ids, one open and one ended, and (`?workspaces=1`) both seeded
@@ -3974,7 +3974,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
           reconcile(p);
         });
         // Multi-line, as core's is: every step `new` took comes before the refusal.
-        return { ok: false, code: 5, slug, output: `═══ Worktree for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: worktrees open ${slug} --force` };
+        return { ok: false, code: 5, slug, output: `═══ Den for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: worktrees open ${slug} --force` };
       }
       // Return the computed slug (mirrors core's new_place contract) so the
       // frontend selects the right place headlessly.
@@ -4003,7 +4003,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "close_place": {
       const pv = findProject(args.repo);
       const pl = pv?.snapshot?.places.find((p) => p.slug === args.slug);
-      if (!pv?.snapshot || !pl) return { ok: false, code: 1, output: `No worktree '${args.slug}'` };
+      if (!pv?.snapshot || !pl) return { ok: false, code: 1, output: `No den '${args.slug}'` };
       // Mirror ops::close_one. A session whose name this tool did NOT write was
       // adopted by pane cwd — someone's own session, or one left under a
       // previous prefix — and kill-session takes the whole thing, every window.
@@ -5553,7 +5553,7 @@ Phase 3: Frontend pane and mock harness
           p.tmux_session = { ...p.tmux_session, up: false };
           reconcile(p);
         });
-        result = { ok: false, code: 5, slug: r.slug, output: `═══ Worktree ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The place is ready; to launch anyway: worktrees open ${r.slug} --force` };
+        result = { ok: false, code: 5, slug: r.slug, output: `═══ Den ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The place is ready; to launch anyway: worktrees open ${r.slug} --force` };
       }
       const started = { project: args.repo as string, slug: r.slug, at: "2026-11-23 10:00" };
       mockSetStarted(d, item.line, `${started.project} · ${started.slug} · ${started.at}`);
@@ -5955,7 +5955,7 @@ Phase 3: Frontend pane and mock harness
       throw "the prompt changed";
     case "workspace_send": {
       const c = chatOf(args.id as string, args.conv as string);
-      if (!c.live) throw `no agent this place launched is running in ${chatSession(c)}`;
+      if (!c.live) throw `no agent this den launched is running in ${chatSession(c)}`;
       if (c.prompt) throw "the agent is waiting on a prompt: answer it with agent_answer";
       const text = String(args.text ?? "");
       if (/^[/@!#]/.test(text)) throw "a message that starts with / @ ! or # is not sent from here";
@@ -6298,7 +6298,7 @@ Phase 3: Frontend pane and mock harness
         return {
           code: 1,
           report: null,
-          error: `No worktree '${args.slug}' under .worktrees/. See: worktrees ls`,
+          error: `No den '${args.slug}' under .worktrees/. See: worktrees ls`,
         };
       }
       const facts = mockFacts(p);
@@ -6319,7 +6319,7 @@ Phase 3: Frontend pane and mock harness
     case "ai_status_report": {
       await new Promise((r) => setTimeout(r, 1500));
       const p = findProject(args.repo)?.snapshot?.places.find((x) => x.slug === args.slug);
-      if (!p) throw new Error(`No worktree '${args.slug}' under .worktrees/. See: worktrees ls`);
+      if (!p) throw new Error(`No den '${args.slug}' under .worktrees/. See: worktrees ls`);
       // The refusal path, reachable by clicking. `spike-graphql` stands in for a
       // repo whose `ai_cmd` is not claude — the real guard (claude_launch_check,
       // lib.rs) rejects BEFORE any spawn, and the message is copied from it so
@@ -6961,7 +6961,7 @@ Phase 3: Frontend pane and mock harness
       const proved = mode !== "oldhost" && ["claude", "codex"].includes(mockHarnessAt(mockPlacePath(args.repo, args.slug)));
       if (/\p{Cc}/u.test(proved ? text.replace(/[\r\n]/g, "") : text)) throw "text contains a control character (newline, tab, escape…); only ONE line is typed";
       if (mockPromptUp(args.repo, args.slug)) throw "the agent is waiting on a prompt: answer it with agent_answer";
-      if (mode === "gone") throw `no agent this place launched is running in ${args.session}`;
+      if (mode === "gone") throw `no agent this den launched is running in ${args.session}`;
       if (mode === "mid") throw "the agent's prompt has unsent text in it (someone is typing there): send nothing until it is empty";
       if (mode === "nocomposer") throw "the agent is not at its prompt (starting, or a screen this host does not recognise): try again shortly";
       // `prompt::feed_claude`'s stop and the proof before Enter: nothing submitted.
@@ -7174,7 +7174,7 @@ Phase 3: Frontend pane and mock harness
     // the place is busy, applied at once while it is idle; cancel drops it.
     case "agent_model_switch": {
       const path = mockPlacePath(args.repo, args.slug);
-      if (mockHarnessAt(path) !== "codex") throw "agent_model_switch changes a Codex lane's model; Claude's is changed with /model";
+      if (mockHarnessAt(path) !== "codex") throw "agent_model_switch changes a Codex worker's model; Claude's is changed with /model";
       const cur = mockSwitches.get(path) ?? { pending: null, applied: null };
       const base = { harness: "codex", session: mockAgentSession(args.slug), via: "app-server" };
       if (args.cancel) {
@@ -7197,7 +7197,7 @@ Phase 3: Frontend pane and mock harness
       const path = mockPlacePath(args.repo, args.slug);
       const harness = mockHarnessAt(path);
       const mode = new URLSearchParams(location.search).get("agentinterrupt");
-      if (mode === "gone") throw "no agent is running in this place";
+      if (mode === "gone") throw "no agent is running in this den";
       if (mode === "unsupported" || (!mode && harness === "pi")) {
         throw `agent_interrupt stops Claude's, Codex's and Kimi's turns; ${harness}'s cannot be stopped from here yet`;
       }
@@ -8107,8 +8107,8 @@ function mockShareCheck(sh: MockShare): { bound: string | null; live: string | n
   const same = bound !== null && live === bound;
   const why = same ? ""
     : bound === null ? `share ${sh.id} has no live session bound: Share again first`
-    : live === null ? "the lane's agent has not named its session yet: send it something first"
-    : "the lane's session is not the shared one: Share again first";
+    : live === null ? "the worker has not named its session yet: send it something first"
+    : "the den's session is not the shared one: Share again first";
   return { bound, live, same, why };
 }
 function mockBinding(harness: string, session?: string): MockBinding {
@@ -8353,7 +8353,7 @@ function mockReference(args: Record<string, unknown>): string {
       : `place ${from}:${args.slug}`;
   } else {
     if (mockReach === "off") throw "cross-project reach is off — turn it on in Settings → Agent policy";
-    if (mockPrivate.has(from)) throw `'${from}' is private; its places cannot be referenced from other projects`;
+    if (mockPrivate.has(from)) throw `'${from}' is private; its dens cannot be referenced from other projects`;
     if (mockPrivate.has(into)) throw `this session's project ('${into}') is private, so it reaches no other project`;
     token = `place ${from}:${args.slug}`;
   }

@@ -217,7 +217,7 @@ export const AGENT_ERR = {
   notesOpen: "someone has this question's notes field open in the terminal: answer it at the host",
   noBox: "name at least one box to tick",
   /** `agent_send` / `agent_turns` naming a session no agent of the place runs in. */
-  noLanePrefix: "no agent this place launched is running in ",
+  noLanePrefix: "no agent this den launched is running in ",
   /** `agent_turns` for pi. */
   turnsUnsupportedPrefix: "agent_turns reads Claude's, Codex's and Kimi's transcripts;",
   /** `agent_interrupt` with no turn running. */
@@ -227,7 +227,7 @@ export const AGENT_ERR = {
   /** `agent_interrupt` for pi. */
   stopUnsupportedPrefix: "agent_interrupt stops Claude's, Codex's and Kimi's turns;",
   /** `agent_interrupt` in a place with no agent running. */
-  noAgent: "no agent is running in this place",
+  noAgent: "no agent is running in this den",
   /** How `agent_turns` ends for a Claude with no session yet (`the claude in
    *  <session> has written no session file yet`): its resume picker is up,
    *  or it is starting. */
@@ -402,7 +402,7 @@ export function sendWords(err: string, agent: string): SendWords {
   }
   if (err === AGENT_ERR.noComposer) return { line: `${agent} isn’t at its prompt yet (starting up, or a screen this app doesn’t know). Try again in a moment.`, terminal: true };
   if (err === AGENT_ERR.notStarted) return { line: "Claude hasn’t started here yet. Its terminal shows what it is waiting on.", terminal: true };
-  if (err.startsWith(AGENT_ERR.noLanePrefix)) return { line: "No agent is running in this place." };
+  if (err.startsWith(AGENT_ERR.noLanePrefix)) return { line: "No agent is running in this den." };
   // A host that takes one line here, whatever this client believed: an older
   // host's own words, and a dead end without the way out.
   if (err.includes("only ONE line is typed")) return { line: `${agent} takes one line at a time here. Join the lines to send this.`, join: true };
@@ -452,7 +452,7 @@ export function stopWords(err: string, agent: string): SendWords {
   }
   if (err === AGENT_ERR.noComposer) return { line: `${agent} isn’t at its prompt (starting up, or a screen this app doesn’t know). Stop it in the terminal.`, terminal: true };
   if (err.startsWith(AGENT_ERR.stopUnsupportedPrefix)) return { line: `${agent} can’t be stopped from here yet. Stop it in the terminal.`, terminal: true };
-  if (err === AGENT_ERR.noAgent) return { line: "No agent is running in this place." };
+  if (err === AGENT_ERR.noAgent) return { line: "No agent is running in this den." };
   return { line: `Not stopped: ${err}`, terminal: true };
 }
 

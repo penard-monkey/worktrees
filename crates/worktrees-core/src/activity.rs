@@ -109,7 +109,7 @@ impl Activity {
             last_done: None,
             session: Some(session.to_string()),
             reason: Some(format!(
-                "a program this place did not launch is running in {session} ({program}), and no agent \
+                "a program this den did not launch is running in {session} ({program}), and no agent \
                  reports on it — it was typed into the pane, or an agent there has not started reporting. \
                  Ask the user; never type into it."
             )),

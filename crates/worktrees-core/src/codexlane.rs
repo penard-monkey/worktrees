@@ -172,18 +172,18 @@ pub fn driver(session: &str) -> Driver {
     let recorded = secure_base().ok().and_then(|_| std::fs::read_to_string(state_path(session)).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let Some(v) = recorded else {
         return Driver::Screen(
-            "this lane was not started through worktrees' Codex lane helper (started before Codex lanes ran on their own app-server, \
-             or with WORKTREES_CODEX_APPSERVER=0): close and reopen it to move it"
+            "this Codex worker started before workers used their own app-server, or with WORKTREES_CODEX_APPSERVER=0. \
+             Close and reopen the den to use the app-server"
                 .into(),
         );
     };
     match v["mode"].as_str() {
         Some("appserver") => match mode(session) {
             Some(Mode::AppServer { .. }) => Driver::AppServer,
-            _ => Driver::Screen("its app-server has exited: close and reopen the lane".into()),
+            _ => Driver::Screen("its app-server has exited: close and reopen the den".into()),
         },
         Some("screen") => Driver::Screen(v["reason"].as_str().unwrap_or("unknown").to_string()),
-        _ => Driver::Screen("its lane record is unreadable".into()),
+        _ => Driver::Screen("its worker record is unreadable".into()),
     }
 }
 
@@ -260,7 +260,7 @@ fn applied_path(session: &str) -> PathBuf {
 /// app-server takes one (its helper applies it).
 pub fn request_switch(session: &str, sw: &Switch) -> Result<(), String> {
     if !matches!(mode(session), Some(Mode::AppServer { .. })) {
-        return Err("this Codex lane is not on its own app-server, so its model cannot be switched from here".into());
+        return Err("this Codex worker is not on its own app-server, so its model cannot be switched from here".into());
     }
     sw.check()?;
     let body = serde_json::to_vec(sw).map_err(|e| e.to_string())?;
@@ -579,7 +579,7 @@ pub fn cmd_lane(args: &[String]) -> i32 {
         // never does; the launch was checked for the lane's.
         let plain = || crate::codextrust::check(Path::new(&dir), || crate::codextrust::Terminal::Plain);
         if let Some(refused) = fallback_refusal(forced, plain) {
-            let reason = format!("Codex's app-server could not be used ({why}), so this lane would start on Codex's own screen. {refused}.");
+            let reason = format!("Codex's app-server could not be used ({why}), so this worker would start on Codex's own screen. {refused}.");
             eprintln!("worktrees: {reason}");
             write_state(&session, json!({"mode": "screen", "reason": reason, "refused": true, "at_ms": crate::sysclock::now_epoch_ms()}));
             return crate::diag::EXIT_LAUNCH_REFUSED;
@@ -836,7 +836,7 @@ fn cmd_call(a: &[String]) -> i32 {
         None => json!({}),
     };
     let Some(Mode::AppServer { sock, .. }) = mode(session) else {
-        eprintln!("no app-server lane for session {session}");
+        eprintln!("no app-server worker for session {session}");
         return 1;
     };
     let mut rpc = match crate::codexrpc::Rpc::connect(&sock, Duration::from_secs(5)) {
@@ -870,7 +870,7 @@ fn fallback_refusal(forced: bool, trust: impl FnOnce() -> Result<(), String>) ->
     }
     let why = trust().err()?;
     Some(format!(
-        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the place again \
+        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the den again \
          once it is allowed, or with --force to start Codex at that prompt"
     ))
 }

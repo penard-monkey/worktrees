@@ -754,7 +754,7 @@ mod tests {
         assert!(sync(&wt, &common, &Want { mcp: None, agents: None, skill: None }).is_empty(), "off says nothing");
         assert_eq!(entries(&outside), ["AGENTS.md", "mcp.json", "skills"]);
         assert_eq!(entries(&outside.join("skills/worktrees")), [SKILL_MARK, "SKILL.md"]);
-        assert!(!ours_present(&wt), "what is behind the link is not this place's");
+        assert!(!ours_present(&wt), "what is behind the link is not this den's");
         let _ = std::fs::remove_dir_all(place.parent().unwrap());
     }
 

@@ -283,7 +283,7 @@ write_config() {
 
   run_wt open feat-x --no-attach
   [ "$status" -eq 0 ]
-  [[ "$output" == *"tmux session 'repo-feat-x' already in this worktree"* ]]
+  [[ "$output" == *"tmux session 'repo-feat-x' already in this den"* ]]
   [ ! -f "$TMUX_STATE/teamx-feat-x" ]
 }
 
@@ -604,7 +604,7 @@ write_config() {
   run "$WT_BIN" rules apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"there is no origin remote"* ]]
-  [[ "$output" == *"Review lane ready in place 'agent-instructions'"* ]]
+  [[ "$output" == *"Review den ready at 'agent-instructions'"* ]]
   [ -f "$REPO/.worktrees/agent-instructions/.planning/brief.md" ]
   grep -q 'No `origin` remote' "$REPO/.worktrees/agent-instructions/.planning/brief.md"
   ls "$TMUX_STATE" | grep -q . && { echo "the CLI must not start an agent"; return 1; }

@@ -175,7 +175,7 @@ wt() { echo "$REPO/.worktrees/$1"; }
 @test "relink: usage guards" {
   run_wt relink
   [ "$status" -eq 1 ]
-  [[ "$output" == *"needs a worktree"* ]]
+  [[ "$output" == *"needs a den"* ]]
   run_wt relink feat-x --all
   [ "$status" -eq 1 ]
   run_wt relink --bogus

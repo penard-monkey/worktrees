@@ -61,7 +61,7 @@ instruct and stream, and a device holding it can run commands here as you.
 NAME is a new guest, created when you allow the device; `--guest ID` pairs a
 further device of a guest you have (`worktrees serve call guests_list`). A
 guest holds no project: only what you share with them (`share_create`), your
-place names unless you hide a project (`guest_places_hide`), and asking you
+den names unless you hide a project (`guest_places_hide`), and asking you
 for a share. A devices.json that names a guest is refused WHOLE by a
 worktrees from before guests, your own devices included.
 
@@ -440,7 +440,7 @@ fn pair(args: &mut Vec<String>) -> Result<i32, String> {
     };
     match &invite {
         Some(i) => println!(
-            "Scope: a guest ({}) — only what you share with them, and your unhidden place names",
+            "Scope: a guest ({}) — only what you share with them, and your unhidden den names",
             i.get("name").or_else(|| i.get("guest")).and_then(Value::as_str).unwrap_or("?")
         ),
         None => println!("Scope: {} on {}{label}", caps.join(", "), if projects == json!("*") { "every project".to_string() } else { projects.to_string() }),

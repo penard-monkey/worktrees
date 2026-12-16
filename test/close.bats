@@ -56,7 +56,7 @@ mk_wt() {
 
   run_wt close feat-x
   [ "$status" -eq 0 ]
-  [[ "$output" == *"lives in worktree 'box'"* ]]
+  [[ "$output" == *"lives in den 'box'"* ]]
   ! tmux_session_exists repo-box
   [ -d "$REPO/.worktrees/box" ]
 }
@@ -93,7 +93,7 @@ mk_wt() {
   run_wt close feat-a nope
   [ "$status" -eq 1 ]
   [[ "$output" == *"closed tmux repo-feat-a"* ]]
-  [[ "$output" == *"No worktree 'nope'"* ]]
+  [[ "$output" == *"No den 'nope'"* ]]
 }
 
 @test "close: no args errors with exit 1" {
@@ -111,7 +111,7 @@ mk_wt() {
 @test "close: -- ends the options, so a name spelled like a flag is a name" {
   run_wt close -- -y
   [ "$status" -eq 1 ]
-  grep -qF "No worktree '-y'" <<<"$output"
+  grep -qF "No den '-y'" <<<"$output"
 }
 
 @test "close: a worktree literally named 'main' wins over the main-checkout alias" {
@@ -143,7 +143,7 @@ mk_wt() {
 @test "close: empty / '.' / '..' names are rejected like rm" {
   run_wt close ""
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Invalid worktree name"* ]]
+  [[ "$output" == *"Invalid den name"* ]]
   run_wt close .
   [ "$status" -eq 1 ]
   run_wt close ..
@@ -311,7 +311,7 @@ adopt_session() {   # $1 = slug, $2 = session name to adopt
 
   run_wt close feat-x nope
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No worktree 'nope'"* ]]
+  [[ "$output" == *"No den 'nope'"* ]]
   tmux_session_exists scratch-session
 }
 
@@ -379,7 +379,7 @@ adopt_session() {   # $1 = slug, $2 = session name to adopt
   # One answer cannot stand in for sessions the user never saw.
   run_wt close --session scratch feat-x main
   [ "$status" -eq 1 ]
-  [[ "$output" == *"answers for ONE worktree"* ]]
+  [[ "$output" == *"answers for ONE den"* ]]
 }
 
 @test "close: --session against a place that went dormant is a plain no-op" {

@@ -252,11 +252,11 @@ pub fn brief(p: &Project) -> Result<String, String> {
     };
     let apply = if origin {
         format!(
-            "Commit anything you changed here first. Then run `worktrees rules land`. It pushes this branch to origin and opens a pull request against `{default}` (with the GitHub CLI); this place stays open until the PR merges. Once it is merged, `worktrees rules land` again — or the app's To do row — removes this place and the branch."
+            "Commit anything you changed here first. Then run `worktrees rules land`. It pushes this branch to origin and opens a pull request against `{default}` (with the GitHub CLI); this den stays open until the PR merges. Once it is merged, `worktrees rules land` again — or the app's To do row — removes this den and the branch."
         )
     } else {
         format!(
-            "Commit anything you changed here first: it refuses a dirty place. Then run `worktrees rules land`. It fast-forwards `{default}` in the repository root to this branch — only when the root is on `{default}`, has no uncommitted changes to tracked files, and this branch is strictly ahead — then deletes the branch, removes this place and ends this session. If it refuses, tell the user its reason; do not work around it."
+            "Commit anything you changed here first: it refuses a dirty den. Then run `worktrees rules land`. It fast-forwards `{default}` in the repository root to this branch — only when the root is on `{default}`, has no uncommitted changes to tracked files, and this branch is strictly ahead — then deletes the branch, removes this den and ends this session. If it refuses, tell the user its reason; do not work around it."
         )
     };
     let abandon_remote = if origin { " (and its copy on origin, if it is the same commit)" } else { "" };
@@ -326,9 +326,9 @@ pub fn open_lane(p: &Project, ui: &mut dyn Ui, launch: bool, provider: Option<&s
 pub fn cli_lane(p: &Project, ui: &mut dyn Ui, launch: bool) -> i32 {
     let (rc, slug) = open_lane(p, ui, launch, None, None);
     match (rc, launch) {
-        (0, false) => ui.info(&format!("Review lane ready in place '{slug}': `worktrees open {slug}` starts an agent on its brief, which explains the change and lands or abandons it on your word.")),
-        (0, true) => ui.info(&format!("Review lane started in place '{slug}': its agent explains the change and lands or abandons it on your word.")),
-        (crate::diag::EXIT_LAUNCH_REFUSED, _) => ui.info(&format!("The review place '{slug}' is ready without an agent.")),
+        (0, false) => ui.info(&format!("Review den ready at '{slug}': `worktrees open {slug}` starts an agent on its brief, which explains the change and lands or abandons it on your word.")),
+        (0, true) => ui.info(&format!("Review worker started in den '{slug}': it explains the change and lands or abandons it on your word.")),
+        (crate::diag::EXIT_LAUNCH_REFUSED, _) => ui.info(&format!("The review den '{slug}' is ready without an agent.")),
         _ => {}
     }
     rc
@@ -414,7 +414,7 @@ fn retire(p: &Project, ui: &mut dyn Ui, force: bool, delete_origin: bool, summar
             Ok(s) => (true, s),
             Err(rc) => {
                 if let Some(m) = moved {
-                    ui.error(&format!("{m}, but the review place was not removed — run `worktrees rules land` again"));
+                    ui.error(&format!("{m}, but the review den was not removed — run `worktrees rules land` again"));
                 }
                 return rc;
             }
@@ -462,7 +462,7 @@ fn retire(p: &Project, ui: &mut dyn Ui, force: bool, delete_origin: bool, summar
     let ends = own.as_ref().is_some_and(|o| sessions.contains(o));
     let mut farewell = summary.to_string();
     if removed {
-        farewell.push_str(" The review place is removed.");
+        farewell.push_str(" The review den is removed.");
     }
     if ends {
         farewell.push_str(" This session ends now.");
@@ -508,7 +508,7 @@ pub fn land_with(p: &Project, ui: &mut dyn Ui, gh: &str) -> i32 {
     let root = p.main_root.as_str();
     let default = p.default_base();
     if let Some(dirty) = place_dirty(p) {
-        ui.error("the review place has uncommitted changes — commit them on the branch (or discard them) first:");
+        ui.error("the review den has uncommitted changes — commit them on the branch (or discard them) first:");
         ui.plain(&dirty);
         return 1;
     }
@@ -572,7 +572,7 @@ pub fn land_with(p: &Project, ui: &mut dyn Ui, gh: &str) -> i32 {
                         }
                     }
                 }
-                ui.info("The pull request is open — merge it, then run `worktrees rules land` again to remove this place.");
+                ui.info("The pull request is open — merge it, then run `worktrees rules land` again to remove this den.");
                 return 0;
             }
             _ => {}
@@ -595,7 +595,7 @@ pub fn land_with(p: &Project, ui: &mut dyn Ui, gh: &str) -> i32 {
             if let Some(u) = out.lines().rev().find(|l| l.starts_with("http")) {
                 ui.info(&format!("opened {u}"));
             }
-            ui.info("The place stays open until the pull request merges; then `worktrees rules land` again removes it.");
+            ui.info("The den stays open until the pull request merges; then `worktrees rules land` again removes it.");
             0
         }
         Err(e) => {
@@ -620,7 +620,7 @@ pub fn retire_merged_with(p: &Project, ui: &mut dyn Ui, gh: &str) -> i32 {
     // Never discard work silently: `land` and `abandon --yes` both stand
     // between the user and a dirty tree, and so does this.
     if let Some(dirty) = place_dirty(p) {
-        ui.error("the review place has uncommitted changes — commit or discard them there first; nothing was removed:");
+        ui.error("the review den has uncommitted changes — commit or discard them there first; nothing was removed:");
         ui.plain(&dirty);
         return 1;
     }
@@ -650,7 +650,7 @@ pub fn abandon(p: &Project, ui: &mut dyn Ui, yes: bool) -> i32 {
     }
     if !yes {
         ui.error(&format!(
-            "this deletes '{FIX_BRANCH}' (and origin's copy if it is the same commit), removes its place and ends that place's session — anything uncommitted there is lost. Run again with --yes once the user has said so."
+            "this deletes '{FIX_BRANCH}' (and origin's copy if it is the same commit), removes its den and ends that den's session — anything uncommitted there is lost. Run again with --yes once the user has said so."
         ));
         return 1;
     }
@@ -941,8 +941,8 @@ mod tests {
         sh(&repo, &["checkout", "-q", "README.md"]);
 
         std::fs::write(place.join("README.md"), "edited\n").unwrap();
-        let (rc, out, _) = land("dirty place");
-        assert!(rc == 1 && out.contains("review place has uncommitted changes"), "{out}");
+        let (rc, out, _) = land("dirty den");
+        assert!(rc == 1 && out.contains("review den has uncommitted changes"), "{out}");
         sh(&place, &["checkout", "-q", "README.md"]);
 
         sh(&repo, &["checkout", "-q", "-b", "elsewhere"]);
@@ -960,7 +960,7 @@ mod tests {
         // No tmux here, so no session of ours is among the place's: the
         // farewell says what happened and does NOT claim the session ends.
         // (The kill ORDER is pinned by bats, through the fake tmux log.)
-        assert!(out.ends_with("Applied to main. The review place is removed."), "{out}");
+        assert!(out.ends_with("Applied to main. The review den is removed."), "{out}");
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -997,7 +997,7 @@ mod tests {
         let mut ui = crate::ui::CaptureUi::default();
         assert_eq!(land_with(&p, &mut ui, &gh), 0, "{:?}", ui.lines);
         assert!(ui.lines.iter().any(|l| l.contains("https://example.invalid/pr/1")), "{:?}", ui.lines);
-        assert!(place.exists(), "the place stays until the PR merges");
+        assert!(place.exists(), "the den stays until the PR merges");
         assert!(ok(&repo, &["show-ref", "--verify", "-q", "refs/remotes/origin/agent-instructions"]));
 
         let mut ui = crate::ui::CaptureUi::default();

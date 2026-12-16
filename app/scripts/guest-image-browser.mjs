@@ -50,7 +50,7 @@ for (const engine of ["webkit", "chromium"]) {
         asked: window.__mock.guestImages(),
       };
     });
-    check(JSON.stringify(m.alts) === JSON.stringify(["Home view", "Place view"]) && m.decoded, `${engine}: the reply's pictures show (${m.alts.join(", ")})`);
+    check(JSON.stringify(m.alts) === JSON.stringify(["Home view", "Den view"]) && m.decoded, `${engine}: the reply's pictures show (${m.alts.join(", ")})`);
     check(m.thumbs === 2 && m.reads === 2 && m.asked.calls.includes("call:call_r2"), `${engine}: both Reads have a thumbnail, the one outside the place from its call (${m.thumbs} of ${m.reads})`);
     check(m.notes.some((n) => n === "image not shown — not found: shots/missing.png") && m.notes.some((n) => /remote image not loaded: Logo/.test(n)) && m.notes.length === 2, `${engine}: a refusal and a remote URL are said (${m.notes.join(" | ")})`);
     check(JSON.stringify(m.userImg) === JSON.stringify(["Attached: 20261124-00000000000000aa.png"]) && m.userErr === 0 && !m.remote, `${engine}: a person's message draws the picture the host stored, says nothing of the one it refused, and nothing remote is loaded (${m.userImg.join(", ")})`);
@@ -73,7 +73,7 @@ for (const engine of ["webkit", "chromium"]) {
     const page = await open("&guestimage=old");
     await page.waitForTimeout(1200);
     const m = await page.evaluate(() => { const g = document.querySelector(".guest-session"); return { em: [...g.querySelectorAll(".chat-bubble-agent em:not(.md-img-note)")].map((e) => e.textContent), img: g.querySelectorAll("img").length, err: g.querySelectorAll(".err-note").length }; });
-    check(JSON.stringify(m.em) === JSON.stringify(["Home view", "Place view", "Gone"]) && m.img === 0 && m.err === 0, `${engine}: a host from before the row: the alt text, no picture and no error (${JSON.stringify(m)})`);
+    check(JSON.stringify(m.em) === JSON.stringify(["Home view", "Den view", "Gone"]) && m.img === 0 && m.err === 0, `${engine}: a host from before the row: the alt text, no picture and no error (${JSON.stringify(m)})`);
     await page.close();
   }
   {

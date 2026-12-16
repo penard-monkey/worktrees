@@ -597,7 +597,7 @@ impl St<'_> {
         let root = self.bound.last().and_then(|b| canon(&b.1));
         let dir = root.map(|root| if slug == "(main)" { root } else { root.join(".worktrees").join(&slug) });
         let Some(dir) = dir.filter(|d| d.is_dir()) else {
-            return Err(Refusal::not_found(format!("no such place: {slug}")));
+            return Err(Refusal::not_found(format!("no such den: {slug}")));
         };
         args.set(arg, Value::from(slug.clone()));
         Ok((slug, dir))
@@ -658,7 +658,7 @@ impl St<'_> {
                 let (key, root) = self.owner_of(&c).ok_or_else(|| Refusal::not_found(format!("path outside workspace: {raw}")))?;
                 let is_place = c == root || c.parent() == Some(root.join(".worktrees").as_path());
                 if !is_place {
-                    return Err(Refusal::not_found(format!("not a place root: {raw}")));
+                    return Err(Refusal::not_found(format!("not a den root: {raw}")));
                 }
                 self.in_scope(&key)?;
                 args.set(a, Value::from(c.to_string_lossy().into_owned()));
@@ -971,7 +971,7 @@ pub fn slug_rule(raw: &str) -> Result<String, String> {
     }
     let s = worktrees_core::argv::safe_arg(raw, "slug")?;
     if s.contains(['/', '\\']) || s == "." || s.chars().any(char::is_control) {
-        return Err(format!("not a place slug: {raw:?}"));
+        return Err(format!("not a den slug: {raw:?}"));
     }
     Ok(s)
 }

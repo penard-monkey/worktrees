@@ -645,7 +645,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         // attaches. The app passes false and embeds the session in its own PTY —
         // "— attaching." was simply not true there.
         let tail = if do_attach { "attaching." } else { "reusing it." };
-        ui.info(&format!("tmux session '{session}' already in this worktree — {tail}"));
+        ui.info(&format!("tmux session '{session}' already in this den — {tail}"));
         // A reused session keeps the layout it was created with: `--spare`
         // shapes a session only when it creates one, and silently doing
         // nothing would read as the flag being broken. Said, never acted on —
@@ -753,7 +753,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                     if let Some(h) = crate::provider::by_word(&ai_word).filter(|h| h.id != crate::provider::PI.id) {
                         let decl = crate::store::AgentDecl { harness: h.id.into(), model: Some(model.to_string()) };
                         if let Err(e) = crate::store::edit(&p.main_root, &slug, |d| d.agent = Some(decl)) {
-                            ui.warn(&format!("could not record this place's model: {e}"));
+                            ui.warn(&format!("could not record this den's model: {e}"));
                         }
                     }
                 }
@@ -785,7 +785,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
             match crate::activity::codex_start_outcome(wt, launched_ms, &session) {
                 crate::activity::StartOutcome::Failed(why) => {
                     ui.error(&format!(
-                        "Codex refused to start: {why} The place exists and the brief is written; nothing is running. Fix the cause and open the place again."
+                        "Codex refused to start: {why} The den exists and the brief is written; nothing is running. Fix the cause and open the den again."
                     ));
                     return 1;
                 }
@@ -793,7 +793,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
                 // used, and Codex's own screen would stop at its folder-trust
                 // prompt): its words say what to do, and its session is live.
                 crate::activity::StartOutcome::Refused(why) => {
-                    ui.error(&format!("{why} The place exists and the brief is written; tmux session '{session}' is open, with nothing running in it."));
+                    ui.error(&format!("{why} The den exists and the brief is written; tmux session '{session}' is open, with nothing running in it."));
                     return 1;
                 }
                 _ => {}
@@ -846,7 +846,7 @@ pub fn restart_command(p: &Project, ui: &mut dyn Ui, wt: &str, slug: &str, harne
     }
     let mut ai = ai_launch_for(p, ui, wt, &cmd);
     if crate::harness::for_cmd(&ai.cmd).filter(|_| !ai.cmd.is_empty()).map(|a| a.provider().id) != Some(harness) {
-        return Err(format!("the place's {} launch could not be prepared (its AI profile?) — see the log", adapter.provider().label));
+        return Err(format!("the den's {} launch could not be prepared (its AI profile?) — see the log", adapter.provider().label));
     }
     (ai.resume, ai.resume_id, ai.force) = (true, Some(resume_id.to_string()), true);
     match adapter.prepare(p, slug, wt, &mut ai) {
@@ -869,7 +869,7 @@ pub fn do_switch(p: &Project, ui: &mut dyn Ui, wt: &str, branch: &str, base: Opt
     }
     let dirty = p.wt_dirty(wt);
     if !dirty.is_empty() && !force {
-        ui.warn(&format!("Worktree '{}' has uncommitted changes:", basename(wt)));
+        ui.warn(&format!("Den '{}' has uncommitted changes:", basename(wt)));
         ui.plain(&indent(&dirty));
         ui.error("Refusing to switch. Commit/stash, or pass --force (git will still refuse on conflicts).");
         return Err(1);
@@ -1029,7 +1029,7 @@ pub fn resume_plan(p: &Project, ai_cmd: &str, wt: &str, canonical: &str) -> (boo
 /// The SESSION writes the files; the app never does (the Plan tab is
 /// read-only). And no trailing newline: `tmux::paste_to_ai` pastes without
 /// one on purpose, so the prompt waits at claude's input for the user's Enter.
-pub const PLAN_PROMPT: &str = "Use the planning-with-files skill to capture the work already in flight in this place as a plan: task_plan.md, findings.md and progress.md, wherever that skill keeps them here. Record what is actually underway — the goal, what is done, what is next, what has been learned and any errors hit — starting from .planning/brief.md if there is one. If nothing is in flight, say so rather than inventing phases.";
+pub const PLAN_PROMPT: &str = "Use the planning-with-files skill to capture the work already in flight in this den as a plan: task_plan.md, findings.md and progress.md, wherever that skill keeps them here. Record what is actually underway — the goal, what is done, what is next, what has been learned and any errors hit — starting from .planning/brief.md if there is one. If nothing is in flight, say so rather than inventing phases.";
 
 /// The Plan tab's "Ask (main)": the prompt pasted into `(main)`'s agent asking
 /// the orchestrator to bring what it steers for one place up to date.
@@ -1040,7 +1040,7 @@ pub const PLAN_PROMPT: &str = "Use the planning-with-files skill to capture the 
 /// is untracked) and forbids the rest of the lane's tree: the plan files are
 /// the lane SESSION's, so main reads them and does not edit them. No trailing
 /// newline, for the same reason as `PLAN_PROMPT`: the user sends it.
-pub const PLAN_UPDATE_PROMPT: &str = "Update your plan for the place {slug}. Read where it actually is: its place_status, its task_plan.md, progress.md and findings.md, and its branch's commits. Bring your own plan for it up to date, and if its .planning/brief.md is stale, rewrite that brief to match the work; touch nothing else in its tree. Then message its agent saying what changed, or say here that nothing needed to.";
+pub const PLAN_UPDATE_PROMPT: &str = "Update your plan for the den {slug}. Read where it actually is: its place_status, its task_plan.md, progress.md and findings.md, and its branch's commits. Bring your own plan for it up to date, and if its .planning/brief.md is stale, rewrite that brief to match the work; touch nothing else in its tree. Then message its agent saying what changed, or say here that nothing needed to.";
 
 /// `PLAN_UPDATE_PROMPT` for `slug`, or `None` when the slug is not a plain
 /// directory name. A slug is pasted into another agent's prompt, so anything
@@ -1404,13 +1404,13 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     if !Path::new(&wt).exists() {
         if let Some(holder) = p.wt_for_branch(&branch) {
             if name.is_some() {
-                ui.error(&format!("Branch '{branch}' is already checked out in worktree '{}' — can't also put it in '{slug}'.", basename(&holder)));
-                ui.error(&format!("Use: worktrees open {}   (or switch that worktree off the branch first)", basename(&holder)));
+                ui.error(&format!("Branch '{branch}' is already checked out in den '{}' — can't also put it in '{slug}'.", basename(&holder)));
+                ui.error(&format!("Use: worktrees open {}   (or switch that den off the branch first)", basename(&holder)));
                 return 1;
             }
             slug = basename(&holder);
             wt = holder;
-            ui.info(&format!("Branch '{branch}' already lives in worktree '{slug}' — using that."));
+            ui.info(&format!("Branch '{branch}' already lives in den '{slug}' — using that."));
         }
     }
 
@@ -1434,7 +1434,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let project_cfg = match load_project_config(p, ui) {
         Ok(c) => c,
         Err(code) => {
-            ui.error("Refusing to create a worktree this repo's config cannot provision — fix .worktrees.toml first.");
+            ui.error("Refusing to create a den this repo's config cannot provision — fix .worktrees.toml first.");
             return code;
         }
     };
@@ -1442,7 +1442,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let session = p.session_name(&slug);
     p.ensure_excluded();
 
-    ui.header(&format!("Worktree for '{branch}'"));
+    ui.header(&format!("Den for '{branch}'"));
     ui.info(&format!("repo: {}  (prefix: {})", p.main_root, p.prefix));
     ui.info(&format!("dir : {wt}"));
 
@@ -1451,9 +1451,9 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         already = true;
         let cur = p.wt_branch(&wt);
         if cur == branch {
-            ui.warn(&format!("Worktree already exists on '{branch}' — reusing it (skipping create/install)."));
+            ui.warn(&format!("Den already exists on '{branch}' — reusing it (skipping create/install)."));
         } else {
-            ui.warn(&format!("Worktree '{slug}' exists but is on '{cur}' — switching to '{branch}'."));
+            ui.warn(&format!("Den '{slug}' exists but is on '{cur}' — switching to '{branch}'."));
             if do_switch(p, ui, &wt, &branch, Some(&base), do_fetch, false).is_err() {
                 return 1;
             }
@@ -1682,7 +1682,7 @@ pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
         if let Some(cwd) = &cwd_topic {
             if &topic != cwd && !yes {
-                ui.warn(&format!("You're inside '{cwd}' but this targets worktree '{topic}' (branch '{branch}')."));
+                ui.warn(&format!("You're inside '{cwd}' but this targets den '{topic}' (branch '{branch}')."));
                 if !ui.confirm(&format!("Switch '{topic}'? [y/N] ")) {
                     ui.info("Aborted.");
                     return 0;
@@ -1694,13 +1694,13 @@ pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         if let Some(cwd) = &cwd_topic {
             t = cwd.clone();
             if pos.len() >= 2 {
-                ui.warn(&format!("No worktree '{}' — treating args as <branch> <base> for '{t}' (from cwd).", pos[0]));
+                ui.warn(&format!("No den '{}' — treating args as <branch> <base> for '{t}' (from cwd).", pos[0]));
             }
         } else if pos.len() >= 2 {
-            ui.error(&format!("No worktree '{}' under .worktrees/. See: worktrees ls", pos[0]));
+            ui.error(&format!("No den '{}' under .worktrees/. See: worktrees ls", pos[0]));
             return 1;
         } else {
-            ui.error("Not inside a worktree — name one: worktrees switch <worktree> <branch>");
+            ui.error("Not inside a den — name one: worktrees switch <worktree> <branch>");
             return 1;
         }
         topic = t;
@@ -1899,7 +1899,7 @@ fn rebrief_refusal(p: &Project, slug: &str, wt: &str, canonical: &str, ai_cmd: &
 pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
     let name = req.name.as_str();
     if name.is_empty() {
-        ui.error("open needs a worktree (slug or branch). See: worktrees ls");
+        ui.error("open needs a den (slug or branch). See: worktrees ls");
         return 1;
     }
     if !tmux::have_tmux() {
@@ -1913,10 +1913,10 @@ pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
             Some(holder) => {
                 slug = basename(&holder);
                 wt = holder;
-                ui.info(&format!("Branch '{name}' lives in worktree '{slug}' — opening that."));
+                ui.info(&format!("Branch '{name}' lives in den '{slug}' — opening that."));
             }
             None => {
-                ui.error(&format!("No worktree '{slug}' under .worktrees/.  Create it: worktrees new {name}"));
+                ui.error(&format!("No den '{slug}' under .worktrees/.  Create it: worktrees new {name}"));
                 return 1;
             }
         }
@@ -1995,7 +1995,7 @@ fn plan_opener(
     match plan {
         OpenerPlan::Send => ai.opener = Some(BRIEF_OPENER.to_string()),
         OpenerPlan::Warn => ui.warn(&format!(
-            "this place has a brief ({BRIEF_PATH}), but {} has run here before, {BRIEF_SKIPPED} — to re-brief it: \
+            "this den has a brief ({BRIEF_PATH}), but {} has run here before, {BRIEF_SKIPPED} — to re-brief it: \
              `worktrees close {slug}`, then `worktrees open {slug} --brief <file>`",
             adapter.map_or("the agent", |a| a.provider().id)
         )),
@@ -2104,14 +2104,14 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     }
     if names.is_empty() {
-        ui.error("close needs a worktree (slug or branch), or 'main'. See: worktrees ls");
+        ui.error("close needs a den (slug or branch), or 'main'. See: worktrees ls");
         return 1;
     }
     // One name per session name: `--session` answers for ONE place, and spreading
     // it over several would mean the same consent standing in for sessions the
     // user never saw — the exact thing it exists to prevent.
     if expect.is_some() && names.len() > 1 {
-        ui.error("--session answers for ONE worktree — pass a single name.");
+        ui.error("--session answers for ONE den — pass a single name.");
         return 1;
     }
     if !tmux::have_tmux() {
@@ -2270,7 +2270,7 @@ fn leftovers_after(p: &Project, ui: &mut dyn Ui, slug: &str, before: &crate::lef
 fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option<&str>) -> Result<Closed, i32> {
     let s = slugify(name);
     if name != "(main)" && (s.is_empty() || s == "." || s == "..") {
-        ui.error(&format!("Invalid worktree name '{name}'."));
+        ui.error(&format!("Invalid den name '{name}'."));
         return Err(1);
     }
     // Resolve like `open`/`rm`: the slug DIR wins first, so a worktree literally
@@ -2286,10 +2286,10 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         "(main)".to_string()
     } else if let Some(holder) = p.wt_for_branch(strip_origin(name)) {
         let holder_slug = basename(&holder);
-        ui.info(&format!("Branch '{name}' lives in worktree '{holder_slug}' — closing that."));
+        ui.info(&format!("Branch '{name}' lives in den '{holder_slug}' — closing that."));
         holder_slug
     } else {
-        ui.error(&format!("No worktree '{s}' under .worktrees/. See: worktrees ls"));
+        ui.error(&format!("No den '{s}' under .worktrees/. See: worktrees ls"));
         return Err(1);
     };
     let canonical = p.session_name(&slug);
@@ -2408,7 +2408,7 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     names.extend(rest.iter().cloned());
     if names.is_empty() {
-        ui.error("rm needs a worktree name (slug or branch). See: worktrees ls");
+        ui.error("rm needs a den name (slug or branch). See: worktrees ls");
         return 1;
     }
     let mut rc = 0;
@@ -2425,11 +2425,11 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     let slug = slugify(name);
     let path = format!("{}/{}", p.wt_root_dir(), slug);
     if slug.is_empty() || slug == "." || slug == ".." {
-        ui.error(&format!("Invalid worktree name '{name}'."));
+        ui.error(&format!("Invalid den name '{name}'."));
         return Err(1);
     }
     if !Path::new(&path).is_dir() {
-        ui.error(&format!("No worktree '{slug}' under .worktrees/ (looked for {path})"));
+        ui.error(&format!("No den '{slug}' under .worktrees/ (looked for {path})"));
         return Err(1);
     }
     let phys = std::env::current_dir().ok().and_then(|d| std::fs::canonicalize(d).ok()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
@@ -2460,7 +2460,7 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // level when it goes. Said before the prompt, written after the removal.
     let handoff = handoff_plan(p, &slug);
     if !dirty.is_empty() && !force {
-        ui.warn(&format!("Worktree '{slug}' has uncommitted changes:"));
+        ui.warn(&format!("Den '{slug}' has uncommitted changes:"));
         ui.plain(&indent(&dirty));
         ui.error("Refusing to remove. Commit/stash, or pass --force.");
         return Err(1);
@@ -2644,7 +2644,7 @@ pub fn cmd_place(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     };
     if let Some(here) = std::env::current_dir().ok().and_then(|d| p.place_containing(&d).ok()).filter(|r| !r.is_main) {
         ui.error(&format!(
-            "You are in the lane {}: a lane cannot move places in the tree. Run this from (main), or ask (main) to.",
+            "You are in the den {}: a worker cannot move dens in the tree. Run this from (main), or ask (main) to.",
             here.slug
         ));
         return 1;
@@ -2676,8 +2676,8 @@ pub fn handoff_plan(p: &Project, slug: &str) -> (Vec<String>, String) {
 pub fn handoff_sentence((lanes, to): &(Vec<String>, String)) -> Option<String> {
     match lanes.len() {
         0 => None,
-        1 => Some(format!("1 lane hangs from it ({}). It moves up to {to}; it is not closed or removed.", lanes[0])),
-        n => Some(format!("{n} lanes hang from it ({}). They move up to {to}; none is closed or removed.", lanes.join(", "))),
+        1 => Some(format!("1 den hangs from it ({}). It moves up to {to}; it is not closed or removed.", lanes[0])),
+        n => Some(format!("{n} dens hang from it ({}). They move up to {to}; none is closed or removed.", lanes.join(", "))),
     }
 }
 
@@ -2764,7 +2764,7 @@ fn place_dirs(p: &Project) -> Vec<String> {
 fn resolve_place(p: &Project, ui: &mut dyn Ui, name: &str) -> Result<String, i32> {
     let slug = slugify(name);
     if slug.is_empty() || slug == "." || slug == ".." {
-        ui.error(&format!("Invalid worktree name '{name}'."));
+        ui.error(&format!("Invalid den name '{name}'."));
         return Err(1);
     }
     if name == "(main)" || (name == "main" && !Path::new(&format!("{}/{slug}", p.wt_root_dir())).is_dir()) {
@@ -2778,7 +2778,7 @@ fn resolve_place(p: &Project, ui: &mut dyn Ui, name: &str) -> Result<String, i32
         match p.wt_for_branch(strip_origin(name)) {
             Some(holder) => holder,
             None => {
-                ui.error(&format!("No worktree '{slug}' under .worktrees/. See: worktrees ls"));
+                ui.error(&format!("No den '{slug}' under .worktrees/. See: worktrees ls"));
                 return Err(1);
             }
         }
@@ -2816,7 +2816,7 @@ pub fn cmd_relink(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     }
     if !all && names.is_empty() {
-        ui.error("relink needs a worktree (slug or branch), or --all. See: worktrees ls");
+        ui.error("relink needs a den (slug or branch), or --all. See: worktrees ls");
         return 1;
     }
 
@@ -2983,7 +2983,7 @@ pub fn cmd_provision(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     }
     if !all && names.is_empty() {
-        ui.error("provision needs a worktree (slug or branch), or --all. See: worktrees ls");
+        ui.error("provision needs a den (slug or branch), or --all. See: worktrees ls");
         return 1;
     }
 
@@ -3120,7 +3120,7 @@ fn guidance_findings(p: &Project) -> Vec<Finding> {
     match guidance::delivery(crate::provider::CODEX.id, &m, &s, last.own) {
         Delivery::Skipped { reason } => vec![Finding::info(
             Code::GuidanceSkipped,
-            format!("Codex launches get no agent guidance: {reason}. The worktrees MCP tools still describe places; `worktrees guide` prints the rest."),
+            format!("Codex launches get no agent guidance: {reason}. The worktrees MCP tools still describe dens; `worktrees guide` prints the rest."),
         )],
         _ => Vec::new(),
     }
@@ -3154,8 +3154,8 @@ fn plan_file_findings_in(scanned: &[(String, String)]) -> Vec<Finding> {
                 Finding::warn(
                     Code::PlanFilesNotIgnored,
                     format!(
-                        "{} at this place's root {} not ignored by git, so `git add -A` would commit {}. Full planning keeps a \
-                         place's plan in .planning/{topic}/: move {} there (`mv -n {names} .planning/{topic}/`).",
+                        "{} at this den's root {} not ignored by git, so `git add -A` would commit {}. Full planning keeps a \
+                         den's plan in .planning/{topic}/: move {} there (`mv -n {names} .planning/{topic}/`).",
                         seen.join(", "),
                         if seen.len() == 1 { "is" } else { "are" },
                         if seen.len() == 1 { "it" } else { "them" },
@@ -3311,7 +3311,7 @@ fn codex_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
     }
     ui.header("codex folder trust");
     let here = match launch.source {
-        "allowance" => "this repo is ALLOWED — Codex lanes start trusted (a per-run -c; ~/.codex/config.toml is never written)".to_string(),
+        "allowance" => "this repo is ALLOWED — Codex workers start trusted (a per-run -c; ~/.codex/config.toml is never written)".to_string(),
         "unspellable" => format!("allowed, but {}", launch.reason.as_deref().unwrap_or("its path cannot be spelled")),
         _ if own.is_ok() => "Codex's own config already trusts this folder (nothing is passed)".to_string(),
         _ => "Codex asks once per repo (worktrees trust codex to allow this repo; launches are refused until then)".to_string(),
@@ -3402,9 +3402,9 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
     let or_none = |o: Option<String>| o.unwrap_or_else(|| "(none)".into());
     ui.info(&format!("kimi  {}  {}", or_none(bin.as_ref().map(|b| b.to_string_lossy().into_owned())), or_none(version)));
     let trust = match launch.source {
-        "allowance" => "this repo is ALLOWED — kimi lanes start trusted (KIMI_CODE_TRUST_WORKSPACE=1, that launch only)",
-        "shadowed" => "kimi asks: a `worktrees` MCP server that is not ours would answer a trusted lane here",
-        _ => "kimi asks once per place (worktrees trust kimi to allow this repo)",
+        "allowance" => "this repo is ALLOWED — kimi workers start trusted (KIMI_CODE_TRUST_WORKSPACE=1, that launch only)",
+        "shadowed" => "kimi asks: a `worktrees` MCP server that is not ours would answer a trusted worker here",
+        _ => "kimi asks once per den (worktrees trust kimi to allow this repo)",
     };
     ui.info(&format!("trust {trust}"));
     let from = match perm_origin.source {
@@ -3419,8 +3419,8 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
         ui.warn(note);
     }
     let mcp_line = match mcp.state {
-        "mutations" => "mutating — each kimi lane gets <place>/.kimi-code/mcp.json".to_string(),
-        "read-only" => "READ-ONLY — kimi lanes cannot create or close places".to_string(),
+        "mutations" => "mutating — each kimi worker gets <place>/.kimi-code/mcp.json".to_string(),
+        "read-only" => "READ-ONLY — kimi workers cannot create or close dens".to_string(),
         "off" => "off — install with: worktrees mcp --install --ai kimi".to_string(),
         "cli-missing" => "on, but no `worktrees` binary was found to point it at".to_string(),
         other => other.to_string(),
@@ -3506,8 +3506,8 @@ fn pi_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
     ui.info(&format!("node  {}  {}{floor}", or_none(&pf.node_path), or_none(&pf.node_version)));
     let entry = launch.pi_entry.as_ref().map(|e| e.path.clone()).unwrap_or_default();
     let trust = match launch.source {
-        "allowance" => "this repo is ALLOWED — pi lanes load its .pi/, .agents/skills and .pi/mcp.json servers (--approve)".to_string(),
-        "pi-trusted" => format!("pi's own trust.json trusts {entry} — pi lanes here launch with --approve"),
+        "allowance" => "this repo is ALLOWED — pi workers load its .pi/, .agents/skills and .pi/mcp.json servers (--approve)".to_string(),
+        "pi-trusted" => format!("pi's own trust.json trusts {entry} — pi workers here launch with --approve"),
         "pi-untrusted" => format!("pi's own trust.json distrusts {entry} — --no-approve (worktrees trust pi to allow it anyway)"),
         "shadowed" => "--no-approve: .pi/mcp.json replaces the worktrees server (below)".to_string(),
         "ask" => "pi asks for this repo (worktrees trust pi to allow it)".to_string(),
@@ -3563,11 +3563,11 @@ fn doctor_config(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     names.extend(rest.iter().cloned());
     if names.len() > 1 {
-        ui.error("doctor takes at most one worktree.");
+        ui.error("doctor takes at most one den.");
         return 1;
     }
     if config_only && !names.is_empty() {
-        ui.error("--config-only checks the repo's config against git — it takes no worktree.");
+        ui.error("--config-only checks the repo's config against git — it takes no den.");
         return 1;
     }
     // Same env override as `ls --json` (main.rs:64-73), so a JSON-mode caller
@@ -3833,7 +3833,7 @@ fn name_collision_findings(
             out.push(Finding::warn(
                 Code::PrefixCollision,
                 format!(
-                    "place '{slug}' and a place of {who} both name their tmux session `{name}`, so only one of them can be \
+                    "den '{slug}' and a den of {who} both name their tmux session `{name}`, so only one of them can be \
                      open at a time. Give one project its own prefix (`.worktree-prefix`, or `[project] prefix` in \
                      .worktrees.toml), or use another branch name."
                 ),
@@ -4028,7 +4028,7 @@ fn session_findings(p: &Project, places: &[(String, String)]) -> Vec<Finding> {
                 crate::profile::shell_quote(&p.main_root)
             )
         } else {
-            "It is not named like one of this place's sessions (or its new name is taken, or a pane \
+            "It is not named like one of this den's sessions (or its new name is taken, or a pane \
              of it is elsewhere), so it is adopted by pane cwd and left as it is."
                 .to_string()
         };
@@ -4135,7 +4135,7 @@ fn port_findings(p: &Project, cfg: &ProjectConfig, targets: &[String]) -> Vec<Fi
                 out.push(
                     Finding::info(
                         Code::PortBusy,
-                        format!("{name}={port} is already bound — expected while this place's stack is up"),
+                        format!("{name}={port} is already bound — expected while this den's stack is up"),
                     )
                     .at_place(slug.clone()),
                 );
@@ -4237,7 +4237,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let name = &names[0];
     let s = slugify(name);
     if name != "(main)" && (s.is_empty() || s == "." || s == "..") {
-        ui.error(&format!("Invalid worktree name '{name}'."));
+        ui.error(&format!("Invalid den name '{name}'."));
         return 1;
     }
     let slug = if name == "(main)" {
@@ -4249,7 +4249,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     } else if let Some(holder) = p.wt_for_branch(strip_origin(name)) {
         basename(&holder)
     } else {
-        ui.error(&format!("No worktree '{s}' under .worktrees/. See: worktrees ls"));
+        ui.error(&format!("No den '{s}' under .worktrees/. See: worktrees ls"));
         return 1;
     };
 
@@ -4263,7 +4263,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // so there is no second git plumbing layer to drift out of sync with `ls`.
     let ls = p.ls();
     let Some(place) = ls.places.iter().find(|x| x.slug == slug) else {
-        ui.error(&format!("No worktree '{slug}' under .worktrees/. See: worktrees ls"));
+        ui.error(&format!("No den '{slug}' under .worktrees/. See: worktrees ls"));
         return 1;
     };
     // An unregistered place has NO git facts (ls emits nulls). Mapping those to
@@ -4959,7 +4959,7 @@ mod tests {
         assert!(!PLAN_UPDATE_PROMPT.contains('\n') && !PLAN_UPDATE_PROMPT.contains('\r'));
         assert_eq!(PLAN_UPDATE_PROMPT.matches("{slug}").count(), 1);
         let filled = plan_update_prompt("plan-ask-main").unwrap();
-        assert!(filled.contains("the place plan-ask-main."), "{filled}");
+        assert!(filled.contains("the den plan-ask-main."), "{filled}");
         assert!(!filled.contains('{') && !filled.ends_with('\n') && !filled.contains('\n'));
         // Main may write the brief and nothing else in the lane's tree.
         assert!(filled.contains(".planning/brief.md") && filled.contains("touch nothing else"));
@@ -5090,13 +5090,13 @@ mod tests {
         for (f, flag) in cases {
             let (rc, out) = run_cmd(&p, f, &["--", flag]);
             assert_eq!(rc, 1, "{flag}: {out}");
-            assert!(out.contains(&format!("No worktree '{flag}'")), "{flag}: {out}");
+            assert!(out.contains(&format!("No den '{flag}'")), "{flag}: {out}");
         }
         // open checks for tmux before it resolves the name, and CI may have
         // none — so the proof is what it did NOT say: no unknown flag, and no
         // "needs a worktree", which is what an eaten name produces.
         let (_, out) = run_cmd(&p, cmd_open, &["--", "--force"]);
-        assert!(!out.contains("Unknown flag") && !out.contains("needs a worktree"), "{out}");
+        assert!(!out.contains("Unknown flag") && !out.contains("needs a den"), "{out}");
         // close is driven by the bats suite instead: past its parser it asks the
         // REAL tmux server about sessions, which a unit test must not do.
 
@@ -5105,7 +5105,7 @@ mod tests {
         // never runs pi's or kimi's doctor (each shells out to its harness).
         for flag in ["--pi", "--kimi", "--codex"] {
             let (_, out) = run_cmd(&p, cmd_doctor, &["--", flag]);
-            assert!(out.contains(&format!("No worktree '{flag}'")), "{flag}: {out}");
+            assert!(out.contains(&format!("No den '{flag}'")), "{flag}: {out}");
         }
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -5293,7 +5293,7 @@ mod tests {
         let f = plan_file_findings_in(&scanned);
         assert_eq!(f.len(), 1, "{f:?}");
         assert_eq!((f[0].code, f[0].severity, f[0].place.as_deref()), (Code::PlanFilesNotIgnored, Severity::Warn, Some("lane")));
-        assert!(f[0].message.starts_with("task_plan.md, progress.md at this place's root are not ignored"), "{}", f[0].message);
+        assert!(f[0].message.starts_with("task_plan.md, progress.md at this den's root are not ignored"), "{}", f[0].message);
         assert!(f[0].message.contains("`mv -n task_plan.md progress.md .planning/lane/`"), "names the fix: {}", f[0].message);
 
         // Tracked: the repo's own. Ignored: what full planning's line does.

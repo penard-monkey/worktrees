@@ -240,7 +240,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
     out.push({
       id: "cross-project",
       title: "Let agents see your other projects",
-      body: "An orchestrator in one repo can check on workers in your other projects and message their agents, addressed as project:den. Private projects stay out.",
+      body: "An agent in one repo can check on workers in your other projects and message them using project:slug. Private projects stay out.",
       cta: "Review…",
       to: { cat: "policy", focus: "cross-project" },
       fingerprint: "off",

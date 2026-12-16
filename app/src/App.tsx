@@ -1578,7 +1578,7 @@ function NewPlaceDialog({
     : holder
       // core lands in the HOLDER's directory and session, not the derived slug
       ? { tone: "warn", outcome: "reuse", at: holder, openSlug: holder.slug,
-          text: `${holder.slug} is already on '${b}' — creating here reuses that worktree.` }
+          text: `${holder.slug} is already on '${b}' — creating here reuses that den.` }
     : mainHolder
       ? {
           tone: "error", blocking: true, outcome: "none", openSlug: mainHolder.slug,
