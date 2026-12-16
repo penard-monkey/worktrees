@@ -96,7 +96,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       console.log(engine,width,'next / paging / wrap / Escape / fresh reopen / Home passed');
       // Reopen for all-theme text contrast against composited backgrounds.
       await p.locator('[data-testid=left-off-rail]').click(); await p.waitForSelector(panel);
-      for (const theme of ['tokyo-night','tokyo-day','catppuccin-mocha','catppuccin-latte','nord','gruvbox-dark']) {
+      for (const theme of ['tokyo-night','tokyo-day','catppuccin-mocha','catppuccin-latte','nord','gruvbox-dark','hecaton','hecaton-light']) {
         await p.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);
         const contrast = await p.evaluate(sel=>{
           function rgba(s) { if(s.startsWith('color(srgb')) {const v=s.slice(11,-1).trim().split(/[\s/]+/).map(Number); return [v[0]*255,v[1]*255,v[2]*255,v[3]??1];} const v=s.match(/[\d.]+/g)?.map(Number)??[0,0,0,0];return [v[0],v[1],v[2],v[3]??1]; }

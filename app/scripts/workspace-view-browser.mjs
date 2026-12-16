@@ -20,11 +20,11 @@
 //     that a text which cannot be saved refuses;
 //   - the document's section is ONE element with ONE parent through tabs,
 //     places, Home and another workspace, and an unsaved text waits in it;
-//   - layout and six themes.
+//   - layout and every theme.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const JELLY = "01JC8Z4K3M9QX2T7VB00000901", GPU = "01JC8Z4K3M9QX2T7VB00000902";
 const BODY = `# Plan: Jellyfin
 

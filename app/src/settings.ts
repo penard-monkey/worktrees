@@ -15,6 +15,8 @@ export const THEMES = [
   { id: "catppuccin-latte", label: "Catppuccin Latte", appearance: "light" },
   { id: "nord", label: "Nord", appearance: "dark" },
   { id: "gruvbox-dark", label: "Gruvbox Dark", appearance: "dark" },
+  { id: "hecaton", label: "Hecaton", appearance: "dark" },
+  { id: "hecaton-light", label: "Hecaton Light", appearance: "light" },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]["id"];
 export type ThemeSetting = ThemeId | "system";

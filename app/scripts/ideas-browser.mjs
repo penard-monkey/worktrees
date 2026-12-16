@@ -30,12 +30,12 @@
 //     the mermaid fence as code and no diagram;
 //   - layout: the editor fills its pane, every header and list button is
 //     reachable (elementFromPoint) at 1200 and 720 px, words read ≥ 4.5:1 and
-//     the dimmed markers stay visible in all six themes, and the list and
+//     the dimmed markers stay visible in every theme, and the list and
 //     the document are different surfaces in each.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const JELLY = "01JC8Z4K3M9QX2T7VB00000901";
 const GPU = "01JC8Z4K3M9QX2T7VB00000902";
 const TIDY = "01JC8Z4K3M9QX2T7VB00000903";
@@ -307,7 +307,7 @@ async function run(engine, name) {
   await page.keyboard.press("Escape");
   await page.evaluate(() => Object.assign(document.querySelector("[data-testid=ideas-doc]").style, { width: "", minWidth: "" }));
 
-  // ── the six themes ──
+  // ── every theme ──
   await openIdea(page, reborn);
   await page.click("[data-testid=ideas-mode-edit]").catch(() => {});
   for (const theme of THEMES) {

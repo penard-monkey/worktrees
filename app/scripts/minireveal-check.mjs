@@ -191,7 +191,7 @@ for (const m of minis) {
     .filter(([, d]) => d < 16);
   if (Object.keys(themes).length < 6) fail(`found ${Object.keys(themes).length} theme blocks, expected 6 — the theme parse broke`);
   else if (flat.length) fail(`${where} — hover ${a} is within ${flat.map(([n, d]) => `${d} of ${b} in ${n}`).join(", ")} (under 16 per channel reads as no hover)`);
-  else ok(`${where} hover ${a} differs from the card's ${b} (.${card.host}) by ≥16 per channel in all six themes`);
+  else ok(`${where} hover ${a} differs from the card's ${b} (.${card.host}) by ≥16 per channel in every theme`);
 }
 
 // 5 — the git-init prompt owns Escape while it is up

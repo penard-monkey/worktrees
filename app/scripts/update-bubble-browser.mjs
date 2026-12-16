@@ -6,7 +6,7 @@
 //   VITE_MOCK=1 vite --port 1471 --strictPort --force           (in app/)
 //   PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs \
 //     UPDATE_MOCK_URL=http://localhost:1471 node app/scripts/update-bubble-browser.mjs
-// UPDATE_SCREENSHOTS=<dir> saves the bubble in all six themes (WebKit).
+// UPDATE_SCREENSHOTS=<dir> saves the bubble in every theme (WebKit).
 //
 // What it holds, and why each needs a browser rather than updatepoll-check.mjs:
 //   - geometry: the bubble sits beside the gear with its tail on the gear's
@@ -20,7 +20,7 @@
 //     close); Escape does not touch it (not modal: Esc belongs to the pty);
 //   - the real poll on a FAKE clock: a release published mid-session is found
 //     on the hour, and an offline poll keeps the last tag (no blink);
-//   - contrast in all six themes: words in neutral tokens, the accent only as
+//   - contrast in every theme: words in neutral tokens, the accent only as
 //     the 6px dot, which must clear 3:1 against what it sits on.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 import fs from "node:fs";
@@ -32,7 +32,7 @@ const SHOTS = process.env.UPDATE_SCREENSHOTS;
 // THEME change; here the dot is held to being exactly --accent, and the
 // measured ratio is still printed.
 const ACCENT_LOW = new Set(["tokyo-day"]);
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
@@ -160,7 +160,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   ok(await has() === 0 && await dot() === 0, "auto-check off: no check, so no bubble and no dot");
   await ctx.close();
 
-  // ── contrast, six themes ──
+  // ── contrast, every theme ──
   const c2 = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   const p2 = await c2.newPage();
   await p2.goto(`${BASE}/?latest=v9.9.9&cli=0.1.0`);

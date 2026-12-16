@@ -1,4 +1,4 @@
-// An editable field must LOOK editable, in all six themes, in Chromium AND
+// An editable field must LOOK editable, in every theme, in Chromium AND
 // WebKit (the app is WKWebView; the harness is Chrome — AGENTS.md).
 //
 //   VITE_MOCK=1 vite --port 1471 --strictPort --force            (in app/)
@@ -28,7 +28,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 import fs from "node:fs";
 const BASE = process.env.FIELDLOOK_MOCK_URL ?? "http://localhost:1471";
 const SHOTS = process.env.FIELDLOOK_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 const LIGHT = new Set(["tokyo-day", "catppuccin-latte"]);
 const PAGES = ["remote", "general", "agents"];
 

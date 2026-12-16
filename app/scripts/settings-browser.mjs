@@ -24,8 +24,8 @@
 //     window is not drawn, and the settings file is this machine's;
 //   - every button on every page is REACHABLE (elementFromPoint at its
 //     centre), and the new words — group headers, scope sentences, chips, the
-//     footer — read at ≥ 4.5:1 in all six themes (composited backgrounds);
-//   - a group heading stands apart from its pages in all six themes (brighter
+//     footer — read at ≥ 4.5:1 in every theme (composited backgrounds);
+//   - a group heading stands apart from its pages in every theme (brighter
 //     and heavier, a rule the rail does not swallow), and at the narrowest
 //     window, in every mode, here and remote: its pages sit indented under it,
 //     nothing is clipped, and the mode switch sits right, by esc and close.
@@ -41,7 +41,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 import fs from "node:fs";
 const BASE = process.env.SETTINGS_MOCK_URL ?? "http://localhost:1458";
 const SHOTS = process.env.SETTINGS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
 
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
