@@ -35,20 +35,21 @@ write_config() {
   [ "$pinned" = "v$ver" ]
 }
 
-@test "help / -h / --help print usage (contains 'worktrees new') and exit 0 outside any git repo" {
+@test "help / -h / --help print usage (contains 'riverpup new') and exit 0 outside any git repo" {
   local v
   for v in help -h --help; do
     run_wt -C "$BATS_TEST_TMPDIR" "$v"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"worktrees new"* ]]
+    grep -qF "riverpup new" <<<"$output"
+    grep -qF '`worktrees` is the same program' <<<"$output"
   done
 }
 
 @test "unknown subcommand prints usage and exits 1" {
   run_wt bogus
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown command: bogus"* ]]
-  [[ "$output" == *"worktrees new"* ]]
+  grep -qF "Unknown command: bogus" <<<"$output"
+  grep -qF "riverpup new" <<<"$output"
 }
 
 @test "repo-requiring command outside a git repo fails with a clear error" {

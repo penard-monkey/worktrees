@@ -48,7 +48,7 @@ setup() {
 @test "wait: the help lists it with its exit codes" {
   run_wt --help
   [ "$status" -eq 0 ]
-  grep -qF "worktrees wait <name> [--until idle|message] [--timeout <secs>]" <<<"$output"
+  grep -qF "riverpup wait <name> [--until idle|message] [--timeout <secs>]" <<<"$output"
   grep -qF "Exit 0 met, 75 timeout, 2 refused" <<<"$output"
 }
 
