@@ -297,10 +297,9 @@ pub fn fingerprint(s: &PlanSummary) -> String {
     )
 }
 
-/// `~/.cache/worktrees/plan-hook/` — worktrees' cache, not `$TMPDIR`.
+/// `~/.cache/riverpup/plan-hook/` — our cache, not `$TMPDIR`.
 fn cache_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-    Some(Path::new(&home).join(".cache/worktrees/plan-hook"))
+    Some(crate::userdirs::cache_root()?.join("plan-hook"))
 }
 
 /// A file name for a session id: FNV-1a of it, so nothing session-supplied

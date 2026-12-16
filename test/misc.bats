@@ -9,8 +9,8 @@ setup() { common_setup; }
 # key = value lines into the XDG user config the CLI reads.
 write_config() {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf '%s\n' "$@" > "$XDG_CONFIG_HOME/worktrees/config"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf '%s\n' "$@" > "$XDG_CONFIG_HOME/riverpup/config"
 }
 
 # ── version / help / dispatch ────────────────────────────────────────────────
@@ -166,8 +166,8 @@ write_config() {
 
 @test "[project] prefix beats the user config, and config.toml is read for it" {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf 'prefix = "tomlpfx"\n' > "$XDG_CONFIG_HOME/worktrees/config.toml"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf 'prefix = "tomlpfx"\n' > "$XDG_CONFIG_HOME/riverpup/config.toml"
   # config.toml alone: it used to be read through the kv-only path, so `prefix`
   # there silently did nothing.
   run_wt new feat-a --no-install --no-attach

@@ -6,7 +6,7 @@
 //! `notify` watcher; its dependency list is opener/dialog/updater/process/pty
 //! and nothing else. So a request has to travel through the filesystem.
 //!
-//! **Why a drop directory in `~/.cache/worktrees/`, of all places.**
+//! **Why a drop directory in `~/.cache/riverpup/`, of all places.**
 //!
 //! Every other piece of app state lives beside `ui-state.json` in Tauri's
 //! `app_config_dir()`. The CLI cannot go there: `app_config_dir()` is a Tauri
@@ -14,7 +14,7 @@
 //! then address the INSTALLED app and never `sandbox.sh --app`, whose identifier
 //! is `net.casadelvalle.riverpup.sbx`. That is the one build this repo insists
 //! on testing real timing against, so a channel it cannot reach is a channel
-//! that cannot be tested. `~/.cache/worktrees/` is identifier-free, derivable
+//! that cannot be tested. `~/.cache/riverpup/` is identifier-free, derivable
 //! from `$HOME` on both sides, and already this repo's word for scratch —
 //! `mcp.rs` puts its debug log there and says so.
 //!
@@ -121,10 +121,9 @@ pub fn split_suffix(arg: &str) -> (PathBuf, At) {
     }
 }
 
-/// `~/.cache/worktrees/inbox`. `None` only when `$HOME` is unset.
+/// `~/.cache/riverpup/inbox`. `None` only when `$HOME` is unset.
 pub fn dir() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty())?;
-    Some(Path::new(&home).join(".cache/worktrees/inbox"))
+    Some(crate::userdirs::cache_root()?.join("inbox"))
 }
 
 /// Ask whoever is watching to open `path`, optionally at a line.

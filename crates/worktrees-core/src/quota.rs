@@ -640,7 +640,7 @@ mod tests {
         Policy { gate: true, weekly_warn_pct: Some(pct) }
     }
     const OFF: Policy = Policy { gate: false, weekly_warn_pct: None };
-    const HOW: &str = "The user can change when this applies in Settings → Agent policy → Usage limits, or `[quota]` in ~/.config/worktrees/config.toml";
+    const HOW: &str = "The user can change when this applies in Settings → Agent policy → Usage limits, or `[quota]` in ~/.config/riverpup/config.toml";
 
     #[test]
     fn no_data_fails_open() {
@@ -869,7 +869,7 @@ mod tests {
         assert!(msg.contains("Claude is at 92% of its Weekly window"), "{msg}");
         assert!(msg.contains("the user's limit: 90% of a weekly window"), "{msg}");
         assert!(msg.contains("Settings → Agent policy → Usage limits"), "{msg}");
-        assert!(msg.contains("`[quota]` in ~/.config/worktrees/config.toml"), "{msg}");
+        assert!(msg.contains("`[quota]` in ~/.config/riverpup/config.toml"), "{msg}");
         let msg = refusal("Codex", &w("5h", 85.0, "warning"), 0, &[], &at(90), HOW);
         assert!(msg.contains("Codex graded it nearly spent"), "{msg}");
         // A grade worktrees made is never credited to the provider.
@@ -1003,8 +1003,8 @@ mod tests {
         assert!(how.contains(SETTINGS_PATH), "{how}");
         if let Ok(home) = std::env::var("HOME").map(|h| h.trim_end_matches('/').to_string()) {
             if !home.is_empty() {
-                let how = how_to_change(&std::path::Path::new(&home).join(".config/worktrees/config.toml"));
-                assert!(how.contains("`[quota]` in ~/.config/worktrees/config.toml"), "{how}");
+                let how = how_to_change(&std::path::Path::new(&home).join(".config/riverpup/config.toml"));
+                assert!(how.contains("`[quota]` in ~/.config/riverpup/config.toml"), "{how}");
             }
         }
     }

@@ -520,7 +520,7 @@ fn executable() -> Option<PathBuf> {
 /// territory, and `docs/proposals/codex-usage.md` ("App-server lifecycle")
 /// requires a neutral dir for exactly that reason.
 ///
-/// `~/.cache/worktrees/` rather than Tauri's `app_cache_dir()`, for `inbox`'s
+/// `~/.cache/riverpup/` rather than Tauri's `app_cache_dir()`, for `inbox`'s
 /// reason one level out: usage is read by the CLI and by every `worktrees mcp`
 /// process now, not only by the app, and `app_cache_dir()` is a Tauri API whose
 /// path means hardcoding a bundle identifier — which would address the
@@ -531,8 +531,7 @@ fn executable() -> Option<PathBuf> {
 /// which is no data, which is allow — fail open, like every other unreadable
 /// source here.
 pub fn probe_cwd() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty())?;
-    Some(Path::new(&home).join(".cache/worktrees/codex-usage"))
+    Some(crate::userdirs::cache_root()?.join("codex-usage"))
 }
 
 pub fn read(cwd: PathBuf) -> Info {

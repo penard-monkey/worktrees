@@ -2,7 +2,7 @@
 //! shows it, or stays out of it (`docs/proposals/owned-planning.md` §2).
 //!
 //! **Two keys, both user tier.** A global default in
-//! `~/.config/worktrees/planning.json` (`unset` / `full` / `off`) and a
+//! `~/.config/riverpup/planning.json` (`unset` / `full` / `off`) and a
 //! per-project level on the registry entry (`off` / `show` / `full`, absent =
 //! inherit). ADR 0001's provenance rule applies even though no argv is
 //! involved: adopting changes which hooks run and what agents are told, so

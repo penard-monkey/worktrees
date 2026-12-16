@@ -10,7 +10,7 @@
 //! it is DATA: `deny_unknown_fields` turns any command-shaped key into a hard
 //! parse error, and the one free string it carries (`hint`) is printed, never
 //! executed. What DOES run on `pull --install` comes from the user's own
-//! `~/.config/worktrees/config.toml`, the same tier as `ai_cmd`/`post_create`.
+//! `~/.config/riverpup/config.toml`, the same tier as `ai_cmd`/`post_create`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1558,7 +1558,7 @@ fn after_pull(
             return;
         }
         ui.warn(&format!(
-            "no rebuild registered for '{name}' — add [sync.projects.{name}] install to ~/.config/worktrees/config.toml"
+            "no rebuild registered for '{name}' — add [sync.projects.{name}] install to ~/.config/riverpup/config.toml"
         ));
     }
     if quiet {

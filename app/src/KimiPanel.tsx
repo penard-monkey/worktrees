@@ -6,7 +6,7 @@
 // Nothing here writes kimi's own files. The MCP choice is worktrees' own
 // `kimi_mcp` setting: each kimi launch then writes (or removes) the server in
 // the place's `.kimi-code/mcp.json` (core `kimiplace`). The allowance is
-// `[trust] kimi` in ~/.config/worktrees/config.toml — the user's act, from here
+// `[trust] kimi` in ~/.config/riverpup/config.toml — the user's act, from here
 // or `worktrees trust kimi`.
 
 import { useCallback, useEffect, useState } from "react";
@@ -208,7 +208,7 @@ export function KimiTrustSection({ status, allow }: {
           </button>
         </div>
       )}
-      <div className="hint">Kept in ~/.config/worktrees/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>worktrees trust kimi [--revoke]</code>.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>worktrees trust kimi [--revoke]</code>.</div>
     </section>
   );
 }

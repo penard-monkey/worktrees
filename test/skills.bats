@@ -88,8 +88,8 @@ make_skill() {
   run_wt skills add "$d"
   [ "$status" -eq 0 ]
 
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 { "version": 1, "default_id": "work",
   "profiles": { "work": { "id": "work", "name": "Work", "skills": ["alpha"] } },
   "assignments": {} }
@@ -109,8 +109,8 @@ JSON
 
 @test "a profile enabling a missing skill warns but still launches" {
   use_store
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 { "version": 1, "default_id": "work",
   "profiles": { "work": { "id": "work", "name": "Work", "skills": ["ghost"] } },
   "assignments": {} }
@@ -128,8 +128,8 @@ JSON
   use_store
   local d; d="$(make_skill alpha)"
   run_wt skills add "$d"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 { "version": 1, "default_id": "work",
   "profiles": { "work": { "id": "work", "name": "Work", "skills": ["alpha"] } },
   "assignments": {} }

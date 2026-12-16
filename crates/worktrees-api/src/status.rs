@@ -454,13 +454,13 @@ enum Installer {
     NotFetched(std::process::Output),
 }
 
-/// Where the installer is staged: worktrees' own cache, `~/.cache/worktrees`,
+/// Where the installer is staged: our own cache, `~/.cache/riverpup`,
 /// as for everything else it keeps. Not `temp_dir()`, the shared `/tmp` on
 /// Linux, except for a process with no HOME, where the private directory
 /// [`run_installer`] makes is what holds.
 fn installer_base(home: Option<std::ffi::OsString>) -> std::path::PathBuf {
     match home.filter(|h| !h.is_empty()) {
-        Some(h) => Path::new(&h).join(".cache/worktrees"),
+        Some(h) => worktrees_core::userdirs::pick(&Path::new(&h).join(".cache")),
         None => std::env::temp_dir(),
     }
 }
@@ -867,7 +867,7 @@ mod tests {
     /// falls back to `temp_dir()`, and the private directory holds there too.
     #[test]
     fn the_installer_is_staged_in_the_cache_not_the_shared_temp_dir() {
-        assert_eq!(installer_base(Some("/home/u".into())), Path::new("/home/u/.cache/worktrees"));
+        assert_eq!(installer_base(Some("/home/u".into())), Path::new("/home/u/.cache/riverpup"));
         assert_eq!(installer_base(Some("".into())), std::env::temp_dir());
         assert_eq!(installer_base(None), std::env::temp_dir());
     }

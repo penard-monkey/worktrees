@@ -29,7 +29,7 @@ import "./EngineGate.css";
 import "./RemoteAccess.css";
 
 /** Where serve logs: the place that says why it would not start. */
-const SERVE_LOG = "~/.cache/worktrees/serve.log";
+const SERVE_LOG = "~/.cache/riverpup/serve.log";
 
 /** The engine state, live. `gen` 0 everywhere but the engine door. */
 export function useEngine(): EngineState {

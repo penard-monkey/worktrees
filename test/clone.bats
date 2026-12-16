@@ -8,7 +8,7 @@ load 'helpers/common'
 
 setup() { common_setup; }
 
-REG() { echo "$HOME/.config/worktrees/projects.json"; }
+REG() { echo "$HOME/.config/riverpup/projects.json"; }
 
 @test "clone runs outside a repository, clones, and registers the project" {
   mkdir -p "$BATS_TEST_TMPDIR/dest"

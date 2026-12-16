@@ -515,7 +515,7 @@ fn is_user_only(key: &str) -> bool {
 fn user_only_message(key: &str) -> String {
     format!(
         "{key} may not be set by a project — this is a user setting \
-         (~/.config/worktrees/config.toml)"
+         (~/.config/riverpup/config.toml)"
     )
 }
 
@@ -1228,7 +1228,7 @@ mod tests {
         assert_eq!(
             e.to_string(),
             ".worktrees.toml:1: ai_cmd may not be set by a project — this is a user setting \
-             (~/.config/worktrees/config.toml)"
+             (~/.config/riverpup/config.toml)"
         );
         for k in ["ai_resume_arg = \"x\"", "post_create = \"x\"", "install_cmd = \"x\"", "install_cmd_pnpm = \"x\"", "no_install = true"] {
             let e = parse(&format!("{k}\n\n[[file]]\npath = \".env\"\n")).unwrap_err();

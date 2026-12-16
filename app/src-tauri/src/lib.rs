@@ -654,6 +654,12 @@ pub fn run() {
     // a sandbox's identifier names another dir and is left alone.
     if ident() == APP_IDENT {
         worktrees_api::hostenv::adopt_legacy_config_dir(&worktrees_api::hostenv::default_config_dir());
+        // The user's config and cache folders too, as the CLI does at start
+        // (`worktrees_core::userdirs`): the app reads them before its serve
+        // runs.
+        for m in worktrees_core::userdirs::adopt_legacy() {
+            applog(m.level, &m.line);
+        }
     }
     // The menu bar: tauri's default plus Window → Cycle Through Windows
     // (winmenu.rs). macOS only.

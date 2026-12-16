@@ -469,8 +469,7 @@ static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 /// reads the project config of where it starts (`codex_usage::probe_cwd`'s
 /// reason).
 pub fn probe_cwd() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty())?;
-    Some(Path::new(&home).join(".cache/worktrees/kimi-usage"))
+    Some(crate::userdirs::cache_root()?.join("kimi-usage"))
 }
 
 fn failure_level(reason: &str) -> &'static str {

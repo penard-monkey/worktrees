@@ -251,7 +251,7 @@ pub fn cross_project_status() -> Result<CrossProjectStatus, String> {
     Ok(cross_project_now())
 }
 
-/// The user's act: set `cross_project` in `~/.config/worktrees/config.toml`.
+/// The user's act: set `cross_project` in `~/.config/riverpup/config.toml`.
 /// Sessions read it when they start.
 pub fn set_cross_project(level: String) -> Result<CrossProjectStatus, String> {
     let l = worktrees_core::reach::Level::parse(&level).ok_or_else(|| format!("not a level: {level}"))?;
@@ -421,7 +421,7 @@ pub fn quota_settings() -> Result<QuotaSettings, String> {
     Ok(quota_now())
 }
 
-/// The user's act: set `[quota]` in `~/.config/worktrees/config.toml`.
+/// The user's act: set `[quota]` in `~/.config/riverpup/config.toml`.
 pub fn set_quota_settings(gate: bool, weekly_warn_pct: Option<u8>) -> Result<QuotaSettings, String> {
     worktrees_core::quota::set_user_policy(worktrees_core::quota::Policy { gate, weekly_warn_pct })
         .inspect_err(|e| applog("error", &format!("set_quota_settings: {e}")))?;
@@ -566,7 +566,7 @@ pub fn slots_settings() -> Result<SlotsSettings, String> {
     Ok(slots_now())
 }
 
-/// The user's act: set `[slots] <name>` in `~/.config/worktrees/config.toml`,
+/// The user's act: set `[slots] <name>` in `~/.config/riverpup/config.toml`,
 /// or remove it (`capacity: None`), which puts the slot back on `default` /
 /// the machine's. A console act: it changes how much of THIS machine every
 /// lane's gate may take.

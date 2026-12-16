@@ -95,16 +95,16 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
   [[ "$output" == *'"isError":false'* ]]
   # The ask has to actually reach the inbox — a tool that reports success and
   # queues nothing is the failure this test exists for.
-  run bash -c "cat '$HOME'/.cache/worktrees/inbox/*.json"
+  run bash -c "cat '$HOME'/.cache/riverpup/inbox/*.json"
   [ "$status" -eq 0 ]
   [[ "$output" == *CLAUDE.md* ]]
 
   # A path that RESOLVES outside the pinned repo is refused, and queues nothing.
-  rm -f "$HOME"/.cache/worktrees/inbox/*.json
+  rm -f "$HOME"/.cache/riverpup/inbox/*.json
   mcp --mutations '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"show_doc","arguments":{"path":"/etc/hosts"}}}'
   [[ "$output" == *'"isError":true'* ]]
   [[ "$output" == *"outside this repository"* ]]
-  run bash -c "ls '$HOME'/.cache/worktrees/inbox/*.json 2>/dev/null | wc -l"
+  run bash -c "ls '$HOME'/.cache/riverpup/inbox/*.json 2>/dev/null | wc -l"
   [[ "$output" == *0* ]]
 }
 
@@ -115,11 +115,11 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
   run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt:2"
   [ "$status" -eq 0 ]
   [[ "$output" == *"at line 2"* ]]
-  run bash -c "cat '$HOME'/.cache/worktrees/inbox/*.json"
+  run bash -c "cat '$HOME'/.cache/riverpup/inbox/*.json"
   [[ "$output" == *'"line":2'* ]]
   [[ "$output" == *notes.txt\"* ]]
 
-  rm -f "$HOME"/.cache/worktrees/inbox/*.json
+  rm -f "$HOME"/.cache/riverpup/inbox/*.json
   run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt --line 0"
   [ "$status" -ne 0 ]
   [[ "$output" == *"1-based"* ]]
@@ -547,8 +547,8 @@ ws_fixture() {
   export WORKTREES_WORKSPACES_DIR="$BATS_TEST_TMPDIR/workspaces"
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/cfg"
   export WORKTREES_IDEAS_DIR="$BATS_TEST_TMPDIR/ideas"
-  mkdir -p "$WORKTREES_WORKSPACES_DIR/$WS_ID" "$WORKTREES_WORKSPACES_DIR/.engine/$WS_ID" "$XDG_CONFIG_HOME/worktrees"
-  printf '{"version":1,"workspaces":[{"id":"%s","name":"Home","projects":[]}]}\n' "$WS_ID" > "$XDG_CONFIG_HOME/worktrees/workspaces.json"
+  mkdir -p "$WORKTREES_WORKSPACES_DIR/$WS_ID" "$WORKTREES_WORKSPACES_DIR/.engine/$WS_ID" "$XDG_CONFIG_HOME/riverpup"
+  printf '{"version":1,"workspaces":[{"id":"%s","name":"Home","projects":[]}]}\n' "$WS_ID" > "$XDG_CONFIG_HOME/riverpup/workspaces.json"
   printf '{"conversations":[{"id":"%s","harness":"claude","session_id":"6f1c3a52-6d1e-4b3e-9c55-0a2c0e6b7d11","title":"Chat 1","started":"2026-11-25T10:00:00Z"}]}\n' "$WS_CONV" > "$WORKTREES_WORKSPACES_DIR/.engine/$WS_ID/chats.json"
   printf '%s\n' \
     '{"jsonrpc":"2.0","id":1,"method":"initialize"}' \

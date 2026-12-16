@@ -67,7 +67,7 @@ usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... 
                         a crash adopts it instead of leaving it running unseen
 
 Writes <config-dir>/serve.json ({port, token, pid, version[, owner]}, mode 0600) and
-serves until SIGINT/SIGTERM. Logs to ~/.cache/worktrees/serve.log, and keeps an
+serves until SIGINT/SIGTERM. Logs to ~/.cache/riverpup/serve.log, and keeps an
 audit trail of what reached the socket in <config-dir>/audit.jsonl (mode 0600,
 hash-chained, rotated at 5 MiB, five files kept).
 
@@ -139,15 +139,15 @@ pub(crate) fn adopt_config_dir(dir: &std::path::Path) {
 
 // ── the log ──────────────────────────────────────────────────────────────────
 
-/// `~/.cache/worktrees/serve.log` — the CLI's cache location (inbox,
+/// `~/.cache/riverpup/serve.log` — the CLI's cache location (inbox,
 /// codex-usage and the plan hook already live there), one file per machine,
 /// single-slot rotation at ~1MB like the app's. The first line of every run
 /// is the `startup v…` line `host::boot` writes, which is what lets a reader
 /// tell WHICH binary wrote a log after an upgrade (AGENTS.md: a long-lived
 /// server outlives the CLI that replaced it on disk).
 fn log_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".cache/worktrees")
+    worktrees_core::userdirs::cache_root()
+        .unwrap_or_else(|| PathBuf::from(".cache").join(worktrees_core::userdirs::NAME))
 }
 
 fn log_file() -> PathBuf {
@@ -339,7 +339,7 @@ pub fn start_in(
 ) -> Result<Running, String> {
     // A serve a TEST starts runs in the test's process with the user's real
     // HOME: refuse its registry writes rather than let them land in their
-    // `~/.config/worktrees/projects.json` (`registry::forbid_real_writes`).
+    // `~/.config/riverpup/projects.json` (`registry::forbid_real_writes`).
     #[cfg(test)]
     worktrees_core::registry::forbid_real_writes();
     let clients = Arc::new(clients.budgeted(budgets));
@@ -476,6 +476,15 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     // locale, core's log, the startup line.
     host::boot(Arc::new(ServeLog));
     adopt_config_dir(&opts.config_dir);
+    // main moved the user's config and cache folders before anything read
+    // them; this is the log they could not be written to then.
+    for m in worktrees_core::userdirs::adopt_legacy() {
+        match m.level {
+            "info" => worktrees_api::log::info(&m.line),
+            "error" => worktrees_api::log::error(&m.line),
+            _ => worktrees_api::log::warn(&m.line),
+        }
+    }
     let me = std::process::id();
     worktrees_api::log::info(&format!(
         "serve: pid={me} config_dir={} owner={}",

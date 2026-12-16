@@ -21,7 +21,7 @@
 //! left in `/Volumes`), a symlink (`Macintosh HD -> /`), the root filesystem,
 //! a `MNT_DONTBROWSE` mount (Time Machine's), and Time Machine's names.
 //!
-//! The chosen hubs live in `$XDG_CONFIG_HOME/worktrees/sync-hubs.json`, owned
+//! The chosen hubs live in `$XDG_CONFIG_HOME/riverpup/sync-hubs.json`, owned
 //! by the backend and written only with `fsx::write_atomic`. The CLI reads it
 //! too, BELOW `[sync] hub` (see `sync::resolve_hub`), so the app and the
 //! terminal agree on which drive "the hub" is. A chosen hub that is not

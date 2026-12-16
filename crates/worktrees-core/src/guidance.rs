@@ -237,7 +237,7 @@ impl Default for Settings {
     }
 }
 
-/// `~/.config/worktrees/agent-guidance.json` — worktrees-owned, written only
+/// `~/.config/riverpup/agent-guidance.json` — worktrees-owned, written only
 /// by [`save_settings`] (the app's toggle). Unknown keys are not kept: the
 /// file holds two booleans and nothing reads it but this module.
 pub fn settings_path() -> PathBuf {
@@ -296,7 +296,7 @@ pub fn save_settings(s: &Settings) -> Result<(), String> {
 // ── the user's edit of the skill ────────────────────────────────────────────
 
 /// Where the user's own copy of the skill lives:
-/// `~/.config/worktrees/guidance/` — the user tier, beside the settings file.
+/// `~/.config/riverpup/guidance/` — the user tier, beside the settings file.
 /// Never a repository (ADR 0001: a clone must not supply agent instructions
 /// this way) and never `ui-state.json` (the frontend writes that whole).
 ///

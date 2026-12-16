@@ -27,8 +27,8 @@ bg_run() {
   KILL_ME="${KILL_ME:-} $BG"
 }
 
-cfg() { mkdir -p "$HOME/.config/worktrees"; printf '%s\n' "$@" > "$HOME/.config/worktrees/config.toml"; }
-cfg_file() { printf '%s' "$HOME/.config/worktrees/config.toml"; }
+cfg() { mkdir -p "$HOME/.config/riverpup"; printf '%s\n' "$@" > "$HOME/.config/riverpup/config.toml"; }
+cfg_file() { printf '%s' "$HOME/.config/riverpup/config.toml"; }
 
 # What this machine looks like to slots.rs: $1 cores, $2 GiB.
 machine() {
@@ -181,8 +181,8 @@ assert h["place"] == "repo:(main)" and h["cmd"] == "sleep 30" and h["slots"] == 
 }
 
 @test "run: capacity comes from the user's [slots]" {
-  mkdir -p "$HOME/.config/worktrees"
-  printf '[slots]\nc = 1\n' > "$HOME/.config/worktrees/config.toml"
+  mkdir -p "$HOME/.config/riverpup"
+  printf '[slots]\nc = 1\n' > "$HOME/.config/riverpup/config.toml"
   bg_run --slot c -- sleep 30
   KILL_ME="$KILL_ME $(sleep 0.3; pgrep -P "$BG" || true)"
   wait_held 1 c

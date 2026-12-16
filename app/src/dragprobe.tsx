@@ -4,7 +4,7 @@
 // drop API can. So this is one draggable chip and one drop target per window,
 // on HTML5 drag events with a custom `dataTransfer` type, each step logged
 // through `log_event` so the answer can be read from serve.log afterwards
-// (`grep dragprobe ~/.cache/worktrees/serve.log`).
+// (`grep dragprobe ~/.cache/riverpup/serve.log`).
 //
 // DEV builds only, and only when asked for: `VITE_DRAGPROBE=1` in the dev
 // server's environment, or `?dragprobe` on the page. Both callers import this

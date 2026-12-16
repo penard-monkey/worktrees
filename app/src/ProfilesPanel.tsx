@@ -10,7 +10,7 @@ import { useArmed } from "./useArmed";
 // a new identity every render, and this one owns a <textarea> the user types
 // prose into. Nested, it would drop focus on every keystroke.
 //
-// State lives in core (`~/.config/worktrees/profiles.json`), shared with the
+// State lives in core (`~/.config/riverpup/profiles.json`), shared with the
 // CLI — this panel never keeps its own copy, it re-reads after every write.
 
 export type Profile = {

@@ -1,7 +1,7 @@
 //! The project registry — every repo the user has registered with worktrees,
 //! in nav order, each under a NAME (`docs/proposals/cross-project.md` §2, §3.2).
 //!
-//! `~/.config/worktrees/projects.json` (respecting `$XDG_CONFIG_HOME`), beside
+//! `~/.config/riverpup/projects.json` (respecting `$XDG_CONFIG_HOME`), beside
 //! `profiles.json` and `skills.json`. Core owns it; the CLI (`worktrees
 //! projects`), the MCP server and the app all read it, and the app writes it
 //! only through this module. Before this the list lived in the app's own config
@@ -52,7 +52,7 @@ static REAL_WRITES_FORBIDDEN: AtomicBool = AtomicBool::new(false);
 /// From now on, in this process, refuse every write to the user's REAL
 /// registry: `path()` as this process's environment resolves it.
 ///
-/// The registry is `$XDG_CONFIG_HOME/worktrees/projects.json`, the user's,
+/// The registry is `$XDG_CONFIG_HOME/riverpup/projects.json`, the user's,
 /// shared by the CLI and every engine. It is not under the config dir a test
 /// hands its `Ctx` or its serve, so an engine a test starts reaches the real
 /// file through `add_project` and every other registry write. A serve socket
@@ -155,7 +155,7 @@ impl Registry {
     }
 }
 
-/// `$XDG_CONFIG_HOME/worktrees/projects.json`.
+/// `$XDG_CONFIG_HOME/riverpup/projects.json`.
 pub fn path() -> PathBuf {
     crate::profile::config_root_pub().join(FILE)
 }
@@ -630,7 +630,7 @@ mod tests {
     /// would reach every other test in this binary.)
     #[test]
     fn a_forbidden_process_cannot_write_the_real_registry_and_can_write_any_other() {
-        let real = Path::new("/home/u/.config/worktrees/projects.json");
+        let real = Path::new("/home/u/.config/riverpup/projects.json");
         let e = refuse_real(real, real, true).unwrap_err();
         assert!(e.contains("real project registry") && e.contains("XDG_CONFIG_HOME"), "{e}");
         assert!(refuse_real(real, real, false).is_ok(), "not forbidden: the CLI and the app write it");

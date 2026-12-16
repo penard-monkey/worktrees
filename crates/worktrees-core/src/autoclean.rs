@@ -641,11 +641,10 @@ pub struct Cleaned {
     pub forced: bool,
 }
 
-/// `~/.cache/worktrees`: the scratch cache the close-out ritual keeps a
-/// place's leftovers in (`<project>/<place>/`).
+/// `~/.cache/riverpup`: the scratch cache the close-out ritual keeps a
+/// den's leftovers in (`<project>/<den>/`).
 pub fn cache_root() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok().filter(|h| h.starts_with('/'))?;
-    Some(Path::new(&home).join(".cache/worktrees"))
+    crate::userdirs::cache_root()
 }
 
 /// Where `.planning/` of `slug` goes: `<cache>/<project>/<slug>/planning-<UTC
@@ -1082,14 +1081,14 @@ mod tests {
             pr: 12,
             head: TIP.into(),
             merge: Some("2222222222222222222222222222222222222222".into()),
-            kept: Kept::At(PathBuf::from("/h/.cache/worktrees/r/feat-x/planning-20261211-153000")),
+            kept: Kept::At(PathBuf::from("/h/.cache/riverpup/r/feat-x/planning-20261211-153000")),
             sessions: vec!["wt-feat-x".into()],
             warnings: vec![],
             message: Ok("id".into()),
             forced: false,
         };
         let t = message_text(&c);
-        for want in ["feat-x", "feat/x", "PR #12", "222222222222", "111111111111", "/h/.cache/worktrees/r/feat-x/planning-20261211-153000", "KEPT"] {
+        for want in ["feat-x", "feat/x", "PR #12", "222222222222", "111111111111", "/h/.cache/riverpup/r/feat-x/planning-20261211-153000", "KEPT"] {
             assert!(t.contains(want), "{want} in {t}");
         }
         assert!(t.len() < messages::MAX_TEXT);

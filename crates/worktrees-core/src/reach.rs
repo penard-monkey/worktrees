@@ -3,7 +3,7 @@
 //! §3, §5).
 //!
 //! **Off unless the user turns it on** (decided 2026-10-01). The level is the
-//! user-tier `cross_project` key (`~/.config/worktrees/config.toml`): `off`
+//! user-tier `cross_project` key (`~/.config/riverpup/config.toml`): `off`
 //! (the default), `read`, or `full`. A repo cannot set it — the key is in
 //! `projcfg`'s `USER_ONLY_KEYS`. A profile can NARROW it, never widen it: its
 //! launch passes `worktrees mcp --cross-project <level>`, and the effective
@@ -53,7 +53,7 @@ pub const KEY: &str = "cross_project";
 
 /// Where a user turns reach on — said in every refusal that is "it is off".
 pub const HOW_TO_ENABLE: &str =
-    "cross-project reach is off; the user turns it on with `cross_project = \"read\"` in ~/.config/worktrees/config.toml";
+    "cross-project reach is off; the user turns it on with `cross_project = \"read\"` in ~/.config/riverpup/config.toml";
 
 /// The user's own setting. An unknown value is `off`: a typo must never be
 /// read as consent.
@@ -65,7 +65,7 @@ pub fn level_from(raw: Option<&str>) -> Level {
     raw.and_then(Level::parse).unwrap_or(Level::Off)
 }
 
-/// Set the user's `cross_project` in `~/.config/worktrees/config.toml` — the
+/// Set the user's `cross_project` in `~/.config/riverpup/config.toml` — the
 /// user's act only (Settings, by hand). Edits the one top-level line in place,
 /// or adds it above the first `[table]`, leaving everything else byte for byte;
 /// refuses rather than guess on a layout it cannot edit safely. Sessions read

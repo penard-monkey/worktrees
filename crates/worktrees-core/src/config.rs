@@ -2,7 +2,7 @@
 //! Precedence: flag > env > user config > default. The config is parsed as
 //! data, never executed.
 //!
-//! The user config is TWO files in `~/.config/worktrees` (respecting
+//! The user config is TWO files in `~/.config/riverpup` (respecting
 //! `$XDG_CONFIG_HOME`): `config.toml` first, then the original kv `config` as a
 //! permanent silent fallback — every install predating TOML keeps working, and
 //! nobody is asked to migrate. Proposal §8 splits the formats on *who writes
@@ -75,16 +75,10 @@ fn find_inline_comment(s: &str) -> Option<usize> {
     (1..b.len()).find(|&i| b[i] == b'#' && (b[i - 1] == b' ' || b[i - 1] == b'\t')).map(|i| i - 1)
 }
 
-/// `$XDG_CONFIG_HOME/worktrees` (or `~/.config/worktrees`).
+/// `$XDG_CONFIG_HOME/riverpup` (or `~/.config/riverpup`), which was
+/// `…/worktrees` before Riverpup ([`crate::userdirs`]).
 fn config_dir() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            format!("{home}/.config")
-        });
-    PathBuf::from(base).join("worktrees")
+    crate::userdirs::config_root()
 }
 
 /// The original kv config. Still read, forever — see the module docstring.

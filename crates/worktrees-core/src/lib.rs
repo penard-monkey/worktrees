@@ -116,6 +116,7 @@ pub mod pindir;
 pub mod wsfolder;
 pub mod wslock;
 pub mod ui;
+pub mod userdirs;
 
 pub use error::{Result, WtError};
 pub use model::{LsJson, Place, TmuxSession, SCHEMA_VERSION};

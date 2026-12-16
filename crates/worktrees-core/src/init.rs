@@ -1041,7 +1041,7 @@ pub fn write_config(main_root: &Path, text: &str) -> std::io::Result<PathBuf> {
 // banner needs the second store.
 
 /// `$XDG_STATE_HOME/worktrees` (or `~/.local/state/worktrees`). State, not config:
-/// this is machine-generated and safely deletable, unlike `~/.config/worktrees`.
+/// this is machine-generated and safely deletable, unlike `~/.config/riverpup`.
 pub(crate) fn state_dir() -> Option<PathBuf> {
     let base = std::env::var("XDG_STATE_HOME")
         .ok()

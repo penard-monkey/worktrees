@@ -70,7 +70,7 @@ pub const OWNER: &str = "app";
 
 /// Where every serve logs — named in every error a person sees, because it is
 /// the one place that says why a serve did not start.
-pub const SERVE_LOG: &str = "~/.cache/worktrees/serve.log";
+pub const SERVE_LOG: &str = "~/.cache/riverpup/serve.log";
 
 /// The Origin the shim's own probe presents in a release build: the webview's
 /// on macOS and Linux (wry: "the `<scheme>://localhost` protocols used on macOS

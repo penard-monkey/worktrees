@@ -3281,7 +3281,7 @@ fn harness_in_use(p: &Project, h: &crate::provider::Provider) -> bool {
 
 /// `doctor --codex`: the user's Codex folder-trust allowance — each allowed
 /// repo and whether a launch would be trusted there — and how a launch from
-/// the place doctor runs in would be. Reads `~/.config/worktrees/config.toml`
+/// the place doctor runs in would be. Reads `~/.config/riverpup/config.toml`
 /// and, for the verdict, Codex's own `projects` (never writes either). Exit `2`
 /// (findings) when an allowed repo's launch cannot be trusted.
 fn codex_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {

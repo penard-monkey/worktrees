@@ -15,7 +15,7 @@
 //! - `pi_project_trust = "ask"` (a user setting) passes neither flag, and pi
 //!   asks — the modal the activity reader reports as waiting.
 //! - A repo in the user's allowance, `[trust] pi = ["<repo root>", …]` in
-//!   `~/.config/worktrees/config.toml`, launches with `--approve` — even over
+//!   `~/.config/riverpup/config.toml`, launches with `--approve` — even over
 //!   an explicit distrust in pi's file.
 //! - Over everything: a place whose `.pi/mcp.json` defines `worktrees` never
 //!   gets `--approve` (`pi_mcp_shadowed`).

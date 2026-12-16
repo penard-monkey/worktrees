@@ -142,7 +142,7 @@ EOF
   run_wt trust kimi
   [ "$status" -eq 0 ]
   has "now allowed" "$output"
-  grep -qF 'kimi = [' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -qF 'kimi = [' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt new feat-x --ai kimi --no-attach --no-spare
   [ "$status" -eq 0 ]
   has "KIMI_CODE_TRUST_WORKSPACE='1' kimi" "$(kimi_cmd feat-x)"
@@ -172,7 +172,7 @@ EOF
   run "$WT_BIN" mcp --install --ai kimi
   [ "$status" -eq 0 ]
   has "kimi MCP: mutations" "$output"
-  grep -qF 'kimi_mcp = "mutations"' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -qF 'kimi_mcp = "mutations"' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt new feat-x --ai kimi --no-attach --no-spare
   [ "$status" -eq 0 ]
   local f="$REPO/.worktrees/feat-x/.kimi-code/mcp.json"

@@ -55,7 +55,7 @@ impl Sandbox {
         self.cfg().join("serve.json")
     }
     fn log(&self) -> PathBuf {
-        self.root.join("home/.cache/worktrees/serve.log")
+        self.root.join("home/.cache/riverpup/serve.log")
     }
 
     /// Launch `serve` and wait for its serve.json. `SHELL=/bin/sh` keeps the
@@ -158,7 +158,7 @@ impl Sandbox {
     /// `root` added to the sandbox's registry as `name`, by writing the file:
     /// no `add_project`, so nothing is adopted.
     fn register(&self, root: &str, name: &str) {
-        let reg_dir = self.root.join("xdg/worktrees");
+        let reg_dir = self.root.join("xdg/riverpup");
         std::fs::create_dir_all(&reg_dir).unwrap();
         let reg = reg_dir.join("projects.json");
         let mut v: Value = std::fs::read(&reg).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({ "version": 1, "projects": [] }));
@@ -368,9 +368,9 @@ fn a_policy_preset_applies_through_each_setter_and_says_what_moved() {
     assert_eq!(policy["kimi_permissions"], json!("ask"), "Cautious keeps Kimi asking: {policy}");
     let r = rpc(&mut ws, 100, "get_kimi_permissions", json!({}));
     assert_eq!((r["ok"]["value"].clone(), r["ok"]["source"].clone()), (json!("ask"), json!("host")), "{r}");
-    let toml = std::fs::read_to_string(sb.root.join("xdg/worktrees/config.toml")).unwrap();
+    let toml = std::fs::read_to_string(sb.root.join("xdg/riverpup/config.toml")).unwrap();
     assert!(toml.contains("weekly_warn_pct = 80") && toml.contains("max_live_agents = 2"), "{toml}");
-    let guidance: Value = serde_json::from_slice(&std::fs::read(sb.root.join("xdg/worktrees/agent-guidance.json")).unwrap()).unwrap();
+    let guidance: Value = serde_json::from_slice(&std::fs::read(sb.root.join("xdg/riverpup/agent-guidance.json")).unwrap()).unwrap();
     assert_eq!(guidance["guard"], json!(true), "Cautious turns the guard on: {guidance}");
     let r = rpc(&mut ws, 3, "get_codex_permissions", json!({"detail": true}));
     assert_eq!((r["ok"]["value"].clone(), r["ok"]["source"].clone()), (json!("ask"), json!("host")), "{r}");
@@ -889,7 +889,7 @@ fn a_chat_is_not_launched_on_a_registry_that_cannot_be_read_and_stale_access_is_
     let ideas = sb.root.join("ideas");
     let idea = worktrees_core::ideas::create_at(&ideas, "Jellyfin sharing").unwrap().idea;
     let (a, b) = (sb.project("alpha"), sb.project("beta"));
-    let reg = sb.root.join("xdg/worktrees/projects.json");
+    let reg = sb.root.join("xdg/riverpup/projects.json");
     let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap_or_default());
     let sf = sb.launch_env(
         &["--allow-origin", "http://localhost:1420"],
@@ -993,7 +993,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     let ideas = std::fs::canonicalize(ideas).unwrap();
     let a = sb.project("alpha");
     let private = sb.project("priv");
-    let reg = sb.root.join("xdg/worktrees/projects.json");
+    let reg = sb.root.join("xdg/riverpup/projects.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&reg).unwrap()).unwrap();
     for p in v["projects"].as_array_mut().unwrap() {
         if p["root"] == json!(private) {
@@ -1360,7 +1360,7 @@ fn show(sb: &Sandbox, repo: &Path, file: &str) {
 
 /// How many requests wait in the inbox.
 fn pending(sb: &Sandbox) -> usize {
-    std::fs::read_dir(sb.root.join("home/.cache/worktrees/inbox"))
+    std::fs::read_dir(sb.root.join("home/.cache/riverpup/inbox"))
         .map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count())
         .unwrap_or(0)
 }

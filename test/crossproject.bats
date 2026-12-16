@@ -17,8 +17,8 @@ setup() {
 }
 
 reach() {   # user-tier setting
-  mkdir -p "$HOME/.config/worktrees"
-  printf 'cross_project = "%s"\n' "$1" > "$HOME/.config/worktrees/config.toml"
+  mkdir -p "$HOME/.config/riverpup"
+  printf 'cross_project = "%s"\n' "$1" > "$HOME/.config/riverpup/config.toml"
 }
 
 # srv "<extra args>" <tool> '<json args>' — one tools/call from inside $REPO,

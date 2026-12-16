@@ -11,10 +11,10 @@ load 'helpers/common'
 
 setup() {
   common_setup
-  mkdir -p "$HOME/.config/worktrees"
+  mkdir -p "$HOME/.config/riverpup"
 }
 
-limits() { printf '%s\n' "[limits]" "$@" > "$HOME/.config/worktrees/config.toml"; }
+limits() { printf '%s\n' "[limits]" "$@" > "$HOME/.config/riverpup/config.toml"; }
 
 # A live session named $1 running $2 (default claude), in a directory that is
 # not this repo's — the cap is per machine.

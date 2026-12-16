@@ -15,8 +15,8 @@ setup() { common_setup; }
 use_profile() {   # $1 = extra JSON for the profile body (may be empty)
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/cfg"
   export XDG_DATA_HOME="$BATS_TEST_TMPDIR/data"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 {
   "version": 1,
   "default_id": "work",

@@ -4,7 +4,7 @@
 //! Two locations, deliberately split (§8's rule: human files TOML, machine files
 //! JSON — and *config* is not *data*):
 //!
-//! - `~/.config/worktrees/profiles.json` — the DECLARATIONS. Small, JSON,
+//! - `~/.config/riverpup/profiles.json` — the DECLARATIONS. Small, JSON,
 //!   machine-written by the app, hand-editable in a pinch. Core reads it, so the
 //!   CLI (`worktrees open`) and the app resolve identically; the app must never
 //!   own this schema privately or the two binaries drift.
@@ -69,17 +69,12 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 // ── paths ────────────────────────────────────────────────────────────────────
 
-/// `$XDG_CONFIG_HOME/worktrees` (or `~/.config/worktrees`) — same root the user
-/// config lives in. Kept private and duplicated from `config.rs` rather than
-/// exported from it, because that module's copy is about the *user config* and
-/// this one is about *profile declarations*; a future move of either must not
-/// silently drag the other along.
+/// `$XDG_CONFIG_HOME/riverpup` (or `~/.config/riverpup`) — the root the user
+/// config lives in too. Both read [`crate::userdirs::config_root`]: the
+/// Riverpup rename moves the folder whole, and a file left on the old side of
+/// the link would be read by older builds only.
 fn config_root() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.config", home()));
-    PathBuf::from(base).join("worktrees")
+    crate::userdirs::config_root()
 }
 
 fn home() -> String {
@@ -92,7 +87,7 @@ pub fn config_root_pub() -> PathBuf {
     config_root()
 }
 
-/// `~/.config/worktrees/profiles.json`.
+/// `~/.config/riverpup/profiles.json`.
 pub fn profiles_path() -> PathBuf {
     config_root().join(PROFILES_FILE)
 }

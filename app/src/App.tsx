@@ -4764,7 +4764,7 @@ function App() {
 
   // ── "show me this document", from a Claude session ────────────────────────
   // `worktrees show` / the MCP `show_doc` tool drop a request in
-  // `~/.cache/worktrees/inbox`; the backend's 3 s tick validates it and emits
+  // `~/.cache/riverpup/inbox`; the backend's 3 s tick validates it and emits
   // this. See `worktrees_core::inbox` for why it travels through the filesystem
   // (the app has no inbound surface, and the CLI cannot reach Tauri's config
   // dir).

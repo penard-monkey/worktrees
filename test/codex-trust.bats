@@ -111,7 +111,7 @@ codex_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~codex")"; }
   run_wt trust codex
   [ "$status" -eq 0 ]
   grep -qF 'now allowed' <<<"$output"
-  grep -qF 'codex = [' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -qF 'codex = [' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt trust
   grep -qF "codex allowed: $(cd "$REPO" && pwd -P)" <<<"$output"
   # Allowed: the same lane launches, with ONE per-run -c in its argv.

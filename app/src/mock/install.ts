@@ -54,12 +54,12 @@ function mockModel(h: Harness, asked: unknown): string {
 }
 
 // Settings → Kimi's state: `kimi_mcp` and the `[trust] kimi` allowance (core
-// keeps both in ~/.config/worktrees/config.toml). `?kimi=missing` stands in for
+// keeps both in ~/.config/riverpup/config.toml). `?kimi=missing` stands in for
 // a machine without kimi.
 let kimiMcpMode: "off" | "read-only" | "mutations" = "off";
 const kimiAllowed = new Set<string>();
 // Settings → Policy → Codex folder trust: the `[trust] codex` allowance (core
-// `trust`, in ~/.config/worktrees/config.toml). Empty = off for every repo.
+// `trust`, in ~/.config/riverpup/config.toml). Empty = off for every repo.
 const codexAllowed = new Set<string>();
 /** The remote door's state in the harness: the hosts this "machine" is
  *  paired with, and the one the window drives. `?remote` starts with one
@@ -85,10 +85,10 @@ const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
   worktrees_bin: "/Users/demo/.local/bin/worktrees",
-  file: "<place>/.kimi-code/mcp.json", source: "config", config_path: "/Users/demo/.config/worktrees/config.toml",
+  file: "<place>/.kimi-code/mcp.json", source: "config", config_path: "/Users/demo/.config/riverpup/config.toml",
 });
 
-// Settings → pi's allowance (core keeps it in ~/.config/worktrees/config.toml).
+// Settings → pi's allowance (core keeps it in ~/.config/riverpup/config.toml).
 const piAllowed = new Set<string>();
 
 // Host policy (worktrees-api `hostpolicy`): Codex permissions, pi project
@@ -204,7 +204,7 @@ function mockPiHosts() {
   return {
     path: "/Users/demo/.pi/agent/models.json", file: "ok",
     problem: null, load_error: piHostsSwitch() === "broken" ? "Invalid models.json schema:\n  - providers.lm-studio.apiKey: must not have fewer than 1 characters" : null,
-    own_path: "/Users/demo/.config/worktrees/pi-models.json", own_problem: null,
+    own_path: "/Users/demo/.config/riverpup/pi-models.json", own_problem: null,
     hosts: [...own, ...pi].map((h) => {
       const reach = piHostReach(h.backend);
       const served = reach === "down" ? [] : mockServed(h.backend);
@@ -736,7 +736,7 @@ let mockQuota: { gate: boolean; weekly_warn_pct: number | null; problems: string
   problems: mockQuotaQ.get("quotapct") === "bad"
     ? ["[quota] weekly_warn_pct = 150 is not a whole number from 1 to 100 — ignored, the provider's own grade applies"] : [],
 };
-const mockQuotaNow = () => ({ ...mockQuota, config_path: "/Users/demo/.config/worktrees/config.toml" });
+const mockQuotaNow = () => ({ ...mockQuota, config_path: "/Users/demo/.config/riverpup/config.toml" });
 
 // Settings → Agent policy → Preset (`policy_preset_status` /
 // `apply_policy_preset`): core's `policy_presets`, mirrored — the same three
@@ -800,7 +800,7 @@ const mockLimitsNow = () => {
     providers: ["claude", "codex", "pi", "kimi"],
     max_agents: 1000,
     problems: [] as string[],
-    config_path: "/Users/demo/.config/worktrees/config.toml",
+    config_path: "/Users/demo/.config/riverpup/config.toml",
   };
 };
 // The user's `[slots]` (`slots_settings`), resolved the way core's
@@ -832,7 +832,7 @@ const mockSlotsNow = () => {
     machine: mockSlotsMachine,
     max: 64,
     problems: mockSlotsQ.get("slotsbad") ? ["[slots] e2e is not a whole number from 1 to 64 — ignored"] : [],
-    config_path: "/Users/demo/.config/worktrees/config.toml",
+    config_path: "/Users/demo/.config/riverpup/config.toml",
   };
 };
 // Roots whose info/exclude already has `/.planning/`: the first full write
@@ -851,7 +851,7 @@ const mockExclude = (root: string) => {
 function mockPlanning(excluded: Map<string, unknown> = new Map()): Record<string, unknown> {
   const dflt = mockPlanningDefault === "full" ? "full" : "off";
   return {
-    default: mockPlanningDefault, version: 1, config_path: "/Users/demo/.config/worktrees/planning.json",
+    default: mockPlanningDefault, version: 1, config_path: "/Users/demo/.config/riverpup/planning.json",
     projects: ws.projects.map((p) => {
       const e = mockPlanProjects.get(p.root) ?? { level: null, plan_path: null, plan_scope: null };
       const x = excluded.get(p.root);
@@ -865,7 +865,7 @@ function mockPlanning(excluded: Map<string, unknown> = new Map()): Record<string
 function mockCrossProject(): Record<string, unknown> {
   return {
     level: mockReach,
-    config_path: "/Users/demo/.config/worktrees/config.toml",
+    config_path: "/Users/demo/.config/riverpup/config.toml",
     projects: ws.projects.map((p) => ({ root: p.root, name: projectName(p.root), private: mockPrivate.has(projectName(p.root)) })),
   };
 }
@@ -929,7 +929,7 @@ function mockGuidance(): Record<string, unknown> {
     settings: { ...mockGuidanceSettings, enabled: on },
     enabled_origin: envOff ? { source: "env", env: MOCK_ENV_VARS.guidance } : { source: "file", env: null },
     guard_available: mode !== "noguard",
-    settings_path: "/Users/demo/.config/worktrees/agent-guidance.json",
+    settings_path: "/Users/demo/.config/riverpup/agent-guidance.json",
     dir, error: null,
     harnesses: [
       { id: "claude", label: "Claude", installed: true, ...d(["--plugin-dir", `'${dir}/${mockGuidanceSettings.guard ? "claude-guard" : "claude"}'`]) },
@@ -943,7 +943,7 @@ function mockGuidance(): Record<string, unknown> {
     skill_default: MOCK_SKILL_DEFAULT,
     skill_hash: mockHash(MOCK_SKILL_DEFAULT),
     skill_edit: mockSkillEdit,
-    edit_path: "/Users/demo/.config/worktrees/guidance/SKILL.md",
+    edit_path: "/Users/demo/.config/riverpup/guidance/SKILL.md",
     rules: "Managed by worktrees: every branch lives in its own DEN (a git worktree under .worktrees/ plus a tmux session). Do branch work in a den: create_worktree or `worktrees new <branch>`. Never `git worktree add`; never switch branches in (main). Run gates, builds and full test suites as `worktrees run --slot gate -- <cmd>` (the machine is shared with every worker); nudge or launch workers at most three at a time. A worker commits, runs its gates and reports to the den that briefed it; that den, normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a worker to push, open a PR, merge, deploy or upload only when the user asked that worker to, and never hand it credentials or send it to change anything live. The user's ideas (their own notes) are readable from any den with the MCP tools ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks. When work the user asks for is one of this project's plan items (MCP plan_items), (main) starts it with plan_start_work, or create_worktree with plan_item, and links a den already running it with plan_link_work, so the plan shows its den; a plain create_worktree leaves the item not started. For the how-to (handing work to another agent, messaging between dens, finishing and releasing from a den), use the worktrees skill if you have it, or run `worktrees guide`.",
   };
 }
@@ -5705,7 +5705,7 @@ Phase 3: Frontend pane and mock harness
       if (mockStartRefusals > 0) {
         mockStartRefusals--;
         // The engine's words, verbatim (ops::refuse_over_cap), session ids and all.
-        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`worktrees close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/worktrees/config.toml");
+        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`worktrees close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/riverpup/config.toml");
       }
       const d = ideaById(args.id as string);
       const list = mockConvs.get(d.id!) ?? [];
@@ -6249,7 +6249,7 @@ Phase 3: Frontend pane and mock harness
     // AI command config (read-only, Phase 1). exists:false exercises the
     // reveal-parent fallback chain in SettingsSheet.
     case "get_ai_config":
-      return { ai_cmd: "claude", ai_resume_arg: "-r", path: "/Users/demo/.config/worktrees/config", exists: false };
+      return { ai_cmd: "claude", ai_resume_arg: "-r", path: "/Users/demo/.config/riverpup/config", exists: false };
 
     // ── Project sheet: config view + the four verbs (lib.rs) ──
     case "project_config_read":
@@ -6899,7 +6899,7 @@ Phase 3: Frontend pane and mock harness
         "-----------",
         "ai_cmd        : claude",
         "ai_resume_arg : -r",
-        "config file   : /Users/demo/.config/worktrees/config (absent)",
+        "config file   : /Users/demo/.config/riverpup/config (absent)",
         "",
         "log (last 200 lines)",
         "--------------------",
@@ -8419,7 +8419,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
     const project = pv.root.split("/").pop() ?? "project";
     emitEvent("places:cleaned", {
       path: pl.path, repo: pv.root, slug, branch: pl.branch ?? slug, pr, merge: "2b7e0c4f9a1d3e5b6c7d8e9f0a1b2c3d4e5f6a7b",
-      kept: `/Users/you/.cache/worktrees/${project}/${slug}/planning-20261211-153000`, reported: true,
+      kept: `/Users/you/.cache/riverpup/${project}/${slug}/planning-20261211-153000`, reported: true,
     });
     emitEvent("places:changed", {});
     return true;
@@ -8715,7 +8715,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   },
   /** A Claude session asking the app to show a document — the `app:open-doc`
    * event `drain_inbox` emits after it has validated a request from
-   * `~/.cache/worktrees/inbox`. Unreachable by clicking: the whole point is
+   * `~/.cache/riverpup/inbox`. Unreachable by clicking: the whole point is
    * that it arrives from ANOTHER PROCESS, so without this the frontend half of
    * the feature (select the place, then open the dock on the file, in that
    * order) could not be driven headlessly at all. With nothing listening yet

@@ -39,7 +39,7 @@ pub const FILE: &str = "pi-models.json";
 const EXT_FILE: &str = "worktrees-models.js";
 const EXT_SOURCE: &str = include_str!("pihosts_ext.js");
 
-/// `$XDG_CONFIG_HOME/worktrees/pi-models.json`: the registry's directory, so
+/// `$XDG_CONFIG_HOME/riverpup/pi-models.json`: the registry's directory, so
 /// the CLI, serve and the MCP server build one view.
 pub fn data_path() -> PathBuf {
     crate::profile::config_root_pub().join(FILE)

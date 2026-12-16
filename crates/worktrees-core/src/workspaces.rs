@@ -1,7 +1,7 @@
 //! Named workspaces: lists of REFERENCES to registered projects
 //! (`docs/proposals/idea-board-phases.md` §2.3, phase 2).
 //!
-//! `$XDG_CONFIG_HOME/worktrees/workspaces.json`, beside `projects.json`, which
+//! `$XDG_CONFIG_HOME/riverpup/workspaces.json`, beside `projects.json`, which
 //! it references. A workspace is `{id, name, projects: [{root}]}`; the list's
 //! order is the nav's. A project is named by its registry `root` and nothing
 //! else: a workspace never copies a project's name or settings.
@@ -144,7 +144,7 @@ impl WorkspacesFile {
     }
 }
 
-/// `$XDG_CONFIG_HOME/worktrees/workspaces.json`.
+/// `$XDG_CONFIG_HOME/riverpup/workspaces.json`.
 pub fn path() -> PathBuf {
     crate::profile::config_root_pub().join(FILE)
 }
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn the_guard_refuses_only_the_real_file_and_only_when_forbidden() {
-        let real = Path::new("/home/u/.config/worktrees/workspaces.json");
+        let real = Path::new("/home/u/.config/riverpup/workspaces.json");
         let e = refuse_real(real, real, true).unwrap_err();
         assert!(e.contains("real workspaces.json") && e.contains("XDG_CONFIG_HOME"), "{e}");
         assert!(refuse_real(real, real, false).is_ok());
