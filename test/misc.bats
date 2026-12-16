@@ -627,7 +627,7 @@ write_config() {
   [ "$status" -eq 0 ]
   [ "$(git -C "$REPO" rev-parse main)" = "$tip" ]
   [ ! -d "$REPO/.worktrees/agent-instructions" ]
-  [[ "${lines[${#lines[@]}-1]}" == *"The review place is removed. This session ends now." ]]
+  [[ "${lines[${#lines[@]}-1]}" == *"The review den is removed. This session ends now." ]]
   local kills; kills=$(grep -n 'kill-session' "$TMUX_LOG" | cut -d: -f1 | tr '\n' ' ')
   local last_git; last_git=$(grep -n '^git ' "$TMUX_LOG" | tail -1 | cut -d: -f1)
   [ -n "$kills" ]
