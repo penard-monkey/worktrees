@@ -17,13 +17,13 @@
 #
 #   config dir     `serve.json`, `ui-state.json`, the rings, `shell-cwds.json`
 #                  all live in the config dir, so the stack gets its own under
-#                  ~/.cache/worktrees/sandbox/<slug>/serve-config. The TOKEN is
+#                  ~/.cache/riverpup/sandbox/<slug>/serve-config. The TOKEN is
 #                  in that serve.json, mode 0600; this script never prints it.
 #   tmux prefix    RIVERPUP_PREFIX=sbx-<slug>, so places the stack opens are
 #                  `sbx-<slug>-<place>` in `tmux ls` and never attach to yours.
 #   XDG dirs       The registry, profiles and the skill store are the stack's
 #                  own — it starts with NO projects. Add one through the client.
-#   the log        ~/.cache/worktrees/serve.log is NOT isolated: it is the CLI's
+#   the log        ~/.cache/riverpup/serve.log is NOT isolated: it is the CLI's
 #                  one log, and every line carries the pid, so `grep <pid>` is
 #                  how you read one stack's lines. (HOME is deliberately not
 #                  faked — a faked HOME loses your real PATH and your ~/.claude,
@@ -39,7 +39,7 @@ ROOT_DIR="$(cd "$APP_DIR/.." && pwd)"
 BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
 SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-12 | sed 's/-*$//')"
 PREFIX="sbx-${SLUG:-branch}"
-SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
+SBX="$HOME/.cache/riverpup/sandbox/$SLUG"
 CFG="$SBX/serve-config"
 PIDFILE="$SBX/serve.pid"
 BIN="$ROOT_DIR/target/release/riverpup"
@@ -76,7 +76,7 @@ stop_stack() {
 # pidfile was removed by hand, or a run that died between its start and the
 # pidfile). Reads only; stopping one is `--stop` from its branch, or `kill`.
 list_stacks() {
-  local root="$HOME/.cache/worktrees/sandbox" f d pid state known=" "
+  local root="$HOME/.cache/riverpup/sandbox" f d pid state known=" "
   for f in "$root"/*/serve.pid; do
     [ -f "$f" ] || continue
     d="$(dirname "$f")"; pid="$(cat "$f")"
@@ -167,7 +167,7 @@ port="$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$CFG/serve.json" | head -1)"
   echo "  serve.json $CFG/serve.json   ← the token is in here, mode 0600"
   echo "  origins    ${ORIGINS[*]}  (+ tauri://localhost, http://tauri.localhost)"
   echo "  sessions   $PREFIX-<slug>     ← yours keep their own prefix"
-  echo "  log        ~/.cache/worktrees/serve.log   (grep $pid)"
+  echo "  log        ~/.cache/riverpup/serve.log   (grep $pid)"
   echo "  stop       app/scripts/server-stack.sh --stop"
   echo
 } >&2

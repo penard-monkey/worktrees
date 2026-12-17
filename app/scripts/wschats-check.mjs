@@ -102,7 +102,7 @@ eq("the engine's own names", ["Chat 3", "Chat three", "Chat 3b", "Release order"
 eq("from the first line, whole", W.titleFrom("\n  Which   ships first?\nand why"), "Which ships first?");
 eq("cut at a word", W.titleFrom("What order should we ship the Jellyfin role and the config repository in, please?"), "What order should we ship the Jellyfin…");
 eq("forty characters is whole", W.titleFrom("x".repeat(40)).length, 40);
-const OPENER = "Read /Users/d/.local/share/worktrees/workspaces/01M/chats/c1/fold.md and do what it says. This is fold 01JDWSFOLD0000000000000001.";
+const OPENER = "Read /Users/d/.local/share/riverpup/workspaces/01M/chats/c1/fold.md and do what it says. This is fold 01JDWSFOLD0000000000000001.";
 eq("a turn the engine sent is a quiet line, whatever its words", [{ user: OPENER, engine: "fold" }, { user: "Anything", engine: "start" }, { user: OPENER }, { user: "Hello" }].map(W.quietLine), ["The chat was asked to fold into memory.", "The chat was started.", null, null]);
 eq("the folder-trust question", [W.asksTrust(["Accessing workspace:", "/x/workspaces/01M", "Yes, I trust this folder"]), W.asksTrust(["Edit file", "memory/MEMORY.md"]), W.asksTrust(undefined)], [true, false, false]);
 eq("a blank message names nothing", W.titleFrom(" \n "), null);

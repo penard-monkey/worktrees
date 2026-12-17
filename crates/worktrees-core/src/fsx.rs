@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn a_private_dir_is_fresh_ours_0700_and_removed_on_drop() {
         let t = tmp("private");
-        let base = t.0.join("cache/worktrees");
+        let base = t.0.join("cache/riverpup");
         let a = PrivateDir::new(&base, "job").unwrap();
         let b = PrivateDir::new(&base, "job").unwrap();
         assert_ne!(a.path(), b.path(), "a fresh name each time");

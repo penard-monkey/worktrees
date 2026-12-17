@@ -587,7 +587,7 @@ pub fn merge_edit() -> Result<Merged, String> {
 // ── per-launch files ────────────────────────────────────────────────────────
 
 /// The materialised per-launch files, in one directory named by a hash of
-/// their content (`$XDG_DATA_HOME/worktrees/agent/<hash>/`). Content-addressed
+/// their content (`$XDG_DATA_HOME/riverpup/agent/<hash>/`). Content-addressed
 /// so a running session's `--plugin-dir` never changes under it: a new text,
 /// or a moved worktrees binary in the guard's hook, is a new directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -604,10 +604,9 @@ pub struct Materialized {
     pub claude_guard_plugin: Option<PathBuf>,
 }
 
-/// `$XDG_DATA_HOME/worktrees` (the skill store's parent).
+/// `$XDG_DATA_HOME/riverpup` (the skill store's parent).
 pub fn data_root() -> PathBuf {
-    let store = crate::profile::skills_store_root();
-    store.parent().map(Path::to_path_buf).unwrap_or(store)
+    crate::userdirs::data_root()
 }
 
 /// The per-launch files for the skill agents get now ([`effective_skill`]):
@@ -926,7 +925,7 @@ pub fn newest(entries: &[CodexEntry]) -> Option<&CodexEntry> {
     entries.iter().max_by_key(|e| e.at)
 }
 
-/// `$XDG_STATE_HOME/worktrees/codex-instructions.json` — machine-generated,
+/// `$XDG_STATE_HOME/riverpup/codex-instructions.json` — machine-generated,
 /// safely deletable.
 fn codex_cache_path() -> Option<PathBuf> {
     crate::init::state_dir().map(|d| d.join("codex-instructions.json"))

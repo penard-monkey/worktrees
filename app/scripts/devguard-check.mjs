@@ -94,7 +94,7 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
     git("init", "-q");
     git("-c", "user.email=s@s", "-c", "user.name=s", "commit", "-q", "--allow-empty", "-m", "x");
     git("checkout", "-q", "-b", "+++");
-    const other = path.join(t, "home/.cache/worktrees/sandbox/other-branch");
+    const other = path.join(t, "home/.cache/riverpup/sandbox/other-branch");
     fs.mkdirSync(other, { recursive: true });
     fs.mkdirSync(path.join(t, "bin"));
     fs.writeFileSync(path.join(t, "bin/tmux"), `#!/bin/sh\necho "$@" >> "${t}/tmux.log"\nexit 1\n`, { mode: 0o755 });

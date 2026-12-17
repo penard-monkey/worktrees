@@ -15,7 +15,7 @@
 //! # Per machine, never per repo
 //!
 //! The incident spanned two repositories, so the slots live in the user's
-//! state dir (`$XDG_STATE_HOME/worktrees/slots/<name>/`), not in a git common
+//! state dir (`$XDG_STATE_HOME/riverpup/slots/<name>/`), not in a git common
 //! dir. Capacity comes from the user's `config.toml` (`[slots]`, written by
 //! `worktrees slots set` and Settings) and never from a repo — `slots` is in
 //! `projcfg`'s `USER_ONLY_KEYS` (ADR 0001). With nothing set, it is sized from
@@ -152,7 +152,7 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// `$XDG_STATE_HOME/worktrees/slots`.
+/// `$XDG_STATE_HOME/riverpup/slots`.
 pub fn root() -> Option<PathBuf> {
     crate::init::state_dir().map(|s| s.join("slots"))
 }

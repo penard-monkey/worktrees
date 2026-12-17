@@ -11,14 +11,14 @@ setup() {
 
 # The guidance plugin's directory (it holds `rules.md`); the prompt plugin
 # every Claude launch gets has a hash directory of its own beside it.
-agent_dir() { dirname "$(ls "$HOME"/.local/share/worktrees/agent/*/rules.md | head -n1)"; }
+agent_dir() { dirname "$(ls "$HOME"/.local/share/riverpup/agent/*/rules.md | head -n1)"; }
 
 @test "guidance: a claude lane gets the worktrees plugin; off in settings, it does not" {
   WORKTREES_AI_CMD=claude run_wt new feat-g
   [ "$status" -eq 0 ]
   cmd="$(tmux_pane0_cmd repo-feat-g)"
   # The pane line is `sh -ic '…'`, so the plugin path's own quotes arrive as '\''.
-  [[ "$cmd" == *"claude --plugin-dir "*"$HOME/.local/share/worktrees/agent/"*"/claude"*" --name "* ]]
+  [[ "$cmd" == *"claude --plugin-dir "*"$HOME/.local/share/riverpup/agent/"*"/claude"*" --name "* ]]
   [[ "$cmd" != *"claude-guard"* ]]
   dir="$(agent_dir)"
   grep -q '^name: worktrees$' "$dir/claude/skills/worktrees/SKILL.md"
@@ -40,7 +40,7 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
   WORKTREES_AI_CMD=claude run_wt new feat-ph
   [ "$status" -eq 0 ]
   grep -qF "/claude-prompt" <<<"$(tmux_pane0_cmd repo-feat-ph)"
-  hooks="$(ls -d "$HOME"/.local/share/worktrees/agent/*/claude-prompt)/hooks/hooks.json"
+  hooks="$(ls -d "$HOME"/.local/share/riverpup/agent/*/claude-prompt)/hooks/hooks.json"
   grep -qF '"PermissionRequest"' "$hooks"
   grep -qF "agent-hook permission-request >/dev/null 2>&1 || true" "$hooks"
   grep -qF "agent-hook session-end >/dev/null 2>&1 || true" "$hooks"
@@ -62,7 +62,7 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
   hook permission-request "$req"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  f="$HOME/.local/state/worktrees/pending/$sid.json"
+  f="$HOME/.local/state/riverpup/pending/$sid.json"
   grep -qF '"command":"ls"' "$f"
   [ "$(file_mode "$f")" = 600 ]
   [ "$(file_mode "$(dirname "$f")")" = 700 ]
@@ -72,7 +72,7 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
     [ "$status" -eq 0 ]
     [ -z "$output" ]
   done
-  [ ! -e "$HOME/.local/state/worktrees/x.json" ]
+  [ ! -e "$HOME/.local/state/riverpup/x.json" ]
   # A state dir that cannot be made: 0 and silent.
   run bash -c 'printf "%s" "$2" | XDG_STATE_HOME=/dev/null/x "$1" agent-hook permission-request' _ "$WT_BIN" "$req"
   [ "$status" -eq 0 ]
@@ -204,7 +204,7 @@ SH
   [ "$status" -eq 0 ]
   # The lane's --plugin-dir is the directory holding the edit.
   # (Up to its closing quote: the prompt plugin's `/claude-prompt` starts the same.)
-  plugin="$(tmux_pane0_cmd repo-feat-edit | grep -o "$HOME/.local/share/worktrees/agent/[0-9a-f]*/claude'" | tr -d "'")"
+  plugin="$(tmux_pane0_cmd repo-feat-edit | grep -o "$HOME/.local/share/riverpup/agent/[0-9a-f]*/claude'" | tr -d "'")"
   grep -q 'EDITED BODY' "$plugin/skills/worktrees/SKILL.md"
 
   # A broken edit is never handed to an agent: guide falls back and says why.

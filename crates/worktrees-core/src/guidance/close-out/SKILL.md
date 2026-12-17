@@ -19,7 +19,7 @@ style, branch naming). Everything it does not mention keeps the default.
 | Setting | Default |
 | --- | --- |
 | archive dir | `docs/sessions/<YYYY-MM-DD>-<slug>/` |
-| scratch dir | `~/.cache/worktrees/<project>/<place>/` |
+| scratch dir | `~/.cache/riverpup/<project>/<place>/` |
 | planning files | `.planning/<topic>/` or the place root: `task_plan.md`, `findings.md`, `progress.md` |
 | roadmap | `ROADMAP.md` |
 | gates | whatever AGENTS.md / CLAUDE.md says to run before a PR |

@@ -1,7 +1,7 @@
 //! Where the workspaces' own folders are, two halves of each:
 //!
 //! ```text
-//! ~/.local/share/worktrees/workspaces/
+//! ~/.local/share/riverpup/workspaces/
 //!   <workspace id>/            what a chat may read and write: its cwd
 //!   .engine/<workspace id>/    the engine's own state, never in a chat's cwd
 //!   .removed/                  what a removed workspace had
@@ -28,13 +28,9 @@ pub fn root() -> PathBuf {
     }
 }
 
-/// `$XDG_DATA_HOME/worktrees/workspaces` (`~/.local/share/worktrees/workspaces`).
+/// `$XDG_DATA_HOME/riverpup/workspaces` (`~/.local/share/riverpup/workspaces`).
 pub fn default_root() -> PathBuf {
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.local/share", std::env::var("HOME").unwrap_or_default()));
-    PathBuf::from(base).join("worktrees").join("workspaces")
+    crate::userdirs::data_root().join("workspaces")
 }
 
 /// Refuse a write under the user's real folder when this process runs an

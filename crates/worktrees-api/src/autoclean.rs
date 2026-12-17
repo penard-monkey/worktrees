@@ -286,7 +286,7 @@ fn announce(ctx: &Ctx, root: &str, c: &Cleaned) -> CleanNote {
 /// Where a test keeps `.planning/`: never the user's cache.
 #[doc(hidden)]
 pub fn cache_in(dir: &Path) -> PathBuf {
-    dir.join("cache/worktrees")
+    dir.join("cache/riverpup")
 }
 
 #[cfg(test)]

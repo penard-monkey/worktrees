@@ -923,7 +923,7 @@ function mockGuidance(): Record<string, unknown> {
   // `?env=guidance`: WORKTREES_AGENT_GUIDANCE=off outranks the file's switch.
   const envOff = mockEnv.has("guidance");
   const on = mockGuidanceSettings.enabled && !envOff;
-  const dir = "/Users/demo/.local/share/worktrees/agent/f05534dced979d78";
+  const dir = "/Users/demo/.local/share/riverpup/agent/f05534dced979d78";
   const d = (flags: string[]) => (on ? { state: "on", flags } : { state: "off" });
   return {
     version: 3,
@@ -2665,7 +2665,7 @@ const mockChatSends: { id: string; conv: string; text: string }[] = [];
 const CHAT_REPLY_MS = Number(new URLSearchParams(location.search).get("chatreply") ?? 600);
 const chatSession = (c: MockChat) => `worktrees~ws~${c.id}`;
 const isoAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
-const MOCK_WS_DIR = "/Users/demo/.local/share/worktrees/workspaces";
+const MOCK_WS_DIR = "/Users/demo/.local/share/riverpup/workspaces";
 /** A chat's note (`workspacechats::note_name`): named when it is first folded,
  *  by the day here and the words it is called by then, and kept. */
 function nameNote(c: MockChat, at = new Date()) {
@@ -2818,7 +2818,7 @@ const mockChatDocs = (id: string) => {
     let d: MockIdea | null = null;
     try { d = ideaLookup(doc).d; } catch { /* gone */ }
     return d
-      ? { kind, id: doc, live: d.id, title: ideaTitle(d.content) ?? d.file, path: `/Users/mock/.local/share/worktrees/ideas/${d.file}`, reads: "yes" }
+      ? { kind, id: doc, live: d.id, title: ideaTitle(d.content) ?? d.file, path: `/Users/mock/.local/share/riverpup/ideas/${d.file}`, reads: "yes" }
       : { kind, id: doc, live: null, title: null, path: null, reads: "no", why: "it is gone" };
   });
 };
@@ -5297,7 +5297,7 @@ Phase 3: Frontend pane and mock harness
     }
     // ── ideas (idea board phase 1): see `mockIdeas` ──────────────────────────
     case "ideas_list":
-      return { ideas: [...mockIdeas.values()].sort((a, b) => b.mtime_ms - a.mtime_ms).map(ideaRow), skipped: mockIdeaSkipped.slice(), dir: "/Users/mock/.local/share/worktrees/ideas" };
+      return { ideas: [...mockIdeas.values()].sort((a, b) => b.mtime_ms - a.mtime_ms).map(ideaRow), skipped: mockIdeaSkipped.slice(), dir: "/Users/mock/.local/share/riverpup/ideas" };
     case "idea_read": {
       const { d, via } = ideaLookup(args.id as string);
       if (!via) return { ...ideaRow(d), content: d.content, rev: ideaRev(d.content) };

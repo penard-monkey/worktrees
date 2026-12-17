@@ -1,11 +1,19 @@
-//! The user's two Riverpup folders:
+//! The user's four Riverpup folders:
 //!
 //! - config: `$XDG_CONFIG_HOME/riverpup` (or `~/.config/riverpup`): the
 //!   project registry, `config.toml`, workspaces, profiles' declarations,
 //!   guidance, planning, skills and sync hubs;
 //! - cache: `~/.cache/riverpup`: serve's log, the inbox, the usage probes'
 //!   working folders, the plan hook, installer staging and auto-clean's kept
-//!   plans.
+//!   plans;
+//! - data: `$XDG_DATA_HOME/riverpup` (or `~/.local/share/riverpup`): each
+//!   profile's Claude config folder, the skill store, ideas, workspaces and
+//!   the agent guidance files;
+//! - state: `$XDG_STATE_HOME/riverpup` (or `~/.local/state/riverpup`): init
+//!   hints, pending prompts, lane finishes, slots and the launch lock.
+//!
+//! The app's own folder (`~/Library/Application Support/<identifier>`) is
+//! the api crate's (`hostenv`).
 //!
 //! Riverpup is a program of its own, not a newer Worktrees: it starts in
 //! these folders and never reads, moves or links Worktrees' (`…/worktrees`).
@@ -34,6 +42,35 @@ pub fn config_base() -> PathBuf {
 pub fn cache_base() -> Option<PathBuf> {
     let home = std::env::var("HOME").ok().filter(|h| h.starts_with('/'))?;
     Some(Path::new(&home).join(".cache"))
+}
+
+/// `$XDG_DATA_HOME`, or `~/.local/share`.
+pub fn data_base() -> PathBuf {
+    std::env::var("XDG_DATA_HOME").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+        let home = std::env::var("HOME").unwrap_or_default();
+        PathBuf::from(format!("{home}/.local/share"))
+    })
+}
+
+/// `$XDG_STATE_HOME`, or `~/.local/state`. `None` when neither it nor
+/// `$HOME` is set.
+pub fn state_base() -> Option<PathBuf> {
+    let base = std::env::var("XDG_STATE_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()).map(|h| format!("{h}/.local/state")))?;
+    Some(PathBuf::from(base))
+}
+
+/// The user's data folder.
+pub fn data_root() -> PathBuf {
+    data_base().join(NAME)
+}
+
+/// The user's state folder. `None` when neither `$XDG_STATE_HOME` nor
+/// `$HOME` is set.
+pub fn state_root() -> Option<PathBuf> {
+    state_base().map(|b| b.join(NAME))
 }
 
 /// The user's config folder.

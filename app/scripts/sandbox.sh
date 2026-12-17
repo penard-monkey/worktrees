@@ -47,7 +47,7 @@ SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-
 # itself and --clean's rm took every branch's sandbox.
 SLUG="${SLUG:-branch}"
 PREFIX="sbx-$SLUG"
-SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
+SBX="$HOME/.cache/riverpup/sandbox/$SLUG"
 BIN="$ROOT_DIR/target/release/riverpup"
 # The sandbox's own tmux server. Short on purpose: macOS refuses a socket path
 # over 104 bytes, measured AFTER /tmp resolves to /private/tmp, and tmux adds
@@ -192,7 +192,7 @@ EOF
   echo
   echo "sandbox ready — branch '$BRANCH'"
   echo "  repo      $REPO"
-  echo "  profiles  $XDG_CONFIG_HOME/worktrees/profiles.json"
+  echo "  profiles  $XDG_CONFIG_HOME/riverpup/profiles.json"
   echo "  binary    $BIN  ($("$BIN" --version 2>/dev/null || echo '?'))"
   echo "  sessions  $PREFIX-<slug>, on the sandbox's own tmux server"
   echo

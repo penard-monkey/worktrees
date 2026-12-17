@@ -392,7 +392,7 @@ async function trust(page, tag, name) {
   await page.setViewportSize({ width: 1440, height: 560 });
   await page.evaluate(() => {
     const t = window.__TAURI_INTERNALS__, i = t.invoke;
-    const lines = ["Accessing workspace:", "", " /Users/demo/.local/share/worktrees/workspaces/01M8884X2QGG0A2ZJHEP1FKQ7J", "", ...Array.from({ length: 14 }, (_, n) => ` Quick safety check, line ${n}: is this a project you created or one you trust?`), "", " Claude Code'll be able to read, edit, and execute files here.", "", " Security guide"];
+    const lines = ["Accessing workspace:", "", " /Users/demo/.local/share/riverpup/workspaces/01M8884X2QGG0A2ZJHEP1FKQ7J", "", ...Array.from({ length: 14 }, (_, n) => ` Quick safety check, line ${n}: is this a project you created or one you trust?`), "", " Claude Code'll be able to read, edit, and execute files here.", "", " Security guide"];
     t.invoke = (c, a) => (c === "workspace_prompt" ? Promise.resolve({ waiting: true, readable: true, harness: "claude", session: "s", kind: "permission", fingerprint: "fp-trust", lines: window.__trust === false ? ["Edit file"] : lines, choices: [{ n: 1, label: "No, exit", highlighted: true }, { n: 2, label: "Yes, I trust this folder", highlighted: false }], note: "" })
       : c === "workspace_answer" ? (window.__answered = a, Promise.resolve({ answered: true, confirmed: true, harness: "claude", session: "s", choice: a.choice, label: "Yes" })) : i(c, a));
   });

@@ -8,7 +8,7 @@
 //!   machine-written by the app, hand-editable in a pinch. Core reads it, so the
 //!   CLI (`worktrees open`) and the app resolve identically; the app must never
 //!   own this schema privately or the two binaries drift.
-//! - `$XDG_DATA_HOME/worktrees/profiles/<id>/` — the MATERIALIZED config dir,
+//! - `$XDG_DATA_HOME/riverpup/profiles/<id>/` — the MATERIALIZED config dir,
 //!   handed to claude as `CLAUDE_CONFIG_DIR`. It is *data*, not config: claude
 //!   writes transcripts, caches and shell snapshots in there and it grows without
 //!   bound. Keeping that out of `~/.config` matters to anyone who backs up their
@@ -92,13 +92,9 @@ pub fn profiles_path() -> PathBuf {
     config_root().join(PROFILES_FILE)
 }
 
-/// `$XDG_DATA_HOME/worktrees/profiles` (or `~/.local/share/worktrees/profiles`).
+/// `$XDG_DATA_HOME/riverpup/profiles` (or `~/.local/share/riverpup/profiles`).
 pub fn profiles_data_root() -> PathBuf {
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.local/share", home()));
-    PathBuf::from(base).join("worktrees").join("profiles")
+    crate::userdirs::data_root().join("profiles")
 }
 
 /// The materialized `CLAUDE_CONFIG_DIR` for one profile. STABLE for the life of
@@ -863,14 +859,10 @@ pub(crate) fn shell_quote(s: &str) -> String {
 // Every file is written temp-then-rename, because claude HOT-WATCHES its config
 // dir: a plain truncating write would expose a half-file to a running session.
 
-/// `$XDG_DATA_HOME/worktrees/skills` — the worktrees-owned skill store. Phase 7
+/// `$XDG_DATA_HOME/riverpup/skills` — the Riverpup-owned skill store. Phase 7
 /// owns installing into it; materialization only links out of it.
 pub fn skills_store_root() -> PathBuf {
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.local/share", home()));
-    PathBuf::from(base).join("worktrees").join("skills")
+    crate::userdirs::data_root().join("skills")
 }
 
 /// A skill name is a PATH COMPONENT — `<dir>/skills/<name>` and
