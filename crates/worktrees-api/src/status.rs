@@ -15,7 +15,7 @@ use worktrees_core::{codex_usage, sysclock};
 use crate::log::log as applog;
 // `check_update`/`update_cli` report on the same release list the update-check
 // helpers resolve, which live beside the verbs that use them.
-use crate::ops::{latest_release_tag, CmdResult, UpdateInfo, REPO_SLUG};
+use crate::ops::{latest_release_tag, CmdResult, UpdateInfo, REPO_SLUG, UPDATER_MANIFEST};
 use worktrees_core::proc::run_deadline;
 
 use worktrees_core::claude_usage::{self, UsageInfo};
@@ -520,8 +520,9 @@ pub struct ReleaseRow {
 }
 
 /// GitHub's releases list → installable rows, newest first. Drafts and
-/// prereleases are out, and so is anything without a `latest.json` — the app
-/// half of the install cannot run without it.
+/// prereleases are out, and so is anything without Riverpup's updater manifest
+/// (`UPDATER_MANIFEST`): the app half of the install cannot run without it, and
+/// a Worktrees release, which carries `latest.json`, is another program's.
 pub fn parse_releases(body: &str) -> Result<Vec<ReleaseRow>, String> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("release list: {e}"))?;
     let arr = v.as_array().ok_or("release list: not an array (rate-limited?)")?;
@@ -529,7 +530,7 @@ pub fn parse_releases(body: &str) -> Result<Vec<ReleaseRow>, String> {
         .iter()
         .filter(|r| !r["draft"].as_bool().unwrap_or(true) && !r["prerelease"].as_bool().unwrap_or(true))
         .filter(|r| {
-            r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == "latest.json"))
+            r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == UPDATER_MANIFEST))
         })
         .filter_map(|r| {
             let tag = r["tag_name"].as_str()?;
@@ -564,23 +565,45 @@ mod tests {
     #[test]
     fn release_list_keeps_only_installable_stable_tags() {
         let body = r#"[
-          {"tag_name":"v0.29.0-rc1","draft":false,"prerelease":true,"published_at":"2026-09-22T00:00:00Z","assets":[{"name":"latest.json"}]},
-          {"tag_name":"v0.28.0","draft":false,"prerelease":false,"published_at":"2026-09-21T22:24:30Z","assets":[{"name":"latest.json"},{"name":"checksums.txt"}]},
-          {"tag_name":"v0.27.9","draft":true,"prerelease":false,"published_at":null,"assets":[{"name":"latest.json"}]},
-          {"tag_name":"v0.27.0","draft":false,"prerelease":false,"published_at":"2026-09-20T19:02:45Z","assets":[{"name":"checksums.txt"}]},
-          {"tag_name":"v0.26.0; rm -rf","draft":false,"prerelease":false,"published_at":"x","assets":[{"name":"latest.json"}]},
-          {"tag_name":"v0.3.0","draft":false,"prerelease":false,"published_at":"2026-07-27T16:24:43Z","assets":[{"name":"latest.json"}]}
+          {"tag_name":"v1.2.0-rc1","draft":false,"prerelease":true,"published_at":"2027-01-22T00:00:00Z","assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v1.1.0","draft":false,"prerelease":false,"published_at":"2027-01-21T22:24:30Z","assets":[{"name":"riverpup-latest.json"},{"name":"checksums.txt"}]},
+          {"tag_name":"v1.0.9","draft":true,"prerelease":false,"published_at":null,"assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v1.0.5","draft":false,"prerelease":false,"published_at":"2027-01-20T19:02:45Z","assets":[{"name":"checksums.txt"}]},
+          {"tag_name":"v1.0.4; rm -rf","draft":false,"prerelease":false,"published_at":"x","assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v1.0.0","draft":false,"prerelease":false,"published_at":"2026-12-27T16:24:43Z","assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v0.62.0","draft":false,"prerelease":false,"published_at":"2026-12-10T10:00:00Z","assets":[{"name":"latest.json"},{"name":"checksums.txt"}]}
         ]"#;
         let rows = parse_releases(body).unwrap();
+        // v0.62.0 is a Worktrees release: its manifest is latest.json, and
+        // installing it would put Worktrees' app where Riverpup's is.
         assert_eq!(
             rows,
             vec![
-                ReleaseRow { tag: "v0.28.0".into(), published: "2026-09-21".into() },
-                ReleaseRow { tag: "v0.3.0".into(), published: "2026-07-27".into() },
+                ReleaseRow { tag: "v1.1.0".into(), published: "2027-01-21".into() },
+                ReleaseRow { tag: "v1.0.0".into(), published: "2026-12-27".into() },
             ]
         );
         // a rate-limit answer is an object, not a list — an error, not "no releases"
         assert!(parse_releases(r#"{"message":"API rate limit exceeded"}"#).is_err());
+    }
+
+    /// One manifest name in three places: what the app asks for, what
+    /// tauri.conf.json's endpoint names and what release.yml writes. And never
+    /// `latest.json`, the name the Worktrees app installs from.
+    #[test]
+    fn the_updater_manifest_is_riverpups_own_everywhere() {
+        assert_ne!(UPDATER_MANIFEST, "latest.json");
+        let conf = include_str!("../../../app/src-tauri/tauri.conf.json");
+        let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+        let endpoints = conf["plugins"]["updater"]["endpoints"].as_array().unwrap();
+        assert!(!endpoints.is_empty());
+        for e in endpoints {
+            let e = e.as_str().unwrap();
+            assert!(e.ends_with(&format!("/{UPDATER_MANIFEST}")), "endpoint {e}");
+        }
+        let release = include_str!("../../../.github/workflows/release.yml");
+        assert!(release.contains(&format!("> dist/{UPDATER_MANIFEST}")), "release.yml writes the manifest");
+        assert!(!release.contains("> dist/latest.json"), "release.yml writes a latest.json");
     }
 
     /// A `make install` CLI is a link into a clone, which install.sh refuses

@@ -6144,7 +6144,7 @@ Phase 3: Frontend pane and mock harness
       const v = (args.tag as string).replace(/^v/, "");
       if (mockReleaseQ.has("updslow")) await sleep(900);
       if (args.step === "download") {
-        if (mockReleaseQ.get("updfail") === "download") throw `${args.tag}: error sending request for url (https://github.com/…/latest.json)`;
+        if (mockReleaseQ.get("updfail") === "download") throw `${args.tag}: error sending request for url (https://github.com/…/riverpup-latest.json)`;
         mockStagedApp = v;
         return v;
       }

@@ -478,7 +478,7 @@ jobs:
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
   # Everything the release will carry, in one artifact: the binaries, the
-  # bundles and their .sigs, checksums.txt, latest.json and the notes.
+  # bundles and their .sigs, checksums.txt, riverpup-latest.json and the notes.
   # publish.yml uploads exactly this; a dry run stops here.
   assemble:
     needs: [plan, build, app-bundle]
@@ -504,7 +504,13 @@ jobs:
       # its update; and a publishing run must still come out with all six keys.
       # Every signature is read into a variable first, so a missing .sig fails
       # here instead of shipping an empty signature.
-      - name: updater manifest (latest.json — the in-app updater's endpoint)
+      # The manifest is riverpup-latest.json, never latest.json: the Worktrees
+      # app (0.62.0 and before) asks for releases/download/<latest tag>/latest.json
+      # and would install whatever it names over worktrees.app. Riverpup is
+      # its own app, so that request must find nothing (a 404, "Nothing
+      # changed"), and its release list, which keeps releases carrying a
+      # latest.json, must not show Riverpup's.
+      - name: updater manifest (riverpup-latest.json — the in-app updater's endpoint)
         env:
           APP_MATRIX: ${{ needs.plan.outputs.app_matrix }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -531,11 +537,11 @@ jobs:
           want="darwin-aarch64 darwin-x86_64 linux-aarch64 linux-aarch64-deb linux-x86_64 linux-x86_64-deb"
           have="$(jq -r 'keys | join(" ")' <<<"$platforms")"
           if [ "$DRY_RUN" != true ] && [ "$have" != "$want" ]; then
-            echo "::error::latest.json would carry [$have]; a release needs [$want]"; exit 1
+            echo "::error::riverpup-latest.json would carry [$have]; a release needs [$want]"; exit 1
           fi
           jq -n --arg version "${TAG#v}" --argjson platforms "$platforms" \
-            '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/latest.json
-          cat dist/latest.json
+            '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/riverpup-latest.json
+          cat dist/riverpup-latest.json
       - name: changelog notes for this tag
         run: |
           v="${TAG#v}"
@@ -543,7 +549,14 @@ jobs:
           [ -s dist/notes.md ] || echo "Riverpup $TAG" > dist/notes.md
           cat dist/notes.md
       - name: what the release would carry
-        run: ls -la dist
+        run: |
+          set -euo pipefail
+          ls -la dist
+          [ -s dist/riverpup-latest.json ] || { echo "::error::no riverpup-latest.json"; exit 1; }
+          # Anything named latest.json is what the Worktrees app installs.
+          if [ -n "$(find dist -name latest.json)" ]; then
+            echo "::error::the release would carry a latest.json, which the Worktrees app's updater would install over worktrees.app"; exit 1
+          fi
       # publish.yml uploads exactly this, file for file. A dry run keeps it a
       # day, for looking at.
       - uses: actions/upload-artifact@v7

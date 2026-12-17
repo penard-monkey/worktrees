@@ -64,7 +64,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg5N0Q2RkY3Njk3N0YwQTgKUldTbzhIZHA5Mjk5aVp1VHp6Umh5S1FVUHg2QkNFbkZGVExZdG0vSlRaTWpaNVp0SStITTRNT2UK",
       "endpoints": [
-        "https://github.com/penard-monkey/worktrees/releases/latest/download/latest.json"
+        "https://github.com/penard-monkey/worktrees/releases/latest/download/riverpup-latest.json"
       ]
     }
   }

@@ -31,5 +31,6 @@ jobs:
       - name: create GitHub release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/riverpup-* dist/checksums.txt dist/latest.json \
+          # dist/riverpup-* includes the updater manifest, riverpup-latest.json.
+          gh release create "$GITHUB_REF_NAME" dist/riverpup-* dist/checksums.txt \
             --repo "$GITHUB_REPOSITORY" --title "Riverpup $GITHUB_REF_NAME" --notes-file dist/notes.md
