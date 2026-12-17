@@ -1,4 +1,4 @@
-//! `worktrees` CLI — thin front-end over worktrees-core.
+//! `riverpup` CLI — thin front-end over worktrees-core.
 //!
 //! Increment 1: `--version`/help + the read path (`ls`, `ls --json`), gated by
 //! the bats suite via the bash shim. Write ops (new/switch/…) land Increment 2.
@@ -16,7 +16,6 @@ mod workspaces;
 
 const USAGE: &str = "\
 riverpup — a den is a git worktree with its own tmux session. A worker runs one brief in a den.
-`worktrees` is the same program under its old name, and still works.
 
   riverpup new <branch> [base]          create a den (one AI pane)
                                         (--spare: + a shell pane, which runs the detected install)

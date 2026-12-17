@@ -590,9 +590,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wt-cli-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let real = dir.join("worktrees-real");
+        let real = dir.join("riverpup-real");
         std::fs::write(&real, "#!/bin/sh\n").unwrap();
-        let link = dir.join("worktrees");
+        let link = dir.join("riverpup");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(cli_link(link.to_str().unwrap()), Some(real.display().to_string()));
         assert_eq!(cli_link(real.to_str().unwrap()), None, "a copied binary is no link");

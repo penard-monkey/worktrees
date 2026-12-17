@@ -2,7 +2,7 @@
 
 A UI act clicks and types through the variant's coordinates
 (`ui/<variant>.toml`); an act that is not a UI act in this variant uses the
-CLI (`worktrees serve call` as the owner's console, `worktrees remote call`
+CLI (`riverpup serve call` as the owner's console, `riverpup remote call`
 as a guest). No act is proved by reading the screen: there is no OCR here.
 The proof is what the hosts say afterwards: `shares_all`, `thread_read`,
 `shared_turns`, `share_requests_list`, the lane's files.
@@ -325,8 +325,8 @@ class Acts:
         """The lane's session ends: closed and reopened, then a first turn,
         which is when the share sees another session (the rehearsal's way)."""
         o = self.lane_cfg
-        self.owner.sh(f"cd {json.dumps(o['repo'])} && worktrees close {o['lane']} >/dev/null 2>&1; sleep 2; "
-                      f"worktrees open {o['lane']} --ai {o['harness']} --no-attach >/dev/null 2>&1", timeout=90)
+        self.owner.sh(f"cd {json.dumps(o['repo'])} && riverpup close {o['lane']} >/dev/null 2>&1; sleep 2; "
+                      f"riverpup open {o['lane']} --ai {o['harness']} --no-attach >/dev/null 2>&1", timeout=90)
         time.sleep(20)
         self.run.dismiss_harness_modal()
         self.agent_send("Reply with one line: SECOND SESSION.")
@@ -385,7 +385,7 @@ class Acts:
         self.run.dismiss_banners(self.owner)
         # Dana starts her agent again: the lane has no session after a boot.
         o = self.lane_cfg
-        self.owner.sh(f"cd {json.dumps(o['repo'])} && worktrees open {o['lane']} --ai {o['harness']} --no-attach "
+        self.owner.sh(f"cd {json.dumps(o['repo'])} && riverpup open {o['lane']} --ai {o['harness']} --no-attach "
                       ">/dev/null 2>&1", timeout=90)
         time.sleep(20)
         self.run.dismiss_harness_modal()

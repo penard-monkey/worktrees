@@ -3,10 +3,9 @@ name = "worktrees-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The `worktrees` CLI binary — a thin front-end over worktrees-core."
+description = "The `riverpup` CLI binary — a thin front-end over worktrees-core."
 
-# The binary is `riverpup`; install.sh and `make install` put a `worktrees`
-# link beside it, its name before Riverpup.
+# The binary is `riverpup`. Worktrees' `worktrees` is another program.
 [[bin]]
 name = "riverpup"
 path = "src/main.rs"

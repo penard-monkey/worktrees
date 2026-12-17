@@ -41,8 +41,39 @@ write_config() {
     run_wt -C "$BATS_TEST_TMPDIR" "$v"
     [ "$status" -eq 0 ]
     grep -qF "riverpup new" <<<"$output"
-    grep -qF '`worktrees` is the same program' <<<"$output"
+    ! grep -qF '`worktrees`' <<<"$output" || false
   done
+}
+
+# install.sh's refusals run before it touches the network or the install dir.
+@test "install.sh refuses to be the Worktrees app's update, and changes nothing" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  run env WORKTREES_INSTALL_VERSION=v1.0.0 WORKTREES_INSTALL_APP=0 WORKTREES_INSTALL_DIR="$dir" \
+    bash "$BATS_TEST_DIRNAME/../install.sh"
+  [ "$status" -eq 1 ]
+  grep -qF 'Riverpup is a new app, not an update to Worktrees' <<<"$output"
+  grep -qF 'riverpup migrate' <<<"$output"
+  [ ! -e "$dir" ]
+}
+
+@test "install.sh installs no Worktrees release" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  run env RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0 RIVERPUP_INSTALL_DIR="$dir" \
+    bash "$BATS_TEST_DIRNAME/../install.sh"
+  [ "$status" -eq 1 ]
+  grep -qF 'v0.62.0 is a Worktrees release' <<<"$output"
+  [ ! -e "$dir/riverpup" ]
+}
+
+@test "install.sh --uninstall removes riverpup and leaves Worktrees' worktrees" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$dir"
+  printf '#!/bin/sh\n' > "$dir/riverpup"
+  printf '#!/bin/sh\n' > "$dir/worktrees"
+  run env RIVERPUP_INSTALL_DIR="$dir" bash "$BATS_TEST_DIRNAME/../install.sh" --uninstall
+  [ "$status" -eq 0 ]
+  [ ! -e "$dir/riverpup" ]
+  [ -f "$dir/worktrees" ]
 }
 
 @test "unknown subcommand prints usage and exits 1" {

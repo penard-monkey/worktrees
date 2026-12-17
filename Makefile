@@ -1,4 +1,4 @@
-# worktrees — build/install/lint/test/release
+# riverpup — build/install/lint/test/release
 # The shipped CLI is the Rust binary (crates/worktrees-cli). `bin/riverpup` is a
 # shim that runs the built binary from a clone; `make install` symlinks the binary
 # itself onto your PATH. (The legacy bash engine was retired once the Rust binary
@@ -27,20 +27,18 @@ build:
 build-debug:
 	cargo build -p worktrees-cli
 
-# The CLI is `riverpup`; `worktrees`, its name before Riverpup, is kept beside
-# it (install.sh does the same).
+# The CLI is `riverpup`. A Worktrees install's `worktrees` is another program,
+# and nothing here touches it.
 install: build
 	mkdir -p $(BINDIR)
 	ln -sfn $(RELEASE_BIN) $(BINDIR)/riverpup
-	ln -sfn $(RELEASE_BIN) $(BINDIR)/worktrees
-	@echo "installed: $(BINDIR)/riverpup and $(BINDIR)/worktrees -> $(RELEASE_BIN)"
+	@echo "installed: $(BINDIR)/riverpup -> $(RELEASE_BIN)"
 	@case ":$$PATH:" in *:"$(BINDIR)":*) ;; *) echo "WARNING: $(BINDIR) is not on your PATH";; esac
 
 install-copy: build
 	mkdir -p $(BINDIR)
 	install -m 0755 $(RELEASE_BIN) $(BINDIR)/riverpup
-	ln -sfn riverpup $(BINDIR)/worktrees
-	@echo "installed (copy): $(BINDIR)/riverpup, and $(BINDIR)/worktrees linked to it"
+	@echo "installed (copy): $(BINDIR)/riverpup"
 
 # Development loop for the desktop app: builds the app crate and serves the
 # frontend on 1420 with hot reload. NOT an install — see install-app for that.
@@ -98,9 +96,8 @@ dev-app:
 # Build the Tauri desktop app + install it: macOS → /Applications/Riverpup.app
 # (ad-hoc signed as a complete bundle, but not quarantined); Linux → the AppImage
 # at ~/Applications/Riverpup.AppImage (install.sh --with-app also writes a
-# desktop entry; this does not). App updates = git pull + this. On macOS it
-# also removes $(APPDIR)/worktrees.app, the name before Riverpup, when that
-# bundle carries either of the app's identifiers.
+# desktop entry; this does not). App updates = git pull + this. Worktrees'
+# app (worktrees.app) is another program, and stays where it is.
 # APPDIR=<dir> installs somewhere else — a scratch dir, to inspect a build
 # without replacing the app you are sitting in.
 install-app:
@@ -143,10 +140,6 @@ ifeq ($(UNAME_S),Darwin)
 	rm -rf "$(APPDIR)/Riverpup.app"
 	ditto "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" "$(APPDIR)/Riverpup.app"
 	@echo "installed: $(APPDIR)/Riverpup.app ($$(plutil -extract CFBundleShortVersionString raw "$(APPDIR)/Riverpup.app/Contents/Info.plist"))"
-	@old="$(APPDIR)/worktrees.app"; \
-	  case "$$(plutil -extract CFBundleIdentifier raw "$$old/Contents/Info.plist" 2>/dev/null)" in \
-	    net.casadelvalle.worktrees|net.casadelvalle.riverpup) rm -rf "$$old" && echo "removed: $$old (Riverpup.app replaces it)" ;; \
-	  esac
 else
 	cd app && corepack pnpm tauri build --bundles appimage \
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'
@@ -163,8 +156,8 @@ else
 endif
 
 uninstall:
-	rm -f $(BINDIR)/riverpup $(BINDIR)/worktrees
-	@echo "removed: $(BINDIR)/riverpup and $(BINDIR)/worktrees"
+	rm -f $(BINDIR)/riverpup
+	@echo "removed: $(BINDIR)/riverpup"
 
 lint:
 	shellcheck -x bin/riverpup install.sh scripts/riverpup-migrate-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
@@ -220,5 +213,5 @@ release:
 	@grep -q '^SCRIPT_VERSION="v$(VERSION)"$$' install.sh || { \
 	  echo "install.sh SCRIPT_VERSION != v$(VERSION) — bump it with Cargo.toml"; exit 1; }
 	@git diff --quiet || { echo "working tree dirty"; exit 1; }
-	git tag -a "v$(VERSION)" -m "worktrees v$(VERSION)"
+	git tag -a "v$(VERSION)" -m "riverpup v$(VERSION)"
 	@echo "tagged v$(VERSION) — push with: git push origin main v$(VERSION)"

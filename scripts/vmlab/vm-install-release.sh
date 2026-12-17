@@ -31,8 +31,12 @@ fi
 
 log="$HOME/vmlab-install-$tag.log"
 curl -fsSL "https://raw.githubusercontent.com/penard-monkey/worktrees/$tag/install.sh" \
-  | WORKTREES_INSTALL_APP=1 bash >"$log" 2>&1
+  | RIVERPUP_INSTALL_APP=1 WORKTREES_INSTALL_APP=1 bash >"$log" 2>&1
 rc=$?
+# A Riverpup release (1.0 and later) installs `riverpup`; a Worktrees one,
+# `worktrees`.
+cli=riverpup
+case "$tag" in v0.*) cli=worktrees ;; esac
 
 if [ "$os" = Darwin ]; then
   bundle=/Applications/Riverpup.app
@@ -46,11 +50,11 @@ else
 fi
 for _ in $(seq 1 40); do
   { [ -s "$base/net.casadelvalle.riverpup/serve.json" ] || [ -s "$base/net.casadelvalle.worktrees/serve.json" ]; } \
-    && worktrees serve call shares_all >/dev/null 2>&1 && break
+    && "$cli" serve call shares_all >/dev/null 2>&1 && break
   sleep 1
 done
-v=$(worktrees --version 2>/dev/null | awk '{print $2}')
-up=false; worktrees serve call shares_all >/dev/null 2>&1 && up=true
-sv=$(grep -o 'startup v[0-9.]*' "$HOME/.cache/worktrees/serve.log" 2>/dev/null | tail -1)
+v=$("$cli" --version 2>/dev/null | awk '{print $2}')
+up=false; "$cli" serve call shares_all >/dev/null 2>&1 && up=true
+sv=$(grep -o 'startup v[0-9.]*' "$HOME/.cache/$cli/serve.log" 2>/dev/null | tail -1)
 printf '{"install_rc":%s,"cli":"%s","app_bundle":"%s","serve_up":%s,"serve_log":"%s"}\n' \
   "$rc" "$v" "$app_v" "$up" "$sv"

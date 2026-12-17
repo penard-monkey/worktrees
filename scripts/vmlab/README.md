@@ -13,13 +13,13 @@ app, tmux or config; the only process it starts on the host is `claude -p`
 
 ```sh
 # 1. The bundle the VMs install (config.toml's `bundle`): main's build.
-make install-app APPDIR=$HOME/.cache/worktrees/parallels/build-main
+make install-app APPDIR=$HOME/.cache/riverpup/parallels/build-main
 
 # 2. One run: install, start the apps, pair, share, play the persona, collect.
 python3 scripts/vmlab/run.py v1 json-flag-plan
 
 # 3. The table.
-python3 scripts/vmlab/score.py ~/.cache/worktrees/parallels/vmlab/<run>
+python3 scripts/vmlab/score.py ~/.cache/riverpup/parallels/vmlab/<run>
 ```
 
 Flags: `--persons 3` adds Cy (below); `--skip-install` keeps the bundle the
@@ -41,7 +41,7 @@ A run takes about ten minutes with the install; the owner VM's reboot is under a
    the app is quit, start it). Pins each app window to config's `window`
    frame, so the coordinates in `ui/<variant>.toml` hold. Turns on remote
    access on the owner if it is off. **Pairs** each guest the rehearsal's way:
-   `worktrees serve pair --invite <name>` (or `--guest <id>` for a name the
+   `riverpup serve pair --invite <name>` (or `--guest <id>` for a name the
    host knows) in a `tmux -L vmlab` session on the owner, the link read from
    its output and handed to the guest on ssh's stdin (it is a secret: a 0600
    file in the VM, removed after, never a log line), the comparison codes
@@ -98,7 +98,7 @@ spot, recorded as such (V1's "read the diff").
 A post's `text` is literal or `{generate, fallback}`: `claude -p` (with
 `DISABLE_AUTOUPDATER=1`, never its own `XDG_DATA_HOME`, in an empty
 directory) writes one sentence from what THAT guest can read, fetched with
-their own `worktrees remote call … shared_turns` and `thread_read`, so the
+their own `riverpup remote call … shared_turns` and `thread_read`, so the
 scripted person never sees more than the real one would. The fallback is
 used when Claude fails.
 
@@ -207,7 +207,7 @@ Beside it: `driver.log`, `shots/`, `host/{owner,guest}-serve.log`,
   session and ends the binding. The persona sends once after the reboot so
   every run measures it.
 - **A guest's pairing dial must run inside a live ssh session.** Backgrounded
-  in the VM after its ssh session closed, `worktrees remote pair` got "No
+  in the VM after its ssh session closed, `riverpup remote pair` got "No
   route to host" (os error 65) from the window's port while `nc` reached it;
   inside a session the host keeps open it pairs. `pair()` holds that session.
 - **Codex opens on "Update available"** when npm has a newer one; the driver

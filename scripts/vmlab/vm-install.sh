@@ -7,7 +7,6 @@
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 D="$HOME/Library/Application Support/net.casadelvalle.riverpup"
-OLD="$HOME/Library/Application Support/net.casadelvalle.worktrees"
 
 # Either build may be running: Riverpup, or worktrees before it.
 osascript -e 'tell application id "net.casadelvalle.riverpup" to quit' >/dev/null 2>&1
@@ -22,11 +21,8 @@ rm -rf /Applications/Riverpup.app /Applications/worktrees.app
 cp -R "$HOME/vmlab-build/Riverpup.app" /Applications/Riverpup.app
 mkdir -p "$HOME/.local/bin"
 cp /Applications/Riverpup.app/Contents/MacOS/riverpup "$HOME/.local/bin/riverpup"
-ln -sfn riverpup "$HOME/.local/bin/worktrees"
 
-# The app moves a worktrees config dir to its own name at its first start;
-# the betas are written where it will read them.
-[ -d "$D" ] || { [ -d "$OLD" ] && [ ! -L "$OLD" ] && D="$OLD"; }
+# The betas are written where the app will read them.
 mkdir -p "$D"
 python3 - "$D/ui-state.json" "$@" <<'PY'
 import json, os, sys
@@ -47,9 +43,9 @@ PY
 open -a /Applications/Riverpup.app
 D="$HOME/Library/Application Support/net.casadelvalle.riverpup"
 for _ in $(seq 1 30); do
-  [ -s "$D/serve.json" ] && worktrees serve call shares_all >/dev/null 2>&1 && break
+  [ -s "$D/serve.json" ] && riverpup serve call shares_all >/dev/null 2>&1 && break
   sleep 1
 done
-v=$(worktrees --version 2>/dev/null | awk '{print $2}')
-up=false; worktrees serve call shares_all >/dev/null 2>&1 && up=true
+v=$(riverpup --version 2>/dev/null | awk '{print $2}')
+up=false; riverpup serve call shares_all >/dev/null 2>&1 && up=true
 printf '{"version":"%s","serve_up":%s}\n' "$v" "$up"

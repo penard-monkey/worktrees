@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Spin up an isolated worktrees for testing THIS BRANCH, without disturbing a
-# worktrees you already have open.
+# Spin up an isolated Riverpup for testing THIS BRANCH, without disturbing a
+# Riverpup you already have open.
 #
 #   eval "$(app/scripts/sandbox.sh)"        # CLI sandbox: env + a scratch repo
 #   app/scripts/sandbox.sh --app            # …and launch the app against it
@@ -100,11 +100,10 @@ export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" RIVERPUP_PREFIX="
 mkdir -p "$TMUX_DIR" && chmod 700 "$(dirname "$TMUX_DIR")" "$TMUX_DIR"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
-# The CLI under both its names, so a `worktrees` typed in the sandbox runs this
-# build and never the installed one PATH would otherwise find.
+# The CLI first on PATH, so a `riverpup` typed in the sandbox runs this build
+# and never the installed one PATH would otherwise find.
 mkdir -p "$SBX/bin"
 ln -sfn "$BIN" "$SBX/bin/riverpup"
-ln -sfn "$BIN" "$SBX/bin/worktrees"
 
 if [ "$MODE" = app ]; then
   # A serve already running on the sandbox identifier's config dir is one the
@@ -153,7 +152,7 @@ if [ "$MODE" = app ]; then
   : "${RIVERPUP_SERVE_BIN:=${WORKTREES_SERVE_BIN:-$BIN}}"
   export RIVERPUP_SERVE_BIN
   echo "→ launching the app against the sandbox" >&2
-  echo "   window title / dock name: 'worktrees (sbx $SLUG)'" >&2
+  echo "   window title / dock name: 'Riverpup (sbx $SLUG)'" >&2
   echo "   tmux sessions:            $PREFIX-<slug>, on the sandbox's own server" >&2
   echo "   inspect it:               env -u TMUX tmux -S $SOCK ls" >&2
   echo "   engine:                   $RIVERPUP_SERVE_BIN serve (its log: ~/.cache/riverpup/serve.log)" >&2
