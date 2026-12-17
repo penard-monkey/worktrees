@@ -411,7 +411,7 @@ pub fn agents_at(probes: &[ClaudeProbe], path: &str) -> Vec<Agent> {
 // per 15s) lives in the app, and everything here is testable without a session.
 // `-e` because the screen's TEXT cannot tell the user's typing from claude's
 // own suggested follow-up, which it paints into the same box; only the styling
-// can (see `body_starts_dim`).
+// can (see `body_is_claudes`).
 
 /// The `%N` pane id out of a probe's `tmux` field (`<session>:@<win>.%<pane>`).
 ///
@@ -612,7 +612,7 @@ pub fn draft_from_screen(screen: &str) -> Option<String> {
     // this folder" on the row as an unsent prompt. (A menu drawn inside a box —
     // the permission prompt — is already immune: its lines start with `│`.)
     let (start, scrolled) = box_top(&stripped)?;
-    if body_starts_dim(raw[start]) {
+    if body_is_claudes(raw[start]) {
         return None;
     }
     let mut parts: Vec<&str> = vec![if scrolled { "" } else { prompt_body(&stripped[start])? }];
@@ -661,7 +661,7 @@ pub fn composer_box(screen: &str) -> Option<(String, usize)> {
     let raw: Vec<&str> = screen.lines().collect();
     let stripped: Vec<String> = raw.iter().map(|l| strip_escapes(l)).collect();
     let (start, scrolled) = box_top(&stripped)?;
-    if body_starts_dim(raw[start]) {
+    if body_is_claudes(raw[start]) {
         return Some((String::new(), 0));
     }
     let end = stripped.iter().rposition(|l| is_box_edge(l.trim())).filter(|e| *e > start)?;
@@ -781,14 +781,19 @@ pub fn strip_escapes(line: &str) -> String {
 }
 
 /// The SGR attributes a character of a `capture-pane -e` line is drawn in,
-/// as far as the readers here ask: dim (claude's own suggestions), bold and
-/// reverse video (claude 2.1.340's question tabs: `Ask` bold, the current
-/// tab reversed).
+/// as far as the readers here ask: dim and a grey foreground (claude's own
+/// suggestions and placeholders), bold and reverse video (claude 2.1.340's
+/// question tabs: `Ask` bold, the current tab reversed).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Sgr {
     pub(crate) dim: bool,
     pub(crate) bold: bool,
     pub(crate) reverse: bool,
+    /// The foreground is a GREY ([`grey_256`], [`grey_rgb`], bright black):
+    /// what claude paints its own text in once it is not dim (2.1.348 drew a
+    /// suggested reply in colour 240). The default colour, and any colour with
+    /// a hue, is not.
+    pub(crate) grey: bool,
 }
 
 /// `line`'s visible characters, escapes removed as [`strip_escapes`] removes
@@ -837,16 +842,21 @@ fn skip_escape<'a>(after: &'a str, sgr: &mut Sgr) -> &'a str {
 }
 
 /// Whether the first visible character after the prompt char on `raw` (a
-/// `capture-pane -e` line) is painted dim — SGR attribute 2, which claude uses
-/// for the suggestion it writes into its own box. The SGR state is tracked
-/// from column 0, so a dim set BEFORE the prompt char counts too; whitespace
-/// and escapes between the prompt char and the body are walked, so a
-/// highlight set before the no-break space (a selection's background) or a
-/// dim reset again (`22`/`0`) before the text does not. The prompt char is
-/// `❯` anywhere, or the legacy `>` before any other visible character (the
+/// `capture-pane -e` line) is claude's own drawing, not typing: painted dim
+/// (SGR 2: its `Try "…"` placeholder, its queued-message hint, and the
+/// suggestion of older builds) or in a GREY foreground (2.1.348 drew a
+/// suggested reply in colour 240: `2.1.350/composer/`). Typed text is drawn in
+/// the default colour, and what claude highlights in typing (a `/command`,
+/// colour 153) has a hue, so neither counts. The SGR state is tracked from
+/// column 0, so a style set BEFORE the prompt char counts too; whitespace and
+/// escapes between the prompt char and the body are walked, so a highlight set
+/// before the no-break space (a selection's background) or a dim or grey reset
+/// again (`22`/`39`/`0`) before the text does not: a busy claude draws the
+/// prompt char itself grey and resets before the text. The prompt char is `❯`
+/// anywhere, or the legacy `>` before any other visible character (the
 /// stripped line was already checked to be a prompt line). False for a line
 /// with no prompt char or no body, and for unstyled input.
-fn body_starts_dim(raw: &str) -> bool {
+fn body_is_claudes(raw: &str) -> bool {
     let mut sgr = Sgr::default();
     let mut seen_prompt = false;
     let mut seen_visible = false;
@@ -858,7 +868,7 @@ fn body_starts_dim(raw: &str) -> bool {
             '\u{e}' | '\u{f}' => {}
             _ if seen_prompt => {
                 if !c.is_whitespace() {
-                    return sgr.dim;
+                    return sgr.dim || sgr.grey;
                 }
             }
             '❯' => seen_prompt = true,
@@ -869,30 +879,80 @@ fn body_starts_dim(raw: &str) -> bool {
     false
 }
 
+/// The greys Claude's themes draw their own text in, 24-bit, as measured
+/// (`claude-screen/2.1.351/themes/`, the README there): 95 is light and
+/// light-daltonized's placeholder and suggestion, 168 the dark themes'
+/// inactive text (2.1.351), 153 and 80 their inactive and subtle text in
+/// 2.1.314. The placeholder of every other theme is dim, or SGR 90
+/// (light-ansi). Every theme types a draft in the default foreground.
+const CLAUDE_GREYS: [u32; 4] = [80, 95, 153, 168];
+/// How far a channel may be from a measured grey, and the channels from each
+/// other: less than one step of the 256-colour ramp (about 10).
+const GREY_TOLERANCE: u32 = 6;
+
+/// A grey of the 256-colour palette that Claude draws its own text in: the
+/// ramp's 238-249, where [`CLAUDE_GREYS`] land once mapped to 256 colours
+/// (239, 240, 246, 248; measured 240 and 248), one step either side; and 8,
+/// bright black, which is SGR 90's colour. Not the ramp's dark or light ends,
+/// where a theme's near-black or near-white text would land, and not 7 or
+/// 15, which a theme may write plain text in.
+fn grey_256(n: u32) -> bool {
+    n == 8 || (238..=249).contains(&n)
+}
+
+/// A 24-bit colour that is one of [`CLAUDE_GREYS`], within
+/// [`GREY_TOLERANCE`]: neutral, and near a measured level.
+fn grey_rgb(r: u32, g: u32, b: u32) -> bool {
+    let (lo, hi) = (r.min(g).min(b), r.max(g).max(b));
+    hi - lo <= GREY_TOLERANCE && CLAUDE_GREYS.iter().any(|&v| lo + GREY_TOLERANCE >= v && hi <= v + GREY_TOLERANCE)
+}
+
 /// Fold one SGR parameter string (`2`, `0`, `38;5;244`, `1;7`, `38:2::200;2;2`)
 /// into `sgr`. `38`/`48`/`58` in the `;` form consume their colour arguments
 /// so a channel value of 2 or 7 is not read as an attribute; in the `:` form
-/// the sub-parameters are part of one parameter and never reach the match.
+/// the arguments are part of the one parameter. Only the foreground (`38`,
+/// `30`-`37`, `90`-`97`, `39`) moves `grey`.
 fn apply_sgr(params: &str, sgr: &mut Sgr) {
-    let ps: Vec<u32> = params
-        .split(';')
-        .map(|p| p.split(':').next().unwrap_or("").parse().unwrap_or(0))
-        .collect();
+    let ps: Vec<&str> = params.split(';').collect();
+    let num = |p: &str| p.split(':').next().unwrap_or("").parse::<u32>().unwrap_or(0);
     let mut i = 0;
     while i < ps.len() {
-        match ps[i] {
+        match num(ps[i]) {
             0 => *sgr = Sgr::default(),
             1 => sgr.bold = true,
             2 => sgr.dim = true,
             22 => (sgr.bold, sgr.dim) = (false, false),
             7 => sgr.reverse = true,
             27 => sgr.reverse = false,
-            38 | 48 | 58 if !params.contains(':') => {
-                i += match ps.get(i + 1) {
-                    Some(5) => 2,
-                    Some(2) => 4,
-                    _ => 0,
+            30..=37 | 39 | 91..=97 => sgr.grey = false,
+            90 => sgr.grey = true,
+            c @ (38 | 48 | 58) => {
+                // The colour's arguments: after the `:`s of this parameter, or
+                // the `;` parameters that follow it, which are consumed.
+                let args: Vec<u32> = if ps[i].contains(':') {
+                    let mut a: Vec<u32> = ps[i].split(':').skip(1).map(|x| x.parse().unwrap_or(0)).collect();
+                    // `38:2::r:g:b` carries an (empty) colour-space id.
+                    if a.first() == Some(&2) && a.len() == 5 {
+                        a.remove(1);
+                    }
+                    a
+                } else {
+                    let take = match ps.get(i + 1).map(|p| num(p)) {
+                        Some(5) => 2,
+                        Some(2) => 4,
+                        _ => 0,
+                    };
+                    let a = ps[i + 1..(i + 1 + take).min(ps.len())].iter().map(|p| num(p)).collect();
+                    i += take;
+                    a
                 };
+                if c == 38 {
+                    sgr.grey = match args[..] {
+                        [5, n] => grey_256(n),
+                        [2, r, g, b] => grey_rgb(r, g, b),
+                        _ => false,
+                    };
+                }
             }
             _ => {}
         }
@@ -1477,6 +1537,116 @@ mod tests {
         // tmux 3.7b); they are not text and must not reach the draft.
         let screen = "─────\n❯\u{a0}\u{e}\u{f}typed\n─────\n";
         assert_eq!(draft_from_screen(screen).as_deref(), Some("typed"));
+    }
+
+    macro_rules! fx350 {
+        ($name:literal) => {
+            include_str!(concat!("../tests/fixtures/claude-screen/2.1.350/composer/", $name))
+        };
+    }
+
+    /// Claude's suggested reply drawn GREY, not dim: the box of a live 2.1.348
+    /// pane that refused the chat's send (`2.1.350/composer/README.md`).
+    #[test]
+    fn claudes_grey_suggestion_is_not_a_draft() {
+        let live = fx350!("suggestion-2.1.348-live.e.txt");
+        assert!(prompt_box_on_screen(live));
+        assert_eq!(draft_from_screen(live), None, "`❯ yeah deploy it` in colour 240 is Claude's");
+        assert_eq!(composer_text(live).as_deref(), Some(""));
+        // The plain capture cannot tell: that is why the rows capture `-e`.
+        assert_eq!(draft_from_screen(fx350!("suggestion-2.1.348-live.txt")).as_deref(), Some("yeah deploy it"));
+        // Every spelling of a grey: the 256-colour ramp and its grey 8, bright
+        // black, a neutral 24-bit colour, and the colon forms of both.
+        for grey in ["38;5;240", "38;5;246", "38;5;248", "38;5;238", "38;5;249", "38;5;8", "90", "38;2;95;95;95", "38;2;168;168;168", "38;2;153;153;153", "38;2;98;100;98", "38:5:244", "38:2::153:153:153", "38:2:80:80:80"] {
+            let screen = format!("─────\n\u{1b}[39m❯\u{a0}\u{1b}[{grey}myeah deploy it\u{1b}[39m\n─────\n");
+            assert_eq!(draft_from_screen(&screen), None, "{grey}");
+            assert_eq!(composer_text(&screen).as_deref(), Some(""), "{grey}");
+        }
+    }
+
+    /// Typed text is drawn in the default colour, and Claude colours what it
+    /// highlights in a colour that is no grey: both are a person's draft. A grey
+    /// set on the prompt char while a turn runs is reset before the text.
+    #[test]
+    fn a_coloured_or_default_typed_draft_is_still_a_draft() {
+        for colour in ["39", "38;5;153", "38;5;231", "38;5;16", "38;5;7", "37", "97", "38;5;232", "38;5;237", "38;5;250", "38;5;255", "38;2;0;0;0", "38;2;255;255;255", "38;2;20;20;20", "38;2;120;120;120", "38;2;230;230;230", "38;2;200;2;2", "38;2;153;153;170", "38;2;102;104;102", "38:5:153"] {
+            let screen = format!("─────\n\u{1b}[39m❯\u{a0}\u{1b}[{colour}m/clear now\u{1b}[39m\n─────\n");
+            assert_eq!(draft_from_screen(&screen).as_deref(), Some("/clear now"), "{colour}");
+        }
+        // A grey prompt char, then the reset, then typing (2.1.350, busy).
+        assert_eq!(draft_from_screen(fx350!("busy-typed.e.txt")).as_deref(), Some("a draft typed mid-turn"));
+        // A grey that is reset (`39`, `0`) before the body does not count.
+        assert_eq!(draft_from_screen("─────\n❯\u{a0}\u{1b}[38;5;240m\u{1b}[39mtext\n─────\n").as_deref(), Some("text"));
+        assert_eq!(draft_from_screen("─────\n❯\u{a0}\u{1b}[90m\u{1b}[0mtext\n─────\n").as_deref(), Some("text"));
+        // A colour after a grey replaces it.
+        assert_eq!(draft_from_screen("─────\n❯\u{a0}\u{1b}[38;5;240;38;5;153mtext\n─────\n").as_deref(), Some("text"));
+        // A grey BACKGROUND is no grey text.
+        assert_eq!(draft_from_screen("─────\n❯\u{a0}\u{1b}[48;5;240mtext\n─────\n").as_deref(), Some("text"));
+    }
+
+    /// Claude 2.1.350 as captured (`2.1.350/composer/`): every typed box is a
+    /// draft, every box Claude drew itself is empty.
+    #[test]
+    fn claude_2_1_350_composer_fixtures() {
+        for (name, screen, want) in [
+            ("idle", fx350!("idle.e.txt"), None),
+            ("empty-after-turn", fx350!("empty-after-turn.e.txt"), None),
+            ("recap", fx350!("recap.e.txt"), None),
+            ("busy-empty", fx350!("busy-empty.e.txt"), None),
+            ("busy-queued", fx350!("busy-queued.e.txt"), None),
+            ("typed", fx350!("typed.e.txt"), Some("hello typed draft")),
+            ("typed-slash", fx350!("typed-slash.e.txt"), Some("/cle")),
+            ("typed-at", fx350!("typed-at.e.txt"), Some("look at @READ")),
+            ("pasted", fx350!("pasted.e.txt"), Some("[Pasted text #1]")),
+            ("pasted-typed", fx350!("pasted-typed.e.txt"), Some("[Pasted text #1] and more")),
+            ("busy-typed", fx350!("busy-typed.e.txt"), Some("a draft typed mid-turn")),
+        ] {
+            assert!(prompt_box_on_screen(screen), "{name}");
+            assert_eq!(draft_from_screen(screen).as_deref(), want, "{name}");
+            let bare = want.map_or(String::new(), |w| w.chars().filter(|c| !c.is_whitespace()).collect());
+            assert_eq!(composer_text(screen), Some(bare), "{name}");
+        }
+    }
+
+    /// Every one of Claude 2.1.351's seven themes, in 256 colours (inside
+    /// tmux, as worktrees runs it) and in 24-bit colour (`2.1.351/themes/`):
+    /// no theme's typed text reads as Claude's own, and every theme's
+    /// placeholder does — dim in the dark themes, 240 or `95;95;95` in the
+    /// light ones, SGR 90 in light-ansi.
+    #[test]
+    fn no_themes_typed_text_reads_as_claudes_own() {
+        macro_rules! theme {
+            ($t:literal, $depth:literal) => {
+                (
+                    concat!($t, "-", $depth),
+                    include_str!(concat!("../tests/fixtures/claude-screen/2.1.351/themes/", $t, "-", $depth, "-idle.e.txt")),
+                    include_str!(concat!("../tests/fixtures/claude-screen/2.1.351/themes/", $t, "-", $depth, "-typed.e.txt")),
+                )
+            };
+        }
+        let themes = [
+            theme!("auto", "256"),
+            theme!("auto", "24bit"),
+            theme!("dark", "256"),
+            theme!("dark", "24bit"),
+            theme!("light", "256"),
+            theme!("light", "24bit"),
+            theme!("dark-daltonized", "256"),
+            theme!("dark-daltonized", "24bit"),
+            theme!("light-daltonized", "256"),
+            theme!("light-daltonized", "24bit"),
+            theme!("dark-ansi", "256"),
+            theme!("dark-ansi", "24bit"),
+            theme!("light-ansi", "256"),
+            theme!("light-ansi", "24bit"),
+        ];
+        for (name, idle, typed) in themes {
+            assert!(prompt_box_on_screen(idle) && prompt_box_on_screen(typed), "{name}");
+            assert_eq!(draft_from_screen(typed).as_deref(), Some("hello typed draft"), "{name}: the typed draft");
+            assert_eq!(composer_text(typed).as_deref(), Some("hellotypeddraft"), "{name}");
+            assert_eq!(draft_from_screen(idle), None, "{name}: the placeholder is Claude's");
+            assert_eq!(composer_text(idle).as_deref(), Some(""), "{name}");
+        }
     }
 
     #[test]

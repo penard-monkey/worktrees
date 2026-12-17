@@ -1,0 +1,40 @@
+
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;248mv2.1.350[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;248mHaiku 5.5 with medium effort · Claude Max[39m
+[38;5;174m ▝▝   ▝▝ [39m  [38;5;248m/private/tmp/claude-501/wkw/repo[39m
+
+
+[38;5;248m[48;5;236m❯ [38;5;231mReply with exactly three words: hello from haiku[39m
+
+[38;5;231m[49m⏺[39m Haiku here: hello from haiku
+
+[38;5;248m✻[39m [38;5;248mSautéed for 1s · done 4:49 PM[39m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  [38;5;153m❯ /[1mcle[0m[38;5;153mar                                        Start a new session with empty context; loops carry over, and the[39m
+                                                  [38;5;153mold one stays in /resume[39m
+  [38;5;248m  /worktrees:worktrees                          (worktrees) Use BEFORE any branch work in a repository managed by[39m
+                                                  [38;5;248mworktrees (it has places under .worktrees/ or a .worktrees.toml) — …[39m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────── wkw-scratch ─
+[39m❯ /cle
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;248m⏸ manual mode on[39m
