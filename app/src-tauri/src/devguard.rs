@@ -298,7 +298,7 @@ mod tests {
     use super::*;
     use std::ffi::{OsStr, OsString};
 
-    const REAL: &str = "net.casadelvalle.riverpup";
+    const REAL: &str = worktrees_api::hostenv::APP_IDENT;
     const SBX: &str = "net.casadelvalle.riverpup.sbx";
     const PRIVATE: &str = "/tmp/wt-sbx-501/branch";
 

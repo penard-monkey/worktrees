@@ -102,7 +102,12 @@ pub fn fixup_gui_locale() {
 
 /// The identifier a `tauri build` bundle carries, and what the CLI assumes
 /// when nothing has said otherwise. The app's config dir is named by it, so
-/// `worktrees serve` has to agree on it to share that directory.
+/// `riverpup serve` has to agree on it to share that directory.
+///
+/// The one definition on the Rust side; tauri.conf.json's `identifier` is the
+/// bundler's, and a test holds the two equal. Still open (D1): the owner
+/// settles the final identifier with David, and changing it is these two
+/// lines, the scripts' own variables and the mock's `MOCK_IDENT`.
 pub const APP_IDENT: &str = "net.casadelvalle.riverpup";
 
 /// Worktrees' identifier: a separate app, whose config dir Riverpup never
@@ -143,5 +148,14 @@ mod tests {
         assert_eq!(ours.parent(), theirs.parent());
         assert_eq!(theirs.file_name().unwrap(), WORKTREES_APP_IDENT);
         assert_ne!(APP_IDENT, WORKTREES_APP_IDENT);
+    }
+
+    /// The bundler names the app's config dir from tauri.conf.json; serve and
+    /// the CLI name it from `APP_IDENT`. They must be the same directory.
+    #[test]
+    fn the_bundle_identifier_is_app_ident() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../../app/src-tauri/tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"].as_str(), Some(APP_IDENT));
     }
 }

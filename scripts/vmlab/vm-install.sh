@@ -6,10 +6,11 @@
 # starts the app. Prints one JSON line the driver reads.
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
-D="$HOME/Library/Application Support/net.casadelvalle.riverpup"
+IDENT=net.casadelvalle.riverpup   # hostenv::APP_IDENT
+D="$HOME/Library/Application Support/$IDENT"
 
 # Either build may be running: Riverpup, or worktrees before it.
-osascript -e 'tell application id "net.casadelvalle.riverpup" to quit' >/dev/null 2>&1
+osascript -e "tell application id \"$IDENT\" to quit" >/dev/null 2>&1
 osascript -e 'tell application id "net.casadelvalle.worktrees" to quit' >/dev/null 2>&1
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f '[.]app/Contents/MacOS/app' >/dev/null || break; sleep 1; done
 # An app-owned serve stops itself once its app is gone; one that lingers past
@@ -41,7 +42,6 @@ os.replace(tmp, path)
 PY
 
 open -a /Applications/Riverpup.app
-D="$HOME/Library/Application Support/net.casadelvalle.riverpup"
 for _ in $(seq 1 30); do
   [ -s "$D/serve.json" ] && riverpup serve call shares_all >/dev/null 2>&1 && break
   sleep 1

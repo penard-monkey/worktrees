@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from acts import Acts, Outcome, generate  # noqa: E402
-from vm import APP_DIR, PRELUDE, VM, VMError  # noqa: E402
+from vm import APP_DIR, APP_IDENT, PRELUDE, VM, VMError  # noqa: E402
 
 
 def expand(p):
@@ -184,7 +184,7 @@ class Run:
         if vm.os == "linux":
             vm.sh("pkill -x riverpup-app; sleep 5; ~/launch-app.sh >/dev/null; sleep 12", timeout=60)
         else:
-            vm.sh('osascript -e \'tell application id "net.casadelvalle.riverpup" to quit\'; sleep 5; '
+            vm.sh(f'osascript -e \'tell application id "{APP_IDENT}" to quit\'; sleep 5; '
                   'open -a /Applications/Riverpup.app; sleep 10', timeout=60)
 
     def linux_session(self, vm):
@@ -291,8 +291,8 @@ class Run:
             vm.sh("~/sess.sh xdotool search --class riverpup-app windowactivate 2>/dev/null", timeout=20, quiet=True)
             return
         x, y, w, h = self.cfg["window"]
-        proc = '(first process whose bundle identifier is "net.casadelvalle.riverpup")'
-        lines = ['tell application id "net.casadelvalle.riverpup" to activate', "delay 1"]
+        proc = f'(first process whose bundle identifier is "{APP_IDENT}")'
+        lines = [f'tell application id "{APP_IDENT}" to activate', "delay 1"]
         if dismiss:
             lines.append('tell application "System Events" to key code 53')
         lines += [f'tell application "System Events" to tell {proc} to set position of window 1 to {{{x}, {y}}}',
@@ -412,7 +412,7 @@ class Run:
         self.log(f"{who}: paired as {mine['id']} with host {res[0]}")
         if p["drive"] == "ui":
             # The app reads its hosts at launch.
-            g.sh('osascript -e \'tell application id "net.casadelvalle.riverpup" to quit\'; sleep 4; open -a /Applications/Riverpup.app; sleep 8',
+            g.sh(f'osascript -e \'tell application id "{APP_IDENT}" to quit\'; sleep 4; open -a /Applications/Riverpup.app; sleep 8',
                  timeout=60)
             self.normalize_window(g, dismiss=True)
         return {"reused": False, "host": res[0], "principal": mine["id"]}

@@ -16,9 +16,11 @@ import time
 PRELUDE = ('export PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH; '
            'export NVM_DIR=$HOME/.nvm; . $NVM_DIR/nvm.sh >/dev/null 2>&1 || true; ')
 
-APP_DIR = '$HOME/Library/Application Support/net.casadelvalle.worktrees'
+# The app's bundle identifier (hostenv::APP_IDENT): the lab's one copy.
+APP_IDENT = 'net.casadelvalle.riverpup'
+APP_DIR = f'$HOME/Library/Application Support/{APP_IDENT}'
 # The app's config dir on Linux (tauri's app_config_dir).
-APP_DIR_LINUX = '$HOME/.config/net.casadelvalle.worktrees'
+APP_DIR_LINUX = f'$HOME/.config/{APP_IDENT}'
 
 # macOS key codes the acts use, as xdotool key names for a Linux VM.
 XDO_KEYS = {36: "Return", 53: "Escape", 48: "Tab", 51: "BackSpace", 0: "a", 9: "v"}
