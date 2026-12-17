@@ -22,12 +22,13 @@ session at 23:29:34Z. Of the 17 live Claude panes read that evening, it was
 the only one whose box showed any text.
 
 The grey is not the same number everywhere. That pane drew its rules in 245
-and the suggestion in 240. The scratch below drew its rules in 244 and a busy
-`❯` in 248. So the rule is about the kind of colour, not one value. Claude's
-own text is dim, or grey: the 256-colour ramp 232–255, colour 8, bright black
-(90), or a 24-bit neutral colour, in either `;` or `:` form. A person's draft
-is drawn in the default foreground (39). The 2.1.309–2.1.346 fixtures and these
-show that, along with every hue Claude uses for a draft (`/` commands in 153).
+and the suggestion in 240: the light palette, whose idle placeholder is the
+same 240. The scratch below drew the dark palette: rules in 244 and a busy
+`❯` in 248. Claude's own text is dim, or one of the greys its themes draw it
+in, as measured in every theme (`2.1.351/themes/`, whose README gives the
+values and the rule). A person's draft is drawn in the default foreground (39)
+in all seven themes. The 2.1.309–2.1.346 fixtures and these show that too, along
+with every hue Claude uses for a draft (`/` commands in 153).
 
 `suggestion-2.1.348-live.e.txt` is that capture. Its box row is verbatim. Two
 things in it were changed: the history text above the box (to one neutral
@@ -129,10 +130,26 @@ Enter (`prompt::submit_claude`: the box must hold exactly the message) refuses
 to submit it, and the person sees the text in the box. Closing that window
 would need one atomic tmux step that checks and pastes. tmux has none.
 
+**The host's own acts move no `session_activity`, so they keep a
+generation.** A send, a wake, a command or a `!` line, an answer, an
+interrupt and a restart each drop the lane's record and move its session's
+generation as they start, and again as they end, after their last proof
+(`agents::Acting`). A baseline carries the generation it was read in, and a
+record is kept only in that same generation (`Agents::note_empty`). That
+matters for a read that takes no lock, `agent_prompt`, which records whenever
+it sees the box empty. Take a stop that lands between that read's capture and
+its record. Esc puts the person's unanswered message back in the box, and the
+transcript cannot prove it, so the stop stays `unconfirmed` and the text
+stays. The read's capture still shows the box empty, but the generation has
+moved, so nothing is recorded. A read whose baseline came after the act began
+may record, and the act's end then drops that record. Shown by
+`agents::tests::a_read_does_not_record_a_box_a_stop_refilled_in_its_window`
+and `an_act_ends_by_dropping_what_a_read_recorded_during_it`. What remains is
+an act whose effect is drawn later than its last proof: a read that starts
+after the act has ended can still capture the box before Claude redraws it.
+
 **What the witness does not cover.** It covers Claude only. Codex, pi and
 kimi keep the screen read; their drafts are not drawn in a grey, and none of
 their screens was measured here. Records are kept in memory only, for 30
-minutes, and a restart forgets them. A send, a wake, a command or a `!` line
-that went in, an answer, an interrupt and a restart all drop the record
-before they type or press. Only a capture that shows the box empty makes a
-new one.
+minutes, and a restart forgets them. Only a capture that shows the box empty
+makes a record.

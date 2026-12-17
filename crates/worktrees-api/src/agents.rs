@@ -441,6 +441,76 @@ const EMPTY_TTL_MS: u64 = 30 * 60_000;
 /// that follows the read would miss it. Claude echoes a key in milliseconds.
 const QUIET_SECS: i64 = 2;
 
+/// What a capture that may prove a composer empty is measured against, read
+/// BEFORE it ([`Agents::quiet_baseline`]): the session's newest client
+/// activity, and its generation of host acts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Baseline {
+    activity: u64,
+    gen: u64,
+}
+
+/// [`Agents::seen_empty`]: the records, and per tmux session the generation
+/// of host acts. A host act (an answer's keys, a send, a command, a stop)
+/// moves its session's generation as it starts and again as it ends
+/// ([`Acting`]); a record whose baseline was read in an older generation is
+/// not kept ([`Agents::note_empty`]). That is what stops a read that holds no
+/// lock (`agent_prompt`) from recording a box it captured before the act, or
+/// before the act's effect was drawn, once the act has put text in it — the
+/// host's own keys move no `session_activity`. By session, not pane: a
+/// restart drops a session's records whatever its panes. A generation comes
+/// from one counter that only grows, so no value is ever reused.
+struct Empties {
+    recs: Vec<SeenEmpty>,
+    gens: HashMap<String, u64>,
+    next: u64,
+}
+
+impl Empties {
+    fn gen(&self, session: &str) -> u64 {
+        self.gens.get(session).copied().unwrap_or(0)
+    }
+
+    /// Drop the records `drop` names and move `session`'s generation.
+    fn forget(&mut self, session: &str, drop: impl Fn(&SeenEmpty) -> bool) -> u64 {
+        self.recs.retain(|r| !drop(r));
+        self.next += 1;
+        self.gens.insert(session.to_string(), self.next);
+        self.next
+    }
+}
+
+/// A host act that types or presses into a lane, from before its first key
+/// to after its last proof ([`Agents::acting`]): it forgets the lane's
+/// record and moves the generation as it starts, and again as it ends
+/// (dropped, or [`Acting::finish`]), so a record a concurrent read made in
+/// between — from a capture taken before the act's effect was drawn — does
+/// not outlive it.
+#[must_use = "an act that is not held forgets nothing as it ends"]
+struct Acting<'a> {
+    agents: &'a Agents,
+    pane: String,
+    session: String,
+    open: bool,
+}
+
+impl Acting<'_> {
+    /// End the act now: forget again, and answer the generation a record
+    /// this act makes afterwards (a send's renewal) is measured in.
+    fn finish(mut self) -> u64 {
+        self.open = false;
+        self.agents.forget_key(&self.pane, &self.session)
+    }
+}
+
+impl Drop for Acting<'_> {
+    fn drop(&mut self) {
+        if self.open {
+            self.agents.forget_key(&self.pane, &self.session);
+        }
+    }
+}
+
 /// The agents' I/O and the per-place lock that answers and sends hold. One
 /// per engine (`Ctx::agents`).
 pub struct Agents {
@@ -459,15 +529,15 @@ pub struct Agents {
     /// read decides (`prompt::composer_empty`). Every act of the host that
     /// types or presses into the lane drops the record first; a capture that
     /// shows the box empty makes a new one.
-    seen_empty: Mutex<Vec<SeenEmpty>>,
+    seen_empty: Mutex<Empties>,
 }
 
 impl Agents {
     pub fn new(io: Arc<dyn AgentIo>) -> Agents {
-        Agents { io, locks: Mutex::new(HashMap::new()), switched: Mutex::new(Vec::new()), seen_empty: Mutex::new(Vec::new()) }
+        Agents { io, locks: Mutex::new(HashMap::new()), switched: Mutex::new(Vec::new()), seen_empty: Mutex::new(Empties { recs: Vec::new(), gens: HashMap::new(), next: 0 }) }
     }
 
-    fn empties(&self) -> std::sync::MutexGuard<'_, Vec<SeenEmpty>> {
+    fn empties(&self) -> std::sync::MutexGuard<'_, Empties> {
         self.seen_empty.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -475,28 +545,35 @@ impl Agents {
     /// last client activity, read now. `None` for a lane that is not Claude's,
     /// when tmux cannot say (a session that shares its windows: [`AgentIo::
     /// terminal_activity`]), and when a client was active within
-    /// [`QUIET_SECS`] — a record then cannot be made.
-    fn quiet_baseline(&self, lane: &Lane) -> Option<u64> {
+    /// [`QUIET_SECS`] — a record then cannot be made. The generation is read
+    /// first, so a host act that starts after it, however soon, is seen.
+    fn quiet_baseline(&self, lane: &Lane) -> Option<Baseline> {
         if lane.harness != provider::CLAUDE.id {
             return None;
         }
-        let b = self.io.terminal_activity(lane).ok()?;
-        ((b as i64) + QUIET_SECS < worktrees_core::sysclock::now_epoch()).then_some(b)
+        let gen = self.empties().gen(&lane.session);
+        let activity = self.io.terminal_activity(lane).ok()?;
+        ((activity as i64) + QUIET_SECS < worktrees_core::sysclock::now_epoch()).then_some(Baseline { activity, gen })
     }
 
     /// Remember that `lane`'s composer was seen empty on a capture taken
-    /// after `baseline` was read.
-    fn note_empty(&self, lane: &Lane, baseline: u64) {
-        let mut recs = self.empties();
-        recs.retain(|r| !(r.pane == lane.pane && r.session == lane.session));
-        recs.push(SeenEmpty { pane: lane.pane.clone(), session: lane.session.clone(), baseline, at_ms: now_ms() });
-        let over = recs.len().saturating_sub(32);
-        recs.drain(..over);
+    /// after `baseline` was read — unless a host act moved the session's
+    /// generation since (it is then the act's to say), which answers `false`.
+    fn note_empty(&self, lane: &Lane, baseline: Baseline) -> bool {
+        let mut e = self.empties();
+        if e.gen(&lane.session) != baseline.gen {
+            return false;
+        }
+        e.recs.retain(|r| !(r.pane == lane.pane && r.session == lane.session));
+        e.recs.push(SeenEmpty { pane: lane.pane.clone(), session: lane.session.clone(), baseline: baseline.activity, at_ms: now_ms() });
+        let over = e.recs.len().saturating_sub(32);
+        e.recs.drain(..over);
+        true
     }
 
     /// [`Agents::note_empty`] when `screen`, captured after `baseline` was
     /// read, shows `lane` at no prompt with its composer empty.
-    fn note_if_empty(&self, lane: &Lane, baseline: Option<u64>, screen: &str) {
+    fn note_if_empty(&self, lane: &Lane, baseline: Option<Baseline>, screen: &str) {
         if let Some(b) = baseline {
             if read_any(lane.harness, screen).is_none() && prompt::composer_empty(lane.harness, screen) == Some(true) {
                 self.note_empty(lane, b);
@@ -504,22 +581,34 @@ impl Agents {
         }
     }
 
-    /// Drop the lane's record: the host is about to type or press into it.
-    fn forget_empty(&self, lane: &Lane) {
-        self.empties().retain(|r| !(r.pane == lane.pane && r.session == lane.session));
+    /// Drop the lane's record and move its session's generation.
+    fn forget_key(&self, pane: &str, session: &str) -> u64 {
+        self.empties().forget(session, |r| r.pane == pane && r.session == session)
+    }
+
+    /// [`Agents::forget_key`] for `lane`.
+    fn forget_empty(&self, lane: &Lane) -> u64 {
+        self.forget_key(&lane.pane, &lane.session)
+    }
+
+    /// Begin a host act on `lane`: see [`Acting`]. Hold it until the act's
+    /// last proof.
+    fn acting(&self, lane: &Lane) -> Acting<'_> {
+        self.forget_empty(lane);
+        Acting { agents: self, pane: lane.pane.clone(), session: lane.session.clone(), open: true }
     }
 
     /// Drop every record of tmux session `session`: its panes were respawned
     /// (`harness_restart`), which keeps their ids.
     pub(crate) fn forget_empty_in(&self, session: &str) {
-        self.empties().retain(|r| r.session != session);
+        self.empties().forget(session, |r| r.session == session);
     }
 
     /// The lane's record holds now: young, and no client has been active in
     /// its session since the baseline. Fails closed, dropping the record, on
     /// anything else — tmux unable to say included.
     fn empty_holds(&self, lane: &Lane) -> bool {
-        let found = self.empties().iter().find(|r| r.pane == lane.pane && r.session == lane.session).map(|r| (r.baseline, r.at_ms));
+        let found = self.empties().recs.iter().find(|r| r.pane == lane.pane && r.session == lane.session).map(|r| (r.baseline, r.at_ms));
         let Some((baseline, at_ms)) = found else { return false };
         let ok = now_ms().saturating_sub(at_ms) <= EMPTY_TTL_MS && self.io.terminal_activity(lane).is_ok_and(|a| a <= baseline);
         if !ok {
@@ -1125,7 +1214,7 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
         return Err(ERR_NOTES_OPEN.into());
     }
     // The keys below are the host's: the composer's record goes before them.
-    ctx.agents.forget_empty(&lane);
+    let act = ctx.agents.acting(&lane);
     // The dialog this host brought up (find_prompt admitted it beside its
     // record): an answer consumes the record, whichever choice it is.
     let switching = ctx.agents.has_switch(&lane);
@@ -1163,9 +1252,10 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
     let confirmed = confirmed(io, &lane, |now| !prompt::same_prompt(&m, now));
     forget_used(io, &lane, detail, confirmed);
     // The prompt went: a composer seen empty now renews the witness.
-    if let (true, Some(b)) = (confirmed, quiet(&lane.session)) {
+    let gen = act.finish();
+    if let (true, Some(activity)) = (confirmed, quiet(&lane.session)) {
         if let Some(screen) = io.capture(&lane) {
-            ctx.agents.note_if_empty(&lane, Some(b), &screen);
+            ctx.agents.note_if_empty(&lane, Some(Baseline { activity, gen }), &screen);
         }
     }
     Ok(json!({
@@ -1207,7 +1297,7 @@ pub(crate) fn answer_text_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: St
     let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint)?;
     harness::typed_answer_for(&lane.harness, &text)?;
     ctx.agents.forget_switch(&lane);
-    ctx.agents.forget_empty(&lane);
+    let _act = ctx.agents.acting(&lane);
     let c = m.choices.iter().find(|c| c.n == choice).ok_or(ERR_NO_CHOICE)?;
     let how = c.text.ok_or_else(|| format!("choice {choice} takes no text: answer it with agent_answer"))?;
     if let Some(why) = c.host_only.filter(|w| w.terminal_only() || (*w == HostOnly::Widens && !ctx.is_console())) {
@@ -1282,7 +1372,7 @@ pub(crate) fn answer_many_at(ctx: &Ctx, at: &Locus, choices: Vec<u32>, fingerpri
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let (lane, m, _) = find_prompt(&ctx.agents, at, &fingerprint)?;
     ctx.agents.forget_switch(&lane);
-    ctx.agents.forget_empty(&lane);
+    let _act = ctx.agents.acting(&lane);
     if !m.multi {
         return Err(ERR_NOT_MULTI.into());
     }
@@ -1483,16 +1573,17 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
         return Err(ERR_NOT_IDLE.into());
     }
     ctx.agents.forget_switch(&lane);
-    ctx.agents.forget_empty(&lane);
+    let act = ctx.agents.acting(&lane);
     let fallback = fallback.or_else(|| io.drive_fallback(&lane));
     let outcome = match &composer {
         Composer::Empty => io.deliver(at, &lane, &text)?,
         Composer::Witnessed(own) => io.deliver_over(at, &lane, &text, own)?,
     };
     // Submitted: the box was seen back and empty, on a capture after the
-    // baseline.
+    // baseline, by this act, which the place's lock kept the only one.
+    let gen = act.finish();
     if let (true, Some(b)) = (outcome.confirmed(), baseline) {
-        ctx.agents.note_empty(&lane, b);
+        ctx.agents.note_empty(&lane, Baseline { gen, ..b });
     }
     let stopped = matches!(outcome, SendOutcome::Stopped { .. } | SendOutcome::Foreign | SendOutcome::Lost { .. } | SendOutcome::Emptied { .. });
     // A send that stopped is not a send: no stamp, and `ok: false` makes the
@@ -1582,7 +1673,7 @@ impl Composer {
 /// the text and it is Claude's own — a suggestion in a style the reader does
 /// not know. Otherwise it is someone's draft ([`ERR_MID_INPUT`]). No box at
 /// all is [`ERR_NO_COMPOSER`], witness or not.
-fn composer_check(agents: &Agents, lane: &Lane, screen: &str, baseline: Option<u64>) -> Result<Composer, String> {
+fn composer_check(agents: &Agents, lane: &Lane, screen: &str, baseline: Option<Baseline>) -> Result<Composer, String> {
     match prompt::composer_empty(lane.harness, screen) {
         Some(true) => {
             if let Some(b) = baseline {
@@ -1703,12 +1794,13 @@ pub(crate) fn command_at(ctx: &Ctx, at: &Locus, session: String, name: String, a
     // taken the same way either way, so the screen it was typed on says which.
     let busy = shell && composer.turn_shown(&lane, &screen) == Some(prompt::TurnShown::Running);
     ctx.agents.forget_switch(&lane);
-    ctx.agents.forget_empty(&lane);
+    let act = ctx.agents.acting(&lane);
     let outcome = io.command(&lane, &line, &name)?;
     stamp_send(ctx, at, &lane);
     let after = io.capture(&lane);
+    let gen = act.finish();
     if let (true, Some(screen)) = (outcome.confirmed(), after.as_deref()) {
-        ctx.agents.note_if_empty(&lane, baseline, screen);
+        ctx.agents.note_if_empty(&lane, baseline.map(|b| Baseline { gen, ..b }), screen);
     }
     let opened = after.as_deref().and_then(|s| read_any(lane.harness, s));
     let queued = outcome == SendOutcome::Queued || (busy && outcome.confirmed());
@@ -1979,8 +2071,9 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     // A mark already on screen is an earlier turn's: only a new one proves.
     let marked_before = prompt::interrupted_shown(lane.harness, &screen);
     ctx.agents.forget_switch(&lane);
-    // Esc can put a message Claude had not answered back in its box.
-    ctx.agents.forget_empty(&lane);
+    // Esc can put a message Claude had not answered back in its box, as
+    // late as the stop's last proof.
+    let _act = ctx.agents.acting(&lane);
     io.press(&lane, Key::Escape)?;
     stamp_send(ctx, at, &lane);
     // Claude 2.1.332 REWINDS a message it has not answered yet: Esc takes it
@@ -3081,6 +3174,10 @@ mod tests {
         /// A Codex lane on its own app-server: what its thread says, the
         /// requests it replays, and every act asked of it.
         drive: Mutex<Option<Drive>>,
+        /// Run once, by the next capture, after it has read the screen it
+        /// answers and before it answers it: another act landing between a
+        /// read's capture and what the read does with it.
+        hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     #[derive(Default)]
@@ -3142,17 +3239,24 @@ mod tests {
                     None => {}
                 }
             }
-            let panes = self.panes.lock().unwrap();
-            let p = panes.get(&lane.session)?;
-            if let Some((now, _)) = &p.queue {
-                return Some(now.clone());
+            let shown = {
+                let panes = self.panes.lock().unwrap();
+                let p = panes.get(&lane.session)?;
+                match &p.queue {
+                    Some((now, _)) => now.clone(),
+                    None => match (p.answered, p.moved, p.swap) {
+                        (true, _, _) => p.after,
+                        (false, true, Some(s)) => s,
+                        _ => p.screens[p.hl.min(p.screens.len() - 1)],
+                    }
+                    .to_string(),
+                }
+            };
+            let hook = self.hook.lock().unwrap().take();
+            if let Some(h) = hook {
+                h();
             }
-            Some(match (p.answered, p.moved, p.swap) {
-                (true, _, _) => p.after,
-                (false, true, Some(s)) => s,
-                _ => p.screens[p.hl.min(p.screens.len() - 1)],
-            }
-            .to_string())
+            Some(shown)
         }
         fn press(&self, lane: &Lane, key: Key) -> Result<(), String> {
             self.keys.lock().unwrap().push(key);
@@ -5515,6 +5619,59 @@ mod tests {
     /// entry, nothing after it (`stop-restore/rewind-transcript.jsonl`).
     fn said_line(text: &str) -> Vec<String> {
         vec![json!({"type": "user", "uuid": "8fbdb043", "parentUuid": "50077818", "timestamp": "2026-11-25T21:37:52.895Z", "message": {"role": "user", "content": text}}).to_string()]
+    }
+
+    /// `agent_prompt` holds no lock. A stop lands between its capture and
+    /// its record: Esc takes the person's unanswered message back into the
+    /// box (2.1.332's rewind), and the transcript cannot prove it, so the
+    /// stop stays `unconfirmed` and the text stays. The read's capture still
+    /// shows the box empty, but a host act moved the session's generation
+    /// since its baseline, so it records nothing, and the next send refuses
+    /// the person's text instead of pasting over it.
+    #[test]
+    fn a_read_does_not_record_a_box_a_stop_refilled_in_its_window() {
+        let mut f = Fake::with(vec![("claude", "repo-lane", script(restore332!("before-esc.e.txt"), vec![unmarked(restore332!("after-esc.e.txt"))]))]);
+        f.transcript = said_line("something else entirely");
+        let fake = Arc::new(f);
+        let (ctx, repo) = setup("witness-toctou", fake.clone());
+        *fake.clients.lock().unwrap() = Some(100);
+        assert_eq!(prompt::composer_empty("claude", restore332!("before-esc.e.txt")), Some(true), "the read's capture shows the box empty");
+        let (stop_ctx, stop_repo) = (ctx.clone(), repo.clone());
+        let stopped: Arc<Mutex<Option<Value>>> = Arc::default();
+        let seen = stopped.clone();
+        *fake.hook.lock().unwrap() = Some(Box::new(move || {
+            *seen.lock().unwrap() = Some(agent_interrupt(&stop_ctx, stop_repo, "lane".into()).unwrap());
+        }));
+        agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+        let v = stopped.lock().unwrap().take().expect("the stop ran inside the read");
+        assert_eq!((v["unconfirmed"].clone(), fake.keys()), (json!(true), vec![Key::Escape]), "{v}");
+        let got = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), "please also run the linter".into());
+        assert_eq!(got, Err(ERR_MID_INPUT.to_string()));
+        assert!(fake.delivered.lock().unwrap().is_empty() && fake.delivered_over.lock().unwrap().is_empty(), "nothing typed over the person's text");
+    }
+
+    /// The other half of that window: a read whose baseline is taken after
+    /// an act began, and whose capture beat the act's effect to the screen,
+    /// may record — and the act's end takes the record with it.
+    #[test]
+    fn an_act_ends_by_dropping_what_a_read_recorded_during_it() {
+        let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
+        *fake.clients.lock().unwrap() = Some(100);
+        let agents = Agents::new(fake.clone());
+        let lane = fake.lanes[0].clone();
+        let empty = fx350!("empty-after-turn.e.txt");
+        let act = agents.acting(&lane);
+        let b = agents.quiet_baseline(&lane);
+        agents.note_if_empty(&lane, b, empty);
+        assert!(agents.empty_holds(&lane), "recorded in the act's generation");
+        drop(act);
+        assert!(!agents.empty_holds(&lane), "the act's end dropped it");
+        // And a baseline read before the act starts is refused outright.
+        let b = agents.quiet_baseline(&lane);
+        let gen = agents.acting(&lane).finish();
+        assert!(b.is_some_and(|b| b.gen != gen));
+        agents.note_if_empty(&lane, b, empty);
+        assert!(!agents.empty_holds(&lane), "an older generation records nothing");
     }
 
     /// A Claude 2.1.332 that REWINDS the message Esc stops (the owner's

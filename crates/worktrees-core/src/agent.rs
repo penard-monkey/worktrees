@@ -879,20 +879,32 @@ fn body_is_claudes(raw: &str) -> bool {
     false
 }
 
-/// A grey of the 256-colour palette: its greyscale ramp (232-255, which is
-/// where any neutral colour lands once a program maps it to 256 colours) and
-/// the grey of its 16 (8, bright black). Not 7 or 15: a theme may write its
-/// plain text in them.
+/// The greys Claude's themes draw their own text in, 24-bit, as measured
+/// (`claude-screen/2.1.351/themes/`, the README there): 95 is light and
+/// light-daltonized's placeholder and suggestion, 168 the dark themes'
+/// inactive text (2.1.351), 153 and 80 their inactive and subtle text in
+/// 2.1.314. The placeholder of every other theme is dim, or SGR 90
+/// (light-ansi). Every theme types a draft in the default foreground.
+const CLAUDE_GREYS: [u32; 4] = [80, 95, 153, 168];
+/// How far a channel may be from a measured grey, and the channels from each
+/// other: less than one step of the 256-colour ramp (about 10).
+const GREY_TOLERANCE: u32 = 6;
+
+/// A grey of the 256-colour palette that Claude draws its own text in: the
+/// ramp's 238-249, where [`CLAUDE_GREYS`] land once mapped to 256 colours
+/// (239, 240, 246, 248; measured 240 and 248), one step either side; and 8,
+/// bright black, which is SGR 90's colour. Not the ramp's dark or light ends,
+/// where a theme's near-black or near-white text would land, and not 7 or
+/// 15, which a theme may write plain text in.
 fn grey_256(n: u32) -> bool {
-    n == 8 || (232..=255).contains(&n)
+    n == 8 || (238..=249).contains(&n)
 }
 
-/// A grey 24-bit colour: its channels within 8 of each other, and no darker
-/// or lighter than the 256-colour ramp (8 to 238), so a theme's black or
-/// white text is not one.
+/// A 24-bit colour that is one of [`CLAUDE_GREYS`], within
+/// [`GREY_TOLERANCE`]: neutral, and near a measured level.
 fn grey_rgb(r: u32, g: u32, b: u32) -> bool {
     let (lo, hi) = (r.min(g).min(b), r.max(g).max(b));
-    hi - lo <= 8 && lo >= 8 && hi <= 238
+    hi - lo <= GREY_TOLERANCE && CLAUDE_GREYS.iter().any(|&v| lo + GREY_TOLERANCE >= v && hi <= v + GREY_TOLERANCE)
 }
 
 /// Fold one SGR parameter string (`2`, `0`, `38;5;244`, `1;7`, `38:2::200;2;2`)
@@ -1545,7 +1557,7 @@ mod tests {
         assert_eq!(draft_from_screen(fx350!("suggestion-2.1.348-live.txt")).as_deref(), Some("yeah deploy it"));
         // Every spelling of a grey: the 256-colour ramp and its grey 8, bright
         // black, a neutral 24-bit colour, and the colon forms of both.
-        for grey in ["38;5;240", "38;5;246", "38;5;232", "38;5;255", "38;5;8", "90", "38;2;153;153;153", "38;2;102;104;102", "38:5:244", "38:2::153:153:153", "38:2:80:80:80"] {
+        for grey in ["38;5;240", "38;5;246", "38;5;248", "38;5;238", "38;5;249", "38;5;8", "90", "38;2;95;95;95", "38;2;168;168;168", "38;2;153;153;153", "38;2;98;100;98", "38:5:244", "38:2::153:153:153", "38:2:80:80:80"] {
             let screen = format!("─────\n\u{1b}[39m❯\u{a0}\u{1b}[{grey}myeah deploy it\u{1b}[39m\n─────\n");
             assert_eq!(draft_from_screen(&screen), None, "{grey}");
             assert_eq!(composer_text(&screen).as_deref(), Some(""), "{grey}");
@@ -1557,7 +1569,7 @@ mod tests {
     /// set on the prompt char while a turn runs is reset before the text.
     #[test]
     fn a_coloured_or_default_typed_draft_is_still_a_draft() {
-        for colour in ["39", "38;5;153", "38;5;231", "38;5;16", "38;5;7", "37", "97", "38;2;0;0;0", "38;2;255;255;255", "38;2;200;2;2", "38;2;153;153;170", "38:5:153"] {
+        for colour in ["39", "38;5;153", "38;5;231", "38;5;16", "38;5;7", "37", "97", "38;5;232", "38;5;237", "38;5;250", "38;5;255", "38;2;0;0;0", "38;2;255;255;255", "38;2;20;20;20", "38;2;120;120;120", "38;2;230;230;230", "38;2;200;2;2", "38;2;153;153;170", "38;2;102;104;102", "38:5:153"] {
             let screen = format!("─────\n\u{1b}[39m❯\u{a0}\u{1b}[{colour}m/clear now\u{1b}[39m\n─────\n");
             assert_eq!(draft_from_screen(&screen).as_deref(), Some("/clear now"), "{colour}");
         }
@@ -1593,6 +1605,47 @@ mod tests {
             assert_eq!(draft_from_screen(screen).as_deref(), want, "{name}");
             let bare = want.map_or(String::new(), |w| w.chars().filter(|c| !c.is_whitespace()).collect());
             assert_eq!(composer_text(screen), Some(bare), "{name}");
+        }
+    }
+
+    /// Every one of Claude 2.1.351's seven themes, in 256 colours (inside
+    /// tmux, as worktrees runs it) and in 24-bit colour (`2.1.351/themes/`):
+    /// no theme's typed text reads as Claude's own, and every theme's
+    /// placeholder does — dim in the dark themes, 240 or `95;95;95` in the
+    /// light ones, SGR 90 in light-ansi.
+    #[test]
+    fn no_themes_typed_text_reads_as_claudes_own() {
+        macro_rules! theme {
+            ($t:literal, $depth:literal) => {
+                (
+                    concat!($t, "-", $depth),
+                    include_str!(concat!("../tests/fixtures/claude-screen/2.1.351/themes/", $t, "-", $depth, "-idle.e.txt")),
+                    include_str!(concat!("../tests/fixtures/claude-screen/2.1.351/themes/", $t, "-", $depth, "-typed.e.txt")),
+                )
+            };
+        }
+        let themes = [
+            theme!("auto", "256"),
+            theme!("auto", "24bit"),
+            theme!("dark", "256"),
+            theme!("dark", "24bit"),
+            theme!("light", "256"),
+            theme!("light", "24bit"),
+            theme!("dark-daltonized", "256"),
+            theme!("dark-daltonized", "24bit"),
+            theme!("light-daltonized", "256"),
+            theme!("light-daltonized", "24bit"),
+            theme!("dark-ansi", "256"),
+            theme!("dark-ansi", "24bit"),
+            theme!("light-ansi", "256"),
+            theme!("light-ansi", "24bit"),
+        ];
+        for (name, idle, typed) in themes {
+            assert!(prompt_box_on_screen(idle) && prompt_box_on_screen(typed), "{name}");
+            assert_eq!(draft_from_screen(typed).as_deref(), Some("hello typed draft"), "{name}: the typed draft");
+            assert_eq!(composer_text(typed).as_deref(), Some("hellotypeddraft"), "{name}");
+            assert_eq!(draft_from_screen(idle), None, "{name}: the placeholder is Claude's");
+            assert_eq!(composer_text(idle).as_deref(), Some(""), "{name}");
         }
     }
 
