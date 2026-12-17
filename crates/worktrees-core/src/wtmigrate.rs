@@ -866,8 +866,9 @@ fn replace(r: &McpRow, riverpup_bin: Option<&Path>) -> Result<(), String> {
             }
         }
         Harness::Pi => {
-            let pi = crate::pimodels::pi_bin().ok_or("pi is not installed")?;
-            let pi = pi.to_string_lossy();
+            // The pi `pi mcp --install` would run (its status), spawned through
+            // the one builder (pimcp's `run`).
+            let pi = crate::pimcp::status().pi_bin.ok_or("pi is not installed")?;
             if r.add {
                 let bin = &args_tail[1];
                 run_checked(|v| crate::pimcp::run_pi(&pi, v), &crate::pimcp::add_args(bin, r.mutations))?;
