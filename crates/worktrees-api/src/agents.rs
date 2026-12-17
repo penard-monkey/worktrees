@@ -313,6 +313,14 @@ pub trait AgentIo: Send + Sync {
     /// Type `text` into the lane's empty composer and submit it, the
     /// harness's way.
     fn deliver(&self, at: &Locus, lane: &Lane, text: &str) -> Result<SendOutcome, String>;
+    /// [`AgentIo::deliver`] into a Claude composer that shows `own`, text the
+    /// keystroke witness ([`Agents::empty_holds`]) proved Claude drew itself:
+    /// before its first paste the box may show exactly that, whitespace aside
+    /// (`prompt::feed_claude_over`), and nothing else. Every other proof stays.
+    fn deliver_over(&self, at: &Locus, lane: &Lane, text: &str, own: &str) -> Result<SendOutcome, String> {
+        let _ = own;
+        self.deliver(at, lane, text)
+    }
     /// The end of the lane's transcript, as lines.
     fn transcript(&self, at: &Locus, lane: &Lane) -> Result<Vec<String>, String>;
     /// What the lane's Claude asked permission for, oldest first, as its
@@ -338,10 +346,12 @@ pub trait AgentIo: Send + Sync {
     /// harness's way.
     fn command(&self, lane: &Lane, line: &str, name: &str) -> Result<SendOutcome, String>;
     /// When a client last attached to or typed in the lane's session
-    /// (`#{session_activity}`, epoch seconds; `tmux::terminal_activity`): a
-    /// key at the user's terminal or the app's own pty moves it, and
-    /// `send-keys` and `paste-buffer` from this host do not. `Err` when tmux
-    /// cannot say.
+    /// (`#{session_activity}`, epoch seconds; `tmux::pane_activity`): a key,
+    /// a wheel, a click or a focus report at the user's terminal or the app's
+    /// own pty moves it, and `send-keys` and `paste-buffer` from this host do
+    /// not. `Err` when tmux cannot say, and when the lane's pane is shared
+    /// with another session (a grouped session, a linked window), whose
+    /// clients' keys reach the pane and move only THAT session's activity.
     fn terminal_activity(&self, lane: &Lane) -> Result<u64, String>;
     fn sleep(&self, ms: u64);
     /// The lane's own Codex app-server, when worktrees drives the lane through
@@ -411,6 +421,96 @@ struct Switched {
 /// A record older than this is stale (host-only).
 const SWITCH_TTL_MS: u64 = 120_000;
 
+/// What the host knows about a Claude composer it saw EMPTY: which pane,
+/// which session, and the newest client activity (`#{session_activity}`) read
+/// BEFORE the capture that showed it empty. See [`Agents::seen_empty`].
+struct SeenEmpty {
+    pane: String,
+    session: String,
+    baseline: u64,
+    at_ms: u64,
+}
+
+/// A [`SeenEmpty`] older than this is stale. The activity check is what makes
+/// it sound; the age only bounds what nothing on the host can see, a server
+/// restart reusing the pane's id or another program's `send-keys`.
+const EMPTY_TTL_MS: u64 = 30 * 60_000;
+
+/// A baseline is taken only when no client was active for this many whole
+/// seconds before it: a key that recent may not be drawn yet, and the capture
+/// that follows the read would miss it. Claude echoes a key in milliseconds.
+const QUIET_SECS: i64 = 2;
+
+/// What a capture that may prove a composer empty is measured against, read
+/// BEFORE it ([`Agents::quiet_baseline`]): the session's newest client
+/// activity, and its generation of host acts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Baseline {
+    activity: u64,
+    gen: u64,
+}
+
+/// [`Agents::seen_empty`]: the records, and per tmux session the generation
+/// of host acts. A host act (an answer's keys, a send, a command, a stop)
+/// moves its session's generation as it starts and again as it ends
+/// ([`Acting`]); a record whose baseline was read in an older generation is
+/// not kept ([`Agents::note_empty`]). That is what stops a read that holds no
+/// lock (`agent_prompt`) from recording a box it captured before the act, or
+/// before the act's effect was drawn, once the act has put text in it — the
+/// host's own keys move no `session_activity`. By session, not pane: a
+/// restart drops a session's records whatever its panes. A generation comes
+/// from one counter that only grows, so no value is ever reused.
+struct Empties {
+    recs: Vec<SeenEmpty>,
+    gens: HashMap<String, u64>,
+    next: u64,
+}
+
+impl Empties {
+    fn gen(&self, session: &str) -> u64 {
+        self.gens.get(session).copied().unwrap_or(0)
+    }
+
+    /// Drop the records `drop` names and move `session`'s generation.
+    fn forget(&mut self, session: &str, drop: impl Fn(&SeenEmpty) -> bool) -> u64 {
+        self.recs.retain(|r| !drop(r));
+        self.next += 1;
+        self.gens.insert(session.to_string(), self.next);
+        self.next
+    }
+}
+
+/// A host act that types or presses into a lane, from before its first key
+/// to after its last proof ([`Agents::acting`]): it forgets the lane's
+/// record and moves the generation as it starts, and again as it ends
+/// (dropped, or [`Acting::finish`]), so a record a concurrent read made in
+/// between — from a capture taken before the act's effect was drawn — does
+/// not outlive it.
+#[must_use = "an act that is not held forgets nothing as it ends"]
+struct Acting<'a> {
+    agents: &'a Agents,
+    pane: String,
+    session: String,
+    open: bool,
+}
+
+impl Acting<'_> {
+    /// End the act now: forget again, and answer the generation a record
+    /// this act makes afterwards (a send's renewal) is measured in.
+    fn finish(mut self) -> u64 {
+        self.open = false;
+        self.agents.forget_key(&self.pane, &self.session)
+    }
+}
+
+impl Drop for Acting<'_> {
+    fn drop(&mut self) {
+        if self.open {
+            self.agents.forget_key(&self.pane, &self.session);
+        }
+    }
+}
+
 /// The agents' I/O and the per-place lock that answers and sends hold. One
 /// per engine (`Ctx::agents`).
 pub struct Agents {
@@ -419,11 +519,102 @@ pub struct Agents {
     /// The "Switch model?" dialogs this host brought up with `s`, in memory
     /// only: a serve restart forgets them, and the dialog is then host-only.
     switched: Mutex<Vec<Switched>>,
+    /// The keystroke witness of Claude's composer: where the host last saw it
+    /// EMPTY, in memory only. While no client has typed in the session since
+    /// (`#{session_activity}` has not moved: a key, a wheel, a click or a
+    /// focus report from any attached client moves it, and the host's own
+    /// `send-keys`/`paste-buffer` do not), nobody has typed into the box, so
+    /// whatever it shows is Claude's own drawing and a send may paste over
+    /// it ([`Agents::empty_holds`]). Without a record that holds, the screen
+    /// read decides (`prompt::composer_empty`). Every act of the host that
+    /// types or presses into the lane drops the record first; a capture that
+    /// shows the box empty makes a new one.
+    seen_empty: Mutex<Empties>,
 }
 
 impl Agents {
     pub fn new(io: Arc<dyn AgentIo>) -> Agents {
-        Agents { io, locks: Mutex::new(HashMap::new()), switched: Mutex::new(Vec::new()) }
+        Agents { io, locks: Mutex::new(HashMap::new()), switched: Mutex::new(Vec::new()), seen_empty: Mutex::new(Empties { recs: Vec::new(), gens: HashMap::new(), next: 0 }) }
+    }
+
+    fn empties(&self) -> std::sync::MutexGuard<'_, Empties> {
+        self.seen_empty.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The baseline for a capture about to be taken of `lane`: the session's
+    /// last client activity, read now. `None` for a lane that is not Claude's,
+    /// when tmux cannot say (a session that shares its windows: [`AgentIo::
+    /// terminal_activity`]), and when a client was active within
+    /// [`QUIET_SECS`] — a record then cannot be made. The generation is read
+    /// first, so a host act that starts after it, however soon, is seen.
+    fn quiet_baseline(&self, lane: &Lane) -> Option<Baseline> {
+        if lane.harness != provider::CLAUDE.id {
+            return None;
+        }
+        let gen = self.empties().gen(&lane.session);
+        let activity = self.io.terminal_activity(lane).ok()?;
+        ((activity as i64) + QUIET_SECS < worktrees_core::sysclock::now_epoch()).then_some(Baseline { activity, gen })
+    }
+
+    /// Remember that `lane`'s composer was seen empty on a capture taken
+    /// after `baseline` was read — unless a host act moved the session's
+    /// generation since (it is then the act's to say), which answers `false`.
+    fn note_empty(&self, lane: &Lane, baseline: Baseline) -> bool {
+        let mut e = self.empties();
+        if e.gen(&lane.session) != baseline.gen {
+            return false;
+        }
+        e.recs.retain(|r| !(r.pane == lane.pane && r.session == lane.session));
+        e.recs.push(SeenEmpty { pane: lane.pane.clone(), session: lane.session.clone(), baseline: baseline.activity, at_ms: now_ms() });
+        let over = e.recs.len().saturating_sub(32);
+        e.recs.drain(..over);
+        true
+    }
+
+    /// [`Agents::note_empty`] when `screen`, captured after `baseline` was
+    /// read, shows `lane` at no prompt with its composer empty.
+    fn note_if_empty(&self, lane: &Lane, baseline: Option<Baseline>, screen: &str) {
+        if let Some(b) = baseline {
+            if read_any(lane.harness, screen).is_none() && prompt::composer_empty(lane.harness, screen) == Some(true) {
+                self.note_empty(lane, b);
+            }
+        }
+    }
+
+    /// Drop the lane's record and move its session's generation.
+    fn forget_key(&self, pane: &str, session: &str) -> u64 {
+        self.empties().forget(session, |r| r.pane == pane && r.session == session)
+    }
+
+    /// [`Agents::forget_key`] for `lane`.
+    fn forget_empty(&self, lane: &Lane) -> u64 {
+        self.forget_key(&lane.pane, &lane.session)
+    }
+
+    /// Begin a host act on `lane`: see [`Acting`]. Hold it until the act's
+    /// last proof.
+    fn acting(&self, lane: &Lane) -> Acting<'_> {
+        self.forget_empty(lane);
+        Acting { agents: self, pane: lane.pane.clone(), session: lane.session.clone(), open: true }
+    }
+
+    /// Drop every record of tmux session `session`: its panes were respawned
+    /// (`harness_restart`), which keeps their ids.
+    pub(crate) fn forget_empty_in(&self, session: &str) {
+        self.empties().forget(session, |r| r.session == session);
+    }
+
+    /// The lane's record holds now: young, and no client has been active in
+    /// its session since the baseline. Fails closed, dropping the record, on
+    /// anything else — tmux unable to say included.
+    fn empty_holds(&self, lane: &Lane) -> bool {
+        let found = self.empties().recs.iter().find(|r| r.pane == lane.pane && r.session == lane.session).map(|r| (r.baseline, r.at_ms));
+        let Some((baseline, at_ms)) = found else { return false };
+        let ok = now_ms().saturating_sub(at_ms) <= EMPTY_TTL_MS && self.io.terminal_activity(lane).is_ok_and(|a| a <= baseline);
+        if !ok {
+            self.forget_empty(lane);
+        }
+        ok
     }
 
     fn switches(&self) -> std::sync::MutexGuard<'_, Vec<Switched>> {
@@ -681,6 +872,7 @@ pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
             }
             continue;
         }
+        let baseline = ctx.agents.quiet_baseline(&lane);
         let Some(screen) = io.capture(&lane) else { continue };
         if let Some((m, detail)) = read_lane(&ctx.agents, &lane, &screen) {
             let mut v = json!({
@@ -735,6 +927,7 @@ pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
             }
             return Ok(v);
         }
+        ctx.agents.note_if_empty(&lane, baseline, &screen);
         seen.push((lane, screen));
     }
     let a = io.activity(at);
@@ -996,15 +1189,19 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
     // the quiet check after `s` sees it. Read after the proof, a saving
     // Enter pressed in the gap would already be in the baseline. A tie with
     // the current second cannot be told apart: no baseline then.
-    let before: Vec<(String, u64)> = io
+    // The same read is the composer witness's baseline, which also needs the
+    // terminal quiet for `QUIET_SECS` (`Agents::quiet_baseline`).
+    let read: Vec<(String, u64, i64)> = io
         .lanes(at)
         .into_iter()
         .filter(|l| l.harness == provider::CLAUDE.id)
         .filter_map(|l| {
-            let b = io.terminal_activity(&l).ok().filter(|b| (*b as i64) < worktrees_core::sysclock::now_epoch())?;
-            Some((l.session, b))
+            let b = io.terminal_activity(&l).ok()?;
+            Some((l.session, b, worktrees_core::sysclock::now_epoch()))
         })
         .collect();
+    let before: Vec<(String, u64)> = read.iter().filter(|(_, b, now)| (*b as i64) < *now).map(|(s, b, _)| (s.clone(), *b)).collect();
+    let quiet = |session: &str| read.iter().find(|(s, b, now)| s == session && (*b as i64) + QUIET_SECS < *now).map(|(_, b, _)| *b);
     let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint)?;
     let c = m.choices.iter().find(|c| c.n == choice).ok_or(ERR_NO_CHOICE)?;
     if let Some(why) = refused(io, ctx, &lane, &m, c) {
@@ -1016,6 +1213,8 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
     if prompt::notes_open(&m) {
         return Err(ERR_NOTES_OPEN.into());
     }
+    // The keys below are the host's: the composer's record goes before them.
+    let act = ctx.agents.acting(&lane);
     // The dialog this host brought up (find_prompt admitted it beside its
     // record): an answer consumes the record, whichever choice it is.
     let switching = ctx.agents.has_switch(&lane);
@@ -1052,6 +1251,13 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
     }
     let confirmed = confirmed(io, &lane, |now| !prompt::same_prompt(&m, now));
     forget_used(io, &lane, detail, confirmed);
+    // The prompt went: a composer seen empty now renews the witness.
+    let gen = act.finish();
+    if let (true, Some(activity)) = (confirmed, quiet(&lane.session)) {
+        if let Some(screen) = io.capture(&lane) {
+            ctx.agents.note_if_empty(&lane, Some(Baseline { activity, gen }), &screen);
+        }
+    }
     Ok(json!({
         "answered": true,
         "confirmed": confirmed,
@@ -1091,6 +1297,7 @@ pub(crate) fn answer_text_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: St
     let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint)?;
     harness::typed_answer_for(&lane.harness, &text)?;
     ctx.agents.forget_switch(&lane);
+    let _act = ctx.agents.acting(&lane);
     let c = m.choices.iter().find(|c| c.n == choice).ok_or(ERR_NO_CHOICE)?;
     let how = c.text.ok_or_else(|| format!("choice {choice} takes no text: answer it with agent_answer"))?;
     if let Some(why) = c.host_only.filter(|w| w.terminal_only() || (*w == HostOnly::Widens && !ctx.is_console())) {
@@ -1165,6 +1372,7 @@ pub(crate) fn answer_many_at(ctx: &Ctx, at: &Locus, choices: Vec<u32>, fingerpri
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let (lane, m, _) = find_prompt(&ctx.agents, at, &fingerprint)?;
     ctx.agents.forget_switch(&lane);
+    let _act = ctx.agents.acting(&lane);
     if !m.multi {
         return Err(ERR_NOT_MULTI.into());
     }
@@ -1354,21 +1562,29 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
             Err(e) => fallback = Some(format!("its app-server did not take the message ({e}), so it was typed into the terminal")),
         }
     }
+    // The witness's baseline, read BEFORE the capture it vouches for.
+    let baseline = ctx.agents.quiet_baseline(&lane);
     let screen = io.capture(&lane).ok_or_else(|| format!("could not read the agent's screen in {session}"))?;
     if read_any(lane.harness, &screen).is_some() {
         return Err(ERR_PROMPT_UP.into());
     }
-    match prompt::composer_empty(lane.harness, &screen) {
-        Some(true) => {}
-        Some(false) => return Err(ERR_MID_INPUT.into()),
-        None => return Err(ERR_NO_COMPOSER.into()),
-    }
-    if idle_only && prompt::turn_shown(lane.harness, &screen) != Some(prompt::TurnShown::Idle) {
+    let composer = composer_check(&ctx.agents, &lane, &screen, baseline)?;
+    if idle_only && composer.turn_shown(&lane, &screen) != Some(prompt::TurnShown::Idle) {
         return Err(ERR_NOT_IDLE.into());
     }
     ctx.agents.forget_switch(&lane);
+    let act = ctx.agents.acting(&lane);
     let fallback = fallback.or_else(|| io.drive_fallback(&lane));
-    let outcome = io.deliver(at, &lane, &text)?;
+    let outcome = match &composer {
+        Composer::Empty => io.deliver(at, &lane, &text)?,
+        Composer::Witnessed(own) => io.deliver_over(at, &lane, &text, own)?,
+    };
+    // Submitted: the box was seen back and empty, on a capture after the
+    // baseline, by this act, which the place's lock kept the only one.
+    let gen = act.finish();
+    if let (true, Some(b)) = (outcome.confirmed(), baseline) {
+        ctx.agents.note_empty(&lane, Baseline { gen, ..b });
+    }
     let stopped = matches!(outcome, SendOutcome::Stopped { .. } | SendOutcome::Foreign | SendOutcome::Lost { .. } | SendOutcome::Emptied { .. });
     // A send that stopped is not a send: no stamp, and `ok: false` makes the
     // audit record it as `err`.
@@ -1425,6 +1641,54 @@ fn fed(stop: prompt::FeedStop, pasted: usize, total: usize, session: &str) -> Re
         Paste(e) => format!("pasting failed ({e})"),
     };
     Ok(SendOutcome::Stopped { pasted, total, why })
+}
+
+/// What [`composer_check`] found in the lane's composer.
+enum Composer {
+    /// Empty, by the screen read.
+    Empty,
+    /// The read takes what it shows for someone's draft, and the keystroke
+    /// witness holds: nobody typed it, so it is Claude's own drawing. The
+    /// box's text, whitespace removed (`agent::composer_text`).
+    Witnessed(String),
+}
+
+impl Composer {
+    /// What `screen` says of the turn: a witnessed box's text is no draft.
+    fn turn_shown(&self, lane: &Lane, screen: &str) -> Option<prompt::TurnShown> {
+        match self {
+            Composer::Empty => prompt::turn_shown(lane.harness, screen),
+            Composer::Witnessed(_) => prompt::turn_shown_over(lane.harness, screen),
+        }
+    }
+}
+
+/// The empty-composer check of every path that types into a composer
+/// (`agent_send`, `agent_command` and its `!` line, `idea_send`, the wake
+/// lines), on `screen`, captured after `baseline` was read
+/// ([`Agents::quiet_baseline`]). The screen read goes first: an empty box is
+/// [`Composer::Empty`], and renews the witness. Where it sees text, the
+/// witness decides ([`Agents::empty_holds`]): this host saw that Claude's box
+/// empty and no client has been active in its session since, so nobody typed
+/// the text and it is Claude's own — a suggestion in a style the reader does
+/// not know. Otherwise it is someone's draft ([`ERR_MID_INPUT`]). No box at
+/// all is [`ERR_NO_COMPOSER`], witness or not.
+fn composer_check(agents: &Agents, lane: &Lane, screen: &str, baseline: Option<Baseline>) -> Result<Composer, String> {
+    match prompt::composer_empty(lane.harness, screen) {
+        Some(true) => {
+            if let Some(b) = baseline {
+                agents.note_empty(lane, b);
+            }
+            Ok(Composer::Empty)
+        }
+        Some(false) if lane.harness == provider::CLAUDE.id && agents.empty_holds(lane) => {
+            let own = agent::composer_text(screen).unwrap_or_default();
+            crate::log::log("info", &format!("agent text: {}'s composer shows {} characters no client typed since the host saw it empty: Claude's own, sent over", lane.session, own.chars().count()));
+            Ok(Composer::Witnessed(own))
+        }
+        Some(false) => Err(ERR_MID_INPUT.into()),
+        None => Err(ERR_NO_COMPOSER.into()),
+    }
 }
 
 /// The place's lane in `session`, or its first.
@@ -1517,23 +1781,27 @@ pub(crate) fn command_at(ctx: &Ctx, at: &Locus, session: String, name: String, a
         }
         (slash::line(cmd, args.as_deref().unwrap_or(""))?, cmd.name.clone())
     };
+    let baseline = ctx.agents.quiet_baseline(&lane);
     let screen = io.capture(&lane).ok_or_else(|| format!("could not read the agent's screen in {session}"))?;
     if read_any(lane.harness, &screen).is_some() {
         return Err(ERR_PROMPT_UP.into());
     }
-    match prompt::composer_empty(lane.harness, &screen) {
-        Some(true) => {}
-        Some(false) => return Err(ERR_MID_INPUT.into()),
-        None => return Err(ERR_NO_COMPOSER.into()),
-    }
+    // Witnessed or empty, the line is pasted at once, and `command_ready`
+    // proves the box holds exactly it before Enter.
+    let composer = composer_check(&ctx.agents, &lane, &screen, baseline)?;
     // A shell line sent while a turn runs is QUEUED and runs as one when the
     // turn ends (2.1.346, `claude-screen/2.1.346/bang/`); Claude draws it
     // taken the same way either way, so the screen it was typed on says which.
-    let busy = shell && prompt::turn_shown(lane.harness, &screen) == Some(prompt::TurnShown::Running);
+    let busy = shell && composer.turn_shown(&lane, &screen) == Some(prompt::TurnShown::Running);
     ctx.agents.forget_switch(&lane);
+    let act = ctx.agents.acting(&lane);
     let outcome = io.command(&lane, &line, &name)?;
     stamp_send(ctx, at, &lane);
     let after = io.capture(&lane);
+    let gen = act.finish();
+    if let (true, Some(screen)) = (outcome.confirmed(), after.as_deref()) {
+        ctx.agents.note_if_empty(&lane, baseline.map(|b| Baseline { gen, ..b }), screen);
+    }
     let opened = after.as_deref().and_then(|s| read_any(lane.harness, s));
     let queued = outcome == SendOutcome::Queued || (busy && outcome.confirmed());
     let mut v = json!({
@@ -1803,6 +2071,9 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     // A mark already on screen is an earlier turn's: only a new one proves.
     let marked_before = prompt::interrupted_shown(lane.harness, &screen);
     ctx.agents.forget_switch(&lane);
+    // Esc can put a message Claude had not answered back in its box, as
+    // late as the stop's last proof.
+    let _act = ctx.agents.acting(&lane);
     io.press(&lane, Key::Escape)?;
     stamp_send(ctx, at, &lane);
     // Claude 2.1.332 REWINDS a message it has not answered yet: Esc takes it
@@ -2405,6 +2676,68 @@ fn driven(lane: &Lane) -> bool {
     lane.harness == provider::CODEX.id && matches!(codexlane::mode(&lane.session), Some(codexlane::Mode::AppServer { .. }))
 }
 
+impl Live {
+    /// [`AgentIo::deliver`], and with `own` [`AgentIo::deliver_over`].
+    fn deliver_with(&self, at: &Locus, lane: &Lane, text: &str, own: Option<&str>) -> Result<SendOutcome, String> {
+        let pane = Self::pane(lane)?;
+        let t0 = std::time::Instant::now();
+        let sleep = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        if lane.harness == provider::CLAUDE.id {
+            // Pastes, as every other write into Claude is: bracketed, so Claude
+            // takes them as pasted text and not keystrokes. Several small ones,
+            // or it collapses the message and the agent reads it as pasted
+            // material (`prompt::feed_claude`).
+            // One size for the send: the calls and the proofs must agree on the window.
+            let size = tmux::pane_size(&pane);
+            let fed_in = prompt::feed_claude_over(
+                text,
+                size,
+                own,
+                |b| tmux::paste_batch(&pane, b),
+                || tmux::capture_styled(&pane),
+                || t0.elapsed().as_millis() as u64,
+                sleep,
+            );
+            if let Err((pasted, stop)) = fed_in {
+                return fed(stop, pasted, text.len(), &lane.session);
+            }
+            return Ok(prompt::submit_claude(
+                text,
+                size.map(|(rows, _)| rows),
+                || tmux::capture_styled(&pane),
+                || tmux::press_enter(&pane),
+                || t0.elapsed().as_millis() as u64,
+                sleep,
+            ));
+        }
+        let Locus::Place { project, slug } = at else {
+            return Err("this conversation runs Claude only".into());
+        };
+        let slug = slug.as_str();
+        let adapter = harness::by_id(lane.harness).ok_or_else(|| format!("unknown harness {}", lane.harness))?;
+        let all = PaneList::fetch().ok_or("tmux is not available")?;
+        let probes = agent::live_probes_in(Some(&all));
+        let panes = &*project.place_panes(slug, &all);
+        let scan = harness::Scan { probes: &probes, panes: Some(panes) };
+        let canonical = project.session_name(slug);
+        let path = project.place_dir(slug);
+        let exclude = exclude_for(project, slug);
+        let reading = reading_of_lane(adapter.activity(&scan, &canonical, &path), lane, adapter.provider().label)?;
+        let req = harness::SendRequest {
+            panes,
+            canonical: &canonical,
+            path: &path,
+            exclude: exclude.as_deref(),
+            typed: text,
+            reading: &reading,
+        };
+        match adapter.send(&req) {
+            Delivery::Typed { outcome, .. } => Ok(outcome),
+            Delivery::Refused(e) | Delivery::Elsewhere(e) => Err(e),
+        }
+    }
+}
+
 impl AgentIo for Live {
     fn lanes(&self, at: &Locus) -> Vec<Lane> {
         let Some(panes) = PaneList::fetch() else { return Vec::new() };
@@ -2449,65 +2782,15 @@ impl AgentIo for Live {
     }
 
     fn terminal_activity(&self, lane: &Lane) -> Result<u64, String> {
-        tmux::terminal_activity(&lane.session)
+        tmux::pane_activity(&Self::pane(lane)?, &lane.session)
     }
 
     fn deliver(&self, at: &Locus, lane: &Lane, text: &str) -> Result<SendOutcome, String> {
-        let pane = Self::pane(lane)?;
-        let t0 = std::time::Instant::now();
-        let sleep = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
-        if lane.harness == provider::CLAUDE.id {
-            // Pastes, as every other write into Claude is: bracketed, so Claude
-            // takes them as pasted text and not keystrokes. Several small ones,
-            // or it collapses the message and the agent reads it as pasted
-            // material (`prompt::feed_claude`).
-            // One size for the send: the calls and the proofs must agree on the window.
-            let size = tmux::pane_size(&pane);
-            let fed_in = prompt::feed_claude(
-                text,
-                size,
-                |b| tmux::paste_batch(&pane, b),
-                || tmux::capture_styled(&pane),
-                || t0.elapsed().as_millis() as u64,
-                sleep,
-            );
-            if let Err((pasted, stop)) = fed_in {
-                return fed(stop, pasted, text.len(), &lane.session);
-            }
-            return Ok(prompt::submit_claude(
-                text,
-                size.map(|(rows, _)| rows),
-                || tmux::capture_styled(&pane),
-                || tmux::press_enter(&pane),
-                || t0.elapsed().as_millis() as u64,
-                sleep,
-            ));
-        }
-        let Locus::Place { project, slug } = at else {
-            return Err("this conversation runs Claude only".into());
-        };
-        let slug = slug.as_str();
-        let adapter = harness::by_id(lane.harness).ok_or_else(|| format!("unknown harness {}", lane.harness))?;
-        let all = PaneList::fetch().ok_or("tmux is not available")?;
-        let probes = agent::live_probes_in(Some(&all));
-        let panes = &*project.place_panes(slug, &all);
-        let scan = harness::Scan { probes: &probes, panes: Some(panes) };
-        let canonical = project.session_name(slug);
-        let path = project.place_dir(slug);
-        let exclude = exclude_for(project, slug);
-        let reading = reading_of_lane(adapter.activity(&scan, &canonical, &path), lane, adapter.provider().label)?;
-        let req = harness::SendRequest {
-            panes,
-            canonical: &canonical,
-            path: &path,
-            exclude: exclude.as_deref(),
-            typed: text,
-            reading: &reading,
-        };
-        match adapter.send(&req) {
-            Delivery::Typed { outcome, .. } => Ok(outcome),
-            Delivery::Refused(e) | Delivery::Elsewhere(e) => Err(e),
-        }
+        self.deliver_with(at, lane, text, None)
+    }
+
+    fn deliver_over(&self, at: &Locus, lane: &Lane, text: &str, own: &str) -> Result<SendOutcome, String> {
+        self.deliver_with(at, lane, text, Some(own))
     }
 
     fn drive_info(&self, lane: &Lane) -> Option<codexdrive::Info> {
@@ -2859,6 +3142,9 @@ mod tests {
         outcome: Mutex<Option<SendOutcome>>,
         transcript: Vec<String>,
         pasted: Mutex<Vec<String>>,
+        /// Every send typed over Claude's own text (`deliver_over`): the
+        /// message, and what the box showed.
+        delivered_over: Mutex<Vec<(String, String)>>,
         waiting: bool,
         /// The first two captures wait (≤ 300 ms) for each other: two answers
         /// racing without the place's lock both see the prompt.
@@ -2888,6 +3174,10 @@ mod tests {
         /// A Codex lane on its own app-server: what its thread says, the
         /// requests it replays, and every act asked of it.
         drive: Mutex<Option<Drive>>,
+        /// Run once, by the next capture, after it has read the screen it
+        /// answers and before it answers it: another act landing between a
+        /// read's capture and what the read does with it.
+        hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     #[derive(Default)]
@@ -2949,17 +3239,24 @@ mod tests {
                     None => {}
                 }
             }
-            let panes = self.panes.lock().unwrap();
-            let p = panes.get(&lane.session)?;
-            if let Some((now, _)) = &p.queue {
-                return Some(now.clone());
+            let shown = {
+                let panes = self.panes.lock().unwrap();
+                let p = panes.get(&lane.session)?;
+                match &p.queue {
+                    Some((now, _)) => now.clone(),
+                    None => match (p.answered, p.moved, p.swap) {
+                        (true, _, _) => p.after,
+                        (false, true, Some(s)) => s,
+                        _ => p.screens[p.hl.min(p.screens.len() - 1)],
+                    }
+                    .to_string(),
+                }
+            };
+            let hook = self.hook.lock().unwrap().take();
+            if let Some(h) = hook {
+                h();
             }
-            Some(match (p.answered, p.moved, p.swap) {
-                (true, _, _) => p.after,
-                (false, true, Some(s)) => s,
-                _ => p.screens[p.hl.min(p.screens.len() - 1)],
-            }
-            .to_string())
+            Some(shown)
         }
         fn press(&self, lane: &Lane, key: Key) -> Result<(), String> {
             self.keys.lock().unwrap().push(key);
@@ -2992,6 +3289,10 @@ mod tests {
         }
         fn deliver(&self, _: &Locus, _: &Lane, text: &str) -> Result<SendOutcome, String> {
             self.delivered.lock().unwrap().push(text.to_string());
+            Ok(self.outcome.lock().unwrap().clone().unwrap_or(SendOutcome::Submitted))
+        }
+        fn deliver_over(&self, _: &Locus, _: &Lane, text: &str, own: &str) -> Result<SendOutcome, String> {
+            self.delivered_over.lock().unwrap().push((text.to_string(), own.to_string()));
             Ok(self.outcome.lock().unwrap().clone().unwrap_or(SendOutcome::Submitted))
         }
         fn transcript(&self, _: &Locus, _: &Lane) -> Result<Vec<String>, String> {
@@ -4512,6 +4813,118 @@ mod tests {
         }
     }
 
+    macro_rules! fx350 {
+        ($name:literal) => {
+            include_str!(concat!("../../worktrees-core/tests/fixtures/claude-screen/2.1.350/composer/", $name))
+        };
+    }
+
+    /// Claude 2.1.350's box after a turn, holding `text` that Claude drew in a
+    /// style the reader does not know (a hue, no grey): text no one typed that
+    /// the screen read cannot tell from a draft.
+    fn claudes_unknown(text: &str) -> &'static str {
+        let empty = fx350!("empty-after-turn.e.txt");
+        let s = empty.replacen("❯\u{a0}\n", &format!("❯\u{a0}\u{1b}[38;5;117m{text}\u{1b}[39m\n"), 1);
+        assert_ne!(s, empty);
+        assert_eq!(prompt::composer_empty("claude", &s), Some(false), "the reader takes it for a draft");
+        Box::leak(s.into_boxed_str())
+    }
+
+    fn show(fake: &Fake, screen: &'static str) {
+        fake.panes.lock().unwrap().get_mut("repo-lane").unwrap().screens = vec![screen];
+    }
+
+    /// The live 2.1.348 box that refused the owner's send (`2.1.350/composer/`):
+    /// Claude's suggested reply, grey, is no draft, witness or not.
+    #[test]
+    fn a_send_goes_over_claudes_grey_suggestion() {
+        let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("suggestion-2.1.348-live.e.txt")], ""))]));
+        let (ctx, repo) = setup("sendgrey", fake.clone());
+        let v = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), "deploy it to staging first".into()).unwrap();
+        assert_eq!(v["delivered"].as_bool(), Some(true), "{v}");
+        assert_eq!(*fake.delivered.lock().unwrap(), vec!["deploy it to staging first".to_string()]);
+    }
+
+    /// The keystroke witness. The host saw the box EMPTY (a read, or a send it
+    /// submitted) with no client active since: text the reader takes for a
+    /// draft is Claude's own, and the send goes over it, carrying what the box
+    /// showed (`deliver_over`). A key at a terminal since, a baseline read while
+    /// a client was active, no record, or tmux unable to say: the screen read
+    /// decides, and refuses.
+    #[test]
+    fn the_keystroke_witness_lets_a_send_over_claudes_own_text() {
+        let text = "please also run the linter";
+        let own = claudes_unknown("yeah run the tests");
+        let now = worktrees_core::sysclock::now_epoch() as u64;
+        // (name, activity at the read, activity at the send, read first?)
+        for (name, at_read, at_send, read, want) in [
+            ("quiet since the read", Some(100), Some(100), true, Ok(())),
+            ("a key since the read", Some(100), Some(101), true, Err(ERR_MID_INPUT)),
+            ("no read: no record", Some(100), Some(100), false, Err(ERR_MID_INPUT)),
+            ("a client active at the read", Some(now), Some(now), true, Err(ERR_MID_INPUT)),
+            ("tmux cannot say", None, None, true, Err(ERR_MID_INPUT)),
+        ] {
+            let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
+            let (ctx, repo) = setup("witness", fake.clone());
+            *fake.clients.lock().unwrap() = at_read;
+            if read {
+                let p = agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+                assert_eq!(p["waiting"].as_bool(), Some(false), "{name}: {p}");
+            }
+            show(&fake, own);
+            *fake.clients.lock().unwrap() = at_send;
+            let got = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), text.into());
+            match want {
+                Ok(()) => {
+                    let v = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert_eq!(v["delivered"].as_bool(), Some(true), "{name}: {v}");
+                    assert_eq!(*fake.delivered_over.lock().unwrap(), vec![(text.to_string(), "yeahrunthetests".to_string())], "{name}");
+                }
+                Err(e) => {
+                    assert_eq!(got, Err(e.to_string()), "{name}");
+                    assert!(fake.delivered_over.lock().unwrap().is_empty(), "{name}: nothing typed");
+                }
+            }
+            assert!(fake.delivered.lock().unwrap().is_empty(), "{name}: never sent as into an empty box");
+        }
+    }
+
+    /// A send the host submitted proved the box empty after its baseline: the
+    /// next send goes over what Claude drew since, with no read between. The
+    /// same holds for the wake line, which takes the same check.
+    #[test]
+    fn a_submitted_send_renews_the_witness() {
+        let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
+        let (ctx, repo) = setup("witnessrenew", fake.clone());
+        *fake.clients.lock().unwrap() = Some(100);
+        agent_send(&ctx, repo.clone(), "lane".into(), "repo-lane".into(), "first".into()).unwrap();
+        show(&fake, claudes_unknown("sounds good"));
+        agent_send(&ctx, repo.clone(), "lane".into(), "repo-lane".into(), "second".into()).unwrap();
+        let at = Locus::place(&repo, "lane".into()).unwrap();
+        wake_at(&ctx, &at, "repo-lane".into(), "third".into()).unwrap();
+        assert_eq!(*fake.delivered.lock().unwrap(), vec!["first".to_string()]);
+        let over: Vec<String> = fake.delivered_over.lock().unwrap().iter().map(|(t, _)| t.clone()).collect();
+        assert_eq!(over, vec!["second".to_string(), "third".to_string()]);
+    }
+
+    /// Every act of the host that types into the lane drops the record first,
+    /// and only a capture showing the box empty makes a new one: a `!` line
+    /// typed over Claude's own text leaves a box that still shows text, so the
+    /// next send is the screen read's to decide.
+    #[test]
+    fn a_host_act_drops_the_witness() {
+        let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
+        let (ctx, repo) = setup("witnessdrop", fake.clone());
+        *fake.clients.lock().unwrap() = Some(100);
+        agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+        show(&fake, claudes_unknown("yeah run the tests"));
+        agent_command(&ctx, repo.clone(), "lane".into(), "repo-lane".into(), "!".into(), Some("ls".into())).unwrap();
+        assert_eq!(fake.commands.lock().unwrap().len(), 1, "the witness let the line in");
+        let got = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), "and then?".into());
+        assert_eq!(got, Err(ERR_MID_INPUT.to_string()));
+        assert!(fake.delivered.lock().unwrap().is_empty() && fake.delivered_over.lock().unwrap().is_empty());
+    }
+
     /// `more` says older turns exist than the answer carries, whether the
     /// count or the byte budget left them out: with only the budget behind
     /// it, a chat of twenty turns said "The session's turns" over a
@@ -5206,6 +5619,59 @@ mod tests {
     /// entry, nothing after it (`stop-restore/rewind-transcript.jsonl`).
     fn said_line(text: &str) -> Vec<String> {
         vec![json!({"type": "user", "uuid": "8fbdb043", "parentUuid": "50077818", "timestamp": "2026-11-25T21:37:52.895Z", "message": {"role": "user", "content": text}}).to_string()]
+    }
+
+    /// `agent_prompt` holds no lock. A stop lands between its capture and
+    /// its record: Esc takes the person's unanswered message back into the
+    /// box (2.1.332's rewind), and the transcript cannot prove it, so the
+    /// stop stays `unconfirmed` and the text stays. The read's capture still
+    /// shows the box empty, but a host act moved the session's generation
+    /// since its baseline, so it records nothing, and the next send refuses
+    /// the person's text instead of pasting over it.
+    #[test]
+    fn a_read_does_not_record_a_box_a_stop_refilled_in_its_window() {
+        let mut f = Fake::with(vec![("claude", "repo-lane", script(restore332!("before-esc.e.txt"), vec![unmarked(restore332!("after-esc.e.txt"))]))]);
+        f.transcript = said_line("something else entirely");
+        let fake = Arc::new(f);
+        let (ctx, repo) = setup("witness-toctou", fake.clone());
+        *fake.clients.lock().unwrap() = Some(100);
+        assert_eq!(prompt::composer_empty("claude", restore332!("before-esc.e.txt")), Some(true), "the read's capture shows the box empty");
+        let (stop_ctx, stop_repo) = (ctx.clone(), repo.clone());
+        let stopped: Arc<Mutex<Option<Value>>> = Arc::default();
+        let seen = stopped.clone();
+        *fake.hook.lock().unwrap() = Some(Box::new(move || {
+            *seen.lock().unwrap() = Some(agent_interrupt(&stop_ctx, stop_repo, "lane".into()).unwrap());
+        }));
+        agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+        let v = stopped.lock().unwrap().take().expect("the stop ran inside the read");
+        assert_eq!((v["unconfirmed"].clone(), fake.keys()), (json!(true), vec![Key::Escape]), "{v}");
+        let got = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), "please also run the linter".into());
+        assert_eq!(got, Err(ERR_MID_INPUT.to_string()));
+        assert!(fake.delivered.lock().unwrap().is_empty() && fake.delivered_over.lock().unwrap().is_empty(), "nothing typed over the person's text");
+    }
+
+    /// The other half of that window: a read whose baseline is taken after
+    /// an act began, and whose capture beat the act's effect to the screen,
+    /// may record — and the act's end takes the record with it.
+    #[test]
+    fn an_act_ends_by_dropping_what_a_read_recorded_during_it() {
+        let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
+        *fake.clients.lock().unwrap() = Some(100);
+        let agents = Agents::new(fake.clone());
+        let lane = fake.lanes[0].clone();
+        let empty = fx350!("empty-after-turn.e.txt");
+        let act = agents.acting(&lane);
+        let b = agents.quiet_baseline(&lane);
+        agents.note_if_empty(&lane, b, empty);
+        assert!(agents.empty_holds(&lane), "recorded in the act's generation");
+        drop(act);
+        assert!(!agents.empty_holds(&lane), "the act's end dropped it");
+        // And a baseline read before the act starts is refused outright.
+        let b = agents.quiet_baseline(&lane);
+        let gen = agents.acting(&lane).finish();
+        assert!(b.is_some_and(|b| b.gen != gen));
+        agents.note_if_empty(&lane, b, empty);
+        assert!(!agents.empty_holds(&lane), "an older generation records nothing");
     }
 
     /// A Claude 2.1.332 that REWINDS the message Esc stops (the owner's
