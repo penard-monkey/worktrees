@@ -1,33 +1,35 @@
 #!/usr/bin/env bash
 # A check's label names ~/.config and ~/.cache as a person reads them, not as paths.
 # shellcheck disable=SC2088
-# riverpup-migrate-check.sh: what the riverpup build does with an existing
-# worktrees install.
+# riverpup-migrate-check.sh: `riverpup migrate` against a real Worktrees
+# install, and Worktrees still working after it.
 #
-# A real pre-Riverpup build (OLD_BIN, a `worktrees` that reports a 0.x
-# version) makes the install in a throwaway HOME: a registered project with a
-# den, the user's MCP server in Claude and Codex, a running serve with remote
-# access on, and a device paired with it. Then the new build is installed the
-# way install.sh installs it (`riverpup`, with `worktrees` a link to it) and
-# each piece is looked at:
+# A real Worktrees build (OLD_BIN, a `worktrees` that reports a 0.x version)
+# makes the install in a throwaway HOME: a registered project with a den, its
+# MCP server in Claude and Codex, a Claude permission rule naming one of its
+# tools, a running serve with remote access on, and a device paired with it.
+# Then Riverpup is installed beside it the way install.sh installs it
+# (`riverpup` only; `worktrees` stays the old build) and:
 #
-#   1. `--version` moves nothing;
-#   2. the first command moves ~/.config/worktrees and ~/.cache/worktrees to
-#      their riverpup names and leaves a link at each old path;
-#   3. the app's config dir (net.casadelvalle.worktrees) moves the same way on
-#      the first `remote`, `serve` or app start, every file in it unchanged;
-#   4. the paired device reaches the new serve over the pin it kept;
-#   5. the MCP servers read as `renamed`, and an install renames them through
-#      `claude mcp` and `codex mcp` only, naming the user's old permission rule
-#      without changing the file that holds it;
-#   6. the old build still reads the moved install, through the links.
+#   1. Riverpup leaves every Worktrees file alone until migrated, and says
+#      a Worktrees install is here;
+#   2. `riverpup migrate` is a dry run that changes nothing;
+#   3. with a Worktrees serve running, `--apply` and `riverpup serve` refuse;
+#   4. `--apply` copies the install: Riverpup lists the project, its serve
+#      runs on the copied identity, and the device paired with Worktrees
+#      reaches it over the pin it kept; the MCP servers move through `claude
+#      mcp` and `codex mcp` only, the permission rule is named and its file
+#      untouched; a second `--apply` changes nothing;
+#   5. every Worktrees file is byte for byte as it was (contents, modes,
+#      links, mtimes), and Worktrees still runs: it lists the project, its
+#      serve starts, and its device reaches it.
 #
 # Isolation: HOME, the config, cache and tmux dirs are a temp dir's; `claude`
 # and `codex` are fakes that edit files under that HOME; every variable named
 # WORKTREES_*, RIVERPUP_*, XDG_*, CLAUDE_*, CODEX_HOME or TMUX is cleared. The
 # one thing that leaves the temp dir is remote access, which serve binds to
-# this machine's private LAN address for the length of step 4; with no such
-# address, step 4 is skipped and says so.
+# this machine's private LAN address while it runs; with no such address,
+# the pairing checks are skipped and say so.
 #
 #   OLD_BIN=/path/to/worktrees-0.62.0 scripts/riverpup-migrate-check.sh
 #   NEW_BIN defaults to target/release/riverpup. KEEP=1 keeps the temp dir.
@@ -98,24 +100,31 @@ wait_for() {
   done
   return 1
 }
-is_link_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
-is_real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
 has() { grep -qF -- "$1" "$2"; }
 hasnt() { ! grep -qF -- "$1" "$2"; }
 same() { cmp -s "$1" "$2"; }
-# Every file under a dir with its hash, the ones that change on each serve
-# start left out (serve.json, locks, the audit log, the log).
-manifest() {
-  python3 -I - "$1" <<'PY'
-import hashlib, os, sys
-root = sys.argv[1]
-skip = {"serve.json", "audit.jsonl"}
-for d, _, files in sorted(os.walk(root)):
-    for f in sorted(files):
-        if f in skip or f.endswith(".lock") or f.endswith(".log"):
-            continue
-        p = os.path.join(d, f)
-        print(hashlib.sha256(open(p, "rb").read()).hexdigest(), os.path.relpath(p, root))
+# Every path under the given dirs and files, with its kind, mode, mtime, and
+# its bytes' hash or its link's target: "byte for byte as it was".
+tree_state() {
+  python3 -I - "$@" <<'PY'
+import hashlib, os, stat, sys
+for top in sys.argv[1:]:
+    if not os.path.lexists(top):
+        print("absent", top); continue
+    paths = [top]
+    if os.path.isdir(top) and not os.path.islink(top):
+        for d, dirs, files in os.walk(top):
+            dirs.sort()
+            paths += [os.path.join(d, n) for n in sorted(dirs + files)]
+    for p in paths:
+        st = os.lstat(p)
+        if stat.S_ISLNK(st.st_mode):
+            what = "-> " + os.readlink(p)
+        elif stat.S_ISREG(st.st_mode):
+            what = hashlib.sha256(open(p, "rb").read()).hexdigest()
+        else:
+            what = "dir"
+        print(oct(st.st_mode), st.st_mtime_ns, what, p)
 PY
 }
 
@@ -261,98 +270,119 @@ else
 fi
 stop_serve
 check "old: serve logged to ~/.cache/worktrees" [ -s "$HOME/.cache/worktrees/serve.log" ]
-manifest "$OLD_APP" > "$T/app.before"
-manifest "$HOME/.config/worktrees" > "$T/config.before"
-head -1 "$HOME/.cache/worktrees/serve.log" > "$T/log.first"
 cp "$HOME/.claude.json" "$T/claude.before"
 echo
 
-# ── 2. the new build, installed as install.sh installs it ───────────────────
-echo "# the new build"
-rm -f -- "$HOME/.local/bin/worktrees"
+# ── 2. Riverpup beside it, installed as install.sh installs it ─────────────
+echo "# Riverpup beside Worktrees"
 install -m 0755 "$NEW_BIN" "$HOME/.local/bin/riverpup"
-ln -sfn riverpup "$HOME/.local/bin/worktrees"
-riverpup --version > /dev/null
-check "--version moves nothing" is_real_dir "$HOME/.config/worktrees"
-check "--version makes no new folder" [ ! -e "$HOME/.config/riverpup" ]
+printf 'export WORKTREES_PREFIX=wt\n' > "$HOME/.zshrc"
+OLD_PATHS=("$HOME/.config/worktrees" "$HOME/.cache/worktrees" "$HOME/.local/share/worktrees" "$HOME/.local/state/worktrees" "$OLD_APP" "$HOME/.local/bin/worktrees")
+tree_state "${OLD_PATHS[@]}" > "$T/old.before"
+check "worktrees is still the old build" has "worktrees 0." <(worktrees --version)
+riverpup projects ls --json > "$T/new-ls-empty.json" 2>&1
+check "Riverpup has its own registry: the Worktrees project is not in it" hasnt "$REPO" "$T/new-ls-empty.json"
+( cd "$REPO" && riverpup doctor > "$T/new-doctor.out" 2>&1 )
+check "doctor says a Worktrees install is here and how to migrate it" has "a Worktrees install is here ($HOME/.config/worktrees)" "$T/new-doctor.out"
+tree_state "${OLD_PATHS[@]}" > "$T/old.after-first"
+check "Riverpup's first commands leave every Worktrees file as it was" same "$T/old.before" "$T/old.after-first"
+echo
 
-# The first command, at a terminal, says what moved; the next one does not.
-on_tty() {
-  if [ "$(uname)" = Darwin ]; then script -q /dev/null "$@"; else script -qec "$*" /dev/null; fi
-}
-on_tty riverpup projects ls > "$T/new-first.out" 2>&1 < /dev/null
-check "the first command says the config folder moved" has "riverpup: config dir: moved $HOME/.config/worktrees to $HOME/.config/riverpup" "$T/new-first.out"
-check "and the cache folder" has "riverpup: cache dir: moved $HOME/.cache/worktrees to $HOME/.cache/riverpup" "$T/new-first.out"
-on_tty riverpup projects ls > "$T/new-second.out" 2>&1 < /dev/null
-check "the next command says nothing about it" hasnt "moved" "$T/new-second.out"
-riverpup projects ls --json > "$T/new-ls.json" 2>&1
-check "the registry is read: the project is listed" has "$REPO" "$T/new-ls.json"
-check "~/.config/worktrees moved to ~/.config/riverpup" is_real_dir "$HOME/.config/riverpup"
-check "~/.config/worktrees is a link to it" is_link_to "$HOME/.config/worktrees" riverpup
-check "~/.cache/worktrees moved to ~/.cache/riverpup" is_real_dir "$HOME/.cache/riverpup"
-check "~/.cache/worktrees is a link to it" is_link_to "$HOME/.cache/worktrees" riverpup
-manifest "$HOME/.config/riverpup" > "$T/config.after"
-check "every file in the config folder is unchanged" same "$T/config.before" "$T/config.after"
-check "the app dir waits for its own entry point" is_real_dir "$OLD_APP"
-worktrees projects ls --json > "$T/new-ls-old-name.json" 2>&1
-check "the worktrees name runs the new build" same "$T/new-ls.json" "$T/new-ls-old-name.json"
+# ── 3. the dry run ──────────────────────────────────────────────────────────
+echo "# riverpup migrate (a dry run)"
+: > "$T/claude.calls"
+: > "$T/codex.calls"
+tree_state "$HOME" > "$T/home.before-dry"
+riverpup migrate > "$T/dry.out" 2>&1
+check "the dry run exits 0" [ $? -eq 0 ]
+check "it says it is a dry run" has "A dry run: nothing was changed" "$T/dry.out"
+check "it would replace the Claude server" has "Claude ~/.claude.json: will be replaced" "$T/dry.out"
+check "it would replace the Codex server" has "Codex  ~/.codex/config.toml: will be replaced" "$T/dry.out"
+check "it names the permission rule where it is" has "~/.claude/settings.json  permissions.allow[0]  mcp__worktrees__place_status" "$T/dry.out"
+check "it names the variable by file and line" has "~/.zshrc:1  WORKTREES_PREFIX" "$T/dry.out"
+tree_state "$HOME" > "$T/home.after-dry"
+check "the dry run changed no file in HOME" same "$T/home.before-dry" "$T/home.after-dry"
+neither() { [ ! -s "$1" ] && [ ! -s "$2" ]; }
+check "and called neither claude nor codex" neither "$T/claude.calls" "$T/codex.calls"
+echo
 
-riverpup remote hosts --json > "$T/new-hosts.json" 2>&1
-check "remote moves the app dir to net.casadelvalle.riverpup" is_real_dir "$NEW_APP"
-check "the old app dir is a link to it" is_link_to "$OLD_APP" net.casadelvalle.riverpup
-manifest "$NEW_APP" > "$T/app.after"
-check "every file in the app dir is unchanged (identity, devices, keys, settings)" same "$T/app.before" "$T/app.after"
-if [ -n "$HOST" ]; then
-  check "the paired host is still listed" has "$HOST" "$T/new-hosts.json"
+# ── 4. refused beside a running Worktrees serve, then applied ───────────────
+echo "# riverpup migrate --apply"
+start_serve worktrees "$T/old-serve-2.out"
+OLD_SERVE=$SERVE_PID
+if wait_for 150 [ -s "$OLD_APP/serve.json" ]; then
+  riverpup migrate --apply > "$T/refused.out" 2>&1
+  check "--apply is refused while Worktrees' serve runs" has "Worktrees is running: a Worktrees serve (pid $OLD_SERVE)" "$T/refused.out"
+  riverpup serve > "$T/new-serve-refused.out" 2>&1 &
+  RP=$!
+  PIDS="$PIDS $RP"
+  gone() { ! kill -0 "$RP" 2>/dev/null; }
+  wait_for 50 gone
+  check "riverpup serve refuses beside it on the same tmux server" has "a Worktrees serve (pid $OLD_SERVE) is running on the same tmux server" "$T/new-serve-refused.out"
+else
+  bad "the old serve starts again"
 fi
+stop_serve
+# The old serve has just run: Worktrees' files as it left them.
+tree_state "${OLD_PATHS[@]}" > "$T/old.before"
+
+riverpup migrate --apply > "$T/apply.out" 2>&1
+check "--apply exits 0" [ $? -eq 0 ]
+riverpup projects ls --json > "$T/new-ls.json" 2>&1
+check "Riverpup lists the project" has "$REPO" "$T/new-ls.json"
+for f in server-identity.key server-identity.discovery devices.json serve-remote.json remote-hosts.json; do
+  if [ -e "$OLD_APP/$f" ]; then
+    check "the app folder's $f is copied as it was" same "$OLD_APP/$f" "$NEW_APP/$f"
+  fi
+done
+check "Claude: riverpup is added first" has "mcp add -s user riverpup -- $HOME/.local/bin/riverpup mcp --mutations" <(sed -n 1p "$T/claude.calls")
+check "Claude: and then worktrees removed" has "mcp remove worktrees -s user" <(sed -n 2p "$T/claude.calls")
+check "Claude: ~/.claude.json holds riverpup and no worktrees" python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1]))["mcpServers"]; sys.exit(not ("riverpup" in s and "worktrees" not in s))' "$HOME/.claude.json"
+check "Codex: riverpup added" has "[mcp_servers.riverpup]" "$HOME/.codex/config.toml"
+check "Codex: no worktrees server left" hasnt "[mcp_servers.worktrees]" "$HOME/.codex/config.toml"
+check "the report says how to put the old Claude entry back" has "to put the entry back: claude mcp add -s user worktrees" "$T/apply.out"
+check "the user's Claude settings are untouched" same "$T/settings.before" "$HOME/.claude/settings.json"
+check "the delete list names the Worktrees folders" has "Worktrees' config folder: ~/.config/worktrees" "$T/apply.out"
+
+CALLS="$(cat "$T/claude.calls" "$T/codex.calls" | wc -l)"
+tree_state "$HOME" | grep -v '\.calls$' > "$T/home.before-again"
+riverpup migrate --apply > "$T/apply-again.out" 2>&1
+check "a second --apply exits 0" [ $? -eq 0 ]
+tree_state "$HOME" | grep -v '\.calls$' > "$T/home.after-again"
+check "and changes no file" same "$T/home.before-again" "$T/home.after-again"
+check "and calls no harness" [ "$(cat "$T/claude.calls" "$T/codex.calls" | wc -l)" = "$CALLS" ]
 
 start_serve riverpup "$T/new-serve.out"
-check "the new serve writes serve.json in the new app dir" wait_for 150 [ -s "$NEW_APP/serve.json" ]
-check "the old path reaches the same serve.json" same "$NEW_APP/serve.json" "$OLD_APP/serve.json"
-check "serve.log kept its history" same "$T/log.first" <(head -1 "$HOME/.cache/riverpup/serve.log")
-check "the new serve logs to ~/.cache/riverpup, from the new app dir" has "[$SERVE_PID] serve: pid=$SERVE_PID config_dir=$NEW_APP owner=" "$HOME/.cache/riverpup/serve.log"
+check "Riverpup's serve starts, in its own app folder" wait_for 150 [ -s "$NEW_APP/serve.json" ]
 if [ -n "$HOST" ]; then
   ok_call=1
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     riverpup remote call "$HOST" list_workspace > "$T/new-call.out" 2>&1 && has '"projects"' "$T/new-call.out" && { ok_call=0; break; }
     sleep 0.5
   done
-  check "the device paired by the old build reaches the new serve over its kept pin" [ "$ok_call" -eq 0 ]
+  check "the device paired with Worktrees reaches Riverpup's serve over its kept pin" [ "$ok_call" -eq 0 ]
 fi
 stop_serve
 echo
 
-# ── 3. the MCP servers ──────────────────────────────────────────────────────
-echo "# MCP"
-: > "$T/claude.calls"
-: > "$T/codex.calls"
-riverpup mcp --status --json > "$T/new-mcp-status.json" 2>&1
-check "Claude: the old registration reads as renamed" has '"state":"renamed"' "$T/new-mcp-status.json"
-check "Claude: the old permission rule is named" has 'mcp__worktrees__place_status' "$T/new-mcp-status.json"
-check "Claude: status calls claude for nothing" [ ! -s "$T/claude.calls" ]
-riverpup mcp --status --ai codex --json > "$T/new-codex-status.json" 2>&1
-check "Codex: the old registration reads as renamed" has '"state":"renamed"' "$T/new-codex-status.json"
-riverpup mcp --install > "$T/new-mcp-install.out" 2>&1
-check "Claude: the install adds riverpup first" has "mcp add -s user riverpup -- $HOME/.local/bin/riverpup mcp --mutations" <(sed -n 1p "$T/claude.calls")
-check "Claude: and then removes worktrees" has "mcp remove worktrees -s user" <(sed -n 2p "$T/claude.calls")
-check "Claude: ~/.claude.json holds riverpup" has '"riverpup"' "$HOME/.claude.json"
-check "Claude: and no worktrees server" hasnt '"worktrees"' "$HOME/.claude.json"
-check "Claude: the user's settings file is untouched" same "$T/settings.before" "$HOME/.claude/settings.json"
-riverpup mcp --install --ai codex > "$T/new-codex-install.out" 2>&1
-check "Codex: the install adds riverpup" has "mcp add riverpup --env RIVERPUP_MCP_PROVIDER=codex --" "$T/codex.calls"
-check "Codex: and removes worktrees" has "mcp remove worktrees" "$T/codex.calls"
-check "Codex: config.toml holds riverpup only" has '[mcp_servers.riverpup]' "$HOME/.codex/config.toml"
-check "Codex: no worktrees server left" hasnt '[mcp_servers.worktrees]' "$HOME/.codex/config.toml"
-echo
-
-# ── 4. the old build on the moved install (a downgrade) ─────────────────────
-echo "# the old build, after the move"
-"$T/old/worktrees" projects ls --json > "$T/old-after.json" 2>&1
-check "the old build still finds the project, through the links" has "$REPO" "$T/old-after.json"
-"$T/old/worktrees" remote hosts --json > "$T/old-hosts-after.json" 2>&1
+# ── 5. Worktrees, after ─────────────────────────────────────────────────────
+echo "# Worktrees, after"
+tree_state "${OLD_PATHS[@]}" > "$T/old.after"
+check "every Worktrees file is byte for byte as it was" same "$T/old.before" "$T/old.after"
+same "$T/old.before" "$T/old.after" || diff "$T/old.before" "$T/old.after" | head -20
+worktrees projects ls --json > "$T/old-after.json" 2>&1
+check "Worktrees still lists the project" has "$REPO" "$T/old-after.json"
+start_serve worktrees "$T/old-serve-3.out"
+check "Worktrees' serve still starts" wait_for 150 [ -s "$OLD_APP/serve.json" ]
 if [ -n "$HOST" ]; then
-  check "the old build still lists the paired host" has "$HOST" "$T/old-hosts-after.json"
+  ok_call=1
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    worktrees remote call "$HOST" list_workspace > "$T/old-call-after.out" 2>&1 && has '"projects"' "$T/old-call-after.out" && { ok_call=0; break; }
+    sleep 0.5
+  done
+  check "and the device paired with it still reaches it" [ "$ok_call" -eq 0 ]
 fi
+stop_serve
 echo
 
 echo "passed $PASS, failed $FAIL"

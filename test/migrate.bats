@@ -280,3 +280,25 @@ stop_fake_worktrees_serve() {
   cat "$BATS_TEST_TMPDIR/serve.out"
   [ "$up" -eq 1 ]
 }
+
+@test "the developer staging agent is unloaded and disabled under --apply, its plist only named" {
+  [ "$(uname -s)" = Darwin ] || skip "launchd is macOS's"
+  seed
+  mkdir -p "$HOME/Library/LaunchAgents"
+  echo plist > "$HOME/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist"
+  # A fake launchctl, first on PATH: the real one would act on this user's
+  # session, whatever HOME says.
+  printf '#!/bin/sh\necho "$*" >> "$HOME/launchctl-argv.log"\nexit 0\n' > "$SHIMS/launchctl"
+  chmod +x "$SHIMS/launchctl"
+  run_wt -C "$BATS_TEST_TMPDIR" migrate
+  [ "$status" -eq 0 ]
+  grep -qF "net.casadelvalle.worktrees.staging (~/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist): loaded; --apply unloads and disables it" <<<"$output"
+  [ "$(cat "$HOME/launchctl-argv.log")" = "print gui/$(id -u)/net.casadelvalle.worktrees.staging" ]
+  run_wt -C "$BATS_TEST_TMPDIR" migrate --apply
+  [ "$status" -eq 0 ]
+  grep -qF "unloaded, disabled" <<<"$output"
+  grep -qx "bootout gui/$(id -u)/net.casadelvalle.worktrees.staging" "$HOME/launchctl-argv.log"
+  grep -qx "disable gui/$(id -u)/net.casadelvalle.worktrees.staging" "$HOME/launchctl-argv.log"
+  [ -f "$HOME/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist" ]
+  grep -qF "~/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist" <<<"$(sed -n '/Once you no longer need Worktrees/,$p' <<<"$output")"
+}

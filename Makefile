@@ -189,9 +189,10 @@ test-mcp: build
 # are a dozen of them and until now not one ran anywhere but by hand, so a
 # regression they were written to catch would have been found by a person.
 # Pure and fast — no browser, no harness, no network.
-# An existing worktrees install meets this build: a real pre-Riverpup build
-# makes the install in a throwaway HOME, and the check reads what the new one
-# did with each piece (scripts/riverpup-migrate-check.sh says what and how).
+# `riverpup migrate` against a real Worktrees install: a Worktrees build makes
+# the install in a throwaway HOME, Riverpup copies it, and the check proves
+# Riverpup works on the copy while every Worktrees file is unchanged and
+# Worktrees still runs (scripts/riverpup-migrate-check.sh says what and how).
 # OLD_BIN names that build; by default the `worktrees` on PATH, if it is one.
 migrate-check: build
 	bash scripts/riverpup-migrate-check.sh

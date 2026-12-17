@@ -279,7 +279,7 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
         println!("  - each profile's Claude login: sign in again in Riverpup ({})", profiles.join(", "));
     }
     println!("  - workspace chats and idea conversations: Claude keeps them by folder, so they start fresh in Riverpup");
-    println!("  - the app's window size, its web storage and its log");
+    println!("  - the app's web storage and its log (its settings are in ui-state.json, which is copied)");
 
     if !delete.is_empty() {
         println!("\nOnce you no longer need Worktrees, delete (this command deletes nothing):");
