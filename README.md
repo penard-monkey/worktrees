@@ -634,9 +634,11 @@ app, its config dir and its tmux prefix are the sandbox's (`sbx-staging`), with
 `DISABLE_AUTOUPDATER=1` set. `--branch <b>` follows another branch.
 
 `--watch` (macOS) installs a launchd agent,
-`~/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist`, that runs the
+`~/Library/LaunchAgents/net.casadelvalle.riverpup.staging.plist`, that runs the
 update when installed and every 10 minutes after, logging to
-`~/.cache/worktrees/staging/staging.log`. It **only pulls and builds**: it never
+`~/.cache/riverpup/staging/staging.log`. It also unloads and removes the agent
+Worktrees' staging.sh installed (`net.casadelvalle.worktrees.staging`), which
+`--unwatch` removes too. It **only pulls and builds**: it never
 starts, stops or relaunches an app, and it skips its turn while a sandbox app
 launched by `staging.sh --app` is open (a merge under a running `tauri dev`
 would rebuild and relaunch the window by itself), so a new `staging` reaches

@@ -8,13 +8,13 @@
 #   app/scripts/staging.sh --clean          # sandbox.sh --clean, in the branch's place
 #   app/scripts/staging.sh --branch <b> …   # follow another branch
 #
-# The branch lives in its own worktrees PLACE (`worktrees new <b> --no-tmux
+# The branch lives in its own Riverpup PLACE (`riverpup new <b> --no-tmux
 # --no-install`, reused when it exists), never in the main checkout and never
 # in a raw `git worktree add`. An update is `git fetch origin` +
 # `git merge --ff-only origin/<b>`, refused when the place has local changes or
 # local commits; a commit not built yet is bootstrapped (submodules, the app's
 # pnpm install under the pinned node) and built (`cargo build --release -p
-# worktrees-cli` in `worktrees run --slot gate`). `--app` then execs
+# worktrees-cli` in `riverpup run --slot gate`). `--app` then execs
 # `sandbox.sh --app` from the place, which isolates by branch on its own.
 #
 # The launchd agent only PULLS AND BUILDS. It never starts, stops or relaunches
@@ -29,10 +29,13 @@
 # lines bash has not read yet.
 set -euo pipefail
 
-LABEL_BASE="net.casadelvalle.worktrees.staging"
-# Lock, log and build marker. RIVERPUP_STAGING_CACHE (or WORKTREES_STAGING_CACHE) moves them (a test
+LABEL_BASE="net.casadelvalle.riverpup.staging"
+# The label this agent had before Riverpup. --watch and --unwatch take the
+# branch's old agent down too, and `riverpup migrate` names any left over.
+OLD_LABEL_BASE="net.casadelvalle.worktrees.staging"
+# Lock, log and build marker. RIVERPUP_STAGING_CACHE (or WORKTREES_STAGING_CACHE, until 1.10.0) moves them (a test
 # must not write into the real one); the agent is handed the same value.
-CACHE="${RIVERPUP_STAGING_CACHE:-${WORKTREES_STAGING_CACHE:-$HOME/.cache/worktrees/staging}}"
+CACHE="${RIVERPUP_STAGING_CACHE:-${WORKTREES_STAGING_CACHE:-$HOME/.cache/riverpup/staging}}"
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "✗ $*"; exit 1; }
@@ -110,10 +113,10 @@ update() {
   local fetch_ok=1 branch_now old new built=""
   if [ -z "$PLACE" ]; then
     say "→ no place has '$BRANCH' checked out: creating one"
-    ( cd "$REPO" && worktrees new "$BRANCH" --no-tmux --no-install --no-attach ) >&2 \
-      || die "worktrees new $BRANCH failed (above)"
+    ( cd "$REPO" && riverpup new "$BRANCH" --no-tmux --no-install --no-attach ) >&2 \
+      || die "riverpup new $BRANCH failed (above)"
     PLACE="$(place_of)"
-    [ -n "$PLACE" ] || die "worktrees new succeeded but no worktree has '$BRANCH' checked out"
+    [ -n "$PLACE" ] || die "riverpup new succeeded but no worktree has '$BRANCH' checked out"
   fi
   [ "$PLACE" != "$REPO" ] || die "'$BRANCH' is checked out in the main checkout ($REPO); this script only follows a branch in its own place"
   say "→ $BRANCH in $PLACE"
@@ -171,7 +174,7 @@ update() {
   ( cd "$PLACE/app" && PATH="$nb:$PATH" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
       corepack pnpm install --frozen-lockfile ) >&2 || die "pnpm install failed (above)"
   say "→ cargo build --release -p worktrees-cli (slot gate)"
-  ( cd "$PLACE" && worktrees run --slot gate -- cargo build --release -p worktrees-cli ) >&2 \
+  ( cd "$PLACE" && riverpup run --slot gate -- cargo build --release -p worktrees-cli ) >&2 \
     || die "the build failed (above); the next update tries again"
   printf '%s %s\n' "$PLACE" "$new" > "$BUILT"
   say "  built $(g "$PLACE" rev-parse --short "$new")"
@@ -182,7 +185,7 @@ xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/
 
 watch() {
   [ "$(uname -s)" = Darwin ] || die "--watch is macOS only (launchd); not on Linux: run \`$0 --update\` from cron or a systemd timer yourself"
-  command -v worktrees >/dev/null 2>&1 || die "worktrees is not on PATH, and the agent runs it"
+  command -v riverpup >/dev/null 2>&1 || die "riverpup is not on PATH, and the agent runs it"
   local plist="$HOME/Library/LaunchAgents/$LABEL.plist" self env_xml="" k v
   self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   mkdir -p "$CACHE" "$HOME/Library/LaunchAgents"
@@ -222,6 +225,7 @@ $env_xml  </dict>
 </plist>
 EOF
   plutil -lint "$plist" >/dev/null || die "the generated plist does not parse: $plist"
+  unwatch_old
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$plist" || die "launchctl bootstrap failed for $plist"
   say "✓ $LABEL runs \`staging.sh --update\` for '$BRANCH' now and every 10 minutes"
@@ -239,6 +243,20 @@ unwatch() {
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$plist"
   say "✓ $LABEL removed (its log stays: $LOG)"
+  unwatch_old
+}
+
+# The same branch's agent under the label it had before Riverpup: it runs
+# `worktrees`, a program Riverpup does not use. Its log under
+# ~/.cache/worktrees/staging stays.
+unwatch_old() {
+  local old="$OLD_LABEL_BASE${LABEL#"$LABEL_BASE"}" plist
+  plist="$HOME/Library/LaunchAgents/$old.plist"
+  if [ -e "$plist" ] || launchctl print "gui/$(id -u)/$old" >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/$old" 2>/dev/null || true
+    rm -f "$plist"
+    say "✓ $old removed (the agent's label before Riverpup)"
+  fi
 }
 
 main() {
