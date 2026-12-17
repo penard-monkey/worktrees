@@ -60,6 +60,7 @@ So:
 | D17 | **The staging agent's launchd label is `net.casadelvalle.riverpup.staging`.** `staging.sh watch`/`unwatch` boot out the old label's job; `riverpup migrate --apply` unloads and disables it on a developer machine. | the owner's comment, 2026-12-17 | yes |
 | D18 | The after-update offer for the MCP rename is **moot**: there is no update from Worktrees, `riverpup migrate` names the rules, and a user who does not migrate gets Riverpup's ordinary "connect tools" offer, which adds `riverpup` beside `worktrees` | this plan | nothing to build |
 | D19 | A hand-extended Codex, pi or Claude entry is **left alone and named**, with its extra settings (`env.TOKEN`, `timeout`, …) | the owner's comment, 2026-12-17 | yes |
+| D20 | **The CHANGELOG carries Worktrees' releases forward** into Riverpup 1.0: every section back to 0.1.0 stays as written, and the file's header says that releases before 1.0.0 shipped as Worktrees. The line is in the header, not above `## [0.62.0]`: the app's "What's new" and `release.yml`'s notes take everything between two version headings, so there it would read as the end of 1.0.0's notes (shown with the app's own parser on a simulated 1.0.0 cut). | the owner's decision, 2026-12-17: "carrying the changelog forward from worktrees into the 1.0 riverpup release for historical context" | yes |
 
 ## 3. What was removed
 
