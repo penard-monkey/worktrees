@@ -636,12 +636,10 @@ for l in sys.stdin:
   [ "$status" -eq 0 ]
   grep -qF '"state":"installed"' <<<"$output"
   grep -qF '"mutations":true' <<<"$output"
-  # The same server under its old name works, and says it wants renaming.
+  # Worktrees' server is another program's: Riverpup's is not installed.
   printf '[mcp_servers.worktrees]\ncommand = "%s"\nargs = ["mcp", "--mutations"]\n' "$WT_BIN" > "$codex_home/config.toml"
   run env CODEX_HOME="$codex_home" "$WT_BIN" mcp --status --ai codex --json
-  [ "$status" -eq 0 ]
-  grep -qF '"state":"renamed"' <<<"$output"
-  grep -qF '"key":"worktrees"' <<<"$output"
+  grep -qF '"state":"absent"' <<<"$output"
 }
 
 @test "mcp --status --ai pi reads pi's mcp.json, never runs pi mcp list" {
@@ -678,84 +676,6 @@ SH
   grep -qF '"state":"installed"' <<<"$output"
   grep -qF "$agent :: mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- $WT_BIN mcp --mutations" "$bin/calls"
   ! grep -qE -- ' (-l|--local)( |$)' "$bin/calls" || false
-}
-
-# A fake MCP CLI (`claude` or `pi`) that edits the JSON file it is pointed at
-# the way the real one does: `mcp add [-s user] <name> ... -- <cmd> <args...>`
-# and `mcp remove <name> [-s user]`, recording every call.
-fake_mcp_cli() {
-  local path="$1" file="$2" calls="$3" edit="$BATS_TEST_TMPDIR/fake-mcp-edit.py"
-  cat > "$edit" <<'EDIT'
-import json, os, sys
-f, argv = sys.argv[1], sys.argv[2:]
-v = json.load(open(f)) if os.path.exists(f) else {}
-servers = v.setdefault("mcpServers", {})
-words = [a for a in argv if a not in ("-s", "user")]
-if words[:2] == ["mcp", "add"]:
-    cmd = argv[argv.index("--") + 1:]
-    servers[words[2]] = {"command": cmd[0], "args": cmd[1:]}
-elif words[:2] == ["mcp", "remove"]:
-    servers.pop(words[2], None)
-json.dump(v, open(f, "w"))
-EDIT
-  printf '#!/bin/sh\necho "$*" >> "%s"\nexec python3 -I "%s" "%s" "$@"\n' "$calls" "$edit" "$file" > "$path"
-  chmod +x "$path"
-}
-
-@test "a Claude registration under the old name is renamed through claude mcp, and the old rules are named" {
-  local bin="$BATS_TEST_TMPDIR/fakebin"
-  mkdir -p "$bin" "$HOME/.claude"
-  ln -s "$WT_BIN" "$bin/worktrees"
-  fake_mcp_cli "$bin/claude" "$HOME/.claude.json" "$bin/calls"
-  printf '{"mcpServers":{"worktrees":{"command":"%s","args":["mcp","--mutations"]},"other":{"command":"npx","args":["x"]}}}' "$bin/worktrees" > "$HOME/.claude.json"
-  printf '{"permissions":{"allow":["mcp__worktrees__place_status","Bash(ls)"],"deny":["mcp__worktrees__remove_worktree"]}}' > "$HOME/.claude/settings.json"
-  run env PATH="$bin:$PATH" "$WT_BIN" mcp --status --json
-  [ "$status" -eq 0 ]
-  grep -qF '"state":"renamed"' <<<"$output"
-  grep -qF '"user_key":"worktrees"' <<<"$output"
-  grep -qF 'mcp__worktrees__place_status' <<<"$output"
-  grep -qF 'mcp__worktrees__remove_worktree' <<<"$output"
-  ! grep -qF 'Bash(ls)' <<<"$output" || false
-  [ ! -e "$bin/calls" ]
-  # The human report names the rules to change, and changes no file.
-  run env PATH="$bin:$PATH" "$WT_BIN" mcp --status
-  grep -qF 'under the old name `worktrees`' <<<"$output"
-  grep -qF '~/.claude/settings.json: mcp__worktrees__place_status' <<<"$output"
-  [ ! -e "$bin/calls" ]
-  # Install: the new name is added, and only then the old one removed; the
-  # user's other server and their settings are untouched.
-  run env PATH="$bin:$PATH" WORKTREES_CLI_BIN="$WT_BIN" "$WT_BIN" mcp --install --json
-  [ "$status" -eq 0 ]
-  grep -qF '"state":"installed"' <<<"$output"
-  grep -qF '"user_key":"riverpup"' <<<"$output"
-  [ "$(sed -n 1p "$bin/calls")" = "mcp add -s user riverpup -- $WT_BIN mcp --mutations" ]
-  [ "$(sed -n 2p "$bin/calls")" = "mcp remove worktrees -s user" ]
-  [ "$(wc -l < "$bin/calls" | tr -d ' ')" = 2 ]
-  python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["mcpServers"]; assert sorted(v) == ["other", "riverpup"], v' "$HOME/.claude.json"
-  grep -qF 'mcp__worktrees__place_status' "$HOME/.claude/settings.json"
-}
-
-@test "an old pi registration of ours is renamed, and someone else's worktrees server is left alone" {
-  local agent="$BATS_TEST_TMPDIR/pi-agent" bin="$BATS_TEST_TMPDIR/pibin"
-  mkdir -p "$agent" "$bin"
-  ln -s "$WT_BIN" "$bin/worktrees"
-  fake_mcp_cli "$bin/pi" "$agent/mcp.json" "$bin/calls"
-  printf '{"mcpServers":{"worktrees":{"command":"%s","args":["mcp","--mutations"]}}}' "$bin/worktrees" > "$agent/mcp.json"
-  run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" "$WT_BIN" mcp --status --ai pi --json
-  [ "$status" -eq 0 ]
-  grep -qF '"state":"renamed"' <<<"$output"
-  run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" WORKTREES_CLI_BIN="$WT_BIN" "$WT_BIN" mcp --install --ai pi --json
-  [ "$status" -eq 0 ]
-  grep -qF '"state":"installed"' <<<"$output"
-  grep -qF 'mcp add riverpup ' "$bin/calls"
-  [ "$(sed -n 2p "$bin/calls")" = "mcp remove worktrees" ]
-  # Not ours under the old name: not ours to remove, and not in the way.
-  : > "$bin/calls"
-  printf '{"mcpServers":{"worktrees":{"command":"npx","args":["other"]}}}' > "$agent/mcp.json"
-  run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" WORKTREES_CLI_BIN="$WT_BIN" "$WT_BIN" mcp --install --ai pi --json
-  [ "$status" -eq 0 ]
-  ! grep -qF 'remove' "$bin/calls" || false
-  python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["mcpServers"]; assert v["worktrees"]["command"] == "npx" and "riverpup" in v, v' "$agent/mcp.json"
 }
 
 @test "a pi client's server signs from its cwd even with CLAUDE_PROJECT_DIR set" {

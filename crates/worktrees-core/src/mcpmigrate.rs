@@ -39,10 +39,11 @@ pub fn plan(claude: &Value, codex: &toml::Value) -> Vec<Row> {
     let target = serde_json::to_value(codex).unwrap_or(Value::Null);
     servers
         .iter()
-        // Ours is set up in Codex by `codexmcp`, never copied: under either
-        // name, or any name a user gave a server that runs ours.
+        // Ours is set up in Codex by `codexmcp`, never copied: under its name,
+        // or any name a user gave a server that runs ours. Worktrees' server
+        // is not copied either: `riverpup migrate` replaces it.
         .filter(|(name, entry)| {
-            ![crate::mcpsetup::SERVER_KEY, crate::mcpsetup::LEGACY_SERVER_KEY].contains(&name.as_str())
+            ![crate::mcpsetup::SERVER_KEY, crate::mcpsetup::WORKTREES_SERVER_KEY].contains(&name.as_str())
                 && !crate::mcpsetup::is_ours(entry)
         })
         .map(|(name, entry)| {

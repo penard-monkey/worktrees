@@ -1,5 +1,5 @@
 # worktrees — build/install/lint/test/release
-# The shipped CLI is the Rust binary (crates/worktrees-cli). `bin/worktrees` is a
+# The shipped CLI is the Rust binary (crates/worktrees-cli). `bin/riverpup` is a
 # shim that runs the built binary from a clone; `make install` symlinks the binary
 # itself onto your PATH. (The legacy bash engine was retired once the Rust binary
 # reached full parity — see MIGRATION.md.)
@@ -167,15 +167,15 @@ uninstall:
 	@echo "removed: $(BINDIR)/riverpup and $(BINDIR)/worktrees"
 
 lint:
-	shellcheck -x bin/worktrees install.sh scripts/riverpup-migrate-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
-	bash -n bin/worktrees && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/staging.sh
+	shellcheck -x bin/riverpup install.sh scripts/riverpup-migrate-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
+	bash -n bin/riverpup && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/staging.sh
 	@# bash-4-ism gate on the shim, the installer, the sidecar script, which
 	@# `make install-app` runs, and staging.sh, which launchd runs with
 	@# /bin/bash (all must run on stock bash 3.2)
-	@if sed 's/[[:space:]]*#.*//' bin/worktrees install.sh app/scripts/sidecar.sh app/scripts/staging.sh | grep -nE 'mapfile|readarray|declare -A|\$$\{[A-Za-z_]+(,,|\^\^)'; then \
+	@if sed 's/[[:space:]]*#.*//' bin/riverpup install.sh app/scripts/sidecar.sh app/scripts/staging.sh | grep -nE 'mapfile|readarray|declare -A|\$$\{[A-Za-z_]+(,,|\^\^)'; then \
 	  echo "bash-4-ism found (see above)"; exit 1; else echo "bash-3.2 gate: clean"; fi
 
-# The gate = the Rust binary (bin/worktrees shim is common.bash's WT_BIN).
+# The gate = the Rust binary (bin/riverpup shim is common.bash's WT_BIN).
 test: build-debug
 	$(BATS) --filter-tags '!real-tmux' test/
 

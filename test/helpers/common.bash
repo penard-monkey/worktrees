@@ -4,9 +4,9 @@
 # commands. RUN_BASH picks the bash the CLI runs under (CI sets /bin/bash on
 # macOS = real 3.2).
 
-# Default: bin/worktrees (the shim → the Rust binary). Override WT_BIN to gate a
+# Default: bin/riverpup (the shim → the Rust binary). Override WT_BIN to gate a
 # different engine, e.g. WT_BIN=.../bin/worktrees.bash for the legacy bash CLI.
-WT_BIN="${WT_BIN:-$BATS_TEST_DIRNAME/../bin/worktrees}"
+WT_BIN="${WT_BIN:-$BATS_TEST_DIRNAME/../bin/riverpup}"
 
 common_setup() {
   # The suite sets the old spellings (WORKTREES_*), which is how it covers
@@ -181,7 +181,7 @@ EOF
 }
 
 # Fake tmux: appends argv to $TMUX_LOG; session registry = files in $TMUX_STATE.
-# Covers exactly the tmux surface bin/worktrees uses. list-panes emits one row
+# Covers exactly the tmux surface bin/riverpup uses. list-panes emits one row
 # per session: name<TAB>cwd<TAB>cmd<TAB>pid<TAB>tty, where cmd comes from an
 # optional $TMUX_STATE/<session>.cmd file (tests write it to simulate a running
 # AI) and tty is /dev/tty-<session>.

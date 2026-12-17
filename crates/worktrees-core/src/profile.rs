@@ -1012,14 +1012,8 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
         }
     }
     if p.worktrees_mcp {
-        // Ours goes under the name the user's own registration has
-        // (`mcpsetup::stanza_key`), so tools keep one name across sessions;
-        // an inherited copy of ours under another name would run the same
-        // tools twice.
-        let key = crate::mcpsetup::stanza_key(&user);
         match paths.worktrees_bin.clone().filter(|b| b.is_absolute()) {
             Some(bin) => {
-                servers.retain(|k, v| *k == key || !crate::mcpsetup::is_ours(v));
                 let mut args: Vec<&str> = if p.worktrees_mcp_mutations { vec!["mcp", "--mutations"] } else { vec!["mcp"] };
                 // Only a value the server understands is passed; anything else
                 // would be read there as `off` anyway (it fails closed), but a
@@ -1028,7 +1022,7 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
                     args.extend(["--cross-project", l.as_str()]);
                 }
                 servers.insert(
-                    key,
+                    crate::mcpsetup::SERVER_KEY.to_string(),
                     serde_json::json!({
                         "type": "stdio",
                         "command": bin.to_string_lossy(),
@@ -1039,7 +1033,7 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
             // Resolved at materialize time, not baked in: the CLI may be
             // installed, moved or absent independently of the app bundle.
             None => out.warnings.push(
-                "profile asks for the riverpup MCP server but no `riverpup` binary was found — skipping it".into(),
+                "profile asks for the Riverpup MCP server but no `riverpup` binary was found — skipping it".into(),
             ),
         }
     }
@@ -1288,16 +1282,16 @@ fn global_mcp_servers(user: &serde_json::Value) -> Map<String, serde_json::Value
 /// The CLI's executable name.
 pub const CLI_NAME: &str = "riverpup";
 
-/// Its name before Riverpup. install.sh and `make install` keep it beside
-/// [`CLI_NAME`], linked to it, through 1.x, and the MCP registrations, hooks
-/// and pane commands written before 1.0 name it.
-pub const LEGACY_CLI_NAME: &str = "worktrees";
+/// Worktrees' CLI: another program, named only to leave what it runs alone
+/// (a `worktrees serve`'s shells) and by `riverpup migrate`.
+pub const WORKTREES_CLI_NAME: &str = "worktrees";
 
-/// Whether `name`, an executable's file name, is one the CLI answers to:
-/// what "a command that runs our CLI" means for every config we read back
-/// (MCP registrations, a `serve` process).
+/// Whether `name`, an executable's file name, is the CLI's: what "a command
+/// that runs our CLI" means for every config we read back (MCP
+/// registrations, a `serve` process). Worktrees' `worktrees` is another
+/// program, never ours.
 pub fn is_cli_name(name: &str) -> bool {
-    name == CLI_NAME || name == LEGACY_CLI_NAME
+    name == CLI_NAME
 }
 
 /// Absolute path to the CLI binary for the MCP stanza. Resolved fresh on
@@ -1325,21 +1319,12 @@ fn worktrees_bin_in(over: Option<PathBuf>, exe: Option<PathBuf>, path: Option<&s
     if let Some(exe) = exe {
         let name = exe.file_name().and_then(|s| s.to_str()).unwrap_or("");
         if is_cli_name(name) && !is_bundled_cli(&exe) {
-            // Run as `worktrees`, the name kept beside `riverpup`: what is
-            // written down names `riverpup`, which outlives the old name.
-            if name == LEGACY_CLI_NAME {
-                if let Some(new) = exe.parent().map(|d| d.join(CLI_NAME)).filter(|p| is_exec(p)) {
-                    return Some(new);
-                }
-            }
             return Some(exe);
         }
     }
     // The app links core in-process, so current_exe() is the app bundle; serve
-    // runs as the bundle's CLI. Either way, the CLI on PATH, by either name.
-    on_path(path, CLI_NAME)
-        .chain(on_path(path, LEGACY_CLI_NAME))
-        .find(|c| !is_bundled_cli(c))
+    // runs as the bundle's CLI. Either way, the CLI on PATH.
+    on_path(path, CLI_NAME).find(|c| !is_bundled_cli(c))
 }
 
 /// True for the CLI an app bundle carries for its own use (`sidecar.sh`):
@@ -2448,11 +2433,11 @@ mod tests {
     fn the_worktrees_mcp_stanza_points_at_the_resolved_binary() {
         let t = tmp("wtmcp");
         let mut paths = paths_in(&t.0);
-        paths.worktrees_bin = Some(PathBuf::from("/opt/bin/worktrees"));
+        paths.worktrees_bin = Some(PathBuf::from("/opt/bin/riverpup"));
         let p = Profile { id: "work".into(), name: "W".into(), worktrees_mcp: true, ..Default::default() };
         let out = materialize_with(&paths, &p, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/worktrees"));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
         assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp"]));
 
         // the mutating tools are opt-in — an orchestrator's profile needs them
@@ -2479,45 +2464,6 @@ mod tests {
         assert!(mcp["mcpServers"].get("riverpup").is_none());
     }
 
-    #[test]
-    fn the_stanza_takes_the_name_the_users_own_registration_has() {
-        let t = tmp("wtmcpkey");
-        let mut paths = paths_in(&t.0);
-        paths.worktrees_bin = Some(PathBuf::from("/opt/bin/riverpup"));
-        let theirs = serde_json::json!({ "command": "npx", "args": ["other"] });
-        let old = serde_json::json!({ "command": "/old/bin/worktrees", "args": ["mcp"] });
-        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": old, "other": theirs } }), &[]);
-        let mcp_of = |p: &Profile| -> serde_json::Value {
-            let out = materialize_with(&paths, p, "/w", "/repo").unwrap();
-            serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap()
-        };
-        // Not renamed yet: ours keeps the old name, so the session's tools are
-        // the ones its permission rules name.
-        let strict = Profile { id: "s".into(), name: "S".into(), worktrees_mcp: true, ..Default::default() };
-        let mcp = mcp_of(&strict);
-        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/riverpup"));
-        assert!(mcp["mcpServers"].get("riverpup").is_none());
-        // Inheriting: the user's copy is replaced by ours under the same key,
-        // and the other servers stay.
-        let inherit = Profile { inherit_global_mcp: true, ..strict.clone() };
-        let mcp = mcp_of(&inherit);
-        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/riverpup"));
-        assert_eq!(mcp["mcpServers"]["other"], theirs);
-        assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 2);
-        // Registered under both names: one server, the new name.
-        let new = serde_json::json!({ "command": "/new/bin/riverpup", "args": ["mcp"] });
-        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": old, "riverpup": new, "other": theirs } }), &[]);
-        let mcp = mcp_of(&inherit);
-        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
-        assert!(mcp["mcpServers"].get("worktrees").is_none(), "{mcp}");
-        assert_eq!(mcp["mcpServers"]["other"], theirs);
-        // Someone else's server on the old name is theirs: ours is `riverpup`.
-        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": theirs } }), &[]);
-        let mcp = mcp_of(&inherit);
-        assert_eq!(mcp["mcpServers"]["worktrees"], theirs);
-        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
-    }
-
     /// An executable `worktrees` at `rel` under `root`.
     fn exe_at(root: &Path, rel: &str) -> PathBuf {
         let p = root.join(rel);
@@ -2533,12 +2479,12 @@ mod tests {
         // the bundle — an AppImage's is a mount that dies with the app. What is
         // handed out ends up in the user's global MCP config, hooks and panes.
         let t = tmp("bundled");
-        let user = exe_at(&t.0, "home/.local/bin/worktrees");
+        let user = exe_at(&t.0, "home/.local/bin/riverpup");
         let path = format!("{}:/usr/bin", user.parent().unwrap().display());
         let bundles = [
-            exe_at(&t.0, "Applications/Worktrees Server.app/Contents/MacOS/worktrees"),
-            exe_at(&t.0, "tmp/.mount_worktrAbC123/usr/lib/worktrees/worktrees"),
-            exe_at(&t.0, "deb/usr/lib/worktrees/worktrees"),
+            exe_at(&t.0, "Applications/Worktrees Server.app/Contents/MacOS/riverpup"),
+            exe_at(&t.0, "tmp/.mount_worktrAbC123/usr/lib/Riverpup/riverpup"),
+            exe_at(&t.0, "deb/usr/lib/Riverpup/riverpup"),
         ];
         for b in &bundles {
             assert_eq!(worktrees_bin_in(None, Some(b.clone()), Some(&path)), Some(user.clone()), "as {}", b.display());
@@ -2557,44 +2503,39 @@ mod tests {
         // What main has always done: the CLI points at itself, the app (in-process,
         // `Contents/MacOS/app`) at PATH, and the sandbox at its override.
         let t = tmp("unbundled");
-        let user = exe_at(&t.0, "home/.local/bin/worktrees");
-        let other = exe_at(&t.0, "opt/homebrew/bin/worktrees");
+        let user = exe_at(&t.0, "home/.local/bin/riverpup");
+        let other = exe_at(&t.0, "opt/homebrew/bin/riverpup");
         let path = format!("{}:{}", other.parent().unwrap().display(), user.parent().unwrap().display());
         for own in [
             user.clone(),
-            exe_at(&t.0, "repo/target/release/worktrees"),
-            exe_at(&t.0, "usr/local/lib/worktrees/worktrees"),
-            exe_at(&t.0, "home/.cargo/bin/worktrees"),
+            exe_at(&t.0, "repo/target/release/riverpup"),
+            exe_at(&t.0, "usr/local/lib/riverpup/riverpup"),
+            exe_at(&t.0, "home/.cargo/bin/riverpup"),
         ] {
             assert_eq!(worktrees_bin_in(None, Some(own.clone()), Some(&path)), Some(own.clone()));
         }
         let app = exe_at(&t.0, "Applications/worktrees.app/Contents/MacOS/app");
         assert_eq!(worktrees_bin_in(None, Some(app.clone()), Some(&path)), Some(other.clone()));
-        let built = exe_at(&t.0, "wt/target/release/worktrees");
+        let built = exe_at(&t.0, "wt/target/release/riverpup");
         assert_eq!(worktrees_bin_in(Some(built.clone()), Some(app.clone()), Some(&path)), Some(built));
-        assert_eq!(worktrees_bin_in(Some("rel/worktrees".into()), Some(app), Some(&path)), Some(other));
+        assert_eq!(worktrees_bin_in(Some("rel/riverpup".into()), Some(app), Some(&path)), Some(other));
     }
 
     #[test]
-    fn the_cli_answers_to_both_names_and_what_is_written_names_riverpup() {
-        assert!(is_cli_name("riverpup") && is_cli_name("worktrees"));
-        assert!(!is_cli_name("worktrees-app") && !is_cli_name("Riverpup") && !is_cli_name(""));
+    fn the_cli_is_riverpup_and_worktrees_is_another_program() {
+        assert!(is_cli_name("riverpup"));
+        assert!(!is_cli_name("worktrees") && !is_cli_name("riverpup-app") && !is_cli_name("Riverpup") && !is_cli_name(""));
         let t = tmp("names");
-        // install.sh's layout: the binary, and the old name linked beside it.
         let new = exe_at(&t.0, "home/.local/bin/riverpup");
-        let old = new.parent().unwrap().join("worktrees");
-        std::os::unix::fs::symlink("riverpup", &old).unwrap();
+        let old = exe_at(&t.0, "home/.local/bin/worktrees");
         let path = format!("{}:/usr/bin", new.parent().unwrap().display());
-        // Run as either name, the one written down is riverpup.
         assert_eq!(worktrees_bin_in(None, Some(new.clone()), Some(&path)), Some(new.clone()));
+        // Run from Worktrees' binary (nothing does), what is written down is
+        // still Riverpup's, from PATH; with none there, nothing.
         assert_eq!(worktrees_bin_in(None, Some(old.clone()), Some(&path)), Some(new.clone()));
-        // A `worktrees` with no riverpup beside it (a release before Riverpup's) is itself.
-        let lone = exe_at(&t.0, "opt/bin/worktrees");
-        assert_eq!(worktrees_bin_in(None, Some(lone.clone()), Some(&path)), Some(lone.clone()));
-        // From PATH (the app, serve): riverpup on any entry before worktrees on any.
-        let only_old = format!("{}:{}", lone.parent().unwrap().display(), new.parent().unwrap().display());
-        assert_eq!(worktrees_bin_in(None, None, Some(&only_old)), Some(new.clone()));
-        assert_eq!(worktrees_bin_in(None, None, Some(&lone.parent().unwrap().display().to_string())), Some(lone));
+        assert_eq!(worktrees_bin_in(None, None, Some("/nonexistent")), None);
+        let only_old = exe_at(&t.0, "opt/bin/worktrees");
+        assert_eq!(worktrees_bin_in(None, None, Some(&only_old.parent().unwrap().display().to_string())), None);
     }
 
     #[test]

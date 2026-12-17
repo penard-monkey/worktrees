@@ -9,14 +9,10 @@ import { invoke } from "./ipc";
 import { useArmed } from "./useArmed";
 
 export type PiMcpStatus = {
-  state: "installed" | "read-only" | "renamed" | "disabled" | "stale" | "foreign" | "unreadable" | "absent" | "cli-missing" | "pi-missing";
+  state: "installed" | "read-only" | "disabled" | "stale" | "foreign" | "unreadable" | "absent" | "cli-missing" | "pi-missing";
   pi_bin: string | null;
   worktrees_bin: string | null;
   entry: { command: string; mutations: boolean; exposure: string | null; enabled: boolean } | null;
-  /** The key `entry` is under: `riverpup`, or the old `worktrees`. */
-  key: string | null;
-  /** Ours is also under the old key while `entry` is under the new one. */
-  also_old: boolean;
   command: string | null;
   config_path: string;
 };
@@ -25,7 +21,6 @@ type Outcome = { ok: boolean; output: string; status: PiMcpStatus };
 const VERDICT: Record<PiMcpStatus["state"], string> = {
   installed: "Connected — pi workers can report, wait for and message other dens, and create or close dens.",
   "read-only": "Connected with read-only tools.",
-  renamed: "Connected under the old name worktrees. It works; repair to rename it riverpup.",
   disabled: "In pi's config but disabled (from pi's /mcp). Repair turns it back on.",
   stale: "Configured, but the riverpup binary it names is gone.",
   foreign: "Another server uses the riverpup name in pi's config. Riverpup leaves it untouched.",
@@ -72,11 +67,7 @@ export function PiMcpSection({ onReport, onStatus, offerPending = false, onSilen
   return <section className="setting" data-focus={focusId} data-testid="pi-mcp">
     <label>Riverpup tools</label>
     <div className="hint">Connect the Riverpup tools to pi, the same server Claude and Codex use. Claude's and Codex's setup is separate.</div>
-    <div className="hint" data-testid="pi-mcp-state">{status
-      ? status.state === "renamed" && status.also_old
-        ? "Set up twice, as riverpup and under the old name worktrees. Repair to keep one."
-        : VERDICT[status.state]
-      : "Checking…"}</div>
+    <div className="hint" data-testid="pi-mcp-state">{status ? VERDICT[status.state] : "Checking…"}</div>
     {exposure && <div className="hint">Exposure: <code>{exposure}</code>{exposure !== "direct" && " — Riverpup installs it as direct, so a model calls the tools like its own."}</div>}
     {canAct && <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}

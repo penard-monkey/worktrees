@@ -455,30 +455,27 @@ const mockHarnessManual: Record<string, { why: string; steps: { text: string; co
 // the connected verdict, neither of which a constant can exercise.
 //
 // `?mcp=` picks the starting state, the same query-knob shape as ?notmux —
-// `installed` | `readonly` | `stale` | `foreign` | `renamed` (ours under the
-// old name `worktrees`, with permission rules that name it) | `twice` (under
-// both names) | `elsewhere` | `notclaude` | `nocli`, default absent. Every one of those is a branch in McpPanel's
+// `installed` | `readonly` | `stale` | `foreign` | `elsewhere` | `notclaude` |
+// `nocli`, default absent. Every one of those is a branch in McpPanel's
 // `verdict()` that is otherwise unreachable without editing someone's real
 // ~/.claude.json.
 const MOCK_WT_BIN = "/Users/demo/.local/bin/riverpup";
 let mockCodexMcp: Record<string, unknown> = {
   state: "absent", codex_bin: "/usr/local/bin/codex", worktrees_bin: MOCK_WT_BIN,
-  entry: null, key: null, also_old: false,
-  command: `codex mcp add riverpup --env WORKTREES_MCP_PROVIDER=codex -- ${MOCK_WT_BIN} mcp --mutations`,
+  entry: null, command: `codex mcp add riverpup --env RIVERPUP_MCP_PROVIDER=codex -- ${MOCK_WT_BIN} mcp --mutations`,
   config_path: "/Users/demo/.codex/config.toml",
 };
 // pi's twin: `?pimcp=` picks the state (default absent), so Settings → pi's
 // verdicts and the `pi-mcp` offer are reachable without a real pi.
 let mockPiMcp: Record<string, unknown> = (() => {
   const state = new URLSearchParams(location.search).get("pimcp") ?? "absent";
-  const entry = ["installed", "read-only", "renamed", "disabled", "stale"].includes(state)
+  const entry = ["installed", "read-only", "disabled", "stale"].includes(state)
     ? { command: MOCK_WT_BIN, args: ["mcp", ...(state === "read-only" ? [] : ["--mutations"])], ours: true,
         command_ok: state !== "stale", mutations: state !== "read-only", exposure: "direct", enabled: state !== "disabled" }
     : null;
   return {
     state, pi_bin: state === "pi-missing" ? null : "/Users/demo/.local/bin/pi", worktrees_bin: MOCK_WT_BIN, entry,
-    key: entry ? (state === "renamed" ? "worktrees" : "riverpup") : null, also_old: false,
-    command: `/Users/demo/.local/bin/pi mcp add riverpup --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- ${MOCK_WT_BIN} mcp --mutations`,
+    command: `/Users/demo/.local/bin/pi mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- ${MOCK_WT_BIN} mcp --mutations`,
     config_path: "/Users/demo/.pi/agent/mcp.json",
   };
 })();
@@ -961,25 +958,16 @@ let mockMcp: Record<string, unknown> = (() => {
     claude_bin: "/Users/demo/.local/bin/claude",
     worktrees_bin: MOCK_WT_BIN,
     user: null as unknown,
-    user_key: null as string | null,
-    also_old: false,
-    old_rules: [] as string[],
     found_in: [] as string[],
     command: `claude mcp add -s user riverpup -- ${MOCK_WT_BIN} mcp --mutations`,
     config_path: "/Users/demo/.claude.json",
   };
-  const oldRules = ["~/.claude/settings.json: mcp__worktrees__place_status", "~/.claude/settings.json: mcp__worktrees__report"];
   switch (want) {
-    case "installed": return { ...base, state: "installed", user: entry(["mcp", "--mutations"]), user_key: "riverpup", found_in: ["user"] };
-    case "renamed": return {
-      ...base, state: "renamed", found_in: ["user"], user_key: "worktrees", old_rules: oldRules,
-      user: { ...entry(["mcp", "--mutations"]), command: "/Users/demo/.local/bin/worktrees" },
-    };
-    case "twice": return { ...base, state: "renamed", found_in: ["user"], user_key: "riverpup", also_old: true, user: entry(["mcp", "--mutations"]) };
-    case "readonly": return { ...base, state: "read-only", user: entry(["mcp"]), user_key: "riverpup", found_in: ["user"] };
-    case "stale": return { ...base, state: "stale", user: entry(["mcp", "--mutations"], false), user_key: "riverpup", found_in: ["user"] };
+    case "installed": return { ...base, state: "installed", user: entry(["mcp", "--mutations"]), found_in: ["user"] };
+    case "readonly": return { ...base, state: "read-only", user: entry(["mcp"]), found_in: ["user"] };
+    case "stale": return { ...base, state: "stale", user: entry(["mcp", "--mutations"], false), found_in: ["user"] };
     case "foreign": return {
-      ...base, state: "foreign", found_in: ["user"], user_key: "riverpup",
+      ...base, state: "foreign", found_in: ["user"],
       user: { command: "npx", args: ["someones-other-server"], mutations: false, command_ok: true, ours: false },
     };
     case "elsewhere": return { ...base, state: "elsewhere", found_in: ["profile"] };
@@ -6202,8 +6190,6 @@ Phase 3: Frontend pane and mock harness
         ...mockMcp,
         state: mutations ? "installed" : "read-only",
         found_in: ["user"],
-        user_key: "riverpup",
-        also_old: false,
         user: {
           command: MOCK_WT_BIN, args: mutations ? ["mcp", "--mutations"] : ["mcp"],
           mutations, command_ok: true, ours: true,
@@ -6216,7 +6202,7 @@ Phase 3: Frontend pane and mock harness
       };
     }
     case "mcp_uninstall": {
-      mockMcp = { ...mockMcp, state: "absent", found_in: [], user: null, user_key: null, also_old: false };
+      mockMcp = { ...mockMcp, state: "absent", found_in: [], user: null };
       return { ok: true, output: "Removed MCP server riverpup from user config\n", status: clone(mockMcp) };
     }
     case "codex_mcp_migration_plan":
@@ -6242,7 +6228,7 @@ Phase 3: Frontend pane and mock harness
     case "codex_mcp_install": {
       const mutations = args.mutations !== false;
       mockCodexMcp = { ...mockCodexMcp, state: mutations ? "installed" : "read-only",
-        entry: { command: MOCK_WT_BIN, mutations }, key: "riverpup", also_old: false };
+        entry: { command: MOCK_WT_BIN, mutations } };
       return { ok: true, output: "Added global MCP server 'riverpup'.\n", status: clone(mockCodexMcp) };
     }
     case "pi_mcp_status":
@@ -6251,15 +6237,14 @@ Phase 3: Frontend pane and mock harness
       if (mockPiMcp.state === "foreign" || mockPiMcp.state === "unreadable") throw `leaving pi's mcp.json untouched (${mockPiMcp.state})`;
       const mutations = args.mutations !== false;
       mockPiMcp = { ...mockPiMcp, state: mutations ? "installed" : "read-only",
-        entry: { command: MOCK_WT_BIN, args: ["mcp", ...(mutations ? ["--mutations"] : [])], ours: true, command_ok: true, mutations, exposure: "direct", enabled: true },
-        key: "riverpup", also_old: false };
+        entry: { command: MOCK_WT_BIN, args: ["mcp", ...(mutations ? ["--mutations"] : [])], ours: true, command_ok: true, mutations, exposure: "direct", enabled: true } };
       return { ok: true, output: `Added global MCP server "riverpup" in /Users/demo/.pi/agent/mcp.json.\n`, status: clone(mockPiMcp) };
     }
     case "pi_mcp_uninstall":
-      mockPiMcp = { ...mockPiMcp, state: "absent", entry: null, key: null, also_old: false };
+      mockPiMcp = { ...mockPiMcp, state: "absent", entry: null };
       return { ok: true, output: `Removed MCP server "riverpup".\n`, status: clone(mockPiMcp) };
     case "codex_mcp_uninstall":
-      mockCodexMcp = { ...mockCodexMcp, state: "absent", entry: null, key: null, also_old: false };
+      mockCodexMcp = { ...mockCodexMcp, state: "absent", entry: null };
       return { ok: true, output: "Removed global MCP server 'riverpup'.\n", status: clone(mockCodexMcp) };
 
     // AI command config (read-only, Phase 1). exists:false exercises the

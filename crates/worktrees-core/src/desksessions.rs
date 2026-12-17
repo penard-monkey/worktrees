@@ -525,9 +525,9 @@ pub fn tools_config() -> Option<String> {
 /// no error), and the user's other servers stay. Under another name both would
 /// run, serving the same tools twice. With none of ours there, it is
 /// `riverpup`, unless a server that is not ours sits on that key: it is left
-/// alone and ours is `riverpup-app`. A user registered under both the old
-/// name and the new one has ours replace the new one and the old one still
-/// running until they re-install (`mcpsetup::State::Renamed` says so).
+/// alone and ours is `riverpup-app`. Worktrees' `worktrees` server is
+/// another program's: a user who has not run `riverpup migrate` has it start
+/// beside ours, which the migration ends by replacing it.
 pub fn tools_config_for(bin: &str, user: &serde_json::Value) -> String {
     let name = crate::mcpsetup::our_key(user).unwrap_or_else(|| {
         let taken = user.get("mcpServers").and_then(|m| m.get(crate::mcpsetup::SERVER_KEY)).is_some();
@@ -644,27 +644,25 @@ mod tests {
     #[test]
     fn the_desk_server_is_named_so_there_is_exactly_one() {
         let name = |user: serde_json::Value| {
-            let v: serde_json::Value = serde_json::from_str(&tools_config_for("/b/worktrees", &user)).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&tools_config_for("/b/riverpup", &user)).unwrap();
             let m = v["mcpServers"].as_object().unwrap().clone();
             assert_eq!(m.len(), 1);
             m.keys().next().unwrap().clone()
         };
         assert_eq!(name(serde_json::Value::Null), "riverpup", "no config at all");
         assert_eq!(name(serde_json::json!({"mcpServers": {}})), "riverpup");
-        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}}})), "worktrees", "ours under the old name: replaced");
         assert_eq!(name(serde_json::json!({"mcpServers": {"riverpup": {"command": "/x/riverpup", "args": ["mcp"]}}})), "riverpup", "ours, read-only: replaced");
-        assert_eq!(name(serde_json::json!({"mcpServers": {"wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})), "wt", "ours under another key");
-        assert_eq!(
-            name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}, "riverpup": {"command": "/x/riverpup", "args": ["mcp"]}}})),
-            "riverpup",
-            "ours under both names: the new one"
-        );
+        assert_eq!(name(serde_json::json!({"mcpServers": {"wt": {"command": "/x/riverpup", "args": ["mcp", "--mutations"]}}})), "wt", "ours under another key");
         assert_eq!(name(serde_json::json!({"mcpServers": {"riverpup": {"url": "https://example.invalid"}}})), "riverpup-app", "a foreign server keeps its key");
-        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}}})), "riverpup", "the old name is not ours to keep clear");
         assert_eq!(
-            name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}, "wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})),
+            name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})),
+            "riverpup",
+            "Worktrees' server is another program's: ours goes beside it under our own name"
+        );
+        assert_eq!(
+            name(serde_json::json!({"mcpServers": {"riverpup": {"url": "https://example.invalid"}, "wt": {"command": "/x/riverpup", "args": ["mcp", "--mutations"]}}})),
             "wt",
-            "a foreign `worktrees` beside ours under `wt`: ours is replaced, the foreign one kept"
+            "a foreign `riverpup` beside ours under `wt`: ours is replaced, the foreign one kept"
         );
     }
 

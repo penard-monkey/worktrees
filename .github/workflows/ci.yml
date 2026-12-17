@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q shellcheck
           make lint
       - name: bash 3.2 parse gate (real 3.2 via docker) — the shim
-        run: docker run --rm -v "$PWD:/s" bash:3.2 bash -n /s/bin/worktrees
+        run: docker run --rm -v "$PWD:/s" bash:3.2 bash -n /s/bin/riverpup
 
   # Rust unit tests + build. macOS installs tmux: ubuntu-latest ships it, and
   # without it every test that skips when `tmux -V` fails (the push

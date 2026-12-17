@@ -562,20 +562,6 @@ pub fn cmd_mcp_setup(verb: &str, repo: Option<&str>, args: &[String]) -> i32 {
                 mcpsetup::SERVER_KEY,
                 st.user.as_ref().map(|e| e.command.as_str()).unwrap_or("?")
             ),
-            State::Renamed if st.also_old => format!(
-                "! installed twice, as `{}` and as `{}` (the old name): every Claude session starts both. \
-                 Re-install to keep only `{}`",
-                mcpsetup::SERVER_KEY,
-                mcpsetup::LEGACY_SERVER_KEY,
-                mcpsetup::SERVER_KEY
-            ),
-            State::Renamed => format!(
-                "✔ installed (user scope) under the old name `{}`: it works, and Claude names its tools \
-                 mcp__{}__*. Re-install to rename it `{}`",
-                mcpsetup::LEGACY_SERVER_KEY,
-                mcpsetup::LEGACY_SERVER_KEY,
-                mcpsetup::SERVER_KEY
-            ),
             State::Elsewhere => format!("✔ not in user scope, but configured in: {:?}", st.found_in),
             State::Absent => "— not installed".to_string(),
             State::CliMissing => "— not installed, and no `riverpup` binary found to point it at".to_string(),
@@ -586,23 +572,13 @@ pub fn cmd_mcp_setup(verb: &str, repo: Option<&str>, args: &[String]) -> i32 {
             println!("  install with: {c}");
         }
         println!("  config: {}", st.config_path);
-        if !st.old_rules.is_empty() {
-            println!(
-                "  permission rules that name the old tools ({}__*); once renamed, they need {}__*:",
-                mcpsetup::LEGACY_TOOL_PREFIX,
-                format_args!("mcp__{}", mcpsetup::SERVER_KEY)
-            );
-            for r in &st.old_rules {
-                println!("    {r}");
-            }
-        }
     };
 
     match verb {
         "status" => {
             let st = mcpsetup::status(repo);
             report(&st);
-            i32::from(!matches!(st.state, State::Installed | State::ReadOnly | State::Renamed | State::Elsewhere | State::NotApplicable))
+            i32::from(!matches!(st.state, State::Installed | State::ReadOnly | State::Elsewhere | State::NotApplicable))
         }
         "install" | "uninstall" => {
             let r = if verb == "install" {
@@ -643,9 +619,6 @@ fn cmd_pi_mcp_setup(verb: &str, args: &[String]) -> i32 {
         }
         let exposure = s.entry.as_ref().map(|e| format!(", exposure {}", e.exposure.as_deref().unwrap_or("codemode"))).unwrap_or_default();
         println!("pi MCP: {}{exposure}", s.state);
-        if s.state == "renamed" {
-            println!("  {}", renamed_hint(s.also_old));
-        }
         if let Some(cmd) = &s.command {
             println!("  install with: {cmd}");
         }
@@ -655,7 +628,7 @@ fn cmd_pi_mcp_setup(verb: &str, args: &[String]) -> i32 {
         "status" => {
             let s = pimcp::status();
             report(&s);
-            i32::from(!matches!(s.state, "installed" | "read-only" | "renamed"))
+            i32::from(!matches!(s.state, "installed" | "read-only"))
         }
         "install" | "uninstall" => {
             let r = if verb == "install" { pimcp::install(mutations) } else { pimcp::uninstall() };
@@ -735,16 +708,6 @@ fn cmd_kimi_mcp_setup(verb: &str, args: &[String]) -> i32 {
     }
 }
 
-/// What `renamed` means, for Codex's and pi's reports.
-fn renamed_hint(also_old: bool) -> String {
-    use worktrees_core::mcpsetup::{LEGACY_SERVER_KEY, SERVER_KEY};
-    if also_old {
-        format!("registered twice, as `{SERVER_KEY}` and as `{LEGACY_SERVER_KEY}`: install again to keep only `{SERVER_KEY}`")
-    } else {
-        format!("registered under the old name `{LEGACY_SERVER_KEY}`, which works: install again to rename it `{SERVER_KEY}`")
-    }
-}
-
 fn cmd_codex_mcp_setup(verb: &str, args: &[String]) -> i32 {
     if verb == "migrate" { return cmd_mcp_migrate(args); }
     use worktrees_core::codexmcp;
@@ -753,7 +716,6 @@ fn cmd_codex_mcp_setup(verb: &str, args: &[String]) -> i32 {
         if json { println!("{}", serde_json::to_string(s).unwrap_or_default()); }
         else {
             println!("Codex MCP: {}", s.state);
-            if s.state == "renamed" { println!("  {}", renamed_hint(s.also_old)); }
             if let Some(cmd) = &s.command { println!("  install with: {cmd}"); }
             println!("  config: {}", s.config_path);
         }

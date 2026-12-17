@@ -51,7 +51,7 @@ const status = (state) => ({ state, ai_cmd: "claude", claude_bin: "/c", worktree
 
 // ── 1. exactly one state offers ────────────────────────────────────────────
 const ALL = ["not-applicable", "installed", "read-only", "stale", "foreign",
-             "renamed", "elsewhere", "absent", "cli-missing"];
+             "elsewhere", "absent", "cli-missing"];
 const offering = ALL.filter((s) => pendingOffers({ mcp: status(s) }, {}).length > 0);
 if (offering.join(",") !== "absent") {
   fail(`states that produce an offer: [${offering}] — expected exactly [absent]. `
@@ -64,7 +64,7 @@ else ok("an unknown status offers nothing");
 // ── 1b. the Codex offers: same rule, plus "Codex is actually here" ─────────
 const codex = (state, bin = "/usr/local/bin/codex") => ({ state, codex_bin: bin, worktrees_bin: "/w",
   entry: null, command: null, config_path: "/x/.codex/config.toml" });
-const CODEX = ["installed", "read-only", "renamed", "stale", "foreign", "absent", "cli-missing"];
+const CODEX = ["installed", "read-only", "stale", "foreign", "absent", "cli-missing"];
 const ids = (ctx) => pendingOffers({ mcp: null, ...ctx }, {}).map((o) => o.id);
 const codexOffering = CODEX.filter((st) => ids({ codexMcp: codex(st) }).includes("codex-mcp"));
 if (codexOffering.join(",") !== "absent") {
@@ -89,7 +89,7 @@ else ok("no skills data offers nothing");
 // ── 1c. the pi offer: same rule; without pi the state is `pi-missing` ──────
 const pi = (state, bin = "/Users/me/.local/bin/pi") => ({ state, pi_bin: bin, worktrees_bin: "/w",
   entry: null, command: null, config_path: "/x/.pi/agent/mcp.json" });
-const PI = ["installed", "read-only", "renamed", "disabled", "stale", "foreign", "unreadable", "absent", "cli-missing", "pi-missing"];
+const PI = ["installed", "read-only", "disabled", "stale", "foreign", "unreadable", "absent", "cli-missing", "pi-missing"];
 const piOffering = PI.filter((st) => ids({ piMcp: pi(st) }).includes("pi-mcp"));
 if (piOffering.join(",") !== "absent") {
   fail(`pi states that offer: [${piOffering}] — expected exactly [absent]. disabled/unreadable are problems for Settings → pi.`);

@@ -122,9 +122,9 @@ pub fn uri_for(places: &[PlaceRef], slug: &str) -> Option<String> {
 ///
 /// Delegates to `mcpsetup::our_key`, which is the judgement the setup wizard's
 /// status and install already use — "is this stanza ours" is one question and
-/// must not have two answers. A profile that provides the server writes its own
-/// stanza, under the name the user's registration has, else [`DEFAULT_SERVER`]
-/// (`mcpsetup::stanza_key`).
+/// must not have two answers. A profile launch does not consult this at all: it
+/// writes its own stanza under [`DEFAULT_SERVER`] and passes
+/// `--strict-mcp-config`, which drops user scope entirely.
 pub fn server_name_in(user_claude_json: &serde_json::Value) -> Option<String> {
     crate::mcpsetup::our_key(user_claude_json)
 }
@@ -156,10 +156,13 @@ pub fn server_name_for(
     into_slug: &str,
     user_claude_json: &Path,
 ) -> Result<String, String> {
-    let user_json = || {
-        std::fs::read(user_claude_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    let user_scope = || {
+        std::fs::read(user_claude_json)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .as_ref()
+            .and_then(server_name_in)
     };
-    let user_scope = || user_json().as_ref().and_then(server_name_in);
     let stamped = crate::store::read_lenient(repo)
         .places
         .get(into_slug)
@@ -181,8 +184,7 @@ pub fn server_name_for(
         });
     };
     if p.worktrees_mcp {
-        // The key `profile::materialize` wrote the stanza under.
-        return Ok(user_json().map(|v| crate::mcpsetup::stanza_key(&v)).unwrap_or_else(|| DEFAULT_SERVER.to_string()));
+        return Ok(DEFAULT_SERVER.to_string());
     }
     if p.inherit_global_mcp {
         return user_scope().ok_or_else(|| {
@@ -358,15 +360,20 @@ mod tests {
     fn the_server_name_is_found_by_command_not_by_key() {
         let j = serde_json::json!({ "mcpServers": {
             "other": { "command": "/usr/bin/something", "args": ["mcp"] },
-            "wt":    { "command": "/Users/x/.local/bin/worktrees", "args": ["mcp", "--mutations"] },
+            "wt":    { "command": "/Users/x/.local/bin/riverpup", "args": ["mcp", "--mutations"] },
         }});
         assert_eq!(server_name_in(&j).as_deref(), Some("wt"), "a renamed server is still ours");
 
-        // `worktrees` the binary, but not the MCP subcommand.
+        // `riverpup` the binary, but not the MCP subcommand.
         let not_mcp = serde_json::json!({ "mcpServers": {
-            "x": { "command": "/usr/local/bin/worktrees", "args": ["ls"] },
+            "x": { "command": "/usr/local/bin/riverpup", "args": ["ls"] },
         }});
         assert_eq!(server_name_in(&not_mcp), None);
+        // Worktrees' server is another program's, under any key.
+        let worktrees = serde_json::json!({ "mcpServers": {
+            "worktrees": { "command": "/Users/x/.local/bin/worktrees", "args": ["mcp", "--mutations"] },
+        }});
+        assert_eq!(server_name_in(&worktrees), None);
         assert_eq!(server_name_in(&serde_json::json!({})), None);
         assert_eq!(server_name_in(&serde_json::Value::Null), None);
     }
@@ -385,7 +392,7 @@ mod tests {
         std::fs::write(
             &user,
             serde_json::json!({ "mcpServers": {
-                "wt": { "command": "/Users/x/.local/bin/worktrees", "args": ["mcp"] }
+                "wt": { "command": "/Users/x/.local/bin/riverpup", "args": ["mcp"] }
             }})
             .to_string(),
         )
