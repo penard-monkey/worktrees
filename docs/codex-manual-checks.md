@@ -30,7 +30,7 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 | §11 a worker on its own app-server end to end (send, steer, approval, stop, queued switch, MCP) | 0.174.0, 2026-12-06 | by hand through an isolated serve on a private tmux server, scratch repo, Luna |
 | everything else here | 0.157.1, 2026-09-26 | by hand; **not re-run since** |
 
-Use a SCRATCH repo for everything (e.g. `~/.cache/worktrees/worktrees/<tree>/probe`),
+Use a SCRATCH repo for everything (e.g. `~/.cache/riverpup/worktrees/<tree>/probe`),
 never a real project. Anything that pushes must point at a bare origin you made.
 
 ## 1. The launch

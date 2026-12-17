@@ -2,8 +2,9 @@
 
 **A den for every work stream.** Riverpup is a desktop app and CLI for working
 on several branches at once. Use Claude Code, Codex, pi, Kimi Code, or a plain
-shell. The command is `riverpup`; `worktrees` still works, as the same program
-under its old name.
+shell. The command is `riverpup`. Coming from Worktrees? Riverpup is a
+separate app: `riverpup migrate` copies your Worktrees projects and settings
+into it ([Moving from Worktrees](#moving-from-worktrees)).
 
 A **den** is a git worktree with its own tmux session. Its session, state,
 and plan stay with it while it sits idle and when you switch branches.
@@ -194,12 +195,11 @@ removed when you opt in); on Linux, the AppImage →
 `~/Applications/Riverpup.AppImage`, with a desktop entry so it shows up in
 your launcher. Releases also have a `.deb` (x86_64/arm64) for
 `sudo apt install ./riverpup-app-*.deb`, which installs the app as
-`riverpup-app` and pulls in the distro's tmux and git. Releases before 1.0
-named these `worktrees.app`, `worktrees.AppImage` and `worktrees-app`. Non-interactive runs
+`riverpup-app` and pulls in the distro's tmux and git. Non-interactive runs
 skip the prompt — opt in/out explicitly:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | WORKTREES_INSTALL_APP=1 bash
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | RIVERPUP_INSTALL_APP=1 bash
 ```
 
 Since v0.44.1, macOS releases are ad-hoc signed as a complete app bundle, with
@@ -215,7 +215,7 @@ The app carries its own copy of the CLI, built from the same commit
 (`Riverpup.app/Contents/MacOS/riverpup`; `usr/lib/Riverpup/riverpup` in
 the AppImage and the .deb), for the app's private use. It is not put on your
 `PATH`: the `riverpup` you run in a terminal is still the one the installer
-puts in `~/.local/bin`, beside a `worktrees` link to it. tmux and git are always your system's own.
+puts in `~/.local/bin`. tmux and git are always your system's own.
 
 Or clone and build (`make install` compiles the release binary and symlinks it —
 `git pull && make install` upgrades):
@@ -224,8 +224,9 @@ Or clone and build (`make install` compiles the release binary and symlinks it �
 git clone https://github.com/penard-monkey/worktrees && cd worktrees && make install
 ```
 
-Re-running the installer upgrades. `install.sh --uninstall` removes the binary and its link
-(your repos' worktrees and tmux sessions are untouched).
+Re-running the installer upgrades. `install.sh --uninstall` removes the binary
+(your repos' worktrees and tmux sessions are untouched, and so is a Worktrees
+`worktrees` command).
 
 ## Updating
 
@@ -241,18 +242,18 @@ riverpup --version   # confirm
 Roll back (or hold) a version by pinning the release tag:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v0.44.1/install.sh | WORKTREES_INSTALL_VERSION=v0.44.1 bash
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v1.0.0/install.sh | RIVERPUP_INSTALL_VERSION=v1.0.0 bash
 ```
 
-The same re-run updates the desktop app when you opt in (`WORKTREES_INSTALL_APP=1`
-or answer the prompt); quit + reopen the app to pick up the new version. The
-installer also reads `RIVERPUP_INSTALL_*`; the lines here keep the old
-spelling because every version's installer reads it.
+The same re-run updates the desktop app when you opt in (`RIVERPUP_INSTALL_APP=1`
+or answer the prompt); quit + reopen the app to pick up the new version.
+Riverpup's installer installs only Riverpup releases: a `v0.*` tag is a
+Worktrees release, and it says so.
 
 From a clone instead: `git pull && make install` (note: `make install` symlinks
 the clone's release build — later `cargo build`s in that clone update it too.
 For a frozen copy, `make install-copy`, which copies `target/release/riverpup` to
-`~/.local/bin/riverpup` and links `worktrees` to it).
+`~/.local/bin/riverpup`).
 App from a clone: `git pull && make install-app`.
 
 Updates never touch your repos' state: worktrees under `.worktrees/`, the
@@ -264,6 +265,33 @@ running — the CLI attaches to tmux, it doesn't own it.
 tmux; worktree-only CLI use is available with `new --no-tmux`. Prebuilt binaries
 for macOS + Linux (x86_64/arm64); building from source needs a Rust toolchain.
 Install and sign in to your chosen agent CLI separately.
+
+## Moving from Worktrees
+
+Riverpup is a separate app from Worktrees: it keeps its own folders
+(`~/.config/riverpup`, `~/.cache/riverpup`, `~/.local/share/riverpup`,
+`~/.local/state/riverpup` and the app's `net.casadelvalle.riverpup`), its own
+MCP server (`riverpup`), and it never changes a Worktrees file. To bring a
+Worktrees install over:
+
+```sh
+riverpup migrate           # a dry run: what it would copy and change
+riverpup migrate --apply   # quit the Worktrees app first
+```
+
+`--apply` copies your projects, settings, profiles, skills, ideas,
+workspaces, paired devices and the app's server identity, so a paired phone
+keeps working. It replaces Worktrees' MCP server with Riverpup's in Claude,
+Codex and pi through their own `mcp` commands, and leaves alone an entry you
+extended by hand, saying so. It names, and does not edit, the Claude
+permission rules that name `mcp__worktrees__*` tools and any `WORKTREES_*`
+variable in your shell profiles, by file and line: Riverpup reads those as
+their `RIVERPUP_*` names until 1.10.0. Your repositories are not touched.
+Running it again copies only what changed. It ends with the list of what to
+delete once you no longer need Worktrees; it deletes nothing itself.
+
+Each Claude profile signs in again in Riverpup, and workspace chats and idea
+conversations start fresh: Claude keeps those by folder.
 
 ## Commands
 
@@ -578,7 +606,7 @@ scratch repo by default and against whatever you pass to `--repo` if you ask.
 
 `record-readme.sh` needs Node, Chromium (`npx playwright install chromium`) and
 `ffmpeg`; it installs the pinned `playwright` npm package into
-`~/.cache/worktrees/` on first run. The other two need Python Playwright and
+`~/.cache/riverpup/` on first run. The other two need Python Playwright and
 Chromium once — `pip install playwright && playwright install chromium` — plus
 `ffmpeg` for the one that records video.
 

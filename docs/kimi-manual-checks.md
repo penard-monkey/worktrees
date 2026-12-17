@@ -70,7 +70,7 @@ worktrees doctor --kimi     # which kimi, trust, MCP, its models, the last opene
   (session-only) when probing.
 
 ```sh
-S=~/.cache/worktrees/scratch-kimi; mkdir -p $S/tmux $S/xdg
+S=~/.cache/riverpup/scratch-kimi; mkdir -p $S/tmux $S/xdg
 git -C $S init repo && git -C $S/repo commit --allow-empty -m init
 cd $S/repo
 alias wt='env -u TMUX TMUX_TMPDIR=$S/tmux XDG_CONFIG_HOME=$S/xdg worktrees'

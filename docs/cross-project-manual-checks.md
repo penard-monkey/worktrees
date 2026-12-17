@@ -21,7 +21,7 @@ Re-run the section for a harness whenever that harness is upgraded.
   and address it by pid only.
 
 ```sh
-S=~/.cache/worktrees/scratch-xp; mkdir -p $S
+S=~/.cache/riverpup/scratch-xp; mkdir -p $S
 for r in alpha beta; do git -C $S init -q $r && git -C $S/$r commit -q --allow-empty -m init; done
 worktrees projects add $S/alpha; worktrees projects add $S/beta
 alias t='tmux -L xp-check'

@@ -4,6 +4,12 @@ title: "Riverpup's internal rename"
 
 # Riverpup's internal rename
 
+> **Superseded in part, 2026-12-17.** The owner decided that Riverpup is a
+> separate app (D4): no folder moves, no `worktrees` link, and a migration
+> tool instead of an in-place upgrade. See
+> [Riverpup 1.0 standalone, and riverpup migrate](riverpup-standalone.md).
+> The inventory below still describes each name.
+
 **Plan and record, 2026-12-16. Built on `feat/riverpup-internal-rename`, on
 top of the rebrand (#816). Intended for 1.0.0.** #816 renames what a person
 sees. This plan covers the rest: the names that programs, files and other

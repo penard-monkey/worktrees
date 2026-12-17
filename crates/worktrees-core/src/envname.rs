@@ -9,9 +9,11 @@
 //! `install.sh` the app runs, which can be an older tag's) is set under both
 //! ([`both`]).
 //!
-//! The old spellings are accepted for at least six months and until the next
-//! major release. `WORKTREES_CLI_VERSION` is not an environment variable: it is
-//! the marker the CLI carries in its own bytes (`stale.rs`), and keeps its name.
+//! The old spellings are read until 1.10.0 and not after (the owner's
+//! decision of 2026-12-17, `docs/proposals/riverpup-standalone.md` D7).
+//! `riverpup migrate` lists the ones a shell profile sets, by file and line.
+//! `WORKTREES_CLI_VERSION` is not an environment variable: it is the marker the
+//! CLI carries in its own bytes (`stale.rs`), and keeps its name.
 
 use std::ffi::OsString;
 

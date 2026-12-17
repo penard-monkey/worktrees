@@ -58,7 +58,7 @@ worktrees doctor --pi        # the pi and node a PANE gets, and each model's sta
   `~/.pi/agent/sessions/--<mangled path>--/`. Delete them afterwards.
 
 ```sh
-S=~/.cache/worktrees/scratch-pi; mkdir -p $S/tmux
+S=~/.cache/riverpup/scratch-pi; mkdir -p $S/tmux
 git -C $S init repo && git -C $S/repo commit --allow-empty -m init
 printf '.planning/\n' >> $S/repo/.git/info/exclude
 cd $S/repo

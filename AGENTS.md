@@ -25,16 +25,20 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `<prefix>-<slug>` with `.` → `-`.
 - One version source: workspace `Cargo.toml`. The app crate + tauri.conf
   inherit it; `test/misc.bats` asserts the binary against it.
-- **Riverpup's names (1.0) keep the old ones readable**
-  (`docs/proposals/riverpup-internal-rename.md`). The CLI is `riverpup`,
-  with `worktrees` a link to it. Read a variable through
-  `worktrees_core::envname` (`RIVERPUP_X`, then `WORKTREES_X`), never
-  `std::env::var`, and find the config and cache folders through
-  `userdirs::config_root`/`cache_root`, never by joining `worktrees`: the
-  first command moves `~/.config/worktrees` and `~/.cache/worktrees` to their
-  `riverpup` names and leaves links. Wire and crypto names
-  (`EXPORTER-worktrees-*`, `_worktrees._tcp`, `worktrees-pair:v1`) and the
-  rules markers never change.
+- **Riverpup (1.0) is a separate app from Worktrees**
+  (`docs/proposals/riverpup-standalone.md`). The CLI is `riverpup` and there
+  is no `worktrees` command; the help never names one. Riverpup never reads,
+  moves or links a Worktrees folder: only `riverpup migrate`
+  (`worktrees_core::wtmigrate`) reads them, and it copies. Find a folder
+  through `userdirs::config_root`/`cache_root`/`data_root`/`state_root`,
+  never by joining a name. Read a variable through `worktrees_core::envname`
+  (`RIVERPUP_X`, then `WORKTREES_X` until 1.10.0), never `std::env::var`.
+  Riverpup's serve refuses to start beside a Worktrees serve of the same
+  account on the same tmux server. The updater manifest is
+  `riverpup-latest.json` (`ops::UPDATER_MANIFEST`): a release that carried
+  `latest.json` would be installed by Worktrees 0.62.0 over `worktrees.app`.
+  Wire and crypto names (`EXPORTER-worktrees-*`, `_worktrees._tcp`,
+  `worktrees-pair:v1`) and the rules markers never change.
 - **Agents (since #183): project → place = a WORKSTREAM → agent = a claude
   session launched against a brief.** The brief is `.planning/brief.md` in
   the worktree (`ops::BRIEF_PATH`); claude opens on the fixed
@@ -2830,8 +2834,8 @@ tarballed into the session archive (see below). `_tmp/` is a user symlink
 ## Scratch files
 
 Screenshots, harness output, and other throwaway artifacts go in
-`~/.cache/worktrees/<project>/<worktree-name>/` (e.g.
-`~/.cache/worktrees/worktrees/ui-changes/`) — never the repo root.
+`~/.cache/riverpup/<project>/<worktree-name>/` (e.g.
+`~/.cache/riverpup/worktrees/ui-changes/`) — never the repo root.
 
 The Playwright MCP tools can't honour that directly: they refuse any path
 outside the repo ("outside allowed roots") and drop their own output in
@@ -2847,7 +2851,7 @@ the `/close-out` skill. It lives IN the repo at
 `worktrees rules status` says whether it is current. Do not hand-edit it — an
 edit makes it stop updating. This repo's paths, gates, index and branch naming
 live in `.claude/close-out.md`, which the skill reads; edit THAT file. Short
-version: scratch → `~/.cache/worktrees/…`, session summary + planning tarball
+version: scratch → `~/.cache/riverpup/…`, session summary + planning tarball
 → `docs/sessions/<date>-<slug>/` + a row in `docs/sessions/index.md`
 (committed), stragglers → `ROADMAP.md`, one squash-merged PR, then park the
 place on its own `<place>-next` idle base (place = worktree here; the notes

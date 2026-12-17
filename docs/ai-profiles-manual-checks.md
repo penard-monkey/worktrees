@@ -285,7 +285,7 @@ Verified against 2.1.316. In a scratch repo, in a den worktrees launched:
       with guidance and planning both off as well as on.
 - [ ] Ask for an Edit on a 60-line file that replaces most of it (or shrink the
       pane: `tmux resize-window -y 13` on a Bash prompt) → while the prompt is
-      up, `~/.local/state/worktrees/pending/<session id>.json` exists (0600, in a
+      up, `~/.local/state/riverpup/pending/<session id>.json` exists (0600, in a
       0700 dir) and holds that tool and its whole input.
 - [ ] `agent_prompt` on that den → `readable: true` with `detail.from: "hook"`;
       answer it from a client → the file loses that record.
