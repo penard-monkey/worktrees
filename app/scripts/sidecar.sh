@@ -17,9 +17,7 @@
 # tauri resolves a Linux resource_dir as <exe dir>/../lib/<productName>, so both
 # Linux rows are one lookup. The GUI binary is Contents/MacOS/app on macOS and
 # usr/bin/riverpup-app on Linux (tauri.linux.conf.json renames it there: a
-# .deb would otherwise install /usr/bin/app). The .deb also carries
-# usr/bin/worktrees-app, a script that execs it: the path the app had before
-# Riverpup, which a worktrees .deb relaunches after its in-app update.
+# .deb would otherwise install /usr/bin/app).
 #
 #   app/scripts/sidecar.sh stage [<target-triple>]
 #       Build the CLI (release, --locked) and copy it to the one path all three
@@ -33,9 +31,8 @@
 #       the ELF header), the same as the GUI binary beside it, at <version>.
 #       On macOS it also verifies the complete bundle's signature and resource
 #       seal; without it Finder can report a browser download as damaged. On
-#       Linux it asserts that the CLI is in usr/bin under neither of its names
-#       (riverpup, worktrees), and that a
-#       .deb's usr/bin/worktrees-app only execs the GUI. `--version` is
+#       Linux it asserts that the CLI is not in usr/bin, and that nothing of
+#       Worktrees' (usr/bin/worktrees, usr/bin/worktrees-app) is. `--version` is
 #       RUN only when the sidecar is native to this machine; a cross-arch one is
 #       never executed and its version is read as data instead, from the marker
 #       stale.rs embeds.
@@ -249,24 +246,18 @@ check() {
       # What `files` is FOR: a .deb's usr/bin is the system PATH, and an
       # AppImage's is first on the app's own. externalBin would put it there.
       local n
-      for n in "$NAME" worktrees; do
+      for n in "$NAME" worktrees worktrees-app; do
         if [ -e "$root/usr/bin/$n" ] || [ -L "$root/usr/bin/$n" ]; then
-          die "${bundle##*/} has usr/bin/$n — that puts the CLI on PATH; it belongs in usr/lib/$PRODUCT/"
+          case "$n" in
+            "$NAME") die "${bundle##*/} has usr/bin/$n — that puts the CLI on PATH; it belongs in usr/lib/$PRODUCT/" ;;
+            *) die "${bundle##*/} has usr/bin/$n — Worktrees' name, which Riverpup's package must never install" ;;
+          esac
         fi
       done
       # tauri's resource_dir on Linux is <exe dir>/../lib/<productName>, the
       # one place engine.rs looks.
       verify "$root/usr/lib/$PRODUCT/$NAME" "usr/lib/$PRODUCT/$NAME in ${bundle##*/}" \
         "$root/usr/bin/$GUI" linux "$arch" "$triple" "$want"
-      case "$bundle" in
-        *.deb)
-          local compat="$root/usr/bin/worktrees-app"
-          [ -f "$compat" ] && [ ! -L "$compat" ] && [ -x "$compat" ] \
-            || die "${bundle##*/} has no executable usr/bin/worktrees-app: a worktrees .deb's in-app update relaunches that path"
-          grep -qx "exec /usr/bin/$GUI \"\$@\"" "$compat" \
-            || die "${bundle##*/}'s usr/bin/worktrees-app does not exec /usr/bin/$GUI"
-          ;;
-      esac
       ;;
   esac
 }

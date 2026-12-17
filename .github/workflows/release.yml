@@ -130,8 +130,7 @@ jobs:
       - name: package + checksum
         run: |
           mkdir -p dist
-          # The CLI is `riverpup` (install.sh also takes an older tag's
-          # worktrees-<target>, the name before Riverpup).
+          # The CLI is `riverpup`.
           asset="riverpup-${{ matrix.target }}"
           cp "target/${{ matrix.target }}/release/riverpup" "dist/$asset"
           cd dist
@@ -423,15 +422,14 @@ jobs:
                 *) echo "::error::${deb##*/} does not depend on $d"; exit 1 ;;
               esac
             done
-            # The package before Riverpup was `worktrees`: dpkg removes it in
-            # this one's favour only when this one both conflicts with it and
-            # replaces it, which is what a worktrees .deb's in-app update needs.
-            for f in Conflicts Replaces; do
-              v="$(dpkg-deb -f "$deb" "$f")"
-              echo "${deb##*/} $f: $v"
+            # Worktrees' `worktrees` package is another program: installing
+            # Riverpup must never remove it (the user does, after `riverpup
+            # migrate`), so this one neither conflicts with nor replaces it.
+            for f in Conflicts Replaces Breaks; do
+              v="$(dpkg-deb -f "$deb" "$f" || true)"
+              echo "${deb##*/} $f: ${v:-none}"
               case ", $v," in
-                *", worktrees,"*) ;;
-                *) echo "::error::${deb##*/} does not declare $f: worktrees"; exit 1 ;;
+                *", worktrees,"*|*", worktrees ("*) echo "::error::${deb##*/} declares $f: worktrees"; exit 1 ;;
               esac
             done
           done

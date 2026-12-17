@@ -46,11 +46,8 @@
     "linux": {
       "deb": {
         "depends": ["tmux", "git"],
-        "conflicts": ["worktrees"],
-        "replaces": ["worktrees"],
         "files": {
-          "/usr/lib/Riverpup/riverpup": "binaries/riverpup",
-          "/usr/bin/worktrees-app": "linux/worktrees-app"
+          "/usr/lib/Riverpup/riverpup": "binaries/riverpup"
         }
       },
       "appimage": {
