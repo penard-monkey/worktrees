@@ -3238,13 +3238,10 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     if !json && rc != 1 {
-        let left = crate::userdirs::leftovers();
-        if !left.is_empty() {
+        if let Some(line) = crate::userdirs::worktrees_install_line(crate::userdirs::migrated()) {
             ui.plain("");
-            ui.header("folders");
-            for line in &left {
-                ui.warn(line);
-            }
+            ui.header("worktrees");
+            ui.warn(&line);
         }
     }
     if !json && rc != 1 {

@@ -124,19 +124,6 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
     Ok(Some(o))
 }
 
-/// Move the config dir of the identifier before Riverpup's to `dir` and link
-/// it, when `dir` is the real app's (`hostenv::adopt_legacy_config_dir`), so
-/// a serve or a console client started from a terminal finds what the app
-/// kept there. Never in this crate's unit tests, which may name the default
-/// dir under the user's own `HOME`; the binary tests run it under a
-/// throwaway one.
-pub(crate) fn adopt_config_dir(dir: &std::path::Path) {
-    #[cfg(not(test))]
-    worktrees_api::hostenv::adopt_legacy_config_dir(dir);
-    #[cfg(test)]
-    let _ = dir;
-}
-
 // ── the log ──────────────────────────────────────────────────────────────────
 
 /// `~/.cache/riverpup/serve.log` — the CLI's cache location (inbox,
@@ -475,16 +462,6 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     // The preamble every engine process shares: log sink, panic hook, PATH,
     // locale, core's log, the startup line.
     host::boot(Arc::new(ServeLog));
-    adopt_config_dir(&opts.config_dir);
-    // main moved the user's config and cache folders before anything read
-    // them; this is the log they could not be written to then.
-    for m in worktrees_core::userdirs::adopt_legacy() {
-        match m.level {
-            "info" => worktrees_api::log::info(&m.line),
-            "error" => worktrees_api::log::error(&m.line),
-            _ => worktrees_api::log::warn(&m.line),
-        }
-    }
     let me = std::process::id();
     worktrees_api::log::info(&format!(
         "serve: pid={me} config_dir={} owner={}",

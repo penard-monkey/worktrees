@@ -155,21 +155,6 @@ fn cmd_digest(args: &[String]) -> i32 {
 fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    // The user's config and cache folders take their Riverpup names, with a
-    // link left at the old ones, before anything reads them
-    // (`worktrees_core::userdirs`). Not for help or version: those are probes
-    // an older app and the build scripts run under the user's own HOME.
-    // A move is said once, to a person at a terminal; a server or a script
-    // reading stderr gets nothing new (serve logs the lines instead).
-    if !matches!(args.first().map(String::as_str), Some("-h" | "--help" | "help" | "-V" | "--version")) {
-        let moved = worktrees_core::userdirs::adopt_legacy();
-        if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
-            for m in moved.iter().filter(|m| m.moved) {
-                eprintln!("riverpup: {}", m.line);
-            }
-        }
-    }
-
     // help/version work anywhere — handled BEFORE the git guard (like bash).
     match args.first().map(String::as_str) {
         Some("-h") | Some("--help") | Some("help") => {

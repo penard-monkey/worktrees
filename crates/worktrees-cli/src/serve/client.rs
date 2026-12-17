@@ -152,19 +152,16 @@ fn err_text(e: &Value) -> String {
     e.as_str().map(str::to_string).unwrap_or_else(|| e.to_string())
 }
 
-/// `--config-dir DIR` out of `args`, or the desktop app's own, moved from
-/// its name before Riverpup's when that is where it still is.
+/// `--config-dir DIR` out of `args`, or the desktop app's own.
 fn config_dir(args: &mut Vec<String>) -> Result<PathBuf, String> {
-    let dir = match args.iter().position(|a| a == "--config-dir") {
+    match args.iter().position(|a| a == "--config-dir") {
         Some(i) => {
             let v = args.get(i + 1).cloned().ok_or("--config-dir needs a directory")?;
             args.drain(i..=i + 1);
-            PathBuf::from(v)
+            Ok(PathBuf::from(v))
         }
-        None => worktrees_api::hostenv::default_config_dir(),
-    };
-    super::adopt_config_dir(&dir);
-    Ok(dir)
+        None => Ok(worktrees_api::hostenv::default_config_dir()),
+    }
 }
 
 /// The value after `flag`, taken out of `args`.
