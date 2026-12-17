@@ -2871,11 +2871,30 @@ fn bare(text: &str) -> String {
 pub fn feed_claude(
     text: &str,
     size: Option<(usize, usize)>,
+    paste: impl FnMut(&[String]) -> Result<(), String>,
+    capture: impl FnMut() -> Option<String>,
+    now: impl Fn() -> u64,
+    sleep: impl FnMut(u64),
+) -> Result<(), (usize, FeedStop)> {
+    feed_claude_over(text, size, None, paste, capture, now, sleep)
+}
+
+/// [`feed_claude`] into a box that the host's keystroke witness proved holds
+/// only Claude's own drawing, `own` (what the box showed when it decided,
+/// `agent::composer_text`): before the first paste the box may show exactly
+/// that, whitespace aside, as well as nothing. Anything else there is
+/// someone's text, as for [`feed_claude`]; after the first paste every check
+/// is [`feed_claude`]'s.
+pub fn feed_claude_over(
+    text: &str,
+    size: Option<(usize, usize)>,
+    own: Option<&str>,
     mut paste: impl FnMut(&[String]) -> Result<(), String>,
     mut capture: impl FnMut() -> Option<String>,
     now: impl Fn() -> u64,
     mut sleep: impl FnMut(u64),
 ) -> Result<(), (usize, FeedStop)> {
+    let own = own.map(bare).filter(|o| !o.is_empty());
     let batches = match Pace::of(size) {
         Some(pace) => claude_batches(text, pace),
         None => vec![vec![text.to_string()]],
@@ -2900,9 +2919,11 @@ pub fn feed_claude(
             let mut emptied = false;
             if let Some((held, whole)) = read_box(&screen, size.map(|(r, _)| r)) {
                 emptied = held.is_empty() && pasted > 0;
-                // Empty only before the first paste; collapsed, it says nothing
-                // of the words but nothing was typed around it.
-                if so_far.is_empty() && held.is_empty() || !held.is_empty() && pasted > 0 && only_placeholders(&held) {
+                // Empty only before the first paste — or showing only what the
+                // witness proved Claude's; collapsed, it says nothing of the
+                // words but nothing was typed around it.
+                let claudes = own.as_deref().is_some_and(|o| o == held);
+                if so_far.is_empty() && (held.is_empty() || claudes) || !held.is_empty() && pasted > 0 && only_placeholders(&held) {
                     break;
                 }
                 match drew(&so_far, &held, whole) {
@@ -3096,6 +3117,17 @@ const NEAR_COMPOSER: usize = 3;
 /// screen, as [`composer_empty`] does: only the styling tells its dim
 /// placeholder from a draft.
 pub fn turn_shown(harness: &str, screen: &str) -> Option<TurnShown> {
+    turn_shown_with(harness, screen, false)
+}
+
+/// [`turn_shown`] for a Claude box whose text the host's keystroke witness
+/// proved is Claude's own drawing, not a draft: its status row alone says
+/// whether a turn runs. Every other harness reads as [`turn_shown`].
+pub fn turn_shown_over(harness: &str, screen: &str) -> Option<TurnShown> {
+    turn_shown_with(harness, screen, true)
+}
+
+fn turn_shown_with(harness: &str, screen: &str, claudes_own: bool) -> Option<TurnShown> {
     if read(harness, screen).is_some() || clipped(harness, screen).is_some() {
         return None;
     }
@@ -3103,7 +3135,7 @@ pub fn turn_shown(harness: &str, screen: &str) -> Option<TurnShown> {
     match harness {
         h if h == provider::CLAUDE.id => {
             let (_, close) = agent::prompt_box_edges(screen)?;
-            if agent::draft_from_screen(screen).is_some() {
+            if !claudes_own && agent::draft_from_screen(screen).is_some() {
                 return Some(TurnShown::Drafted);
             }
             let status: Vec<&String> = rows[close + 1..].iter().filter(|r| !r.trim().is_empty()).collect();
@@ -3854,6 +3886,43 @@ mod tests {
             (got, calls)
         };
         assert_eq!((got, calls), (Err((0, FeedStop::Foreign)), 0));
+    }
+
+    /// A box the keystroke witness proved holds only Claude's own drawing:
+    /// before the first paste it may show exactly that (whitespace aside), and
+    /// the message goes in over it. Anything else is still someone's text, and
+    /// after the first paste every check is `feed_claude`'s.
+    #[test]
+    fn pasting_over_claudes_own_text() {
+        use std::cell::{Cell, RefCell};
+        let own = "\u{1b}[38;5;117myeah  run the tests\u{1b}[39m";
+        let feed = |shown: &'static str, witnessed: Option<&str>| {
+            let t = Cell::new(0u64);
+            let drawn: RefCell<Option<String>> = RefCell::new(None);
+            let got = feed_claude_over(
+                "hello",
+                Some((40, 120)),
+                witnessed,
+                |b| {
+                    *drawn.borrow_mut() = Some(b.concat());
+                    Ok(())
+                },
+                || Some(boxed(drawn.borrow().as_deref().unwrap_or(shown))),
+                || t.get(),
+                |ms| t.set(t.get() + ms),
+            );
+            let out = drawn.borrow().clone();
+            (got, out)
+        };
+        assert_eq!(feed(own, Some("yeahrunthetests")), (Ok(()), Some("hello".into())), "Claude's own text, as the witness saw it");
+        assert_eq!(feed(own, Some("yeah run the tests")), (Ok(()), Some("hello".into())), "whitespace aside");
+        assert_eq!(feed(own, None), (Err((0, FeedStop::Foreign)), None), "no witness: someone's text");
+        assert_eq!(feed("yeah run the tests and more", Some("yeahrunthetests")), (Err((0, FeedStop::Foreign)), None), "more than Claude drew");
+        assert_eq!(feed("", Some("yeahrunthetests")), (Ok(()), Some("hello".into())), "an empty box is empty");
+        // The live 2.1.348 box: grey is Claude's for the plain reader too.
+        let live = include_str!("../tests/fixtures/claude-screen/2.1.350/composer/suggestion-2.1.348-live.e.txt");
+        assert_eq!(composer_empty("claude", live), Some(true));
+        assert_eq!(turn_shown("claude", live), Some(TurnShown::Idle));
     }
 
     /// The bound on the lock: a message of thousands of calls stops, and says so.

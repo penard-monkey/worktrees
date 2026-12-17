@@ -377,6 +377,11 @@ pub fn restart(ctx: &Ctx, tool: String, force: Option<bool>) -> Result<Restarted
     let force = force.unwrap_or(false);
     let agents = ctx.agents.clone();
     let out = restart_with(&Live, &crate::projects::read_projects(ctx), &|path| agents.place_lock(path), tool, force)?;
+    // A respawned pane keeps its id and session: what the composer witness
+    // knew of the old process is not the new one's.
+    for r in out.results.iter().filter(|r| r.outcome != "skipped") {
+        agents.forget_empty_in(&r.session);
+    }
     crate::log::log(
         "info",
         &format!("restart {} force={force}: {} restarted, {} skipped, {} failed", out.tool, out.restarted, out.skipped, out.failed),

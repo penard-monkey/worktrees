@@ -1081,27 +1081,55 @@ pub fn capture_styled(pane: &PaneId) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// When a client last did anything in `session` — `#{session_activity}`, epoch
-/// seconds. It moves when a client attaches or types (a key, a mouse or focus
-/// report) and NOT for `send-keys` or `paste-buffer` from the host, and it
-/// outlives the client: measured on tmux 3.7b with a private server (`#{
-/// client_activity}` moves the same way but is gone once its client detaches,
-/// so a keystroke followed by a detach would pass for no activity at all;
-/// `#{window_activity}` moves for everything, the host's keys included). It has
-/// one-second resolution, so a caller compares against a value read BEFORE
-/// its own act and refuses a tie it cannot break. `Err` when tmux cannot say:
-/// callers fail closed.
-pub fn terminal_activity(session: &str) -> Result<u64, String> {
-    let target = format!("={session}:");
-    let o = tmux(&["display-message", "-p", "-t", &target, "#{session_activity}"]).map_err(|e| format!("tmux display-message: {e}"))?;
+fn parse_activity(out: &str) -> Result<u64, String> {
+    out.trim().parse::<u64>().map_err(|_| format!("tmux session_activity not a number: {:?}", out.trim()))
+}
+
+/// When a client last did anything in `session`, the session holding `pane`
+/// — `#{session_activity}`, epoch seconds. It moves when a client attaches or
+/// types (a key, a mouse or focus report) and NOT for `send-keys`,
+/// `paste-buffer`, `capture-pane` or a copy-mode scroll from the host, nor for
+/// a client's resize or detach, and it outlives the client: measured on tmux
+/// 3.7b with a private server (`#{client_activity}` moves the same way but is
+/// gone once its client detaches, so a keystroke followed by a detach would
+/// pass for no activity at all; `#{window_activity}` moves for everything, the
+/// host's keys included). It has one-second resolution, so a caller compares
+/// against a value read BEFORE its own act and refuses a tie it cannot break.
+///
+/// Only while no OTHER session can reach that pane. A client of a grouped
+/// session (`new-session -t`) or of a session the window is linked into
+/// (`link-window`) types into the same pane and moves only its own session's
+/// activity (measured on tmux 3.7b: `claude-screen/2.1.350/composer/`), and a
+/// pane target then resolves to whichever of them tmux picks. So the answer
+/// is `Err` unless the pane resolves to `session` itself, the session is in
+/// no group of two or more, and the pane's window is linked nowhere else.
+/// Callers fail closed on `Err`.
+pub fn pane_activity(pane: &PaneId, session: &str) -> Result<u64, String> {
+    let o = tmux(&["display-message", "-p", "-t", pane.as_str(), "#{session_name}\t#{session_activity}\t#{session_group_size}\t#{window_linked}"])
+        .map_err(|e| format!("tmux display-message: {e}"))?;
     if !o.status.success() {
         return Err(format!("tmux display-message failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
     }
-    parse_activity(&String::from_utf8_lossy(&o.stdout))
+    parse_pane_activity(&String::from_utf8_lossy(&o.stdout), session)
 }
 
-fn parse_activity(out: &str) -> Result<u64, String> {
-    out.trim().parse::<u64>().map_err(|_| format!("tmux session_activity not a number: {:?}", out.trim()))
+fn parse_pane_activity(out: &str, session: &str) -> Result<u64, String> {
+    let line = out.strip_suffix('\n').unwrap_or(out);
+    // From the right: a session name is the one field that could hold a tab.
+    let mut f = line.rsplitn(4, '\t');
+    let (Some(linked), Some(group), Some(activity), Some(name)) = (f.next(), f.next(), f.next(), f.next()) else {
+        return Err(format!("tmux pane activity unreadable: {line:?}"));
+    };
+    if name != session {
+        return Err(format!("the pane is shown by session {name:?}, not {session:?}: its window is shared"));
+    }
+    if group.parse::<u32>().is_ok_and(|n| n > 1) {
+        return Err(format!("session {session:?} is grouped with another session"));
+    }
+    if linked != "0" {
+        return Err(format!("the pane's window is linked into another session ({linked:?})"));
+    }
+    parse_activity(activity)
 }
 
 /// `%0=zsh %1=vim`, so a refusal can be diagnosed from one log line.
@@ -1588,6 +1616,26 @@ mod tests {
     fn terminal_activity_parses_one_number_and_fails_closed() {
         assert_eq!(parse_activity("1794006790\n"), Ok(1794006790));
         assert!(parse_activity("").is_err() && parse_activity("soon").is_err());
+    }
+
+    /// The pane's own session, alone, its window linked nowhere else: the
+    /// number. Anything else is a session whose clients' keys the number
+    /// would not show: `Err`. Shapes as tmux 3.7b prints them (`[]` is a
+    /// session in no group; a group keeps its size 1 after its partner dies).
+    #[test]
+    fn pane_activity_fails_closed_on_a_shared_pane() {
+        let s = "repo-(main)";
+        assert_eq!(parse_pane_activity("repo-(main)\t1797465326\t\t0\n", s), Ok(1797465326));
+        assert_eq!(parse_pane_activity("repo-(main)\t1797465326\t1\t0\n", s), Ok(1797465326), "a group of one");
+        assert!(parse_pane_activity("repo-(main)\t1797465326\t2\t1\n", s).is_err(), "grouped");
+        assert!(parse_pane_activity("repo-(main)\t1797465326\t2\t0\n", s).is_err(), "grouped, by the group alone");
+        assert!(parse_pane_activity("repo-(main)\t1797465326\t\t1\n", s).is_err(), "linked");
+        assert!(parse_pane_activity("other\t1797465326\t\t1\n", s).is_err(), "resolved to the other session");
+        assert!(parse_pane_activity("other\t1797465326\t\t0\n", s).is_err(), "another session's pane");
+        assert!(parse_pane_activity("repo-(main)\t\t\t0\n", s).is_err(), "no number");
+        assert!(parse_pane_activity("", s).is_err());
+        assert!(parse_pane_activity("repo-(main)\t1797465326\n", s).is_err(), "fields missing");
+        assert_eq!(parse_pane_activity("a\tb\t1797465326\t\t0\n", "a\tb"), Ok(1797465326), "a tab in the name");
     }
 
     use super::*;

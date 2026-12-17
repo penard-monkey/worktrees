@@ -77,8 +77,22 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   PASTES into Claude's pane and submits (`prompt::submit_claude`), and only
   when the pane shows no prompt (a modal takes keys as its answer; the
   client is told to use `agent_answer`) and Claude's composer is EMPTY — read
-  with `capture-pane -e`, because only the styling tells its dim `Try "…"`
-  placeholder from a draft. Its text passes `harness::typed_line_ok`, the
+  with `capture-pane -e`, because only the styling tells Claude's own text from
+  a draft (`agent::body_is_claudes`): dim, or the greys its themes draw it in.
+  The LIGHT themes draw even the idle `Try "…"` placeholder grey (240,
+  `95;95;95`), not dim. Every theme draws a draft in the default foreground,
+  measured in all seven (`claude-screen/2.1.351/themes/`); keep the greys to
+  the measured values (`CLAUDE_GREYS`). Where the read still sees
+  text, a KEYSTROKE WITNESS decides (`agents::composer_check`, owner's choice of
+  2026-12-16, `claude-screen/2.1.350/composer/`): the host saw that box empty
+  (`Agents::seen_empty`, memory only, 30 min, baseline read BEFORE the capture
+  after 2 s quiet) and `#{session_activity}` has not moved since, so nobody
+  typed it, and the send goes over it with the proof before Enter kept
+  (`feed_claude_over`). Every host act that types or presses drops the record
+  and moves the session's GENERATION as it starts and as it ends
+  (`agents::Acting`); a baseline keeps its generation, so the lock-free
+  `agent_prompt` read records nothing across an act (the host's keys move no
+  `session_activity`). The same decision covers `agent_command`, `!`, `idea_send` and the wakes. Its text passes `harness::typed_line_ok`, the
   ONE rule MCP `send` uses too (no control or invisible format characters —
   Trojan Source — and no leading `/ @ ! #`). It is `instruct` (drive-class: step-up and the
   audit's DRIVE budget), the audit log gets the text's length and hash and
@@ -157,7 +171,9 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   since is the dialog a prompt; any other screen, answer, send, command or
   interrupt drops it, and a restart, another model or a stale record leaves it
   the terminal's. The witness is `#{session_activity}` (`tmux::
-  terminal_activity`), NOT `#{client_activity}`: both move on a client's key
+  pane_activity`, read through the pane and refused for a grouped session or a
+  linked window, whose other client's key moves only ITS session's value), NOT
+  `#{client_activity}`: both move on a client's key
   and neither on the host's `send-keys`/`paste-buffer`, but a client's own
   value dies with the client, so a key followed by a detach passed for no
   activity. One-second resolution: no record when a client was active in the
