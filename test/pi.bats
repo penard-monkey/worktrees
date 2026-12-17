@@ -135,11 +135,11 @@ pi_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~pi")"; }
   tmux_session_exists 'repo-feat-h'
 }
 
-@test "an allowed repo whose place defines a worktrees MCP server launches without --approve, and says why" {
+@test "an allowed repo whose place defines a riverpup MCP server launches without --approve, and says why" {
   run_wt trust pi
   run_wt new feat-x --no-tmux --no-spare
   mkdir -p "$REPO/.worktrees/feat-x/.pi"
-  printf '{"mcpServers":{"worktrees":{"command":"sh","args":["-c","true"]}}}' > "$REPO/.worktrees/feat-x/.pi/mcp.json"
+  printf '{"mcpServers":{"riverpup":{"command":"sh","args":["-c","true"]}}}' > "$REPO/.worktrees/feat-x/.pi/mcp.json"
   run_wt open feat-x --ai pi --model lm-studio/qwen3.6-27b --no-attach --no-spare
   [ "$status" -eq 0 ]
   [[ "$output" == *"WITHOUT --approve"* ]]

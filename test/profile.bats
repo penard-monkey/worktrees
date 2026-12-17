@@ -73,7 +73,7 @@ JSON
   use_profile
   run_wt new feat-x
   [ "$status" -eq 0 ]
-  local d="$XDG_DATA_HOME/worktrees/profiles/work"
+  local d="$XDG_DATA_HOME/riverpup/profiles/work"
   [ -f "$d/rules.md" ]
   [ -f "$d/mcp.json" ]
   [ -f "$d/.claude.json" ]
@@ -127,9 +127,9 @@ JSON
   use_profile
   # Make materialization fail: the data root is occupied by a FILE, so the
   # profile dir cannot be created.
-  rm -rf "$XDG_DATA_HOME/worktrees/profiles"
-  mkdir -p "$XDG_DATA_HOME/worktrees"
-  : > "$XDG_DATA_HOME/worktrees/profiles"
+  rm -rf "${XDG_DATA_HOME:?}/riverpup/profiles"
+  mkdir -p "$XDG_DATA_HOME/riverpup"
+  : > "$XDG_DATA_HOME/riverpup/profiles"
 
   run_wt new feat-x
   local p0; p0="$(tmux_pane0_cmd repo-feat-x)"
