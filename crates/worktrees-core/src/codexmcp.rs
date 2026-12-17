@@ -59,7 +59,7 @@ pub fn entry_at(path: &Path, key: &str) -> Option<Entry> {
     entry_in(&root, key)
 }
 
-fn entry_in(root: &toml::Value, key: &str) -> Option<Entry> {
+pub(crate) fn entry_in(root: &toml::Value, key: &str) -> Option<Entry> {
     let server = root.get("mcp_servers")?.get(key)?;
     let command = server.get("command").and_then(toml::Value::as_str).unwrap_or("").to_string();
     let args: Vec<String> = server.get("args").and_then(toml::Value::as_array)

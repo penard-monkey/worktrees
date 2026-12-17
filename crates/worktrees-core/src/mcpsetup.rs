@@ -469,7 +469,7 @@ pub fn uninstall(repo: Option<&str>) -> Result<Outcome, String> {
 /// are DRAINED on their own threads rather than after the wait — a child that
 /// fills a 64K pipe buffer blocks forever on the write, so a `wait()`-then-read
 /// shape deadlocks on exactly the chatty failure we most want to report.
-fn run(claude: &str, args: &[&str]) -> Result<(bool, String), String> {
+pub(crate) fn run(claude: &str, args: &[&str]) -> Result<(bool, String), String> {
     use std::io::Read;
     use std::process::Stdio;
     let ctx = || format!("running `claude {}`", args.join(" "));

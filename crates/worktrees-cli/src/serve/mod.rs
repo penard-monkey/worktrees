@@ -442,6 +442,11 @@ pub async fn idle_watch(clients: Arc<conn::Clients>, grace: Duration, tick: Dura
 }
 
 /// `worktrees serve …`. Runs until a signal; the exit code is the usual.
+/// The pid of a live serve on `config_dir` other than this process, if any.
+pub fn live_serve(config_dir: &std::path::Path) -> Option<u32> {
+    servefile::live_other(config_dir, std::process::id()).map(|s| s.pid)
+}
+
 pub fn cmd_serve(args: &[String]) -> i32 {
     // `serve call|remote|pair`: console clients of a serve that is running.
     if let Some(code) = client::dispatch(args) {
@@ -477,6 +482,27 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         let msg = format!(
             "another `worktrees serve` (pid {}, v{}) is already serving {} on 127.0.0.1:{}",
             other.pid, other.version, opts.config_dir.display(), other.port
+        );
+        worktrees_api::log::error(&format!("serve: {msg}"));
+        eprintln!("{}", error_line(&msg));
+        return 1;
+    }
+
+    // Nor beside a Worktrees serve of this account on the same tmux server:
+    // Worktrees is another program, but its serve acts on the same sessions
+    // (wakes, auto-clean, typing into an agent's pane), and two engines would
+    // both act. One on ANOTHER tmux server or HOME (a sandbox, a test) shares
+    // nothing.
+    let procs = worktrees_core::leftovers::snapshot();
+    let mine = worktrees_core::wtmigrate::my_tmux_socket();
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home_of = |pid: u32| worktrees_core::procinfo::env_var(pid as i32, "HOME");
+    if let Some(pid) =
+        worktrees_core::wtmigrate::worktrees_serves_on(&procs, &home, &mine, home_of, worktrees_core::wtmigrate::tmux_socket_of_pid).first()
+    {
+        let msg = format!(
+            "a Worktrees serve (pid {pid}) is running on the same tmux server ({}). Quit the Worktrees app, or              stop that `worktrees serve`, then start Riverpup again: the two would both act on the same sessions.              `riverpup migrate` copies Worktrees' projects and settings into Riverpup",
+            mine.display()
         );
         worktrees_api::log::error(&format!("serve: {msg}"));
         eprintln!("{}", error_line(&msg));
