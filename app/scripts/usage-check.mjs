@@ -47,12 +47,12 @@ const js = (await transformWithEsbuild(slice, "usage-slice.ts", { loader: "ts" }
 const { titleKey, comboName, keyForTarget } = new Function(`${js}; return { titleKey, comboName, keyForTarget };`)();
 
 // The three the brief names, straight off real controls in App.tsx.
-eq(titleKey("Places — pinned; click to unpin (⌘B)"), "places", "titleKey/places");
+eq(titleKey("Dens — pinned; click to unpin (⌘B)"), "dens", "titleKey/dens");
 eq(titleKey("attention — dirty / …"), "attention", "titleKey/attention");
 eq(titleKey("Enter — open the session"), "enter", "titleKey/enter");
 // …and the rest of the shapes the app really uses
 eq(titleKey("Layout: auto — click to cycle (auto → stacked → side by side)"), "layout", "titleKey/layout");
-eq(titleKey("new worktree"), "new-worktree", "titleKey/new-worktree");
+eq(titleKey("new den"), "new-den", "titleKey/new-den");
 eq(titleKey("Previous match (⇧⏎)"), "previous-match", "titleKey/previous-match");
 eq(titleKey("settings — update available"), "settings", "titleKey/settings");
 

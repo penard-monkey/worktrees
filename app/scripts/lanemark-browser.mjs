@@ -13,7 +13,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.LANEMARK_URL ?? "http://localhost:1461";
 const SHOTS = process.env.SHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 let bad = 0;
 const ok = (c, m) => { if (!c) { console.error(`FAIL ${m}`); bad++; } };
 

@@ -39,7 +39,7 @@ pub const UPDATE_APP: &str = "Update the app";
 
 /// What a client says of a host below [`HOST_PROTO_MIN`].
 pub fn update_host(host: &str) -> String {
-    format!("Update Worktrees on {host}")
+    format!("Update Riverpup on {host}")
 }
 
 /// How a host answers a row it does not have (serve's `dispatch::call`).

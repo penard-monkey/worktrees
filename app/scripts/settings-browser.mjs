@@ -41,7 +41,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 import fs from "node:fs";
 const BASE = process.env.SETTINGS_MOCK_URL ?? "http://localhost:1458";
 const SHOTS = process.env.SETTINGS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
@@ -312,7 +312,7 @@ async function run(engine, name) {
   // silence one offer, from the offers list
   await page.click("[data-track=offers]");
   await page.waitForSelector(".wn-offer");
-  await page.locator(".wn-offer", { hasText: "Let Worktrees keep your agents' plans" }).locator(".mcp-dismiss").click();
+  await page.locator(".wn-offer", { hasText: "Let Riverpup keep your agents' plans" }).locator(".mcp-dismiss").click();
   await page.waitForTimeout(600);
   const silenced = Object.keys((await blob(page))?.offers_dismissed ?? {});
   ok(silenced.includes("planning"), `[${name}] an offer silenced (${silenced.join(", ")})`);

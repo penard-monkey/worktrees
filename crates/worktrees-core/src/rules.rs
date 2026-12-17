@@ -593,7 +593,7 @@ fn describe(c: &Change, s: &Status) -> String {
 
 fn message(r: &Report, s: &Status, changes: &[Change]) -> String {
     let mut m = String::from("chore: apply the worktrees rules\n\n");
-    m.push_str("How this repository is worked on with worktrees — places, lanes, the MCP\n");
+    m.push_str("How this repository is worked on with worktrees — dens, workers, the MCP\n");
     m.push_str("tools, planning, finishing and close-out — for every agent that reads\n");
     m.push_str("AGENTS.md, including sessions worktrees did not start.\n\n");
     for c in changes {
@@ -605,7 +605,7 @@ fn message(r: &Report, s: &Status, changes: &[Change]) -> String {
 }
 
 fn body(r: &Report, s: &Status, changes: &[Change], left: &[String]) -> String {
-    let mut b = String::from("Writes the **worktrees rules** into this repository, so every agent — including one worktrees did not launch — knows how places, lanes and close-out work here.\n\n");
+    let mut b = String::from("Writes the **worktrees rules** into this repository, so every agent — including one worktrees did not launch — knows how dens, workers and close-out work here.\n\n");
     b.push_str("The block in AGENTS.md is managed: `worktrees rules apply` updates it in place and leaves everything outside its markers alone. `.claude/close-out.md` is this repository's to edit.\n\n## Changes\n");
     for c in changes {
         b.push_str(&describe(c, s));

@@ -411,7 +411,7 @@ export function WorkspaceChatColumn(props: {
       </header>
       {(props.mcp || c.access === "stale" || (term && running && now)) && (
         <div className="wsc-status" role="status">
-          {props.mcp && <span data-testid="ws-chat-no-mcp" title={props.mcp.words}>No worktrees tools</span>}
+          {props.mcp && <span data-testid="ws-chat-no-mcp" title={props.mcp.words}>No Riverpup tools</span>}
           {c.access === "stale" && <span data-testid="ws-chat-stale-chip">Read access changed</span>}
           {term && running && now && <span>{now.state === "waiting" ? "The fold is waiting on your answer." : now.state === "checking" ? "Checking the fold…" : "Folding into memory…"}</span>}
         </div>
@@ -564,7 +564,7 @@ function PickPanel(props: { picks: readonly HarnessPick[] | undefined; value: Ch
   return (
     <div className="wsc-pick" data-testid="ws-chat-pick">
       <div className="pop-head">New chat with</div>
-      <div className="seg" role="group" aria-label="Agent provider">
+      <div className="seg" role="group" aria-label="Agent">
         {picks.map((p) => (
           <button key={p.id} type="button" data-testid="ws-chat-pick-harness" data-harness={p.id} className={h === p.id ? "on" : ""} aria-pressed={h === p.id}
             disabled={!!p.why} title={p.why} onClick={() => { setH(p.id); setM(""); }}>{p.label}</button>

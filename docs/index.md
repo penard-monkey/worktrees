@@ -1,20 +1,31 @@
 ---
-title: worktrees
+title: Riverpup
 ---
 
-# worktrees
+# Riverpup
 
-One git worktree per branch, one tmux session per worktree. A worktree is a
-durable **place**; a branch is work that flows through it.
+**A den for every work stream.** Riverpup is a desktop app for working with
+coding agents. The `worktrees` CLI and the app share the same Rust engine.
 
-A Rust CLI and a macOS desktop app share one engine — the app links the core
-in-process, so both see exactly the same state.
+A **den** is a git worktree with its own tmux session. The session, state
+and plan stay with the den while idle and across branch changes. The base
+checkout `(main)` is a den that never has a worker.
+
+A **worker** is one agent run on one brief. It works on this machine only,
+commits on its branch, reports and finishes. The den stays. A den has at
+most one worker at a time.
+
+A **nest** is a den a worker creates under its own den. It has its own
+worker. Nests can go any number of levels deep. Workers report to the nearest
+den above them with a running worker, or to `(main)` if none is running above
+them. Riverpup tracks the links. On disk the branch dens are siblings under
+`.worktrees/`.
 
 [Source on GitHub](https://github.com/penard-monkey/worktrees) ·
 [Latest release](https://github.com/penard-monkey/worktrees/releases/latest) ·
 [Changelog](https://github.com/penard-monkey/worktrees/blob/main/CHANGELOG.md)
 
-<img src="media/desktop-flow.gif" width="820" alt="Creating a place and opening its session in the worktrees desktop app">
+<img src="media/desktop-flow.gif" width="820" alt="Creating a den and opening its session in the Riverpup desktop app">
 
 ## Install
 
@@ -39,7 +50,7 @@ State is split in two, deliberately:
 Terminals **attach** to tmux; they never own a shell. Close the app, the work
 keeps running.
 
-<img src="media/desktop-overview.png" width="820" alt="worktrees desktop app — workspace overview">
+<img src="media/desktop-overview.png" width="820" alt="Riverpup desktop app — workspace overview">
 
 ## Documentation
 
@@ -57,7 +68,7 @@ keeps running.
 
 ## Desktop app
 
-A place's chat with its agent — replies, tool calls, and a question to answer —
+A den's chat with its agent — replies, tool calls, and a question to answer —
 with the same session one click away in the terminal.
 
-<img src="media/desktop-chat.png" width="820" alt="worktrees desktop app — a place's chat with a Markdown reply and a question to answer">
+<img src="media/desktop-chat.png" width="820" alt="Riverpup desktop app — a den's chat with a Markdown reply and a question to answer">

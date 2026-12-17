@@ -97,7 +97,7 @@ fn a_paths_class_reaches_the_bodies_that_list_and_write_paths() {
     // scope); this is the check behind it.
     let store = inner.join(".worktrees.places.json");
     let e = files::write_file(&operate, s(&store), "{\"x\":1}".into(), None).expect_err("a scoped caller wrote another project's store");
-    assert!(e.contains("worktrees' own state"), "{e}");
+    assert!(e.contains("Riverpup's own state"), "{e}");
     assert_eq!(std::fs::read_to_string(&store).unwrap(), "{}");
 
     // ── list_dir: restricted names are SHOWN, and marked ──────────────────

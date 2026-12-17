@@ -122,7 +122,7 @@ export function eventWords(e: ThreadEntry, ownerName: string): string | null {
     case "session_ended":
       return "The session ended. What came before stays readable; the new session is not shared.";
     case "shared_again":
-      return `${ownerName} shared the lane's new session.`;
+      return `${ownerName} shared the den's new session.`;
   }
 }
 
@@ -271,5 +271,5 @@ export type ShareCheck = { bound: string | null; live: string | null; same: bool
  *  the bound one. A null `live` never passes, whatever `same` says. */
 export function checkRefusal(c: ShareCheck): string | null {
   if (c.same && c.live !== null && c.live === c.bound) return null;
-  return c.why || "the lane's session is not the shared one: Share again first";
+  return c.why || "the den's session is not the shared one: Share again first";
 }

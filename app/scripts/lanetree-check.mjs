@@ -110,15 +110,17 @@ const fn = ops.slice(ops.indexOf("pub fn handoff_sentence"), ops.indexOf("\n}\n"
 const fmts = [...fn.matchAll(/format!\("([^"]+)"/g)].map((m) => m[1]);
 if (fmts.length !== 2) { console.error(`FAIL found ${fmts.length} format strings in ops::handoff_sentence, expected 2`); bad++; }
 else {
-  eq("one lane, core's words", handoffLine(["x"], "y"), fmts[0].replace("{}", "x").replace("{to}", "y"));
-  eq("two lanes, core's words", handoffLine(["a", "b"], "(main)"), fmts[1].replace("{n}", "2").replace("{}", "a, b").replace("{to}", "(main)"));
+  eq("one den, core's words", handoffLine(["x"], "y"), fmts[0].replace("{}", "x").replace("{to}", "y"));
+  eq("two dens, core's words", handoffLine(["a", "b"], "(main)"), fmts[1].replace("{n}", "2").replace("{}", "a, b").replace("{to}", "(main)"));
 }
-eq("no lanes, no sentence", handoffLine([], "y"), null);
+eq("no dens, no sentence", handoffLine([], "y"), null);
+eq("removing a den leaves all its nests open", handoffLine(["a", "b", "c"], "Y"),
+  "3 dens hang from it (a, b, c). They move up to Y; none is closed or removed.");
 
 // 13. The header lines (§8).
 const d = () => "25 Nov";
 eq("adopted lane", laneLines({ starter: { place: "combined", at: 1 }, under: { place: "(main)", at: 2, by: "(main)" }, reports_to: "combined", started: ["probe"] }, () => false, d),
-  ["started by combined", "moved to top level by (main), 25 Nov", "reports to combined", "started 1 lane"]);
+  ["started by combined", "moved to top level by (main), 25 Nov", "reports to combined", "started 1 nest"]);
 eq("closed starter, reports further up", laneLines({ starter: { place: "s", at: 1 }, parent: "s", reports_to: "(main)" }, (x) => x === "s", d),
   ["started by s (closed)", "reports to (main)"]);
 eq("handed lane", laneLines({ starter: { place: "gone", at: 1, removed: true }, handed_to: { place: "a", at: 2 }, parent: "a", reports_to: "a" }, () => false, d),

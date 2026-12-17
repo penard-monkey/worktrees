@@ -18,7 +18,7 @@
 //     nav and no left rail, with Main window and Dock to main, and no
 //     Back or Forward until it has a history of its own.
 //   - Dock to main: main selects it, the card and the mark go, the tab closes.
-//     An act whose dialog is main's (Remove worktree…) docks and opens there.
+//     An act whose dialog is main's (Remove den…) docks and opens there.
 //   - Close forgets: the next click opens it in main.
 //   - The pane never writes ui-state.json.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
@@ -133,7 +133,7 @@ async function run(browserType, tag) {
     await pane2.click(".place-topbar .controls [title='more actions']");
     const closed2 = pane2.waitForEvent("close").then(() => true, () => false);
     await pane2.click("[data-testid=topbar-remove]");
-    ok(await closed2 && await until(page, () => !!document.querySelector("[data-testid=remove-dialog]")), `${tag} Remove worktree… in the pane docks it and opens main's dialog`);
+    ok(await closed2 && await until(page, () => !!document.querySelector("[data-testid=remove-dialog]")), `${tag} Remove den… in the pane docks it and opens main's dialog`);
     await page.keyboard.press("Escape");
 
     // ── close forgets ──

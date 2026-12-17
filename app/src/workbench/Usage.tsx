@@ -158,7 +158,7 @@ export function UsageMeter({ info, nowSec, shape, side, status, onError }: {
   }).join("; ") || (empty ?? "");
   return <>
     <button ref={trigRef} type="button" data-testid="usage-meter" data-track="plan_usage"
-      className={"usage-trig " + shape + (pinned ? " pinned" : "")} aria-label={names ? `${names} plan usage: ${label}` : `Plan usage: ${label}`}
+      className={"usage-trig " + shape + (pinned ? " pinned" : "")} aria-label={names ? `${names} usage: ${label}` : `Usage: ${label}`}
       aria-expanded={shown} title={`${label} · click to keep open`}
       onPointerEnter={() => { if (armed.current) clearTimeout(armed.current); armed.current = window.setTimeout(() => setHovering(true), USAGE_HOVER_MS); }}
       onPointerLeave={() => { if (armed.current) clearTimeout(armed.current); setHovering(false); }}
@@ -185,12 +185,12 @@ export function UsageMeter({ info, nowSec, shape, side, status, onError }: {
       {status && <span className="usage-badge" aria-hidden="true" />}
     </button>
     {shown && <div ref={popRef} className={"usage-pop" + (pinned ? " pinned" : "")} style={popStyle}
-      aria-label="Plan usage" role="region" tabIndex={pinned ? 0 : undefined}>
+      aria-label="Usage" role="region" tabIndex={pinned ? 0 : undefined}>
       {status && <div className={"status-band" + (status.severity === "down" ? " down" : "")}>
         <div className="status-band-head"><span className="status-chip-dot" />Claude service status: {statusLabel(status)}</div>
         <StatusDetail info={status} onError={onError ?? (() => {})} />
       </div>}
-      <div className="usage-pop-head"><span>Plan usage</span>{drawn.length > 0 && <span>Account limits · used %</span>}</div>
+      <div className="usage-pop-head"><span>Usage</span>{drawn.length > 0 && <span>Account limits · used %</span>}</div>
       {empty !== null && <p className="usage-message" data-testid="usage-empty">{empty}</p>}
       {drawn.map(i => <section className={"usage-provider-detail" + (i.state === "stale" ? " stale" : "")} key={i.provider} data-provider={i.provider}>
         <div className="usage-provider-head"><strong><UsageMark provider={i.provider} />{HARNESS_LABEL[i.provider]}</strong>

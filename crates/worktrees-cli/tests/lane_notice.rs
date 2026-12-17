@@ -158,9 +158,9 @@ fn a_lane_that_finished_without_reporting_reaches_main_once_per_session() {
     worktrees_core::messages::post(&log, "docs-told", "(main)", "done: b1", None, None, t * 1000 - 700_000).unwrap();
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
-    assert!(out.contains("Lane docs-quiet's session ended 10m ago (1 commit ahead: "), "{out}");
+    assert!(out.contains("Worker docs-quiet's session ended 10m ago (1 commit ahead: "), "{out}");
     assert!(out.contains("and has not reported."), "{out}");
-    assert!(!out.contains("Lane docs-told"), "a lane that reported is no unreported finish: {out}");
+    assert!(!out.contains("Worker docs-told"), "a lane that reported is no unreported finish: {out}");
     // Its report is (main)'s unread mail: named by sender, never by its words.
     assert!(out.contains("[worktrees] (main) has 1 new message, from docs-told."), "{out}");
     assert!(!out.contains("done: b1"), "{out}");
@@ -185,7 +185,7 @@ fn a_lane_still_working_is_no_finish_and_a_late_report_ends_the_notice() {
     probe(&sb, &busy, "busy");
     assert_eq!(sb.notice(&repo, "s1", "prompt", ""), "", "mid-turn is not a finish");
     probe(&sb, &busy, "idle");
-    assert!(sb.notice(&repo, "s1", "prompt", "").contains("Lane docs-busy went idle"));
+    assert!(sb.notice(&repo, "s1", "prompt", "").contains("Worker docs-busy went idle"));
     // It reports afterwards: a new session hears of the report, not a finish.
     worktrees_core::messages::post(&repo.join(".git/worktrees-messages"), "docs-busy", "(main)", "done", None, None, t * 1000).unwrap();
     let s2 = sb.notice(&repo, "s2", "prompt", "");
@@ -238,11 +238,11 @@ fn an_auto_clean_report_reaches_main_once_per_session() {
     let other = lane(&sb, &repo, "docs-other");
     let log = repo.join(".git/worktrees-messages");
     let t = now() * 1000;
-    worktrees_core::messages::post(&log, worktrees_core::autoclean::SENDER, "(main)", "Auto-clean (beta) cleaned up place docs-x: PR #7 merged.", None, None, t).unwrap();
+    worktrees_core::messages::post(&log, worktrees_core::autoclean::SENDER, "(main)", "Auto-clean (beta) cleaned up den docs-x: PR #7 merged.", None, None, t).unwrap();
     worktrees_core::messages::post(&log, "docs-other", "(main)", "a lane's own report", None, None, t + 1).unwrap();
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
-    assert!(out.contains("[worktrees] Auto-clean (beta) cleaned up place docs-x: PR #7 merged."), "{out}");
+    assert!(out.contains("[worktrees] Auto-clean (beta) cleaned up den docs-x: PR #7 merged."), "{out}");
     assert!(out.contains("from \"worktrees auto-clean\""), "{out}");
     // A place's report is counted beside it, never said in its own words.
     assert!(!out.contains("a lane's own report"), "{out}");
@@ -306,8 +306,8 @@ fn an_exited_codex_lane_is_a_finish_from_its_own_rollout() {
     worktrees_core::messages::post(&repo.join(".git/worktrees-messages"), "feat-codex-told", "(main)", "done", None, None, (t - 650) * 1000).unwrap();
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
-    assert!(out.contains("Lane feat-codex-gone's session ended 10m ago (1 commit ahead: "), "{out}");
-    assert!(!out.contains("Lane feat-codex-told"), "it reported: {out}");
+    assert!(out.contains("Worker feat-codex-gone's session ended 10m ago (1 commit ahead: "), "{out}");
+    assert!(!out.contains("Worker feat-codex-told"), "it reported: {out}");
 }
 
 /// An exited Codex lane whose last turn FAILED says so in Codex's words; one
@@ -329,10 +329,10 @@ fn an_exited_codex_lane_that_failed_or_was_killed_says_so() {
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
     assert!(
-        out.contains("Lane feat-codex-failed did not start 10m ago (1 commit ahead: ") && out.contains("Codex stopped with an error: The 'astra' model is not supported"),
+        out.contains("Worker feat-codex-failed did not start 10m ago (1 commit ahead: ") && out.contains("Codex stopped with an error: The 'astra' model is not supported"),
         "{out}"
     );
-    assert!(out.contains("Lane feat-codex-killed's session ended 12m ago"), "{out}");
+    assert!(out.contains("Worker feat-codex-killed's session ended 12m ago"), "{out}");
     assert!(!out.contains("feat-codex-esc"), "an interrupted turn is no finish: {out}");
 }
 
@@ -374,6 +374,6 @@ fn an_exited_pi_or_kimi_lane_is_a_finish_from_its_own_log() {
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
     for l in ["feat-pi-gone", "feat-kimi-gone"] {
-        assert!(out.lines().any(|x| x.starts_with(&format!("Lane {l}'s session ended ")) && x.contains("and has not reported.")), "{l}: {out}");
+        assert!(out.lines().any(|x| x.starts_with(&format!("Worker {l}'s session ended ")) && x.contains("and has not reported.")), "{l}: {out}");
     }
 }

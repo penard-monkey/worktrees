@@ -19,7 +19,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
 const until = (page, fn, arg, ms = 5000) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
@@ -399,7 +399,7 @@ async function trust(page, tag, name) {
   await row(page, "Who can see what").click();
   await page.waitForSelector("[data-testid=ws-chat-col] .chat-card");
   await page.waitForTimeout(300);
-  ok(/This is the workspace's own folder\. Worktrees made it/.test(await page.locator("[data-testid=ws-chat-trust]").innerText()), `${tag} the folder-trust question says what the folder is`);
+  ok(/This is the workspace's own folder\. Riverpup made it/.test(await page.locator("[data-testid=ws-chat-trust]").innerText()), `${tag} the folder-trust question says what the folder is`);
   const tall = await page.evaluate(() => document.querySelector(".chat-card").getBoundingClientRect().height > document.querySelector(".chat-scroll").getBoundingClientRect().height);
   ok(tall, `${tag} the card is taller than the pane`);
   await page.locator(".chat-scroll").evaluate((e) => { e.scrollTop = e.scrollTop - 60; });

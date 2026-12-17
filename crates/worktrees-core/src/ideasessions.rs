@@ -218,7 +218,7 @@ pub fn start_text(idea: &str, file: &str, conv: &str) -> String {
               repository is your own `gh` work, when the person wants one.\n\
             - Hand the work on: when the workspace has a chat, `report` to its address (from `idea`),\n\
               or reach a Claude chat live with SendMessage and its session name. When it has none, brief\n\
-              lanes yourself with `create_worktree` (project, branch, brief). Each lane is told your\n\
+              workers yourself with `create_worktree` (project, branch, brief). Each worker is told your\n\
               address and reports back to you when it finishes or is blocked: read its reports with\n\
               `messages`, or `wait` with until \"message\", and answer with `report`. When you are idle\n\
               and a report arrives, the engine types one line here starting `[worktrees:`: it is not\n\
@@ -367,7 +367,7 @@ pub fn check_root(root: &Path, roots: &[String]) -> Result<(), String> {
         None => Ok(()),
         Some(r) => Err(format!(
             "the ideas folder {} is inside the registered project {r} (or holds it): conversations are not started there, \
-             because the project's places would take them for their own. Point {} at a folder outside every project.",
+             because the project's dens would take them for their own. Point {} at a folder outside every project.",
             root.display(),
             ideas::OVERRIDE_ENV
         )),

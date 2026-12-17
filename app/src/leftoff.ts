@@ -110,7 +110,7 @@ export const localDay = (date = new Date()): string => `${date.getFullYear()}-${
 export function awayText(a: Away | undefined): string {
   if (!a) return '';
   const n = (k: number, one: string, many: string) => k ? `${k} ${k === 1 ? one : many}` : '';
-  const parts = [n(a.finished, 'place finished', 'places finished'), n(a.waiting, 'waiting on you', 'waiting on you'),
+  const parts = [n(a.finished, 'worker finished', 'workers finished'), n(a.waiting, 'waiting on you', 'waiting on you'),
     n(a.pr, 'pull request needs you', 'pull requests need you')].filter(Boolean);
   return parts.length ? `While you were away, elsewhere: ${parts.join(' · ')}` : '';
 }

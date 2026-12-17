@@ -67,7 +67,7 @@ pub const NAME_MAX: usize = 120;
 /// root folder and nothing else of that name.
 pub const EXCLUDE: &str = "/.worktrees-attachments/";
 /// The comment above it, so whoever reads the file knows whose it is.
-pub const EXCLUDE_HEADER: &str = "# worktrees: chat attachments, in each place's own folder (kept 7 days)";
+pub const EXCLUDE_HEADER: &str = "# worktrees: chat attachments, in each den's own folder (kept 7 days)";
 
 /// The refusal tokens a client keys on. Each is followed by `: <detail>`
 /// except [`ERR_UNSAFE`], which stands alone (the reason goes to the log).
@@ -410,7 +410,7 @@ impl Unsafe {
             Unsafe::Link => format!("{DIR} is a symbolic link"),
             Unsafe::NotDir => format!("{DIR} is not a directory"),
             Unsafe::NotOurs => format!("{DIR} belongs to another user"),
-            Unsafe::Moved => format!("{DIR} does not resolve to the place's own folder"),
+            Unsafe::Moved => format!("{DIR} does not resolve to the den's own folder"),
             Unsafe::Visible => format!("git does not ignore {DIR} (a .gitignore un-ignores it?)"),
             Unsafe::Io(e) => return format!("could not open the attachments folder: {e}"),
         };
@@ -643,7 +643,7 @@ fn place_key(place: &Path) -> Option<String> {
 /// ledger `file`. Records older than [`KEEP`] are dropped (their files are
 /// swept), and past [`LEDGER_MAX`] the oldest. The caller serializes writers.
 pub fn record_upload(file: &Path, place: &Path, path: &str, at_ms: i64) -> Result<(), String> {
-    let place = place_key(place).ok_or_else(|| format!("no place at {}", place.display()))?;
+    let place = place_key(place).ok_or_else(|| format!("no den at {}", place.display()))?;
     let mut l = read_ledger(file);
     let keep_ms = KEEP.as_millis() as i64;
     l.uploads.retain(|u| at_ms - u.at_ms <= keep_ms && !(u.place == place && u.path == path));

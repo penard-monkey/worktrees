@@ -1,28 +1,20 @@
-<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Riverpup · Stillwater">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0b7a58"/>
-      <stop offset="1" stop-color="#022c22"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.28" r="0.75">
-      <stop offset="0" stop-color="#10b981" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
-    </radialGradient>
+    <clipPath id="tile">
+      <path d="M406 100H618C734 100 792 100 847 143C870 161 888 184 901 211C924 260 924 312 924 406V618C924 734 924 792 881 847C863 870 840 888 813 901C764 924 712 924 618 924H406C290 924 232 924 177 881C154 863 136 840 123 813C100 764 100 712 100 618V406C100 290 100 232 143 177C161 154 184 136 211 123C260 100 312 100 406 100Z"/>
+    </clipPath>
   </defs>
-  <!-- squircle ~83% of canvas, Apple-style corner radius -->
-  <rect x="88" y="88" width="848" height="848" rx="186" fill="url(#bg)"/>
-  <rect x="88" y="88" width="848" height="848" rx="186" fill="url(#glow)"/>
-  <!-- trunk -->
-  <path d="M 512 800 L 512 452" stroke="#f0fdf4" stroke-width="56" stroke-linecap="round" fill="none"/>
-  <!-- left branch -->
-  <path d="M 512 640 C 512 520, 322 576, 322 428" stroke="#f0fdf4" stroke-width="56" stroke-linecap="round" fill="none"/>
-  <!-- right branch -->
-  <path d="M 512 584 C 512 464, 702 520, 702 372" stroke="#f0fdf4" stroke-width="56" stroke-linecap="round" fill="none"/>
-  <!-- leaf nodes (commits) -->
-  <circle cx="322" cy="358" r="64" fill="#6ee7b7"/>
-  <circle cx="702" cy="302" r="64" fill="#6ee7b7"/>
-  <circle cx="512" cy="330" r="88" fill="#34d399"/>
-  <circle cx="512" cy="330" r="36" fill="#022c22"/>
-  <!-- root node -->
-  <circle cx="512" cy="800" r="56" fill="#f0fdf4"/>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="#006c62"/>
+    <path fill="#efaa73" d="M202 522C202 493 206 472 215 446C169 398 217 319 283 344C336 277 417 237 512 237C607 237 688 277 741 344C807 319 855 398 809 446C818 472 822 493 822 522C822 699 654 775 512 775C370 775 202 699 202 522Z"/>
+    <path fill="#fff7e7" d="M169 486L308 516C378 532 404 438 512 438C620 438 646 532 716 516L855 486Q869 483 867 496Q866 502 854 507L749 553L861 561Q873 562 872 571Q871 578 860 580L720 606C670 620 696 738 512 765C328 738 354 620 304 606L164 580Q153 578 152 571Q151 562 163 561L275 553L170 507Q158 502 157 496Q155 483 169 486Z"/>
+    <g fill="#0e1c20">
+      <circle cx="352" cy="416" r="32"/>
+      <circle cx="672" cy="416" r="32"/>
+      <path d="M512 480C576 480 600 490 600 512C600 541 547 578 512 578C477 578 424 541 424 512C424 490 448 480 512 480Z"/>
+      <path d="M498 556H526V582Q530 601 574 603C558 624 535 625 512 609C489 625 466 624 450 603Q494 601 498 582Z"/>
+    </g>
+    <path fill="#63dfc9" d="M100 660C268 567 381 711 561 711C708 711 793 601 924 653V924H100Z"/>
+    <path fill="#006159" d="M100 731C268 638 381 782 561 782C708 782 793 672 924 724V924H100Z"/>
+  </g>
 </svg>

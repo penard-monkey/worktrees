@@ -1,4 +1,4 @@
-// Guards the Plan limits settings against the core gate they configure.
+// Guards the Usage limits settings against the core gate they configure.
 //
 //   node app/scripts/quota-check.mjs        # exits non-zero on failure
 //
@@ -10,7 +10,7 @@
 //      the range is a menu entry that fails when chosen.
 //
 //   2. THE REMEDY. Every refusal says where to change the setting
-//      (`SETTINGS_PATH`, via `how_to_change`: "Settings → Agent policy → Plan limits"). A message's
+//      (`SETTINGS_PATH`, via `how_to_change`: "Settings → Agent policy → Usage limits"). A message's
 //      remedy is a claim (AGENTS.md); renaming the section or moving it to
 //      another page would leave every refusal pointing at nothing. So the
 //      path is checked against the page settingsMap.ts names and what that

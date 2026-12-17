@@ -15,13 +15,13 @@ mod stale;
 mod workspaces;
 
 const USAGE: &str = "\
-worktrees — one git worktree per branch, one active agent per worktree.
+worktrees — a den is a git worktree with its own tmux session. A worker runs one brief in a den.
 
-  worktrees new <branch> [base]         create a worktree + tmux (one AI pane)
+  worktrees new <branch> [base]         create a den (one AI pane)
                                         (--spare: + a shell pane, which runs the detected install)
                                         (--brief <text> | --brief-file <file>|-: the agent's brief, in .planning/brief.md)
   worktrees co  <branch>                checkout a REMOTE branch (fetch if needed)
-  worktrees switch [<worktree>] <branch> [base]   move a worktree to another branch
+  worktrees switch [<worktree>] <branch> [base]   move a den to another branch
   worktrees open <name> [--ai claude|codex|pi|kimi]  open or switch the active agent
                                         (--model <m>: pi takes backend/id, kimi an alias; --force: launch despite an advisory refusal)
                                         (--spare: + a shell pane beside the agent)
@@ -29,12 +29,12 @@ worktrees — one git worktree per branch, one active agent per worktree.
                                         agent on it, even where it has run; refused while its session runs)
   worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
                                         (-y to kill an adopted session; --session <s> binds that answer)
-                                        (names what the place left running; --kill-leftovers stops exactly those)
+                                        (names what the den left running; --kill-leftovers stops exactly those)
   worktrees ls [--json]                 list worktrees + state (--json = machine-readable)
-  worktrees rm <name> [name...]         tear one (or more) down (its lanes move up one level)
+  worktrees rm <name> [name...]         tear one (or more) down (its nests move up one level)
                                         (names what was left running; --kill-leftovers stops exactly those)
-  worktrees place under <name> <target|--top|--reset>  draw a lane under another place, at the
-                                        top level, or back under its starter (display only; not from a lane)
+  worktrees place under <name> <target|--top|--reset>  draw a den under another den, at the
+                                        top level, or back under its starter (display only; not from a worker)
   worktrees relink [<name>|--all]       re-apply .worktrees.toml's files (--force to overwrite)
   worktrees provision [<name>|--all]    allocate a port slot + write .worktree.env (--reallocate)
   worktrees doctor [<name>]             report file drift, declared and un- (--json --strict --config-only);
@@ -42,27 +42,27 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees doctor --pi                 which pi, on which node; each pi model and why it can't run (--json)
   worktrees doctor --kimi               which kimi; trust, MCP, its models, the last brief opener (--json)
   worktrees doctor --codex              Codex folder trust: each allowed repo, and whether a launch here is trusted (--json)
-  worktrees trust pi|kimi|codex [<repo>] [--revoke]  let a repo's own pi resources load / start kimi and Codex lanes trusted
-  worktrees status <name>               health verdict for one worktree (--json)
+  worktrees trust pi|kimi|codex [<repo>] [--revoke]  let a repo's own pi resources load / start kimi and Codex workers trusted
+  worktrees status <name>               health verdict for one den (--json)
   worktrees wait <name> [--until idle|message] [--timeout <secs>]  block until its agent stops working
-                                        (idle, the default) or an unread message from it reaches this place;
+                                        (idle, the default) or an unread message from it reaches this den;
                                         no --timeout waits until then. Exit 0 met, 75 timeout, 2 refused
-  worktrees du [<name>] [--json]        disk used by each place: what only it holds, what it shares
+  worktrees du [<name>] [--json]        disk used by each den: what only it holds, what it shares
   worktrees show <file>[:line] [--line N]  ask the worktrees app to open a file (at a line)
-  worktrees guide [--status] [--json]   what agents are told about places (--rules: the one-line rule;
+  worktrees guide [--status] [--json]   what agents are told about dens (--rules: the one-line rule;
                                         --default: the shipped skill, ignoring your edit;
                                         --close-out: the close-out skill `rules apply` writes)
-  worktrees plan [resolve] [--json]     how this place's plan resolves (owned planning; --json stamps the version)
+  worktrees plan [resolve] [--json]     how this den's plan resolves (owned planning; --json stamps the version)
   worktrees plan default [unset|full|off]  your default for owned planning, every project
   worktrees plan level [inherit|off|full|show <path> [--scope place|main]]  this project's planning
   worktrees plan hook session|prompt    Claude's plan hook (prints nothing unless planning is full)
   worktrees agent-setup [status|fix|link-skills]  CLAUDE.md/AGENTS.md + skills for every agent (--json;
-                                        fix commits locally and opens a review place, --push
+                                        fix commits locally and opens a review den, --push
                                         pushes and opens the PR)
   worktrees rules [status|diff|apply]   the worktrees way of working, written into this repo: a managed
                                         AGENTS.md block + the close-out skill (apply: --push, --force;
-                                        --review starts the review lane's agent)
-  worktrees rules review|land|abandon   the agent-instructions branch: open its review place, apply it
+                                        --review starts the review worker)
+  worktrees rules review|land|abandon   the agent-instructions branch: open its review den, apply it
                                         (merge, or push + PR), or delete it (abandon needs --yes)
   worktrees init                        suggest a .worktrees.toml for this repo (--print, -y)
   worktrees init --diff                 print the [[file]] entries the config is MISSING
@@ -70,7 +70,7 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees projects [ls|add|rm|rename|private]  the registered projects (user-global, no repo needed)
   worktrees workspaces [ls [--json]|create|rename|add|rm-project]  named workspaces and their projects
                                         (create <name>; rename <old> <new>; add/rm-project <workspace> <project>)
-  worktrees digest [--json] [--since <epoch>] [--limit <n>]  where you left off: the places that want you,
+  worktrees digest [--json] [--since <epoch>] [--limit <n>]  where you left off: the dens that want you,
                                         every project, ranked (reads only; no repo needed)
   worktrees clone <url> [--into <dir>] [--name <folder>]  clone a repo and register it (no repo needed)
   worktrees sync push|pull [name]       courier-sync this project to/from an SSD hub (rsync)

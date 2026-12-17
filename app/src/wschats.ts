@@ -242,15 +242,15 @@ export function mcpWords(status: { state?: string | null; worktrees_bin?: string
   switch (status.state) {
     case "installed": case "elsewhere": case "not-applicable": case undefined: case null: return null;
     case "read-only":
-      return `Read-only worktrees tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, runs on Claude's own read-only server and cannot start lanes or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+      return `Read-only Riverpup tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, runs on Claude's own read-only server and cannot start workers or change the plan. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
     default:
-      return `No worktrees tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, cannot start lanes, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
+      return `No Riverpup tools: the worktrees command-line tool was not found, so this ${noun}, started or resumed now, cannot start workers, change the plan or get messages. Install the CLI under Settings → Updates, then close and resume the ${noun}.`;
   }
 }
 
 /** What a chat row's unread mark says: lanes' messages that wait in its
  *  inbox until the chat reads them (`messages` or `wait`). */
-export const unreadWords = (n: number): string => `${n} ${n === 1 ? "message" : "messages"} from lanes, not read yet. The chat reads them when it checks its messages.`;
+export const unreadWords = (n: number): string => `${n} ${n === 1 ? "message" : "messages"} from workers, not read yet. The chat reads them when it checks its messages.`;
 
 /** What a workspace chat's row puts in a draft when it is dragged into a
  *  place's chat: its bus address (`workspace:<ws>/<chat>`, core's
@@ -281,7 +281,7 @@ export const quietLine = (t: Pick<Said, "engine">): string | null =>
   t.engine === "start" ? "The chat was started." : t.engine === "fold" ? "The chat was asked to fold into memory." : null;
 /** A prompt that asks whether the workspace's own folder is trusted. */
 export const asksTrust = (lines: readonly string[] | undefined): boolean => !!lines && /\btrust\b/i.test(lines.join(" ")) && /\bfolder\b|workspaces\//i.test(lines.join(" "));
-export const TRUST_WORDS = "This is the workspace's own folder. Worktrees made it, and it holds this workspace's chats and memory. Claude asks once.";
+export const TRUST_WORDS = "This is the workspace's own folder. Riverpup made it, and it holds this workspace's chats and memory. Claude asks once.";
 
 /** The months the Chats tab groups by: "November 2026". */
 export function monthOf(c: WsChat): string {

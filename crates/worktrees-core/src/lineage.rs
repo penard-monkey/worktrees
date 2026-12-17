@@ -294,10 +294,10 @@ impl<'a> Index<'a> {
             return Err("(main) is the top of every project; it cannot be moved".into());
         }
         if !self.nodes.contains_key(slug) {
-            return Err(format!("no such place: {slug}"));
+            return Err(format!("no such den: {slug}"));
         }
         if !self.exists(target) {
-            return Err(format!("no such place to move it under: {target}"));
+            return Err(format!("no such den to move it under: {target}"));
         }
         if target == slug {
             return Err(format!("{slug} cannot be drawn under itself"));
@@ -395,15 +395,15 @@ pub fn route_note(route: &Route, me: &Lineage) -> Option<String> {
     let named = if starter == Some(first.as_str()) {
         format!("your starter {first}")
     } else {
-        format!("{first}, the lane above you")
+        format!("{first}, the den above you")
     };
     Some(if route.skipped.is_empty() {
         format!("No `to`: sent to {named}, which has an agent running.")
     } else if route.to == MAIN {
-        let rest = if route.skipped.len() > 1 { ", nor does any lane above it" } else { "" };
+        let rest = if route.skipped.len() > 1 { ", nor does any den above it" } else { "" };
         format!("No `to`: {named} shows no running agent{rest}. Sent to (main).")
     } else {
-        format!("No `to`: {named} shows no running agent. Sent to the next lane up, {}.", route.to)
+        format!("No `to`: {named} shows no running agent. Sent to the next den up, {}.", route.to)
     })
 }
 
@@ -625,8 +625,8 @@ mod tests {
         let me = i.lineage("c", &nobody);
         let note = |live: &dyn Fn(&str) -> bool| route_note(&i.route("c", live), &me);
         assert_eq!(note(&|s| s == "b").as_deref(), Some("No `to`: sent to your starter b, which has an agent running."));
-        assert_eq!(note(&|s| s == "a").as_deref(), Some("No `to`: your starter b shows no running agent. Sent to the next lane up, a."));
-        assert_eq!(note(&nobody).as_deref(), Some("No `to`: your starter b shows no running agent, nor does any lane above it. Sent to (main)."));
+        assert_eq!(note(&|s| s == "a").as_deref(), Some("No `to`: your starter b shows no running agent. Sent to the next den up, a."));
+        assert_eq!(note(&nobody).as_deref(), Some("No `to`: your starter b shows no running agent, nor does any den above it. Sent to (main)."));
         // A place with no lineage: today's (main), said as today.
         let w = World::new().place("old", 10);
         let i = w.index();

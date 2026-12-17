@@ -346,7 +346,7 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
       const res = await invoke<{ ok: boolean; code: number; output: string; needs_confirm?: string | null }>("close_place", { repo: r, slug: s, yes: armed, session: expect || null });
       await refresh();
       if (res.needs_confirm) {
-        if (expect && res.needs_confirm !== expect) setNotice(`${expect} is gone. ${res.needs_confirm} is in this place now. Nothing was killed.`);
+        if (expect && res.needs_confirm !== expect) setNotice(`${expect} is gone. ${res.needs_confirm} is in this den now. Nothing was killed.`);
         setCloseSess(res.needs_confirm);
         setConfirmRm(closeKey(r, s));
         return;
@@ -498,7 +498,7 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
           navShellGoto={null} onTermFront={NOOP}
           lowerOn={lowerOn} spaceH={spaceH} lowerFocus={lowerFocus} setWorkspaceDockBody={NOOP}
           wsTerminal={false} wsTerminalAvailable={false} reading={reading} merged={false}
-          dockRailItems={dockRailItems} dockLower={dockLower} dockWhy={selected ? (dockShown || !eff.dock_open ? null : "window too narrow") : "select a place first"}
+          dockRailItems={dockRailItems} dockLower={dockLower} dockWhy={selected ? (dockShown || !eff.dock_open ? null : "window too narrow") : "select a den first"}
           railMarks={undefined} onDockRailPick={onDockRailPick} offers={EMPTY} showReleaseNotes={async () => {}}
           home={null} workspace={null} diskView={null}
         />

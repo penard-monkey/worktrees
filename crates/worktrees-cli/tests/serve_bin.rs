@@ -467,7 +467,7 @@ fn keep_awake_is_this_serves_own_assertion_and_ends_with_it() {
         let out = Command::new("/usr/bin/pmset").args(["-g", "assertions"]).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(text.contains("Listed by owning process"), "{text}");
-        text.lines().any(|l| l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep") && l.contains("worktrees: Keep awake is on"))
+        text.lines().any(|l| l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep") && l.contains("Riverpup: Keep awake is on"))
     }
     let until = |pid: u32, want: bool| {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -1101,7 +1101,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     let own = folder.join(&id).join("chats").join(&conv);
     assert!(std::fs::read_to_string(own.join("start.md")).unwrap().contains("memory/MEMORY.md"));
     let ctx = std::fs::read_to_string(own.join("context.md")).unwrap();
-    assert!(ctx.contains(&format!("- `alpha`: `{a}` — registered, read\n  - place `(main)`")), "{ctx}");
+    assert!(ctx.contains(&format!("- `alpha`: `{a}` — registered, read\n  - den `(main)`")), "{ctx}");
     assert!(ctx.contains(&format!("- `priv`: `{private}` — registered, NOT READ (private)\n\n")), "{ctx}");
 
     assert!(ctx.contains(&format!("## Linked ideas\n\n- `{}`: `Jellyfin sharing` in `{}`\n", linked.id.as_deref().unwrap(), doc.display())), "{ctx}");

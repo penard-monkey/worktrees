@@ -139,7 +139,7 @@ const LABEL = (() => {
   return Function(`return (${found[0][1]});`)();
 })();
 const label = provider => LABEL[provider];
-const NONE_INSTALLED = "No agent chosen under Settings → Agents → Plan usage is installed.";
+const NONE_INSTALLED = "No agent chosen under Settings → Agents → Usage is installed.";
 test("nothing left to show: the panel's one line is true, and names nobody", () => {
   assert.equal(emptyUsageMessage([missingCli("codex"), missingCli("kimi")]), NONE_INSTALLED);
   assert.equal(emptyUsageMessage([missingCli("kimi")]), NONE_INSTALLED);
@@ -158,7 +158,7 @@ test("Settings → Agents says \"not installed\" only on the meter's own answer"
   assert.equal(usageCliMissing([{ ...missingCli("kimi"), state: "signed_out" }], "kimi"), false);
   const sheet = fs.readFileSync(new URL("../src/pages/agents.tsx", import.meta.url), "utf8");
   assert.equal([...sheet.matchAll(/usageCliMissing\(api\.planUsage, h\)/g)].length, 1, "the hint reads the sheet's planUsage");
-  for (const h of ["codex", "kimi"]) assert.match(sheet, new RegExp(`plan usage\\{missingHint\\("${h}"\\)\\}`), `${h}'s checkbox carries the hint`);
+  for (const h of ["codex", "kimi"]) assert.match(sheet, new RegExp(`usage\\{missingHint\\("${h}"\\)\\}`), `${h}'s checkbox carries the hint`);
   assert.match(app, /<SettingsSheet [^]*?planUsage=\{usage\.info\}/, "App hands the sheet the meter's own reading");
 });
 test("duration labels come from the window, not its role", () => {
@@ -305,7 +305,7 @@ test("the first frame draws Claude's checking alone, so nothing appears only to 
   const m = drawMeter(SCENES["the first frame"]);
   assert.deepEqual(m.strip, ["Claude"]);
   assert.deepEqual(m.sections, ["claude"]);
-  assert.equal(m.aria, "Claude plan usage: Claude checking...");
+  assert.equal(m.aria, "Claude usage: Claude checking...");
 });
 test("signed out is drawn as a prompt in the strip and the panel", () => {
   const m = drawMeter(SCENES["Kimi signed out"]);
@@ -316,7 +316,7 @@ test("signed out is drawn as a prompt in the strip and the panel", () => {
 test("nothing left to show: Usage ▾, and one true line under the status band", () => {
   const m = drawMeter(SCENES["Claude off, both missing"], { status: { severity: "minor", label: "Degraded performance" } });
   assert.match(m.trigger, /class="usage-minimal only"[^>]*>Usage ▾</);
-  assert.equal(m.aria, `Plan usage: ${NONE_INSTALLED}`);
+  assert.equal(m.aria, `Usage: ${NONE_INSTALLED}`);
   assert.equal(m.title, `${NONE_INSTALLED} · click to keep open`);
   assert.match(m.panel, /Claude service status: Degraded performance/);
   assert(m.panel.includes(`<p class="usage-message" data-testid="usage-empty">${NONE_INSTALLED}</p>`), "the panel's one line");

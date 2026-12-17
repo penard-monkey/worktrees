@@ -102,7 +102,7 @@ impl Item {
 const ITEMS: &[Item] = &[
     chord("settings", "Settings…", "Cmd+,", ",", "Comma"),
     act("updates", "Check for Updates…"),
-    chord("new-worktree", "New Worktree…", "Cmd+N", "n", "KeyN"),
+    chord("new-worktree", "New Den…", "Cmd+N", "n", "KeyN"),
     chord("new-terminal", "New Terminal", "Cmd+T", "t", "KeyT"),
     act("add-project", "Add Project…"),
     act("new-idea", "New Idea").scope(Scope::Ideas),
@@ -119,10 +119,10 @@ const ITEMS: &[Item] = &[
     chord("doc-zoom-reset", "Reset Document Text Size", "Cmd+Alt+0", "0", "Digit0").with(false, true),
     chord("switcher", "Quick Switcher…", "Cmd+K", "k", "KeyK"),
     chord("home", "Home", "Cmd+1", "1", "Digit1"),
-    chord("places", "Places", "Cmd+2", "2", "Digit2"),
+    chord("places", "Dens", "Cmd+2", "2", "Digit2"),
     chord("back", "Back", "Cmd+[", "[", "BracketLeft"),
     chord("forward", "Forward", "Cmd+]", "]", "BracketRight"),
-    chord("toggle-places", "Show or Hide Places", "Cmd+B", "b", "KeyB"),
+    chord("toggle-places", "Show or Hide Dens", "Cmd+B", "b", "KeyB"),
     chord("toggle-dock", "Show or Hide Reference Panels", "Cmd+J", "j", "KeyJ"),
     chord("reading", "Reading Mode", "Cmd+Shift+E", "e", "KeyE").with(true, false),
     chord("ideas", "Ideas", "Cmd+Shift+I", "i", "KeyI").with(true, false),
@@ -241,7 +241,7 @@ fn cycle<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(target_os = "macos")]
 mod bar {
     use super::{At, Item, CYCLE, IDEAS_AT, ITEMS, LAYOUT};
-    use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+    use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
     use tauri::{AppHandle, Runtime};
 
     fn make<R: Runtime>(app: &AppHandle<R>, i: &Item, on: bool) -> tauri::Result<MenuItem<R>> {
@@ -264,6 +264,28 @@ mod bar {
     /// tauri's default menu (Cut, Copy, Minimize, Quit…) with ours laid in.
     pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let menu = Menu::default(app)?;
+        // Tauri uses the package name for About, and macOS derives three
+        // labels from the installed bundle. Keep the native actions and the
+        // rest of the default menu (including Window and Help) intact.
+        let about = AboutMetadata {
+            name: Some("Riverpup".into()),
+            version: Some(app.package_info().version.to_string()),
+            copyright: app.config().bundle.copyright.clone(),
+            authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
+            ..Default::default()
+        };
+        let app_menu = Submenu::with_items(app, "Riverpup", true, &[
+            &PredefinedMenuItem::about(app, Some("About Riverpup"), Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, Some("Hide Riverpup"))?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, Some("Quit Riverpup"))?,
+        ])?;
+        menu.remove_at(0)?;
+        menu.prepend(&app_menu)?;
         for (title, at, ids) in LAYOUT {
             let Some(s) = sub(&menu, title) else {
                 crate::applog("warn", &format!("menu: no {title:?} submenu in tauri's default menu"));

@@ -283,7 +283,7 @@ write_config() {
 
   run_wt open feat-x --no-attach
   [ "$status" -eq 0 ]
-  [[ "$output" == *"tmux session 'repo-feat-x' already in this worktree"* ]]
+  [[ "$output" == *"tmux session 'repo-feat-x' already in this den"* ]]
   [ ! -f "$TMUX_STATE/teamx-feat-x" ]
 }
 
@@ -604,7 +604,7 @@ write_config() {
   run "$WT_BIN" rules apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"there is no origin remote"* ]]
-  [[ "$output" == *"Review lane ready in place 'agent-instructions'"* ]]
+  [[ "$output" == *"Review den ready at 'agent-instructions'"* ]]
   [ -f "$REPO/.worktrees/agent-instructions/.planning/brief.md" ]
   grep -q 'No `origin` remote' "$REPO/.worktrees/agent-instructions/.planning/brief.md"
   ls "$TMUX_STATE" | grep -q . && { echo "the CLI must not start an agent"; return 1; }
@@ -627,7 +627,7 @@ write_config() {
   [ "$status" -eq 0 ]
   [ "$(git -C "$REPO" rev-parse main)" = "$tip" ]
   [ ! -d "$REPO/.worktrees/agent-instructions" ]
-  [[ "${lines[${#lines[@]}-1]}" == *"The review place is removed. This session ends now." ]]
+  [[ "${lines[${#lines[@]}-1]}" == *"The review den is removed. This session ends now." ]]
   local kills; kills=$(grep -n 'kill-session' "$TMUX_LOG" | cut -d: -f1 | tr '\n' ' ')
   local last_git; last_git=$(grep -n '^git ' "$TMUX_LOG" | tail -1 | cut -d: -f1)
   [ -n "$kills" ]

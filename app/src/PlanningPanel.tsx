@@ -134,12 +134,12 @@ export function ProjectRow({ p, dflt, busy, onSet, label = p.name }: {
       <div className="seg" role="radiogroup" aria-label="Read the path from">
         {(["place", "main"] as const).map((s) => (
           <button key={s} role="radio" aria-checked={scope === s} className={scope === s ? "on" : ""} disabled={busy}
-            onClick={() => setScope(s)}>{s === "place" ? "each place" : "main's copy"}</button>
+            onClick={() => setScope(s)}>{s === "place" ? "each den" : "main's copy"}</button>
         ))}
       </div>
       <button className="ver-btn" disabled={busy || !path.trim() || !dirty} onClick={() => void apply("show", path, scope)}>Apply</button>
     </div>}
-    {choice === "show" && <div className="hint">A file is the plan; a folder is shown through its <code>task_plan.md</code>. "Main's copy" reads main's working tree for every place — right for a goals file the orchestrator edits. The path is checked against main when you apply it, whichever you choose: one missing from main is fine for "each place", but one that is a link in main is refused even if lanes have a real folder there.</div>}
+    {choice === "show" && <div className="hint">A file is the plan; a folder is shown through its <code>task_plan.md</code>. "Main's copy" reads main's working tree for every den — right for a goals file the orchestrator edits. The path is checked against main when you apply it, whichever you choose: one missing from main is fine for "each den", but one that is a link in main is refused even if workers have a real folder there.</div>}
     {err && <div className="hint planning-err" role="alert">{err}</div>}
     {!err && p.exclude && <div className={`hint${p.exclude.outcome === "failed" || p.exclude.outcome === "tracked" ? " planning-err" : ""}`}
       data-testid="planning-exclude">{excludeWords(p.exclude)}</div>}
@@ -181,12 +181,12 @@ export function PlanningSection({ status, onStatus, onReport, offerPending = fal
   const skew = cliSkew(status);
   return <section className="setting" data-focus={focusId} data-testid="planning">
     <label>Planning</label>
-    <div className="hint">Let Worktrees keep your agents' plans: one plan folder per place, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.</div>
+    <div className="hint">Let Riverpup keep your agents' plans: one plan folder per den, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.</div>
     <ul className="planning-how">
-      <li>Each place keeps its plan in <code>.planning/&lt;topic&gt;/</code> — <code>task_plan.md</code>, <code>findings.md</code>, <code>progress.md</code>.</li>
-      <li><code>.planning/.active_plan</code> says which plan is current, and Worktrees writes it when it creates the place.</li>
+      <li>Each den keeps its plan in <code>.planning/&lt;topic&gt;/</code> — <code>task_plan.md</code>, <code>findings.md</code>, <code>progress.md</code>.</li>
+      <li><code>.planning/.active_plan</code> says which plan is current, and Riverpup writes it when it creates the den.</li>
       <li>The Plan tab and your agents always see the same plan.</li>
-      <li>Claude sessions Worktrees launches get the current phase at start and when the plan changes.</li>
+      <li>Claude sessions Riverpup launches get the current phase at start and when the plan changes.</li>
       <li>Nothing is committed, and <code>.planning/</code> stays out of git.</li>
     </ul>
     <div className="hint"><b>What changes in a repo:</b> <code>.git/info/exclude</code> gains <code>/.planning/</code> the moment a project becomes full, unless git already ignores it — and again at each launch if the line has gone. It is local and never committed; no other file in your repo is written.</div>
@@ -249,7 +249,7 @@ export function PlanningChoice({ value, onChange, dflt, suggested = false, disab
   disabled?: boolean;
 }) {
   const set = (patch: Partial<PlanningPick>) => onChange({ ...value, ...patch });
-  const why = [`your default: ${dflt === "full" ? "full" : "off"}`, suggested ? "this repo uses worktrees planning" : ""].filter(Boolean).join(" · ");
+  const why = [`your default: ${dflt === "full" ? "full" : "off"}`, suggested ? "this repo uses Riverpup planning" : ""].filter(Boolean).join(" · ");
   return <div className="np-field planning-choice" data-testid="planning-choice">
     <span className="np-label">Planning in this project</span>
     <div className="seg" role="radiogroup" aria-label="Planning in this project">
@@ -264,7 +264,7 @@ export function PlanningChoice({ value, onChange, dflt, suggested = false, disab
       <div className="seg" role="radiogroup" aria-label="Read the path from">
         {(["place", "main"] as const).map((s) => (
           <button key={s} role="radio" aria-checked={value.scope === s} className={value.scope === s ? "on" : ""} disabled={disabled}
-            onClick={() => set({ scope: s })}>{s === "place" ? "this place" : "main's copy"}</button>
+            onClick={() => set({ scope: s })}>{s === "place" ? "this den" : "main's copy"}</button>
         ))}
       </div>
     </div>}

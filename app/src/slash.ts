@@ -128,11 +128,11 @@ export function shellProblem(harness: string, agent: string, draft: string): str
 /** `agent_command`'s refusals, in words: which ones point at the terminal,
  *  and which at a prompt that is up. */
 export function commandWords(err: string, agent: string): { line: string; terminal?: boolean; prompt?: boolean } {
-  if (err.startsWith("unknown command: agent_command")) return { line: "This host runs no slash commands from the chat yet: update Worktrees on it." };
+  if (err.startsWith("unknown command: agent_command")) return { line: "This host runs no slash commands from the chat yet: update Riverpup on it." };
   if (err.startsWith("denied: this command is in the sensitive tier")) return { line: "A sensitive command: this device needs the admin permission to run it." };
   if (err.startsWith("not a command this session has")) return { line: `${err.replace("not a command this session has:", "Not one of this agent’s commands:")}.` };
   // A host from before shell lines refuses the name `!` itself.
-  if (err.startsWith("a line starting with '!'")) return { line: "This host doesn’t run “!” lines from the chat yet: update Worktrees on it." };
+  if (err.startsWith("a line starting with '!'")) return { line: "This host doesn’t run “!” lines from the chat yet: update Riverpup on it." };
   if (err.startsWith("denied: a shell line runs a command")) return { line: "A shell line: this device needs the admin and stream permissions to run it." };
   if (err.includes("! lines are not run from the chat")) return { line: `${err.charAt(0).toUpperCase()}${err.slice(1)}.`, terminal: true };
   if (err.startsWith("the shell line was typed but")) {

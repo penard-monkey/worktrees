@@ -39,7 +39,7 @@ export function chatImageSrc(src: string, alt: string, root: string | null, isMa
   if (SCHEME.test(raw) && !/^[a-z]:[\\/]/i.test(raw)) return { kind: "note", text: `[image not shown, ${raw.slice(0, raw.indexOf(":"))}: sources are never loaded: ${what}]` };
   let path = raw;
   try { path = decodeURIComponent(raw); } catch { /* an unescaped % is part of the name */ }
-  if (path.includes("\0") || path.includes("\\")) return { kind: "note", text: `[image not shown: not a path in this place: ${what}]` };
+  if (path.includes("\0") || path.includes("\\")) return { kind: "note", text: `[image not shown: not a path in this den: ${what}]` };
   const base = root?.replace(/\/+$/, "");
   const parts = base !== undefined && path.startsWith("/")
     ? (path === base || path.startsWith(base + "/") ? path.slice(base.length + 1).split("/") : null)

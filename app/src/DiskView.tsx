@@ -278,7 +278,7 @@ export function Treemap({ root, selected, onPick, onOpen, light }: {
       {tip && (
         <div className="dk-tip" style={{ left: Math.min(tip.x + 14, size.w - 230), top: Math.min(tip.y + 14, size.h - 60) }}>
           <b>{tip.t.ref?.path ?? (tip.t.label || (tip.t.cat ? CAT_LABEL[tip.t.cat] : ""))}</b>
-          <span>{gb(tmValue(tip.t))}{tip.t.gone ? " · removed after this scan" : tip.t.shared ? " · shared with other places" : tip.t.cat && tip.t.kind === "leaf" && !tip.t.label ? ` · small ${CAT_LABEL[tip.t.cat].toLowerCase()}` : ""}</span>
+          <span>{gb(tmValue(tip.t))}{tip.t.gone ? " · removed after this scan" : tip.t.shared ? " · shared with other dens" : tip.t.cat && tip.t.kind === "leaf" && !tip.t.label ? ` · small ${CAT_LABEL[tip.t.cat].toLowerCase()}` : ""}</span>
         </div>
       )}
     </div>
@@ -295,7 +295,7 @@ function Legend({ shared, extra, light }: { shared?: boolean; extra?: React.Reac
   return (
     <div className="dk-leg">
       {CATS.map((c) => <span key={c}><i style={{ background: catColor(c, light) }} />{CAT_LABEL[c]}</span>)}
-      {shared && <span><i className="dk-hatch" />Shared with other places: removing this one does not free it</span>}
+      {shared && <span><i className="dk-hatch" />Shared with other dens: removing this one does not free it</span>}
       {extra}
     </div>
   );
@@ -419,8 +419,8 @@ export function DiskView({ scope, path, pick, navButtons, projects, workspaces, 
       <span className="sp" />
       {extra}
       <div className="dk-seg" role="group" aria-label="What to count">
-        <button className={withShared ? "" : "on"} onClick={() => setWithShared(false)} title="Bytes only this place holds: what removing it frees">Only here</button>
-        <button className={withShared ? "on" : ""} onClick={() => setWithShared(true)} title="Also the bytes it shares with other places (clones, hard links)">On disk</button>
+        <button className={withShared ? "" : "on"} onClick={() => setWithShared(false)} title="Bytes only this den holds: what removing it frees">Only here</button>
+        <button className={withShared ? "on" : ""} onClick={() => setWithShared(true)} title="Also the bytes it shares with other dens (clones, hard links)">On disk</button>
       </div>
       <button className="ctrl sm" onClick={onRescan} disabled={scanning} data-testid="disk-rescan">{scanning ? "Scanning…" : "Rescan"}</button>
       <button className="ctrl sm icon" onClick={close} title="Close Disk" aria-label="Close Disk" data-testid="disk-close"><Icons.X size={13} /></button>
@@ -474,20 +474,20 @@ export function DiskView({ scope, path, pick, navButtons, projects, workspaces, 
     const main = u?.places.find((p) => p.is_main);
     return (
       <div className="dk" data-testid="disk-view">
-        {header(name, u ? `Project · ${u.places.length} places · scanned ${scannedAgo(now, u.scanned_epoch)} · took ${(u.scan_ms / 1000).toFixed(1)} s` : scanNote ?? "not scanned yet", rescan, scanning, bulkBtn)}
+        {header(name, u ? `Project · ${u.places.length} dens · scanned ${scannedAgo(now, u.scanned_epoch)} · took ${(u.scan_ms / 1000).toFixed(1)} s` : scanNote ?? "not scanned yet", rescan, scanning, bulkBtn)}
         {notice}
         {u ? (
           <>
             <div className="dk-tiles">
               <Tile label="Counted once" value={gb(u.unique)} note={`du says ${gb(u.places.reduce((a, p) => a + p.alloc, 0))}: it counts every clone`} />
-              <Tile label="Held by one place only" value={gb(sumOwn)} note={main ? `(main) ${gb(ownTotal(main.own))}` : ""} />
+              <Tile label="Held by one den only" value={gb(sumOwn)} note={main ? `(main) ${gb(ownTotal(main.own))}` : ""} />
               <Tile label="Build output" value={gb(build)} note="rebuildable" />
               <Tile label="Free on this volume" value={vol ? gb(vol.free) : "—"} note={vol ? `of ${gb(vol.total)}` : ""} />
             </div>
             <div className="dk-body">
               <Treemap root={{ key: "/", label: "", value: 0, kind: "dir", kids: [projTM(scope.root)] }} onPick={pickPlace} light={light} />
               <div className="dk-side">
-                <div className="cap">PLACES<i />{withShared ? "ON DISK" : "ONLY HERE"}</div>
+                <div className="cap">DENS<i />{withShared ? "ON DISK" : "ONLY HERE"}</div>
                 <div className="dk-list">
                   {rows.map((p) => {
                     const pi = info(scope.root, p.slug);
@@ -546,7 +546,7 @@ export function DiskView({ scope, path, pick, navButtons, projects, workspaces, 
   const largest = allPlaces.filter((x) => !x.p.is_main || scope.kind === "workspace").sort((a, b) => ownTotal(b.p.own) - ownTotal(a.p.own)).slice(0, 12);
   const mx = largest.length ? ownTotal(largest[0].p.own) : 0;
   const title = scope.kind === "workspace" ? ws?.name ?? "Workspace" : "Disk";
-  const sub = `${scope.kind === "workspace" ? "Workspace · " : groups.length ? "By workspace · " : "All projects · "}${have.length} of ${roots.length} projects scanned · ${allPlaces.length} places${age ? " · " + age : ""}${scanNote ? " · " + scanNote : ""}`;
+  const sub = `${scope.kind === "workspace" ? "Workspace · " : groups.length ? "By workspace · " : "All projects · "}${have.length} of ${roots.length} projects scanned · ${allPlaces.length} dens${age ? " · " + age : ""}${scanNote ? " · " + scanNote : ""}`;
   return (
     <div className="dk" data-testid="disk-view">
       {header(title, sub, rescan, scanning, bulkBtn)}
@@ -560,8 +560,8 @@ export function DiskView({ scope, path, pick, navButtons, projects, workspaces, 
           ))
           : <>
             <Tile label="Counted once" value={gb(unique)} note={`du says ${gb(du)}: it counts every clone`} />
-            <Tile label="Held by one place only" value={gb(sumOwn)} note="what removing places can free" />
-            <Tile label="Build output" value={gb(build)} note="rebuildable, every place and main" />
+            <Tile label="Held by one den only" value={gb(sumOwn)} note="what removing dens can free" />
+            <Tile label="Build output" value={gb(build)} note="rebuildable, every den and main" />
           </>}
         <Tile label="Free on this volume" value={vol ? gb(vol.free) : "—"} note={vol ? `of ${gb(vol.total)}` : ""} />
       </div>
@@ -587,7 +587,7 @@ export function DiskView({ scope, path, pick, navButtons, projects, workspaces, 
             </>
           ) : (
             <>
-              <div className="cap">LARGEST PLACES<i />ONLY HERE</div>
+              <div className="cap">LARGEST DENS<i />ONLY HERE</div>
               <div className="dk-list">
                 {largest.map(({ repo, p }) => {
                   const pi = info(repo, p.slug);
@@ -705,8 +705,8 @@ function PlaceDisk({ scope, name, info, placePath, header, withShared, disk, onE
         <>
           <div className="dk-tiles">
             <Tile label="On disk" value={gb(ownTotal(u.own) + u.shared)} note={`du says ${gb(u.alloc)}`} />
-            <Tile label={scope.slug === "(main)" ? "Only this checkout" : "Frees if removed"} value={gb(ownTotal(u.own))} note={scope.slug === "(main)" ? "(main) is the repository; it is never removed" : "only this place holds it"} />
-            <Tile label="Shared" value={gb(u.shared)} note="with other places or a store" />
+            <Tile label={scope.slug === "(main)" ? "Only this checkout" : "Frees if removed"} value={gb(ownTotal(u.own))} note={scope.slug === "(main)" ? "(main) is the repository; it is never removed" : "only this den holds it"} />
+            <Tile label="Shared" value={gb(u.shared)} note="with other dens or a store" />
             <Tile label="Build output" value={gb(u.own.build)} note="rebuildable" />
           </div>
           <div className="dk-body">
@@ -718,7 +718,7 @@ function PlaceDisk({ scope, name, info, placePath, header, withShared, disk, onE
                 <div className="dk-selbox" data-testid="disk-selected">
                   <div className="dk-selp">{selNode.ref!.path}</div>
                   <div className="dk-selv">{gb(sizeOf(selNode))}</div>
-                  <div className="sub">{selNode.cat ? CAT_LABEL[selNode.cat] : ""}{selNode.shared ? " · shared with other places" : ""}</div>
+                  <div className="sub">{selNode.cat ? CAT_LABEL[selNode.cat] : ""}{selNode.shared ? " · shared with other dens" : ""}</div>
                   <div className="dk-acts">
                     <button className="ctrl sm danger" data-testid="disk-delete"
                       disabled={selNode.cat === "git"}
@@ -740,7 +740,7 @@ function PlaceDisk({ scope, name, info, placePath, header, withShared, disk, onE
               </div>
               {others.length > 0 && (
                 <>
-                  <div className="cap" style={{ marginTop: 14 }}>IN .worktrees/<i />ONLY THAT PLACE</div>
+                  <div className="cap" style={{ marginTop: 14 }}>IN .worktrees/<i />ONLY THAT DEN</div>
                   <div className="dk-list">
                     {others.slice().sort((a, b) => ownTotal(b.own) - ownTotal(a.own)).map((p) => {
                       const pi = infoOf(scope.repo, p.slug);
@@ -807,10 +807,10 @@ function DeleteDialog({ target, slug, name, busy, snaps, onClose, now, later, on
           <div className="dk-free"><span>Frees about</span><b>{gb(target.bytes)}</b></div>
           <ul className="dk-bullets">
             <li>Deleted permanently, not moved to the Trash: the Trash would free nothing.</li>
-            <li>Only if git ignores it and tracks nothing inside it; worktrees checks before anything goes.</li>
+            <li>Only if git ignores it and tracks nothing inside it; Riverpup checks before anything goes.</li>
             {rebuild && <li>{rebuild}</li>}
           </ul>
-          {busy && <div className="sync-live"><b>An agent is working in this place.</b> Deleting under a build that is running can make it fail. Delete when idle waits until the agent stops.</div>}
+          {busy && <div className="sync-live"><b>An agent is working in this den.</b> Deleting under a build that is running can make it fail. Delete when idle waits until the agent stops.</div>}
           {snaps > 0 && <div className="dk-hint">Time Machine's local snapshots can hold the space for about a day.</div>}
           {refused && <div className="dk-err" data-testid="disk-refused">{refused}</div>}
         </div>
@@ -860,9 +860,9 @@ function BulkSheet({ rows, now, disk, left, onClose, onError }: {
         <header className="sync-h"><b>Clean up build output</b></header>
         <div className="sync-body">
           <div className="dk-hint">Build folders by name (target, .next, build, DerivedData…), and only where git ignores them. Source, dependencies and git are not touched.</div>
-          {left > 0 && <div className="dk-hint" data-testid="disk-bulk-left">{left === 1 ? "1 place was" : `${left} places were`} removed after the scan and {left === 1 ? "is" : "are"} left out.</div>}
+          {left > 0 && <div className="dk-hint" data-testid="disk-bulk-left">{left === 1 ? "1 den was" : `${left} dens were`} removed after the scan and {left === 1 ? "is" : "are"} left out.</div>}
           <div className="dk-tbl">
-            <div className="dk-th"><span /><span>Place</span><span>Last commit</span><span>Agent</span><span className="num">Frees</span></div>
+            <div className="dk-th"><span /><span>Den</span><span>Last commit</span><span>Agent</span><span className="num">Frees</span></div>
             {rows.map((r) => (
               <label className="dk-tr" key={key(r)} title={r.items.map((c) => c.path).join(", ")}>
                 <input type="checkbox" checked={on.has(key(r))} disabled={working || !!done[key(r)]}
@@ -873,11 +873,11 @@ function BulkSheet({ rows, now, disk, left, onClose, onError }: {
                 <span className="num">{gb(r.frees)}</span>
               </label>
             ))}
-            {!rows.length && <div className="dk-tr"><span /><span className="dk-hint">No place holds more than 100 MB of build output.</span></div>}
+            {!rows.length && <div className="dk-tr"><span /><span className="dk-hint">No den holds more than 100 MB of build output.</span></div>}
           </div>
         </div>
         <footer className="sync-foot">
-          <span className="dk-hint dk-foot-note">Ticked by default: places idle for two weeks with no agent working.</span>
+          <span className="dk-hint dk-foot-note">Ticked by default: dens idle for two weeks with no agent working.</span>
           <button className="ctrl" onClick={onClose}>{finished ? "Done" : "Cancel"}</button>
           {!finished && (
             <button className="enter-btn danger" data-testid="disk-bulk-go" disabled={working || total === 0} onClick={() => void run()}>

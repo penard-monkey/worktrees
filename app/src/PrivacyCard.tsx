@@ -84,15 +84,15 @@ export function PrivacyCard({ denial, onError }: { denial: Denial; onError: (e: 
       </div>
       {host ? (
         <p className="privacy-why">
-          The fix is made on {host}: in its System Settings, switch worktrees on
-          in the list, then <strong>quit and reopen</strong> the app there — the
+          The fix is made on {host}: in its System Settings, switch on Riverpup
+          (listed as <code>worktrees</code>), then <strong>quit and reopen</strong> the app there — the
           decision is read once per process, so a running app keeps the old
           answer. If it is not listed, paste the copied command in a terminal
           on {host} to clear the refusal, then reopen; the next read asks again.
         </p>
       ) : (
         <p className="privacy-why">
-          Switch worktrees on in the list, then <strong>quit and reopen</strong> the
+          Switch on Riverpup (listed as <code>worktrees</code>), then <strong>quit and reopen</strong> the
           app — the decision is read once per process, so a running app keeps the
           old answer. If it is not listed, paste the copied command in a terminal
           to clear the refusal, then reopen; the next read asks again.

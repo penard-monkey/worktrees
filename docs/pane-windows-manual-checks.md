@@ -77,7 +77,7 @@ pgrep -fl "worktrees serve"    # the app's serve
 kill <that pid>
 ```
 
-1. With a lane popped out, run the two lines above.
+1. With a den popped out, run the two lines above.
 2. Main reconnects (it starts a new serve: the app owns it).
 3. The pane reconnects without starting a second serve, and its terminal
    attaches again. `pgrep -fl "worktrees serve"` shows ONE serve.
@@ -86,7 +86,7 @@ kill <that pid>
 
 ## 4. Find (⌘F) in a pane
 
-1. In a popped lane, click its terminal, press ⌘F. The find bar opens on the
+1. In a popped den, click its terminal, press ⌘F. The find bar opens on the
    terminal. Escape in the field closes it.
 2. Open Files in the pane's rail, open a file, click it, press ⌘F. The bar
    opens on the file.
@@ -104,13 +104,13 @@ kill <that pid>
 
 The owner's rule (2026-12-06): pop-outs keep the app open.
 
-1. Pop a lane out. Close main's window (red button or ⌘W). Main hides; the
+1. Pop a den out. Close main's window (red button or ⌘W). Main hides; the
    pane stays and the app keeps running. `app.log`:
    `pane: main hidden, 1 pop-out(s) keep the app open`.
 2. Click the Dock icon. Main comes back where it was.
 3. Close main again, then press **Main window** in the pane. Main comes back.
    Close main again, then press **Dock to main**: main comes back showing the
-   lane, and the pane closes. The app does not quit.
+   den, and the pane closes. The app does not quit.
 4. Close main again, then close the pane. The app quits:
    `pane: the last window closed with main hidden, quitting`.
 5. With main hidden and the Ideas window open, closing the last pane does not
@@ -118,14 +118,14 @@ The owner's rule (2026-12-06): pop-outs keep the app open.
 6. Close main with NO pane open: the app quits, as always.
 7. With main hidden, ⌘Q quits (a held pane still refuses it, section 1).
 
-8. With main hidden and a lane out, kill serve by pid (section 3's lines).
+8. With main hidden and a den out, kill serve by pid (section 3's lines).
    Main, still hidden, restarts it at once (`reconnect.ts`'s `panesOut`: a
    main hidden by its close owns the engine while a pane is out); the pane's
    banner shows Reconnecting with **Main window** beside Reconnect now, then
    goes. `pgrep -fl "worktrees serve"` shows ONE new serve. Space kills a
    minute apart: three starts inside a minute stop the retries.
 
-9. Make main full screen with a lane out, click main so it has the keyboard,
+9. Make main full screen with a den out, click main so it has the keyboard,
    and press ⌘W (full screen hides the red button). Main leaves full screen,
    then hides: `pane: main leaves full screen and hides`. No empty black
    Space is left behind. Click the Dock icon: main comes back full screen.
@@ -137,11 +137,11 @@ The owner's rule (2026-12-06): pop-outs keep the app open.
     main where it is: nothing is pulled in front of you. A pane closing itself (its idea or chat
     removed elsewhere) is never the last window going.
 
-11. As step 9, but click the Dock icon (or the lane's **Main window**) at
+11. As step 9, but click the Dock icon (or the den's **Main window**) at
     once, while main is still sliding out of full screen. Main comes back
     full screen and stays: a hide that landed after it is undone
     (`pane: main hidden after leaving full screen (…, visible: true)`).
-12. As step 9, but close the lane while main is still sliding out of full
+12. As step 9, but close the den while main is still sliding out of full
     screen. The app quits once the slide ends (`pane: the last window closed
     with main hidden, quitting`), rather than running with no window.
 

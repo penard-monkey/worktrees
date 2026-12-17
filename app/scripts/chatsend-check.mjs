@@ -552,7 +552,7 @@ if (typeof C.draftIsOwnSend !== "function") {
   const old = await startSend(i, "Read");
   take("idea_attach")?.reject("unknown command: idea_attach");
   await old.done;
-  check(/update Worktrees/.test(C.useChat(i.path).attachOff ?? "") &&
+  check(/update Riverpup/.test(C.useChat(i.path).attachOff ?? "") &&
     !C.useChat(t.path).attachOff && !C.useChat(place().path).attachOff,
     "a missing idea row disables only idea uploads");
   await drain();

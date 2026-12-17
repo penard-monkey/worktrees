@@ -353,7 +353,7 @@ export function StatusBody({
             <Row
               k="base moved"
               v={<>{f.behind} commit{f.behind === 1 ? "" : "s"} <i className="hs-info">(informational)</i></>}
-              title="the base branch advanced — this worktree did nothing wrong"
+              title="the base branch advanced — this den did nothing wrong"
             />
             <Row
               k="upstream"
@@ -414,7 +414,7 @@ export function StatusBody({
           </>
         ) : (
           <div className="hint" data-testid="status-ai-hint">
-            Hand these facts to your repo's AI profile and get back what this worktree was
+            Hand these facts to your repo's AI profile and get back what this den was
             for, where it ended up, and whether to resume it, push it and let it go, or
             drop it. Runs your repo's AI profile headless — ~30–90s.
           </div>
@@ -445,7 +445,7 @@ export function StatusBody({
                 Archive
               </button>
               <button className="ctrl sm danger" data-testid="status-remove" onClick={onRemove}>
-                Remove worktree…
+                Remove den…
               </button>
             </>
           )}
@@ -455,7 +455,7 @@ export function StatusBody({
         </div>
         <div className="hint">
           Abandon and Archive are labels — the worktree and its branch stay on disk, and the
-          place drops out of the live list. Remove is the one that deletes.
+          den drops out of the live list. Remove is the one that deletes.
         </div>
       </section>
     </>

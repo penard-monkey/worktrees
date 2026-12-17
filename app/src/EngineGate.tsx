@@ -248,7 +248,7 @@ function EngineBoot({ st, extra }: { st: EngineState; extra?: ReactNode }) {
       <div className="engine-boot-card" role={down ? "alert" : "status"}>
         <div className="engine-title">
           <span className={`engine-dot ${down ? "down" : "starting"}`} aria-hidden />{" "}
-          {host ? `worktrees could not reach ${host} yet` : down ? "worktrees could not start its engine" : "worktrees could not reach its engine yet"}
+          {host ? `Riverpup could not reach ${host} yet` : down ? "Riverpup could not start its engine" : "Riverpup could not reach its engine yet"}
         </div>
         <p className="engine-why">{st.reason ?? ""}</p>
         {!down && (

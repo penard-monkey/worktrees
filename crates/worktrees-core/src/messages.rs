@@ -222,7 +222,7 @@ fn check_slug(what: &str, s: &str) -> Result<(), String> {
         return Err(format!("{what} is required"));
     }
     if s.len() > MAX_SLUG || s.chars().any(char::is_control) {
-        return Err(format!("{what} is not a place name"));
+        return Err(format!("{what} is not a den name"));
     }
     Ok(())
 }

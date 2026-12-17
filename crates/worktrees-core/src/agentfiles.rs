@@ -565,9 +565,9 @@ pub(crate) fn publish(
 
     if !push {
         out.notes.push(if has_origin(root) {
-            "Nothing was pushed. Review it in its place: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.".to_string()
+            "Nothing was pushed. Review it in the review den: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.".to_string()
         } else {
-            format!("Nothing was pushed (there is no origin remote). Review it in its place: `worktrees rules land` merges it into {}, `worktrees rules abandon --yes` deletes it.", p.default_base())
+            format!("Nothing was pushed (there is no origin remote). Review it in the review den: `worktrees rules land` merges it into {}, `worktrees rules abandon --yes` deletes it.", p.default_base())
         });
         return Ok(());
     }

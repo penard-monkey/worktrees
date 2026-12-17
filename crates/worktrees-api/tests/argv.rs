@@ -143,7 +143,7 @@ fn relink_refuses_a_slug_that_would_widen_to_every_place() {
     // A literal name still goes through — past the `--` the layer now puts in
     // front of it, which the parser has to honour or this says "Unknown flag".
     let r = worktrees_api::config::relink(s(&dir), Some("lane".into()), false).unwrap();
-    assert!(r.output.contains("No worktree 'lane'"), "{}", r.output);
+    assert!(r.output.contains("No den 'lane'"), "{}", r.output);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -152,7 +152,7 @@ fn provision_refuses_a_slug_that_would_widen_to_every_place() {
     let dir = repo("provision", true);
     refused(&worktrees_api::config::provision(s(&dir), Some("--all".into())).unwrap(), "slug");
     let r = worktrees_api::config::provision(s(&dir), Some("lane".into())).unwrap();
-    assert!(r.output.contains("No worktree 'lane'"), "{}", r.output);
+    assert!(r.output.contains("No den 'lane'"), "{}", r.output);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -162,7 +162,7 @@ fn doctor_refuses_a_flag_shaped_slug_and_passes_a_name_through() {
     let e = worktrees_api::config::doctor(s(&dir), Some("--config-only".into())).unwrap().error.unwrap_or_default();
     assert!(e.starts_with("slug") && e.contains("may not begin with '-'"), "{e}");
     let d = worktrees_api::config::doctor(s(&dir), Some("nope".into())).unwrap();
-    assert!(d.error.as_deref().unwrap_or("").contains("No worktree 'nope'"), "{:?}", d.error);
+    assert!(d.error.as_deref().unwrap_or("").contains("No den 'nope'"), "{:?}", d.error);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -174,6 +174,6 @@ fn place_health_refuses_a_flag_shaped_slug_and_passes_a_name_through() {
     let e = worktrees_api::config::place_health(s(&dir), "-x".into()).unwrap().error.unwrap_or_default();
     assert!(e.starts_with("slug") && e.contains("may not begin with '-'"), "{e}");
     let h = worktrees_api::config::place_health(s(&dir), "nope".into()).unwrap();
-    assert!(h.error.as_deref().unwrap_or("").contains("No worktree 'nope'"), "{:?}", h.error);
+    assert!(h.error.as_deref().unwrap_or("").contains("No den 'nope'"), "{:?}", h.error);
     let _ = std::fs::remove_dir_all(&dir);
 }
