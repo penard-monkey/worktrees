@@ -8,7 +8,7 @@ is retired (AGENTS.md, "Close-out ritual").
 | Setting | This repo |
 | --- | --- |
 | archive dir | `docs/sessions/<YYYY-MM-DD>-<slug>/` (default) — ALSO add a row at the top of the table in `docs/sessions/index.md`, linking `<slug>/summary.html` (Jekyll site: `.md` → `.html`) |
-| scratch dir | `~/.cache/worktrees/<project>/<worktree-name>/` — e.g. `~/.cache/worktrees/worktrees/ui-changes/` |
+| scratch dir | `~/.cache/riverpup/<project>/<worktree-name>/` — e.g. `~/.cache/riverpup/worktrees/ui-changes/` |
 | planning files | `task_plan.md`, `findings.md`, `progress.md` (gitignored) |
 | roadmap | `ROADMAP.md` (default) |
 | merge | squash (default) |

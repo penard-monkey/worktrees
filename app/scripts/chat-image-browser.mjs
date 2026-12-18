@@ -14,7 +14,7 @@
 //   3. no refetch: leaving the chat and coming back reads each image once;
 //   4. the scroll: an image that loads BELOW the fold holds a reader who has
 //      scrolled up to the pixel, and a reader at the bottom stays at it.
-// Screenshots land in WT_SHOTS (default ~/.cache/worktrees/worktrees/feat-chat-images).
+// Screenshots land in WT_SHOTS (default ~/.cache/riverpup/worktrees/feat-chat-images).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,7 +22,7 @@ const pw = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const { chromium, webkit } = pw.chromium ? pw : pw.default;
 
 const base = process.env.CHAT_IMAGE_URL ?? "http://localhost:1461";
-const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/worktrees/worktrees/feat-chat-images");
+const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/riverpup/worktrees/feat-chat-images");
 fs.mkdirSync(shots, { recursive: true });
 const only = process.argv.find((a) => a.startsWith("--engine="))?.slice(9);
 let failures = 0;

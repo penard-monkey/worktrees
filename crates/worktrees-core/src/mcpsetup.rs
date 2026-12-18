@@ -56,7 +56,17 @@ use serde::{Deserialize, Serialize};
 
 /// The key we install under. Also the key we look for — but never the only
 /// evidence we accept, see `Entry::ours`.
-pub const SERVER_KEY: &str = "worktrees";
+pub const SERVER_KEY: &str = "riverpup";
+
+/// Worktrees' server key. Worktrees is another program: its server is not
+/// ours, and nothing here installs beside it or removes it. `riverpup
+/// migrate` replaces it with ours, through `claude mcp` (`crate::wtmigrate`).
+pub const WORKTREES_SERVER_KEY: &str = "worktrees";
+
+/// What Claude's permission rules name Worktrees' tools by
+/// (`mcp__worktrees` for all of them, `mcp__worktrees__<tool>` for one).
+/// `riverpup migrate` names such rules; it never edits them.
+pub const WORKTREES_TOOL_PREFIX: &str = "mcp__worktrees";
 
 /// `claude mcp add` is a node program with a cold start; every shell-out here is
 /// deadline-guarded so a wedged claude cannot freeze a Tauri command.
@@ -78,8 +88,8 @@ pub struct Entry {
     /// CLI repairs it, because the stale path is in claude's config, not ours.
     pub command_ok: bool,
     /// This is OUR server, not somebody else's that happens to be keyed
-    /// `worktrees`. Judged on what it RUNS (a `worktrees` binary with an `mcp`
-    /// argument), never on the key — a foreign entry under our key must be
+    /// `riverpup`. Judged on what it RUNS (a `riverpup` binary with an `mcp`
+    /// argument; Worktrees' `worktrees` binary is not ours), never on the key — a foreign entry under our key must be
     /// reported and left alone, not overwritten.
     pub ours: bool,
 }
@@ -115,7 +125,7 @@ impl Entry {
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
         let base = command.rsplit('/').next().unwrap_or(&command);
-        let ours = base == "worktrees" && args.iter().any(|a| a == "mcp");
+        let ours = crate::profile::is_cli_name(base) && args.iter().any(|a| a == "mcp");
         Some(Entry {
             mutations: args.iter().any(|a| a == "--mutations"),
             command_ok: crate::profile::is_exec(Path::new(&command)),
@@ -142,6 +152,11 @@ pub fn our_key(user_claude_json: &serde_json::Value) -> Option<String> {
         .iter()
         .find(|(_, v)| Entry::parse(v).is_some_and(|e| e.ours))
         .map(|(k, _)| k.clone())
+}
+
+/// Whether one `mcpServers` value is a server of ours.
+pub fn is_ours(v: &serde_json::Value) -> bool {
+    Entry::parse(v).is_some_and(|e| e.ours)
 }
 
 /// Where a server was found. Ordered by how much we are willing to do about it.
@@ -176,7 +191,7 @@ pub enum State {
     /// Not in user scope, but present somewhere that already covers this
     /// machine (local/project/profile). Nothing to do, and nothing to nag about.
     Elsewhere,
-    /// Nothing anywhere, and there IS a `worktrees` binary to point at.
+    /// Nothing anywhere, and there IS a `riverpup` binary to point at.
     Absent,
     /// Nothing anywhere, and no CLI to point a stanza at. The remedy is the
     /// installer, not this — the app's Updates section already owns that
@@ -214,7 +229,7 @@ pub struct Status {
     /// Absolute path of the `claude` binary, when one is on PATH. `None` means
     /// we cannot run the install for them and must show the command instead.
     pub claude_bin: Option<String>,
-    /// Absolute path of the `worktrees` binary a fresh stanza would name.
+    /// Absolute path of the `riverpup` binary a fresh stanza would name.
     pub worktrees_bin: Option<String>,
     /// The user-scope entry, when there is one under our key.
     pub user: Option<Entry>,
@@ -224,7 +239,7 @@ pub struct Status {
     pub found_in: Vec<Scope>,
     /// The exact command that would be run — shown next to a copy button, and
     /// the whole answer when `claude_bin` is `None`. Always present when a
-    /// `worktrees` binary was found, even in states where we would not run it.
+    /// `riverpup` binary was found, even in states where we would not run it.
     pub command: Option<String>,
     /// `~/.claude.json`, for a reveal button.
     pub config_path: String,
@@ -279,7 +294,7 @@ fn effective_profile_exposes_it(repo: Option<&str>) -> bool {
     let ps = crate::profile::read_lenient();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     let id = crate::profile::resolve_profile_id_from(
-        std::env::var("WORKTREES_PROFILE").ok().as_deref(),
+        crate::envname::var("RIVERPUP_PROFILE").ok().as_deref(),
         repo.and_then(|r| ps.assignments.get(r)).map(|s| s.as_str()),
         ps.default_id.as_deref(),
         &known,
@@ -396,7 +411,7 @@ pub fn install(repo: Option<&str>, mutations: bool) -> Result<Outcome, String> {
         return Err("`claude` is not on PATH — run the command shown by hand".into());
     };
     let Some(wt) = before.worktrees_bin.clone() else {
-        return Err("no `worktrees` binary found to point the server at — install the CLI first".into());
+        return Err("no `riverpup` binary found to point the server at — install the CLI first".into());
     };
 
     let mut output = String::new();
@@ -432,7 +447,7 @@ pub fn install(repo: Option<&str>, mutations: bool) -> Result<Outcome, String> {
 pub fn uninstall(repo: Option<&str>) -> Result<Outcome, String> {
     let before = status(repo);
     if before.user.is_none() {
-        return Err("no user-scope `worktrees` MCP server to remove".into());
+        return Err(format!("no user-scope `{SERVER_KEY}` MCP server to remove"));
     }
     if before.state == State::Foreign {
         return Err(format!(
@@ -440,7 +455,7 @@ pub fn uninstall(repo: Option<&str>) -> Result<Outcome, String> {
         ));
     }
     let Some(claude) = before.claude_bin.clone() else {
-        return Err("`claude` is not on PATH — run `claude mcp remove worktrees -s user` by hand".into());
+        return Err(format!("`claude` is not on PATH — run `claude mcp remove {SERVER_KEY} -s user` by hand"));
     };
     let (ok, output) = run(&claude, &["mcp", "remove", SERVER_KEY, "-s", "user"])?;
     let after = status(repo);
@@ -454,7 +469,7 @@ pub fn uninstall(repo: Option<&str>) -> Result<Outcome, String> {
 /// are DRAINED on their own threads rather than after the wait — a child that
 /// fills a 64K pipe buffer blocks forever on the write, so a `wait()`-then-read
 /// shape deadlocks on exactly the chatty failure we most want to report.
-fn run(claude: &str, args: &[&str]) -> Result<(bool, String), String> {
+pub(crate) fn run(claude: &str, args: &[&str]) -> Result<(bool, String), String> {
     use std::io::Read;
     use std::process::Stdio;
     let ctx = || format!("running `claude {}`", args.join(" "));
@@ -506,12 +521,14 @@ mod tests {
 
     #[test]
     fn ours_is_judged_on_what_it_runs_not_on_the_key() {
-        // The key is `worktrees` in every one of these; only the first two are
+        // The key is `riverpup` in every one of these; only the first two are
         // ours. A foreign entry under our key is the case that must never be
         // silently overwritten.
-        assert!(ent("/usr/local/bin/worktrees", &["mcp"]).ours);
-        assert!(ent("/Users/x/.local/bin/worktrees", &["mcp", "--mutations"]).ours);
-        assert!(!ent("/usr/local/bin/worktrees", &["serve"]).ours); // right binary, wrong verb
+        assert!(ent("/usr/local/bin/riverpup", &["mcp"]).ours);
+        assert!(ent("/Users/x/.local/bin/riverpup", &["mcp", "--mutations"]).ours);
+        assert!(!ent("/usr/local/bin/riverpup", &["serve"]).ours); // right binary, wrong verb
+        // Worktrees' server is another program's, whatever key it sits under.
+        assert!(!ent("/Users/x/.local/bin/worktrees", &["mcp", "--mutations"]).ours);
         assert!(!ent("npx", &["some-other-mcp"]).ours);
         // An http entry carries no `command` at all, and must still be seen —
         // "somebody else holds our key" is the opposite of "nothing is there".
@@ -524,15 +541,15 @@ mod tests {
 
     #[test]
     fn mutations_is_read_off_the_args() {
-        assert!(!ent("/bin/worktrees", &["mcp"]).mutations);
-        assert!(ent("/bin/worktrees", &["mcp", "--mutations"]).mutations);
+        assert!(!ent("/bin/riverpup", &["mcp"]).mutations);
+        assert!(ent("/bin/riverpup", &["mcp", "--mutations"]).mutations);
     }
 
     #[test]
     fn command_ok_is_a_live_filesystem_fact() {
         // The whole point of the `stale` state: the stanza parses fine and names
         // a path that is not there.
-        assert!(!ent("/nonexistent/worktrees", &["mcp"]).command_ok);
+        assert!(!ent("/nonexistent/riverpup", &["mcp"]).command_ok);
         assert!(ent("/bin/sh", &["mcp"]).command_ok || cfg!(not(unix)));
     }
 
@@ -555,12 +572,12 @@ mod tests {
         // The text on screen and the argv in `install` must not drift; this pins
         // the rendering, and `install` builds the same list.
         assert_eq!(
-            command_line("/Users/x/.local/bin/worktrees", true),
-            "claude mcp add -s user worktrees -- /Users/x/.local/bin/worktrees mcp --mutations"
+            command_line("/Users/x/.local/bin/riverpup", true),
+            "claude mcp add -s user riverpup -- /Users/x/.local/bin/riverpup mcp --mutations"
         );
         assert_eq!(
-            command_line("/opt/homebrew/bin/worktrees", false),
-            "claude mcp add -s user worktrees -- /opt/homebrew/bin/worktrees mcp"
+            command_line("/opt/homebrew/bin/riverpup", false),
+            "claude mcp add -s user riverpup -- /opt/homebrew/bin/riverpup mcp"
         );
     }
 

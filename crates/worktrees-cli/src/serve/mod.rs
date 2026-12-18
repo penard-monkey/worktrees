@@ -57,8 +57,8 @@ pub const USAGE: &str = "\
 usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
 
   --config-dir DIR      the app's config dir (default: the desktop app's own —
-                        ~/Library/Application Support/net.casadelvalle.worktrees
-                        on macOS, $XDG_CONFIG_HOME/net.casadelvalle.worktrees on Linux)
+                        ~/Library/Application Support/net.casadelvalle.riverpup
+                        on macOS, $XDG_CONFIG_HOME/net.casadelvalle.riverpup on Linux)
   --port N              listen on 127.0.0.1:N (default: an ephemeral port)
   --allow-origin ORIGIN also accept this Origin (DEV ONLY; repeatable; a flag,
                         never a config key, so a dev entry cannot ship)
@@ -67,7 +67,7 @@ usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... 
                         a crash adopts it instead of leaving it running unseen
 
 Writes <config-dir>/serve.json ({port, token, pid, version[, owner]}, mode 0600) and
-serves until SIGINT/SIGTERM. Logs to ~/.cache/worktrees/serve.log, and keeps an
+serves until SIGINT/SIGTERM. Logs to ~/.cache/riverpup/serve.log, and keeps an
 audit trail of what reached the socket in <config-dir>/audit.jsonl (mode 0600,
 hash-chained, rotated at 5 MiB, five files kept).
 
@@ -126,15 +126,15 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
 
 // ── the log ──────────────────────────────────────────────────────────────────
 
-/// `~/.cache/worktrees/serve.log` — the CLI's cache location (inbox,
+/// `~/.cache/riverpup/serve.log` — the CLI's cache location (inbox,
 /// codex-usage and the plan hook already live there), one file per machine,
 /// single-slot rotation at ~1MB like the app's. The first line of every run
 /// is the `startup v…` line `host::boot` writes, which is what lets a reader
 /// tell WHICH binary wrote a log after an upgrade (AGENTS.md: a long-lived
 /// server outlives the CLI that replaced it on disk).
 fn log_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".cache/worktrees")
+    worktrees_core::userdirs::cache_root()
+        .unwrap_or_else(|| PathBuf::from(".cache").join(worktrees_core::userdirs::NAME))
 }
 
 fn log_file() -> PathBuf {
@@ -326,7 +326,7 @@ pub fn start_in(
 ) -> Result<Running, String> {
     // A serve a TEST starts runs in the test's process with the user's real
     // HOME: refuse its registry writes rather than let them land in their
-    // `~/.config/worktrees/projects.json` (`registry::forbid_real_writes`).
+    // `~/.config/riverpup/projects.json` (`registry::forbid_real_writes`).
     #[cfg(test)]
     worktrees_core::registry::forbid_real_writes();
     let clients = Arc::new(clients.budgeted(budgets));
@@ -442,6 +442,11 @@ pub async fn idle_watch(clients: Arc<conn::Clients>, grace: Duration, tick: Dura
 }
 
 /// `worktrees serve …`. Runs until a signal; the exit code is the usual.
+/// The pid of a live serve on `config_dir` other than this process, if any.
+pub fn live_serve(config_dir: &std::path::Path) -> Option<u32> {
+    servefile::live_other(config_dir, std::process::id()).map(|s| s.pid)
+}
+
 pub fn cmd_serve(args: &[String]) -> i32 {
     // `serve call|remote|pair`: console clients of a serve that is running.
     if let Some(code) = client::dispatch(args) {
@@ -477,6 +482,27 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         let msg = format!(
             "another `worktrees serve` (pid {}, v{}) is already serving {} on 127.0.0.1:{}",
             other.pid, other.version, opts.config_dir.display(), other.port
+        );
+        worktrees_api::log::error(&format!("serve: {msg}"));
+        eprintln!("{}", error_line(&msg));
+        return 1;
+    }
+
+    // Nor beside a Worktrees serve of this account on the same tmux server:
+    // Worktrees is another program, but its serve acts on the same sessions
+    // (wakes, auto-clean, typing into an agent's pane), and two engines would
+    // both act. One on ANOTHER tmux server or HOME (a sandbox, a test) shares
+    // nothing.
+    let procs = worktrees_core::leftovers::snapshot();
+    let mine = worktrees_core::wtmigrate::my_tmux_socket();
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home_of = |pid: u32| worktrees_core::procinfo::env_var(pid as i32, "HOME");
+    if let Some(pid) =
+        worktrees_core::wtmigrate::worktrees_serves_on(&procs, &home, &mine, home_of, worktrees_core::wtmigrate::tmux_socket_of_pid).first()
+    {
+        let msg = format!(
+            "a Worktrees serve (pid {pid}) is running on the same tmux server ({}). Quit the Worktrees app, or              stop that `worktrees serve`, then start Riverpup again: the two would both act on the same sessions.              `riverpup migrate` copies Worktrees' projects and settings into Riverpup",
+            mine.display()
         );
         worktrees_api::log::error(&format!("serve: {msg}"));
         eprintln!("{}", error_line(&msg));

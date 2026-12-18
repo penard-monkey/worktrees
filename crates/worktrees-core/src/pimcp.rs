@@ -15,12 +15,12 @@
 use std::path::{Path, PathBuf};
 use serde::Serialize;
 
-/// The server's name in `mcpServers`; pi names its tools `mcp__worktrees__*`.
-pub const SERVER_KEY: &str = "worktrees";
+/// The server's name in `mcpServers`; pi names its tools `mcp__riverpup__*`.
+pub const SERVER_KEY: &str = crate::mcpsetup::SERVER_KEY;
 /// Decided 2026-09-29 (pi-harness Q9): tools declared like built-ins.
 pub const EXPOSURE: &str = "direct";
 /// What the server is told about its client (see `cmd_mcp`).
-pub const PROVIDER_ENV: &str = "WORKTREES_MCP_PROVIDER=pi";
+pub const PROVIDER_ENV: &str = "RIVERPUP_MCP_PROVIDER=pi";
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Entry {
@@ -32,6 +32,12 @@ pub struct Entry {
     /// As written; `None` is pi's default, `codemode`.
     pub exposure: Option<String>,
     pub enabled: bool,
+    /// What `pi mcp add` does not write: any setting beside `command`,
+    /// `args`, `env` and `exposure`, and any variable in `env` beside the
+    /// provider's. A hand-extended entry; `riverpup migrate` names these and
+    /// leaves the entry alone (D19).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -59,8 +65,13 @@ pub fn config_path() -> PathBuf {
 
 /// `Err` when the file exists and is not an `mcp.json` pi could read either.
 pub fn parse_entry(text: &str) -> Result<Option<Entry>, String> {
+    parse_entry_at(text, SERVER_KEY)
+}
+
+/// [`parse_entry`] for the server under `key`.
+pub fn parse_entry_at(text: &str, key: &str) -> Result<Option<Entry>, String> {
     let root: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let Some(server) = root.get("mcpServers").and_then(|m| m.get(SERVER_KEY)) else {
+    let Some(server) = root.get("mcpServers").and_then(|m| m.get(key)) else {
         return Ok(None);
     };
     let command = server.get("command").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -69,13 +80,22 @@ pub fn parse_entry(text: &str) -> Result<Option<Entry>, String> {
         .and_then(|v| v.as_array())
         .map(|xs| xs.iter().filter_map(|x| x.as_str()).map(str::to_string).collect())
         .unwrap_or_default();
-    let ours = command.rsplit('/').next() == Some("worktrees") && args.first().map(String::as_str) == Some("mcp");
+    let ours = command.rsplit('/').next().is_some_and(crate::profile::is_cli_name) && args.first().map(String::as_str) == Some("mcp");
     let command_ok = if command.contains('/') {
         crate::profile::is_exec(Path::new(&command))
     } else {
         crate::profile::bin_on_path(&command).is_some()
     };
+    let provider = PROVIDER_ENV.split('=').next().unwrap_or_default();
+    let mut extra: Vec<String> = server
+        .as_object()
+        .map(|o| o.keys().filter(|k| !["command", "args", "env", "exposure"].contains(&k.as_str())).cloned().collect())
+        .unwrap_or_default();
+    if let Some(env) = server.get("env").and_then(|v| v.as_object()) {
+        extra.extend(env.keys().filter(|k| *k != provider && **k != crate::envname::legacy(provider)).map(|k| format!("env.{k}")));
+    }
     Ok(Some(Entry {
+        extra,
         mutations: args.iter().any(|s| s == "--mutations"),
         exposure: server.get("exposure").and_then(|v| v.as_str()).map(str::to_string),
         enabled: server.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
@@ -101,7 +121,7 @@ pub fn state_of(entry: Option<&Entry>, unreadable: bool, pi: bool, worktrees: bo
     }
 }
 
-/// `pi mcp add`'s argv after the program, for `worktrees` at `wt`.
+/// `pi mcp add`'s argv after the program, for `riverpup` at `wt`.
 pub fn add_args(wt: &str, mutations: bool) -> Vec<String> {
     let mut a: Vec<String> = ["mcp", "add", SERVER_KEY, "--env", PROVIDER_ENV, "--exposure", EXPOSURE, "--", wt, "mcp"]
         .iter()
@@ -143,6 +163,11 @@ fn run(pi: &str, args: &[String]) -> Result<(bool, String), String> {
     Ok((out.status.success(), text))
 }
 
+/// [`run`] for `riverpup migrate`.
+pub(crate) fn run_pi(pi: &str, args: &[&str]) -> Result<(bool, String), String> {
+    run(pi, &args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+}
+
 /// Refusals shared by install and uninstall: neither touches a file it cannot
 /// read or an entry that is not ours.
 fn guard(s: &Status) -> Result<(), String> {
@@ -170,7 +195,7 @@ pub fn uninstall() -> Result<Outcome, String> {
     let before = status();
     guard(&before)?;
     if before.entry.is_none() {
-        return Err("no worktrees MCP server is installed in pi".into());
+        return Err("no Riverpup MCP server is installed in pi".into());
     }
     let pi = before.pi_bin.ok_or("pi is not installed")?;
     let (ok, output) = run(&pi, &["mcp".into(), "remove".into(), SERVER_KEY.into()])?;
@@ -182,19 +207,26 @@ pub fn uninstall() -> Result<Outcome, String> {
 mod tests {
     use super::*;
 
-    const OURS: &str = r#"{"mcpServers":{"worktrees":{"command":"/bin/sh","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#;
+    const OURS: &str = r#"{"mcpServers":{"riverpup":{"command":"/bin/sh","args":["mcp","--mutations"],"env":{"RIVERPUP_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#;
 
     /// What `pi mcp add` wrote on 0.99.1 (§13.1), with the command pointed at
     /// an executable that exists everywhere; basename is what makes it ours.
     #[test]
     fn reads_the_entry_pi_writes() {
         let e = parse_entry(OURS).unwrap().unwrap();
-        assert!(!e.ours, "/bin/sh is not worktrees");
+        assert!(!e.ours, "/bin/sh is not riverpup");
         assert!(e.command_ok && e.mutations && e.enabled);
         assert_eq!(e.exposure.as_deref(), Some("direct"));
-        let text = OURS.replace("/bin/sh", "/opt/x/worktrees");
+        let text = OURS.replace("/bin/sh", "/opt/x/riverpup");
         let e = parse_entry(&text).unwrap().unwrap();
-        assert!(e.ours && !e.command_ok);
+        assert!(e.ours && !e.command_ok && e.extra.is_empty());
+        // Worktrees' entry, as Worktrees wrote it: read, never ours.
+        let old = text.replace("riverpup", "worktrees").replace("RIVERPUP_", "WORKTREES_");
+        let e = parse_entry_at(&old, "worktrees").unwrap().unwrap();
+        assert!(!e.ours && e.extra.is_empty() && e.mutations);
+        assert_eq!(parse_entry(&old).unwrap(), None, "not under our key");
+        let extended = r#"{"mcpServers":{"worktrees":{"command":"/x/worktrees","args":["mcp"],"env":{"WORKTREES_MCP_PROVIDER":"pi","TOKEN":"x"},"exposure":"direct","timeout":9}}}"#;
+        assert_eq!(parse_entry_at(extended, "worktrees").unwrap().unwrap().extra, ["timeout", "env.TOKEN"]);
         assert_eq!(parse_entry(r#"{"mcpServers":{}}"#).unwrap(), None);
         assert_eq!(parse_entry("{}").unwrap(), None);
         assert!(parse_entry("{ nope").is_err());
@@ -206,7 +238,7 @@ mod tests {
     #[test]
     fn states_in_priority_order() {
         let e = |ours, ok, enabled, mutations| Entry {
-            command: "worktrees".into(), args: vec![], ours, command_ok: ok, mutations, exposure: None, enabled,
+            command: "riverpup".into(), args: vec![], ours, command_ok: ok, mutations, exposure: None, enabled, extra: vec![],
         };
         assert_eq!(state_of(Some(&e(true, true, true, true)), false, true, true), "installed");
         assert_eq!(state_of(Some(&e(true, true, true, false)), false, true, true), "read-only");
@@ -227,10 +259,10 @@ mod tests {
     #[test]
     fn add_args_are_the_decided_line() {
         assert_eq!(
-            add_args("/x/worktrees", true).join(" "),
-            "mcp add worktrees --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- /x/worktrees mcp --mutations"
+            add_args("/x/riverpup", true).join(" "),
+            "mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- /x/riverpup mcp --mutations"
         );
-        assert!(!add_args("/x/worktrees", false).contains(&"--mutations".to_string()));
-        assert!(!add_args("/x/worktrees", true).iter().any(|a| a == "-l" || a == "--local"));
+        assert!(!add_args("/x/riverpup", false).contains(&"--mutations".to_string()));
+        assert!(!add_args("/x/riverpup", true).iter().any(|a| a == "-l" || a == "--local"));
     }
 }

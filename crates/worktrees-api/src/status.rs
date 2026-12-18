@@ -15,7 +15,7 @@ use worktrees_core::{codex_usage, sysclock};
 use crate::log::log as applog;
 // `check_update`/`update_cli` report on the same release list the update-check
 // helpers resolve, which live beside the verbs that use them.
-use crate::ops::{latest_release_tag, CmdResult, UpdateInfo, REPO_SLUG};
+use crate::ops::{latest_release_tag, CmdResult, UpdateInfo, REPO_SLUG, UPDATER_MANIFEST};
 use worktrees_core::proc::run_deadline;
 
 use worktrees_core::claude_usage::{self, UsageInfo};
@@ -308,14 +308,15 @@ pub fn fallback_hard(now: i64, why: String) -> ClaudeStatus {
 
 /// Find the installed CLI: whatever `command -v` resolves in the USER'S login
 /// shell (zsh reads ~/.zprofile; plain sh would not — the app may be launched
-/// from Finder with a bare PATH), then the common install dirs. Chatty profiles
-/// are filtered by taking the last absolute-path line. Returns (path, version).
+/// from Finder with a bare PATH), then the common install dirs. Only
+/// `riverpup`: Worktrees' `worktrees` is another program. Chatty profiles are
+/// filtered by taking the last absolute-path line. Returns (path, version).
 pub fn cli_binary() -> Option<(String, String)> {
     let home = std::env::var("HOME").unwrap_or_default();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut candidates: Vec<String> = Vec::new();
     let mut probe = worktrees_core::childenv::command(&shell);
-    probe.args(["-lc", "command -v -- worktrees"]);
+    probe.args(["-lc", "command -v -- riverpup"]);
     if let Ok(out) = run_deadline(probe, 5) {
         if out.status.success() {
             if let Some(p) = String::from_utf8_lossy(&out.stdout)
@@ -328,17 +329,16 @@ pub fn cli_binary() -> Option<(String, String)> {
             }
         }
     }
-    candidates.push(format!("{home}/.local/bin/worktrees"));
-    candidates.push(format!("{home}/bin/worktrees"));
-    candidates.push("/opt/homebrew/bin/worktrees".into());
-    candidates.push("/usr/local/bin/worktrees".into());
+    for dir in [format!("{home}/.local/bin"), format!("{home}/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()] {
+        candidates.push(format!("{dir}/{}", worktrees_core::profile::CLI_NAME));
+    }
     for path in candidates {
         let mut c = worktrees_core::childenv::command(&path);
         c.arg("--version");
         if let Ok(out) = run_deadline(c, 5) {
             if out.status.success() {
                 let full = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                // "worktrees 0.2.0" → "0.2.0"
+                // "riverpup 1.0.0" → "1.0.0"
                 let v = full.rsplit(' ').next().unwrap_or(&full).to_string();
                 return Some((path, v));
             }
@@ -451,13 +451,13 @@ enum Installer {
     NotFetched(std::process::Output),
 }
 
-/// Where the installer is staged: worktrees' own cache, `~/.cache/worktrees`,
+/// Where the installer is staged: our own cache, `~/.cache/riverpup`,
 /// as for everything else it keeps. Not `temp_dir()`, the shared `/tmp` on
 /// Linux, except for a process with no HOME, where the private directory
 /// [`run_installer`] makes is what holds.
 fn installer_base(home: Option<std::ffi::OsString>) -> std::path::PathBuf {
     match home.filter(|h| !h.is_empty()) {
-        Some(h) => Path::new(&h).join(".cache/worktrees"),
+        Some(h) => Path::new(&h).join(".cache").join(worktrees_core::userdirs::NAME),
         None => std::env::temp_dir(),
     }
 }
@@ -494,9 +494,11 @@ fn run_installer(base: &Path, url: &str, tag: &str, install_dir: Option<&Path>) 
     let mut run = worktrees_core::childenv::command("bash");
     // The app is the app's own updater's to replace (Settings → Updates runs
     // both halves); `0` keeps install.sh from offering, or noting, its copy.
-    run.arg(&script).env("WORKTREES_INSTALL_VERSION", tag).env("WORKTREES_INSTALL_APP", "0");
+    // Both spellings: the script is the latest tag's, which may predate
+    // Riverpup's names (`envname`).
+    run.arg(&script).envs(worktrees_core::envname::both("RIVERPUP_INSTALL_VERSION", tag)).envs(worktrees_core::envname::both("RIVERPUP_INSTALL_APP", "0"));
     if let Some(dir) = install_dir {
-        run.env("WORKTREES_INSTALL_DIR", dir);
+        run.envs(worktrees_core::envname::both("RIVERPUP_INSTALL_DIR", dir));
     }
     let out = run_deadline(run, 600).map_err(|e| {
         applog("error", &format!("update_cli {tag}: installer run failed: {e}"));
@@ -518,8 +520,9 @@ pub struct ReleaseRow {
 }
 
 /// GitHub's releases list → installable rows, newest first. Drafts and
-/// prereleases are out, and so is anything without a `latest.json` — the app
-/// half of the install cannot run without it.
+/// prereleases are out, and so is anything without Riverpup's updater manifest
+/// (`UPDATER_MANIFEST`): the app half of the install cannot run without it, and
+/// a Worktrees release, which carries `latest.json`, is another program's.
 pub fn parse_releases(body: &str) -> Result<Vec<ReleaseRow>, String> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("release list: {e}"))?;
     let arr = v.as_array().ok_or("release list: not an array (rate-limited?)")?;
@@ -527,7 +530,7 @@ pub fn parse_releases(body: &str) -> Result<Vec<ReleaseRow>, String> {
         .iter()
         .filter(|r| !r["draft"].as_bool().unwrap_or(true) && !r["prerelease"].as_bool().unwrap_or(true))
         .filter(|r| {
-            r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == "latest.json"))
+            r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == UPDATER_MANIFEST))
         })
         .filter_map(|r| {
             let tag = r["tag_name"].as_str()?;
@@ -562,23 +565,45 @@ mod tests {
     #[test]
     fn release_list_keeps_only_installable_stable_tags() {
         let body = r#"[
-          {"tag_name":"v0.29.0-rc1","draft":false,"prerelease":true,"published_at":"2026-09-22T00:00:00Z","assets":[{"name":"latest.json"}]},
-          {"tag_name":"v0.28.0","draft":false,"prerelease":false,"published_at":"2026-09-21T22:24:30Z","assets":[{"name":"latest.json"},{"name":"checksums.txt"}]},
-          {"tag_name":"v0.27.9","draft":true,"prerelease":false,"published_at":null,"assets":[{"name":"latest.json"}]},
-          {"tag_name":"v0.27.0","draft":false,"prerelease":false,"published_at":"2026-09-20T19:02:45Z","assets":[{"name":"checksums.txt"}]},
-          {"tag_name":"v0.26.0; rm -rf","draft":false,"prerelease":false,"published_at":"x","assets":[{"name":"latest.json"}]},
-          {"tag_name":"v0.3.0","draft":false,"prerelease":false,"published_at":"2026-07-27T16:24:43Z","assets":[{"name":"latest.json"}]}
+          {"tag_name":"v1.2.0-rc1","draft":false,"prerelease":true,"published_at":"2027-01-22T00:00:00Z","assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v1.1.0","draft":false,"prerelease":false,"published_at":"2027-01-21T22:24:30Z","assets":[{"name":"riverpup-latest.json"},{"name":"checksums.txt"}]},
+          {"tag_name":"v1.0.9","draft":true,"prerelease":false,"published_at":null,"assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v1.0.5","draft":false,"prerelease":false,"published_at":"2027-01-20T19:02:45Z","assets":[{"name":"checksums.txt"}]},
+          {"tag_name":"v1.0.4; rm -rf","draft":false,"prerelease":false,"published_at":"x","assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v1.0.0","draft":false,"prerelease":false,"published_at":"2026-12-27T16:24:43Z","assets":[{"name":"riverpup-latest.json"}]},
+          {"tag_name":"v0.62.0","draft":false,"prerelease":false,"published_at":"2026-12-10T10:00:00Z","assets":[{"name":"latest.json"},{"name":"checksums.txt"}]}
         ]"#;
         let rows = parse_releases(body).unwrap();
+        // v0.62.0 is a Worktrees release: its manifest is latest.json, and
+        // installing it would put Worktrees' app where Riverpup's is.
         assert_eq!(
             rows,
             vec![
-                ReleaseRow { tag: "v0.28.0".into(), published: "2026-09-21".into() },
-                ReleaseRow { tag: "v0.3.0".into(), published: "2026-07-27".into() },
+                ReleaseRow { tag: "v1.1.0".into(), published: "2027-01-21".into() },
+                ReleaseRow { tag: "v1.0.0".into(), published: "2026-12-27".into() },
             ]
         );
         // a rate-limit answer is an object, not a list — an error, not "no releases"
         assert!(parse_releases(r#"{"message":"API rate limit exceeded"}"#).is_err());
+    }
+
+    /// One manifest name in three places: what the app asks for, what
+    /// tauri.conf.json's endpoint names and what release.yml writes. And never
+    /// `latest.json`, the name the Worktrees app installs from.
+    #[test]
+    fn the_updater_manifest_is_riverpups_own_everywhere() {
+        assert_ne!(UPDATER_MANIFEST, "latest.json");
+        let conf = include_str!("../../../app/src-tauri/tauri.conf.json");
+        let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+        let endpoints = conf["plugins"]["updater"]["endpoints"].as_array().unwrap();
+        assert!(!endpoints.is_empty());
+        for e in endpoints {
+            let e = e.as_str().unwrap();
+            assert!(e.ends_with(&format!("/{UPDATER_MANIFEST}")), "endpoint {e}");
+        }
+        let release = include_str!("../../../.github/workflows/release.yml");
+        assert!(release.contains(&format!("> dist/{UPDATER_MANIFEST}")), "release.yml writes the manifest");
+        assert!(!release.contains("> dist/latest.json"), "release.yml writes a latest.json");
     }
 
     /// A `make install` CLI is a link into a clone, which install.sh refuses
@@ -588,9 +613,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wt-cli-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let real = dir.join("worktrees-real");
+        let real = dir.join("riverpup-real");
         std::fs::write(&real, "#!/bin/sh\n").unwrap();
-        let link = dir.join("worktrees");
+        let link = dir.join("riverpup");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(cli_link(link.to_str().unwrap()), Some(real.display().to_string()));
         assert_eq!(cli_link(real.to_str().unwrap()), None, "a copied binary is no link");
@@ -773,7 +798,7 @@ mod tests {
             &src,
             format!(
                 "printf '%s' \"$0\" > '{}'\nls -l \"$0\" > '{}'\nls -ld \"$(dirname \"$0\")\" > '{}'\n\
-                 printf '%s %s %s' \"$WORKTREES_INSTALL_VERSION\" \"$WORKTREES_INSTALL_DIR\" \"$WORKTREES_INSTALL_APP\" > '{}'\necho installed\n",
+                 printf '%s %s %s' \"$RIVERPUP_INSTALL_VERSION\" \"$RIVERPUP_INSTALL_DIR\" \"$RIVERPUP_INSTALL_APP\" > '{}'\necho installed\n",
                 at("argv0"),
                 at("mode"),
                 at("dirmode"),
@@ -864,7 +889,7 @@ mod tests {
     /// falls back to `temp_dir()`, and the private directory holds there too.
     #[test]
     fn the_installer_is_staged_in_the_cache_not_the_shared_temp_dir() {
-        assert_eq!(installer_base(Some("/home/u".into())), Path::new("/home/u/.cache/worktrees"));
+        assert_eq!(installer_base(Some("/home/u".into())), Path::new("/home/u/.cache/riverpup"));
         assert_eq!(installer_base(Some("".into())), std::env::temp_dir());
         assert_eq!(installer_base(None), std::env::temp_dir());
     }

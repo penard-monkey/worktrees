@@ -90,7 +90,7 @@ The same derivation must reach **all four** readers. Keep them on one reader
 - [ ] **MCP setup**: install/uninstall by shelling out to the harness's own
       `mcp add` (never write its config), detection by READING its config file
       (`… mcp list` launches every server — the `claude mcp list` trap), the
-      right exposure mode, `WORKTREES_MCP_PROVIDER` set so the server knows who
+      right exposure mode, `RIVERPUP_MCP_PROVIDER` set so the server knows who
       it serves. Check `report`'s `from` is the den.
 - [ ] **`send`**: typed inline or folded? Confirmation from the harness's own
       record when idle, from the screen when busy; modals (approval, trust)

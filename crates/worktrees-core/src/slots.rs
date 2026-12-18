@@ -15,7 +15,7 @@
 //! # Per machine, never per repo
 //!
 //! The incident spanned two repositories, so the slots live in the user's
-//! state dir (`$XDG_STATE_HOME/worktrees/slots/<name>/`), not in a git common
+//! state dir (`$XDG_STATE_HOME/riverpup/slots/<name>/`), not in a git common
 //! dir. Capacity comes from the user's `config.toml` (`[slots]`, written by
 //! `worktrees slots set` and Settings) and never from a repo — `slots` is in
 //! `projcfg`'s `USER_ONLY_KEYS` (ADR 0001). With nothing set, it is sized from
@@ -152,7 +152,7 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// `$XDG_STATE_HOME/worktrees/slots`.
+/// `$XDG_STATE_HOME/riverpup/slots`.
 pub fn root() -> Option<PathBuf> {
     crate::init::state_dir().map(|s| s.join("slots"))
 }
@@ -244,12 +244,12 @@ pub fn machine_capacity(cores: u32, ram_bytes: u64) -> u32 {
 }
 
 /// The machine, read once per process. The test seam is
-/// `WORKTREES_SLOTS_PROBE` (guard's `WORKTREES_GUARD_PROBE` shape): `off`
+/// `RIVERPUP_SLOTS_PROBE` (guard's `RIVERPUP_GUARD_PROBE` shape): `off`
 /// reads nothing, which is the `built-in` answer, and the bats suite pins it so
 /// a test's capacity does not depend on the runner; a path reads a JSON
 /// `Machine` from that file. Unset reads the machine.
 pub fn machine() -> Option<Machine> {
-    match std::env::var("WORKTREES_SLOTS_PROBE").ok().filter(|s| !s.is_empty()) {
+    match crate::envname::var("RIVERPUP_SLOTS_PROBE").ok().filter(|s| !s.is_empty()) {
         Some(v) if v == "off" => None,
         Some(path) => fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()),
         None => {

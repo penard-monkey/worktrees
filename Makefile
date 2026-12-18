@@ -1,5 +1,5 @@
-# worktrees — build/install/lint/test/release
-# The shipped CLI is the Rust binary (crates/worktrees-cli). `bin/worktrees` is a
+# riverpup — build/install/lint/test/release
+# The shipped CLI is the Rust binary (crates/worktrees-cli). `bin/riverpup` is a
 # shim that runs the built binary from a clone; `make install` symlinks the binary
 # itself onto your PATH. (The legacy bash engine was retired once the Rust binary
 # reached full parity — see MIGRATION.md.)
@@ -16,10 +16,10 @@ endif
 # cargo's output dir, honouring CARGO_TARGET_DIR as cargo and tauri both do.
 TARGET_DIR := $(or $(CARGO_TARGET_DIR),$(CURDIR)/target)
 BATS   := ./test/lib/bats-core/bin/bats
-RELEASE_BIN := $(CURDIR)/target/release/worktrees
+RELEASE_BIN := $(CURDIR)/target/release/riverpup
 
 .PHONY: build build-debug install install-copy install-app dev-app uninstall lint \
-        test test-real-tmux test-mcp test-frontend check release
+        test test-real-tmux test-mcp test-frontend check release migrate-check
 
 build:
 	cargo build --release -p worktrees-cli
@@ -27,16 +27,18 @@ build:
 build-debug:
 	cargo build -p worktrees-cli
 
+# The CLI is `riverpup`. A Worktrees install's `worktrees` is another program,
+# and nothing here touches it.
 install: build
 	mkdir -p $(BINDIR)
-	ln -sfn $(RELEASE_BIN) $(BINDIR)/worktrees
-	@echo "installed: $(BINDIR)/worktrees -> $(RELEASE_BIN)"
+	ln -sfn $(RELEASE_BIN) $(BINDIR)/riverpup
+	@echo "installed: $(BINDIR)/riverpup -> $(RELEASE_BIN)"
 	@case ":$$PATH:" in *:"$(BINDIR)":*) ;; *) echo "WARNING: $(BINDIR) is not on your PATH";; esac
 
 install-copy: build
 	mkdir -p $(BINDIR)
-	install -m 0755 $(RELEASE_BIN) $(BINDIR)/worktrees
-	@echo "installed (copy): $(BINDIR)/worktrees"
+	install -m 0755 $(RELEASE_BIN) $(BINDIR)/riverpup
+	@echo "installed (copy): $(BINDIR)/riverpup"
 
 # Development loop for the desktop app: builds the app crate and serves the
 # frontend on 1420 with hot reload. NOT an install — see install-app for that.
@@ -91,10 +93,11 @@ dev-app:
 # (`package_json_file: app/package.json`), which is why these stayed broken
 # locally while every CI run was green.
 #
-# Build the Tauri desktop app + install it: macOS → /Applications/worktrees.app
+# Build the Tauri desktop app + install it: macOS → /Applications/Riverpup.app
 # (ad-hoc signed as a complete bundle, but not quarantined); Linux → the AppImage
-# at ~/Applications/worktrees.AppImage (install.sh --with-app also writes a
-# desktop entry; this does not). App updates = git pull + this.
+# at ~/Applications/Riverpup.AppImage (install.sh --with-app also writes a
+# desktop entry; this does not). App updates = git pull + this. Worktrees'
+# app (worktrees.app) is another program, and stays where it is.
 # APPDIR=<dir> installs somewhere else — a scratch dir, to inspect a build
 # without replacing the app you are sitting in.
 install-app:
@@ -123,8 +126,8 @@ install-app:
 	@# Do NOT "fix" either by narrowing tauri.conf.json: release.yml builds with
 	@# neither flag and needs both behaviours.
 	@#
-	@# The bundle carries the CLI as a private sidecar (Contents/MacOS/worktrees;
-	@# usr/lib/worktrees/worktrees in the AppImage), mapped in by tauri.conf.json's
+	@# The bundle carries the CLI as a private sidecar (Contents/MacOS/riverpup;
+	@# usr/lib/Riverpup/riverpup in the AppImage), mapped in by tauri.conf.json's
 	@# `files` keys, which make the bundler FAIL if nothing is staged — so stage
 	@# comes first. app/scripts/sidecar.sh says why it is done this way, and
 	@# `check` is the same assertion release.yml makes.
@@ -132,40 +135,40 @@ install-app:
 ifeq ($(UNAME_S),Darwin)
 	cd app && corepack pnpm tauri build --bundles app \
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'
-	app/scripts/sidecar.sh check "$(TARGET_DIR)/release/bundle/macos/worktrees.app" \
+	app/scripts/sidecar.sh check "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" \
 	  "$$(rustc -vV | sed -n 's/^host: //p')" "$$(sed -n 's/^version = "\(.*\)"$$/\1/p' Cargo.toml)"
-	rm -rf "$(APPDIR)/worktrees.app"
-	ditto "$(TARGET_DIR)/release/bundle/macos/worktrees.app" "$(APPDIR)/worktrees.app"
-	@echo "installed: $(APPDIR)/worktrees.app ($$(plutil -extract CFBundleShortVersionString raw "$(APPDIR)/worktrees.app/Contents/Info.plist"))"
+	rm -rf "$(APPDIR)/Riverpup.app"
+	ditto "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" "$(APPDIR)/Riverpup.app"
+	@echo "installed: $(APPDIR)/Riverpup.app ($$(plutil -extract CFBundleShortVersionString raw "$(APPDIR)/Riverpup.app/Contents/Info.plist"))"
 else
 	cd app && corepack pnpm tauri build --bundles appimage \
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'
-	@# tauri names it worktrees_<version>_<arch>.AppImage; an older version's
+	@# tauri names it <productName>_<version>_<arch>.AppImage; an older version's
 	@# can still be lying beside it, so this version's, and exactly one.
 	ver="$$(sed -n 's/^version = "\(.*\)"$$/\1/p' Cargo.toml)"; \
-	  set -- "$(TARGET_DIR)/release/bundle/appimage/worktrees_$${ver}_"*.AppImage; \
+	  set -- "$(TARGET_DIR)/release/bundle/appimage/Riverpup_$${ver}_"*.AppImage; \
 	  if [ $$# -ne 1 ] || [ ! -f "$$1" ]; then echo "expected one AppImage for $$ver, found: $$*"; exit 1; fi; \
 	  app/scripts/sidecar.sh check "$$1" "$$(rustc -vV | sed -n 's/^host: //p')" "$$ver" && \
 	  mkdir -p "$(APPDIR)" && \
-	  cp "$$1" "$(APPDIR)/.worktrees.AppImage.new" && chmod 0755 "$(APPDIR)/.worktrees.AppImage.new" && \
-	  mv -f "$(APPDIR)/.worktrees.AppImage.new" "$(APPDIR)/worktrees.AppImage" && \
-	  echo "installed: $(APPDIR)/worktrees.AppImage ($$ver)"
+	  cp "$$1" "$(APPDIR)/.Riverpup.AppImage.new" && chmod 0755 "$(APPDIR)/.Riverpup.AppImage.new" && \
+	  mv -f "$(APPDIR)/.Riverpup.AppImage.new" "$(APPDIR)/Riverpup.AppImage" && \
+	  echo "installed: $(APPDIR)/Riverpup.AppImage ($$ver)"
 endif
 
 uninstall:
-	rm -f $(BINDIR)/worktrees
-	@echo "removed: $(BINDIR)/worktrees"
+	rm -f $(BINDIR)/riverpup
+	@echo "removed: $(BINDIR)/riverpup"
 
 lint:
-	shellcheck -x bin/worktrees install.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
-	bash -n bin/worktrees && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/staging.sh
+	shellcheck -x bin/riverpup install.sh scripts/riverpup-migrate-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
+	bash -n bin/riverpup && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/staging.sh
 	@# bash-4-ism gate on the shim, the installer, the sidecar script, which
 	@# `make install-app` runs, and staging.sh, which launchd runs with
 	@# /bin/bash (all must run on stock bash 3.2)
-	@if sed 's/[[:space:]]*#.*//' bin/worktrees install.sh app/scripts/sidecar.sh app/scripts/staging.sh | grep -nE 'mapfile|readarray|declare -A|\$$\{[A-Za-z_]+(,,|\^\^)'; then \
+	@if sed 's/[[:space:]]*#.*//' bin/riverpup install.sh app/scripts/sidecar.sh app/scripts/staging.sh | grep -nE 'mapfile|readarray|declare -A|\$$\{[A-Za-z_]+(,,|\^\^)'; then \
 	  echo "bash-4-ism found (see above)"; exit 1; else echo "bash-3.2 gate: clean"; fi
 
-# The gate = the Rust binary (bin/worktrees shim is common.bash's WT_BIN).
+# The gate = the Rust binary (bin/riverpup shim is common.bash's WT_BIN).
 test: build-debug
 	$(BATS) --filter-tags '!real-tmux' test/
 
@@ -186,6 +189,14 @@ test-mcp: build
 # are a dozen of them and until now not one ran anywhere but by hand, so a
 # regression they were written to catch would have been found by a person.
 # Pure and fast — no browser, no harness, no network.
+# `riverpup migrate` against a real Worktrees install: a Worktrees build makes
+# the install in a throwaway HOME, Riverpup copies it, and the check proves
+# Riverpup works on the copy while every Worktrees file is unchanged and
+# Worktrees still runs (scripts/riverpup-migrate-check.sh says what and how).
+# OLD_BIN names that build; by default the `worktrees` on PATH, if it is one.
+migrate-check: build
+	bash scripts/riverpup-migrate-check.sh
+
 test-frontend:
 	@for f in app/scripts/*-check.mjs; do \
 	  printf '%-34s ' "$$(basename $$f)"; \
@@ -203,5 +214,5 @@ release:
 	@grep -q '^SCRIPT_VERSION="v$(VERSION)"$$' install.sh || { \
 	  echo "install.sh SCRIPT_VERSION != v$(VERSION) — bump it with Cargo.toml"; exit 1; }
 	@git diff --quiet || { echo "working tree dirty"; exit 1; }
-	git tag -a "v$(VERSION)" -m "worktrees v$(VERSION)"
+	git tag -a "v$(VERSION)" -m "riverpup v$(VERSION)"
 	@echo "tagged v$(VERSION) — push with: git push origin main v$(VERSION)"

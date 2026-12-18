@@ -172,7 +172,7 @@ pub fn driver(session: &str) -> Driver {
     let recorded = secure_base().ok().and_then(|_| std::fs::read_to_string(state_path(session)).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let Some(v) = recorded else {
         return Driver::Screen(
-            "this Codex worker started before workers used their own app-server, or with WORKTREES_CODEX_APPSERVER=0. \
+            "this Codex worker started before workers used their own app-server, or with RIVERPUP_CODEX_APPSERVER=0. \
              Close and reopen the den to use the app-server"
                 .into(),
         );

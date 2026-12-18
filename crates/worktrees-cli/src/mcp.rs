@@ -564,7 +564,7 @@ pub fn cmd_mcp_setup(verb: &str, repo: Option<&str>, args: &[String]) -> i32 {
             ),
             State::Elsewhere => format!("✔ not in user scope, but configured in: {:?}", st.found_in),
             State::Absent => "— not installed".to_string(),
-            State::CliMissing => "— not installed, and no `worktrees` binary found to point it at".to_string(),
+            State::CliMissing => "— not installed, and no `riverpup` binary found to point it at".to_string(),
             State::NotApplicable => format!("— the AI command is `{}`, not claude", st.ai_cmd),
         };
         println!("{line}");
@@ -803,7 +803,7 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
     let mutations = args.iter().any(|a| a == "--mutations");
     // Pin the project once, here. `CLAUDE_PROJECT_DIR` is what claude exports for
     // the session's root; fall back to the process cwd.
-    let root = trusts_claude_project_dir(std::env::var("WORKTREES_MCP_PROVIDER").ok().as_deref())
+    let root = trusts_claude_project_dir(worktrees_core::envname::var("RIVERPUP_MCP_PROVIDER").ok().as_deref())
         .then(|| std::env::var("CLAUDE_PROJECT_DIR").ok())
         .flatten()
         .filter(|s| !s.is_empty())
@@ -914,12 +914,12 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
 /// named (`workspacechats::CHAT_ENV`), pinned, or why none was; `(None,
 /// None)` outside every workspace's folder.
 fn workspace_mode(dir: &std::path::Path) -> (Option<Mode>, Option<String>) {
-    let conv = std::env::var(worktrees_core::workspacechats::CHAT_ENV).ok();
+    let conv = worktrees_core::envname::var(worktrees_core::workspacechats::CHAT_ENV).ok();
     let ws = workspace_mode_at(worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref());
     if ws.0.is_some() || ws.1.is_some() {
         return ws;
     }
-    let conv = std::env::var(worktrees_core::ideasessions::CONV_ENV).ok();
+    let conv = worktrees_core::envname::var(worktrees_core::ideasessions::CONV_ENV).ok();
     idea_mode_at(worktrees_core::ideas::dir(), worktrees_core::wsfolder::root(), worktrees_core::workspaces::path(), None, dir, conv.as_deref())
 }
 
@@ -961,7 +961,7 @@ fn workspace_mode_at(
 
 /// Whether `CLAUDE_PROJECT_DIR` names this server's place. Only for a Claude
 /// client — or one that does not say, which is how Claude's install has always
-/// looked. Every other client says who it is (`--env WORKTREES_MCP_PROVIDER=…`
+/// looked. Every other client says who it is (`--env RIVERPUP_MCP_PROVIDER=…`
 /// in its install) and gets the cwd, which its harness sets to the place: a
 /// server inherits its client's WHOLE environment (pi's stdio transport spreads
 /// `process.env`), so a `CLAUDE_PROJECT_DIR` that leaked into a pi or Codex
@@ -1098,6 +1098,13 @@ impl Server {
             "ping" => Ok(serde_json::json!({})),
             "tools/list" => Ok(serde_json::json!({ "tools": self.tools() })),
             "tools/call" => {
+                // The den names, accepted and never listed: every server mode
+                // below sees only the name and argument it already knows.
+                let params = match den_alias(params) {
+                    Ok(p) => p,
+                    Err(e) => return Some(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": text_err(&e) }).to_string()),
+                };
+                let params: &serde_json::Value = &params;
                 // `wait` pulses on its own loop; everything else that runs
                 // long (a create that fetches, a run, a remove) gets a
                 // heartbeat, so a client with a hard request timeout (pi: 60s)
@@ -1163,7 +1170,7 @@ impl Server {
                 "tools": { "listChanged": false },
                 "resources": { "subscribe": false, "listChanged": true }
             },
-            "serverInfo": { "name": "worktrees", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": { "name": "riverpup", "version": env!("CARGO_PKG_VERSION") },
             "instructions": match &self.project {
                 None if self.ws.is_some() => self.ws.as_ref().map(|w| w.instructions(self.mutations)).unwrap_or_default(),
                 None if self.ws_refusal.is_some() => format!(
@@ -5004,6 +5011,48 @@ fn text_err(body: &str) -> serde_json::Value {
     serde_json::json!({ "content": [{ "type": "text", "text": body }], "isError": true })
 }
 
+/// The den names of the terminology proposal (2026-12-16): each alias and
+/// the tool it dispatches as. Accepted and never listed, so a client's tool
+/// list is unchanged until the release that advertises them. "Worker" is an
+/// open decision, so nothing here names it.
+pub(crate) const DEN_TOOLS: &[(&str, &str)] = &[
+    ("list_dens", "list_places"),
+    ("den_status", "place_status"),
+    ("open_den", "open_place"),
+    ("adopt_den", "adopt_place"),
+    ("create_den", "create_worktree"),
+    ("remove_den", "remove_worktree"),
+];
+
+/// A `tools/call`'s params with the den names put back to the ones every
+/// server mode dispatches on: a [`DEN_TOOLS`] alias becomes its tool, and a
+/// `den` argument becomes `place`. Both happen before the advertised check,
+/// so an alias is callable exactly when its tool is (`--mutations` still
+/// gates the writes). `place` and `den` together must agree.
+fn den_alias(params: &serde_json::Value) -> Result<std::borrow::Cow<'_, serde_json::Value>, String> {
+    let alias = params["name"].as_str().and_then(|n| DEN_TOOLS.iter().find(|(a, _)| *a == n)).map(|(_, to)| *to);
+    let den = params["arguments"].get("den");
+    if alias.is_none() && den.is_none() {
+        return Ok(std::borrow::Cow::Borrowed(params));
+    }
+    let mut p = params.clone();
+    if let Some(to) = alias {
+        p["name"] = serde_json::json!(to);
+    }
+    if let Some(args) = p.get_mut("arguments").and_then(serde_json::Value::as_object_mut) {
+        if let Some(den) = args.remove("den") {
+            match args.get("place") {
+                Some(place) if *place != den => return Err("`den` and `place` name the same thing: give one of them".into()),
+                Some(_) => {}
+                None => {
+                    args.insert("place".into(), den);
+                }
+            }
+        }
+    }
+    Ok(std::borrow::Cow::Owned(p))
+}
+
 fn err_obj(id: serde_json::Value, code: i64, message: &str) -> String {
     serde_json::json!({
         "jsonrpc": "2.0",
@@ -5238,7 +5287,7 @@ mod tests {
             .handle_line(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }).to_string())
             .expect("initialize is answered");
         let v: serde_json::Value = serde_json::from_str(&init).unwrap();
-        assert_eq!(v["result"]["serverInfo"]["name"], json!("worktrees"));
+        assert_eq!(v["result"]["serverInfo"]["name"], json!("riverpup"));
         assert!(v["result"].get("error").is_none());
         let instr = v["result"]["instructions"].as_str().unwrap_or_default();
         assert!(instr.contains("not inside a git repository"), "unhelpful instructions: {instr}");
@@ -5839,6 +5888,61 @@ mod tests {
         assert!(got.get("unreported_finishes").is_none(), "{got}");
         let st = body(&call(&mut s, "place_status", serde_json::json!({ "slug": "feat" })));
         assert!(st.get("unreported_finish").is_none(), "{st}");
+    }
+
+    /// One `tools/call` line through the whole request path, as a client
+    /// sends it: what the den aliases are judged on, since they are mapped
+    /// where the request arrives and not in any tool body.
+    fn over_the_wire(s: &mut Server, name: &str, args: serde_json::Value) -> serde_json::Value {
+        let line = serde_json::json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        let out: serde_json::Value = serde_json::from_str(&s.handle_line(&line.to_string()).expect("an answer")).unwrap();
+        out["result"].clone()
+    }
+
+    #[test]
+    fn den_alias_maps_the_names_and_the_argument_and_nothing_else() {
+        use serde_json::json;
+        for (alias, tool) in DEN_TOOLS {
+            assert_eq!(den_alias(&json!({ "name": alias, "arguments": {} })).unwrap()["name"], json!(tool));
+        }
+        let p = json!({ "name": "send", "arguments": { "den": "proj:feat", "text": "hi" } });
+        assert_eq!(den_alias(&p).unwrap()["arguments"], json!({ "place": "proj:feat", "text": "hi" }));
+        let same = json!({ "name": "send", "arguments": { "den": "a", "place": "a" } });
+        assert_eq!(den_alias(&same).unwrap()["arguments"], json!({ "place": "a" }));
+        let both = json!({ "name": "send", "arguments": { "den": "a", "place": "b" } });
+        assert!(den_alias(&both).unwrap_err().contains("give one of them"));
+        // Anything else is passed through untouched, borrowed.
+        let plain = json!({ "name": "list_places", "arguments": { "project": "x" } });
+        assert!(matches!(den_alias(&plain).unwrap(), std::borrow::Cow::Borrowed(_)));
+        // Not a tool's own name: `create_den` is an alias, `den` is no tool.
+        assert_eq!(den_alias(&json!({ "name": "den" })).unwrap()["name"], json!("den"));
+    }
+
+    #[test]
+    fn den_names_dispatch_as_the_place_tools_and_are_never_listed() {
+        let sc = scratch("den-alias");
+        let c = family(&sc);
+        let root = sc.root.to_string_lossy().to_string();
+        let mut main = server_in(&sc.root, &sc.root, true);
+        let listed: Vec<String> = main.tools().iter().map(|t| t["name"].as_str().unwrap_or_default().to_string()).collect();
+        for (alias, tool) in DEN_TOOLS {
+            assert!(!listed.iter().any(|n| n == alias), "{alias} is accepted, never listed");
+            assert!(listed.iter().any(|n| n == tool), "{tool} is what {alias} stands for");
+        }
+        let r = over_the_wire(&mut main, "list_dens", serde_json::json!({}));
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("\"feat\""), "{}", r["content"][0]["text"]);
+        // `adopt_den` with `den` in place of `place`.
+        let r = over_the_wire(&mut main, "adopt_den", serde_json::json!({ "den": "c", "under": "feat" }));
+        assert_eq!(r["isError"], false, "{}", r["content"][0]["text"]);
+        assert_eq!(store::read_lenient(&root).places["c"].under.as_ref().map(|u| u.place.clone()), Some("feat".into()));
+        let r = over_the_wire(&mut main, "adopt_den", serde_json::json!({ "den": "c", "place": "a" }));
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("give one of them"), "{}", r["content"][0]["text"]);
+        // A read-only server lists no writes, and the alias of one is as
+        // unknown as the tool itself.
+        let mut kid = server_in(&sc.root, &c, false);
+        let r = over_the_wire(&mut kid, "remove_den", serde_json::json!({ "slug": "c" }));
+        assert!(r["content"][0]["text"].as_str().unwrap().starts_with("unknown tool: remove_worktree"), "{}", r["content"][0]["text"]);
     }
 
     /// Adoption over MCP (§8): (main) may move any lane, at any depth, and

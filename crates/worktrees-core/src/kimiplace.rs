@@ -30,12 +30,12 @@
 
 use std::path::{Path, PathBuf};
 
-/// The server's name in `mcpServers`; kimi names its tools `mcp__worktrees__*`.
-pub const SERVER_KEY: &str = "worktrees";
+/// The server's name in `mcpServers`; kimi names its tools `mcp__riverpup__*`.
+pub const SERVER_KEY: &str = crate::mcpsetup::SERVER_KEY;
 /// The mark in our `mcp.json` (its `"//"` key) and the start of AGENTS.md's.
 pub const MARK: &str = "written by worktrees for this place";
 /// What the server is told about its client.
-pub const PROVIDER_ENV: (&str, &str) = ("WORKTREES_MCP_PROVIDER", "kimi");
+pub const PROVIDER_ENV: (&str, &str) = ("RIVERPUP_MCP_PROVIDER", "kimi");
 
 const DIR: &str = ".kimi-code";
 const SKILL_DIR: &str = "skills/worktrees";
@@ -85,7 +85,7 @@ impl McpMode {
     }
 }
 
-/// `$WORKTREES_KIMI_MCP` > `kimi_mcp` in the user config > off. Off by
+/// `$RIVERPUP_KIMI_MCP` > `kimi_mcp` in the user config > off. Off by
 /// default, like every other harness's server: `worktrees mcp --install --ai
 /// kimi` is the act that turns it on (mutating unless `--read-only`).
 pub fn mcp_mode() -> McpMode {
@@ -94,10 +94,10 @@ pub fn mcp_mode() -> McpMode {
         .unwrap_or(McpMode::Off)
 }
 
-/// `$WORKTREES_KIMI_MCP`, when it is set to one of the three words — it then
+/// `$RIVERPUP_KIMI_MCP`, when it is set to one of the three words — it then
 /// decides, whatever the config says.
 fn env_mode() -> Option<McpMode> {
-    std::env::var("WORKTREES_KIMI_MCP").ok().as_deref().and_then(McpMode::parse)
+    crate::envname::var("RIVERPUP_KIMI_MCP").ok().as_deref().and_then(McpMode::parse)
 }
 
 /// Our `mcp.json` for a place, pointing at `worktrees_bin`.
@@ -441,7 +441,7 @@ pub struct Status {
     pub worktrees_bin: Option<String>,
     /// Where it lands: each place's own file, written at launch.
     pub file: &'static str,
-    /// `env` while `$WORKTREES_KIMI_MCP` decides (a change from Settings
+    /// `env` while `$RIVERPUP_KIMI_MCP` decides (a change from Settings
     /// cannot take effect then), else `config`.
     pub source: &'static str,
     pub config_path: String,
@@ -526,7 +526,8 @@ fn set_mode_guarded(env: Option<McpMode>, path: &Path, mode: McpMode) -> Result<
     // nothing — the setting reads the env first. Refuse, and say why.
     if let Some(e) = env {
         return Err(format!(
-            "WORKTREES_KIMI_MCP={} is set in this process's environment and decides kimi's tools; unset it to change them here",
+            "{}={} is set in this process's environment and decides kimi's tools; unset it to change them here",
+            crate::envname::which("RIVERPUP_KIMI_MCP").unwrap_or_else(|| "RIVERPUP_KIMI_MCP".into()),
             e.as_str()
         ));
     }
@@ -562,7 +563,7 @@ mod tests {
 
     fn want_all() -> Want {
         Want {
-            mcp: Some(render_mcp("/bin/worktrees", true)),
+            mcp: Some(render_mcp("/bin/riverpup", true)),
             agents: Some(render_agents("the rule")),
             skill: Some("---\nname: worktrees\ndescription: d\n---\n".into()),
         }
@@ -573,12 +574,12 @@ mod tests {
         let s = render_mcp("/x/worktrees", true);
         assert!(is_ours(&s));
         let v: serde_json::Value = serde_json::from_str(&s).unwrap();
-        let e = &v["mcpServers"]["worktrees"];
+        let e = &v["mcpServers"]["riverpup"];
         assert_eq!(e["command"], "/x/worktrees");
         assert_eq!(e["args"], serde_json::json!(["mcp", "--mutations"]));
-        assert_eq!(e["env"]["WORKTREES_MCP_PROVIDER"], "kimi");
+        assert_eq!(e["env"]["RIVERPUP_MCP_PROVIDER"], "kimi");
         let ro: serde_json::Value = serde_json::from_str(&render_mcp("/x/worktrees", false)).unwrap();
-        assert_eq!(ro["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(ro["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp"]));
         assert!(!is_ours(r#"{"mcpServers":{"worktrees":{"command":"/x/worktrees"}}}"#), "no mark, not ours");
         assert!(!is_ours("{not json"));
     }
@@ -645,7 +646,7 @@ mod tests {
     fn a_users_own_file_under_our_exclude_line_is_named_at_every_launch() {
         let (t, common) = repo("hidden");
         let wt = t.to_string_lossy().into_owned();
-        let only_mcp = Want { mcp: Some(render_mcp("/bin/worktrees", true)), agents: None, skill: None };
+        let only_mcp = Want { mcp: Some(render_mcp("/bin/riverpup", true)), agents: None, skill: None };
         assert!(sync(&wt, &common, &only_mcp).is_empty());
         std::fs::write(agents_path(&wt), "# my own kimi notes\n").unwrap();
         let warn = sync(&wt, &common, &only_mcp);
@@ -693,7 +694,7 @@ mod tests {
         let wt = t.to_string_lossy().into_owned();
         std::fs::create_dir_all(t.join(".kimi-code")).unwrap();
         // A committed copy of our own file: still the repo's now.
-        let committed = render_mcp("/bin/worktrees", false);
+        let committed = render_mcp("/bin/riverpup", false);
         std::fs::write(mcp_path(&wt), &committed).unwrap();
         let git = |a: &[&str]| std::process::Command::new("git").args(a).current_dir(&t).output().unwrap();
         git(&["add", "-f", ".kimi-code/mcp.json"]);
@@ -816,7 +817,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("config.toml");
         let e = set_mode_guarded(Some(McpMode::Off), &p, McpMode::Mutations).unwrap_err();
-        assert!(e.contains("WORKTREES_KIMI_MCP=off"), "{e}");
+        assert!(e.contains("RIVERPUP_KIMI_MCP=off"), "{e}");
         assert!(!p.exists(), "nothing was written");
         assert_eq!(set_mode_guarded(None, &p, McpMode::Mutations), Ok(true));
         let _ = std::fs::remove_dir_all(&d);

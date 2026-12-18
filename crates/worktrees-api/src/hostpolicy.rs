@@ -27,7 +27,7 @@
 //! - **Only the ENGINE reads it.** `boot` loads it at startup; the CLI and
 //!   MCP-launched lanes never call `boot`, so for the two agent policies they
 //!   keep env + user config exactly as before. The order is unchanged: this
-//!   file > `$WORKTREES_CODEX_PERMISSIONS` / `$WORKTREES_PI_PROJECT_TRUST` >
+//!   file > `$RIVERPUP_CODEX_PERMISSIONS` / `$RIVERPUP_PI_PROJECT_TRUST` >
 //!   user config > default. The three engine policies have no env or config
 //!   tier: this file > the built-in default ([`EngineOpts::default`]).
 //! - **Never `ui-state.json`.** The frontend writes that whole-blob, so a
@@ -431,9 +431,10 @@ mod tests {
         codex::set_permissions_override(None);
         trust::set_pi_trust_override(None);
         kimi::set_permissions_override(None);
-        std::env::remove_var("WORKTREES_KIMI_PERMISSIONS");
-        std::env::remove_var("WORKTREES_CODEX_PERMISSIONS");
-        std::env::remove_var("WORKTREES_PI_PROJECT_TRUST");
+        for name in ["RIVERPUP_KIMI_PERMISSIONS", "RIVERPUP_CODEX_PERMISSIONS", "RIVERPUP_PI_PROJECT_TRUST"] {
+            std::env::remove_var(name);
+            std::env::remove_var(worktrees_core::envname::legacy(name));
+        }
     }
 
     /// A config dir of the test's own, so nothing here reaches the real app's.
@@ -518,8 +519,8 @@ mod tests {
 
         codex::set_permissions_override(None);
         trust::set_pi_trust_override(None);
-        std::env::set_var("WORKTREES_CODEX_PERMISSIONS", "ask");
-        std::env::set_var("WORKTREES_PI_PROJECT_TRUST", "never");
+        std::env::set_var("RIVERPUP_CODEX_PERMISSIONS", "ask");
+        std::env::set_var("RIVERPUP_PI_PROJECT_TRUST", "never");
         assert_eq!(codex::permissions(), Permissions::Ask, "precondition: with the override cleared, env decides");
 
         boot(&d.0);
@@ -536,8 +537,8 @@ mod tests {
     fn the_host_value_outranks_env_only_where_it_is_set() {
         let _g = Globals::take();
         let d = Dir::new("order");
-        std::env::set_var("WORKTREES_CODEX_PERMISSIONS", "ask");
-        std::env::set_var("WORKTREES_PI_PROJECT_TRUST", "ask");
+        std::env::set_var("RIVERPUP_CODEX_PERMISSIONS", "ask");
+        std::env::set_var("RIVERPUP_PI_PROJECT_TRUST", "ask");
         std::fs::write(path(&d.0), r#"{ "codex_permissions": "full" }"#).unwrap();
 
         boot(&d.0);
@@ -587,7 +588,7 @@ mod tests {
         assert_eq!(kimi::permissions(), kimi::Permissions::NeverAsk, "the next launch uses it at once");
 
         kimi::set_permissions_override(None);
-        std::env::set_var("WORKTREES_KIMI_PERMISSIONS", "ask");
+        std::env::set_var("RIVERPUP_KIMI_PERMISSIONS", "ask");
         assert_eq!(kimi::permissions(), kimi::Permissions::Ask, "precondition: env decides without the override");
         boot(&d.0);
         assert_eq!(kimi::permissions(), kimi::Permissions::NeverAsk, "the host value beats env after a restart");
@@ -608,7 +609,7 @@ mod tests {
     fn a_corrupt_file_is_refused_rather_than_clobbered() {
         let _g = Globals::take();
         let d = Dir::new("corrupt");
-        std::env::set_var("WORKTREES_CODEX_PERMISSIONS", "ask");
+        std::env::set_var("RIVERPUP_CODEX_PERMISSIONS", "ask");
         let broken = "{ \"codex_permissions\": \"ask\", ";
         std::fs::write(path(&d.0), broken).unwrap();
 

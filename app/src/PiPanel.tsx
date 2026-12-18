@@ -4,7 +4,7 @@
 // mode and the repos the user has allowed to load their own pi resources.
 //
 // The allowance is written only from here (and `worktrees trust pi`): it is the
-// user's act. It lives in ~/.config/worktrees/config.toml, never in pi's own
+// user's act. It lives in ~/.config/riverpup/config.toml, never in pi's own
 // trust.json, and never in a repo.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -390,7 +390,7 @@ export function PiTrustSection({ pi }: { pi: PiState }) {
           </button>
         </div>
       )}
-      <div className="hint">Kept in ~/.config/worktrees/config.toml as [trust] pi. pi's own trust.json is read, never written, so this does not reach a pi you run by hand. Also: <code>worktrees trust pi [--revoke]</code>.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] pi. pi's own trust.json is read, never written, so this does not reach a pi you run by hand. Also: <code>worktrees trust pi [--revoke]</code>.</div>
     </section>
   );
 }

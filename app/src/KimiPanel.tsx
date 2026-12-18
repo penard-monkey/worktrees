@@ -6,7 +6,7 @@
 // Nothing here writes kimi's own files. The MCP choice is worktrees' own
 // `kimi_mcp` setting: each kimi launch then writes (or removes) the server in
 // the place's `.kimi-code/mcp.json` (core `kimiplace`). The allowance is
-// `[trust] kimi` in ~/.config/worktrees/config.toml — the user's act, from here
+// `[trust] kimi` in ~/.config/riverpup/config.toml — the user's act, from here
 // or `worktrees trust kimi`.
 
 import { useCallback, useEffect, useState } from "react";
@@ -23,7 +23,7 @@ export type KimiMcpStatus = {
   kimi_bin: string | null;
   worktrees_bin: string | null;
   file: string;
-  /** `env` while $WORKTREES_KIMI_MCP decides: Settings cannot change it then. */
+  /** `env` while $RIVERPUP_KIMI_MCP (or $WORKTREES_KIMI_MCP) decides: Settings cannot change it then. */
   source: "env" | "config";
   config_path: string;
 };
@@ -53,7 +53,7 @@ const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
 export function kimiTrustText(t: KimiLaunchTrust): string {
   switch (t.source) {
     case "allowance": return "Allowed below: kimi workers here start trusted, for that launch only.";
-    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
+    case "shadowed": return "kimi asks here even though the repo is allowed: an MCP server named riverpup that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
     default: return "kimi asks, once per den: \"Trust this folder?\". The den's dot shows it as waiting until you answer it in the terminal.";
   }
 }
@@ -92,7 +92,7 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
     <label>Riverpup tools</label>
     <div className="hint">Connect the Riverpup tools to kimi workers, the same server Claude, Codex and pi use.</div>
     <div className="hint" data-testid="kimi-mcp-state">{status ? MCP_VERDICT[status.state] : "Checking…"}</div>
-    {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">WORKTREES_KIMI_MCP is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
+    {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">RIVERPUP_KIMI_MCP (or the older WORKTREES_KIMI_MCP) is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
     {status && status.state !== "kimi-missing" && <>
       {!on && <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}
         onChange={(e) => setMutations(e.currentTarget.checked)} />Allow create and close tools</label>}
@@ -208,7 +208,7 @@ export function KimiTrustSection({ status, allow }: {
           </button>
         </div>
       )}
-      <div className="hint">Kept in ~/.config/worktrees/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>worktrees trust kimi [--revoke]</code>.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>worktrees trust kimi [--revoke]</code>.</div>
     </section>
   );
 }

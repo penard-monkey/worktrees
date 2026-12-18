@@ -57,7 +57,7 @@ worktrees doctor --kimi     # which kimi, trust, MCP, its models, the last opene
   `env -u TMUX TMUX_TMPDIR=<dir> worktrees …`, and `tmux -S <dir>/tmux-$UID/default …`
   for every tmux call. Never a bare `tmux kill-server`.
 - A **throwaway `XDG_CONFIG_HOME`** for `trust kimi` / `mcp --install --ai kimi`,
-  so your real `~/.config/worktrees/config.toml` is not touched.
+  so your real `~/.config/riverpup/config.toml` is not touched.
 - **Never write under `~/.kimi-code/`.** kimi writes its own sessions,
   `workspace-trust/` and `workspaces.json` there as you probe; delete the
   scratch repo's sessions by hand afterwards
@@ -70,7 +70,7 @@ worktrees doctor --kimi     # which kimi, trust, MCP, its models, the last opene
   (session-only) when probing.
 
 ```sh
-S=~/.cache/worktrees/scratch-kimi; mkdir -p $S/tmux $S/xdg
+S=~/.cache/riverpup/scratch-kimi; mkdir -p $S/tmux $S/xdg
 git -C $S init repo && git -C $S/repo commit --allow-empty -m init
 cd $S/repo
 alias wt='env -u TMUX TMUX_TMPDIR=$S/tmux XDG_CONFIG_HOME=$S/xdg worktrees'
@@ -97,7 +97,7 @@ Start a NEW tmux server so the bound reaches the pane's environment:
 
 ```sh
 mkdir -p $S/tmux3
-env -u TMUX TMUX_TMPDIR=$S/tmux3 XDG_CONFIG_HOME=$S/xdg WORKTREES_KIMI_OPENER_WAIT_MS=8000 \
+env -u TMUX TMUX_TMPDIR=$S/tmux3 XDG_CONFIG_HOME=$S/xdg RIVERPUP_KIMI_OPENER_WAIT_MS=8000 \
   worktrees new lane4 --ai kimi --no-attach --no-spare --brief "Reply PONG4."
 sleep 14; tail -1 .git/worktrees-kimi-opener.log
 ```
@@ -177,7 +177,7 @@ wt open lane1 --ai kimi -r --no-attach --no-spare
 ## 5b. Permission mode (2.8.1, 2026-11-27)
 
 Settings → Agent policy → Kimi permissions (host policy `kimi_permissions`,
-then `$WORKTREES_KIMI_PERMISSIONS`, then `kimi_permissions` in config.toml,
+then `$RIVERPUP_KIMI_PERMISSIONS`, then `kimi_permissions` in config.toml,
 then Ask When Needed). Findings and the "risky" table:
 `docs/proposals/harness-permission-modes.md`.
 
@@ -203,7 +203,7 @@ wt trust kimi --revoke
 
 - [x] The pane command starts `KIMI_CODE_TRUST_WORKSPACE='1' kimi …`, and kimi shows no trust prompt. kimi writes no `workspace-trust/` record for that launch.
 - [x] `$S/xdg/worktrees/config.toml` gained `[trust] kimi = ["<repo root>"]` and nothing else changed. Revoking empties it, and the next launch asks again.
-- [ ] A den whose `.mcp.json` defines a `worktrees` server while ours is NOT written launches without the variable (kimi asks).
+- [ ] A den whose `.mcp.json` defines a `riverpup` or `worktrees` server while ours is NOT written launches without the variable (kimi asks).
 
 ## 8. The den files (MCP, the rule, the skill)
 
@@ -212,9 +212,9 @@ wt mcp --install --ai kimi          # kimi_mcp = "mutations" in $S/xdg
 wt open lane1 --ai kimi --no-attach --no-spare   # after a close
 ```
 
-- [x] `<place>/.kimi-code/mcp.json` holds our `worktrees` server (marked with `"//": "written by worktrees for this place…"`), and `git status` in the den is clean (anchored lines in the common `info/exclude`).
+- [x] `<place>/.kimi-code/mcp.json` holds our `riverpup` server (marked with `"//": "written by worktrees for this place…"`), and `git status` in the den is clean (anchored lines in the common `info/exclude`).
 - [x] With agent guidance on in a managed repo, `.kimi-code/AGENTS.md` (marked on its first line) and `.kimi-code/skills/worktrees/` are written too. kimi's trust prompt then lists them ("Load project instructions — Check: .kimi-code/AGENTS.md · .kimi-code/skills/"), and the session's `profile.bind` names our AGENTS.md in `agentsMdPaths`.
-- [ ] In the den, kimi lists the `worktrees` MCP tools (`/mcp`), and a `report` from it arrives with `from` = the den.
+- [ ] In the den, kimi lists the `riverpup` MCP tools (`/mcp`), and a `report` from it arrives with `from` = the den.
 - [ ] `mcp --uninstall --ai kimi`, close, open: `mcp.json` is gone; a `.kimi-code/` file of the user's beside it is still there.
 
 - [ ] With every den's kimi files gone (settings off, or dens removed), the next kimi launch takes worktrees' lines (and their `# worktrees: …` header) out of `.git/info/exclude`. A `.kimi-code/AGENTS.md` of your own written while they are there is named at launch ("…is yours, but worktrees' line … hides it").
@@ -254,7 +254,7 @@ are for checking. Tick each step as you see it.
 **Before you start.** Run `app/scripts/sandbox.sh --app` from this checkout
 (it builds the branch and uses its own identifier and tmux prefix).
 `sandbox.sh` does **not** isolate `$HOME`: the Settings → Kimi toggles in
-step 7 write your real `~/.config/worktrees/config.toml` (`kimi_mcp`,
+step 7 write your real `~/.config/riverpup/config.toml` (`kimi_mcp`,
 `[trust] kimi`), and kimi writes its own sessions under your real
 `~/.kimi-code/`. Note what you change, and undo it in step 9. Use a scratch
 repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
@@ -333,7 +333,7 @@ repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
 | `place_status` / `wait` | `kimi::kimi_activity` (wire log; screen only for the trust modal and "is it up yet") | §3 |
 | App dot poll | `kimi_tick` + `watch_lane` arm (`every_harness_feeds_the_dot_poll`) | app unit tests; §10 open |
 | Re-list on model switch | `LaneTick::models_moved` from the wire log's alias | app unit test; §10 open |
-| MCP | per-den `.kimi-code/mcp.json`, `WORKTREES_MCP_PROVIDER=kimi`, mode `kimi_mcp` | bats + §8 |
+| MCP | per-den `.kimi-code/mcp.json`, `RIVERPUP_MCP_PROVIDER=kimi`, mode `kimi_mcp` | bats + §8 |
 | `send` | composer by position, receipt from `turn.prompt`, queue from screen | unit + §4 |
 | Chat (`agent_turns` / `agent_tool_call` / `agent_interrupt`) | `turns::kimi` on the wire log; approvals and questions as steps, either arrival order; the stop's witness is the log | unit + §4b (live, 2026-11-06) |
 | Plan paste / Ask (main) | refuse unless kimi is at an EMPTY composer | app unit test; §10 open |

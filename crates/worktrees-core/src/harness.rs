@@ -846,7 +846,7 @@ impl Adapter for Pi {
                 let ready = crate::pimodels::ready_names(&crate::pimodels::options());
                 return Err(Refusal::Hard(format!(
                     "pi needs a model, and none was chosen for this den: pass --model <backend>/<id>, or set \
-                     `[model] pi = \"…\"` in ~/.config/worktrees/config.toml. pi's own default is never \
+                     `[model] pi = \"…\"` in ~/.config/riverpup/config.toml. pi's own default is never \
                      used. Ready: {}",
                     if ready.is_empty() { "none".to_string() } else { ready.join(", ") }
                 )));

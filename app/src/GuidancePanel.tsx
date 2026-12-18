@@ -46,7 +46,7 @@ export type GuidanceStatus = {
   /** Hash of `skill_default` — the `agent-guidance-changed` offer's fingerprint. */
   skill_hash: string;
   skill_edit: GuidanceSkillEdit | null;
-  /** Where the edit lives (`~/.config/worktrees/guidance/SKILL.md`). */
+  /** Where the edit lives (`~/.config/riverpup/guidance/SKILL.md`). */
   edit_path: string;
   rules: string;
 };

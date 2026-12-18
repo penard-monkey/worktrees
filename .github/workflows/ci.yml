@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q shellcheck
           make lint
       - name: bash 3.2 parse gate (real 3.2 via docker) — the shim
-        run: docker run --rm -v "$PWD:/s" bash:3.2 bash -n /s/bin/worktrees
+        run: docker run --rm -v "$PWD:/s" bash:3.2 bash -n /s/bin/riverpup
 
   # Rust unit tests + build. macOS installs tmux: ubuntu-latest ships it, and
   # without it every test that skips when `tmux -V` fails (the push
@@ -116,8 +116,9 @@ jobs:
       - name: make install (build release + symlink binary) + smoke
         run: |
           make install BINDIR="$RUNNER_TEMP/xbin"
-          "$RUNNER_TEMP/xbin/worktrees" --version
-          "$RUNNER_TEMP/xbin/worktrees" help >/dev/null
+          "$RUNNER_TEMP/xbin/riverpup" --version
+          "$RUNNER_TEMP/xbin/riverpup" help >/dev/null
+          [ ! -e "$RUNNER_TEMP/xbin/worktrees" ]
       # Rides this job because the release build it needs is already done above.
       # Covers what bats and the unit tests cannot: the MCP server's watcher
       # thread writing to the same newline-delimited stdout as its request loop.

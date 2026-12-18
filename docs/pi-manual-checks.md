@@ -58,7 +58,7 @@ worktrees doctor --pi        # the pi and node a PANE gets, and each model's sta
   `~/.pi/agent/sessions/--<mangled path>--/`. Delete them afterwards.
 
 ```sh
-S=~/.cache/worktrees/scratch-pi; mkdir -p $S/tmux
+S=~/.cache/riverpup/scratch-pi; mkdir -p $S/tmux
 git -C $S init repo && git -C $S/repo commit --allow-empty -m init
 printf '.planning/\n' >> $S/repo/.git/info/exclude
 cd $S/repo
@@ -110,7 +110,7 @@ wt open feat --ai pi -r --no-attach --no-spare
 
 ```sh
 mkdir -p .pi && echo '{}' > .pi/settings.json && git add .pi && git commit -m pi
-WORKTREES_PI_PROJECT_TRUST=ask wt open feat --ai pi --no-attach   # after a close
+RIVERPUP_PI_PROJECT_TRUST=ask wt open feat --ai pi --no-attach   # after a close
 ```
 
 - [ ] Neither `--approve` nor `--no-approve` is on the command line.
@@ -129,7 +129,7 @@ wt trust pi --revoke
 
 - [ ] With the allowance, the command carries `--approve` and pi loads
       `.pi/` without asking.
-- [ ] `~/.config/worktrees/config.toml` gained `[trust] pi = ["<repo root>"]`
+- [ ] `~/.config/riverpup/config.toml` gained `[trust] pi = ["<repo root>"]`
       and nothing else changed in it. Revoking empties the list.
 - [ ] pi's own `~/.pi/agent/trust.json` is untouched (compare its mtime).
       worktrees READS it (section 9) and never writes it.
@@ -185,7 +185,7 @@ wt doctor --pi
       `--no-approve`; `wt trust pi` then gives `--approve` again (the
       allowance grants over pi's distrust).
 - [ ] With the allowance on, a den whose `.pi/mcp.json` defines a
-      `worktrees` server launches with `--no-approve`, the launch prints the
+      `riverpup` or `worktrees` server launches with `--no-approve`, the launch prints the
       "WITHOUT --approve" warning, and pi does not start the repo's server
       (make its command `touch` a marker file).
 - [ ] Know the limit: that check runs at LAUNCH. In a session already running
@@ -199,8 +199,9 @@ wt mcp --install --ai pi     # with the throwaway PI_CODING_AGENT_DIR
 cat $PI_CODING_AGENT_DIR/mcp.json
 ```
 
-- [ ] `mcp.json` holds exactly the `worktrees` entry: `--env
-      WORKTREES_MCP_PROVIDER=pi`, `"exposure": "direct"`, `mcp --mutations`.
+- [ ] `mcp.json` holds exactly the `riverpup` entry (an older install's
+      `worktrees` entry of ours is gone after `mcp --install --ai pi`): `--env
+      RIVERPUP_MCP_PROVIDER=pi`, `"exposure": "direct"`, `mcp --mutations`.
       `wt mcp --status --ai pi` says `installed, exposure direct` and starts
       no server (`pi mcp list` would).
 - [ ] In a pi worker (a new one: running sessions need `/reload`), ask it to

@@ -562,7 +562,7 @@ pub struct OpenDoc {
     pub col: Option<u32>,
 }
 
-/// Serve whatever a session has dropped in `~/.cache/worktrees/inbox`.
+/// Serve whatever a session has dropped in `~/.cache/riverpup/inbox`.
 ///
 /// Runs on the 3 s watcher tick. The directory is empty essentially always, so
 /// the steady-state cost is one `read_dir` of an empty directory — cheaper than

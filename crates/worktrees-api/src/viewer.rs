@@ -125,7 +125,7 @@ const BUNDLE_REL: &str = "viewer/viewer.js";
 /// the repo still cannot name a program to run, and this names no program at
 /// all. It exists because `tauri dev` has no bundle and therefore no resource
 /// directory, and because the page is built in a different worktree.
-const BUNDLE_ENV: &str = "WORKTREES_VIEWER_JS";
+const BUNDLE_ENV: &str = "RIVERPUP_VIEWER_JS";
 
 // ── what the server is allowed to serve ──────────────────────────────────────
 
@@ -1118,7 +1118,7 @@ pub fn open(
     let bundle = bundle_path(resource_dir).ok_or_else(|| {
         "this build carries no documentation viewer bundle — the Docs tab lists and reads \
          without it, but the browser page cannot render. Build it (`pnpm build:viewer` in \
-         `app/`) and restart the app, or point WORKTREES_VIEWER_JS at one."
+         `app/`) and restart the app, or point RIVERPUP_VIEWER_JS at one."
             .to_string()
     })?;
 
@@ -1232,7 +1232,7 @@ pub fn open(
 
 /// The browser bundle on disk, by STAT — never by running anything.
 pub fn bundle_path(resource_dir: Option<&Path>) -> Option<PathBuf> {
-    resolve_bundle(std::env::var(BUNDLE_ENV).ok().as_deref(), resource_dir)
+    resolve_bundle(worktrees_core::envname::var(BUNDLE_ENV).ok().as_deref(), resource_dir)
 }
 
 /// The resolution itself, with the environment as an ARGUMENT.
@@ -2781,15 +2781,16 @@ pub(crate) mod tests {
         Request { root, slug, path: None, stale: stale(), docs: None, fingerprint: 0 }
     }
 
-    /// `WORKTREES_VIEWER_JS` wins over the resource directory by design, so a
+    /// `RIVERPUP_VIEWER_JS` wins over the resource directory by design, so a
     /// test about a build with NO bundle cannot mean anything while it is set.
     /// Said out loud rather than skipped: a test that silently passes when the
     /// feature is being exercised is the thing `resolve_bundle` was split out
     /// to stop.
     fn require_no_bundle_override() {
         assert!(
-            std::env::var(BUNDLE_ENV).is_err(),
-            "unset {BUNDLE_ENV} to run this test — it decides the question under test",
+            worktrees_core::envname::var(BUNDLE_ENV).is_err(),
+            "unset {BUNDLE_ENV} and {} to run this test — it decides the question under test",
+            worktrees_core::envname::legacy(BUNDLE_ENV),
         );
     }
 

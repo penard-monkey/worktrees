@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 pub const WAIT: Duration = Duration::from_secs(5);
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_worktrees")
+    env!("CARGO_BIN_EXE_riverpup")
 }
 
 // ── the host ─────────────────────────────────────────────────────────────────
@@ -71,8 +71,8 @@ impl Sandbox {
             .env("SHELL", "/bin/sh")
             .env_remove("TMUX")
             .env("TMUX_TMPDIR", &tmux)
-            .env_remove("WORKTREES_CODEX_PERMISSIONS")
-            .env_remove("WORKTREES_PI_PROJECT_TRUST")
+            .env_remove("RIVERPUP_CODEX_PERMISSIONS").env_remove("WORKTREES_CODEX_PERMISSIONS")
+            .env_remove("RIVERPUP_PI_PROJECT_TRUST").env_remove("WORKTREES_PI_PROJECT_TRUST")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

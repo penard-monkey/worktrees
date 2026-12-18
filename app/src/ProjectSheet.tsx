@@ -615,7 +615,7 @@ export function ProjectSheet({
                 : " Sessions here launch unprofiled."}
             </div>
             {pinfo?.env_override ? (
-              <div className="hint"><code>WORKTREES_PROFILE={pinfo.env_override}</code> overrides this choice.</div>
+              <div className="hint"><code>RIVERPUP_PROFILE</code> (or <code>WORKTREES_PROFILE</code>) = <code>{pinfo.env_override}</code> overrides this choice.</div>
             ) : null}
             {pinfo?.repo_has_unprofiled_history && !pinfo?.effective_id ? (
               <div className="hint">

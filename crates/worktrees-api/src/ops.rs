@@ -251,7 +251,7 @@ pub fn cross_project_status() -> Result<CrossProjectStatus, String> {
     Ok(cross_project_now())
 }
 
-/// The user's act: set `cross_project` in `~/.config/worktrees/config.toml`.
+/// The user's act: set `cross_project` in `~/.config/riverpup/config.toml`.
 /// Sessions read it when they start.
 pub fn set_cross_project(level: String) -> Result<CrossProjectStatus, String> {
     let l = worktrees_core::reach::Level::parse(&level).ok_or_else(|| format!("not a level: {level}"))?;
@@ -421,7 +421,7 @@ pub fn quota_settings() -> Result<QuotaSettings, String> {
     Ok(quota_now())
 }
 
-/// The user's act: set `[quota]` in `~/.config/worktrees/config.toml`.
+/// The user's act: set `[quota]` in `~/.config/riverpup/config.toml`.
 pub fn set_quota_settings(gate: bool, weekly_warn_pct: Option<u8>) -> Result<QuotaSettings, String> {
     worktrees_core::quota::set_user_policy(worktrees_core::quota::Policy { gate, weekly_warn_pct })
         .inspect_err(|e| applog("error", &format!("set_quota_settings: {e}")))?;
@@ -566,7 +566,7 @@ pub fn slots_settings() -> Result<SlotsSettings, String> {
     Ok(slots_now())
 }
 
-/// The user's act: set `[slots] <name>` in `~/.config/worktrees/config.toml`,
+/// The user's act: set `[slots] <name>` in `~/.config/riverpup/config.toml`,
 /// or remove it (`capacity: None`), which puts the slot back on `default` /
 /// the machine's. A console act: it changes how much of THIS machine every
 /// lane's gate may take.
@@ -1008,6 +1008,12 @@ pub fn open_place(
 
 pub const REPO_SLUG: &str = "penard-monkey/worktrees";
 
+/// The in-app updater's manifest, one per release. Not `latest.json`: the
+/// Worktrees app (0.62.0 and before) asks every newer release for that name and
+/// installs what it names over worktrees.app, and Riverpup is another app.
+/// release.yml writes it and tauri.conf.json's endpoint names it.
+pub const UPDATER_MANIFEST: &str = "riverpup-latest.json";
+
 #[derive(Serialize)]
 pub struct UpdateInfo {
     pub app_version: String,
@@ -1236,21 +1242,21 @@ pub fn list_drafts() -> Result<Vec<Draft>, String> {
 /// Draft TEXT is something a person typed, so it never reaches the log — same
 /// rule the usage metrics live under. `applog` records counts only.
 ///
-/// `WORKTREES_TRACE_DRAFTS=<path substring>` is the one exception, for proving
+/// `RIVERPUP_TRACE_DRAFTS=<path substring>` is the one exception, for proving
 /// the pipeline end to end against a scratch place. It is a FILTER rather than
 /// an on/off switch on purpose: `app.log` is keyed to `APP_IDENT`, which the
 /// dev/sandbox build shares with the installed app, and a session that scans
 /// every config root would otherwise write the user's real drafts into the
 /// file they paste into bug reports.
 pub fn draft_trace_filter() -> Option<String> {
-    std::env::var("WORKTREES_TRACE_DRAFTS").ok().filter(|v| !v.is_empty())
+    worktrees_core::envname::var("RIVERPUP_TRACE_DRAFTS").ok().filter(|v| !v.is_empty())
 }
 
-/// `WORKTREES_TRACE_SPAWNS=1` logs what the draft pass costs in subprocesses —
+/// `RIVERPUP_TRACE_SPAWNS=1` logs what the draft pass costs in subprocesses —
 /// the app cannot be measured with the CLI's PATH shim (`fixup_gui_path` puts
 /// the real tmux back in front), so the counter has to live here.
 pub fn trace_spawns() -> bool {
-    std::env::var("WORKTREES_TRACE_SPAWNS").is_ok_and(|v| v == "1")
+    worktrees_core::envname::var("RIVERPUP_TRACE_SPAWNS").is_ok_and(|v| v == "1")
 }
 
 
@@ -1355,12 +1361,15 @@ mod tests {
             registered: true,
         }];
         let into_b = drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).unwrap_err();
-        assert!(into_b.contains("no worktrees MCP server") && !into_b.contains(&ghost), "{into_b}");
+        assert!(into_b.contains("no Riverpup MCP server") && !into_b.contains(&ghost), "{into_b}");
         let into_a = drop_token(&places, "lane", &a.to_string_lossy(), "lane", &cj).unwrap_err();
         assert!(into_a.contains(&ghost), "{into_a}");
         // With a server in user scope, the token itself.
+        std::fs::write(&cj, r#"{"mcpServers":{"riverpup":{"command":"/x/bin/riverpup","args":["mcp","--mutations"]}}}"#).unwrap();
+        assert_eq!(drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).unwrap(), "@riverpup:place://lane");
+        // Worktrees' server is another program's: no token names it.
         std::fs::write(&cj, r#"{"mcpServers":{"worktrees":{"command":"/x/bin/worktrees","args":["mcp","--mutations"]}}}"#).unwrap();
-        assert_eq!(drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).unwrap(), "@worktrees:place://lane");
+        assert!(drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 

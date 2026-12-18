@@ -2,7 +2,7 @@
 
 Run these by hand, in the real app, with real drives and the SMB share. No
 suite reaches a real `/Volumes`: the tests read a fake volume list
-(`WORKTREES_SYNC_VOLUMES`), so these checks are the only proof on real
+(`RIVERPUP_SYNC_VOLUMES`), so these checks are the only proof on real
 hardware. Before you start, push one throwaway project you don't mind
 mirroring.
 

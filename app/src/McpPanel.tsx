@@ -74,7 +74,7 @@ function verdict(s: McpStatus): { tone: "ok" | "warn" | "off"; line: string } {
     case "foreign":
       return {
         tone: "warn",
-        line: `Another MCP server is already registered under the name “worktrees” (it runs ${s.user?.command ?? "?"}). Nothing here will touch it.`,
+        line: `Another MCP server is already registered under the name “riverpup” (it runs ${s.user?.command ?? "?"}). Nothing here will touch it.`,
       };
     case "elsewhere":
       return { tone: "ok", line: `Already configured (${s.found_in.join(", ")}) — nothing to do.` };
@@ -83,7 +83,7 @@ function verdict(s: McpStatus): { tone: "ok" | "warn" | "off"; line: string } {
     case "cli-missing":
       return {
         tone: "off",
-        line: "The worktrees CLI is not installed, and the server needs it. Install the CLI under Updates first.",
+        line: "The riverpup CLI is not installed, and the server needs it. Install the CLI under Updates first.",
       };
     case "not-applicable":
       return { tone: "off", line: `Your AI command is ${s.ai_cmd}, not claude — this does not apply.` };

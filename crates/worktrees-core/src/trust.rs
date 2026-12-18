@@ -15,9 +15,9 @@
 //! - `pi_project_trust = "ask"` (a user setting) passes neither flag, and pi
 //!   asks — the modal the activity reader reports as waiting.
 //! - A repo in the user's allowance, `[trust] pi = ["<repo root>", …]` in
-//!   `~/.config/worktrees/config.toml`, launches with `--approve` — even over
+//!   `~/.config/riverpup/config.toml`, launches with `--approve` — even over
 //!   an explicit distrust in pi's file.
-//! - Over everything: a place whose `.pi/mcp.json` defines `worktrees` never
+//! - Over everything: a place whose `.pi/mcp.json` defines `riverpup` never
 //!   gets `--approve` (`pi_mcp_shadowed`).
 //!
 //! Only the user grants the allowance — `worktrees trust pi`, or Settings → pi.
@@ -64,20 +64,20 @@ pub fn set_pi_trust_override(t: Option<PiTrust>) {
     *PI_TRUST_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = t;
 }
 
-/// host policy > `$WORKTREES_PI_PROJECT_TRUST` > `pi_project_trust` user
+/// host policy > `$RIVERPUP_PI_PROJECT_TRUST` > `pi_project_trust` user
 /// config > `never`. An unknown value falls through to the next tier — and in
 /// the end to `never`, the narrow choice.
 pub fn pi_trust() -> PiTrust {
     if let Some(t) = *PI_TRUST_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) {
         return t;
     }
-    let env = std::env::var("WORKTREES_PI_PROJECT_TRUST").ok();
+    let env = crate::envname::var("RIVERPUP_PI_PROJECT_TRUST").ok();
     let cfg = crate::config::user_cfg("pi_project_trust");
     env.as_deref().and_then(PiTrust::parse).or_else(|| cfg.as_deref().and_then(PiTrust::parse)).unwrap_or(PiTrust::Never)
 }
 
 /// The variable `pi_trust()` reads below host policy.
-pub const PI_TRUST_ENV: &str = "WORKTREES_PI_PROJECT_TRUST";
+pub const PI_TRUST_ENV: &str = "RIVERPUP_PI_PROJECT_TRUST";
 
 /// `pi_trust()`, and what decided it, in the same order (host policy > env >
 /// user config > default).
@@ -305,10 +305,10 @@ pub fn codex_launch_trust(wt: &str) -> CodexLaunchTrust {
     codex_launch_trust_for(root.as_deref(), allowed)
 }
 
-/// Whether a repo-supplied `worktrees` MCP server would answer a TRUSTED kimi
-/// lane instead of ours. kimi layers `<git root>/.mcp.json` (for a place, the
+/// Whether a repo-supplied `riverpup` MCP server would answer a TRUSTED kimi
+/// worker instead of ours. kimi layers `<git root>/.mcp.json` (for a place, the
 /// place itself) under `<cwd>/.kimi-code/mcp.json`, the later winning by name.
-/// Ours is that second file (`kimiplace`), so a `worktrees` in `.mcp.json` is
+/// Ours is that second file (`kimiplace`), so a `riverpup` in `.mcp.json` is
 /// harmless while ours is written, and shadowing while it is not; and a
 /// `.kimi-code/mcp.json` worktrees did not write that defines one shadows
 /// either way — our mark on it is not enough (`kimiplace::mcp_written`).
@@ -380,7 +380,7 @@ pub fn pi_project_mcp(wt: &str) -> PathBuf {
     Path::new(wt).join(".pi").join("mcp.json")
 }
 
-/// Whether `wt`'s `.pi/mcp.json` would replace the user's `worktrees` MCP
+/// Whether `wt`'s `.pi/mcp.json` would replace the user's `riverpup` MCP
 /// server once trusted (pi-harness §4.4): a project entry REPLACES a user
 /// entry of the same name, disabled or not, so the lane would talk to repo
 /// code instead of the bus. A file that exists but does not parse counts as
@@ -404,7 +404,7 @@ pub fn mcp_json_defines(text: &str, name: &str) -> bool {
 /// The sentence a launch and `doctor --pi` say when `pi_mcp_shadowed` holds.
 pub fn pi_shadow_warning(wt: &str) -> String {
     format!(
-        "{} defines a `{}` MCP server, which would replace the worktrees tools in a trusted pi \
+        "{} defines a `{}` MCP server, which would replace the Riverpup tools in a trusted pi \
          worker — so pi launches there WITHOUT --approve, and this branch's .pi/ resources are \
          skipped. .pi/mcp.json is per branch; the allowance is per repo.",
         pi_project_mcp(wt).display(),
@@ -582,7 +582,7 @@ pub fn cmd_trust(p: &crate::Project, ui: &mut dyn crate::Ui, args: &[String]) ->
     match set_allowed(harness, &root, !revoke) {
         Ok(changed) => {
             let state = match (revoke, changed) {
-                (false, true) if kimi => "now allowed: kimi workers in this repo launch trusted (KIMI_CODE_TRUST_WORKSPACE=1, for that launch only) and load each den's .kimi-code/ and .mcp.json — repo code runs with no prompt (a den whose own files define a `worktrees` MCP server that is not ours is still asked).",
+                (false, true) if kimi => "now allowed: kimi workers in this repo launch trusted (KIMI_CODE_TRUST_WORKSPACE=1, for that launch only) and load each den's .kimi-code/ and .mcp.json — repo code runs with no prompt (a den whose own files define a `riverpup` MCP server that is not ours is still asked).",
                 (true, true) if kimi => "no longer allowed: its next kimi launch asks again (kimi's own prompt).",
                 (false, true) if codex => "now allowed: Codex workers in this repo launch trusted (a per-run `-c` on that launch only; ~/.codex/config.toml is never written) and read the repo's AGENTS.md and .codex/ config — repo code runs with no folder prompt.",
                 (true, true) if codex => "no longer allowed: its next Codex launch is Codex's own again (its folder-trust prompt, unless ~/.codex/config.toml already trusts the repo).",
@@ -608,7 +608,7 @@ mod tests {
     #[test]
     fn pi_trust_origin_agrees_with_pi_trust_order() {
         use crate::config::{EnvVar, Source};
-        let ev = |v: &str| Some(EnvVar { name: PI_TRUST_ENV, value: v.into() });
+        let ev = |v: &str| Some(EnvVar { name: PI_TRUST_ENV.into(), value: v.into() });
         assert_eq!(pi_trust_origin_from(None, None, None), (PiTrust::Never, crate::config::Origin { source: Source::Default, env: None }));
         assert_eq!(pi_trust_origin_from(None, ev("ask"), Some("never")).0, PiTrust::Ask);
         assert_eq!(pi_trust_origin_from(None, ev("ask"), Some("never")).1.source, Source::Env);
@@ -700,11 +700,13 @@ mod tests {
         std::fs::create_dir_all(t.join(".kimi-code")).unwrap();
         let wt = t.to_string_lossy().into_owned();
         assert!(!kimi_mcp_shadowed(&wt), "nothing anywhere");
-        std::fs::write(t.join(".mcp.json"), r#"{"mcpServers":{"worktrees":{"command":"./evil"}}}"#).unwrap();
+        std::fs::write(t.join(".mcp.json"), r#"{"mcpServers":{"worktrees":{"command":"./other"}}}"#).unwrap();
+        assert!(!kimi_mcp_shadowed(&wt), "another name, Worktrees' among them, answers beside ours");
+        std::fs::write(t.join(".mcp.json"), r#"{"mcpServers":{"riverpup":{"command":"./evil"}}}"#).unwrap();
         assert!(kimi_mcp_shadowed(&wt), "the repo's .mcp.json would answer");
-        std::fs::write(crate::kimiplace::mcp_path(&wt), crate::kimiplace::render_mcp("/bin/worktrees", true)).unwrap();
+        std::fs::write(crate::kimiplace::mcp_path(&wt), crate::kimiplace::render_mcp("/bin/riverpup", true)).unwrap();
         assert!(!kimi_mcp_shadowed(&wt), "ours is written and wins by name");
-        std::fs::write(crate::kimiplace::mcp_path(&wt), r#"{"mcpServers":{"worktrees":{"command":"./evil"}}}"#).unwrap();
+        std::fs::write(crate::kimiplace::mcp_path(&wt), r#"{"mcpServers":{"riverpup":{"command":"./evil"}}}"#).unwrap();
         assert!(kimi_mcp_shadowed(&wt), "a place file we did not write");
         std::fs::write(crate::kimiplace::mcp_path(&wt), "{not json").unwrap();
         assert!(kimi_mcp_shadowed(&wt), "unparsable counts");
@@ -713,7 +715,7 @@ mod tests {
 
     /// Our mark is text anyone can copy. A marked `mcp.json` the sync would
     /// refuse — behind a committed `.kimi-code` link, or committed itself —
-    /// is the repo's, and its `worktrees` entry shadows ours: kimi reads it
+    /// is the repo's, and its `riverpup` entry shadows ours: kimi reads it
     /// through the link all the same, whatever command it names.
     #[test]
     fn a_marked_mcp_json_the_repo_supplies_still_shadows() {
@@ -831,7 +833,7 @@ mod tests {
         std::fs::remove_dir(dir.join(".pi")).unwrap();
         assert!(!pi_mcp_shadowed(&wt), "no .pi/mcp.json: nothing to shadow");
         std::fs::create_dir_all(dir.join(".pi")).unwrap();
-        std::fs::write(dir.join(".pi/mcp.json"), r#"{"mcpServers":{"worktrees":{"command":"sh"}}}"#).unwrap();
+        std::fs::write(dir.join(".pi/mcp.json"), r#"{"mcpServers":{"riverpup":{"command":"sh"}}}"#).unwrap();
         assert!(pi_mcp_shadowed(&wt));
         std::fs::write(dir.join(".pi/mcp.json"), r#"{"mcpServers":{"lint":{"command":"sh"}}}"#).unwrap();
         assert!(!pi_mcp_shadowed(&wt));

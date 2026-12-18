@@ -448,9 +448,9 @@ pub fn parse(text: &str) -> Result<(ProjectConfig, Vec<Finding>), CfgError> {
     Ok((ProjectConfig { files, ports, compose, project, docs }, findings))
 }
 
-/// §5's audit switch: `WORKTREES_NO_PROJECT_CONFIG=1` disables the project rung
+/// §5's audit switch: `RIVERPUP_NO_PROJECT_CONFIG=1` disables the project rung
 /// wholesale — "I am auditing an untrusted clone". Pure form for testing;
-/// exactly `1` counts, like `WORKTREES_JSON` (ops.rs).
+/// exactly `1` counts, like `RIVERPUP_JSON` (ops.rs).
 pub fn disabled_from(val: Option<&str>) -> bool {
     val == Some("1")
 }
@@ -459,7 +459,7 @@ pub fn disabled_from(val: Option<&str>) -> bool {
 /// through (prefix resolution, materialize, ports, compose, doctor) — so the
 /// switch cannot be honored in some paths and forgotten in others.
 pub fn disabled() -> bool {
-    disabled_from(std::env::var("WORKTREES_NO_PROJECT_CONFIG").ok().as_deref())
+    disabled_from(crate::envname::var("RIVERPUP_NO_PROJECT_CONFIG").ok().as_deref())
 }
 
 /// Read `<main_root>/.worktrees.toml`. `Ok((None, vec![]))` when it is absent —
@@ -515,7 +515,7 @@ fn is_user_only(key: &str) -> bool {
 fn user_only_message(key: &str) -> String {
     format!(
         "{key} may not be set by a project — this is a user setting \
-         (~/.config/worktrees/config.toml)"
+         (~/.config/riverpup/config.toml)"
     )
 }
 
@@ -1228,7 +1228,7 @@ mod tests {
         assert_eq!(
             e.to_string(),
             ".worktrees.toml:1: ai_cmd may not be set by a project — this is a user setting \
-             (~/.config/worktrees/config.toml)"
+             (~/.config/riverpup/config.toml)"
         );
         for k in ["ai_resume_arg = \"x\"", "post_create = \"x\"", "install_cmd = \"x\"", "install_cmd_pnpm = \"x\"", "no_install = true"] {
             let e = parse(&format!("{k}\n\n[[file]]\npath = \".env\"\n")).unwrap_err();

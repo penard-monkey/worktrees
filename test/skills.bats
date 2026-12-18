@@ -36,7 +36,7 @@ make_skill() {
   run_wt skills add "$d"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Installed 'alpha'"* ]]
-  [ -f "$XDG_DATA_HOME/worktrees/skills/alpha/SKILL.md" ]
+  [ -f "$XDG_DATA_HOME/riverpup/skills/alpha/SKILL.md" ]
 
   run_wt skills list
   [ "$status" -eq 0 ]
@@ -76,10 +76,10 @@ make_skill() {
   use_store
   local d; d="$(make_skill alpha)"
   run_wt skills add "$d"
-  [ -d "$XDG_DATA_HOME/worktrees/skills/alpha" ]
+  [ -d "$XDG_DATA_HOME/riverpup/skills/alpha" ]
   run_wt skills rm alpha
   [ "$status" -eq 0 ]
-  [ ! -d "$XDG_DATA_HOME/worktrees/skills/alpha" ]
+  [ ! -d "$XDG_DATA_HOME/riverpup/skills/alpha" ]
 }
 
 @test "an enabled skill is symlinked into the profile's config dir at launch" {
@@ -88,8 +88,8 @@ make_skill() {
   run_wt skills add "$d"
   [ "$status" -eq 0 ]
 
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 { "version": 1, "default_id": "work",
   "profiles": { "work": { "id": "work", "name": "Work", "skills": ["alpha"] } },
   "assignments": {} }
@@ -99,18 +99,18 @@ JSON
   run_wt new feat-x
   [ "$status" -eq 0 ]
 
-  local link="$XDG_DATA_HOME/worktrees/profiles/work/skills/alpha"
+  local link="$XDG_DATA_HOME/riverpup/profiles/work/skills/alpha"
   [ -L "$link" ]
   # SYMLINK, not a copy: editing the store entry must reach a RUNNING session,
   # because claude hot-watches the skills dir.
-  [ "$(readlink "$link")" = "$XDG_DATA_HOME/worktrees/skills/alpha" ]
+  [ "$(readlink "$link")" = "$XDG_DATA_HOME/riverpup/skills/alpha" ]
   [ -f "$link/SKILL.md" ]
 }
 
 @test "a profile enabling a missing skill warns but still launches" {
   use_store
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 { "version": 1, "default_id": "work",
   "profiles": { "work": { "id": "work", "name": "Work", "skills": ["ghost"] } },
   "assignments": {} }
@@ -128,8 +128,8 @@ JSON
   use_store
   local d; d="$(make_skill alpha)"
   run_wt skills add "$d"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  cat > "$XDG_CONFIG_HOME/worktrees/profiles.json" <<JSON
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  cat > "$XDG_CONFIG_HOME/riverpup/profiles.json" <<JSON
 { "version": 1, "default_id": "work",
   "profiles": { "work": { "id": "work", "name": "Work", "skills": ["alpha"] } },
   "assignments": {} }
@@ -175,7 +175,7 @@ JSON
   [ "$status" -eq 0 ]
   [[ "$output" == *"Installed 'gitskill'"* ]]
   [[ "$output" == *"Pinned to"* ]]
-  [ -f "$XDG_DATA_HOME/worktrees/skills/gitskill/SKILL.md" ]
+  [ -f "$XDG_DATA_HOME/riverpup/skills/gitskill/SKILL.md" ]
   # clone plumbing is not part of the skill
-  [ ! -d "$XDG_DATA_HOME/worktrees/skills/gitskill/.git" ]
+  [ ! -d "$XDG_DATA_HOME/riverpup/skills/gitskill/.git" ]
 }

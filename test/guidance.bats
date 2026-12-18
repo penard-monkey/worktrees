@@ -11,21 +11,21 @@ setup() {
 
 # The guidance plugin's directory (it holds `rules.md`); the prompt plugin
 # every Claude launch gets has a hash directory of its own beside it.
-agent_dir() { dirname "$(ls "$HOME"/.local/share/worktrees/agent/*/rules.md | head -n1)"; }
+agent_dir() { dirname "$(ls "$HOME"/.local/share/riverpup/agent/*/rules.md | head -n1)"; }
 
 @test "guidance: a claude lane gets the worktrees plugin; off in settings, it does not" {
   WORKTREES_AI_CMD=claude run_wt new feat-g
   [ "$status" -eq 0 ]
   cmd="$(tmux_pane0_cmd repo-feat-g)"
   # The pane line is `sh -ic '…'`, so the plugin path's own quotes arrive as '\''.
-  [[ "$cmd" == *"claude --plugin-dir "*"$HOME/.local/share/worktrees/agent/"*"/claude"*" --name "* ]]
+  [[ "$cmd" == *"claude --plugin-dir "*"$HOME/.local/share/riverpup/agent/"*"/claude"*" --name "* ]]
   [[ "$cmd" != *"claude-guard"* ]]
   dir="$(agent_dir)"
   grep -q '^name: worktrees$' "$dir/claude/skills/worktrees/SKILL.md"
   [ ! -e "$dir/claude/hooks" ]
 
-  mkdir -p "$HOME/.config/worktrees"
-  echo '{"enabled": false}' > "$HOME/.config/worktrees/agent-guidance.json"
+  mkdir -p "$HOME/.config/riverpup"
+  echo '{"enabled": false}' > "$HOME/.config/riverpup/agent-guidance.json"
   WORKTREES_AI_CMD=claude run_wt new feat-h
   # The guidance plugin's path ends `/claude'`; the prompt plugin, which
   # every Claude launch gets, is `/claude-prompt'`.
@@ -40,12 +40,12 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
   WORKTREES_AI_CMD=claude run_wt new feat-ph
   [ "$status" -eq 0 ]
   grep -qF "/claude-prompt" <<<"$(tmux_pane0_cmd repo-feat-ph)"
-  hooks="$(ls -d "$HOME"/.local/share/worktrees/agent/*/claude-prompt)/hooks/hooks.json"
+  hooks="$(ls -d "$HOME"/.local/share/riverpup/agent/*/claude-prompt)/hooks/hooks.json"
   grep -qF '"PermissionRequest"' "$hooks"
   grep -qF "agent-hook permission-request >/dev/null 2>&1 || true" "$hooks"
   grep -qF "agent-hook session-end >/dev/null 2>&1 || true" "$hooks"
-  mkdir -p "$HOME/.config/worktrees"
-  echo '{"enabled": false}' > "$HOME/.config/worktrees/agent-guidance.json"
+  mkdir -p "$HOME/.config/riverpup"
+  echo '{"enabled": false}' > "$HOME/.config/riverpup/agent-guidance.json"
   WORKTREES_AI_CMD=claude run_wt new feat-pi
   [ "$status" -eq 0 ]
   grep -qF "/claude-prompt" <<<"$(tmux_pane0_cmd repo-feat-pi)"
@@ -62,7 +62,7 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
   hook permission-request "$req"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  f="$HOME/.local/state/worktrees/pending/$sid.json"
+  f="$HOME/.local/state/riverpup/pending/$sid.json"
   grep -qF '"command":"ls"' "$f"
   [ "$(file_mode "$f")" = 600 ]
   [ "$(file_mode "$(dirname "$f")")" = 700 ]
@@ -72,7 +72,7 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
     [ "$status" -eq 0 ]
     [ -z "$output" ]
   done
-  [ ! -e "$HOME/.local/state/worktrees/x.json" ]
+  [ ! -e "$HOME/.local/state/riverpup/x.json" ]
   # A state dir that cannot be made: 0 and silent.
   run bash -c 'printf "%s" "$2" | XDG_STATE_HOME=/dev/null/x "$1" agent-hook permission-request' _ "$WT_BIN" "$req"
   [ "$status" -eq 0 ]
@@ -85,8 +85,8 @@ file_mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a
 }
 
 @test "guidance: the guard is off by default and, when on, hooks worktrees itself" {
-  mkdir -p "$HOME/.config/worktrees"
-  echo '{"guard": true}' > "$HOME/.config/worktrees/agent-guidance.json"
+  mkdir -p "$HOME/.config/riverpup"
+  echo '{"guard": true}' > "$HOME/.config/riverpup/agent-guidance.json"
   WORKTREES_AI_CMD=claude run_wt new feat-guard
   [[ "$(tmux_pane0_cmd repo-feat-guard)" == *"/claude-guard"*" --name "* ]]
   hooks="$(agent_dir)/claude-guard/hooks/hooks.json"
@@ -142,8 +142,8 @@ SH
 
 @test "guidance: the guard refuses a new branch in (main) and a raw worktree add, nothing else" {
   run_wt new feat-x            # one place: the repo is managed
-  mkdir -p "$HOME/.config/worktrees"
-  echo '{"guard": true}' > "$HOME/.config/worktrees/agent-guidance.json"
+  mkdir -p "$HOME/.config/riverpup"
+  echo '{"guard": true}' > "$HOME/.config/riverpup/agent-guidance.json"
   hook() { printf '%s' "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$1\"},\"cwd\":\"$2\"}" | "$WT_BIN" guard pretooluse; }
   run hook "git checkout -b fix" "$REPO"
   [ "$status" -eq 0 ]
@@ -156,10 +156,10 @@ SH
   [ -z "$output" ]
   # The toggle is LIVE: the hook reads the settings on every call, so turning
   # the guard off allows the very next command, with no relaunch.
-  echo '{"guard": false}' > "$HOME/.config/worktrees/agent-guidance.json"
+  echo '{"guard": false}' > "$HOME/.config/riverpup/agent-guidance.json"
   run hook "git checkout -b fix" "$REPO"
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  echo '{"guard": true}' > "$HOME/.config/worktrees/agent-guidance.json"
+  echo '{"guard": true}' > "$HOME/.config/riverpup/agent-guidance.json"
   # Not a repository, or garbage on stdin: allow, silently, exit 0.
   run hook "git checkout -b fix" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ] && [ -z "$output" ]
@@ -186,10 +186,10 @@ SH
 }
 
 @test "guidance: an edited skill is what guide prints and lanes get; --default is the shipped one" {
-  mkdir -p "$HOME/.config/worktrees/guidance"
+  mkdir -p "$HOME/.config/riverpup/guidance"
   run_wt -C "$BATS_TEST_TMPDIR" guide --default
   shipped="$output"
-  printf -- '---\nname: worktrees\ndescription: My own words.\n---\n\nEDITED BODY\n' > "$HOME/.config/worktrees/guidance/SKILL.md"
+  printf -- '---\nname: worktrees\ndescription: My own words.\n---\n\nEDITED BODY\n' > "$HOME/.config/riverpup/guidance/SKILL.md"
   run_wt -C "$BATS_TEST_TMPDIR" guide
   [ "$status" -eq 0 ]
   [[ "$output" == *"EDITED BODY"* ]]
@@ -204,11 +204,11 @@ SH
   [ "$status" -eq 0 ]
   # The lane's --plugin-dir is the directory holding the edit.
   # (Up to its closing quote: the prompt plugin's `/claude-prompt` starts the same.)
-  plugin="$(tmux_pane0_cmd repo-feat-edit | grep -o "$HOME/.local/share/worktrees/agent/[0-9a-f]*/claude'" | tr -d "'")"
+  plugin="$(tmux_pane0_cmd repo-feat-edit | grep -o "$HOME/.local/share/riverpup/agent/[0-9a-f]*/claude'" | tr -d "'")"
   grep -q 'EDITED BODY' "$plugin/skills/worktrees/SKILL.md"
 
   # A broken edit is never handed to an agent: guide falls back and says why.
-  printf 'no frontmatter\n' > "$HOME/.config/worktrees/guidance/SKILL.md"
+  printf 'no frontmatter\n' > "$HOME/.config/riverpup/guidance/SKILL.md"
   run_wt -C "$BATS_TEST_TMPDIR" guide
   [ "$output" = "$shipped" ]
   run_wt -C "$BATS_TEST_TMPDIR" guide --status

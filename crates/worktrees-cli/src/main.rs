@@ -1,4 +1,4 @@
-//! `worktrees` CLI — thin front-end over worktrees-core.
+//! `riverpup` CLI — thin front-end over worktrees-core.
 //!
 //! Increment 1: `--version`/help + the read path (`ls`, `ls --json`), gated by
 //! the bats suite via the bash shim. Write ops (new/switch/…) land Increment 2.
@@ -9,92 +9,95 @@ use worktrees_core::render::error_line;
 use worktrees_core::{CliUi, Project};
 
 mod mcp;
+mod migrate;
 mod remote;
 mod serve;
 mod stale;
 mod workspaces;
 
 const USAGE: &str = "\
-worktrees — a den is a git worktree with its own tmux session. A worker runs one brief in a den.
+riverpup — a den is a git worktree with its own tmux session. A worker runs one brief in a den.
 
-  worktrees new <branch> [base]         create a den (one AI pane)
+  riverpup new <branch> [base]          create a den (one AI pane)
                                         (--spare: + a shell pane, which runs the detected install)
                                         (--brief <text> | --brief-file <file>|-: the agent's brief, in .planning/brief.md)
-  worktrees co  <branch>                checkout a REMOTE branch (fetch if needed)
-  worktrees switch [<worktree>] <branch> [base]   move a den to another branch
-  worktrees open <name> [--ai claude|codex|pi|kimi]  open or switch the active agent
+  riverpup co   <branch>                checkout a REMOTE branch (fetch if needed)
+  riverpup switch [<worktree>] <branch> [base]    move a den to another branch
+  riverpup open <name> [--ai claude|codex|pi|kimi]   open or switch the active agent
                                         (--model <m>: pi takes backend/id, kimi an alias; --force: launch despite an advisory refusal)
                                         (--spare: + a shell pane beside the agent)
                                         (--brief[-file] <file>|-: re-brief — rewrite .planning/brief.md and start the
                                         agent on it, even where it has run; refused while its session runs)
-  worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
+  riverpup close <name> [name...]       end the tmux session (worktree stays; also: main)
                                         (-y to kill an adopted session; --session <s> binds that answer)
                                         (names what the den left running; --kill-leftovers stops exactly those)
-  worktrees ls [--json]                 list worktrees + state (--json = machine-readable)
-  worktrees rm <name> [name...]         tear one (or more) down (its nests move up one level)
+  riverpup ls [--json]                  list worktrees + state (--json = machine-readable)
+  riverpup rm <name> [name...]          tear one (or more) down (its nests move up one level)
                                         (names what was left running; --kill-leftovers stops exactly those)
-  worktrees place under <name> <target|--top|--reset>  draw a den under another den, at the
+  riverpup place under <name> <target|--top|--reset>   draw a den under another den, at the
                                         top level, or back under its starter (display only; not from a worker)
-  worktrees relink [<name>|--all]       re-apply .worktrees.toml's files (--force to overwrite)
-  worktrees provision [<name>|--all]    allocate a port slot + write .worktree.env (--reallocate)
-  worktrees doctor [<name>]             report file drift, declared and un- (--json --strict --config-only);
+  riverpup relink [<name>|--all]        re-apply .worktrees.toml's files (--force to overwrite)
+  riverpup provision [<name>|--all]     allocate a port slot + write .worktree.env (--reallocate)
+  riverpup doctor [<name>]              report file drift, declared and un- (--json --strict --config-only);
                                         with a name, also what runs from it outside its session
-  worktrees doctor --pi                 which pi, on which node; each pi model and why it can't run (--json)
-  worktrees doctor --kimi               which kimi; trust, MCP, its models, the last brief opener (--json)
-  worktrees doctor --codex              Codex folder trust: each allowed repo, and whether a launch here is trusted (--json)
-  worktrees trust pi|kimi|codex [<repo>] [--revoke]  let a repo's own pi resources load / start kimi and Codex workers trusted
-  worktrees status <name>               health verdict for one den (--json)
-  worktrees wait <name> [--until idle|message] [--timeout <secs>]  block until its agent stops working
+  riverpup doctor --pi                  which pi, on which node; each pi model and why it can't run (--json)
+  riverpup doctor --kimi                which kimi; trust, MCP, its models, the last brief opener (--json)
+  riverpup doctor --codex               Codex folder trust: each allowed repo, and whether a launch here is trusted (--json)
+  riverpup trust pi|kimi|codex [<repo>] [--revoke]   let a repo's own pi resources load / start kimi and Codex workers trusted
+  riverpup status <name>                health verdict for one den (--json)
+  riverpup wait <name> [--until idle|message] [--timeout <secs>]   block until its agent stops working
                                         (idle, the default) or an unread message from it reaches this den;
                                         no --timeout waits until then. Exit 0 met, 75 timeout, 2 refused
-  worktrees du [<name>] [--json]        disk used by each den: what only it holds, what it shares
-  worktrees show <file>[:line] [--line N]  ask the worktrees app to open a file (at a line)
-  worktrees guide [--status] [--json]   what agents are told about dens (--rules: the one-line rule;
+  riverpup du [<name>] [--json]         disk used by each den: what only it holds, what it shares
+  riverpup show <file>[:line] [--line N]   ask the riverpup app to open a file (at a line)
+  riverpup guide [--status] [--json]    what agents are told about dens (--rules: the one-line rule;
                                         --default: the shipped skill, ignoring your edit;
                                         --close-out: the close-out skill `rules apply` writes)
-  worktrees plan [resolve] [--json]     how this den's plan resolves (owned planning; --json stamps the version)
-  worktrees plan default [unset|full|off]  your default for owned planning, every project
-  worktrees plan level [inherit|off|full|show <path> [--scope place|main]]  this project's planning
-  worktrees plan hook session|prompt    Claude's plan hook (prints nothing unless planning is full)
-  worktrees agent-setup [status|fix|link-skills]  CLAUDE.md/AGENTS.md + skills for every agent (--json;
+  riverpup plan [resolve] [--json]      how this den's plan resolves (owned planning; --json stamps the version)
+  riverpup plan default [unset|full|off]   your default for owned planning, every project
+  riverpup plan level [inherit|off|full|show <path> [--scope place|main]]   this project's planning
+  riverpup plan hook session|prompt     Claude's plan hook (prints nothing unless planning is full)
+  riverpup agent-setup [status|fix|link-skills]   CLAUDE.md/AGENTS.md + skills for every agent (--json;
                                         fix commits locally and opens a review den, --push
                                         pushes and opens the PR)
-  worktrees rules [status|diff|apply]   the worktrees way of working, written into this repo: a managed
+  riverpup rules [status|diff|apply]    the riverpup way of working, written into this repo: a managed
                                         AGENTS.md block + the close-out skill (apply: --push, --force;
                                         --review starts the review worker)
-  worktrees rules review|land|abandon   the agent-instructions branch: open its review den, apply it
+  riverpup rules review|land|abandon    the agent-instructions branch: open its review den, apply it
                                         (merge, or push + PR), or delete it (abandon needs --yes)
-  worktrees init                        suggest a .worktrees.toml for this repo (--print, -y)
-  worktrees init --diff                 print the [[file]] entries the config is MISSING
-  worktrees skills [list|show|add|rm]   manage AI-profile skills (user-global, no repo needed)
-  worktrees projects [ls|add|rm|rename|private]  the registered projects (user-global, no repo needed)
-  worktrees workspaces [ls [--json]|create|rename|add|rm-project]  named workspaces and their projects
+  riverpup init                         suggest a .worktrees.toml for this repo (--print, -y)
+  riverpup init --diff                  print the [[file]] entries the config is MISSING
+  riverpup skills [list|show|add|rm]    manage AI-profile skills (user-global, no repo needed)
+  riverpup projects [ls|add|rm|rename|private]   the registered projects (user-global, no repo needed)
+  riverpup workspaces [ls [--json]|create|rename|add|rm-project]   named workspaces and their projects
                                         (create <name>; rename <old> <new>; add/rm-project <workspace> <project>)
-  worktrees digest [--json] [--since <epoch>] [--limit <n>]  where you left off: the dens that want you,
+  riverpup digest [--json] [--since <epoch>] [--limit <n>]   where you left off: the dens that want you,
                                         every project, ranked (reads only; no repo needed)
-  worktrees clone <url> [--into <dir>] [--name <folder>]  clone a repo and register it (no repo needed)
-  worktrees sync push|pull [name]       courier-sync this project to/from an SSD hub (rsync)
-  worktrees sync status                 hub + project sync state (--json; no repo needed)
-  worktrees sync hubs [--choose NAME]   list hub volumes (kind, chosen); choose the hub
-  worktrees run --slot <name> -- <cmd>  run a heavy job (gate, build, full tests) in one of N
+  riverpup clone <url> [--into <dir>] [--name <folder>]   clone a repo and register it (no repo needed)
+  riverpup sync push|pull [name]        courier-sync this project to/from an SSD hub (rsync)
+  riverpup sync status                  hub + project sync state (--json; no repo needed)
+  riverpup sync hubs [--choose NAME]    list hub volumes (kind, chosen); choose the hub
+  riverpup run --slot <name> -- <cmd>   run a heavy job (gate, build, full tests) in one of N
                                         machine-wide slots; waits while all are held (--slots N --timeout S);
                                         the job is a process group: signals reach all of it
-  worktrees slots [--json]              each slot's capacity and where it comes from, who holds
+  riverpup slots [--json]               each slot's capacity and where it comes from, who holds
                                         and who waits (no repo needed)
-  worktrees slots set <name> <N>        set [slots] <name> in your config.toml (name may be default)
-  worktrees slots unset <name>          remove it: the slot falls back to default, else the machine's
-  worktrees serve [--config-dir D] [--port N] [--allow-origin O]  the engine behind a loopback
+  riverpup slots set <name> <N>         set [slots] <name> in your config.toml (name may be default)
+  riverpup slots unset <name>           remove it: the slot falls back to default, else the machine's
+  riverpup serve [--config-dir D] [--port N] [--allow-origin O]   the engine behind a loopback
                                         WebSocket, one per machine; writes <config-dir>/serve.json
                                         (--owner app: the desktop app started it and stops it on quit)
-  worktrees remote pair|hosts|call|forget  this machine as a paired device of another host's serve
+  riverpup remote pair|hosts|call|forget   this machine as a paired device of another host's serve
                                         (pair <link>; call <host> <cmd> [json-args]; no repo needed)
-  worktrees mcp [--mutations]           MCP server over stdio (for an AI session; not interactive)
+  riverpup mcp [--mutations]            MCP server over stdio (for an AI session; not interactive)
                                         (--cross-project off|read|full: narrow the user's cross_project, never widen)
-  worktrees mcp --status [--json] [--ai codex|pi|kimi]  check Claude, Codex, pi or kimi MCP setup (no repo needed)
-  worktrees mcp --migrate --ai codex [--json] [--apply <name>…] copy Claude user servers
-  worktrees mcp --install [--read-only] [--ai codex|pi|kimi] connect tools to Claude, Codex, pi or kimi (--uninstall removes)
-  worktrees -V | --version              print version   (also: help / -h)
-  worktrees                             (no args) -> ls";
+  riverpup mcp --status [--json] [--ai codex|pi|kimi]   check Claude, Codex, pi or kimi MCP setup (no repo needed)
+  riverpup mcp --migrate --ai codex [--json] [--apply <name>…] copy Claude user servers
+  riverpup mcp --install [--read-only] [--ai codex|pi|kimi] connect tools to Claude, Codex, pi or kimi (--uninstall removes)
+  riverpup migrate [--apply]            copy a Worktrees install (projects, settings, profiles, paired
+                                        devices) into Riverpup; a dry run without --apply (--json, --overwrite)
+  riverpup -V | --version               print version   (also: help / -h)
+  riverpup                              (no args) -> ls";
 
 fn main() {
     std::process::exit(run());
@@ -161,7 +164,7 @@ fn run() -> i32 {
             return 0;
         }
         Some("-V") | Some("--version") => {
-            println!("worktrees {}", stale::version());
+            println!("riverpup {}", stale::version());
             return 0;
         }
         // The skill store is USER-GLOBAL, so managing it must not require
@@ -170,9 +173,12 @@ fn run() -> i32 {
             let mut ui = CliUi;
             return worktrees_core::skillstore::cmd_skills(&mut ui, args.get(1..).unwrap_or(&[]));
         }
+        // A Worktrees install on this account, copied into Riverpup's folders:
+        // no repository needed.
+        Some("migrate") => return migrate::cmd_migrate(args.get(1..).unwrap_or(&[])),
         // Every registered project, like `projects`: no repository needed.
         Some("digest") => return cmd_digest(args.get(1..).unwrap_or(&[])),
-        // The project registry is user-global too (`~/.config/worktrees`).
+        // The project registry is user-global too (`~/.config/riverpup`).
         Some("projects") => {
             let mut ui = CliUi;
             return worktrees_core::registry::cmd_projects(&mut ui, args.get(1..).unwrap_or(&[]));
@@ -287,7 +293,7 @@ fn run() -> i32 {
     // tree is, and `doctor` is where the finding is reported.
     const MUTATING: &[&str] = &[
         "new", "create", "co", "checkout", "switch", "sw", "branch", "open", "reopen", "attach",
-        "a", "close", "rm", "remove", "delete", "relink", "provision", "init", "place",
+        "a", "close", "rm", "remove", "delete", "relink", "provision", "init", "place", "den",
     ];
     if MUTATING.contains(&sub) {
         if let Some(msg) =
@@ -302,7 +308,7 @@ fn run() -> i32 {
     match sub {
         "ls" | "list" => {
             let json = rest.iter().any(|a| a == "--json")
-                || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
+                || worktrees_core::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
             if json {
                 print!("{}", project.ls_json());
             } else {
@@ -315,7 +321,9 @@ fn run() -> i32 {
         "open" | "reopen" | "attach" | "a" => ops::cmd_open(&project, &mut ui, rest),
         "close" => ops::cmd_close(&project, &mut ui, rest),
         "rm" | "remove" | "delete" => ops::cmd_rm(&project, &mut ui, rest),
-        "place" => ops::cmd_place(&project, &mut ui, rest),
+        // `den` is the terminology proposal's word, accepted and not yet in
+        // the help (proposals/riverpup-internal-rename.md §3.6).
+        "place" | "den" => ops::cmd_place(&project, &mut ui, rest),
         "relink" => ops::cmd_relink(&project, &mut ui, rest),
         "provision" => ops::cmd_provision(&project, &mut ui, rest),
         "doctor" => ops::cmd_doctor(&project, &mut ui, rest),
@@ -328,7 +336,7 @@ fn run() -> i32 {
         // Read-only: it walks the places and writes nothing.
         "du" => worktrees_core::diskusage::cmd_du(&project, &mut ui, rest),
         // Read-only in the same sense as `status`: it writes a request into
-        // `~/.cache/worktrees/inbox` and touches nothing in the repo, so it is
+        // `~/.cache/riverpup/inbox` and touches nothing in the repo, so it is
         // deliberately absent from MUTATING.
         "show" => worktrees_core::inbox::cmd_show(&project, &mut ui, rest),
         "init" => ops::cmd_init(&project, &mut ui, rest),

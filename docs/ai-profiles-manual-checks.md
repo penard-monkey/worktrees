@@ -31,7 +31,7 @@ zsh -lic 'which -a claude'   # >1 install on PATH is its own bug — the app
 | | |
 |---|---|
 | tmux sessions | Names are `<prefix>-<slug>`, derived from the repo — so a second build computes the **same name** and attaches to the session your open app is using. Closing it in one kills it in the other. |
-| App config | Both builds share the bundle id `net.casadelvalle.worktrees`, so both read and write the same `ui-state.json`. Settings are one debounced blob: last writer wins. The project list is `~/.config/worktrees/projects.json`, shared by every build and the CLI (a sandbox gets its own through `XDG_CONFIG_HOME`). |
+| App config | Both builds share the bundle id `net.casadelvalle.riverpup`, so both read and write the same `ui-state.json`. Settings are one debounced blob: last writer wins. The project list is `~/.config/riverpup/projects.json`, shared by every build and the CLI (a sandbox gets its own through `XDG_CONFIG_HOME`). |
 | No single-instance guard | Two app instances will happily both run, and nothing on screen tells them apart. |
 
 ### The sandbox
@@ -83,7 +83,7 @@ and product name**, so it gets its own config dir and shows as
 `worktrees (sbx …)` in the window title.
 
 **Verify the override took**: Settings → Data & Logs should show a path under
-`net.casadelvalle.worktrees.sbx`. If it shows the plain identifier instead, the
+`net.casadelvalle.riverpup.sbx`. If it shows the plain identifier instead, the
 config merge did not apply and this app is sharing `ui-state.json` with your
 installed one — quit the installed app before going further. (The tmux sessions
 stay separate regardless, which is the part that would actually have hurt.)
@@ -285,7 +285,7 @@ Verified against 2.1.316. In a scratch repo, in a den worktrees launched:
       with guidance and planning both off as well as on.
 - [ ] Ask for an Edit on a 60-line file that replaces most of it (or shrink the
       pane: `tmux resize-window -y 13` on a Bash prompt) → while the prompt is
-      up, `~/.local/state/worktrees/pending/<session id>.json` exists (0600, in a
+      up, `~/.local/state/riverpup/pending/<session id>.json` exists (0600, in a
       0700 dir) and holds that tool and its whole input.
 - [ ] `agent_prompt` on that den → `readable: true` with `detail.from: "hook"`;
       answer it from a client → the file loses that record.

@@ -54,12 +54,12 @@ function mockModel(h: Harness, asked: unknown): string {
 }
 
 // Settings → Kimi's state: `kimi_mcp` and the `[trust] kimi` allowance (core
-// keeps both in ~/.config/worktrees/config.toml). `?kimi=missing` stands in for
+// keeps both in ~/.config/riverpup/config.toml). `?kimi=missing` stands in for
 // a machine without kimi.
 let kimiMcpMode: "off" | "read-only" | "mutations" = "off";
 const kimiAllowed = new Set<string>();
 // Settings → Policy → Codex folder trust: the `[trust] codex` allowance (core
-// `trust`, in ~/.config/worktrees/config.toml). Empty = off for every repo.
+// `trust`, in ~/.config/riverpup/config.toml). Empty = off for every repo.
 const codexAllowed = new Set<string>();
 /** The remote door's state in the harness: the hosts this "machine" is
  *  paired with, and the one the window drives. `?remote` starts with one
@@ -85,10 +85,10 @@ const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
   worktrees_bin: "/Users/demo/.local/bin/worktrees",
-  file: "<place>/.kimi-code/mcp.json", source: "config", config_path: "/Users/demo/.config/worktrees/config.toml",
+  file: "<place>/.kimi-code/mcp.json", source: "config", config_path: "/Users/demo/.config/riverpup/config.toml",
 });
 
-// Settings → pi's allowance (core keeps it in ~/.config/worktrees/config.toml).
+// Settings → pi's allowance (core keeps it in ~/.config/riverpup/config.toml).
 const piAllowed = new Set<string>();
 
 // Host policy (worktrees-api `hostpolicy`): Codex permissions, pi project
@@ -98,6 +98,10 @@ const piAllowed = new Set<string>();
 // load made is recorded (`__mock.hostPolicySets()`), so a harness run can
 // prove a reload sends none and a change sends one. `?hostpolicyfail` refuses
 // every set, the way a corrupt file does, to drive the rollback.
+/** The app's bundle identifier, as `hostenv::APP_IDENT` and tauri.conf.json
+ *  name it: the mock's one copy (D1 is still open). */
+const MOCK_IDENT = "net.casadelvalle.riverpup";
+const MOCK_APP_DIR = `/Users/demo/Library/Application Support/${MOCK_IDENT}`;
 const MOCK_HOST_POLICY_KEY = "wt-mock-host-policy";
 
 /** Who the harness is to serve: the owner on the console (`authz::Caller`). */
@@ -132,16 +136,17 @@ function mockKeepAwake() {
   };
 }
 const mockHostPolicySets: { cmd: string; mode: string }[] = [];
-// `?env=codex,pi,guidance`: the engine was started with WORKTREES_CODEX_
-// PERMISSIONS=full / WORKTREES_PI_PROJECT_TRUST=ask / WORKTREES_AGENT_GUIDANCE
+// `?env=codex,pi,guidance`: the engine was started with RIVERPUP_CODEX_
+// PERMISSIONS=full / RIVERPUP_PI_PROJECT_TRUST=ask / RIVERPUP_AGENT_GUIDANCE
 // =off (settings-reorg §6 item 4). Codex's and pi's lose to a value this
 // session's Settings set (host policy outranks them, as in core); guidance's
 // wins over the switch.
 const mockEnv = new Set((new URLSearchParams(location.search).get("env") ?? "").split(",").filter(Boolean));
+// pi keeps the old spelling: the engine names whichever one is set.
 const MOCK_ENV_VARS: Record<string, { name: string; value: string }> = {
-  codex: { name: "WORKTREES_CODEX_PERMISSIONS", value: "full" },
+  codex: { name: "RIVERPUP_CODEX_PERMISSIONS", value: "full" },
   pi: { name: "WORKTREES_PI_PROJECT_TRUST", value: "ask" },
-  guidance: { name: "WORKTREES_AGENT_GUIDANCE", value: "off" },
+  guidance: { name: "RIVERPUP_AGENT_GUIDANCE", value: "off" },
 };
 /** `Origin` for one of the two host-policy agent settings. */
 const mockOrigin = (which: "codex" | "pi", setter: string) => {
@@ -152,7 +157,7 @@ const mockOrigin = (which: "codex" | "pi", setter: string) => {
 function setHostPolicy(cmd: string, patch: Partial<MockHostPolicy>) {
   mockHostPolicySets.push({ cmd, mode: Object.keys(patch).length === 1 ? String(Object.values(patch)[0]) : JSON.stringify(patch) });
   if (location.search.includes("hostpolicyfail")) {
-    throw "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/host-policy.json is not valid JSON (EOF while parsing an object at line 1 column 30); not overwriting it";
+    throw `${MOCK_APP_DIR}/host-policy.json is not valid JSON (EOF while parsing an object at line 1 column 30); not overwriting it`;
   }
   Object.assign(mockHostPolicy, patch);
   try { sessionStorage.setItem(MOCK_HOST_POLICY_KEY, JSON.stringify(mockHostPolicy)); } catch { /* private mode */ }
@@ -204,7 +209,7 @@ function mockPiHosts() {
   return {
     path: "/Users/demo/.pi/agent/models.json", file: "ok",
     problem: null, load_error: piHostsSwitch() === "broken" ? "Invalid models.json schema:\n  - providers.lm-studio.apiKey: must not have fewer than 1 characters" : null,
-    own_path: "/Users/demo/.config/worktrees/pi-models.json", own_problem: null,
+    own_path: "/Users/demo/.config/riverpup/pi-models.json", own_problem: null,
     hosts: [...own, ...pi].map((h) => {
       const reach = piHostReach(h.backend);
       const served = reach === "down" ? [] : mockServed(h.backend);
@@ -458,10 +463,10 @@ const mockHarnessManual: Record<string, { why: string; steps: { text: string; co
 // `nocli`, default absent. Every one of those is a branch in McpPanel's
 // `verdict()` that is otherwise unreachable without editing someone's real
 // ~/.claude.json.
-const MOCK_WT_BIN = "/Users/demo/.local/bin/worktrees";
+const MOCK_WT_BIN = "/Users/demo/.local/bin/riverpup";
 let mockCodexMcp: Record<string, unknown> = {
   state: "absent", codex_bin: "/usr/local/bin/codex", worktrees_bin: MOCK_WT_BIN,
-  entry: null, command: `codex mcp add worktrees --env WORKTREES_MCP_PROVIDER=codex -- ${MOCK_WT_BIN} mcp --mutations`,
+  entry: null, command: `codex mcp add riverpup --env RIVERPUP_MCP_PROVIDER=codex -- ${MOCK_WT_BIN} mcp --mutations`,
   config_path: "/Users/demo/.codex/config.toml",
 };
 // pi's twin: `?pimcp=` picks the state (default absent), so Settings → pi's
@@ -474,7 +479,7 @@ let mockPiMcp: Record<string, unknown> = (() => {
     : null;
   return {
     state, pi_bin: state === "pi-missing" ? null : "/Users/demo/.local/bin/pi", worktrees_bin: MOCK_WT_BIN, entry,
-    command: `/Users/demo/.local/bin/pi mcp add worktrees --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- ${MOCK_WT_BIN} mcp --mutations`,
+    command: `/Users/demo/.local/bin/pi mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- ${MOCK_WT_BIN} mcp --mutations`,
     config_path: "/Users/demo/.pi/agent/mcp.json",
   };
 })();
@@ -736,7 +741,7 @@ let mockQuota: { gate: boolean; weekly_warn_pct: number | null; problems: string
   problems: mockQuotaQ.get("quotapct") === "bad"
     ? ["[quota] weekly_warn_pct = 150 is not a whole number from 1 to 100 — ignored, the provider's own grade applies"] : [],
 };
-const mockQuotaNow = () => ({ ...mockQuota, config_path: "/Users/demo/.config/worktrees/config.toml" });
+const mockQuotaNow = () => ({ ...mockQuota, config_path: "/Users/demo/.config/riverpup/config.toml" });
 
 // Settings → Agent policy → Preset (`policy_preset_status` /
 // `apply_policy_preset`): core's `policy_presets`, mirrored — the same three
@@ -800,7 +805,7 @@ const mockLimitsNow = () => {
     providers: ["claude", "codex", "pi", "kimi"],
     max_agents: 1000,
     problems: [] as string[],
-    config_path: "/Users/demo/.config/worktrees/config.toml",
+    config_path: "/Users/demo/.config/riverpup/config.toml",
   };
 };
 // The user's `[slots]` (`slots_settings`), resolved the way core's
@@ -832,7 +837,7 @@ const mockSlotsNow = () => {
     machine: mockSlotsMachine,
     max: 64,
     problems: mockSlotsQ.get("slotsbad") ? ["[slots] e2e is not a whole number from 1 to 64 — ignored"] : [],
-    config_path: "/Users/demo/.config/worktrees/config.toml",
+    config_path: "/Users/demo/.config/riverpup/config.toml",
   };
 };
 // Roots whose info/exclude already has `/.planning/`: the first full write
@@ -851,7 +856,7 @@ const mockExclude = (root: string) => {
 function mockPlanning(excluded: Map<string, unknown> = new Map()): Record<string, unknown> {
   const dflt = mockPlanningDefault === "full" ? "full" : "off";
   return {
-    default: mockPlanningDefault, version: 1, config_path: "/Users/demo/.config/worktrees/planning.json",
+    default: mockPlanningDefault, version: 1, config_path: "/Users/demo/.config/riverpup/planning.json",
     projects: ws.projects.map((p) => {
       const e = mockPlanProjects.get(p.root) ?? { level: null, plan_path: null, plan_scope: null };
       const x = excluded.get(p.root);
@@ -865,7 +870,7 @@ function mockPlanning(excluded: Map<string, unknown> = new Map()): Record<string
 function mockCrossProject(): Record<string, unknown> {
   return {
     level: mockReach,
-    config_path: "/Users/demo/.config/worktrees/config.toml",
+    config_path: "/Users/demo/.config/riverpup/config.toml",
     projects: ws.projects.map((p) => ({ root: p.root, name: projectName(p.root), private: mockPrivate.has(projectName(p.root)) })),
   };
 }
@@ -922,14 +927,14 @@ function mockGuidance(): Record<string, unknown> {
   // `?env=guidance`: WORKTREES_AGENT_GUIDANCE=off outranks the file's switch.
   const envOff = mockEnv.has("guidance");
   const on = mockGuidanceSettings.enabled && !envOff;
-  const dir = "/Users/demo/.local/share/worktrees/agent/f05534dced979d78";
+  const dir = "/Users/demo/.local/share/riverpup/agent/f05534dced979d78";
   const d = (flags: string[]) => (on ? { state: "on", flags } : { state: "off" });
   return {
     version: 3,
     settings: { ...mockGuidanceSettings, enabled: on },
     enabled_origin: envOff ? { source: "env", env: MOCK_ENV_VARS.guidance } : { source: "file", env: null },
     guard_available: mode !== "noguard",
-    settings_path: "/Users/demo/.config/worktrees/agent-guidance.json",
+    settings_path: "/Users/demo/.config/riverpup/agent-guidance.json",
     dir, error: null,
     harnesses: [
       { id: "claude", label: "Claude", installed: true, ...d(["--plugin-dir", `'${dir}/${mockGuidanceSettings.guard ? "claude-guard" : "claude"}'`]) },
@@ -943,7 +948,7 @@ function mockGuidance(): Record<string, unknown> {
     skill_default: MOCK_SKILL_DEFAULT,
     skill_hash: mockHash(MOCK_SKILL_DEFAULT),
     skill_edit: mockSkillEdit,
-    edit_path: "/Users/demo/.config/worktrees/guidance/SKILL.md",
+    edit_path: "/Users/demo/.config/riverpup/guidance/SKILL.md",
     rules: "Managed by worktrees: every branch lives in its own DEN (a git worktree under .worktrees/ plus a tmux session). Do branch work in a den: create_worktree or `worktrees new <branch>`. Never `git worktree add`; never switch branches in (main). Run gates, builds and full test suites as `worktrees run --slot gate -- <cmd>` (the machine is shared with every worker); nudge or launch workers at most three at a time. A worker commits, runs its gates and reports to the den that briefed it; that den, normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a worker to push, open a PR, merge, deploy or upload only when the user asked that worker to, and never hand it credentials or send it to change anything live. The user's ideas (their own notes) are readable from any den with the MCP tools ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks. When work the user asks for is one of this project's plan items (MCP plan_items), (main) starts it with plan_start_work, or create_worktree with plan_item, and links a den already running it with plan_link_work, so the plan shows its den; a plain create_worktree leaves the item not started. For the how-to (handing work to another agent, messaging between dens, finishing and releasing from a den), use the worktrees skill if you have it, or run `worktrees guide`.",
   };
 }
@@ -958,7 +963,7 @@ let mockMcp: Record<string, unknown> = (() => {
     worktrees_bin: MOCK_WT_BIN,
     user: null as unknown,
     found_in: [] as string[],
-    command: `claude mcp add -s user worktrees -- ${MOCK_WT_BIN} mcp --mutations`,
+    command: `claude mcp add -s user riverpup -- ${MOCK_WT_BIN} mcp --mutations`,
     config_path: "/Users/demo/.claude.json",
   };
   switch (want) {
@@ -992,7 +997,7 @@ const MOCK_SETTINGS_KEY = "wt-mock-ui-state"; // sessionStorage: see get_setting
 // they don't collide, but check both when you add a third.
 type MockUiEvent = { t: number; k: string; key: string; s: string; ms?: number };
 let mockUiEvents: MockUiEvent[] = [];
-const MOCK_USAGE_FILE = "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/ui-events.jsonl";
+const MOCK_USAGE_FILE = `${MOCK_APP_DIR}/ui-events.jsonl`;
 if (location.search.includes("usage=demo")) {
   const day = 86_400_000;
   const t0 = Date.now();
@@ -2664,7 +2669,7 @@ const mockChatSends: { id: string; conv: string; text: string }[] = [];
 const CHAT_REPLY_MS = Number(new URLSearchParams(location.search).get("chatreply") ?? 600);
 const chatSession = (c: MockChat) => `worktrees~ws~${c.id}`;
 const isoAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
-const MOCK_WS_DIR = "/Users/demo/.local/share/worktrees/workspaces";
+const MOCK_WS_DIR = "/Users/demo/.local/share/riverpup/workspaces";
 /** A chat's note (`workspacechats::note_name`): named when it is first folded,
  *  by the day here and the words it is called by then, and kept. */
 function nameNote(c: MockChat, at = new Date()) {
@@ -2817,7 +2822,7 @@ const mockChatDocs = (id: string) => {
     let d: MockIdea | null = null;
     try { d = ideaLookup(doc).d; } catch { /* gone */ }
     return d
-      ? { kind, id: doc, live: d.id, title: ideaTitle(d.content) ?? d.file, path: `/Users/mock/.local/share/worktrees/ideas/${d.file}`, reads: "yes" }
+      ? { kind, id: doc, live: d.id, title: ideaTitle(d.content) ?? d.file, path: `/Users/mock/.local/share/riverpup/ideas/${d.file}`, reads: "yes" }
       : { kind, id: doc, live: null, title: null, path: null, reads: "no", why: "it is gone" };
   });
 };
@@ -3183,7 +3188,7 @@ serde_json = "1"
 `;
 
 const MOCK_JSON = `{
-  "identifier": "net.casadelvalle.worktrees",
+  "identifier": "${MOCK_IDENT}",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -4086,7 +4091,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "term_history_info": {
       let bytes = 0;
       savedScrollback.forEach((v) => { bytes += v.text.length; });
-      return { dir: "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/term-history", bytes, tabs: savedScrollback.size };
+      return { dir: `${MOCK_APP_DIR}/term-history`, bytes, tabs: savedScrollback.size };
     }
     case "term_history_clear":
       savedScrollback.clear();
@@ -4150,7 +4155,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       console.info(`[mock applog ${args.level}]`, args.msg);
       return null;
     case "log_info":
-      return { dir: "/Users/demo/Library/Logs/net.casadelvalle.worktrees", file: "/Users/demo/Library/Logs/net.casadelvalle.worktrees/app.log" };
+      return { dir: `/Users/demo/Library/Logs/${MOCK_IDENT}`, file: `/Users/demo/Library/Logs/${MOCK_IDENT}/app.log` };
     case "log_tail":
       return "2026-07-25 20:00:01Z [info] startup v0.2.1 PATH=/usr/bin:...\n2026-07-25 20:00:09Z [info] open messaging fresh=false ok repo=/Users/demo/workspace/cdv\n2026-07-25 20:01:12Z [warn] close api rc=1 repo=/Users/demo/workspace/cdv: no live session";
 
@@ -4190,8 +4195,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const dm = new URLSearchParams(location.search).get("devmarker");
       if (dm === null) return null;
       return dm === "real"
-        ? { version: "0.57.0", ident: "net.casadelvalle.worktrees", tmux: "/tmp/tmux-501/default", allow_real: true }
-        : { version: "0.57.0", ident: "net.casadelvalle.worktrees.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
+        ? { version: "0.57.0", ident: MOCK_IDENT, tmux: "/tmp/tmux-501/default", allow_real: true }
+        : { version: "0.57.0", ident: "net.casadelvalle.riverpup.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
     }
     // A browser tab has no menu bar, and no zoom of its own the shim kept.
     case "menu_ideas":
@@ -5296,7 +5301,7 @@ Phase 3: Frontend pane and mock harness
     }
     // ── ideas (idea board phase 1): see `mockIdeas` ──────────────────────────
     case "ideas_list":
-      return { ideas: [...mockIdeas.values()].sort((a, b) => b.mtime_ms - a.mtime_ms).map(ideaRow), skipped: mockIdeaSkipped.slice(), dir: "/Users/mock/.local/share/worktrees/ideas" };
+      return { ideas: [...mockIdeas.values()].sort((a, b) => b.mtime_ms - a.mtime_ms).map(ideaRow), skipped: mockIdeaSkipped.slice(), dir: "/Users/mock/.local/share/riverpup/ideas" };
     case "idea_read": {
       const { d, via } = ideaLookup(args.id as string);
       if (!via) return { ...ideaRow(d), content: d.content, rev: ideaRev(d.content) };
@@ -5705,7 +5710,7 @@ Phase 3: Frontend pane and mock harness
       if (mockStartRefusals > 0) {
         mockStartRefusals--;
         // The engine's words, verbatim (ops::refuse_over_cap), session ids and all.
-        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`worktrees close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/worktrees/config.toml");
+        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`worktrees close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/riverpup/config.toml");
       }
       const d = ideaById(args.id as string);
       const list = mockConvs.get(d.id!) ?? [];
@@ -6143,7 +6148,7 @@ Phase 3: Frontend pane and mock harness
       const v = (args.tag as string).replace(/^v/, "");
       if (mockReleaseQ.has("updslow")) await sleep(900);
       if (args.step === "download") {
-        if (mockReleaseQ.get("updfail") === "download") throw `${args.tag}: error sending request for url (https://github.com/…/latest.json)`;
+        if (mockReleaseQ.get("updfail") === "download") throw `${args.tag}: error sending request for url (https://github.com/…/riverpup-latest.json)`;
         mockStagedApp = v;
         return v;
       }
@@ -6196,13 +6201,13 @@ Phase 3: Frontend pane and mock harness
       };
       return {
         ok: true,
-        output: `Added stdio MCP server worktrees with command: ${MOCK_WT_BIN} mcp${mutations ? " --mutations" : ""} to user config\n`,
+        output: `Added stdio MCP server riverpup with command: ${MOCK_WT_BIN} mcp${mutations ? " --mutations" : ""} to user config\n`,
         status: clone(mockMcp),
       };
     }
     case "mcp_uninstall": {
       mockMcp = { ...mockMcp, state: "absent", found_in: [], user: null };
-      return { ok: true, output: "Removed MCP server worktrees from user config\n", status: clone(mockMcp) };
+      return { ok: true, output: "Removed MCP server riverpup from user config\n", status: clone(mockMcp) };
     }
     case "codex_mcp_migration_plan":
       return clone(mockMigration);
@@ -6228,7 +6233,7 @@ Phase 3: Frontend pane and mock harness
       const mutations = args.mutations !== false;
       mockCodexMcp = { ...mockCodexMcp, state: mutations ? "installed" : "read-only",
         entry: { command: MOCK_WT_BIN, mutations } };
-      return { ok: true, output: "Added Worktrees to Codex MCP\n", status: clone(mockCodexMcp) };
+      return { ok: true, output: "Added global MCP server 'riverpup'.\n", status: clone(mockCodexMcp) };
     }
     case "pi_mcp_status":
       return clone(mockPiMcp);
@@ -6237,19 +6242,19 @@ Phase 3: Frontend pane and mock harness
       const mutations = args.mutations !== false;
       mockPiMcp = { ...mockPiMcp, state: mutations ? "installed" : "read-only",
         entry: { command: MOCK_WT_BIN, args: ["mcp", ...(mutations ? ["--mutations"] : [])], ours: true, command_ok: true, mutations, exposure: "direct", enabled: true } };
-      return { ok: true, output: `Added global MCP server "worktrees" in /Users/demo/.pi/agent/mcp.json.\n`, status: clone(mockPiMcp) };
+      return { ok: true, output: `Added global MCP server "riverpup" in /Users/demo/.pi/agent/mcp.json.\n`, status: clone(mockPiMcp) };
     }
     case "pi_mcp_uninstall":
       mockPiMcp = { ...mockPiMcp, state: "absent", entry: null };
-      return { ok: true, output: `Removed MCP server "worktrees".\n`, status: clone(mockPiMcp) };
+      return { ok: true, output: `Removed MCP server "riverpup".\n`, status: clone(mockPiMcp) };
     case "codex_mcp_uninstall":
       mockCodexMcp = { ...mockCodexMcp, state: "absent", entry: null };
-      return { ok: true, output: "Removed Worktrees from Codex MCP\n", status: clone(mockCodexMcp) };
+      return { ok: true, output: "Removed global MCP server 'riverpup'.\n", status: clone(mockCodexMcp) };
 
     // AI command config (read-only, Phase 1). exists:false exercises the
     // reveal-parent fallback chain in SettingsSheet.
     case "get_ai_config":
-      return { ai_cmd: "claude", ai_resume_arg: "-r", path: "/Users/demo/.config/worktrees/config", exists: false };
+      return { ai_cmd: "claude", ai_resume_arg: "-r", path: "/Users/demo/.config/riverpup/config", exists: false };
 
     // ── Project sheet: config view + the four verbs (lib.rs) ──
     case "project_config_read":
@@ -6899,7 +6904,7 @@ Phase 3: Frontend pane and mock harness
         "-----------",
         "ai_cmd        : claude",
         "ai_resume_arg : -r",
-        "config file   : /Users/demo/.config/worktrees/config (absent)",
+        "config file   : /Users/demo/.config/riverpup/config (absent)",
         "",
         "log (last 200 lines)",
         "--------------------",
@@ -7730,7 +7735,7 @@ Phase 3: Frontend pane and mock harness
       };
 
     case "settings_info":
-      return { dir: "/Users/demo/Library/Application Support/net.casadelvalle.worktrees", file: "/Users/demo/Library/Application Support/net.casadelvalle.worktrees/ui-state.json" };
+      return { dir: MOCK_APP_DIR, file: `${MOCK_APP_DIR}/ui-state.json` };
 
     // ── local usage metrics ──────────────────────────────────────────────
     // Same contract as lib.rs, INCLUDING the refusal: an event whose key or
@@ -8419,7 +8424,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
     const project = pv.root.split("/").pop() ?? "project";
     emitEvent("places:cleaned", {
       path: pl.path, repo: pv.root, slug, branch: pl.branch ?? slug, pr, merge: "2b7e0c4f9a1d3e5b6c7d8e9f0a1b2c3d4e5f6a7b",
-      kept: `/Users/you/.cache/worktrees/${project}/${slug}/planning-20261211-153000`, reported: true,
+      kept: `/Users/you/.cache/riverpup/${project}/${slug}/planning-20261211-153000`, reported: true,
     });
     emitEvent("places:changed", {});
     return true;
@@ -8715,7 +8720,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   },
   /** A Claude session asking the app to show a document — the `app:open-doc`
    * event `drain_inbox` emits after it has validated a request from
-   * `~/.cache/worktrees/inbox`. Unreachable by clicking: the whole point is
+   * `~/.cache/riverpup/inbox`. Unreachable by clicking: the whole point is
    * that it arrives from ANOTHER PROCESS, so without this the frontend half of
    * the feature (select the place, then open the dock on the file, in that
    * order) could not be driven headlessly at all. With nothing listening yet
@@ -8829,7 +8834,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
       ? "x-apple.systempreferences:com.apple.preference.security?Privacy_RemovableVolume"
       : "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
     fsDenied.set(path, { area, label, path, pane,
-      reset_command: `tccutil reset ${service} net.casadelvalle.worktrees` });
+      reset_command: `tccutil reset ${service} ${MOCK_IDENT}` });
     return path;
   },
   allowFolder(path: string) {

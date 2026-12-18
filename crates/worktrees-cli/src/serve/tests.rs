@@ -630,7 +630,7 @@ fn requests_are_answered_by_id_with_tauris_shapes() {
 }
 
 /// A log sink that keeps its lines. Installed by the one test that reads the
-/// log; serve's own sink would write the REAL `~/.cache/worktrees/serve.log`.
+/// log; serve's own sink would write the REAL `~/.cache/riverpup/serve.log`.
 #[derive(Default)]
 struct Recorder(Mutex<Vec<String>>);
 
@@ -4724,7 +4724,7 @@ fn a_devices_shell_slot_is_held_by_the_stream_until_it_detaches() {
 }
 
 /// **A serve a test starts cannot write the user's real project registry.**
-/// The registry is `$XDG_CONFIG_HOME/worktrees/projects.json` — the USER's,
+/// The registry is `$XDG_CONFIG_HOME/riverpup/projects.json` — the USER's,
 /// not under the config dir a test gives serve — so a socket test's
 /// `add_project` once registered six scratch repos in the real file, which
 /// were then deleted from disk (2026-10-22). Every serve started in a test

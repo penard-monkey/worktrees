@@ -2,7 +2,9 @@
 
 **A den for every work stream.** Riverpup is a desktop app and CLI for working
 on several branches at once. Use Claude Code, Codex, pi, Kimi Code, or a plain
-shell. The command is still `worktrees`.
+shell. The command is `riverpup`. Coming from Worktrees? Riverpup is a
+separate app: `riverpup migrate` copies your Worktrees projects and settings
+into it ([Moving from Worktrees](#moving-from-worktrees)).
 
 A **den** is a git worktree with its own tmux session. Its session, state,
 and plan stay with it while it sits idle and when you switch branches.
@@ -20,11 +22,11 @@ worker reports to the nearest den above it with a running worker, or to
 On disk, all the branch dens are siblings under `.worktrees/`.
 
 ```
-worktrees new feat/checkout          # create a den on a new branch
-worktrees ls                         # what dens exist, what's on them
-worktrees switch feat/checkout-v2    # same den, next branch (run inside it)
-worktrees open feat-checkout         # reattach later
-worktrees rm feat-checkout           # tear the den down when it's done
+riverpup new feat/checkout          # create a den on a new branch
+riverpup ls                         # what dens exist, what's on them
+riverpup switch feat/checkout-v2    # same den, next branch (run inside it)
+riverpup open feat-checkout         # reattach later
+riverpup rm feat-checkout           # tear the den down when it's done
 ```
 
 Works in **any** git repo. No config required.
@@ -95,7 +97,7 @@ Works in **any** git repo. No config required.
 ## Desktop app
 
 The native Tauri app runs on **macOS and Linux**. It connects to
-`worktrees serve`, the engine on that host, and finds or starts it for you.
+`riverpup serve`, the engine on that host, and finds or starts it for you.
 The CLI uses the same Rust core, so both work with the same git worktrees,
 tmux sessions, and declared state. The window can also connect to a paired
 remote host.
@@ -155,7 +157,7 @@ A paired window can browse the granted projects and files and attach to their
 terminals. Device settings at the host let you rename, disable, revoke, or
 change a device's scope and expiry. Turning remote access off closes all device
 connections and the pairing window. To keep serving after the desktop app
-quits, run `worktrees serve` yourself.
+quits, run `riverpup serve` yourself.
 
 Connections use pinned mutual TLS. A hash-chained audit log records mutations,
 refusals, and terminal attachments without storing the text you type. Network
@@ -188,16 +190,16 @@ x86_64/arm64); with no match, or `WORKTREES_INSTALL_FROM_SOURCE=1`, it builds
 from source with `cargo`.
 
 It also **offers the desktop app**, checksum-verified. On macOS that is
-`worktrees.app` → /Applications (the bundle's quarantine attribute is
+`Riverpup.app` → /Applications (the bundle's quarantine attribute is
 removed when you opt in); on Linux, the AppImage →
-`~/Applications/worktrees.AppImage`, with a desktop entry so it shows up in
-your launcher. Releases since v0.43.0 also have a `.deb` (x86_64/arm64) for
-`sudo apt install ./worktrees-app-*.deb`, which installs the app as
-`worktrees-app` and pulls in the distro's tmux and git. Non-interactive runs
+`~/Applications/Riverpup.AppImage`, with a desktop entry so it shows up in
+your launcher. Releases also have a `.deb` (x86_64/arm64) for
+`sudo apt install ./riverpup-app-*.deb`, which installs the app as
+`riverpup-app` and pulls in the distro's tmux and git. Non-interactive runs
 skip the prompt — opt in/out explicitly:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | WORKTREES_INSTALL_APP=1 bash
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | RIVERPUP_INSTALL_APP=1 bash
 ```
 
 Since v0.44.1, macOS releases are ad-hoc signed as a complete app bundle, with
@@ -210,9 +212,9 @@ From a clone, `make install-app` builds the app locally and installs it to
 the AppImage to `~/Applications`.
 
 The app carries its own copy of the CLI, built from the same commit
-(`worktrees.app/Contents/MacOS/worktrees`; `usr/lib/worktrees/worktrees` in
+(`Riverpup.app/Contents/MacOS/riverpup`; `usr/lib/Riverpup/riverpup` in
 the AppImage and the .deb), for the app's private use. It is not put on your
-`PATH`: the `worktrees` you run in a terminal is still the one the installer
+`PATH`: the `riverpup` you run in a terminal is still the one the installer
 puts in `~/.local/bin`. tmux and git are always your system's own.
 
 Or clone and build (`make install` compiles the release binary and symlinks it —
@@ -223,7 +225,8 @@ git clone https://github.com/penard-monkey/worktrees && cd worktrees && make ins
 ```
 
 Re-running the installer upgrades. `install.sh --uninstall` removes the binary
-(your repos' worktrees and tmux sessions are untouched).
+(your repos' worktrees and tmux sessions are untouched, and so is a Worktrees
+`worktrees` command).
 
 ## Updating
 
@@ -233,21 +236,24 @@ in place:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | bash
-worktrees --version   # confirm
+riverpup --version   # confirm
 ```
 
 Roll back (or hold) a version by pinning the release tag:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v0.44.1/install.sh | WORKTREES_INSTALL_VERSION=v0.44.1 bash
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v1.0.0/install.sh | RIVERPUP_INSTALL_VERSION=v1.0.0 bash
 ```
 
-The same re-run updates the desktop app when you opt in (`WORKTREES_INSTALL_APP=1`
+The same re-run updates the desktop app when you opt in (`RIVERPUP_INSTALL_APP=1`
 or answer the prompt); quit + reopen the app to pick up the new version.
+Riverpup's installer installs only Riverpup releases: a `v0.*` tag is a
+Worktrees release, and it says so.
 
 From a clone instead: `git pull && make install` (note: `make install` symlinks
 the clone's release build — later `cargo build`s in that clone update it too.
-For a frozen copy, `install -m 755 target/release/worktrees ~/.local/bin/worktrees`).
+For a frozen copy, `make install-copy`, which copies `target/release/riverpup` to
+`~/.local/bin/riverpup`).
 App from a clone: `git pull && make install-app`.
 
 Updates never touch your repos' state: worktrees under `.worktrees/`, the
@@ -260,23 +266,50 @@ tmux; worktree-only CLI use is available with `new --no-tmux`. Prebuilt binaries
 for macOS + Linux (x86_64/arm64); building from source needs a Rust toolchain.
 Install and sign in to your chosen agent CLI separately.
 
+## Moving from Worktrees
+
+Riverpup is a separate app from Worktrees: it keeps its own folders
+(`~/.config/riverpup`, `~/.cache/riverpup`, `~/.local/share/riverpup`,
+`~/.local/state/riverpup` and the app's `net.casadelvalle.riverpup`), its own
+MCP server (`riverpup`), and it never changes a Worktrees file. To bring a
+Worktrees install over:
+
+```sh
+riverpup migrate           # a dry run: what it would copy and change
+riverpup migrate --apply   # quit the Worktrees app first
+```
+
+`--apply` copies your projects, settings, profiles, skills, ideas,
+workspaces, paired devices and the app's server identity, so a paired phone
+keeps working. It replaces Worktrees' MCP server with Riverpup's in Claude,
+Codex and pi through their own `mcp` commands, and leaves alone an entry you
+extended by hand, saying so. It names, and does not edit, the Claude
+permission rules that name `mcp__worktrees__*` tools and any `WORKTREES_*`
+variable in your shell profiles, by file and line: Riverpup reads those as
+their `RIVERPUP_*` names until 1.10.0. Your repositories are not touched.
+Running it again copies only what changed. It ends with the list of what to
+delete once you no longer need Worktrees; it deletes nothing itself.
+
+Each Claude profile signs in again in Riverpup, and workspace chats and idea
+conversations start fresh: Claude keeps those by folder.
+
 ## Commands
 
 ```
-worktrees new <branch> [base]         create a den (one agent pane, --spare adds a shell)
-worktrees new <branch> --name <topic> name the den independently of the branch
-worktrees co  <branch>                checkout a REMOTE branch (fetch if needed)
-worktrees switch [<worktree>] <branch> [base]   move a den to another branch
-worktrees open <name>                 reopen a den's tmux session
-worktrees close <name> [name...]      end the tmux session (worktree stays; also: main)
-worktrees ls [--json]                 list dens and their state (--json: machine-readable)
-worktrees rm <name> [name...]         remove dens and move their nests up one level
-worktrees run --slot gate -- <cmd>    run a heavy job once one of the machine's gate slots is free
-worktrees slots                       each slot's capacity, where it comes from, who holds and waits
-worktrees                             (no args) → ls
+riverpup new <branch> [base]          create a den (one agent pane, --spare adds a shell)
+riverpup new <branch> --name <topic> name the den independently of the branch
+riverpup co   <branch>                checkout a REMOTE branch (fetch if needed)
+riverpup switch [<worktree>] <branch> [base]    move a den to another branch
+riverpup open <name>                  reopen a den's tmux session
+riverpup close <name> [name...]       end the tmux session (worktree stays; also: main)
+riverpup ls [--json]                  list dens and their state (--json: machine-readable)
+riverpup rm <name> [name...]          remove dens and move their nests up one level
+riverpup run --slot gate -- <cmd>     run a heavy job once one of the machine's gate slots is free
+riverpup slots                        each slot's capacity, where it comes from, who holds and waits
+riverpup                              (no args) → ls
 ```
 
-Additional workflows (see `worktrees help` for options):
+Additional workflows (see `riverpup help` for options):
 
 | Commands | Purpose |
 |---|---|
@@ -286,7 +319,7 @@ Additional workflows (see `worktrees help` for options):
 | `show <file>[:line]` | Open a file in the desktop viewer. |
 | `plan`, `guide`, `rules`, `agent-setup` | Resolve plans and set up shared agent instructions. |
 | `skills` | Manage the skills used by Claude AI profiles. |
-| `mcp --install [--ai codex\|pi\|kimi]` | Connect the worktrees MCP tools to an agent (Claude by default). |
+| `mcp --install [--ai codex\|pi\|kimi]` | Connect the Riverpup MCP tools to an agent (Claude by default). |
 | `sync push`, `sync pull`, `sync status`, `sync hubs` | Transfer projects through a mounted hub; list and choose hubs. |
 | `serve`, `serve remote`, `serve pair` | Run the host engine and manage remote access or pairing. |
 | `remote pair`, `remote hosts`, `remote use`, `remote call`, `remote readdress`, `remote forget` | Pair with, select, use, readdress, or forget another host. |
@@ -309,24 +342,24 @@ Flags:
 | `run` | `--slot <name>` (required; `gate` for gates, builds and full test runs) · `--slots N` (this call's capacity only) · `--timeout SECS` (give up with exit 75, running nothing) |
 | `slots` | `--json` · `set <name> <N>` (write `[slots] <name>` to your `config.toml`; `default` sets every name the table does not list) · `unset <name>` (remove it: the slot falls back to `default`, else the machine's) |
 
-**Heavy jobs share the machine.** `worktrees run --slot gate -- <cmd>` waits
+**Heavy jobs share the machine.** `riverpup run --slot gate -- <cmd>` waits
 until one of the machine's gate slots is free, across every project, so workers
 that start their gates together do not run them all at once. How many slots
-there are is yours to set in `~/.config/worktrees/config.toml` (`worktrees
+there are is yours to set in `~/.config/riverpup/config.toml` (`riverpup
 slots set gate 3`, or Settings → Agent policy → Heavy jobs). With nothing set it is
 sized from the machine: the lower of its performance cores divided by three and
-its memory in GiB divided by ten, from 1 to 4. `worktrees slots` says which.
+its memory in GiB divided by ten, from 1 to 4. `riverpup slots` says which.
 
 **Riverpup checks usage limits before starting an agent.** Claude and
 Codex report how much of the current usage window is left. If either warns
 that its window is nearly spent, Riverpup shows the percentage and reset
 time and pauses that launch. The den, branch and brief are ready. You can
 wait for the window to reset or choose **Launch anyway**. To override the
-check once from the CLI, run `worktrees open <slug> --force`. In MCP, pass
+check once from the CLI, run `riverpup open <slug> --force`. In MCP, pass
 `force: true`.
 
 Set the threshold in Settings → Agent policy → Usage limits or in
-`~/.config/worktrees/config.toml` (a repo's `.worktrees.toml` cannot set it):
+`~/.config/riverpup/config.toml` (a repo's `.worktrees.toml` cannot set it):
 
 ```toml
 [quota]
@@ -343,7 +376,7 @@ It fails open in every direction — no reading, an unreadable one, a provider
 with no allowance to report, or `--no-tmux` (no agent starts at all) and the
 launch simply proceeds. It is deliberately not a burst limiter: workers bill
 after their first turns, so eight started at once are all admitted and the gate
-first speaks once the window is already spent. `WORKTREES_USAGE_PROBE=off`
+first speaks once the window is already spent. `RIVERPUP_USAGE_PROBE=off`
 switches the gate off entirely (the app's usage meter keeps reading). The check
 costs a launch one reading of the provider's usage — usually cached, but on a
 network that hangs rather than fails it can hold a `new` for up to ~15s
@@ -356,7 +389,7 @@ as a worktree (git would silently operate on your main checkout); `switch` from
 inside den A targeting den B asks first. A mistyped den name can't
 silently mint a junk branch.
 
-From `(main)`, `worktrees place under <name> <target>` moves a den in the
+From `(main)`, `riverpup place under <name> <target>` moves a den in the
 sidebar. Use `--top` in place of the target for the top level or `--reset`
 to return it to its original position. This changes only where the den is
 drawn. The worker still reports to the same den.
@@ -372,7 +405,7 @@ living in the worktree even under a different name.
 
 ## JSON output
 
-`worktrees ls --json` (or `WORKTREES_JSON=1 worktrees ls`) emits a machine-readable
+`riverpup ls --json` (or `RIVERPUP_JSON=1 riverpup ls`) emits a machine-readable
 snapshot instead of the table — for editors, scripts, and tooling. The human `ls`
 output is byte-for-byte unchanged. Shape (`schema_version` 1):
 
@@ -391,24 +424,26 @@ are reserved (null for now). No `jq` required to produce it.
 ## Configuration
 
 Precedence: **flag > environment > user config > default.** User config lives at
-`~/.config/worktrees/config.toml` (respects `$XDG_CONFIG_HOME`). The original
-`~/.config/worktrees/config` file remains a fallback, key by key. Configuration
+`~/.config/riverpup/config.toml` (respects `$XDG_CONFIG_HOME`). The original
+`~/.config/riverpup/config` file remains a fallback, key by key. Configuration
 is parsed as data.
 
 | What | Flag | Env | Config key | Default |
 |---|---|---|---|---|
-| AI pane command | `--ai <cmd>` | `WORKTREES_AI_CMD` | `ai_cmd` | `claude` |
-| AI resume argument (`-r` appends it) | — | `WORKTREES_AI_RESUME_ARG` | `ai_resume_arg` | Claude: `-r`; Codex: exact session (override ignored) |
-| Session/name prefix | — | `WORKTREES_PREFIX` | `prefix` | repo dir name |
-| Codex permissions (`ask`, `auto-review`, `full`) | — | `WORKTREES_CODEX_PERMISSIONS` | `codex_permissions` | `auto-review` |
+| AI pane command | `--ai <cmd>` | `RIVERPUP_AI_CMD` | `ai_cmd` | `claude` |
+| AI resume argument (`-r` appends it) | — | `RIVERPUP_AI_RESUME_ARG` | `ai_resume_arg` | Claude: `-r`; Codex: exact session (override ignored) |
+| Session/name prefix | — | `RIVERPUP_PREFIX` | `prefix` | repo dir name |
+| Codex permissions (`ask`, `auto-review`, `full`) | — | `RIVERPUP_CODEX_PERMISSIONS` | `codex_permissions` | `auto-review` |
 
 ```toml
-# ~/.config/worktrees/config.toml
+# ~/.config/riverpup/config.toml
 ai_cmd = "codex"
 ```
 
 - `ai_cmd = "none"` (or `--ai none`) → pane 0 is a plain shell, no AI.
-- `WORKTREES_CLAUDE_CMD` is honored as a **deprecated** alias of `WORKTREES_AI_CMD`.
+- `RIVERPUP_CLAUDE_CMD` is honored as a **deprecated** alias of `RIVERPUP_AI_CMD`.
+- Every variable is also read under its name before Riverpup, `WORKTREES_*`;
+  when both are set, `RIVERPUP_*` wins.
 - A repo can pin its prefix with a committed `.worktree-prefix` file (one line);
   the env var wins over it.
 - Pane 0 hands the command to your `$SHELL -ic` — aliases work; assumes a
@@ -421,12 +456,12 @@ ai_cmd = "codex"
   `.git/hooks` and `.git/config`) and reach the network.
 - Every Codex launch also passes `-c project_doc_fallback_filenames=["CLAUDE.md"]`,
   so a CLAUDE.md-only project briefs Codex without a repo change.
-  `worktrees agent-setup` checks the default branch and can make AGENTS.md the
+  `riverpup agent-setup` checks the default branch and can make AGENTS.md the
   one instruction file (CLAUDE.md becomes an `@AGENTS.md` stub) on a local
   `agent-instructions` branch (`fix --push` also pushes it and opens the PR),
   and link your `~/.claude/skills` into `~/.agents/skills` where Codex looks.
-- `worktrees rules apply` writes the worktrees way of working into the repo,
-  for every agent including ones worktrees did not start: a managed block at
+- `riverpup rules apply` writes Riverpup's way of working into the repo,
+  for every agent including ones Riverpup did not start: a managed block at
   the end of AGENTS.md (branch work, MCP tools, planning, finishing), the
   `close-out` skill, and a `.claude/close-out.md` that is the repo's to edit.
   Same local branch, same layout fix; `rules status` says whether it is
@@ -459,8 +494,8 @@ for or store an OpenAI API key. If Codex is currently signed in with an API
 key, sign out with `codex logout` and sign back in with `codex login` before
 opening it from Riverpup.
 
-Connect the worktrees MCP tools in the agent's Settings category, or run
-`worktrees mcp --install --ai codex` (or `pi` / `kimi`). The unqualified MCP setup
+Connect the Riverpup MCP tools in the agent's Settings category, or run
+`riverpup mcp --install --ai codex` (or `pi` / `kimi`). The unqualified MCP setup
 command still targets Claude. The MCP `create_worktree` tool accepts an optional
 `provider: "claude" | "codex" | "pi" | "kimi"`; without one it uses the project's AI command.
 `open_place` (with `--mutations`) starts the agent in a den that already
@@ -494,13 +529,13 @@ after a week. Anything running as your user can write to that log.
 
 ## Development
 
-Install the `worktrees` CLI first to use the shared job slots for builds and tests.
+Install the `riverpup` CLI first to use the shared job slots for builds and tests.
 
 ```sh
 git clone --recurse-submodules https://github.com/penard-monkey/worktrees
 cd worktrees
-worktrees run --slot gate -- make check           # lint + bats suite
-worktrees run --slot gate -- make test-real-tmux  # real-tmux integration tests
+riverpup run --slot gate -- make check           # lint + bats suite
+riverpup run --slot gate -- make test-real-tmux  # real-tmux integration tests
 ```
 
 Tests are bats-core (vendored as submodules); the suite fakes tmux with a PATH
@@ -516,7 +551,7 @@ installed once per clone:
 ```sh
 nvm use                      # or any node >= the version in .nvmrc
 (cd app && corepack pnpm install)   # first time only
-worktrees run --slot gate -- make dev-app
+riverpup run --slot gate -- make dev-app
 ```
 
 `make dev-app` runs the app in the sandbox (`app/scripts/sandbox.sh --app`):
@@ -555,7 +590,7 @@ These scripts live in `app/scripts/`:
 
 | Script | What it does | Touches |
 |---|---|---|
-| `sandbox.sh` | Builds the current branch and hands you an isolated worktrees to test it in. `--app` launches the desktop app against it. | a scratch repo, or one you name with `--repo` |
+| `sandbox.sh` | Builds the current branch and hands you an isolated Riverpup to test it in. `--app` launches the desktop app against it. | a scratch repo, or one you name with `--repo` |
 | `staging.sh` | Keeps a den on the `staging` branch up to date with origin and built, and launches `sandbox.sh --app` from it. `--watch` does the pulling and building every 10 minutes. | its own den (`.worktrees/staging`) |
 | `record-readme.sh` | Regenerates the README's desktop media (`docs/media/desktop-*.{gif,png}`: the chat, terminal and Home views, and a chat flow). | nothing — mock harness |
 | `shoot-profiles.sh` | Regenerates the AI-profiles screenshots for `docs/ai-profiles.html`. | nothing — mock harness |
@@ -571,7 +606,7 @@ scratch repo by default and against whatever you pass to `--repo` if you ask.
 
 `record-readme.sh` needs Node, Chromium (`npx playwright install chromium`) and
 `ffmpeg`; it installs the pinned `playwright` npm package into
-`~/.cache/worktrees/` on first run. The other two need Python Playwright and
+`~/.cache/riverpup/` on first run. The other two need Python Playwright and
 Chromium once — `pip install playwright && playwright install chromium` — plus
 `ffmpeg` for the one that records video.
 
@@ -616,7 +651,7 @@ app/scripts/staging.sh --unwatch
 app/scripts/staging.sh --clean     # sandbox.sh --clean, for staging's sandbox
 ```
 
-It works in a den of its own, `.worktrees/staging` (made with `worktrees new
+It works in a den of its own, `.worktrees/staging` (made with `riverpup new
 staging --no-tmux --no-install` the first time), and updates it with `git fetch`
 and `git merge --ff-only origin/staging`. That den holds no work: with local
 changes or local commits the update refuses and says which. A commit it has not
@@ -627,9 +662,11 @@ app, its config dir and its tmux prefix are the sandbox's (`sbx-staging`), with
 `DISABLE_AUTOUPDATER=1` set. `--branch <b>` follows another branch.
 
 `--watch` (macOS) installs a launchd agent,
-`~/Library/LaunchAgents/net.casadelvalle.worktrees.staging.plist`, that runs the
+`~/Library/LaunchAgents/net.casadelvalle.riverpup.staging.plist`, that runs the
 update when installed and every 10 minutes after, logging to
-`~/.cache/worktrees/staging/staging.log`. It **only pulls and builds**: it never
+`~/.cache/riverpup/staging/staging.log`. It also unloads and removes the agent
+Worktrees' staging.sh installed (`net.casadelvalle.worktrees.staging`), which
+`--unwatch` removes too. It **only pulls and builds**: it never
 starts, stops or relaunches an app, and it skips its turn while a sandbox app
 launched by `staging.sh --app` is open (a merge under a running `tauri dev`
 would rebuild and relaunch the window by itself), so a new `staging` reaches

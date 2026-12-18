@@ -59,12 +59,12 @@ export function CodexMcpSection({ onReport, onStatus, offerPending = false, onSi
       installed: "Connected — Codex can create, inspect, and close dens.",
       "read-only": "Connected with read-only tools.",
       stale: `Configured, but ${status.entry?.command ?? "the server"} is unavailable.`,
-      foreign: "Another server uses the worktrees name. Riverpup will leave it untouched.",
+      foreign: "Another server uses the riverpup name. Riverpup will leave it untouched.",
       absent: "Not connected to Codex.",
-      "cli-missing": "Install the Worktrees CLI first.",
+      "cli-missing": "Install the riverpup CLI first.",
     }[status.state] : "Checking…"}</div>
     {status && !status.codex_bin && <div className="hint">Riverpup could not find the Codex CLI. Install it or add it to your PATH. Run <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>, then <code>codex login</code> to sign in with ChatGPT.</div>}
-    {status && !status.worktrees_bin && <div className="hint">Worktrees CLI was not found. Install it under Updates, then reopen Settings.</div>}
+    {status && !status.worktrees_bin && <div className="hint">The riverpup CLI was not found. Install it under Updates, then reopen Settings.</div>}
     {status && status.state !== "foreign" && <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}
         onChange={(e) => setMutations(e.currentTarget.checked)} />Allow create and close tools</label>

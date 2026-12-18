@@ -147,11 +147,11 @@ pub struct Memory {
     pub swap_used_pct: Option<u8>,
 }
 
-/// The test seam: `WORKTREES_GUARD_PROBE=off` reads nothing (the bats suite
+/// The test seam: `RIVERPUP_GUARD_PROBE=off` reads nothing (the bats suite
 /// pins it, so a busy developer machine cannot fail a test), a path reads a
 /// JSON `Memory` from that file, unset reads the machine.
 pub fn memory() -> Memory {
-    match std::env::var("WORKTREES_GUARD_PROBE").ok().filter(|s| !s.is_empty()) {
+    match crate::envname::var("RIVERPUP_GUARD_PROBE").ok().filter(|s| !s.is_empty()) {
         Some(v) if v == "off" => Memory::default(),
         Some(path) => std::fs::read_to_string(path)
             .ok()
@@ -640,7 +640,7 @@ pub fn with_limit(text: &str, key: &LimitKey, n: Option<u32>) -> Result<String, 
 }
 
 /// The machine-wide launch lock: an exclusive flock on
-/// `$XDG_STATE_HOME/worktrees/launch.lock`, held by the caller from the count
+/// `$XDG_STATE_HOME/riverpup/launch.lock`, held by the caller from the count
 /// that decides until its session exists — never across a network probe.
 /// `on_wait` is told when another launch holds it, so a stuck holder is not
 /// a silent stall for every launch on the machine. `None` when there is no

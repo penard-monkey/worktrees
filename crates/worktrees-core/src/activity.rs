@@ -207,10 +207,10 @@ pub fn wait_for_start(
     }
 }
 
-/// The wait a launch gives Codex to start (`WORKTREES_LAUNCH_WAIT_MS` overrides;
+/// The wait a launch gives Codex to start (`RIVERPUP_LAUNCH_WAIT_MS` overrides;
 /// 0 turns it off, which the bats suite does: its agents are fakes).
 pub fn launch_wait_ms() -> u64 {
-    std::env::var("WORKTREES_LAUNCH_WAIT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(6000)
+    crate::envname::var("RIVERPUP_LAUNCH_WAIT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(6000)
 }
 
 /// Watch a Codex lane just launched in `path` (at `since_ms`, epoch

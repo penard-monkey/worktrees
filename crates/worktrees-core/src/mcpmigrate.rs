@@ -39,7 +39,13 @@ pub fn plan(claude: &Value, codex: &toml::Value) -> Vec<Row> {
     let target = serde_json::to_value(codex).unwrap_or(Value::Null);
     servers
         .iter()
-        .filter(|(name, _)| name.as_str() != "worktrees")
+        // Ours is set up in Codex by `codexmcp`, never copied: under its name,
+        // or any name a user gave a server that runs ours. Worktrees' server
+        // is not copied either: `riverpup migrate` replaces it.
+        .filter(|(name, entry)| {
+            ![crate::mcpsetup::SERVER_KEY, crate::mcpsetup::WORKTREES_SERVER_KEY].contains(&name.as_str())
+                && !crate::mcpsetup::is_ours(entry)
+        })
         .map(|(name, entry)| {
             let transport = entry
                 .get("type")
@@ -602,7 +608,12 @@ mod tests {
     #[test]
     fn worktrees_and_project_scope_excluded() {
         let r = rows(
-            json!({"mcpServers":{"worktrees":{"command":"worktrees"},"demo":{"command":"echo"}},"projects":{"/repo":{"mcpServers":{"local":{"command":"echo"}}}}}),
+            json!({"mcpServers":{
+                "worktrees":{"command":"worktrees"},
+                "riverpup":{"command":"riverpup"},
+                "wt":{"command":"/x/riverpup","args":["mcp","--mutations"]},
+                "demo":{"command":"echo"}
+            },"projects":{"/repo":{"mcpServers":{"local":{"command":"echo"}}}}}),
             "",
         );
         assert_eq!(r.len(), 1);

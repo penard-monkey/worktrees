@@ -213,8 +213,8 @@ JSON
 # this is the user config the binary reads — never the developer's real one.
 
 quota_cfg() {
-  mkdir -p "$HOME/.config/worktrees"
-  printf '%s\n' "[quota]" "$@" > "$HOME/.config/worktrees/config.toml"
+  mkdir -p "$HOME/.config/riverpup"
+  printf '%s\n' "[quota]" "$@" > "$HOME/.config/riverpup/config.toml"
 }
 
 # Claude's weekly window at $1 percent, severity $2.
@@ -249,7 +249,7 @@ JSON
   [[ "$output" == *"92% of its Weekly window"* ]]
   [[ "$output" == *"the user's limit: 90% of a weekly window"* ]]
   [[ "$output" == *"Settings → Agent policy → Usage limits"* ]]
-  [[ "$output" == *'`[quota]` in ~/.config/worktrees/config.toml'* ]]
+  [[ "$output" == *'`[quota]` in ~/.config/riverpup/config.toml'* ]]
   [[ "$output" == *"worktrees open feat-wk92 --force"* ]]
 }
 
@@ -274,7 +274,7 @@ JSON
   weekly_fixture 92 warning
   run_wt new feat-remedy --brief "do x"
   [ "$status" -eq 5 ]
-  [[ "$output" == *'`[quota]` in ~/.config/worktrees/config.toml'* ]]
+  [[ "$output" == *'`[quota]` in ~/.config/riverpup/config.toml'* ]]
   quota_cfg "weekly_warn_pct = 95"
   run_wt open feat-remedy
   [ "$status" -eq 0 ]
@@ -299,12 +299,12 @@ JSON
 
 @test "quota policy: under XDG_CONFIG_HOME the refusal names the file actually read" {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf '[quota]\nweekly_warn_pct = 90\n' > "$XDG_CONFIG_HOME/worktrees/config.toml"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf '[quota]\nweekly_warn_pct = 90\n' > "$XDG_CONFIG_HOME/riverpup/config.toml"
   weekly_fixture 92 normal
   run_wt new feat-xdg
   [ "$status" -eq 5 ]
   [[ "$output" == *"the user's limit: 90%"* ]]
-  [[ "$output" == *"\`[quota]\` in $XDG_CONFIG_HOME/worktrees/config.toml"* ]]
-  [[ "$output" != *"~/.config/worktrees/config.toml"* ]]
+  [[ "$output" == *"\`[quota]\` in $XDG_CONFIG_HOME/riverpup/config.toml"* ]]
+  [[ "$output" != *"~/.config/riverpup/config.toml"* ]]
 }

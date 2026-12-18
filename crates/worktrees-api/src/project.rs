@@ -733,7 +733,7 @@ pub fn agent_guidance_status() -> Result<worktrees_core::guidance::Status, Strin
     Ok(worktrees_core::guidance::status())
 }
 
-/// Write the two toggles to `~/.config/worktrees/agent-guidance.json` — a
+/// Write the two toggles to `~/.config/riverpup/agent-guidance.json` — a
 /// worktrees-owned file every launcher reads (the CLI and MCP-launched lanes
 /// too, which an in-process override would never reach) — and return the
 /// status as it now stands.
@@ -749,7 +749,7 @@ pub fn set_agent_guidance(enabled: bool, guard: bool) -> Result<worktrees_core::
 }
 
 /// Save the user's own text for the worktrees skill (`text`), or go back to the
-/// default (`None`). Written to `~/.config/worktrees/guidance/` with a record
+/// default (`None`). Written to `~/.config/riverpup/guidance/` with a record
 /// of the shipped default it was based on — the CLI and MCP-launched lanes read
 /// the same file — and the status returned as it now stands. Saving the edit
 /// you already have re-bases it on this build's default ("keep mine").

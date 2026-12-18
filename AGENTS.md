@@ -25,6 +25,20 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `<prefix>-<slug>` with `.` → `-`.
 - One version source: workspace `Cargo.toml`. The app crate + tauri.conf
   inherit it; `test/misc.bats` asserts the binary against it.
+- **Riverpup (1.0) is a separate app from Worktrees**
+  (`docs/proposals/riverpup-standalone.md`). The CLI is `riverpup` and there
+  is no `worktrees` command; the help never names one. Riverpup never reads,
+  moves or links a Worktrees folder: only `riverpup migrate`
+  (`worktrees_core::wtmigrate`) reads them, and it copies. Find a folder
+  through `userdirs::config_root`/`cache_root`/`data_root`/`state_root`,
+  never by joining a name. Read a variable through `worktrees_core::envname`
+  (`RIVERPUP_X`, then `WORKTREES_X` until 1.10.0), never `std::env::var`.
+  Riverpup's serve refuses to start beside a Worktrees serve of the same
+  account on the same tmux server. The updater manifest is
+  `riverpup-latest.json` (`ops::UPDATER_MANIFEST`): a release that carried
+  `latest.json` would be installed by Worktrees 0.62.0 over `worktrees.app`.
+  Wire and crypto names (`EXPORTER-worktrees-*`, `_worktrees._tcp`,
+  `worktrees-pair:v1`) and the rules markers never change.
 - **Agents (since #183): project → place = a WORKSTREAM → agent = a claude
   session launched against a brief.** The brief is `.planning/brief.md` in
   the worktree (`ops::BRIEF_PATH`); claude opens on the fixed
@@ -34,7 +48,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   bus, we do not build one. `worktrees_core::agent` reads
   `~/.claude/sessions/<pid>.json` for BOTH the nav dots and MCP `place_status`;
   keep them on that one reader. The orchestrator is `(main)`'s claude; one
-  user-scope `claude mcp add -s user worktrees -- worktrees mcp --mutations`
+  user-scope `claude mcp add -s user riverpup -- riverpup mcp --mutations`
   serves every repo (cwd discovery), and a PROFILE needs
   `worktrees_mcp_mutations` or its injected server is read-only.
   Across PROVIDERS the bus is the MCP message log (`worktrees_core::messages`,
@@ -591,7 +605,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   never does (hostpolicy-check.mjs) — a serve that skipped it launched lanes
   under the default the file overrides. `<config_dir>/serve.json` (0600,
   rewritten per launch) is how a client finds the port and the token; the log
-  is `~/.cache/worktrees/serve.log`, 0600 as well (re-tightened on every
+  is `~/.cache/riverpup/serve.log`, 0600 as well (re-tightened on every
   write, and after its rotation, which is a `rename` and keeps the mode it
   found), version on the first line. What reached the socket goes to
   `<config_dir>/audit.jsonl` (Phase 2 §5, `serve/audit.rs`): hash-chained,
@@ -1091,7 +1105,7 @@ crate *after* the release build and `make test` happily green-lights the OLD
 binary; the same goes for the `ls --json` diff below, which then compares the
 shipped binary against another copy of itself. Both read `target/release`, and
 neither notices it predates the change. Rebuild, then confirm before believing a
-result: `[ target/release/worktrees -nt crates/worktrees-core/src/store.rs ]`.
+result: `[ target/release/riverpup -nt crates/worktrees-core/src/store.rs ]`.
 (The app bundle's CLI sidecar no longer touches that file: tauri's
 `externalBin`, which it briefly used, made tauri-build copy the staged CLI ONTO
 `target/release/worktrees` with a fresh mtime — see Release, step 4.) Its
@@ -1191,8 +1205,9 @@ as pre-existing. One was called pre-existing that way while it was a real
 regression on the branch (#367). Compare against `main` from the same directory
 CI uses before calling anything pre-existing.
 
-**A lane's shell carries `WORKTREES_VIEWER_JS`, and two gate tests refuse to
-run under it.** The desktop app sets that variable when it starts serve, so
+**A lane's shell carries `RIVERPUP_VIEWER_JS` (`WORKTREES_VIEWER_JS` from an
+app before 1.0), and two gate tests refuse to run under either.** The desktop
+app sets that variable when it starts serve, so
 every tmux pane the app launches inherits it, every lane included. Two tests
 decide the very question it answers, whether a serve with NO bundle refuses
 `open_docs_viewer` in clear words, and they panic rather than pass for the
@@ -1200,7 +1215,7 @@ wrong reason: `open_docs_viewer_without_a_bundle_is_a_clear_refusal` in
 `cargo test -p worktrees-cli` and `a_build_with_no_viewer_bundle_refuses_the_open`
 in `cargo test -p worktrees-api`. One red test in each suite, the same on every
 lane, with the branch innocent. Run those two gates as
-`env -u WORKTREES_VIEWER_JS cargo test -p …` (seen on 2026-10-22, 2026-11-01
+`env -u RIVERPUP_VIEWER_JS -u WORKTREES_VIEWER_JS cargo test -p …` (seen on 2026-10-22, 2026-11-01
 and 2026-11-12 before this note was written).
 
 **bats helpers run under macOS `/bin/bash` 3.2 on the macos runner.** A
@@ -1254,7 +1269,8 @@ dies mid-way inside a command substitution, leaving the caller with "".
 
 **The project registry is the USER's, and a test's config dir does not
 isolate it.** `worktrees_core::registry` is
-`$XDG_CONFIG_HOME/worktrees/projects.json`, shared by the CLI and every
+`$XDG_CONFIG_HOME/riverpup/projects.json` (`…/worktrees` before 1.0, now a
+link to it), shared by the CLI and every
 engine. Serve's `--config-dir` and a test's temp `Ctx` isolate ui-state, the
 rings and serve.json, NOT the registry. The same holds for the rest of that
 directory: `planning.json`, `skills.json`, `agent-guidance.json` and
@@ -1548,7 +1564,8 @@ nothing. The survey took ten minutes; do it before the parser, not after.
 Folding three git calls into one `status --porcelain=v2` silently changed
 `upstream` for one worktree — v2 reports the CONFIGURED upstream, `rev-parse
 @{u}` reported only one that RESOLVES. Neither bats nor the 205 unit tests
-covered it; only the output diff did. `~/.local/bin/worktrees` is the last
+covered it; only the output diff did. `~/.local/bin/riverpup` (`worktrees`
+before 1.0) is the last
 release, so it is the reference.
 
 **Counting subprocesses: shim the CLI, never the app.** Wrap `git`/`tmux`/
@@ -1633,7 +1650,7 @@ missing list never blocks. `effort` rides `-c model_reasoning_effort=` per
 launch (never config) and is checked against the model's levels. (2) **A
 failed turn is `codex::Turn::Failed`** (`task_complete.error`), not `Done`:
 the launch waits about 6 s (`activity::wait_for_start`,
-`WORKTREES_LAUNCH_WAIT_MS`; bats sets 0) and answers with Codex's message,
+`RIVERPUP_LAUNCH_WAIT_MS`; bats sets 0) and answers with Codex's message,
 `place_status`/`wait` say `failed:`, and a failed-only rollout is not a
 session (`codex::only_failed`), so the brief is sent again. The error CODE is
 a refinement only: `modelNotFound` did not exist in 0.160.1. (3) `codex
@@ -1680,7 +1697,7 @@ captured), and approvals. Five traps, all measured on 0.174.0:
   record is written AND where the helper reads it, catalog or none.
 - **`codex queue` messages run after a normal turn end but NOT after an
   interrupt**, which is one reason a busy send steers instead.
-- A lane started before this, or with `WORKTREES_CODEX_APPSERVER=0`, or whose
+- A lane started before this, or with `RIVERPUP_CODEX_APPSERVER=0`, or whose
   server died, is on the screen path, and every surface says so.
 
 **Codex lanes are trusted by an allowance, one `-c` per launch, and
@@ -2310,7 +2327,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   is not read, ROADMAP). It holds the shim's lines only: its `startup` line,
   `engine:` (find, start, adopt, replace, quit), the window, and the shim's own
   `[panic]`s. The ENGINE is serve, and every serve on the machine (the app's,
-  one started from the CLI, a sandbox's) writes `~/.cache/worktrees/serve.log`,
+  one started from the CLI, a sandbox's) writes `~/.cache/riverpup/serve.log`,
   a version line at each start; `grep '\[<pid>\]'` for one of them. That file
   has every command's work, the poll, the page's `log_event` lines (tagged
   `ui:`) and the engine's panics, and it is the one Settings → Logs shows
@@ -2430,9 +2447,9 @@ wait loop on it never ended and a sandbox app ran for two hours.
   execs the UNBUNDLED binary (`<worktree>/target/debug/app` — the workspace
   shares one target dir); LaunchServices records it with a NULL bundle id and
   the name `app`, which is also the executable name inside
-  `/Applications/worktrees.app`. So `tell application "worktrees"` resolves to
+  `/Applications/Riverpup.app`. So `tell application "Riverpup"` resolves to
   the app the user is sitting in, `tell application id
-  "net.casadelvalle.worktrees.sbx"` resolves to NOTHING (that id only exists on
+  "net.casadelvalle.riverpup.sbx"` resolves to NOTHING (that id only exists on
   a `tauri build` bundle), `tell process "app"` is a coin toss between the two,
   and a bare System Events `keystroke` goes to whatever window is frontmost —
   the one stray "x" this produced landed in the user's live session. The only
@@ -2440,7 +2457,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   worktree's path), prove it with `ps -o pid,command`, and quit it with `kill
   <pid>`. Do not script clicks or keys into it at all; the sandbox is for
   READING its own files (`~/Library/Application Support/
-  net.casadelvalle.worktrees.sbx/…`) and its app.log after using it by hand,
+  net.casadelvalle.riverpup.sbx/…`) and its app.log after using it by hand,
   and the mock harness is for everything that does not need real timing. If
   the sandbox is not running, stop — never fall back to whatever answers to a
   name.
@@ -2455,7 +2472,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   measure the wrong thing and conclude the feature is broken. Point `CARGO_HOME`
   and `RUSTUP_HOME` at the real ones or the build re-downloads the registry.
   Second gap, unrelated, and now CLOSED: `--app` moves the CONFIG dir to
-  `net.casadelvalle.worktrees.sbx`, and `app.log` used to go to the **plain**
+  `net.casadelvalle.riverpup.sbx`, and `app.log` used to go to the **plain**
   identifier regardless, so a sandbox wrote into your real app's log unless
   HOME was faked. `log_dir()` read `APP_IDENT`, a `const`; it reads a runtime
   `IDENT` now, set in `.setup()` from `app.config().identifier` — the same
@@ -2463,7 +2480,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   config dir already followed the override and the log did not. One line is
   still written under the default: the `startup v… PATH=…` line, emitted
   before any app handle exists to ask. serve.log is NOT isolated at all: it is
-  `$HOME/.cache/worktrees/serve.log` for every serve, so a sandbox's serve
+  `$HOME/.cache/riverpup/serve.log` for every serve, so a sandbox's serve
   writes into yours, told apart only by its pid. And a faked HOME does not
   isolate WebKit either: it keys storage on NSHomeDirectory, so a
   HOME-isolated run still writes the REAL `~/Library/{Caches,WebKit}/
@@ -2494,7 +2511,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   the real identifier, with an inherited `$TMUX` (any server), or with no
   private `TMUX_TMPDIR` (`/tmp` however it is spelled)
   (`app/src-tauri/src/devguard.rs`). The override is
-  `WORKTREES_DEV_ALLOW_REAL=1`. A hand-rolled drive that skips sandbox.sh
+  `RIVERPUP_DEV_ALLOW_REAL=1`. A hand-rolled drive that skips sandbox.sh
   needs `env -u TMUX TMUX_TMPDIR=<short dir>` and its own identifier, or it
   refuses. The dir must be SHORT: a Unix socket path over 104 bytes on macOS
   fails with "File name too long", which a scratchpad path under
@@ -2513,12 +2530,12 @@ wait loop on it never ended and a sandbox app ran for two hours.
   did not exist. Its state is readable afterwards — the config dir's
   `ui-state.json` shows which path was taken.
 - **Never run the bundle's binary to probe it.**
-  `target/release/bundle/macos/worktrees.app/Contents/MacOS/app --version` is the
+  `target/release/bundle/macos/Riverpup.app/Contents/MacOS/app --version` is the
   GUI entry point — it LAUNCHES a second instance instead of printing a version.
-  The file beside it, `Contents/MacOS/worktrees`, is the bundled CLI and DOES
+  The file beside it, `Contents/MacOS/riverpup`, is the bundled CLI and DOES
   answer `--version`; that is what `app/scripts/sidecar.sh check` probes. On
-  Linux the GUI is `usr/bin/worktrees-app` and the CLI
-  `usr/lib/worktrees/worktrees`, inside an AppImage or .deb that `sidecar.sh
+  Linux the GUI is `usr/bin/riverpup-app` and the CLI
+  `usr/lib/Riverpup/riverpup`, inside an AppImage or .deb that `sidecar.sh
   unpack` opens without running anything.
 - **An AppImage hands its AppDir to everything the app starts — unless the
   spawn goes through `worktrees_core::childenv`.** AppRun (AppImageKit's
@@ -2714,10 +2731,10 @@ wait loop on it never ended and a sandbox app ran for two hours.
    the updater asks for `<os>-<arch>-<installer>` first, so a .deb install
    gets a .deb (`pkexec dpkg -i`) and an AppImage rewrites itself.
    **Each app bundle carries the CLI for its own arch** — macOS
-   `Contents/MacOS/worktrees`, Linux `usr/lib/worktrees/worktrees` (`/usr/lib/…`
+   `Contents/MacOS/riverpup`, Linux `usr/lib/Riverpup/riverpup` (`/usr/lib/…`
    from a .deb, `$APPDIR/usr/lib/…` in an AppImage: both are
-   `resource_dir()/worktrees`) — a PRIVATE sidecar for the app (it starts
-   `worktrees serve` with it), never on PATH; install.sh is still how the CLI reaches
+   `resource_dir()/riverpup`) — a PRIVATE sidecar for the app (it starts
+   `riverpup serve` with it), never on PATH; install.sh is still how the CLI reaches
    PATH (ROADMAP, "Option A"). **Nor is it ever HANDED OUT**: running as
    serve, its `current_exe()` IS the bundle, and `profile::worktrees_bin()` —
    which every MCP entry (Claude, Codex, pi, kimi, a profile's), hook and pane
@@ -2749,8 +2766,10 @@ wait loop on it never ended and a sandbox app ran for two hours.
    in usr/bin. `--version` runs only on a native one; otherwise the version is
    read as data from stale.rs's marker. The AppImage's copy is not
    byte-identical to the build: linuxdeploy's patchelf adds `RUNPATH=$ORIGIN`.
-   The GUI is `worktrees-app` on Linux (`tauri.linux.conf.json`'s
-   `mainBinaryName`; a .deb would otherwise install `/usr/bin/app`). tmux and
+   The GUI is `riverpup-app` on Linux (`tauri.linux.conf.json`'s
+   `mainBinaryName`; a .deb would otherwise install `/usr/bin/app`). The .deb
+   also ships `/usr/bin/worktrees-app`, a wrapper that execs `riverpup-app`:
+   an older app's in-app update relaunches that path. tmux and
    git are never bundled: the .deb `Depends: tmux, git` and the AppImage, like
    the .app, uses the system's — release.yml asserts both.
 5. Users update from inside the app (Settings → Version: CLI + app buttons)
@@ -2807,7 +2826,7 @@ still escapes HOME, see `sandbox.sh` above), and stop everything by pid.
   measured — it needs a reset to provoke, and `tccutil reset` is the user's
   call. The denial is the app's because serve inherits the app's
   responsibility at spawn; serve learns the app's bundle id only from
-  `WORKTREES_RESPONSIBLE_APP` (`engine.rs`), and a serve started from a
+  `RIVERPUP_RESPONSIBLE_APP` (`engine.rs`), and a serve started from a
   terminal has none and names no app (`worktrees_api::macprivacy`). Do not
   try to prove attribution with `responsibility_get_pid_responsible_for_pid`:
   unprivileged and unsigned it answers "itself" for every pid, including a
@@ -2831,8 +2850,8 @@ tarballed into the session archive (see below). `_tmp/` is a user symlink
 ## Scratch files
 
 Screenshots, harness output, and other throwaway artifacts go in
-`~/.cache/worktrees/<project>/<worktree-name>/` (e.g.
-`~/.cache/worktrees/worktrees/ui-changes/`) — never the repo root.
+`~/.cache/riverpup/<project>/<worktree-name>/` (e.g.
+`~/.cache/riverpup/worktrees/ui-changes/`) — never the repo root.
 
 The Playwright MCP tools can't honour that directly: they refuse any path
 outside the repo ("outside allowed roots") and drop their own output in
@@ -2848,7 +2867,7 @@ the `/close-out` skill. It lives IN the repo at
 `worktrees rules status` says whether it is current. Do not hand-edit it — an
 edit makes it stop updating. This repo's paths, gates, index and branch naming
 live in `.claude/close-out.md`, which the skill reads; edit THAT file. Short
-version: scratch → `~/.cache/worktrees/…`, session summary + planning tarball
+version: scratch → `~/.cache/riverpup/…`, session summary + planning tarball
 → `docs/sessions/<date>-<slug>/` + a row in `docs/sessions/index.md`
 (committed), stragglers → `ROADMAP.md`, one squash-merged PR, then park the
 place on its own `<place>-next` idle base (place = worktree here; the notes

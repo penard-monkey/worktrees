@@ -34,6 +34,7 @@ pub mod diag;
 pub mod digest;
 pub mod diskusage;
 pub mod docs;
+pub mod envname;
 pub mod error;
 pub mod fetchpolicy;
 pub mod fsx;
@@ -115,6 +116,8 @@ pub mod pindir;
 pub mod wsfolder;
 pub mod wslock;
 pub mod ui;
+pub mod userdirs;
+pub mod wtmigrate;
 
 pub use error::{Result, WtError};
 pub use model::{LsJson, Place, TmuxSession, SCHEMA_VERSION};

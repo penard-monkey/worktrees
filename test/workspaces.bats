@@ -5,7 +5,7 @@ load 'helpers/common'
 
 setup() { common_setup; }
 
-WS() { echo "$HOME/.config/worktrees/workspaces.json"; }
+WS() { echo "$HOME/.config/riverpup/workspaces.json"; }
 
 mcp() {
   local extra="$1"; shift

@@ -10,7 +10,7 @@ import { useArmed } from "./useArmed";
 // a new identity every render, and this one owns a <textarea> the user types
 // prose into. Nested, it would drop focus on every keystroke.
 //
-// State lives in core (`~/.config/worktrees/profiles.json`), shared with the
+// State lives in core (`~/.config/riverpup/profiles.json`), shared with the
 // CLI — this panel never keeps its own copy, it re-reads after every write.
 
 export type Profile = {
@@ -292,8 +292,9 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
             Overridden <span className="upd-tag warn">env</span>
           </label>
           <div className="hint">
-            <code>WORKTREES_PROFILE={info.env_override}</code> is set in this app's environment, so it wins
-            over everything below. Unset it for these choices to take effect.
+            <code>RIVERPUP_PROFILE</code> (or the older <code>WORKTREES_PROFILE</code>) is set to{" "}
+            <code>{info.env_override}</code> in this app's environment, so it wins over everything below. Unset it
+            for these choices to take effect.
           </div>
         </section>
       ) : null}

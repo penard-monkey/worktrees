@@ -252,7 +252,7 @@ export function memoryMock(emit: Emit, nameOf: (id: unknown) => string, noteOf: 
   }
   const view = (id: string) => {
     const m = get(id);
-    const dir = `/Users/mock/.local/share/worktrees/workspaces/${id}/memory`;
+    const dir = `/Users/mock/.local/share/riverpup/workspaces/${id}/memory`;
     if (!m) return { made: false, dir, index: null, folders: [], count: 0, bytes: 0, skipped: [], truncated: false, last: null, commit_error: null };
     const ix = m.files.get("MEMORY.md");
     const by = new Map<string, ReturnType<typeof listed>[]>();

@@ -30,7 +30,7 @@ const pw = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const { chromium, webkit } = pw.chromium ? pw : pw.default;
 
 const base = process.env.HTMLIMG_URL ?? "http://localhost:1463";
-const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/worktrees/worktrees/feat-md-html-images");
+const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/riverpup/worktrees/feat-md-html-images");
 fs.mkdirSync(shots, { recursive: true });
 const only = process.argv.find((a) => a.startsWith("--engine="))?.slice(9);
 let failures = 0;

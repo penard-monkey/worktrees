@@ -4,11 +4,16 @@
 # commands. RUN_BASH picks the bash the CLI runs under (CI sets /bin/bash on
 # macOS = real 3.2).
 
-# Default: bin/worktrees (the shim → the Rust binary). Override WT_BIN to gate a
+# Default: bin/riverpup (the shim → the Rust binary). Override WT_BIN to gate a
 # different engine, e.g. WT_BIN=.../bin/worktrees.bash for the legacy bash CLI.
-WT_BIN="${WT_BIN:-$BATS_TEST_DIRNAME/../bin/worktrees}"
+WT_BIN="${WT_BIN:-$BATS_TEST_DIRNAME/../bin/riverpup}"
 
 common_setup() {
+  # The suite sets the old spellings (WORKTREES_*), which is how it covers
+  # their fallback (envname.rs). A RIVERPUP_* one from the caller's shell
+  # would outrank every one of them, so none comes in.
+  local v
+  for v in $(compgen -e | grep '^RIVERPUP_' || true); do unset "$v"; done
   export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME"
   export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
   git config --global user.email t@t
@@ -79,7 +84,7 @@ common_setup() {
   # writes into. Run from inside a Claude session, the first is the REAL repo;
   # inherited, it would aim every mcp test at the developer's checkout rather
   # than $REPO. CODEX_HOME is where rollouts are read from (activity).
-  unset WORKTREES_CLAUDE_CMD WORKTREES_AI_RESUME_ARG WORKTREES_PREFIX WORKTREES_NO_PROMPT XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME WORKTREES_PROFILE WORKTREES_SYNC_HUB WORKTREES_SYNC_VOLUMES CLAUDE_PROJECTS WORKTREES_STATUS_NOW CLAUDE_PROJECT_DIR WORKTREES_MCP_PROVIDER CODEX_HOME KIMI_CODE_HOME WORKTREES_KIMI_BIN WORKTREES_KIMI_MCP WORKTREES_KIMI_OPENER_WAIT_MS WORKTREES_IDEAS_DIR WORKTREES_WORKSPACES_DIR WORKTREES_WORKSPACE_CHAT || true
+  unset WORKTREES_CLAUDE_CMD WORKTREES_AI_RESUME_ARG WORKTREES_PREFIX WORKTREES_NO_PROMPT XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME WORKTREES_PROFILE WORKTREES_SYNC_HUB WORKTREES_SYNC_VOLUMES CLAUDE_PROJECTS WORKTREES_STATUS_NOW CLAUDE_PROJECT_DIR WORKTREES_MCP_PROVIDER CODEX_HOME KIMI_CODE_HOME WORKTREES_KIMI_BIN WORKTREES_KIMI_MCP WORKTREES_KIMI_OPENER_WAIT_MS WORKTREES_IDEAS_DIR WORKTREES_WORKSPACES_DIR WORKTREES_WORKSPACE_CHAT CLAUDE_CONFIG_DIR || true
 
   # Per-launch agent guidance (guidance.rs) adds `--plugin-dir` / `--skill` /
   # `-c developer_instructions` to every claude, pi and codex launch in a
@@ -176,7 +181,7 @@ EOF
 }
 
 # Fake tmux: appends argv to $TMUX_LOG; session registry = files in $TMUX_STATE.
-# Covers exactly the tmux surface bin/worktrees uses. list-panes emits one row
+# Covers exactly the tmux surface bin/riverpup uses. list-panes emits one row
 # per session: name<TAB>cwd<TAB>cmd<TAB>pid<TAB>tty, where cmd comes from an
 # optional $TMUX_STATE/<session>.cmd file (tests write it to simulate a running
 # AI) and tty is /dev/tty-<session>.

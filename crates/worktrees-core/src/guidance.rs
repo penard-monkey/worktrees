@@ -237,23 +237,23 @@ impl Default for Settings {
     }
 }
 
-/// `~/.config/worktrees/agent-guidance.json` — worktrees-owned, written only
+/// `~/.config/riverpup/agent-guidance.json` — worktrees-owned, written only
 /// by [`save_settings`] (the app's toggle). Unknown keys are not kept: the
 /// file holds two booleans and nothing reads it but this module.
 pub fn settings_path() -> PathBuf {
     crate::profile::config_root_pub().join("agent-guidance.json")
 }
 
-/// The file, then `$WORKTREES_AGENT_GUIDANCE` (`off` / `on`) over `enabled`.
+/// The file, then `$RIVERPUP_AGENT_GUIDANCE` (`off` / `on`) over `enabled`.
 /// An unreadable or malformed file reads as the defaults: guidance on, guard
 /// off — the guard never turns itself on.
 pub fn settings() -> Settings {
     let file = std::fs::read_to_string(settings_path()).ok();
-    settings_from(file.as_deref(), std::env::var("WORKTREES_AGENT_GUIDANCE").ok().as_deref())
+    settings_from(file.as_deref(), crate::envname::var("RIVERPUP_AGENT_GUIDANCE").ok().as_deref())
 }
 
 /// The variable `settings()` reads over the file's `enabled`.
-pub const GUIDANCE_ENV: &str = "WORKTREES_AGENT_GUIDANCE";
+pub const GUIDANCE_ENV: &str = "RIVERPUP_AGENT_GUIDANCE";
 
 /// What decided `settings().enabled`: the variable (`on`/`off`) OUTRANKS the
 /// file, so a Settings switch cannot move it while it is set — the one of the
@@ -296,7 +296,7 @@ pub fn save_settings(s: &Settings) -> Result<(), String> {
 // ── the user's edit of the skill ────────────────────────────────────────────
 
 /// Where the user's own copy of the skill lives:
-/// `~/.config/worktrees/guidance/` — the user tier, beside the settings file.
+/// `~/.config/riverpup/guidance/` — the user tier, beside the settings file.
 /// Never a repository (ADR 0001: a clone must not supply agent instructions
 /// this way) and never `ui-state.json` (the frontend writes that whole).
 ///
@@ -587,7 +587,7 @@ pub fn merge_edit() -> Result<Merged, String> {
 // ── per-launch files ────────────────────────────────────────────────────────
 
 /// The materialised per-launch files, in one directory named by a hash of
-/// their content (`$XDG_DATA_HOME/worktrees/agent/<hash>/`). Content-addressed
+/// their content (`$XDG_DATA_HOME/riverpup/agent/<hash>/`). Content-addressed
 /// so a running session's `--plugin-dir` never changes under it: a new text,
 /// or a moved worktrees binary in the guard's hook, is a new directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -604,10 +604,9 @@ pub struct Materialized {
     pub claude_guard_plugin: Option<PathBuf>,
 }
 
-/// `$XDG_DATA_HOME/worktrees` (the skill store's parent).
+/// `$XDG_DATA_HOME/riverpup` (the skill store's parent).
 pub fn data_root() -> PathBuf {
-    let store = crate::profile::skills_store_root();
-    store.parent().map(Path::to_path_buf).unwrap_or(store)
+    crate::userdirs::data_root()
 }
 
 /// The per-launch files for the skill agents get now ([`effective_skill`]):
@@ -926,7 +925,7 @@ pub fn newest(entries: &[CodexEntry]) -> Option<&CodexEntry> {
     entries.iter().max_by_key(|e| e.at)
 }
 
-/// `$XDG_STATE_HOME/worktrees/codex-instructions.json` — machine-generated,
+/// `$XDG_STATE_HOME/riverpup/codex-instructions.json` — machine-generated,
 /// safely deletable.
 fn codex_cache_path() -> Option<PathBuf> {
     crate::init::state_dir().map(|d| d.join("codex-instructions.json"))
@@ -1386,7 +1385,7 @@ mod tests {
     #[test]
     fn the_variable_outranks_the_file_for_enabled_and_says_so() {
         use crate::config::{EnvVar, Source};
-        let ev = |v: &str| Some(EnvVar { name: GUIDANCE_ENV, value: v.into() });
+        let ev = |v: &str| Some(EnvVar { name: GUIDANCE_ENV.into(), value: v.into() });
         let file = Some(r#"{"enabled": true, "guard": false}"#);
         assert_eq!(enabled_origin_from(file, ev("off")).source, Source::Env);
         assert!(!settings_from(file, Some("off")).enabled, "the origin names what settings_from applies");

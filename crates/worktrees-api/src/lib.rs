@@ -191,12 +191,12 @@ pub struct Ctx {
     /// `None` is the engine's own work. Set only through [`Ctx::acting_for`].
     acting: Arc<Option<worktrees_core::store::LaunchedBy>>,
     /// The ideas folder this engine serves (`worktrees_core::ideas::dir()` at
-    /// start, so `WORKTREES_IDEAS_DIR` moves it for a spawned engine). A test
+    /// start, so `RIVERPUP_IDEAS_DIR` moves it for a spawned engine). A test
     /// that runs the engine in-process moves it with [`Ctx::with_ideas_dir`],
     /// never with `set_var`.
     ideas_dir: Arc<PathBuf>,
     /// The folder of the workspaces' own folders (`worktrees_core::wsfolder::
-    /// root()` at start, so `WORKTREES_WORKSPACES_DIR` moves it for a spawned
+    /// root()` at start, so `RIVERPUP_WORKSPACES_DIR` moves it for a spawned
     /// engine). A test moves it with [`Ctx::with_workspaces_dir`].
     workspaces_dir: Arc<PathBuf>,
     /// The chats folding into a workspace's memory (`workspacefolds`). One

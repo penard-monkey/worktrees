@@ -117,7 +117,7 @@ pub fn uri_for(places: &[PlaceRef], slug: &str) -> Option<String> {
     uri_map(places).into_iter().find(|(_, p)| p.slug == slug).map(|(u, _)| u)
 }
 
-/// The name the worktrees MCP server is registered under in this user's
+/// The name the Riverpup MCP server is registered under in this user's
 /// `~/.claude.json`, if it is there.
 ///
 /// Delegates to `mcpsetup::our_key`, which is the judgement the setup wizard's
@@ -170,7 +170,7 @@ pub fn server_name_for(
 
     let Some(pid) = stamped else {
         return user_scope().ok_or_else(|| {
-            "that session has no worktrees MCP server \u{2014} add one from Settings \u{2192} Claude"
+            "that session has no Riverpup MCP server \u{2014} add one from Settings \u{2192} Claude"
                 .to_string()
         });
     };
@@ -188,11 +188,11 @@ pub fn server_name_for(
     }
     if p.inherit_global_mcp {
         return user_scope().ok_or_else(|| {
-            format!("profile '{}' does not provide the worktrees MCP server", p.name)
+            format!("profile '{}' does not provide the Riverpup MCP server", p.name)
         });
     }
     Err(format!(
-        "profile '{}' runs with --strict-mcp-config and no worktrees MCP server",
+        "profile '{}' runs with --strict-mcp-config and no Riverpup MCP server",
         p.name
     ))
 }
@@ -360,15 +360,20 @@ mod tests {
     fn the_server_name_is_found_by_command_not_by_key() {
         let j = serde_json::json!({ "mcpServers": {
             "other": { "command": "/usr/bin/something", "args": ["mcp"] },
-            "wt":    { "command": "/Users/x/.local/bin/worktrees", "args": ["mcp", "--mutations"] },
+            "wt":    { "command": "/Users/x/.local/bin/riverpup", "args": ["mcp", "--mutations"] },
         }});
         assert_eq!(server_name_in(&j).as_deref(), Some("wt"), "a renamed server is still ours");
 
-        // `worktrees` the binary, but not the MCP subcommand.
+        // `riverpup` the binary, but not the MCP subcommand.
         let not_mcp = serde_json::json!({ "mcpServers": {
-            "x": { "command": "/usr/local/bin/worktrees", "args": ["ls"] },
+            "x": { "command": "/usr/local/bin/riverpup", "args": ["ls"] },
         }});
         assert_eq!(server_name_in(&not_mcp), None);
+        // Worktrees' server is another program's, under any key.
+        let worktrees = serde_json::json!({ "mcpServers": {
+            "worktrees": { "command": "/Users/x/.local/bin/worktrees", "args": ["mcp", "--mutations"] },
+        }});
+        assert_eq!(server_name_in(&worktrees), None);
         assert_eq!(server_name_in(&serde_json::json!({})), None);
         assert_eq!(server_name_in(&serde_json::Value::Null), None);
     }
@@ -387,7 +392,7 @@ mod tests {
         std::fs::write(
             &user,
             serde_json::json!({ "mcpServers": {
-                "wt": { "command": "/Users/x/.local/bin/worktrees", "args": ["mcp"] }
+                "wt": { "command": "/Users/x/.local/bin/riverpup", "args": ["mcp"] }
             }})
             .to_string(),
         )
@@ -413,10 +418,10 @@ mod tests {
     #[test]
     fn a_mention_is_shaped_the_way_the_client_parses_it() {
         let m = mention(DEFAULT_SERVER, "place://bug-fixes");
-        assert_eq!(m, "@worktrees:place://bug-fixes");
+        assert_eq!(m, "@riverpup:place://bug-fixes");
         // The client splits on the FIRST colon: server, then the rest as uri.
         let (server, uri) = m[1..].split_once(':').expect("a mention carries a colon");
-        assert_eq!(server, "worktrees");
+        assert_eq!(server, "riverpup");
         assert_eq!(uri, "place://bug-fixes");
         assert!(!m.contains(char::is_whitespace), "whitespace would end the token");
     }

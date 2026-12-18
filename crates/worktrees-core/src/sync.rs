@@ -10,7 +10,7 @@
 //! it is DATA: `deny_unknown_fields` turns any command-shaped key into a hard
 //! parse error, and the one free string it carries (`hint`) is printed, never
 //! executed. What DOES run on `pull --install` comes from the user's own
-//! `~/.config/worktrees/config.toml`, the same tier as `ai_cmd`/`post_create`.
+//! `~/.config/riverpup/config.toml`, the same tier as `ai_cmd`/`post_create`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -109,11 +109,11 @@ fn rsync_version(path: &str) -> Option<String> {
 
 fn find_rsync() -> Result<Rsync, String> {
     let mut cands: Vec<String> = Vec::new();
-    // `$WORKTREES_RSYNC` pins the binary. The bats suite points it at its fake
+    // `$RIVERPUP_RSYNC` pins the binary. The bats suite points it at its fake
     // shim, because /opt/homebrew/bin/rsync EXISTS on a developer's Mac and is
     // v3 — it would win outright over a PATH shim, and the suite would then run
     // `--delete` against real directories.
-    if let Ok(p) = std::env::var("WORKTREES_RSYNC") {
+    if let Ok(p) = crate::envname::var("RIVERPUP_RSYNC") {
         if !p.is_empty() {
             cands.push(p);
         }
@@ -130,12 +130,12 @@ fn find_rsync() -> Result<Rsync, String> {
     let probed: Vec<(String, Option<String>)> =
         cands.into_iter().map(|c| { let v = rsync_version(&c); (c, v) }).collect();
     pick_rsync_from(&probed)
-        .ok_or_else(|| "no rsync found (install rsync, or set $WORKTREES_RSYNC)".to_string())
+        .ok_or_else(|| "no rsync found (install rsync, or set $RIVERPUP_RSYNC)".to_string())
 }
 
 // ── hub resolution ───────────────────────────────────────────────────────────
 
-/// flag > `$WORKTREES_SYNC_HUB` > `[sync] hub` > the chosen hub
+/// flag > `$RIVERPUP_SYNC_HUB` > `[sync] hub` > the chosen hub
 /// (`sync-hubs.json`, `synchub`) > exactly one REMOVABLE volume.
 ///
 /// A chosen hub that is not mounted is an error naming it: the user picked
@@ -164,10 +164,10 @@ fn resolve_hub(
     Ok(p)
 }
 
-/// `$WORKTREES_SYNC_HUB`, else `[sync] hub` — the two settings that outrank a
+/// `$RIVERPUP_SYNC_HUB`, else `[sync] hub` — the two settings that outrank a
 /// choice made in the app.
 pub fn configured_hub(cfg: &SyncCfg) -> Option<PathBuf> {
-    if let Ok(v) = std::env::var("WORKTREES_SYNC_HUB") {
+    if let Ok(v) = crate::envname::var("RIVERPUP_SYNC_HUB") {
         if !v.is_empty() {
             return Some(PathBuf::from(v));
         }
@@ -1091,7 +1091,7 @@ fn parse_opts(
 }
 
 fn json_mode(flag: bool) -> bool {
-    flag || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1")
+    flag || crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1")
 }
 
 // ── the command ──────────────────────────────────────────────────────────────
@@ -1558,7 +1558,7 @@ fn after_pull(
             return;
         }
         ui.warn(&format!(
-            "no rebuild registered for '{name}' — add [sync.projects.{name}] install to ~/.config/worktrees/config.toml"
+            "no rebuild registered for '{name}' — add [sync.projects.{name}] install to ~/.config/riverpup/config.toml"
         ));
     }
     if quiet {
@@ -1918,7 +1918,7 @@ pub enum SyncSource {
 pub struct SyncRequest {
     pub source: SyncSource,
     pub direction: SyncDirection,
-    /// `None` = the normal chain (`$WORKTREES_SYNC_HUB` → `[sync] hub` → autodetect).
+    /// `None` = the normal chain (`$RIVERPUP_SYNC_HUB` → `[sync] hub` → autodetect).
     pub hub: Option<String>,
     /// `None` = the user's `[sync] with_sessions` default.
     pub with_sessions: Option<bool>,
@@ -2441,7 +2441,8 @@ fn cmd_hubs(ui: &mut dyn Ui, args: &[String]) -> i32 {
         ));
     }
     if configured.is_some() {
-        ui.info("  [sync] hub / $WORKTREES_SYNC_HUB is set and outranks the chosen hub");
+        let env = crate::envname::which("RIVERPUP_SYNC_HUB").unwrap_or_else(|| "RIVERPUP_SYNC_HUB".into());
+        ui.info(&format!("  [sync] hub / ${env} is set and outranks the chosen hub"));
     }
     0
 }

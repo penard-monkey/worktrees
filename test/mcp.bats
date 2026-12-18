@@ -26,7 +26,7 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
   mcp "" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
   [ "$status" -eq 0 ]
   [[ "$output" == *'"protocolVersion":"2025-06-18"'* ]]
-  [[ "$output" == *'"name":"worktrees"'* ]]
+  grep -qF '"name":"riverpup"' <<<"$output"
 }
 
 @test "an unknown protocol version falls back to ours rather than failing" {
@@ -95,16 +95,16 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
   [[ "$output" == *'"isError":false'* ]]
   # The ask has to actually reach the inbox — a tool that reports success and
   # queues nothing is the failure this test exists for.
-  run bash -c "cat '$HOME'/.cache/worktrees/inbox/*.json"
+  run bash -c "cat '$HOME'/.cache/riverpup/inbox/*.json"
   [ "$status" -eq 0 ]
   [[ "$output" == *CLAUDE.md* ]]
 
   # A path that RESOLVES outside the pinned repo is refused, and queues nothing.
-  rm -f "$HOME"/.cache/worktrees/inbox/*.json
+  rm -f "$HOME"/.cache/riverpup/inbox/*.json
   mcp --mutations '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"show_doc","arguments":{"path":"/etc/hosts"}}}'
   [[ "$output" == *'"isError":true'* ]]
   [[ "$output" == *"outside this repository"* ]]
-  run bash -c "ls '$HOME'/.cache/worktrees/inbox/*.json 2>/dev/null | wc -l"
+  run bash -c "ls '$HOME'/.cache/riverpup/inbox/*.json 2>/dev/null | wc -l"
   [[ "$output" == *0* ]]
 }
 
@@ -115,11 +115,11 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
   run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt:2"
   [ "$status" -eq 0 ]
   [[ "$output" == *"at line 2"* ]]
-  run bash -c "cat '$HOME'/.cache/worktrees/inbox/*.json"
+  run bash -c "cat '$HOME'/.cache/riverpup/inbox/*.json"
   [[ "$output" == *'"line":2'* ]]
   [[ "$output" == *notes.txt\"* ]]
 
-  rm -f "$HOME"/.cache/worktrees/inbox/*.json
+  rm -f "$HOME"/.cache/riverpup/inbox/*.json
   run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt --line 0"
   [ "$status" -ne 0 ]
   [[ "$output" == *"1-based"* ]]
@@ -547,8 +547,8 @@ ws_fixture() {
   export WORKTREES_WORKSPACES_DIR="$BATS_TEST_TMPDIR/workspaces"
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/cfg"
   export WORKTREES_IDEAS_DIR="$BATS_TEST_TMPDIR/ideas"
-  mkdir -p "$WORKTREES_WORKSPACES_DIR/$WS_ID" "$WORKTREES_WORKSPACES_DIR/.engine/$WS_ID" "$XDG_CONFIG_HOME/worktrees"
-  printf '{"version":1,"workspaces":[{"id":"%s","name":"Home","projects":[]}]}\n' "$WS_ID" > "$XDG_CONFIG_HOME/worktrees/workspaces.json"
+  mkdir -p "$WORKTREES_WORKSPACES_DIR/$WS_ID" "$WORKTREES_WORKSPACES_DIR/.engine/$WS_ID" "$XDG_CONFIG_HOME/riverpup"
+  printf '{"version":1,"workspaces":[{"id":"%s","name":"Home","projects":[]}]}\n' "$WS_ID" > "$XDG_CONFIG_HOME/riverpup/workspaces.json"
   printf '{"conversations":[{"id":"%s","harness":"claude","session_id":"6f1c3a52-6d1e-4b3e-9c55-0a2c0e6b7d11","title":"Chat 1","started":"2026-11-25T10:00:00Z"}]}\n' "$WS_CONV" > "$WORKTREES_WORKSPACES_DIR/.engine/$WS_ID/chats.json"
   printf '%s\n' \
     '{"jsonrpc":"2.0","id":1,"method":"initialize"}' \
@@ -611,7 +611,7 @@ for l in sys.stdin:
   [[ "$output" == *'"user":null'* ]]
   [[ "$output" == *'"found_in":[]'* ]]
   # The command is always spelled out, so the UI (and a human) can run it by hand.
-  [[ "$output" == *'claude mcp add -s user worktrees --'* ]]
+  grep -qF 'claude mcp add -s user riverpup --' <<<"$output"
 }
 
 # ── automations (removed) ────────────────────────────────────────────────────
@@ -631,11 +631,15 @@ for l in sys.stdin:
 @test "mcp --status --ai codex reads Codex configuration independently" {
   local codex_home="$BATS_TEST_TMPDIR/codex-home"
   mkdir -p "$codex_home"
-  printf '[mcp_servers.worktrees]\ncommand = "%s"\nargs = ["mcp", "--mutations"]\n' "$WT_BIN" > "$codex_home/config.toml"
+  printf '[mcp_servers.riverpup]\ncommand = "%s"\nargs = ["mcp", "--mutations"]\n' "$WT_BIN" > "$codex_home/config.toml"
   run env CODEX_HOME="$codex_home" "$WT_BIN" mcp --status --ai codex --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"state":"installed"'* ]]
-  [[ "$output" == *'"mutations":true'* ]]
+  grep -qF '"state":"installed"' <<<"$output"
+  grep -qF '"mutations":true' <<<"$output"
+  # Worktrees' server is another program's: Riverpup's is not installed.
+  printf '[mcp_servers.worktrees]\ncommand = "%s"\nargs = ["mcp", "--mutations"]\n' "$WT_BIN" > "$codex_home/config.toml"
+  run env CODEX_HOME="$codex_home" "$WT_BIN" mcp --status --ai codex --json
+  grep -qF '"state":"absent"' <<<"$output"
 }
 
 @test "mcp --status --ai pi reads pi's mcp.json, never runs pi mcp list" {
@@ -646,11 +650,11 @@ for l in sys.stdin:
   run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" "$WT_BIN" mcp --status --ai pi --json
   [ "$status" -eq 1 ]
   [[ "$output" == *'"state":"absent"'* ]]
-  printf '{"mcpServers":{"worktrees":{"command":"%s","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}' "$WT_BIN" > "$agent/mcp.json"
+  printf '{"mcpServers":{"riverpup":{"command":"%s","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}' "$WT_BIN" > "$agent/mcp.json"
   run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" "$WT_BIN" mcp --status --ai pi --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"state":"installed"'* ]]
-  [[ "$output" == *'"exposure":"direct"'* ]]
+  grep -qF '"state":"installed"' <<<"$output"
+  grep -qF '"exposure":"direct"' <<<"$output"
   [ ! -e "$bin/calls" ]
 }
 
@@ -664,14 +668,14 @@ for l in sys.stdin:
 echo "$PI_CODING_AGENT_DIR :: $*" >> "$(dirname "$0")/calls"
 [ "$1 $2" = "mcp add" ] || exit 0
 wt="$9"
-printf '{"mcpServers":{"worktrees":{"command":"%s","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}' "$wt" > "$PI_CODING_AGENT_DIR/mcp.json"
+printf '{"mcpServers":{"riverpup":{"command":"%s","args":["mcp","--mutations"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}' "$wt" > "$PI_CODING_AGENT_DIR/mcp.json"
 SH
   chmod +x "$bin/pi"
   run env PI_CODING_AGENT_DIR="$agent" WORKTREES_PI_BIN="$bin/pi" WORKTREES_CLI_BIN="$WT_BIN" "$WT_BIN" mcp --install --ai pi --json
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"state":"installed"'* ]]
-  grep -qF "$agent :: mcp add worktrees --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- $WT_BIN mcp --mutations" "$bin/calls"
-  ! grep -qE -- ' (-l|--local)( |$)' "$bin/calls"
+  grep -qF '"state":"installed"' <<<"$output"
+  grep -qF "$agent :: mcp add riverpup --env RIVERPUP_MCP_PROVIDER=pi --exposure direct -- $WT_BIN mcp --mutations" "$bin/calls"
+  ! grep -qE -- ' (-l|--local)( |$)' "$bin/calls" || false
 }
 
 @test "a pi client's server signs from its cwd even with CLAUDE_PROJECT_DIR set" {
@@ -908,8 +912,8 @@ print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) fo
 @test "a running MCP server reports a replaced binary without executing it" {
   local root
   root="$(cd "$(dirname "$WT_BIN")/.." && pwd)"
-  local binary="$root/target/release/worktrees"
-  [ -x "$binary" ] || binary="$root/target/debug/worktrees"
+  local binary="$root/target/release/riverpup"
+  [ -x "$binary" ] || binary="$root/target/debug/riverpup"
   run bash -c 'cd "$1" && python3 "$2/scripts/mcp-stale-check.py" "$3"' _ "$REPO" "$root" "$binary"
   [ "$status" -eq 0 ]
 }

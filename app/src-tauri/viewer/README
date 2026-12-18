@@ -4,7 +4,7 @@ It is NOT in this repository. `release.yml` builds it from `app/viewer/` and
 copies it here before the app bundle is made; a local build simply has no
 bundle, which is a supported state — the Docs tab lists, filters, reads and
 reveals every document without one, and only the "open in the browser" button
-needs it. Point `WORKTREES_VIEWER_JS` at a build of your own to work on the
+needs it. Point `RIVERPUP_VIEWER_JS` at a build of your own to work on the
 page (`pnpm -C app build:viewer` writes `app/viewer/dist/viewer.js`).
 
 This file is committed, and it is load-bearing. `tauri.conf.json` bundles

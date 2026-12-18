@@ -19,7 +19,7 @@
 //! for a CLI that answers [`HOOK_VERSION`] ([`hook_bin`], `guard_bin`'s rule).
 //!
 //! **What it saves is the user's command text and file contents,** so it is
-//! short-lived: `$XDG_STATE_HOME/worktrees/pending/<session id>.json`, 0600
+//! short-lived: `$XDG_STATE_HOME/riverpup/pending/<session id>.json`, 0600
 //! in a 0700 directory, written with `fsx::write_atomic`; at most [`KEEP`]
 //! records of at most [`MAX_INPUT`] bytes each and [`MAX_FILE`] in all;
 //! removed by Claude's SessionEnd, by `agent_prompt` once no prompt is on the
@@ -85,7 +85,7 @@ struct HookIn {
     cwd: Option<String>,
 }
 
-/// `$XDG_STATE_HOME/worktrees/pending`.
+/// `$XDG_STATE_HOME/riverpup/pending`.
 pub fn dir() -> Option<PathBuf> {
     Some(crate::init::state_dir()?.join("pending"))
 }
@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn a_permission_request_is_kept_whole_and_private_by_session() {
         let t = scratch("kept");
-        let dir = t.path().join("state/worktrees/pending");
+        let dir = t.path().join("state/riverpup/pending");
         record_in(&dir, hook_fx!("hook-edit.json"), 1_000).unwrap();
         let got = asked_in(&dir, SID);
         assert_eq!(got.len(), 1);

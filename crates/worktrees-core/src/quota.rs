@@ -448,7 +448,7 @@ pub fn until(resets_at: Option<i64>, now: i64) -> Option<String> {
 /// or `curl` — so every bats `new` took the allow path and "382/382 green"
 /// said nothing whatever about this gate. It also kept every CLI `new` paying
 /// for a real keychain read and a real GET.
-pub const PROBE_ENV: &str = "WORKTREES_USAGE_PROBE";
+pub const PROBE_ENV: &str = "RIVERPUP_USAGE_PROBE";
 
 /// `off` → no reading at all. A path → that JSON file IS the reading.
 #[derive(Debug, Clone, PartialEq)]
@@ -459,7 +459,7 @@ pub enum Probe {
 }
 
 pub fn probe() -> Probe {
-    match std::env::var(PROBE_ENV) {
+    match crate::envname::var(PROBE_ENV) {
         Err(_) => Probe::Live,
         Ok(v) if v.is_empty() => Probe::Live,
         Ok(v) if v == "off" => Probe::Off,
@@ -553,7 +553,7 @@ pub fn refusal(provider_label: &str, w: &Window, now: i64, others: &[&str], poli
 /// `Ok` even with no `claude` on PATH, and that is deliberate rather than an
 /// oversight to patch here: Claude is the default harness, and it is routinely
 /// reached through things a PATH lookup cannot see — the installer's shell
-/// alias under `~/.claude/local`, a profile's wrapper, `WORKTREES_CLAUDE_CMD`.
+/// alias under `~/.claude/local`, a profile's wrapper, `RIVERPUP_CLAUDE_CMD`.
 /// A PATH check would drop it from the alternatives for exactly those users;
 /// naming it where it turns out absent costs one failed launch the user chose.
 pub fn other_harnesses(this: &'static crate::provider::Provider) -> Vec<&'static str> {
@@ -640,7 +640,7 @@ mod tests {
         Policy { gate: true, weekly_warn_pct: Some(pct) }
     }
     const OFF: Policy = Policy { gate: false, weekly_warn_pct: None };
-    const HOW: &str = "The user can change when this applies in Settings → Agent policy → Usage limits, or `[quota]` in ~/.config/worktrees/config.toml";
+    const HOW: &str = "The user can change when this applies in Settings → Agent policy → Usage limits, or `[quota]` in ~/.config/riverpup/config.toml";
 
     #[test]
     fn no_data_fails_open() {
@@ -869,7 +869,7 @@ mod tests {
         assert!(msg.contains("Claude is at 92% of its Weekly window"), "{msg}");
         assert!(msg.contains("the user's limit: 90% of a weekly window"), "{msg}");
         assert!(msg.contains("Settings → Agent policy → Usage limits"), "{msg}");
-        assert!(msg.contains("`[quota]` in ~/.config/worktrees/config.toml"), "{msg}");
+        assert!(msg.contains("`[quota]` in ~/.config/riverpup/config.toml"), "{msg}");
         let msg = refusal("Codex", &w("5h", 85.0, "warning"), 0, &[], &at(90), HOW);
         assert!(msg.contains("Codex graded it nearly spent"), "{msg}");
         // A grade worktrees made is never credited to the provider.
@@ -1003,8 +1003,8 @@ mod tests {
         assert!(how.contains(SETTINGS_PATH), "{how}");
         if let Ok(home) = std::env::var("HOME").map(|h| h.trim_end_matches('/').to_string()) {
             if !home.is_empty() {
-                let how = how_to_change(&std::path::Path::new(&home).join(".config/worktrees/config.toml"));
-                assert!(how.contains("`[quota]` in ~/.config/worktrees/config.toml"), "{how}");
+                let how = how_to_change(&std::path::Path::new(&home).join(".config/riverpup/config.toml"));
+                assert!(how.contains("`[quota]` in ~/.config/riverpup/config.toml"), "{how}");
             }
         }
     }

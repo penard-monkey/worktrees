@@ -1,6 +1,6 @@
 //! The registered project list.
 //!
-//! Core's registry (`~/.config/worktrees/projects.json`) is the list, shared
+//! Core's registry (`~/.config/riverpup/projects.json`) is the list, shared
 //! with the CLI and the MCP server. The app's own older `projects.json` — in
 //! its config dir, which is why this needs a `Ctx` — is read once per process
 //! and merged in one direction.

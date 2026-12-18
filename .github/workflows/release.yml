@@ -130,8 +130,9 @@ jobs:
       - name: package + checksum
         run: |
           mkdir -p dist
-          asset="worktrees-${{ matrix.target }}"
-          cp "target/${{ matrix.target }}/release/worktrees" "dist/$asset"
+          # The CLI is `riverpup`.
+          asset="riverpup-${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/riverpup" "dist/$asset"
           cd dist
           if command -v sha256sum >/dev/null 2>&1; then sha256sum "$asset" > "$asset.sha256"
           else shasum -a 256 "$asset" > "$asset.sha256"; fi
@@ -140,7 +141,7 @@ jobs:
       # 0 means the repository's default.
       - uses: actions/upload-artifact@v7
         with:
-          name: worktrees-${{ matrix.target }}
+          name: riverpup-${{ matrix.target }}
           path: dist/*
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
@@ -154,7 +155,7 @@ jobs:
   # verification. install.sh still strips quarantine on an explicit,
   # checksum-verified install; Developer ID + notarization is the later tier.
   # Each bundle carries the CLI for its own arch as a private sidecar — macOS
-  # Contents/MacOS/worktrees, Linux usr/lib/worktrees/worktrees — the app's to
+  # Contents/MacOS/riverpup, Linux usr/lib/Riverpup/riverpup — the app's to
   # use, never put on PATH by us. tmux and git are not bundled anywhere: the
   # .deb Depends on the distro's, and the AppImage, like the .app, uses the
   # system's.
@@ -196,7 +197,7 @@ jobs:
       #
       # The browser page. It ships INSIDE the bundle (tauri.conf.json bundles
       # `viewer/*` as resources: Contents/Resources/ on macOS,
-      # usr/lib/worktrees/ in the AppImage and .deb) and is served by the app's own
+      # usr/lib/Riverpup/ in the AppImage and .deb) and is served by the app's own
       # loopback server at `GET /<token>/viewer.js`. Nothing executes it: it is
       # a file the user's browser fetches.
       #
@@ -304,7 +305,7 @@ jobs:
       # path that makes it is the one `make install-app` runs on every local
       # install rather than one whose first exercise is a release.
       # tauri.conf.json's per-format `files` mappings carry it from
-      # app/src-tauri/binaries/worktrees into every bundle; the bundler is the
+      # app/src-tauri/binaries/riverpup into every bundle; the bundler is the
       # only thing that reads them, and it FAILS with nothing staged ("Failed to
       # copy custom files"), so this step cannot be skipped by accident.
       - name: stage the CLI sidecar for this target
@@ -363,11 +364,11 @@ jobs:
           v="${TAG#v}"
           b="target/$t/release/bundle"
           if [ "$RUNNER_OS" = macOS ]; then
-            app/scripts/sidecar.sh check "$b/macos/worktrees.app" "$t" "$v"
+            app/scripts/sidecar.sh check "$b/macos/Riverpup.app" "$t" "$v"
             shipped="$RUNNER_TEMP/shipped-$t"
             rm -rf "$shipped" && mkdir -p "$shipped"
-            tar -xzf "$b/macos/worktrees.app.tar.gz" -C "$shipped"
-            app/scripts/sidecar.sh check "$shipped/worktrees.app" "$t" "$v"
+            tar -xzf "$b/macos/Riverpup.app.tar.gz" -C "$shipped"
+            app/scripts/sidecar.sh check "$shipped/Riverpup.app" "$t" "$v"
           else
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
               app/scripts/sidecar.sh check "$pkg" "$t" "$v"
@@ -393,13 +394,13 @@ jobs:
             echo "bundled viewer: $2 ($(du -h "$1" | cut -f1))"
           }
           if [ "$RUNNER_OS" = macOS ]; then
-            viewer "$b/macos/worktrees.app/Contents/Resources/viewer/viewer.js" Contents/Resources/viewer/viewer.js
+            viewer "$b/macos/Riverpup.app/Contents/Resources/viewer/viewer.js" Contents/Resources/viewer/viewer.js
           else
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
               root="$RUNNER_TEMP/viewer-${pkg##*/}"
               rm -rf "$root"
               app/scripts/sidecar.sh unpack "$pkg" "$root"
-              viewer "$root/usr/lib/worktrees/viewer/viewer.js" "usr/lib/worktrees/viewer/viewer.js in ${pkg##*/}"
+              viewer "$root/usr/lib/Riverpup/viewer/viewer.js" "usr/lib/Riverpup/viewer/viewer.js in ${pkg##*/}"
             done
           fi
       # tmux and git are the SYSTEM's on every platform: a bundled tmux talking
@@ -419,6 +420,16 @@ jobs:
               case ", $deps," in
                 *", $d,"*|*", $d ("*) ;;
                 *) echo "::error::${deb##*/} does not depend on $d"; exit 1 ;;
+              esac
+            done
+            # Worktrees' `worktrees` package is another program: installing
+            # Riverpup must never remove it (the user does, after `riverpup
+            # migrate`), so this one neither conflicts with nor replaces it.
+            for f in Conflicts Replaces Breaks; do
+              v="$(dpkg-deb -f "$deb" "$f" || true)"
+              echo "${deb##*/} $f: ${v:-none}"
+              case ", $v," in
+                *", worktrees,"*|*", worktrees ("*) echo "::error::${deb##*/} declares $f: worktrees"; exit 1 ;;
               esac
             done
           done
@@ -443,9 +454,9 @@ jobs:
             # updater. The .sig is over the whole tarball, so it covers the
             # sidecar with the rest of the bundle; nothing about signing
             # changes for it.
-            asset="worktrees-app-$t.app.tar.gz"
-            cp "$b/macos/worktrees.app.tar.gz" "dist/$asset"
-            cp "$b/macos/worktrees.app.tar.gz.sig" "dist/$asset.sig"
+            asset="riverpup-app-$t.app.tar.gz"
+            cp "$b/macos/Riverpup.app.tar.gz" "dist/$asset"
+            cp "$b/macos/Riverpup.app.tar.gz.sig" "dist/$asset.sig"
             (cd dist && shasum -a 256 "$asset" > "$asset.sha256")
           else
             # No tarball on Linux: the AppImage is signed as it is, and so is
@@ -453,7 +464,7 @@ jobs:
             # .deb updates with `pkexec dpkg -i`, an AppImage by rewriting
             # itself — and each .sig is over the whole file, sidecar included.
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
-              asset="worktrees-app-$t.${pkg##*.}"
+              asset="riverpup-app-$t.${pkg##*.}"
               cp "$pkg" "dist/$asset"
               cp "$pkg.sig" "dist/$asset.sig"
               (cd dist && sha256sum "$asset" > "$asset.sha256")
@@ -462,12 +473,12 @@ jobs:
           cat dist/*.sha256
       - uses: actions/upload-artifact@v7
         with:
-          name: worktrees-app-${{ matrix.target }}
+          name: riverpup-app-${{ matrix.target }}
           path: dist/*
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
   # Everything the release will carry, in one artifact: the binaries, the
-  # bundles and their .sigs, checksums.txt, latest.json and the notes.
+  # bundles and their .sigs, checksums.txt, riverpup-latest.json and the notes.
   # publish.yml uploads exactly this; a dry run stops here.
   assemble:
     needs: [plan, build, app-bundle]
@@ -481,7 +492,7 @@ jobs:
       - name: assemble binaries + combined checksums
         run: |
           mkdir -p dist
-          find art -type f -name 'worktrees-*' ! -name '*.sha256' -exec cp {} dist/ \;
+          find art -type f -name 'riverpup-*' ! -name '*.sha256' -exec cp {} dist/ \;
           cat art/*/*.sha256 > dist/checksums.txt
           echo "── checksums ──"; cat dist/checksums.txt
       # The updater looks up `<os>-<arch>-<installer>` first and `<os>-<arch>`
@@ -493,7 +504,13 @@ jobs:
       # its update; and a publishing run must still come out with all six keys.
       # Every signature is read into a variable first, so a missing .sig fails
       # here instead of shipping an empty signature.
-      - name: updater manifest (latest.json — the in-app updater's endpoint)
+      # The manifest is riverpup-latest.json, never latest.json: the Worktrees
+      # app (0.62.0 and before) asks for releases/download/<latest tag>/latest.json
+      # and would install whatever it names over worktrees.app. Riverpup is
+      # its own app, so that request must find nothing (a 404, "Nothing
+      # changed"), and its release list, which keeps releases carrying a
+      # latest.json, must not show Riverpup's.
+      - name: updater manifest (riverpup-latest.json — the in-app updater's endpoint)
         env:
           APP_MATRIX: ${{ needs.plan.outputs.app_matrix }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -512,27 +529,34 @@ jobs:
           platforms='{}'
           for e in "${entries[@]}"; do
             read -r key t ext <<<"$e"
-            sig="$(cat "art/worktrees-app-$t/worktrees-app-$t.$ext.sig")"
-            [ -n "$sig" ] || { echo "::error::empty signature: worktrees-app-$t.$ext.sig"; exit 1; }
-            platforms="$(jq -c --arg k "$key" --arg url "$base/worktrees-app-$t.$ext" --arg sig "$sig" \
+            sig="$(cat "art/riverpup-app-$t/riverpup-app-$t.$ext.sig")"
+            [ -n "$sig" ] || { echo "::error::empty signature: riverpup-app-$t.$ext.sig"; exit 1; }
+            platforms="$(jq -c --arg k "$key" --arg url "$base/riverpup-app-$t.$ext" --arg sig "$sig" \
               '. + {($k): {url: $url, signature: $sig}}' <<<"$platforms")"
           done
           want="darwin-aarch64 darwin-x86_64 linux-aarch64 linux-aarch64-deb linux-x86_64 linux-x86_64-deb"
           have="$(jq -r 'keys | join(" ")' <<<"$platforms")"
           if [ "$DRY_RUN" != true ] && [ "$have" != "$want" ]; then
-            echo "::error::latest.json would carry [$have]; a release needs [$want]"; exit 1
+            echo "::error::riverpup-latest.json would carry [$have]; a release needs [$want]"; exit 1
           fi
           jq -n --arg version "${TAG#v}" --argjson platforms "$platforms" \
-            '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/latest.json
-          cat dist/latest.json
+            '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/riverpup-latest.json
+          cat dist/riverpup-latest.json
       - name: changelog notes for this tag
         run: |
           v="${TAG#v}"
           awk -v v="$v" '$0 ~ "^## \\["v"\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > dist/notes.md || true
-          [ -s dist/notes.md ] || echo "worktrees $TAG" > dist/notes.md
+          [ -s dist/notes.md ] || echo "Riverpup $TAG" > dist/notes.md
           cat dist/notes.md
       - name: what the release would carry
-        run: ls -la dist
+        run: |
+          set -euo pipefail
+          ls -la dist
+          [ -s dist/riverpup-latest.json ] || { echo "::error::no riverpup-latest.json"; exit 1; }
+          # Anything named latest.json is what the Worktrees app installs.
+          if [ -n "$(find dist -name latest.json)" ]; then
+            echo "::error::the release would carry a latest.json, which the Worktrees app's updater would install over worktrees.app"; exit 1
+          fi
       # publish.yml uploads exactly this, file for file. A dry run keeps it a
       # day, for looking at.
       - uses: actions/upload-artifact@v7

@@ -30,7 +30,7 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 | §11 a worker on its own app-server end to end (send, steer, approval, stop, queued switch, MCP) | 0.174.0, 2026-12-06 | by hand through an isolated serve on a private tmux server, scratch repo, Luna |
 | everything else here | 0.157.1, 2026-09-26 | by hand; **not re-run since** |
 
-Use a SCRATCH repo for everything (e.g. `~/.cache/worktrees/worktrees/<tree>/probe`),
+Use a SCRATCH repo for everything (e.g. `~/.cache/riverpup/worktrees/<tree>/probe`),
 never a real project. Anything that pushes must point at a bare origin you made.
 
 ## 1. The launch
@@ -50,7 +50,7 @@ never a real project. Anything that pushes must point at a bare origin you made.
       and Codex's TUI asks about trust only when it is not remote or is given
       `--cd` (`tui/src/lib.rs`, the same at 0.160.1 and 0.177.3).
 - [ ] **First launch in an untrusted repo on Codex's own screen**
-      (`WORKTREES_CODEX_APPSERVER=0`) is refused before Codex starts
+      (`RIVERPUP_CODEX_APPSERVER=0`) is refused before Codex starts
       (exit 5, `codextrust.rs`, which reads Codex's config and never writes it),
       and the retry it prints carries the `--model` and `--effort` asked for.
       A worker whose app-server cannot start falls back to that screen, and its
@@ -86,7 +86,7 @@ never a real project. Anything that pushes must point at a bare origin you made.
       sandbox, and the extra root may be removable.
 - [ ] With the worktrees flags, `git add` + `git commit` succeed, and `git ls-remote
       https://github.com/git/git HEAD` succeeds (network).
-- [ ] `WORKTREES_CODEX_PERMISSIONS=ask` launches without `--approve-for-me`,
+- [ ] `RIVERPUP_CODEX_PERMISSIONS=ask` launches without `--approve-for-me`,
       on a host with no Codex permission set in Settings (that one outranks the
       variable).
 
@@ -214,7 +214,7 @@ screen, and these are the contracts that keep that true.
 
 Every Codex worker is `worktrees codex-lane` in pane 0 (`codexlane.rs`). Drive
 one in a scratch repo on a PRIVATE tmux server (`tmux -S …` on every call),
-with Ask permissions (`WORKTREES_CODEX_PERMISSIONS=ask`), through an isolated
+with Ask permissions (`RIVERPUP_CODEX_PERMISSIONS=ask`), through an isolated
 `worktrees serve --config-dir <scratch>` and a handshake-v1 client (copy
 `serve_bin.rs::connect`; the origin `tauri://localhost`). Last run: 0.174.0,
 2026-12-06, every box below.

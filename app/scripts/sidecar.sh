@@ -11,27 +11,28 @@
 # mappings, so moving one without the rule fails it.
 #
 # Where each format carries it, which is where the app is to look:
-#   macOS     worktrees.app/Contents/MacOS/worktrees   beside current_exe()
-#   .deb      /usr/lib/worktrees/worktrees             resource_dir()/worktrees
-#   AppImage  $APPDIR/usr/lib/worktrees/worktrees      resource_dir()/worktrees
+#   macOS     Riverpup.app/Contents/MacOS/riverpup     beside current_exe()
+#   .deb      /usr/lib/Riverpup/riverpup               resource_dir()/riverpup
+#   AppImage  $APPDIR/usr/lib/Riverpup/riverpup        resource_dir()/riverpup
 # tauri resolves a Linux resource_dir as <exe dir>/../lib/<productName>, so both
 # Linux rows are one lookup. The GUI binary is Contents/MacOS/app on macOS and
-# usr/bin/worktrees-app on Linux (tauri.linux.conf.json renames it there: a
+# usr/bin/riverpup-app on Linux (tauri.linux.conf.json renames it there: a
 # .deb would otherwise install /usr/bin/app).
 #
 #   app/scripts/sidecar.sh stage [<target-triple>]
 #       Build the CLI (release, --locked) and copy it to the one path all three
-#       `files` mappings in tauri.conf.json read: app/src-tauri/binaries/worktrees.
+#       `files` mappings in tauri.conf.json read: app/src-tauri/binaries/riverpup.
 #       With no triple it builds for this host.
 #
 #   app/scripts/sidecar.sh check <bundle> <target-triple> <version>
-#       <bundle> is a worktrees.app directory (macOS), or an .AppImage or .deb
+#       <bundle> is a Riverpup.app directory (macOS), or an .AppImage or .deb
 #       (Linux), which are UNPACKED, never run. Asserts the sidecar is a regular
 #       executable file, of the target's architecture and only that (`lipo`, or
 #       the ELF header), the same as the GUI binary beside it, at <version>.
 #       On macOS it also verifies the complete bundle's signature and resource
 #       seal; without it Finder can report a browser download as damaged. On
-#       Linux it asserts that nothing called worktrees is in usr/bin. `--version` is
+#       Linux it asserts that the CLI is not in usr/bin, and that nothing of
+#       Worktrees' (usr/bin/worktrees, usr/bin/worktrees-app) is. `--version` is
 #       RUN only when the sidecar is native to this machine; a cross-arch one is
 #       never executed and its version is read as data instead, from the marker
 #       stale.rs embeds.
@@ -63,8 +64,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
-STAGED="$ROOT/app/src-tauri/binaries/worktrees"   # tauri.conf.json's `binaries/worktrees`
-NAME=worktrees
+STAGED="$ROOT/app/src-tauri/binaries/riverpup"   # tauri.conf.json's `binaries/riverpup`
+NAME=riverpup
+PRODUCT=Riverpup   # tauri.conf.json's productName: the Linux resource dir's name
+GUI=riverpup-app   # tauri.linux.conf.json's mainBinaryName
 
 die() {
   if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::error::sidecar: $*"
@@ -160,7 +163,7 @@ stage() {
   case "$triple" in
     *-apple-darwin) codesign --force --sign - "$STAGED" || die "could not ad-hoc sign $STAGED" ;;
   esac
-  echo "staged: ${STAGED#"$ROOT/"} (worktrees $(marker_version "$STAGED"), $triple)"
+  echo "staged: ${STAGED#"$ROOT/"} ($NAME $(marker_version "$STAGED"), $triple)"
 }
 
 # Everything after "where is it": the same assertions for every format.
@@ -190,7 +193,7 @@ verify() {   # $1 sidecar  $2 its path as shown  $3 GUI binary  $4 macos|linux  
   host="$(uname -m)"
   if [ "$host" = "$arch" ]; then
     out="$("$sc" --version </dev/null)" || die "$shown --version exited non-zero"
-    [ "$out" = "worktrees $want" ] || die "$shown --version says '$out', expected 'worktrees $want'"
+    [ "$out" = "riverpup $want" ] || die "$shown --version says '$out', expected 'riverpup $want'"
     echo "sidecar ok: $shown, $got, ran --version: $out"
   else
     echo "sidecar ok: $shown, $got, version marker $marks (not run: $arch binary, $host host)"
@@ -219,7 +222,7 @@ unpack() {
 }
 
 check() {
-  [ $# -eq 3 ] || die "usage: sidecar.sh check <worktrees.app|.AppImage|.deb> <target-triple> <version>"
+  [ $# -eq 3 ] || die "usage: sidecar.sh check <Riverpup.app|.AppImage|.deb> <target-triple> <version>"
   local bundle="$1" triple="$2" want="$3" arch root work
   arch="$(arch_of "$triple")" || die "no desktop app bundle is built for '$triple'"
   case "$triple" in
@@ -242,11 +245,19 @@ check() {
       unpack "$bundle" "$root"
       # What `files` is FOR: a .deb's usr/bin is the system PATH, and an
       # AppImage's is first on the app's own. externalBin would put it there.
-      if [ -e "$root/usr/bin/$NAME" ] || [ -L "$root/usr/bin/$NAME" ]; then
-        die "${bundle##*/} has usr/bin/$NAME — that puts the CLI on PATH; it belongs in usr/lib/worktrees/"
-      fi
-      verify "$root/usr/lib/worktrees/$NAME" "usr/lib/worktrees/$NAME in ${bundle##*/}" \
-        "$root/usr/bin/worktrees-app" linux "$arch" "$triple" "$want"
+      local n
+      for n in "$NAME" worktrees worktrees-app; do
+        if [ -e "$root/usr/bin/$n" ] || [ -L "$root/usr/bin/$n" ]; then
+          case "$n" in
+            "$NAME") die "${bundle##*/} has usr/bin/$n — that puts the CLI on PATH; it belongs in usr/lib/$PRODUCT/" ;;
+            *) die "${bundle##*/} has usr/bin/$n — Worktrees' name, which Riverpup's package must never install" ;;
+          esac
+        fi
+      done
+      # tauri's resource_dir on Linux is <exe dir>/../lib/<productName>, the
+      # one place engine.rs looks.
+      verify "$root/usr/lib/$PRODUCT/$NAME" "usr/lib/$PRODUCT/$NAME in ${bundle##*/}" \
+        "$root/usr/bin/$GUI" linux "$arch" "$triple" "$want"
       ;;
   esac
 }
@@ -255,5 +266,5 @@ case "${1:-}" in
   stage)  shift; stage "$@" ;;
   check)  shift; check "$@" ;;
   unpack) shift; unpack "$@" ;;
-  *) die "usage: sidecar.sh stage [<target-triple>] | check <worktrees.app|.AppImage|.deb> <target-triple> <version> | unpack <.AppImage|.deb> <dir>" ;;
+  *) die "usage: sidecar.sh stage [<target-triple>] | check <Riverpup.app|.AppImage|.deb> <target-triple> <version> | unpack <.AppImage|.deb> <dir>" ;;
 esac

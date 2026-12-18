@@ -16,9 +16,11 @@ import time
 PRELUDE = ('export PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH; '
            'export NVM_DIR=$HOME/.nvm; . $NVM_DIR/nvm.sh >/dev/null 2>&1 || true; ')
 
-APP_DIR = '$HOME/Library/Application Support/net.casadelvalle.worktrees'
+# The app's bundle identifier (hostenv::APP_IDENT): the lab's one copy.
+APP_IDENT = 'net.casadelvalle.riverpup'
+APP_DIR = f'$HOME/Library/Application Support/{APP_IDENT}'
 # The app's config dir on Linux (tauri's app_config_dir).
-APP_DIR_LINUX = '$HOME/.config/net.casadelvalle.worktrees'
+APP_DIR_LINUX = f'$HOME/.config/{APP_IDENT}'
 
 # macOS key codes the acts use, as xdotool key names for a Linux VM.
 XDO_KEYS = {36: "Return", 53: "Escape", 48: "Tab", 51: "BackSpace", 0: "a", 9: "v"}
@@ -138,19 +140,19 @@ class VM:
 
     # ── the app ───────────────────────────────────────────────────────────
     def serve_call(self, cmd, args=None, timeout=60):
-        """`worktrees serve call` against the app's serve (the owner's console)."""
+        """`riverpup serve call` against the app's serve (the owner's console)."""
         import json
         a = shlex.quote(json.dumps(args or {}))
-        rc, out = self.sh(f"worktrees serve call {cmd} {a}", timeout=timeout)
+        rc, out = self.sh(f"riverpup serve call {cmd} {a}", timeout=timeout)
         return _json_or_none(out) if rc == 0 else None
 
     def remote_call(self, host, cmd, args=None, timeout=60, config_dir=None):
-        """`worktrees remote call` as a guest: from the guest app's own config
+        """`riverpup remote call` as a guest: from the guest app's own config
         dir, or a scripted person's own one."""
         import json
         a = shlex.quote(json.dumps(args or {}))
         d = shlex.quote(config_dir) if config_dir else f'"{self.app_dir}"'
-        rc, out = self.sh(f'worktrees remote call {shlex.quote(host)} {cmd} {a} '
+        rc, out = self.sh(f'riverpup remote call {shlex.quote(host)} {cmd} {a} '
                           f'--config-dir {d} --timeout 20', timeout=timeout)
         return _json_or_none(out) if rc == 0 else None
 

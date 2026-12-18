@@ -266,10 +266,10 @@ pub fn default_model() -> Option<(String, String)> {
     Some((v.get("defaultProvider")?.as_str()?.to_string(), v.get("defaultModel")?.as_str()?.to_string()))
 }
 
-/// The pi this process would run: `$WORKTREES_PI_BIN` (development only), else
+/// The pi this process would run: `$RIVERPUP_PI_BIN` (development only), else
 /// `pi` on PATH. The app's PATH is the login shell's (`fixup_gui_path`).
 pub fn pi_bin() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WORKTREES_PI_BIN").filter(|p| !p.is_empty()) {
+    if let Some(p) = crate::envname::var_os("RIVERPUP_PI_BIN").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
     let path = std::env::var_os("PATH")?;

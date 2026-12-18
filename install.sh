@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
-# worktrees installer — usage:
+# Riverpup installer — usage:
 #   curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/main/install.sh | bash
 # Recommended (reproducible) team form — pin the tag:
 #   curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/vX.Y.Z/install.sh | bash
-# A tagged copy installs ITS OWN release (SCRIPT_VERSION below) for every tag
-# after v0.29.0. v0.29.0 and older predate that and install latest unless you
-# also set WORKTREES_INSTALL_VERSION on the `bash` side of the pipe.
+# A tagged copy installs ITS OWN release (SCRIPT_VERSION below).
 #
-# Installs the LATEST RELEASE (not main) to ~/.local/bin/worktrees. worktrees is
-# a compiled binary: this fetches the prebuilt binary for your platform, or (if
-# none matches, or you set WORKTREES_INSTALL_FROM_SOURCE=1) builds it from source
+# Installs the LATEST RELEASE (not main) to ~/.local/bin/riverpup. The CLI is a
+# compiled binary: this fetches the prebuilt binary for your platform, or (if
+# none matches, or you set RIVERPUP_INSTALL_FROM_SOURCE=1) builds it from source
 # with cargo.
-#   WORKTREES_INSTALL_VERSION=v0.1.0     pin a specific release
-#   WORKTREES_INSTALL_DIR=~/bin          alternate target dir
-#   WORKTREES_INSTALL_FROM_SOURCE=1      force a cargo build from source
-#   WORKTREES_INSTALL_APP=1|0            also install the desktop app / never ask
-#   install.sh --with-app                same as WORKTREES_INSTALL_APP=1
+#
+# Riverpup is its own program, not a newer Worktrees: this installs it BESIDE a
+# Worktrees install and touches nothing of Worktrees' (its `worktrees` command,
+# worktrees.app, its folders). `riverpup migrate` copies a Worktrees install's
+# projects and settings into Riverpup, and lists what to delete afterwards. A
+# release before v1.0.0 is a Worktrees release, which this does not install.
+#   RIVERPUP_INSTALL_VERSION=v0.1.0      pin a specific release
+#   RIVERPUP_INSTALL_DIR=~/bin           alternate target dir
+#   RIVERPUP_INSTALL_FROM_SOURCE=1       force a cargo build from source
+#   RIVERPUP_INSTALL_APP=1|0             also install the desktop app / never ask
+#   RIVERPUP_INSTALL_FORCE=1             replace a clone's `make install` links
+#   install.sh --with-app                same as RIVERPUP_INSTALL_APP=1
 #   install.sh --uninstall               remove the installed binary (only that)
+# Each RIVERPUP_INSTALL_* is also read as WORKTREES_INSTALL_* until 1.10.0,
+# except the version: WORKTREES_INSTALL_VERSION alone is how the Worktrees app
+# runs a release's installer as its own update, and that is refused (below).
 #
 # Requirements: curl, git >= 2.23 and tmux. tmux is NOT optional — a place is a
 # tmux session, so the installer stops if it is missing: on macOS it offers to
@@ -24,11 +32,12 @@
 # prints your distribution's install command and exits without running anything.
 #
 # Desktop app: with a terminal attached the installer OFFERS to install it,
-# checksum-verified. macOS: worktrees.app to /Applications (then the quarantine
+# checksum-verified. macOS: Riverpup.app to /Applications (then the quarantine
 # attr is stripped — the bundle is unsigned; you explicitly chose to install it).
-# Linux: the AppImage to ~/Applications/worktrees.AppImage plus a desktop entry
+# Linux: the AppImage to ~/Applications/Riverpup.AppImage plus a desktop entry
 # in ~/.local/share/applications. Neither puts anything on PATH: the CLI the app
 # carries inside it is private, and the CLI you run is the one installed above.
+# Worktrees' app (worktrees.app, worktrees.AppImage) stays where it is.
 # Both use the system's tmux and git.
 #
 # Checksums: a downloaded binary is verified against the release's checksums.txt.
@@ -38,7 +47,7 @@
 set -euo pipefail
 
 REPO="penard-monkey/worktrees"
-BIN_NAME="worktrees"
+BIN_NAME="riverpup"
 # The release this copy of the script belongs to. A script piped into bash
 # cannot see the URL it came from, so a tagged copy knows its tag only by
 # carrying it. Kept equal to the workspace version in Cargo.toml — test/misc.bats,
@@ -115,16 +124,21 @@ require_tmux() {
 # the app can never sit on PATH beside the CLI.
 linux_app_dir() { echo "$HOME/Applications"; }
 
-# Download the desktop-app asset for this host and verify its checksum. Returns
-# 1 (after saying so) when the release has no such asset; exits on a mismatch.
-fetch_app_asset() {  # $1 version  $2 release download url  $3 tmp dir  $4 asset
-  local version="$1" dl="$2" tmp="$3" asset="$4"
+# Download the desktop-app asset for this host and verify its checksum, and set
+# APP_ASSET to its name. Returns 1 (after saying so) when the release has none;
+# exits on a mismatch.
+APP_ASSET=""
+fetch_app_asset() {  # $1 version  $2 release download url  $3 tmp dir  $4 triple  $5 ext
+  local version="$1" dl="$2" tmp="$3" asset="riverpup-app-$4.$5"
+  APP_ASSET=""
   echo "fetching $asset ..."
-  if ! curl -fsSL -o "$tmp/$asset" "$dl/$asset" 2>/dev/null; then
-    echo "NOTE: release $version has no desktop-app bundle ($asset) — app install skipped." >&2
+  if curl -fsSL -o "$tmp/$asset" "$dl/$asset" 2>/dev/null; then APP_ASSET="$asset"; fi
+  if [ -z "$APP_ASSET" ]; then
+    echo "NOTE: release $version has no desktop-app bundle (riverpup-app-$4.$5) — app install skipped." >&2
     echo "      From a clone: make install-app" >&2
     return 1
   fi
+  asset="$APP_ASSET"
   if [ -f "$tmp/checksums.txt" ] || curl -fsSL -o "$tmp/checksums.txt" "$dl/checksums.txt" 2>/dev/null; then
     ( cd "$tmp" && grep "  $asset\$" checksums.txt | sha256_check ) \
       || { echo "ERROR: app checksum verification FAILED" >&2; exit 1; }
@@ -144,15 +158,16 @@ install_app() {  # $1 version  $2 release download url  $3 tmp dir
 install_app_linux() {  # $1 version  $2 release download url  $3 tmp dir
   local version="$1" dl="$2" tmp="$3"
   local triple; triple="$(detect_triple)"
-  local asset="worktrees-app-$triple.AppImage"
-  fetch_app_asset "$version" "$dl" "$tmp" "$asset" || return 0
+  fetch_app_asset "$version" "$dl" "$tmp" "$triple" AppImage || return 0
+  local asset="$APP_ASSET"
+  local name=Riverpup id=riverpup gui=riverpup-app
   local appdir; appdir="$(linux_app_dir)"
-  local app="$appdir/worktrees.AppImage"
+  local app="$appdir/$name.AppImage"
   mkdir -p "$appdir"
   chmod 0755 "$tmp/$asset"
   # Beside the target, then renamed over it: a running copy keeps its own inode.
-  mv -f "$tmp/$asset" "$appdir/.worktrees.AppImage.new"
-  mv -f "$appdir/.worktrees.AppImage.new" "$app"
+  mv -f "$tmp/$asset" "$appdir/.$name.AppImage.new"
+  mv -f "$appdir/.$name.AppImage.new" "$app"
   echo "installed: $app"
 
   # The icon comes out of the AppImage itself. `--appimage-extract` runs the
@@ -164,77 +179,103 @@ install_app_linux() {  # $1 version  $2 release download url  $3 tmp dir
   fi
   if [ -n "$icon" ]; then
     mkdir -p "$data/icons/hicolor/128x128/apps"
-    cp "$icon" "$data/icons/hicolor/128x128/apps/worktrees.png"
+    cp "$icon" "$data/icons/hicolor/128x128/apps/$id.png"
   fi
   mkdir -p "$data/applications"
   # StartupWMClass is the GUI binary's name (tauri.linux.conf.json's
   # mainBinaryName), which is what the window reports — so the dock groups it.
-  cat > "$data/applications/worktrees.desktop" <<EOF
+  cat > "$data/applications/$id.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=worktrees
-Comment=worktrees — one place per branch (desktop app)
+Name=$name
+Comment=$name desktop app
 Exec="$app"
-Icon=worktrees
+Icon=$id
 Terminal=false
 Categories=Development;
-StartupWMClass=worktrees-app
+StartupWMClass=$gui
 EOF
+  echo "desktop entry: $data/applications/$id.desktop"
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$data/applications" >/dev/null 2>&1 || true
   fi
-  echo "desktop entry: $data/applications/worktrees.desktop"
-  # -x on the process NAME: the GUI is worktrees-app in an AppImage and a .deb
-  # alike, and the CLI it carries (usr/lib/worktrees/worktrees) is not.
-  if pgrep -x worktrees-app >/dev/null 2>&1; then
-    echo "NOTE: the worktrees desktop app is currently running — quit + reopen to pick up the new version."
+  # -x on the process NAME: the GUI is riverpup-app in an AppImage and a .deb
+  # alike, and the CLI it carries is not.
+  if pgrep -x riverpup-app >/dev/null 2>&1; then
+    echo "NOTE: the desktop app is currently running — quit + reopen to pick up the new version."
   fi
 }
 
 install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   local version="$1" dl="$2" tmp="$3"
   local triple; triple="$(detect_triple)"
-  local asset="worktrees-app-$triple.app.tar.gz"
-  fetch_app_asset "$version" "$dl" "$tmp" "$asset" || return 0
+  fetch_app_asset "$version" "$dl" "$tmp" "$triple" app.tar.gz || return 0
+  local asset="$APP_ASSET"
+  local name=Riverpup
   local appdir="/Applications"
   [ -w "$appdir" ] || appdir="$HOME/Applications"
   mkdir -p "$appdir"
   tar -xzf "$tmp/$asset" -C "$tmp"
+  [ -d "$tmp/$name.app" ] || { echo "ERROR: $asset holds no $name.app" >&2; exit 1; }
   # Downloaded bundles carry the quarantine attr and the app is unsigned, so
   # Gatekeeper would refuse it. The user explicitly opted into installing our
   # unsigned build; integrity was just checksum-verified — strip the attr.
-  xattr -cr "$tmp/worktrees.app" 2>/dev/null || true
-  rm -rf "$appdir/worktrees.app"
-  ditto "$tmp/worktrees.app" "$appdir/worktrees.app"
-  echo "installed: $appdir/worktrees.app  (open -a worktrees)"
+  xattr -cr "$tmp/$name.app" 2>/dev/null || true
+  rm -rf -- "${appdir:?}/${name:?}.app"
+  ditto "$tmp/$name.app" "$appdir/$name.app"
+  echo "installed: $appdir/$name.app  (open -a $name)"
   # The GUI binary by name: the bundle also carries the CLI beside it
-  # (Contents/MacOS/worktrees), and a running `worktrees serve` from there is
+  # (Contents/MacOS/riverpup), and a running `riverpup serve` from there is
   # not the app.
-  if pgrep -f "worktrees.app/Contents/MacOS/app" >/dev/null 2>&1; then
-    echo "NOTE: worktrees.app is currently running — quit + reopen to pick up the new version."
+  if pgrep -f "$name.app/Contents/MacOS/app" >/dev/null 2>&1; then
+    echo "NOTE: the desktop app is currently running — quit + reopen $name.app to pick up the new version."
   fi
 }
 
+# The Worktrees app (0.62.0 and before) updates itself by running a release's
+# install.sh with WORKTREES_INSTALL_VERSION set and no RIVERPUP_INSTALL_*. A
+# Riverpup release is not a Worktrees update: say so, in the words that app
+# shows, and change nothing. Riverpup's own app sets RIVERPUP_INSTALL_VERSION.
+refuse_worktrees_update() {
+  [ -n "${WORKTREES_INSTALL_VERSION:-}" ] && [ -z "${RIVERPUP_INSTALL_VERSION:-}" ] || return 0
+  cat >&2 <<EOF
+Riverpup is a new app, not an update to Worktrees, so Worktrees was left as it is.
+To move to Riverpup, install it beside Worktrees from a terminal:
+  curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | bash
+then run \`riverpup migrate\`: it shows what it would copy from Worktrees
+(projects, settings, profiles, paired devices), and \`riverpup migrate --apply\`
+copies it. Worktrees keeps working until you delete it.
+(Pinning a Riverpup release? Set RIVERPUP_INSTALL_VERSION instead.)
+EOF
+  exit 1
+}
+
 main() {
-  local dir="${WORKTREES_INSTALL_DIR:-$HOME/.local/bin}"
+  refuse_worktrees_update
+  local dir="${RIVERPUP_INSTALL_DIR:-${WORKTREES_INSTALL_DIR:-$HOME/.local/bin}}"
   local target="$dir/$BIN_NAME"
+  local force="${RIVERPUP_INSTALL_FORCE:-${WORKTREES_INSTALL_FORCE:-}}"
 
   # "" = ask when a terminal is attached · 1 = install · 0 = never
-  local with_app="${WORKTREES_INSTALL_APP:-}"
+  local with_app="${RIVERPUP_INSTALL_APP:-${WORKTREES_INSTALL_APP:-}}"
   if [ "${1:-}" = "--with-app" ]; then with_app=1; fi
 
   if [ "${1:-}" = "--uninstall" ]; then
     if [ -e "$target" ] || [ -L "$target" ]; then
-      rm -f "$target"; echo "removed $target (worktrees/.worktrees data in your repos is untouched)"
+      rm -f -- "$target"; echo "removed $target"
+      echo "(the .worktrees data in your repos is untouched)"
     else
       echo "nothing installed at $target"
     fi
-    if [ -d "/Applications/worktrees.app" ] || [ -d "$HOME/Applications/worktrees.app" ]; then
-      echo "desktop app left in place — remove with: rm -rf /Applications/worktrees.app"
-    fi
-    if [ -f "$(linux_app_dir)/worktrees.AppImage" ]; then
-      echo "desktop app left in place — remove with: rm -f $(linux_app_dir)/worktrees.AppImage" \
-        "${XDG_DATA_HOME:-$HOME/.local/share}/applications/worktrees.desktop"
+    local d
+    for d in /Applications "$HOME/Applications"; do
+      if [ -d "$d/Riverpup.app" ]; then
+        echo "desktop app left in place — remove with: rm -rf \"$d/Riverpup.app\""
+      fi
+    done
+    if [ -f "$(linux_app_dir)/Riverpup.AppImage" ]; then
+      echo "desktop app left in place — remove with: rm -f $(linux_app_dir)/Riverpup.AppImage" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/applications/riverpup.desktop"
     fi
     return 0
   fi
@@ -260,15 +301,15 @@ main() {
   fi
 
   # Existing clone-managed symlink? Don't fight `make install`.
-  if [ -L "$target" ] && [ "${WORKTREES_INSTALL_FORCE:-}" != "1" ]; then
+  if [ -L "$target" ] && [ "$force" != "1" ]; then
     echo "ERROR: $target is a symlink (managed by a git clone — upgrade with 'git pull' + 'make install' there)." >&2
-    echo "       Set WORKTREES_INSTALL_FORCE=1 to overwrite with a copy." >&2
+    echo "       Set RIVERPUP_INSTALL_FORCE=1 to overwrite with a copy." >&2
     exit 1
   fi
 
   # ── resolve version ────────────────────────────────────────────────────────
-  # WORKTREES_INSTALL_VERSION, else this script's own release, else latest.
-  local version="${WORKTREES_INSTALL_VERSION:-}"
+  # RIVERPUP_INSTALL_VERSION, else this script's own release, else latest.
+  local version="${RIVERPUP_INSTALL_VERSION:-}"
   if [ -z "$version" ] \
      && curl -fsSLI -o /dev/null "https://github.com/$REPO/releases/tag/$SCRIPT_VERSION" 2>/dev/null; then
     version="$SCRIPT_VERSION"
@@ -281,6 +322,12 @@ main() {
       *) echo "ERROR: could not resolve latest release (got '$version'). Is the repo public with a release?" >&2; exit 1 ;;
     esac
   fi
+  case "$version" in
+    v0.*)
+      echo "ERROR: $version is a Worktrees release, not Riverpup's (Riverpup starts at v1.0.0)." >&2
+      echo "       Worktrees installs with that release's own install.sh, as \`worktrees\`." >&2
+      exit 1 ;;
+  esac
 
   # TMP_DIR is a global on purpose: the EXIT trap fires after main() returns,
   # when a `local` would already be out of scope (set -u would abort cleanup).
@@ -288,17 +335,20 @@ main() {
   trap 'rm -rf "${TMP_DIR:-}"' EXIT
   local tmp="$TMP_DIR"
   local old=""
-  [ -x "$target" ] && old="$("$target" --version 2>/dev/null || true)"
+  if [ -x "$target" ]; then old="$("$target" --version 2>/dev/null || true)"; fi
   mkdir -p "$dir"
 
   local triple; triple="$(detect_triple)"
   local dl="https://github.com/$REPO/releases/download/$version"
   local installed_via=""
+  local asset=""
 
   # ── prefer a prebuilt binary; fall back to building from source ─────────────
-  if [ "${WORKTREES_INSTALL_FROM_SOURCE:-}" != "1" ] && [ -n "$triple" ] \
-     && curl -fsSL -o "$tmp/worktrees-$triple" "$dl/worktrees-$triple" 2>/dev/null; then
-    local asset="worktrees-$triple"
+  if [ "${RIVERPUP_INSTALL_FROM_SOURCE:-${WORKTREES_INSTALL_FROM_SOURCE:-}}" != "1" ] && [ -n "$triple" ]; then
+    asset="$BIN_NAME-$triple"
+    curl -fsSL -o "$tmp/$asset" "$dl/$asset" 2>/dev/null || asset=""
+  fi
+  if [ -n "$asset" ]; then
     if curl -fsSL -o "$tmp/checksums.txt" "$dl/checksums.txt" 2>/dev/null; then
       ( cd "$tmp" && grep "  $asset\$" checksums.txt | sha256_check ) \
         || { echo "ERROR: checksum verification FAILED" >&2; exit 1; }
@@ -316,13 +366,13 @@ main() {
       echo "       Install Rust (https://rustup.rs) and re-run, or: git clone https://github.com/$REPO && cd worktrees && make install" >&2
       exit 1
     }
-    echo "building worktrees $version from source with cargo ..."
+    echo "building $version from source with cargo ..."
     git clone --depth 1 --branch "$version" "https://github.com/$REPO" "$tmp/src" >/dev/null 2>&1 \
       || { echo "ERROR: git clone of $version failed" >&2; exit 1; }
     ( cd "$tmp/src" && cargo build --release -p worktrees-cli ) \
       || { echo "ERROR: cargo build failed" >&2; exit 1; }
-    chmod +x "$tmp/src/target/release/worktrees"
-    mv -f "$tmp/src/target/release/worktrees" "$target"
+    chmod +x "$tmp/src/target/release/$BIN_NAME"
+    mv -f "$tmp/src/target/release/$BIN_NAME" "$target"
     installed_via="source build"
   fi
 
@@ -339,19 +389,26 @@ main() {
       echo "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/$rc"
       ;;
   esac
-  # An earlier PATH hit (e.g. an old ~/bin/worktrees symlink to a repo script) silently wins.
+  # An earlier PATH hit (e.g. an old ~/bin/riverpup symlink to a repo script) silently wins.
   local first
   first="$(command -v "$BIN_NAME" 2>/dev/null || true)"
   if [ -n "$first" ] && [ "$first" != "$target" ]; then
     echo "WARNING: '$BIN_NAME' currently resolves to $first (earlier on PATH than $target)." >&2
     echo "         Remove/rename it or reorder PATH, or you'll keep running the old one." >&2
   fi
+  # A Worktrees install here: Riverpup does not use it, and can copy it.
+  if command -v worktrees >/dev/null 2>&1 || [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/worktrees" ]; then
+    echo ""
+    echo "A Worktrees install is here too. Riverpup does not use it: run \`riverpup migrate\`"
+    echo "to see what it would copy into Riverpup (projects, settings, profiles, paired"
+    echo "devices), then \`riverpup migrate --apply\`. Worktrees keeps working until you delete it."
+  fi
 
   # ── desktop app (macOS, Linux) ─────────────────────────────────────────────
   local os; os="$(uname -s)"
   if [ "$os" = Darwin ] || [ "$os" = Linux ]; then
-    local what="worktrees.app -> /Applications"
-    [ "$os" = Linux ] && what="worktrees.AppImage -> $(linux_app_dir)"
+    local what="Riverpup.app -> /Applications"
+    [ "$os" = Linux ] && what="Riverpup.AppImage -> $(linux_app_dir)"
     if [ -z "$with_app" ]; then
       # curl|bash: stdin is the script itself — ask on the controlling terminal.
       # ([ -r /dev/tty ] passes even with NO controlling tty; actually open it.)
@@ -361,7 +418,7 @@ main() {
         case "$ans" in y|Y|yes|YES) with_app=1 ;; *) with_app=0 ;; esac
       else
         echo ""
-        echo "NOTE: desktop app not installed — rerun with WORKTREES_INSTALL_APP=1 (or --with-app) to add it ($what)."
+        echo "NOTE: desktop app not installed — rerun with RIVERPUP_INSTALL_APP=1 (or --with-app) to add it ($what)."
       fi
     fi
     if [ "$with_app" = 1 ]; then

@@ -2688,7 +2688,7 @@ function HubsDashboard({ dash, loading, error, sel, onSel, onChoose, onForget, o
                     {h.chosen !== null && h.chosen > 0 && (
                       <button className="hub-link" data-testid="hub-make-primary" onClick={() => makePrimary(h.id)}>make primary</button>
                     )}
-                    {h.configured && <span className="import-tag" title="[sync] hub / $WORKTREES_SYNC_HUB outranks the choice">configured</span>}
+                    {h.configured && <span className="import-tag" title="[sync] hub / $RIVERPUP_SYNC_HUB outranks the choice">configured</span>}
                     {!h.connected && (
                       <button className="hub-link" data-testid="hub-forget" onClick={() => onForget(h.id)}
                         title="forget this hub (its drive is not touched)">forget</button>
@@ -3783,7 +3783,7 @@ function App() {
   // closes it the way its own close button does, so winstate records it shut
   // and the next launch does not bring it back). Only on a change seen in
   // this session: at launch the flag is simply off, and the debug-only
-  // WORKTREES_OPEN_COMPANION window must stay up.
+  // RIVERPUP_OPEN_COMPANION window must stay up.
   const ideasWas = useRef<boolean | null>(null);
   useEffect(() => {
     if (!settingsReady) return;
@@ -4764,7 +4764,7 @@ function App() {
 
   // ── "show me this document", from a Claude session ────────────────────────
   // `worktrees show` / the MCP `show_doc` tool drop a request in
-  // `~/.cache/worktrees/inbox`; the backend's 3 s tick validates it and emits
+  // `~/.cache/riverpup/inbox`; the backend's 3 s tick validates it and emits
   // this. See `worktrees_core::inbox` for why it travels through the filesystem
   // (the app has no inbound surface, and the CLI cannot reach Tauri's config
   // dir).

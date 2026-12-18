@@ -4,6 +4,11 @@
 use std::path::{Path, PathBuf};
 use serde::Serialize;
 
+use crate::mcpsetup::SERVER_KEY;
+
+/// The variable our registration sets for the server it starts.
+const PROVIDER_VAR: &str = "RIVERPUP_MCP_PROVIDER";
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Entry {
     pub command: String,
@@ -11,6 +16,12 @@ pub struct Entry {
     pub ours: bool,
     pub command_ok: bool,
     pub mutations: bool,
+    /// What `codex mcp add` does not write: any setting beside `command`,
+    /// `args` and `env`, and any variable in `env` beside the provider's.
+    /// A hand-extended entry; `riverpup migrate` names these and leaves the
+    /// entry alone (D19).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -38,21 +49,37 @@ pub fn config_path() -> PathBuf {
 }
 
 fn registered_entry(path: &Path) -> Option<Entry> {
+    entry_at(path, SERVER_KEY)
+}
+
+/// The server under `key` in the Codex config at `path`, read only.
+pub fn entry_at(path: &Path, key: &str) -> Option<Entry> {
     let text = std::fs::read_to_string(path).ok()?;
     let root: toml::Value = toml::from_str(&text).ok()?;
-    let server = root.get("mcp_servers")?.get("worktrees")?;
+    entry_in(&root, key)
+}
+
+pub(crate) fn entry_in(root: &toml::Value, key: &str) -> Option<Entry> {
+    let server = root.get("mcp_servers")?.get(key)?;
     let command = server.get("command").and_then(toml::Value::as_str).unwrap_or("").to_string();
     let args: Vec<String> = server.get("args").and_then(toml::Value::as_array)
         .map(|xs| xs.iter().filter_map(toml::Value::as_str).map(str::to_string).collect())
         .unwrap_or_default();
-    let ours = command.rsplit('/').next() == Some("worktrees") && args.iter().any(|s| s == "mcp");
+    let ours = command.rsplit('/').next().is_some_and(crate::profile::is_cli_name) && args.iter().any(|s| s == "mcp");
     let command_ok = if command.contains('/') {
         crate::profile::is_exec(Path::new(&command))
     } else {
         crate::profile::bin_on_path(&command).is_some()
     };
     let mutations = args.iter().any(|s| s == "--mutations");
-    Some(Entry { command, args, ours, command_ok, mutations })
+    let mut extra: Vec<String> = server
+        .as_table()
+        .map(|t| t.keys().filter(|k| !["command", "args", "env"].contains(&k.as_str())).cloned().collect())
+        .unwrap_or_default();
+    if let Some(env) = server.get("env").and_then(toml::Value::as_table) {
+        extra.extend(env.keys().filter(|k| ![PROVIDER_VAR.to_string(), crate::envname::legacy(PROVIDER_VAR)].contains(k)).map(|k| format!("env.{k}")));
+    }
+    Some(Entry { command, args, ours, command_ok, mutations, extra })
 }
 
 pub fn status() -> Status {
@@ -69,7 +96,7 @@ pub fn status() -> Status {
         None => "absent",
     };
     let command = codex_bin.as_ref().zip(worktrees_bin.as_ref()).map(|(codex, wt)| format!(
-        "{} mcp add worktrees --env WORKTREES_MCP_PROVIDER=codex -- {} mcp --mutations",
+        "{} mcp add {SERVER_KEY} --env RIVERPUP_MCP_PROVIDER=codex -- {} mcp --mutations",
         crate::profile::shell_quote(codex), crate::profile::shell_quote(wt)
     ));
     Status { state, codex_bin, worktrees_bin, entry, command, config_path: path.to_string_lossy().into_owned() }
@@ -105,16 +132,17 @@ pub(crate) fn run(codex: &str, args: &[&str]) -> Result<(bool, String), String> 
 
 pub fn install(mutations: bool) -> Result<Outcome, String> {
     let before = status();
-    if before.state == "foreign" { return Err("a foreign MCP server is registered as worktrees in Codex; leaving it untouched".into()); }
+    if before.state == "foreign" { return Err(format!("a foreign MCP server is registered as {SERVER_KEY} in Codex; leaving it untouched")); }
     let codex = before.codex_bin.ok_or("codex is not on PATH")?;
-    let wt = before.worktrees_bin.ok_or("worktrees is not on PATH")?;
+    let wt = before.worktrees_bin.ok_or("riverpup is not on PATH")?;
     let mut output = String::new();
     if before.entry.is_some() {
-        let (ok, text) = run(&codex, &["mcp", "remove", "worktrees"])?;
+        let (ok, text) = run(&codex, &["mcp", "remove", SERVER_KEY])?;
         output.push_str(&text);
         if !ok { return Err(format!("codex mcp remove failed: {output}")); }
     }
-    let mut args = vec!["mcp", "add", "worktrees", "--env", "WORKTREES_MCP_PROVIDER=codex", "--", &wt, "mcp"];
+    let env = format!("{PROVIDER_VAR}=codex");
+    let mut args = vec!["mcp", "add", SERVER_KEY, "--env", &env, "--", &wt, "mcp"];
     if mutations { args.push("--mutations"); }
     let (ok, text) = run(&codex, &args)?;
     output.push_str(&text);
@@ -125,10 +153,44 @@ pub fn install(mutations: bool) -> Result<Outcome, String> {
 
 pub fn uninstall() -> Result<Outcome, String> {
     let before = status();
-    if before.state == "foreign" { return Err("a foreign MCP server is registered as worktrees in Codex; leaving it untouched".into()); }
-    if before.entry.is_none() { return Err("no Worktrees MCP server is installed in Codex".into()); }
+    if before.state == "foreign" { return Err(format!("a foreign MCP server is registered as {SERVER_KEY} in Codex; leaving it untouched")); }
+    if before.entry.is_none() { return Err("no Riverpup MCP server is installed in Codex".into()); }
     let codex = before.codex_bin.ok_or("codex is not on PATH")?;
-    let (ok, output) = run(&codex, &["mcp", "remove", "worktrees"])?;
+    let (ok, output) = run(&codex, &["mcp", "remove", SERVER_KEY])?;
     let after = status();
     Ok(Outcome { ok: ok && after.entry.is_none(), output, status: after })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(toml: &str, key: &str) -> Option<Entry> {
+        entry_in(&toml::from_str(toml).unwrap(), key)
+    }
+
+    #[test]
+    fn worktrees_entry_is_read_but_never_ours_and_its_extras_are_named() {
+        let plain = r#"[mcp_servers.worktrees]
+command = "/x/worktrees"
+args = ["mcp", "--mutations"]
+[mcp_servers.worktrees.env]
+WORKTREES_MCP_PROVIDER = "codex"
+"#;
+        let e = at(plain, "worktrees").unwrap();
+        assert!(!e.ours, "Worktrees' server is another program's");
+        assert!(e.mutations && e.extra.is_empty(), "{:?}", e.extra);
+        let extended = r#"[mcp_servers.worktrees]
+command = "/x/worktrees"
+args = ["mcp"]
+startup_timeout_sec = 30
+[mcp_servers.worktrees.env]
+WORKTREES_MCP_PROVIDER = "codex"
+TOKEN = "x"
+"#;
+        assert_eq!(at(extended, "worktrees").unwrap().extra, ["startup_timeout_sec", "env.TOKEN"]);
+        let ours = at("[mcp_servers.riverpup]\ncommand = \"/x/riverpup\"\nargs = [\"mcp\"]\n", SERVER_KEY).unwrap();
+        assert!(ours.ours && !ours.mutations);
+        assert!(at(plain, SERVER_KEY).is_none());
+    }
 }

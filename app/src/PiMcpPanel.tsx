@@ -1,4 +1,4 @@
-// Settings → pi → Worktrees tools (pi-harness §4.3): the CodexMcpSection shape.
+// Settings → pi → Riverpup tools (pi-harness §4.3): the CodexMcpSection shape.
 //
 // Status is READ from pi's own mcp.json (`pimcp::status`) — never `pi mcp list`,
 // which starts every server the user has. Every write is `pi mcp add/remove`,
@@ -22,11 +22,11 @@ const VERDICT: Record<PiMcpStatus["state"], string> = {
   installed: "Connected — pi workers can report, wait for and message other dens, and create or close dens.",
   "read-only": "Connected with read-only tools.",
   disabled: "In pi's config but disabled (from pi's /mcp). Repair turns it back on.",
-  stale: "Configured, but the worktrees binary it names is gone.",
-  foreign: "Another server uses the worktrees name in pi's config. Riverpup leaves it untouched.",
+  stale: "Configured, but the riverpup binary it names is gone.",
+  foreign: "Another server uses the riverpup name in pi's config. Riverpup leaves it untouched.",
   unreadable: "pi's mcp.json is not valid JSON — pi cannot read it either. Fix it by hand, then come back.",
   absent: "Not connected to pi.",
-  "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
+  "cli-missing": "Install the riverpup CLI first (Settings → Updates).",
   "pi-missing": "pi is not installed.",
 };
 

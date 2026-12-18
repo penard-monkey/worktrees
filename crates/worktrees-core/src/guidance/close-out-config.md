@@ -8,7 +8,7 @@ it freely.
 | Setting | This repo |
 | --- | --- |
 | archive dir | `docs/sessions/<YYYY-MM-DD>-<slug>/` (default) |
-| scratch dir | `~/.cache/worktrees/{project}/<place>/` (default) |
+| scratch dir | `~/.cache/riverpup/{project}/<place>/` (default) |
 | roadmap | `ROADMAP.md` (default) |
 | merge | squash (default) |
 | idle branch | `<place>-next` (default) |

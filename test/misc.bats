@@ -9,8 +9,8 @@ setup() { common_setup; }
 # key = value lines into the XDG user config the CLI reads.
 write_config() {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf '%s\n' "$@" > "$XDG_CONFIG_HOME/worktrees/config"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf '%s\n' "$@" > "$XDG_CONFIG_HOME/riverpup/config"
 }
 
 # ── version / help / dispatch ────────────────────────────────────────────────
@@ -22,7 +22,7 @@ write_config() {
   [ -n "$ver" ]
   run_wt -C "$BATS_TEST_TMPDIR" --version
   [ "$status" -eq 0 ]
-  [ "$output" = "worktrees $ver" ]
+  [ "$output" = "riverpup $ver" ]
 }
 
 @test "install.sh's SCRIPT_VERSION is the workspace version" {
@@ -35,20 +35,52 @@ write_config() {
   [ "$pinned" = "v$ver" ]
 }
 
-@test "help / -h / --help print usage (contains 'worktrees new') and exit 0 outside any git repo" {
+@test "help / -h / --help print usage (contains 'riverpup new') and exit 0 outside any git repo" {
   local v
   for v in help -h --help; do
     run_wt -C "$BATS_TEST_TMPDIR" "$v"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"worktrees new"* ]]
+    grep -qF "riverpup new" <<<"$output"
+    ! grep -qF '`worktrees`' <<<"$output" || false
   done
+}
+
+# install.sh's refusals run before it touches the network or the install dir.
+@test "install.sh refuses to be the Worktrees app's update, and changes nothing" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  run env WORKTREES_INSTALL_VERSION=v1.0.0 WORKTREES_INSTALL_APP=0 WORKTREES_INSTALL_DIR="$dir" \
+    bash "$BATS_TEST_DIRNAME/../install.sh"
+  [ "$status" -eq 1 ]
+  grep -qF 'Riverpup is a new app, not an update to Worktrees' <<<"$output"
+  grep -qF 'riverpup migrate' <<<"$output"
+  [ ! -e "$dir" ]
+}
+
+@test "install.sh installs no Worktrees release" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  run env RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0 RIVERPUP_INSTALL_DIR="$dir" \
+    bash "$BATS_TEST_DIRNAME/../install.sh"
+  [ "$status" -eq 1 ]
+  grep -qF 'v0.62.0 is a Worktrees release' <<<"$output"
+  [ ! -e "$dir/riverpup" ]
+}
+
+@test "install.sh --uninstall removes riverpup and leaves Worktrees' worktrees" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$dir"
+  printf '#!/bin/sh\n' > "$dir/riverpup"
+  printf '#!/bin/sh\n' > "$dir/worktrees"
+  run env RIVERPUP_INSTALL_DIR="$dir" bash "$BATS_TEST_DIRNAME/../install.sh" --uninstall
+  [ "$status" -eq 0 ]
+  [ ! -e "$dir/riverpup" ]
+  [ -f "$dir/worktrees" ]
 }
 
 @test "unknown subcommand prints usage and exits 1" {
   run_wt bogus
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown command: bogus"* ]]
-  [[ "$output" == *"worktrees new"* ]]
+  grep -qF "Unknown command: bogus" <<<"$output"
+  grep -qF "riverpup new" <<<"$output"
 }
 
 @test "repo-requiring command outside a git repo fails with a clear error" {
@@ -166,8 +198,8 @@ write_config() {
 
 @test "[project] prefix beats the user config, and config.toml is read for it" {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf 'prefix = "tomlpfx"\n' > "$XDG_CONFIG_HOME/worktrees/config.toml"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf 'prefix = "tomlpfx"\n' > "$XDG_CONFIG_HOME/riverpup/config.toml"
   # config.toml alone: it used to be read through the kv-only path, so `prefix`
   # there silently did nothing.
   run_wt new feat-a --no-install --no-attach

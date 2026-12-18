@@ -202,7 +202,7 @@ fn random_suffix() -> u64 {
 /// place: when others can write it and it is not sticky, or when it belongs
 /// to another user who is not root. A group-writable base passes. Under
 /// umask 002, the user-private-group default on Debian and Ubuntu, the
-/// user's own `~/.cache/worktrees` is 0775 already.
+/// user's own `~/.cache/riverpup` is 0775 already.
 #[derive(Debug)]
 pub struct PrivateDir(PathBuf);
 
@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn a_private_dir_is_fresh_ours_0700_and_removed_on_drop() {
         let t = tmp("private");
-        let base = t.0.join("cache/worktrees");
+        let base = t.0.join("cache/riverpup");
         let a = PrivateDir::new(&base, "job").unwrap();
         let b = PrivateDir::new(&base, "job").unwrap();
         assert_ne!(a.path(), b.path(), "a fresh name each time");

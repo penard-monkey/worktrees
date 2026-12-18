@@ -11,10 +11,10 @@ load 'helpers/common'
 
 setup() {
   common_setup
-  mkdir -p "$HOME/.config/worktrees"
+  mkdir -p "$HOME/.config/riverpup"
 }
 
-limits() { printf '%s\n' "[limits]" "$@" > "$HOME/.config/worktrees/config.toml"; }
+limits() { printf '%s\n' "[limits]" "$@" > "$HOME/.config/riverpup/config.toml"; }
 
 # A live session named $1 running $2 (default claude), in a directory that is
 # not this repo's — the cap is per machine.
@@ -152,7 +152,7 @@ claude_has_run() {
 
 # Hold the machine launch lock from another process for $1 seconds.
 hold_launch_lock() {
-  local lock="$HOME/.local/state/worktrees/launch.lock" ready="$BATS_TEST_TMPDIR/held"
+  local lock="$HOME/.local/state/riverpup/launch.lock" ready="$BATS_TEST_TMPDIR/held"
   mkdir -p "$(dirname "$lock")"; rm -f "$ready"
   python3 -c 'import fcntl, sys, time
 f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w").close(); time.sleep(float(sys.argv[3]))' \

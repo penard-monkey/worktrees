@@ -1782,7 +1782,7 @@ pub const ZPROFILE_SHIM: &str = r#"[ -r "${_WT_USER_Z:-$HOME}/.zprofile" ] && . 
 /// behaviour the user never asked us to touch.
 pub const ZSHRC_SHIM: &str = r#"if [ "${_WT_USER_Z:-$HOME}" = "$HOME" ]; then unset ZDOTDIR; else export ZDOTDIR=$_WT_USER_Z; fi
 [ -r "${_WT_USER_Z:-$HOME}/.zshrc" ] && . "${_WT_USER_Z:-$HOME}/.zshrc"
-[ -n "$WORKTREES_HISTFILE" ] && HISTFILE="$WORKTREES_HISTFILE"
+[ -n "$RIVERPUP_HISTFILE" ] && HISTFILE="$RIVERPUP_HISTFILE"
 HISTSIZE=10000
 SAVEHIST=10000
 setopt INC_APPEND_HISTORY
@@ -1832,7 +1832,7 @@ pub fn apply_tab_history_env(
                 applog("error", &format!("per-tab history: {e}"));
                 return None;
             }
-            cmd.env("WORKTREES_HISTFILE", zdot.join(".zsh_history"));
+            cmd.env("RIVERPUP_HISTFILE", zdot.join(".zsh_history"));
             cmd.env("ZDOTDIR", &zdot);
             Some("zdotdir")
         }
@@ -2311,7 +2311,7 @@ mod tests {
         let mut zsh = CommandBuilder::new("/bin/zsh");
         assert_eq!(apply_tab_history_env(&mut zsh, &root, &k, "/bin/zsh"), Some("zdotdir"));
         assert_eq!(zsh.get_env("ZDOTDIR"), Some(zdot.as_os_str()));
-        assert_eq!(zsh.get_env("WORKTREES_HISTFILE"), Some(zdot.join(".zsh_history").as_os_str()));
+        assert_eq!(zsh.get_env("RIVERPUP_HISTFILE"), Some(zdot.join(".zsh_history").as_os_str()));
         assert!(zsh.get_env("HISTFILE").is_none(), "zsh's HISTFILE is /etc/zshrc's to set");
 
         let mut bash = CommandBuilder::new("/bin/bash");
@@ -2619,7 +2619,7 @@ mod tests {
         let rc = read(".zshrc");
         let restore = rc.find("unset ZDOTDIR").expect("restores their ZDOTDIR");
         let source = rc.find("/.zshrc\"").expect("sources their rc");
-        let hist = rc.find("HISTFILE=\"$WORKTREES_HISTFILE\"").expect("sets our HISTFILE");
+        let hist = rc.find("HISTFILE=\"$RIVERPUP_HISTFILE\"").expect("sets our HISTFILE");
         assert!(restore < source, "their rc must be able to read $ZDOTDIR");
         assert!(source < hist, "our HISTFILE must be set AFTER theirs, or theirs wins");
         // without this a force-quit takes the whole session's commands with it:

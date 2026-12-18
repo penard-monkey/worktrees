@@ -851,10 +851,10 @@ impl Project {
 /// binary made of the same inputs, when gap 8 changed it
 /// (`config::legacy_prefix_from`).
 pub(crate) fn resolve_prefix(main_root: &str) -> (String, Option<String>) {
-    let env = std::env::var("WORKTREES_PREFIX").ok();
+    let env = crate::envname::var("RIVERPUP_PREFIX").ok();
     let file = prefix_file(main_root);
     let project = projcfg::project_prefix(Path::new(main_root));
-    // `user_cfg`, not the raw `cfg_get`: `~/.config/worktrees/config.toml` is a
+    // `user_cfg`, not the raw `cfg_get`: `~/.config/riverpup/config.toml` is a
     // tier of the user rung too, and reading only the legacy kv file here was
     // why `prefix` in `config.toml` silently did nothing.
     let cfg = crate::config::user_cfg("prefix");

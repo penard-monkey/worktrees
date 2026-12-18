@@ -157,7 +157,9 @@ export type UpdateRuns = ReturnType<typeof useUpdateRuns>;
 /** The by-hand route for the same install — for when the buttons fail, or the
  *  app is too broken to press them. The version MUST ride in
  *  WORKTREES_INSTALL_VERSION on the `bash` side of the pipe: install.sh resolves
- *  latest otherwise, whatever tag the script's own URL names. */
+ *  latest otherwise, whatever tag the script's own URL names. The old spelling
+ *  on purpose: every install.sh reads it, one from before Riverpup's names too
+ *  (the new one reads RIVERPUP_INSTALL_* first). */
 function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | null; open?: boolean }) {
   const [copied, setCopied] = useState("");
   const script = `curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/${tag}/install.sh`;
@@ -182,9 +184,9 @@ function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | nu
       ))}
       <div className="hint">
         Run in any terminal. The app goes to /Applications (or ~/Applications) and is checksum-verified. Or download{" "}
-        <code>worktrees-app-&lt;arch&gt;.app.tar.gz</code> from the{" "}
+        <code>riverpup-app-&lt;arch&gt;.app.tar.gz</code> from the{" "}
         <a href="#" onClick={(e) => { e.preventDefault(); openUrl(`${RELEASES_URL}/tag/${tag}`).catch(() => {}); }}>{tag} release page</a>, unpack it into
-        /Applications and run <code>xattr -cr /Applications/worktrees.app</code>.
+        /Applications and run <code>xattr -cr /Applications/Riverpup.app</code>.
       </div>
     </details>
   );
