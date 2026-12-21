@@ -406,32 +406,41 @@ once and sends the request again. Exempt, as daily work: the `idea_*`,
 (`pair_status`, `push_status`, `remote_status`, `remote_candidates`,
 `share_requests_list`, `shares_all`, `share_check`, `guests_list`,
 `web_status`). A row added later is gated until it is listed. Drive-class
-Engine rows are not gated in this pass.
+Engine rows are not gated in this pass. **For David to review:** the list is
+`STEPUP_EXEMPT` and `STEPUP_EXEMPT_PREFIXES` in `serve/web/mod.rs`; the
+chat accepted it as an interpretation of "step-up for console rows only".
 
 **The page** is the app's own build, served from `--web-root` (or
-`WORKTREES_WEB_ROOT`) with a strict CSP, `X-Frame-Options: DENY`,
+`WORKTREES_WEB_ROOT`). The desktop app hands it to the serve it starts:
+tauri embeds the frontend in the binary, so the app writes those assets out
+once per build into `<config dir>/web-root/<version>-<hash>/` (a marker
+last, older builds' folders removed) and starts serve with
+`WORKTREES_WEB_ROOT` set there, unless the environment names one already
+(`app/src-tauri/src/webroot.rs`). No second copy of `dist` ships in the
+bundle. It is served with a strict CSP, `X-Frame-Options: DENY`,
 `no-referrer`, and immutable caching for hashed assets only. It boots on an
 https origin outside Tauri: the sign-in or enrollment card first, then the
 engine door. `copy_text` takes the browser's clipboard; the other
-client-local rows are refused in words.
+client-local rows are refused in words, and what asks the shim is not drawn:
+Settings' "This window drives" and "Join with a link" (`needsShim`) and the
+feedback widget.
+
+**Audit.** Each web access event is a record of kind `web` (`Audit::web`):
+`serving`, `off`, `enroll_issued`, `enroll_claimed`, `enroll_refused`,
+`enrolled`, `enroll_denied`, `signed_in`, `sign_in_failed`, `stepped_up`,
+`step_up_failed`, `signed_out`, `signed_out_all`, `passkey_removed`, with
+ids, the peer's tailnet address and whois login and a refusal's reason, never
+a secret, a cookie, a challenge or a code. A web session's acts are audited as
+any console act, its peer `web <address> session <id>`.
 
 **Open, in this pass:**
 
-- Web sign-ins, enrollments and step-ups are serve.log lines, not audit
-  records yet; a web session's ACTS are audit records (its peer is `web
-  <address> session <id>`).
 - Web sockets count as console connections, so they keep an app-owned
   serve from its idle stop.
 - Phase 2's per-device budgets do not apply to a web session (it is the
   console).
 - A rename of the node or the tailnet is not watched: the listener keeps
   the name it started with until it is turned off and on.
-- The shipped app does not hand serve its frontend: Tauri embeds it, so
-  serving it from the Mac would mean shipping `dist` again as a resource.
-  The VM's serve takes `--web-root`.
-- In a browser, Settings → Remote's "This window drives" and the feedback
-  widget ask the shim and say they cannot; they should hide.
-- The exempt list above is an interpretation to confirm.
 
 ### 1.8 Alternatives compared
 
