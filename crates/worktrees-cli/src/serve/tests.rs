@@ -393,6 +393,22 @@ fn a_loopback_client_is_served_and_the_three_forgeries_are_closed_with_nothing_s
     assert!(forged.is_empty(), "a forged Host was answered: {:?}", String::from_utf8_lossy(&forged));
 }
 
+/// A request that came through a proxy (Tailscale Serve pointed at the
+/// loopback port instead of web access's listener) is closed with nothing
+/// said, whatever else it gets right: served case FIRST, so a dead server
+/// cannot pass (docs/proposals/web-edition.md §1.7).
+#[test]
+fn a_proxied_request_never_reaches_the_loopback_socket() {
+    let l = live("proxied");
+    let p = l.port();
+    let (_s, head) = upgrade(p, Some(&good_host(p)), Some(DEV_ORIGIN), "");
+    assert!(String::from_utf8_lossy(&head).starts_with("HTTP/1.1 101 "), "served: {:?}", String::from_utf8_lossy(&head));
+    for extra in ["X-Forwarded-For: 100.101.102.103\r\n", "Tailscale-User-Login: owner@example.com\r\n", "Forwarded: for=100.101.102.103\r\n"] {
+        let (_s, r) = upgrade(p, Some(&good_host(p)), Some(DEV_ORIGIN), extra);
+        assert!(r.is_empty(), "{extra:?} was answered: {:?}", String::from_utf8_lossy(&r));
+    }
+}
+
 /// The built-in origins are served without any flag; the dev one only
 /// because this server was started with it; and a duplicate `Host` is a
 /// refusal, not an ambiguity to resolve.

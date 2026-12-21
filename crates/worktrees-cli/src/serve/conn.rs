@@ -1050,6 +1050,13 @@ fn handshake(mut req: Request<Incoming>, shared: Arc<Shared>, slot: Arc<Slot>, p
         Refused(why)
     };
     let h = req.headers();
+    // A request a proxy forwarded (Tailscale Serve pointed at this port by
+    // mistake, instead of web access's own listener) is refused loudly: the
+    // loopback socket's only guard is serve.json's token, which no proxy has,
+    // and a tailnet peer must never reach it (docs/proposals/web-edition.md §1.7).
+    if policy::proxied(|n| h.contains_key(n)) {
+        return Err(refuse("proxied"));
+    }
     let host = one_header(h, HOST).map_err(|e| refuse(e.0))?;
     if !policy::host_ok(host.as_deref(), shared.port) {
         return Err(refuse("host"));
