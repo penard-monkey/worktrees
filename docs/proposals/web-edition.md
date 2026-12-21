@@ -164,7 +164,14 @@ request. So serve does not trust it alone:
    share (an external user's node is a different owner by definition). A
    disagreement is refused and audited (§1.7).
 4. **Asked again at every upgrade, never cached across connections.** A
-   revoked node or a removed share stops at its next connect.
+   revoked node or a removed share stops at its next connect. *(As built,
+   §1.9: an answer is kept 30 s per address, because one page load is
+   dozens of requests.)*
+
+**All of this is a FILTER, never a credential** (the chat's ruling of
+2026-12-21). A request that passes it still needs a passkey session, the
+host's own node and loopback included: nothing on the tailnet is trusted
+for being there.
 
 **§1.3b, the variant if Serve gives no peer address:** serve binds the
 tailnet address itself, with TLS, using the certificate `tailscale cert`
@@ -194,7 +201,7 @@ assertion to the page's origin, so a phishing page on another origin cannot
 use it. Serve keeps the credential id, its public key, the sign counter and
 a name in a new list in `devices.json`, as a device of the owner principal
 with `platform: "web"`. That keeps Phase 2's one registry, one revoke, one
-audit trail.
+audit trail. *(As built, §1.9: a file of its own, `web-passkeys.json`.)*
 
 **The RP ID** is the VM's full host name, `<vm>.<tailnet>.ts.net`. `ts.net`
 is on the Public Suffix List, in the private section, with `*.c.ts.net`
@@ -209,17 +216,20 @@ answer is the same: an enrollment link from the console.
 **Enrollment (the first passkey, and every later one).** No browser can
 enroll itself:
 
-1. On the VM, over a console the owner already holds (`ssh` through
-   Tailscale, or the cloud provider's serial console), `worktrees serve web
-   enroll` prints a one-use link `https://<vm>…/enroll#<secret>`. The secret
-   is 128 random bits in the fragment, so it never reaches a server log,
-   good for one attempt or 120 seconds (Phase 2's pairing window rules,
-   §2.4).
+1. On the host, in Settings → Web access → **Add a passkey**, or over a
+   console the owner already holds (`ssh` through Tailscale, the cloud
+   provider's serial console) with `worktrees serve web enroll`: a QR code
+   and a copyable one-use link `https://<vm>…/#enroll=<secret>`. The secret
+   is 256 random bits in the fragment, so it never reaches a server log,
+   good for one claim and 120 seconds (Phase 2's pairing window rules,
+   §2.4). **The link alone is not enough**: step 3's confirmation is.
 2. The browser opens it. The page passes the tailnet check of §1.3 first,
    then runs `navigator.credentials.create` with user verification required
    and resident key preferred.
-3. Serve shows a short comparison code on both the page and the console, and
-   the owner confirms on the console, as Phase 2 decision 1 does on the host.
+3. Serve shows a six-digit comparison code on the page and in the
+   setting ("A browser is adding a passkey", the code, **Allow** and
+   **Deny**) or at the terminal, and nothing is enrolled until the owner
+   allows it there, as Phase 2 decision 1 does on the host.
    A later passkey can also be enrolled from an existing web session with a
    fresh assertion; the console's confirmation then becomes the existing
    session's.
@@ -238,6 +248,8 @@ TLS exporter, AGENTS.md).
 **The library.** `webauthn-rs` is the established Rust implementation; it is
 not in `Cargo.lock` today. It is checked on OSV at its locked version and
 added under `deny.yml`, as Phase 2 required of every new crate (§4.2).
+*(As built, §1.9: no new crate. A narrow check on `ring`, which is already
+in the tree.)*
 
 ### 1.5 What a web session may do: it is the console, with step-up
 
@@ -267,6 +279,9 @@ widening, and three rules keep it honest:
   markdown and image rules the chat already has), and the audit log.
 - **Every web act is an audit record** with the session's passkey device id,
   exactly as a device's acts are, including the refused ones.
+
+*(As built, §1.9: step-up for the console rows that administer the host
+only, the default chosen for the first pass.)*
 
 **Open question for the owner (§8 Q3):** whether step-up should be on by
 default for console rows only, or also for drive-class acts. Drive-class
@@ -319,6 +334,104 @@ browser is not enrolled"):
   unix socket); a right identity with no session is refused at the socket;
   a revoked passkey's session ends at once; the web port does not answer on
   any address but loopback. Each shown red first.
+
+### 1.9 As built: the first pass (2026-12-21, branch `docs/web-edition`)
+
+What `worktrees serve web` and Settings → Web access do today, where it
+differs from the design above, and what is still open. Measured end to end
+on this Mac's tailnet, through the real Tailscale Serve (1.106.5) and a
+Chromium virtual authenticator: enroll from the link, the console's Allow
+beside the matching code, a passkey sign-in, the app over the socket, a
+host-administration act that stepped up first, the mapping gone at serve's
+exit and back at its next boot.
+
+**The switch.** `serve-web.json` (0600, strict, `{version, on, port,
+https_port, login}`; on must name its login), written only by the console
+rows `web_enable`, `web_disable` and their siblings, which Settings and
+`worktrees serve web on|off|status|enroll|remove|sign-out` both drive. Off
+by default. Turning it on needs Tailscale running with HTTPS certificates,
+and ONE login to let in, chosen from the tailnet's own logins that own an
+untagged device (shared-in devices, `ShareeNode`, are not offered): with
+one, the setting preselects it and one click confirms; with several, the
+owner picks. It stays off until a login is confirmed.
+
+**Tailscale Serve is serve's to set up.** `web_enable` binds the web
+listener on `127.0.0.1:<port>` (the saved port when it is free, so a reboot
+keeps the mapping's target), then maps `https://<node>:<https_port>/` to it
+with `tailscale serve --bg`. It refuses a port that Serve already maps to
+anything else, and replaces only a mapping to the port its own file named.
+serve's exit removes the mapping (the name then answers nothing rather than
+whatever takes the port next), and boot maps it again, retrying every 30 s
+while Tailscale is not up. `web_disable` removes it and ends every session.
+
+**The gate is a filter.** Exact `Host` and `Origin` (Origin required on the
+socket and every POST), exactly one `X-Forwarded-For` that is a tailnet
+address, `tailscale whois --json` on it (a 5 s deadline, kept 30 s per
+address, a failure 5 s), the header agreeing with whois, a tagged node
+refused unless it is the host's own node, and the login the file names.
+Then a passkey session, always: no bypass for the host's own node or for
+loopback. The loopback listener refuses any request carrying a proxy's
+headers (`X-Forwarded-For`, `Forwarded`, `Tailscale-User-*`), so a Serve
+mapped to the wrong port fails loudly.
+
+**The WebAuthn check is ring, in a narrow scope** (`serve/web/webauthn.rs`,
+the chat's agreement of 2026-12-21). webauthn-rs 0.6.3 pulls the `rsa` crate
+(RUSTSEC-2023-0071, the Marvin timing attack, unfixed) and about forty more
+crates, for features this does not use. The check takes ES256 and `"none"`
+attestation ONLY; a strict CBOR reader (no tags, floats or indefinite
+lengths, depth and size bounded, no trailing bytes); user presence AND user
+verification required; the exact origin and rpIdHash; one-use challenges of
+120 s; the signature counter. It is tested against a Chrome virtual
+authenticator's real output (`fixtures/chrome-virtual-authenticator.json`)
+and a page of refusals, each mutation shown red.
+
+**Passkeys live in `web-passkeys.json`**, not `devices.json`: that file's
+every entry is a TLS-paired device with a pin, a scope and a step-up key,
+and a passkey is none of those. One owner, at most 32 passkeys; removing one
+ends its sessions. The RP ID is the node's full name.
+
+**Sessions** are memory only (a restart signs everyone out): 12 h absolute,
+1 h idle, at most 16. The cookie is `__Host-wt` (HttpOnly, Secure,
+SameSite=Strict, Path=/) and carries a session id; the page asks `session`
+for the session's token, which keys handshake v1 over
+`wss://<node>/__worktrees/ws` exactly as serve.json's token does on
+loopback. A socket whose session ends closes within 15 s.
+
+**What a session may do.** It is the console (`Caller::console()`). A
+console row that administers the host needs a passkey touch within the last
+five minutes: serve answers `web-step-up`, the page asks for the passkey
+once and sends the request again. Exempt, as daily work: the `idea_*`,
+`workspace_*` and `plan_*` rows, and `ideas_list`, `note_visit`,
+`project_requests`, `project_request_answer` and the read-only statuses
+(`pair_status`, `push_status`, `remote_status`, `remote_candidates`,
+`share_requests_list`, `shares_all`, `share_check`, `guests_list`,
+`web_status`). A row added later is gated until it is listed. Drive-class
+Engine rows are not gated in this pass.
+
+**The page** is the app's own build, served from `--web-root` (or
+`WORKTREES_WEB_ROOT`) with a strict CSP, `X-Frame-Options: DENY`,
+`no-referrer`, and immutable caching for hashed assets only. It boots on an
+https origin outside Tauri: the sign-in or enrollment card first, then the
+engine door. `copy_text` takes the browser's clipboard; the other
+client-local rows are refused in words.
+
+**Open, in this pass:**
+
+- Web sign-ins, enrollments and step-ups are serve.log lines, not audit
+  records yet; a web session's ACTS are audit records (its peer is `web
+  <address> session <id>`).
+- Web sockets count as console connections, so they keep an app-owned
+  serve from its idle stop.
+- Phase 2's per-device budgets do not apply to a web session (it is the
+  console).
+- A rename of the node or the tailnet is not watched: the listener keeps
+  the name it started with until it is turned off and on.
+- The shipped app does not hand serve its frontend: Tauri embeds it, so
+  serving it from the Mac would mean shipping `dist` again as a resource.
+  The VM's serve takes `--web-root`.
+- In a browser, Settings → Remote's "This window drives" and the feedback
+  widget ask the shim and say they cannot; they should hide.
+- The exempt list above is an interpretation to confirm.
 
 ### 1.8 Alternatives compared
 
