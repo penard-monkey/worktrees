@@ -215,7 +215,7 @@ impl Reach {
             return Ok(Addr::Local(slug.to_string()));
         }
         if let Some(why) = &self.why_off {
-            return Err(format!("{raw} names a den in another project, but {why}"));
+            return Err(format!("{raw} names a lane in another project, but {why}"));
         }
         self.other_project_in(registry, name).map(|entry| Addr::Foreign { entry, slug: slug.to_string() })
     }
@@ -235,7 +235,7 @@ impl Reach {
         let hits: Vec<&Entry> = registry.projects.iter().filter(|e| e.name == name).collect();
         match hits.as_slice() {
             [] => Err(format!("no registered project is named '{name}' (list_projects lists them)")),
-            [e] if e.private => Err(format!("'{name}' is private; its dens cannot be reached from other projects")),
+            [e] if e.private => Err(format!("'{name}' is private; its lanes cannot be reached from other projects")),
             [e] => Ok((*e).clone()),
             // Names are unique by construction; two means a hand-edited file.
             // Names only, never roots: one of them may be private, and an
@@ -279,10 +279,10 @@ pub fn plan_drop(reg: &Registry, level: Level, from_root: &str, slug: &str, into
         return Err("cross-project reach is off — turn it on in Settings → Agent policy".into());
     }
     let Some(from) = from else {
-        return Err("that den's project is not registered, so it has no name to address it by".into());
+        return Err("that lane's project is not registered, so it has no name to address it by".into());
     };
     if from.private {
-        return Err(format!("'{}' is private; its dens cannot be referenced from other projects", from.name));
+        return Err(format!("'{}' is private; its lanes cannot be referenced from other projects", from.name));
     }
     match reg.by_root(into_root) {
         None => Err("this session's project is not registered, so it reaches no other project".into()),
@@ -323,7 +323,7 @@ pub fn target(here: &crate::project::Project, reach: &Reach, registry: &Registry
             if places.iter().any(|p| p.slug == s) {
                 Ok(Target::Local(s))
             } else {
-                Err(format!("no such den: {s}"))
+                Err(format!("no such lane: {s}"))
             }
         }
         Addr::Foreign { entry, slug } => {
@@ -332,7 +332,7 @@ pub fn target(here: &crate::project::Project, reach: &Reach, registry: &Registry
                 .place_index()
                 .into_iter()
                 .find(|p| p.slug == slug)
-                .ok_or_else(|| format!("no such den: {}:{slug}", entry.name))?;
+                .ok_or_else(|| format!("no such lane: {}:{slug}", entry.name))?;
             // The hub-copy refusal is per TARGET (§5.4); a read is still
             // allowed there, exactly as it is locally.
             Ok(Target::Foreign { project, name: entry.name, place })
@@ -370,7 +370,7 @@ pub fn foreign_project(here_root: &str, reach: &Reach, registry: &Registry, name
 pub fn consent_now(here_root: &str, registry: &Registry, entry: &Entry) -> Result<(), String> {
     match registry.by_root(&entry.root) {
         None => return Err(format!("'{}' is no longer a registered project", entry.name)),
-        Some(e) if e.private => return Err(format!("'{}' is private; its dens cannot be reached from other projects", entry.name)),
+        Some(e) if e.private => return Err(format!("'{}' is private; its lanes cannot be reached from other projects", entry.name)),
         Some(_) => {}
     }
     match registry.by_root(here_root) {

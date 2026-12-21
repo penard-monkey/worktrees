@@ -167,7 +167,7 @@ impl SubProblem {
         match self {
             SubProblem::Dirty { files } => format!("has {files} changed or untracked file{}", if *files == 1 { "" } else { "s" }),
             SubProblem::Head { head, recorded } => format!(
-                "is at {} where the den's HEAD records {}",
+                "is at {} where the lane's HEAD records {}",
                 head.as_deref().map_or("no commit", short),
                 recorded.as_deref().map_or("no commit", short)
             ),
@@ -407,10 +407,10 @@ const MAX_DEPTH: usize = 8;
 /// parents first. Populated is git's own test: `<path>/.git` exists.
 fn checked_out(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Sub>) -> Result<(), String> {
     if depth > MAX_DEPTH {
-        return Err(format!("submodules nest deeper than {MAX_DEPTH} under {}", if rel.is_empty() { "the den" } else { rel }));
+        return Err(format!("submodules nest deeper than {MAX_DEPTH} under {}", if rel.is_empty() { "the lane" } else { rel }));
     }
     let d = dir.to_string_lossy();
-    let names = gitlinks(&d).ok_or_else(|| format!("git could not list the submodules of {}", if rel.is_empty() { "the den" } else { rel }))?;
+    let names = gitlinks(&d).ok_or_else(|| format!("git could not list the submodules of {}", if rel.is_empty() { "the lane" } else { rel }))?;
     for name in names {
         let abs = dir.join(&name);
         if std::fs::symlink_metadata(abs.join(".git")).is_err() {
@@ -845,7 +845,7 @@ pub fn message_text(c: &Cleaned) -> String {
         ""
     };
     format!(
-        "Auto-clean (beta) cleaned up den {slug}: PR #{pr} merged{merge}, and the branch {branch}'s tip was the PR's merged head ({head}). \
+        "Auto-clean (beta) cleaned up lane {slug}: PR #{pr} merged{merge}, and the branch {branch}'s tip was the PR's merged head ({head}). \
          Its session is closed and its worktree removed{how}. The branch {branch} was KEPT (a squash-merged branch needs `git branch -D {branch}` to delete). {kept}",
         slug = c.slug,
         pr = c.pr,

@@ -495,7 +495,7 @@ mod tests {
             ("dir/nope.png", "outside this place"),
             ("gone.png", "not found"),
             ("notes.txt", "not an image"),
-            ("https://example.com/a.png", "not a file in this den"),
+            ("https://example.com/a.png", "not a file in this lane"),
             (".git/x.png", ERR_NOT_SHOWN_HERE),
             (".env.png", ERR_NOT_SHOWN_HERE),
         ];

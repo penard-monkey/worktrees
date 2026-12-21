@@ -615,7 +615,7 @@ pub fn drain_inbox(ctx: &Ctx) -> Inbox {
             continue;
         };
         let Some((repo, slug)) = place_key_for(&parent, &roots) else {
-            applog("warn", &format!("inbox: {} is in no tracked den", r.path));
+            applog("warn", &format!("inbox: {} is in no tracked lane", r.path));
             continue;
         };
         applog("info", &format!("inbox: open {} in {repo}:{slug} (pid {})", r.path, r.pid));

@@ -238,11 +238,11 @@ fn an_auto_clean_report_reaches_main_once_per_session() {
     let other = lane(&sb, &repo, "docs-other");
     let log = repo.join(".git/worktrees-messages");
     let t = now() * 1000;
-    worktrees_core::messages::post(&log, worktrees_core::autoclean::SENDER, "(main)", "Auto-clean (beta) cleaned up den docs-x: PR #7 merged.", None, None, t).unwrap();
+    worktrees_core::messages::post(&log, worktrees_core::autoclean::SENDER, "(main)", "Auto-clean (beta) cleaned up lane docs-x: PR #7 merged.", None, None, t).unwrap();
     worktrees_core::messages::post(&log, "docs-other", "(main)", "a lane's own report", None, None, t + 1).unwrap();
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
-    assert!(out.contains("[worktrees] Auto-clean (beta) cleaned up den docs-x: PR #7 merged."), "{out}");
+    assert!(out.contains("[worktrees] Auto-clean (beta) cleaned up lane docs-x: PR #7 merged."), "{out}");
     assert!(out.contains("from \"worktrees auto-clean\""), "{out}");
     // A place's report is counted beside it, never said in its own words.
     assert!(!out.contains("a lane's own report"), "{out}");

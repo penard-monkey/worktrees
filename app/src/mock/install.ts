@@ -2615,7 +2615,7 @@ function mockOwned(id: string) {
   const owners = [d.id!, ...ideaList(d.content, "absorbed")];
   return { d, rows: owners.flatMap((o) => (mockConvs.get(o) ?? []).map(mockConvRow)).sort((a, b) => (a.id < b.id ? 1 : -1)) };
 }
-const NOT_LIVE = (c: MockConv) => `no agent this lane launched is running in ${convSession(c)}`;
+const NOT_LIVE = (c: MockConv) => `no agent this place launched is running in ${convSession(c)}`;
 
 // `?ideaconvs=1`: the seeded idea 01JC…0901 has two conversations with
 // fixed ids, one open and one ended, and (`?workspaces=1`) both seeded
@@ -5955,7 +5955,7 @@ Phase 3: Frontend pane and mock harness
       throw "the prompt changed";
     case "workspace_send": {
       const c = chatOf(args.id as string, args.conv as string);
-      if (!c.live) throw `no agent this lane launched is running in ${chatSession(c)}`;
+      if (!c.live) throw `no agent this place launched is running in ${chatSession(c)}`;
       if (c.prompt) throw "the agent is waiting on a prompt: answer it with agent_answer";
       const text = String(args.text ?? "");
       if (/^[/@!#]/.test(text)) throw "a message that starts with / @ ! or # is not sent from here";
@@ -6961,7 +6961,7 @@ Phase 3: Frontend pane and mock harness
       const proved = mode !== "oldhost" && ["claude", "codex"].includes(mockHarnessAt(mockPlacePath(args.repo, args.slug)));
       if (/\p{Cc}/u.test(proved ? text.replace(/[\r\n]/g, "") : text)) throw "text contains a control character (newline, tab, escape…); only ONE line is typed";
       if (mockPromptUp(args.repo, args.slug)) throw "the agent is waiting on a prompt: answer it with agent_answer";
-      if (mode === "gone") throw `no agent this lane launched is running in ${args.session}`;
+      if (mode === "gone") throw `no agent this place launched is running in ${args.session}`;
       if (mode === "mid") throw "the agent's prompt has unsent text in it (someone is typing there): send nothing until it is empty";
       if (mode === "nocomposer") throw "the agent is not at its prompt (starting, or a screen this host does not recognise): try again shortly";
       // `prompt::feed_claude`'s stop and the proof before Enter: nothing submitted.

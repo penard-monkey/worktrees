@@ -136,7 +136,7 @@ PY
   run_wt new a --no-tmux
   run_wt -C "$REPO/.worktrees/a" new b --no-tmux
   run_wt rm a
-  grep -qF "1 den hangs from it (b). It moves up to (main)" <<<"$output"
+  grep -qF "1 lane hangs from it (b). It moves up to (main)" <<<"$output"
   grep -qF "Skipped a." <<<"$output"
   [ "$(decl b handed_to)" = - ]
   run_wt rm -y a
@@ -204,7 +204,7 @@ PY
   run_wt -C "$REPO/.worktrees/a" new b --no-tmux
   run_wt -C "$REPO/.worktrees/a" place under b x
   [ "$status" -eq 1 ]
-  grep -qF "a worker cannot move dens in the tree" <<<"$output"
+  grep -qF "a worker cannot move lanes in the tree" <<<"$output"
   [ "$(decl b under)" = - ]
   run_wt place under b x
   [ "$status" -eq 0 ]

@@ -173,14 +173,14 @@ pub fn driver(session: &str) -> Driver {
     let Some(v) = recorded else {
         return Driver::Screen(
             "this Codex worker started before workers used their own app-server, or with WORKTREES_CODEX_APPSERVER=0. \
-             Close and reopen the den to use the app-server"
+             Close and reopen the lane to use the app-server"
                 .into(),
         );
     };
     match v["mode"].as_str() {
         Some("appserver") => match mode(session) {
             Some(Mode::AppServer { .. }) => Driver::AppServer,
-            _ => Driver::Screen("its app-server has exited: close and reopen the den".into()),
+            _ => Driver::Screen("its app-server has exited: close and reopen the lane".into()),
         },
         Some("screen") => Driver::Screen(v["reason"].as_str().unwrap_or("unknown").to_string()),
         _ => Driver::Screen("its worker record is unreadable".into()),
@@ -870,7 +870,7 @@ fn fallback_refusal(forced: bool, trust: impl FnOnce() -> Result<(), String>) ->
     }
     let why = trust().err()?;
     Some(format!(
-        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the den again \
+        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the lane again \
          once it is allowed, or with --force to start Codex at that prompt"
     ))
 }

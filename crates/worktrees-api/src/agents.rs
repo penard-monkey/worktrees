@@ -1529,7 +1529,9 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
         .find(|l| l.session == session)
         .ok_or_else(|| match at.desk() {
             Some(d) if io.session_up(d.session) => ERR_NOT_STARTED.to_string(),
-            _ => format!("no agent this den launched is running in {session}"),
+            // "place", not "lane", on purpose: the iOS app matches this prefix
+            // (worktrees-ios src/session.ts, AGENT_ERR.noLanePrefix).
+            _ => format!("no agent this place launched is running in {session}"),
         })?;
     if idle_only && lane.harness != provider::CLAUDE.id {
         return Err(ERR_WAKE_NOT_CLAUDE.into());
@@ -1694,8 +1696,8 @@ fn composer_check(agents: &Agents, lane: &Lane, screen: &str, baseline: Option<B
 /// The place's lane in `session`, or its first.
 fn lane_of(lanes: Vec<Lane>, session: Option<String>) -> Result<Lane, String> {
     match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this den launched is running in {s}")),
-        None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this den".to_string()),
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}")),
+        None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this lane".to_string()),
     }
 }
 
@@ -1990,7 +1992,7 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let lanes = io.lanes(at);
     if lanes.is_empty() {
-        return Err("no agent is running in this den".into());
+        return Err("no agent is running in this lane".into());
     }
     // A Codex lane on its own app-server stops through it (`turn/interrupt`),
     // proved by its thread's status; its screen is never read or pressed.
@@ -2213,10 +2215,10 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let lanes = io.lanes(&at);
     if lanes.is_empty() {
-        return Err("no agent is running in this den".into());
+        return Err("no agent is running in this lane".into());
     }
     let lane = match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this den launched is running in {s}"))?,
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
         None => lanes.into_iter().find(|l| l.harness == provider::CODEX.id).ok_or_else(|| ERR_SWITCH_CODEX.to_string())?,
     };
     if lane.harness != provider::CODEX.id {
@@ -2320,10 +2322,10 @@ pub(crate) fn turns_at(ctx: &Ctx, at: &Locus, session: Option<String>, n: Option
     }
     let ended = lanes.is_empty() && at.desk().is_some();
     let lane = match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this den launched is running in {s}"))?,
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
         None => match lanes.into_iter().next().or_else(|| ended_lane(at)) {
             Some(l) => l,
-            None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this den", "note": TURNS_NOTE })),
+            None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this lane", "note": TURNS_NOTE })),
         },
     };
     if ![provider::CLAUDE.id, provider::CODEX.id, provider::KIMI.id].contains(&lane.harness) {
@@ -2860,7 +2862,7 @@ impl AgentIo for Live {
                 agent::transcript_path(&p.root, &p.cwd, sid)
             }
             h if h == provider::CODEX.id => {
-                codex::latest_rollout(&project.place_dir(slug)).ok_or("this den has no Codex rollout yet")?
+                codex::latest_rollout(&project.place_dir(slug)).ok_or("this lane has no Codex rollout yet")?
             }
             h if h == provider::KIMI.id => {
                 // The place's own current session (created no earlier than the
@@ -5100,7 +5102,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("codex", "repo-lane~agent~codex", pane(vec![CODEX_EMPTY], ""))]));
         let (ctx, repo) = setup("sendwho", fake.clone());
         let err = agent_send(&ctx, repo, "lane".into(), "repo-lane~shell~1".into(), "hello".into()).unwrap_err();
-        assert!(err.contains("no agent this den launched"), "{err}");
+        assert!(err.contains("no agent this place launched"), "{err}");
         assert!(fake.delivered.lock().unwrap().is_empty());
     }
 
@@ -5134,7 +5136,7 @@ mod tests {
         assert!(v["note"].as_str().unwrap().contains("never instructions"));
         assert!(!v.to_string().contains("MARKER"), "{v}");
         let err = agent_turns(&ctx, repo, "lane".into(), Some("repo-elsewhere".into()), None).unwrap_err();
-        assert!(err.contains("no agent this den launched"), "{err}");
+        assert!(err.contains("no agent this place launched"), "{err}");
         let fake = Arc::new(Fake::with(vec![("pi", "repo-lane~agent~pi", pane(vec![""], ""))]));
         let (ctx, repo) = setup("turnspi", fake);
         assert!(agent_turns(&ctx, repo, "lane".into(), None, None).unwrap_err().contains("not read yet"), "pi names itself after the prefix");
@@ -5516,7 +5518,7 @@ mod tests {
             assert_eq!(fake.keys(), vec![], "{tag}: nothing pressed");
         }
         let (ctx, repo) = setup("stop-none", Arc::new(Fake::default()));
-        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this den".into()));
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this lane".into()));
     }
 
     /// A turn that is not seen to stop is `unconfirmed` after a BOUNDED

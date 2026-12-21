@@ -1032,10 +1032,10 @@ mod tests {
     /// its own line; every other sender is only counted.
     #[test]
     fn an_auto_clean_report_keeps_its_line_beside_the_mail_count() {
-        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up den x."), msg("2", "feat-y", "SECRET")];
+        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up lane x."), msg("2", "feat-y", "SECRET")];
         let n = mail_notices("(main)", &unread);
         assert_eq!(n.len(), 2, "{n:?}");
-        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up den x")));
+        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up lane x")));
         assert_eq!(n[1], Notice::Mail { to: "(main)".into(), msgs: vec![("2".into(), "feat-y".into())] });
         assert!(mail_notices("(main)", &[]).is_empty());
         let out = say(n, "s", false, None);

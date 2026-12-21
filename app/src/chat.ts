@@ -216,8 +216,8 @@ export const AGENT_ERR = {
   notMulti: "not a multi-select: answer it with agent_answer",
   notesOpen: "someone has this question's notes field open in the terminal: answer it at the host",
   noBox: "name at least one box to tick",
-  /** `agent_send` / `agent_turns` naming a session no agent of the place runs in. */
-  noLanePrefix: "no agent this lane launched is running in ",
+  /** `agent_send` / `agent_turns` naming a session no agent of the place runs in. Kept as "place": the iOS app matches it. */
+  noLanePrefix: "no agent this place launched is running in ",
   /** `agent_turns` for pi. */
   turnsUnsupportedPrefix: "agent_turns reads Claude's, Codex's and Kimi's transcripts;",
   /** `agent_interrupt` with no turn running. */

@@ -1101,7 +1101,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     let own = folder.join(&id).join("chats").join(&conv);
     assert!(std::fs::read_to_string(own.join("start.md")).unwrap().contains("memory/MEMORY.md"));
     let ctx = std::fs::read_to_string(own.join("context.md")).unwrap();
-    assert!(ctx.contains(&format!("- `alpha`: `{a}` — registered, read\n  - den `(main)`")), "{ctx}");
+    assert!(ctx.contains(&format!("- `alpha`: `{a}` — registered, read\n  - lane `(main)`")), "{ctx}");
     assert!(ctx.contains(&format!("- `priv`: `{private}` — registered, NOT READ (private)\n\n")), "{ctx}");
 
     assert!(ctx.contains(&format!("## Linked ideas\n\n- `{}`: `Jellyfin sharing` in `{}`\n", linked.id.as_deref().unwrap(), doc.display())), "{ctx}");

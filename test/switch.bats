@@ -134,7 +134,7 @@ wt_head() { git -C "$REPO/.worktrees/$1" rev-parse --abbrev-ref HEAD; }
   # mints a branch named after the typo instead of erroring out.
   run_wt -C "$REPO/.worktrees/feat-x" switch nonexistent-wt main
   [ "$status" -eq 0 ]
-  [[ "$output" == *"No den 'nonexistent-wt' — treating args as <branch> <base> for 'feat-x' (from cwd)."* ]]
+  [[ "$output" == *"No lane 'nonexistent-wt' — treating args as <branch> <base> for 'feat-x' (from cwd)."* ]]
   [ "$(wt_head feat-x)" = "nonexistent-wt" ]
 }
 
@@ -145,7 +145,7 @@ wt_head() { git -C "$REPO/.worktrees/$1" rev-parse --abbrev-ref HEAD; }
 
   wt_answer n -C "$REPO/.worktrees/feat-a" switch feat-b target-b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"You're inside 'feat-a' but this targets den 'feat-b' (branch 'target-b')."* ]]
+  [[ "$output" == *"You're inside 'feat-a' but this targets lane 'feat-b' (branch 'target-b')."* ]]
   [[ "$output" == *"Aborted."* ]]
   [ "$(wt_head feat-b)" = "feat-b" ]
   [ "$(wt_head feat-a)" = "feat-a" ]
@@ -158,7 +158,7 @@ wt_head() { git -C "$REPO/.worktrees/$1" rev-parse --abbrev-ref HEAD; }
 
   wt_answer y -C "$REPO/.worktrees/feat-a" switch feat-b target-b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"You're inside 'feat-a' but this targets den 'feat-b'"* ]]
+  [[ "$output" == *"You're inside 'feat-a' but this targets lane 'feat-b'"* ]]
   [ "$(wt_head feat-b)" = "target-b" ]
   [ "$(wt_head feat-a)" = "feat-a" ]
 }
@@ -181,7 +181,7 @@ wt_head() { git -C "$REPO/.worktrees/$1" rev-parse --abbrev-ref HEAD; }
 
   run_wt switch some-branch
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Not inside a den — name one: worktrees switch <worktree> <branch>"* ]]
+  [[ "$output" == *"Not inside a lane — name one: worktrees switch <worktree> <branch>"* ]]
 }
 
 @test "not inside a worktree + 2 args, first not a worktree → error exit 1" {
@@ -189,7 +189,7 @@ wt_head() { git -C "$REPO/.worktrees/$1" rev-parse --abbrev-ref HEAD; }
 
   run_wt switch nope some-branch
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No den 'nope' under .worktrees/."* ]]
+  [[ "$output" == *"No lane 'nope' under .worktrees/."* ]]
 }
 
 @test "registration gate: unregistered dir under .worktrees/ → refuses, main repo untouched" {

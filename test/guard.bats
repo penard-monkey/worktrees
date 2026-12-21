@@ -80,7 +80,7 @@ claude_has_run() {
   run_wt new feat-ran --no-attach
   [ "$status" -eq 0 ]
   ! grep -qF -- "$OPENER" <<<"$(tmux_pane0_cmd repo-feat-ran)" || false
-  grep -qF "this den has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$output"
+  grep -qF "this lane has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$output"
 }
 
 @test "guard: below the cap launches, and shells and editors are not agents" {
@@ -195,7 +195,7 @@ f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w"
   printf 'claude' > "$TMUX_STATE/handmade.cmd"
   run_wt open feat-ad --no-attach
   [ "$status" -eq 0 ]
-  [[ "$output" == *"'handmade' already in this den"* ]]
+  [[ "$output" == *"'handmade' already in this lane"* ]]
 }
 
 @test "guard: a [limits] problem is said at launch" {

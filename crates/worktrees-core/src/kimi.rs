@@ -447,7 +447,7 @@ pub fn session_mode(wire: &Path) -> Option<Permissions> {
 pub fn resume_note(mode: Permissions, recorded: Option<Permissions>) -> Option<String> {
     match (mode, recorded) {
         (Permissions::Ask, Some(r)) if r != Permissions::Ask => Some(format!(
-            "kimi resumes this den's conversation in {}, not Always Ask: kimi keeps a conversation's mode and has no flag \
+            "kimi resumes this lane's conversation in {}, not Always Ask: kimi keeps a conversation's mode and has no flag \
              for Always Ask. A new conversation starts in Always Ask; or type /permission in the worker.",
             r.label()
         )),

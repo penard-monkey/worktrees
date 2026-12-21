@@ -742,7 +742,7 @@ fn copy_assets(
     // root that still contains a symlink (`/tmp` is `/private/tmp` on this
     // platform) would fail to match its own files and quietly copy nothing.
     let Ok(canon_root) = std::fs::canonicalize(root) else {
-        notes.push(format!("{}: the den could not be resolved; no images were copied", root.display()));
+        notes.push(format!("{}: the lane could not be resolved; no images were copied", root.display()));
         return Vec::new();
     };
     let mut kept: Vec<String> = Vec::new();
@@ -786,7 +786,7 @@ fn copy_assets(
         // The check that actually holds — every parent component resolved.
         let Ok(canon) = std::fs::canonicalize(&src) else { continue };
         if !canon.starts_with(&canon_root) {
-            notes.push(format!("{rel}: resolves to {}, which is outside the den", canon.display()));
+            notes.push(format!("{rel}: resolves to {}, which is outside the lane", canon.display()));
             continue;
         }
         let dest = dir.join(safe);
@@ -1155,7 +1155,7 @@ pub fn open(
     let (port, token) = (srv.port, srv.token.clone());
 
     let root = req.root.to_path_buf();
-    let mut places = v.places.lock().map_err(|_| "the den registry is poisoned")?;
+    let mut places = v.places.lock().map_err(|_| "the lane registry is poisoned")?;
     // `place_key` takes `(root, key)` pairs rather than `Group`s — the tie it
     // breaks has nothing to do with the rest of a `Group`, and its tests say so
     // in the shape they build. It also consults the launch's own record of
@@ -1226,7 +1226,7 @@ pub fn open(
     };
     match idx.entries.iter().find(|e| e.path == want) {
         Some(e) => Ok(Opened { url: place_url(port, &token, &key, Some(&e.rel)), notes }),
-        None => Err(format!("{want} is not in this den's documentation index")),
+        None => Err(format!("{want} is not in this lane's documentation index")),
     }
 }
 
@@ -1336,7 +1336,7 @@ pub fn refresh(v: &Viewer, now_epoch: i64) -> Vec<Note> {
     // liveness alone, and dropped before the walk.
     drop(slot);
     let Ok(mut places) = v.places.lock() else {
-        return vec![Note::err("the den registry is poisoned; documents will not refresh")];
+        return vec![Note::err("the lane registry is poisoned; documents will not refresh")];
     };
     for g in places.iter_mut() {
         let docs_fp = worktrees_core::docs::fingerprint_with(&g.root, g.docs.as_ref());
@@ -2043,7 +2043,7 @@ pub(crate) mod tests {
 
         assert!(!out.join("docs/assets/x.png").exists(), "a file outside the place was copied in");
         assert!(
-            d.notes.iter().any(|n| n.contains("outside the den")),
+            d.notes.iter().any(|n| n.contains("outside the lane")),
             "the escape was refused silently: {:?}",
             d.notes
         );

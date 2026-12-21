@@ -868,7 +868,7 @@ pub fn shell_detach(repo: String, slug: String, index: u32, gen: u64, shells: &S
 pub fn place_session_cwd(repo: &str, slug: &str) -> Result<(String, String), String> {
     let p = Project::discover(Path::new(repo)).map_err(|e| e.msg)?;
     if !p.place_index().iter().any(|pl| pl.slug == slug) {
-        return Err(format!("no such den: {slug}"));
+        return Err(format!("no such lane: {slug}"));
     }
     Ok((p.session_name(slug), p.place_dir(slug)))
 }
@@ -1224,7 +1224,7 @@ pub fn forget_vanished_places(ctx: &Ctx) {
     if gone.is_empty() {
         return;
     }
-    applog("info", &format!("shell-cwds: forgetting {} den(s) that no longer exist", gone.len()));
+    applog("info", &format!("shell-cwds: forgetting {} lane(s) that no longer exist", gone.len()));
     edit_cwds(ctx, |map| {
         let before = map.len();
         map.retain(|k, _| !gone.contains(k));
@@ -2697,8 +2697,8 @@ mod tests {
         for (slug, why) in [
             ("--all", "may not begin with '-'"),
             ("-x", "may not begin with '-'"),
-            ("nope", "no such den: nope"),
-            ("lane/sub", "no such den: lane/sub"),
+            ("nope", "no such lane: nope"),
+            ("lane/sub", "no such lane: lane/sub"),
             ("lane/../..", "not allowed"),
             ("", "slug is required"),
         ] {

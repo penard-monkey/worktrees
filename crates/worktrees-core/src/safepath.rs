@@ -256,7 +256,7 @@ fn resolve_image(root: &Path, is_main: bool, path: &str, shown: &str) -> Result<
     let outside = || format!("outside this place: {shown}");
     let p = path.trim();
     if p.is_empty() || p.contains('\0') || p.contains("://") || p.starts_with("data:") {
-        return Err(format!("not a file in this den: {shown}"));
+        return Err(format!("not a file in this lane: {shown}"));
     }
     let mut rel: String = if p.starts_with('/') {
         let canon = std::fs::canonicalize(root).map_err(|_| outside())?;
@@ -622,7 +622,7 @@ mod tests {
         }
         // never fetched: URLs and data: are not files at all
         for url in ["https://example.com/a.png", "http://x/a.png", "data:image/png;base64,AAAA", "file:///etc/a.png"] {
-            assert!(ok(url).unwrap_err().starts_with("not a file in this den: "), "{url}");
+            assert!(ok(url).unwrap_err().starts_with("not a file in this lane: "), "{url}");
         }
         // other refusals say what they are
         assert!(ok("notes.txt").unwrap_err().starts_with("not an image: "));
