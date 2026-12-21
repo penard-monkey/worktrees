@@ -1964,7 +1964,7 @@ mod devices {
                 let dial = tokio::spawn(TcpStream::connect(addr));
                 let (server, peer) = l.accept().await.unwrap();
                 let ws = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
-                let task = tokio::spawn(conn::serve_caller(ws, ctx, clients, id, who, exporter, au, None));
+                let task = tokio::spawn(conn::serve_caller(ws, ctx, clients, id, who, exporter, au, None, None));
                 (WebSocketStream::from_raw_socket(dial.await.unwrap().unwrap(), Role::Client, None).await, (task, peer))
             });
             let (task, peer) = task;
@@ -2101,6 +2101,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         };
         assert_eq!(dispatch::call(&stale, "get_changelog", &Args(Default::default())), Err(json!("denied")));
@@ -2179,6 +2180,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         };
         let enable = || Args(json!({"id": phone.id.as_str()}).as_object().cloned().unwrap());
@@ -2281,6 +2283,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         });
         call.frames.note_term(901, "sa".into());
@@ -2342,6 +2345,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         };
         call.frames.reconciled().store(1, Ordering::SeqCst);
@@ -2379,6 +2383,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         });
         call.frames.note_shell(ShellHold { repo: a.clone(), slug: "(main)".into(), index: 0, gen: 7 });
@@ -2440,6 +2445,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         };
         frames.reconciled().store(1, Ordering::SeqCst);
@@ -3643,6 +3649,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         };
         let write = |cmd: &str, extra: Value| {
@@ -3777,6 +3784,7 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         });
         let grant = authz::effective(&*e.reg, &call.caller);

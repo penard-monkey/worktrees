@@ -462,7 +462,7 @@ fn upgrade(mut req: Request<Incoming>, shared: Arc<Shared>, adm: Arc<Admission>,
         let remote = RemoteSession { live: d.live, bind_open: shared.open.clone() };
         // Every audit record the connection writes names it (§5.1).
         let au = Arc::new(ConnAudit::new(d.audit.clone(), id, Some(peer.ip().to_string()), session.caller.clone()));
-        conn::serve_caller(ws, d.ctx.clone(), d.clients.clone(), id, session.caller.clone(), Some(session.stepup), au, Some(remote)).await;
+        conn::serve_caller(ws, d.ctx.clone(), d.clients.clone(), id, session.caller.clone(), Some(session.stepup), au, Some(remote), None).await;
         drop(adm);
     });
     Ok(Response::builder()

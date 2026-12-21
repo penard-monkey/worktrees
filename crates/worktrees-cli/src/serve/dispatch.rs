@@ -155,6 +155,8 @@ pub struct Call {
     /// Remote access (§4.1), for the console's `remote_*` rows. `None` in a
     /// serve built without it (the in-process tests).
     pub remote: Option<Arc<super::remote::RemoteAccess>>,
+    /// Web access (`serve/web/`), for the `web_*` rows.
+    pub web: Option<Arc<super::web::WebAccess>>,
     /// Notifications (`serve::push`). `None` in a serve built without them
     /// (the in-process tests that hand in their own registry).
     pub push: Option<Arc<super::push::Push>>,
@@ -176,6 +178,7 @@ impl Call {
             pairing: self.pairing.clone(),
             flights: self.flights.clone(),
             remote: self.remote.clone(),
+            web: self.web.clone(),
             push: self.push.clone(),
         }
     }
@@ -246,6 +249,10 @@ fn reply<T: Serialize, E: Serialize>(r: Result<T, E>) -> Result<Value, Value> {
 /// in-process tests) says so.
 fn remote(cx: &Call) -> Result<&Arc<super::remote::RemoteAccess>, String> {
     cx.remote.as_ref().ok_or_else(|| "this serve has no remote access".into())
+}
+
+fn web(cx: &Call) -> Result<&Arc<super::web::WebAccess>, String> {
+    cx.web.as_ref().ok_or_else(|| "this serve has no web access".into())
 }
 
 /// `err` for a device's non-read request while the audit log is unhealthy.
@@ -1474,6 +1481,18 @@ commands! { cx, a;
     // The addresses `remote_enable` would take now: the host app's picker.
     remote_candidates: HostConsole => remote(cx)?.candidates(),
     remote_advertise: HostConsole => remote(cx)?.set_advertise(a.get("on")?),
+    // ── web access (`docs/proposals/web-edition.md`): the host's own acts ──
+    // Settings → Web access and `worktrees serve web …` both drive these, so
+    // both read and write the one `serve-web.json`. From a web session every
+    // one but `web_status` needs a fresh passkey step-up (`web::needs_stepup`).
+    web_status: HostConsole => ok(web(cx)?.status_value()),
+    web_enable: HostConsole => web(cx)?.enable(a.get("login")?, a.get("https_port")?),
+    web_disable: HostConsole => web(cx)?.disable(),
+    web_enroll: HostConsole => web(cx)?.enroll(),
+    web_enroll_decide: HostConsole => web(cx)?.enroll_decide(a.get("id")?, a.get("allow")?),
+    web_enroll_cancel: HostConsole => ok(web(cx)?.enroll_cancel()),
+    web_passkey_remove: HostConsole => web(cx)?.passkey_remove(a.get("id")?),
+    web_sign_out_all: HostConsole => ok(web(cx)?.sign_out_all()),
     // ── named workspaces (idea board phase 2, `workspaces.json`) ──
     // Lists of references to registered projects. Console, by the owner's
     // decision of 2026-11-08: nothing a paired device or an agent reaches —
@@ -1608,6 +1627,7 @@ mod tests {
             pairing: Arc::new(Pairing::new(None, Arc::new(DeviceRegistry::in_memory()))),
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         };
         (call, dir, rx)
@@ -1656,12 +1676,13 @@ mod tests {
     /// console-only visit log (`note_visit`), and a Codex
     /// lane's queued model switch (`agent_model_switch`), and the console's
     /// `commit_identities` (who a new project's first commit could be by);
+    /// web access's eight console rows (`web_*`, `serve/web/`);
     /// the check scripts hold the page's commands against them.
     #[test]
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 338, "the table has 338 commands");
+        assert_eq!(TABLE.len(), 346, "the table has 346 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2010,6 +2031,8 @@ mod tests {
         ("workspace_memory_diff", "path", "a path the named change lists (a console act)"),
         ("disk_delete", "path", "a path in the PLACE, relative to its root: the body refuses anything but a plain relative path, then lstats every component and resolves it under `place(repo, slug)`'s own root (`diskusage::delete_refusal`), which is not a `file(path)` judged against every project"),
         ("read_place_image", "path", "a path in the PLACE (relative to its root, or absolute under it): the body resolves it under `place(repo, slug)`'s own root by `safepath::place_image`, which is not a `file(path)` judged against every project"),
+        ("web_enroll_decide", "id", "a passkey ENROLLMENT's id, issued by `web_enroll` and held in serve's memory (a console act)"),
+        ("web_passkey_remove", "id", "an enrolled PASSKEY's id in `web-passkeys.json` (a console act)"),
         ("shared_image", "path", "a path the shared SESSION shows: the body refuses one its turn does not draw, then resolves it under the share's own place (`share(share)`) by the same `safepath::place_image`; a guest names no repo or slug"),
     ];
 
@@ -2090,7 +2113,7 @@ mod tests {
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
     /// two `guest` rows (`thread_read`, `thread_post`) and PR C's two
-    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data). A row that moves group
+    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data); and web access's eight (console: `web_status`, `web_enable`, `web_disable`, `web_enroll`, `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`, `web_sign_out_all`). A row that moves group
     /// fails here until the count (and the proposal's table) move with it.
     #[test]
     fn every_row_has_one_base_group_and_the_counts_are_section_3_4s() {
@@ -2107,7 +2130,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 149), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 157), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

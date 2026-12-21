@@ -110,7 +110,7 @@ pub const PREAUTH_BYTES: usize = 512;
 pub const MAX_MESSAGE: usize = 16 << 20;
 
 /// The frame codec's read buffer, per connection (`WebSocketConfig`).
-const READ_BUFFER: usize = 8 * 1024;
+pub(super) const READ_BUFFER: usize = 8 * 1024;
 
 /// hyper's buffer for the HTTP request, before any upgrade (its default is
 /// ~400 KiB). Cookies are per host, not per port, so a browser may send those
@@ -277,6 +277,8 @@ pub struct Clients {
     /// Remote access, for the console's rows (`remote_*`). Weak: remote
     /// access holds this client set, not the other way round.
     remote: std::sync::OnceLock<std::sync::Weak<RemoteAccess>>,
+    /// Web access, for the console's rows (`web_*`). Weak, as `remote`.
+    web: std::sync::OnceLock<std::sync::Weak<super::web::WebAccess>>,
     /// Notifications, one service per serve (`serve::push`).
     push: std::sync::OnceLock<Arc<super::push::Push>>,
 }
@@ -308,6 +310,7 @@ impl Clients {
             ready: Default::default(),
             next_id: AtomicU64::new(1),
             remote: Default::default(),
+            web: Default::default(),
             push: Default::default(),
         }
     }
@@ -326,6 +329,7 @@ impl Clients {
             ready: Default::default(),
             next_id: AtomicU64::new(1),
             remote: Default::default(),
+            web: Default::default(),
             push: Default::default(),
         }
     }
@@ -343,6 +347,13 @@ impl Clients {
     }
     pub fn remote(&self) -> Option<Arc<RemoteAccess>> {
         self.remote.get().and_then(std::sync::Weak::upgrade)
+    }
+    /// Web access, once serve has made it (`mod::start_with`).
+    pub fn set_web(&self, w: &Arc<super::web::WebAccess>) {
+        let _ = self.web.set(Arc::downgrade(w));
+    }
+    pub fn web(&self) -> Option<Arc<super::web::WebAccess>> {
+        self.web.get().and_then(std::sync::Weak::upgrade)
     }
     /// Notifications, once serve has made them (`mod::start_with`).
     pub fn set_push(&self, p: Arc<super::push::Push>) {
@@ -1233,7 +1244,7 @@ async fn session(mut ws: Ws, shared: Arc<Shared>, id: u64, origin: String, slot:
     // Every audit record the connection writes names it (§5.1).
     let caller = shared.caller();
     let au = Arc::new(ConnAudit::new(shared.audit.clone(), id, peer, caller.clone()));
-    serve_caller(ws, shared.ctx.clone(), shared.clients.clone(), id, caller, None, au, None).await;
+    serve_caller(ws, shared.ctx.clone(), shared.clients.clone(), id, caller, None, au, None, None).await;
 }
 
 /// A remote connection's keepalive and lifetime (Phase 2 §4.2, §6): a ping
@@ -1257,6 +1268,23 @@ pub struct RemoteSession {
     pub bind_open: Arc<AtomicBool>,
 }
 
+/// What a web session's socket has that loopback's does not
+/// (`serve/web/`): its passkey session, asked before each request and on a
+/// timer. Everything else about the socket is the console's.
+pub(super) trait WebConn: Send + Sync {
+    /// Before each request, after it is parsed and before anything runs:
+    /// `Err` is the refusal to answer it with (a step-up the row needs, or a
+    /// session that ended).
+    fn admit(&self, cmd: &str) -> Result<(), Value>;
+    /// On [`WEB_CHECK`]: `Some(why)` when the socket must close (the session
+    /// expired, was signed out or its passkey removed, or web access went
+    /// off).
+    fn gone(&self) -> Option<&'static str>;
+}
+
+/// How often a web socket asks whether its session still lives.
+pub(super) const WEB_CHECK: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// An authenticated connection's life, whoever accepted it: requests until
 /// the client goes or its device is revoked or disabled (§2.5). `caller` is
 /// the listener's, fixed here for the life of the socket — the console for
@@ -1279,6 +1307,7 @@ pub(super) async fn serve_caller<S>(
     stepup_exporter: Option<[u8; 32]>,
     au: Arc<ConnAudit>,
     remote: Option<RemoteSession>,
+    web: Option<Arc<dyn WebConn>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -1321,6 +1350,7 @@ pub(super) async fn serve_caller<S>(
         pairing: clients.pairing(),
         flights: clients.flights.clone(),
         remote: clients.remote(),
+        web: clients.web(),
         push: clients.push(),
     });
     frames.reconciled().store(call.registry.generation(), Ordering::SeqCst);
@@ -1334,7 +1364,7 @@ pub(super) async fn serve_caller<S>(
     let live = remote.as_ref().map(|r| r.live);
     let born = tokio::time::Instant::now();
     let mut heard = born;
-    let mut next_ping = live.map(|l| born + l.ping_every);
+    let mut next_ping = live.map(|l| born + l.ping_every).or(web.as_ref().map(|_| born + WEB_CHECK));
     while !killed {
         let next = std::pin::pin!(stream.next());
         let stop = std::pin::pin!(kill.notified());
@@ -1361,6 +1391,16 @@ pub(super) async fn serve_caller<S>(
             }
             // A remote session's keepalive and lifetime (§4.2, §6).
             Either::Right((Either::Right((Either::Right(_), _)), _)) => {
+                if let Some(w) = &web {
+                    if let Some(why) = w.gone() {
+                        info(&format!("serve: web client {id}: {why}; closing"));
+                        let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Policy, reason: why.into() })));
+                        killed = true;
+                        break;
+                    }
+                    next_ping = Some(tokio::time::Instant::now() + WEB_CHECK);
+                    continue;
+                }
                 let Some(l) = live else { continue };
                 let now = tokio::time::Instant::now();
                 let why = if now.duration_since(born) >= l.lifetime {
@@ -1422,6 +1462,13 @@ pub(super) async fn serve_caller<S>(
                 // refusal lines and audit records it can make serve write.
                 // Step-up and the object checks need what the resolver finds,
                 // so they run in the job, under the request's slot.
+                // A web session's own gate first: its step-up, its session.
+                if let Some(w) = &web {
+                    if let Err(e) = w.admit(&cmd) {
+                        let _ = outbox.push(wire::reply_err(&rid, e));
+                        continue;
+                    }
+                }
                 if let Some(r) = precheck_of(&call.caller, &*call.registry, &cmd, &args, &au.request(), || account.charge()) {
                     let _ = outbox.push(match r {
                         Ok(v) => wire::reply_ok(&rid, v),

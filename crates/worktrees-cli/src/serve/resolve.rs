@@ -1077,6 +1077,7 @@ pub(crate) mod fixture {
             pairing,
             flights: Default::default(),
             remote: None,
+            web: None,
             push: None,
         }
     }

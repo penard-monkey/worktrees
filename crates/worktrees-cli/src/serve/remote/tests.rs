@@ -1029,7 +1029,7 @@ fn a_remote_session_is_kept_alive_by_pongs_and_ends_at_its_lifetime() {
             let t0 = std::time::Instant::now();
             let (audit, _) = super::super::audit::Audit::open(&ctx.config_dir, None, super::super::audit::Fleet::none());
             let au = Arc::new(super::super::audit::ConnAudit::new(audit, 77, None, phone.clone()));
-            let session = tokio::spawn(serve_caller(ws, ctx, clients, 77, phone, None, au, Some(remote)));
+            let session = tokio::spawn(serve_caller(ws, ctx, clients, 77, phone, None, au, Some(remote), None));
             let mut c = WebSocketStream::from_raw_socket(dial.await.unwrap().unwrap(), R::Client, None).await;
             if !answer {
                 // Never read: tungstenite answers a ping only while reading.
