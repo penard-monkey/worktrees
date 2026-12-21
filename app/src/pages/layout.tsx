@@ -9,7 +9,7 @@ import { Page, Sec, useSheet } from "./kit";
 
 /** What the tile captions call each region — the names the rest of the UI
  *  uses, not the code's (`nav` is "Places" everywhere a person reads it). */
-const REGION_LABEL: Record<LayoutTile["order"][number], string> = { nav: "Dens", agent: "Agent", reference: "Reference" };
+const REGION_LABEL: Record<LayoutTile["order"][number], string> = { nav: "Lanes", agent: "Agent", reference: "Reference" };
 
 /** A radio group with a roving tabindex: Tab lands on the current tile,
  *  arrows move AND select (the WAI-ARIA radio pattern), so the keyboard
@@ -89,9 +89,9 @@ export function LayoutPage() {
           })}
         </div>
         <div className="hint">
-          ⌘B and the Dens icon switch between pinned and hidden. With auto-hide, the sidebar
+          ⌘B and the Lanes icon switch between pinned and hidden. With auto-hide, the sidebar
           slides over the terminal when the pointer reaches the rail or on ⌘B, and closes on Esc
-          or when you open a den.
+          or when you open a lane.
         </div>
       </section>
     </Sec>
@@ -105,7 +105,7 @@ export function LayoutPage() {
         <LayoutTiles places={settings.places_side} dock={settings.dock_side}
           onPick={(places, dock) => onChange({ places_side: places, dock_side: dock })} />
         <div className="hint">
-          Applies to all dens. Dens and the reference panels (Files, Terminal, Docs, Plan) each
+          Applies to all lanes. Lanes and the reference panels (Files, Terminal, Docs, Plan) each
           take an edge; on the same edge their rails become one. Widths, ⌘B and ⌘J are unchanged.
           Tab still walks the panels in their classic order. You can also drag a section by the
           grip in its header, or click the grip for a menu.
@@ -134,13 +134,13 @@ export function LayoutPage() {
             onChange={(e) => onChange({ quiet_chrome: !e.currentTarget.checked })} />
           Show all
         </label>
-        <div className="hint">Keep secondary controls and details visible in Dens and the den header.</div>
+        <div className="hint">Keep secondary controls and details visible in Lanes and the lane header.</div>
       </section>
     </Sec>
 
     <Sec id="place-sort">
       <section className="setting">
-        <label>Sort dens</label>
+        <label>Sort lanes</label>
         <div className="seg seg-plain">
           {([
             ["recent", "Activity"],
@@ -251,7 +251,7 @@ export function LayoutPage() {
         <div className="hint">
           Where usage limits appear. Strip is a row across the bottom of the window, so it
           stays put through ⌘B and is the only one that also shows on Home. Footer puts them
-          under the terminal when a den is open. Rail is a tile beside the ＋ and ⚙ icons. Hover
+          under the terminal when a lane is open. Rail is a tile beside the ＋ and ⚙ icons. Hover
           any of them for the full windows and how long until each resets. Off stops the checks.
         </div>
       </section>
@@ -267,7 +267,7 @@ export function LayoutPage() {
             onChange={(e) => onChange({ nav_ee_in_workspaces: e.currentTarget.checked })} />
           Show Everything Else in Workspaces
         </label>
-        <div className="hint">Everything Else is the projects that are in no workspace. Off, the Workspaces view shows only your workspaces, and those projects are in All projects, which always lists every project; a den there that waits for you or has work you have not seen marks All projects. With no workspace yet, the Workspaces view is then empty.</div>
+        <div className="hint">Everything Else is the projects that are in no workspace. Off, the Workspaces view shows only your workspaces, and those projects are in All projects, which always lists every project; a lane there that waits for you or has work you have not seen marks All projects. With no workspace yet, the Workspaces view is then empty.</div>
       </section>
     </Sec>
 
@@ -279,7 +279,7 @@ export function LayoutPage() {
             onChange={(e) => onChange({ nav_guides: e.currentTarget.checked })} />
           Draw the vertical guides
         </label>
-        <div className="hint">The 1px rails that connect a project to its dens. Off leaves the indentation alone.</div>
+        <div className="hint">The 1px rails that connect a project to its lanes. Off leaves the indentation alone.</div>
       </section>
     </Sec>
 
@@ -303,10 +303,10 @@ export function LayoutPage() {
           onChange={(e) => onChange({ done_steps: clampSteps(+e.currentTarget.value) })}
         />
         <div className="hint">
-          The purple dot marks a den where Claude finished, fading in steps:{" "}
+          The purple dot marks a lane where Claude finished, fading in steps:{" "}
           {doneBounds(settings.done_horizon_secs, settings.done_steps).map(fmtSecs).join(" · ")}.
           The first step is always {fmtSecs(DONE_FIRST_SECS)} and is the one that lights the project folder.
-          A finish you have not looked at yet holds the first step, however old it is, until you select the den.
+          A finish you have not looked at yet holds the first step, however old it is, until you select the lane.
         </div>
       </section>
     </Sec>

@@ -110,12 +110,12 @@ const fn = ops.slice(ops.indexOf("pub fn handoff_sentence"), ops.indexOf("\n}\n"
 const fmts = [...fn.matchAll(/format!\("([^"]+)"/g)].map((m) => m[1]);
 if (fmts.length !== 2) { console.error(`FAIL found ${fmts.length} format strings in ops::handoff_sentence, expected 2`); bad++; }
 else {
-  eq("one den, core's words", handoffLine(["x"], "y"), fmts[0].replace("{}", "x").replace("{to}", "y"));
-  eq("two dens, core's words", handoffLine(["a", "b"], "(main)"), fmts[1].replace("{n}", "2").replace("{}", "a, b").replace("{to}", "(main)"));
+  eq("one lane, core's words", handoffLine(["x"], "y"), fmts[0].replace("{}", "x").replace("{to}", "y"));
+  eq("two lanes, core's words", handoffLine(["a", "b"], "(main)"), fmts[1].replace("{n}", "2").replace("{}", "a, b").replace("{to}", "(main)"));
 }
-eq("no dens, no sentence", handoffLine([], "y"), null);
-eq("removing a den leaves all its nests open", handoffLine(["a", "b", "c"], "Y"),
-  "3 dens hang from it (a, b, c). They move up to Y; none is closed or removed.");
+eq("no lanes, no sentence", handoffLine([], "y"), null);
+eq("removing a lane leaves all its nests open", handoffLine(["a", "b", "c"], "Y"),
+  "3 lanes hang from it (a, b, c). They move up to Y; none is closed or removed.");
 
 // 13. The header lines (§8).
 const d = () => "25 Nov";

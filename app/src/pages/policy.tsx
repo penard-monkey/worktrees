@@ -175,7 +175,7 @@ function KimiPermissionsSection({ onFail }: { onFail: (e: unknown) => void }) {
       </div>
       {arm.armed && <div className="hint confirm-line" data-testid="kimi-never-confirm">{NEVER_ASK_CONFIRM} Click again to confirm.</div>}
       {([
-        ["ask", "Always Ask", "Kimi asks before every command that is not read-only. It edits files in the den without asking."],
+        ["ask", "Always Ask", "Kimi asks before every command that is not read-only. It edits files in the lane without asking."],
         ["ask-when-needed", "Ask When Needed", "routine edits and commands run. Kimi still asks for rm -rf, power-off and disk commands, .git internals, secret files, questions and plans."],
         ["never-ask", "Never Ask", "everything runs; only a plan in plan mode waits for you."],
       ] as const).map(([m, label, line]) => (

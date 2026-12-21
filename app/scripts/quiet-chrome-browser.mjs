@@ -321,7 +321,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.keyboard.press("Escape");
     await row.click({ button: "right" });
     await page.getByTestId("ctx-remove").click();
-    await page.getByRole("dialog", { name: /Remove den/ }).waitFor();
+    await page.getByRole("dialog", { name: /Remove lane/ }).waitFor();
     await page.keyboard.press("Escape");
     await row.click({ button: "right" });
     await page.getByTestId("ctx-rename").click();

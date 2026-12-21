@@ -170,11 +170,11 @@ export function projectTodos(
       const row = (label: string, action: TodoAction, repair = false): Todo =>
         ({ id: "agent-pending", label, action, section: "agent", n: 0, sev: "info", repair });
       if (repo.pending_merged && place) {
-        out.push(row(`PR merged — remove its review den '${place}'`, "remove-lane", true));
+        out.push(row(`PR merged — remove its review lane '${place}'`, "remove-lane", true));
       } else if (place) {
         out.push(row(repo.pending_on_origin
-          ? `PR waiting to merge (branch ${b}) — under review in den '${place}'`
-          : `Branch '${b}' is under review in den '${place}' — its agent applies or abandons it on your word`, "open-lane"));
+          ? `PR waiting to merge (branch ${b}) — under review in lane '${place}'`
+          : `Branch '${b}' is under review in lane '${place}' — its agent applies or abandons it on your word`, "open-lane"));
       } else if (repo.pending_on_origin) {
         out.push(row(`PR waiting to merge (branch ${b})`, "review"));
       } else {

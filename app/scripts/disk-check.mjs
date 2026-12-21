@@ -179,7 +179,7 @@ const m = await import(`data:text/javascript;base64,${Buffer.from(js).toString("
   if (!m.isGone(st, "/r", "feat-x") || m.isGone(st, "/r", "keep")) fail("isGone marks the wrong rows");
   else ok("only the removed place's row is marked");
   const two = m.staleWords(m.staleOf(["/r"], { "/r": u }, () => [{ slug: "(main)" }, { slug: "a" }, { slug: "b" }]), (r) => r).join(" ");
-  if (two !== "2 dens were removed after this scan. These numbers still include them. 2 dens were added after this scan and are not counted.") fail(`counts: ${two}`);
+  if (two !== "2 lanes were removed after this scan. These numbers still include them. 2 lanes were added after this scan and are not counted.") fail(`counts: ${two}`);
   else ok("more than one is counted, not listed");
   if (/[—–]/.test(w + two)) fail("the notice carries a dash");
   const rows = m.bulkRows({ "/r": u }, { "/r": "r" }, () => ({ last: 0, busy: false }), 100e6, (r, s) => m.isGone(st, r, s)).map((r) => r.slug).join(",");

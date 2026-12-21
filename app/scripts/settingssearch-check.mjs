@@ -63,7 +63,7 @@ const sheetOrder = M.PAGES.flatMap((p) => M.SECTIONS.filter((s) => s.page === p.
   // Planning keeps its name. Subscription settings still match old searches.
   eq(find("plan", all).slice(0, 1).map((h) => [h.id, h.rank]),
     [["planning", "name"]], "planning comes before synonyms");
-  for (const [q, id] of [["plan usage", "plan-usage"], ["plan limits", "plan-limits"], ["place", "place-sort"], ["worktree", "place-sort"], ["den", "place-sort"]]) {
+  for (const [q, id] of [["plan usage", "plan-usage"], ["plan limits", "plan-limits"], ["place", "place-sort"], ["worktree", "place-sort"], ["lane", "place-sort"], ["den", "place-sort"]]) {
     if (!find(q, all).some((h) => h.id === id)) fail(q + " should find " + id);
   }
   // label word > synonym: the four MCP servers' labels hold "server"; the

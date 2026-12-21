@@ -10,9 +10,9 @@ export type CrossProjectStatus = {
 };
 
 const LEVELS: { id: CrossProjectStatus["level"]; label: string; hint: string }[] = [
-  { id: "off", label: "Off", hint: "A session sees only its own project's dens." },
-  { id: "read", label: "Read", hint: "A session can list your other projects' dens, check on their agents (list_projects, place_status, wait) and message them (report). It cannot change anything in their trees." },
-  { id: "full", label: "Full", hint: "As Read, and paths are included. Acting on other projects arrives in a later release; removing a den in another project is never allowed." },
+  { id: "off", label: "Off", hint: "A session sees only its own project's lanes." },
+  { id: "read", label: "Read", hint: "A session can list your other projects' lanes, check on their agents (list_projects, place_status, wait) and message them (report). It cannot change anything in their trees." },
+  { id: "full", label: "Full", hint: "As Read, and paths are included. Acting on other projects arrives in a later release; removing a lane in another project is never allowed." },
 ];
 
 /** Settings → Agent guidance → Other projects (cross-project proposal P1b).
@@ -41,7 +41,7 @@ export function CrossProjectSection({ status, onStatus, onReport, offerPending =
   const level = status?.level ?? "off";
   return <section className="setting" data-focus={focusId} data-testid="cross-project">
     <label>Other projects</label>
-    <div className="hint">Let an agent in one project see the dens in your other projects, addressed as <code>project:slug</code>. Off by default.</div>
+    <div className="hint">Let an agent in one project see the lanes in your other projects, addressed as <code>project:slug</code>. Off by default.</div>
     {!status ? <div className="hint">Checking…</div> : <>
       <div className="seg" role="radiogroup" aria-label="Cross-project reach">
         {LEVELS.map((l) => (

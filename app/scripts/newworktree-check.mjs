@@ -13,7 +13,7 @@ const need = (ok, msg) => { if (!ok) fails.push(msg); };
 need(/\.mini\.pnew\s*\{\s*opacity:\s*1;?\s*\}/.test(css), ".mini.pnew must be opacity: 1");
 need(/\.project-h:focus-within \.mini/.test(css), "hover actions must also reveal on :focus-within");
 need(/\.mini \{[^}]*opacity: 0/.test(css), ".mini must stay hidden at rest");
-need(/className="mini pnew"[^>]*nav\.project\.new/.test(app) || /className="mini pnew" title="new den \(⌘N\)"/.test(app),
+need(/className="mini pnew"[^>]*nav\.project\.new/.test(app) || /className="mini pnew" title="new lane \(⌘N\)"/.test(app),
   "the header + needs `mini pnew` and ⌘N in its title");
 
 const guard = app.indexOf("if ((e.metaKey || e.ctrlKey) && modalOpen())");

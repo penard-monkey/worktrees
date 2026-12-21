@@ -42,7 +42,7 @@ export type KimiStatus = {
 };
 
 const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
-  mutations: "Connected — kimi workers can report, wait for and message other dens, and create or close dens.",
+  mutations: "Connected — kimi workers can report, wait for and message other lanes, and create or close lanes.",
   "read-only": "Connected with read-only tools.",
   off: "Not connected to kimi.",
   "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
@@ -54,7 +54,7 @@ export function kimiTrustText(t: KimiLaunchTrust): string {
   switch (t.source) {
     case "allowance": return "Allowed below: kimi workers here start trusted, for that launch only.";
     case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
-    default: return "kimi asks, once per den: \"Trust this folder?\". The den's dot shows it as waiting until you answer it in the terminal.";
+    default: return "kimi asks, once per lane: \"Trust this folder?\". The lane's dot shows it as waiting until you answer it in the terminal.";
   }
 }
 
@@ -107,7 +107,7 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
         {offerPending && onSilenceOffer && <button className="mcp-dismiss" onClick={onSilenceOffer}>Stop suggesting this</button>}
       </div>
       {arm.armed && <div className="hint">Every kimi worker loses the Riverpup tools at its next launch.</div>}
-      <div className="hint">kimi has no setting Riverpup can add a server to without editing kimi's own files, so each kimi launch writes it into the den itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
+      <div className="hint">kimi has no setting Riverpup can add a server to without editing kimi's own files, so each kimi launch writes it into the lane itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
       <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>worktrees mcp --install --ai kimi [--read-only]</code>.</div>
     </>}
   </section>;
@@ -192,7 +192,7 @@ export function KimiTrustSection({ status, allow }: {
     <section className="setting" data-testid="kimi-trust">
       <label>Kimi</label>
       <label className="sub">Folder trust</label>
-      <div className="hint">kimi asks to trust every folder it has not seen, and every den is a new folder. Answering "Trust and continue" lets the repo's <code>.mcp.json</code> start its servers inside kimi.</div>
+      <div className="hint">kimi asks to trust every folder it has not seen, and every lane is a new folder. Answering "Trust and continue" lets the repo's <code>.mcp.json</code> start its servers inside kimi.</div>
       {status?.launch && <div className="hint" data-testid="kimi-trust-source"><b>This repo:</b> {kimiTrustText(status.launch)}</div>}
       <label className="sub">Allowed repos</label>
       {status?.allowed.length ? <div className="ver-rows">{status.allowed.map((r) => (
