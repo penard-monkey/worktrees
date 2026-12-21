@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI profiles — Riverpup</title>
-<meta name="description" content="Set your Claude rules, skills and MCP servers once, and have them apply to every den — without touching your normal terminal setup.">
+<meta name="description" content="Set your Claude rules, skills and MCP servers once, and have them apply to every lane — without touching your normal terminal setup.">
 <style>
   /* Palette lifted from the app's own tokens.css, so the page and the product
      look like the same thing. No CDN, no external font, no script — this file
@@ -138,7 +138,7 @@
           surviving <code>/clear</code>, and not eating your conversation history.
         </p>
         <ul class="ticks">
-          <li>Applies to every den you open, in every project</li>
+          <li>Applies to every lane you open, in every project</li>
           <li>Or bind a different profile to one repo</li>
           <li>Live sessions tell you they need a restart, rather than silently drifting</li>
         </ul>
@@ -221,9 +221,9 @@
 
 <section>
   <div class="wrap">
-    <h2>Let Claude manage dens</h2>
+    <h2>Let Claude manage lanes</h2>
     <p class="sub">
-      In a den, Claude can use the worktrees MCP tools instead of
+      In a lane, Claude can use the worktrees MCP tools instead of
       reverse-engineering your layout with raw git.
     </p>
     <div class="flow rev">
@@ -233,13 +233,13 @@
       <div>
         <h3>Read-only by default</h3>
         <p>
-          Toggle it on per profile. It lists dens, reports status, and reads notes — and that is all,
+          Toggle it on per profile. It lists lanes, reports status, and reads notes — and that is all,
           unless you say otherwise.
         </p>
         <ul class="ticks">
           <li>Pinned to the repo it was launched in; no tool takes a path</li>
-          <li>Changes to dens are opt-in, per profile</li>
-          <li>Removing a den needs explicit confirmation on top of that</li>
+          <li>Changes to lanes are opt-in, per profile</li>
+          <li>Removing a lane needs explicit confirmation on top of that</li>
           <li>Turn <em>off</em> “also load my global MCP servers” and the profile's set is the whole
             set — that is how a profile <em>removes</em> a noisy server, not just adds to one</li>
         </ul>
@@ -368,14 +368,14 @@
 <span class="c"># see what a skill would tell the model, before enabling it anywhere</span>
 <span class="p">$</span> worktrees skills show deploy-helper
 
-<span class="c"># open a den — the bound profile applies here exactly as in the app</span>
+<span class="c"># open a lane — the bound profile applies here exactly as in the app</span>
 <span class="p">$</span> worktrees open feat-x
 
 <span class="c"># …or deliberately without it</span>
 <span class="p">$</span> WORKTREES_PROFILE=none worktrees open feat-x
 
 <span class="c"># the MCP server, if you want to wire it up by hand</span>
-<span class="p">$</span> worktrees mcp <span class="c"># stdio; add --mutations to allow changes to dens</span></pre>
+<span class="p">$</span> worktrees mcp <span class="c"># stdio; add --mutations to allow changes to lanes</span></pre>
   </div>
 </section>
 
@@ -390,7 +390,7 @@
 <span class="p">$</span> worktrees skills add ~/my-skill
 <span class="p">$</span> worktrees skills list
 
-<span class="c"># open a den — the profile applies to both the app and the CLI</span>
+<span class="c"># open a lane — the profile applies to both the app and the CLI</span>
 <span class="p">$</span> worktrees open feat-x
 <span class="c"># first launch of a profile asks you to /login once, in the pane</span></pre>
   </div>
@@ -399,7 +399,7 @@
 <footer>
   <div class="wrap">
     <p>
-      Part of <a href="https://github.com/penard-monkey/worktrees">Riverpup</a> — a den for every work stream.
+      Part of <a href="https://github.com/penard-monkey/worktrees">Riverpup</a> — a lane for every work stream.
     </p>
     <p>
       Screenshots are generated from the app's own mock harness

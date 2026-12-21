@@ -86,7 +86,7 @@ the file anywhere.
 
 1. Add the sandbox repo, if it is not listed: Add project, then
    `~/.cache/worktrees/sandbox/<slug>/repo`.
-2. Make a den, select it, and Enter ▸ it. Its terminal shows the session.
+2. Make a lane, select it, and Enter ▸ it. Its terminal shows the session.
 3. Open the dock's Terminal tab and type `echo hello`, then press Return.
 
 **Expect:** `hello` echoes in the dock. Nothing new appears in app.log for any
@@ -94,7 +94,7 @@ of this. Those commands went to serve, not the shim.
 
 ### 2. One mutation
 
-Give the den a note (the den header's note field) and press Return.
+Give the lane a note (the lane header's note field) and press Return.
 
 **Expect:** the note shows in the nav. `<repo>/.worktrees.places.json` holds it.
 
@@ -113,8 +113,8 @@ rules, and the app will stop instead of starting a fourth (that is 3c).
 2. **Expect at once:** a banner at the top in the warning tint, "Reconnecting…
    Next try in 1 s", with **Reconnect now** focused. Within a second it reads
    "Starting the engine…" and then goes away. Do not press anything.
-   - The den's terminal keeps its last screen. It does NOT look like a
-     closed den.
+   - The lane's terminal keeps its last screen. It does NOT look like a
+     closed lane.
    - The nav keeps its rows.
    - No error toasts pile up behind the banner.
 
@@ -127,7 +127,7 @@ rules, and the app will stop instead of starting a fourth (that is 3c).
 - `→ starting one`, then `started serve pid=<new>`, then `is ready`
 
 **Expect in the app:**
-- The den's terminal redraws: tmux re-attaches.
+- The lane's terminal redraws: tmux re-attaches.
 - The dock shell comes back in its last directory, behind a
   `── restored · <time> ──` seam (the old serve's ring, flushed on its 15 s
   tick).

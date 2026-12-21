@@ -34,7 +34,7 @@ read that first.
       `session_present` / `may_resume`, `activity`, `agents`, `send`.
 - [ ] **Every process it starts is made by `childenv::command(..)`**, never
       `Command::new` — the version probe, a usage server, a git call about its
-      per-den files. An AppImage launch hands its AppDir (`LD_LIBRARY_PATH`,
+      per-lane files. An AppImage launch hands its AppDir (`LD_LIBRARY_PATH`,
       `PYTHONHOME`, a `PATH` that starts inside the mount) to whatever the app
       spawns; `app/scripts/childenv-check.mjs` fails on a bare one. kimi landed
       seven, and in Docker each handed 21 AppImage variables to kimi or git.
@@ -42,9 +42,9 @@ read that first.
       A `node` or version-string pane was once read as Claude; `for_pane` keys
       on the sidecar suffix first. Test a pane of this harness in its own
       sidecar AND a stray `~agent~<unknown>` session.
-- [ ] **Resume is keyed by the den directory, never the repo** (opencode's
+- [ ] **Resume is keyed by the lane directory, never the repo** (opencode's
       `-c` resumed a sibling worktree's session). Survive a hand restart: the
-      session the den actually has, not the id we launched with (pi #376).
+      session the lane actually has, not the id we launched with (pi #376).
 - [ ] **A re-used slug starts fresh** after `rm` + `new` (declared state
       outlives `rm`).
 - [ ] **Model:** `model_arg`, the catalog source (`ModelOption` with
@@ -91,7 +91,7 @@ The same derivation must reach **all four** readers. Keep them on one reader
       `mcp add` (never write its config), detection by READING its config file
       (`… mcp list` launches every server — the `claude mcp list` trap), the
       right exposure mode, `WORKTREES_MCP_PROVIDER` set so the server knows who
-      it serves. Check `report`'s `from` is the den.
+      it serves. Check `report`'s `from` is the lane.
 - [ ] **`send`**: typed inline or folded? Confirmation from the harness's own
       record when idle, from the screen when busy; modals (approval, trust)
       mean refuse — Enter selects the default. Scrolled-back (copy-mode) panes
@@ -134,7 +134,7 @@ The same derivation must reach **all four** readers. Keep them on one reader
 - [ ] `app/src/harness.ts`: `HARNESSES`, `HARNESS_LABEL`, `NEEDS_MODEL`.
 - [ ] `App.tsx`: `HARNESS_MARK` (the row icon — a missing entry once rendered
       the OpenAI mark), `USAGE_READ` (usage dispatch; `None` is legitimate).
-- [ ] New den dialog segment + model picker, "Switch agent…" sheet,
+- [ ] New lane dialog segment + model picker, "Switch agent…" sheet,
       Settings → Agents default, a Settings category for the harness (binary,
       version, runtime, readiness, MCP setup), the after-update offer
       (`offers.ts`, `offers-check.mjs`).
@@ -164,7 +164,7 @@ The same derivation must reach **all four** readers. Keep them on one reader
 - [ ] `docs/<harness>-manual-checks.md`, run live on the version you pin, and
       re-run on every upgrade of the harness.
 - [ ] `worktrees ls --json` byte-identical against the shipped binary for
-      existing dens.
+      existing lanes.
 - [ ] **End-to-end in the running app, one worker:** create it from the dialog,
       watch the dot go busy → afterglow, `send` to it from another worker, switch
       agent, resume after an app relaunch, remove it.

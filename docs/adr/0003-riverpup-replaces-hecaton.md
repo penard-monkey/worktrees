@@ -28,6 +28,9 @@ the default (#814).
 Riverpup has its own name, theme and icon. The words the app uses for places,
 lanes and the rest are being chosen for Riverpup, not taken from Hecaton.
 
+Those words were settled later: see [ADR 0004](0004-lanes-replace-dens.html)
+(lane, worker, nest).
+
 ## For later readers
 
 - `feat/hecaton-blue-mint` stays on the remote for reference. Nothing on
