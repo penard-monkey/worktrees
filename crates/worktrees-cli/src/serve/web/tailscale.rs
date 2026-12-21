@@ -49,8 +49,11 @@ pub struct Status {
     /// The names this host may hold an HTTPS certificate for (`CertDomains`):
     /// empty when the tailnet's HTTPS feature is off.
     pub cert_domains: Vec<String>,
-    /// The logins that own this host's untagged peers, most nodes first: the
-    /// console's suggestion for the allowed login, never chosen silently.
+    /// The tailnet's OWN logins that own an untagged peer of this host (a
+    /// node shared in from another tailnet, `ShareeNode`, counts for nobody),
+    /// most nodes first. The Web access setting preselects the one when there
+    /// is exactly one and the owner confirms it; with more, the owner picks.
+    /// Never chosen silently: web access stays off until a login is confirmed.
     pub logins: Vec<String>,
 }
 
@@ -186,7 +189,7 @@ pub fn parse_status(text: &str) -> Result<Status, String> {
     };
     let mut counts: Vec<(String, usize)> = Vec::new();
     for p in v["Peer"].as_object().into_iter().flat_map(|m| m.values()) {
-        if p["Tags"].as_array().is_some_and(|t| !t.is_empty()) {
+        if p["Tags"].as_array().is_some_and(|t| !t.is_empty()) || p["ShareeNode"].as_bool() == Some(true) {
             continue;
         }
         let Some(login) = login_of(&p["UserID"]) else { continue };
@@ -268,6 +271,8 @@ pub mod tests {
         "a": {"Tags": null, "UserID": 5726068417823373},
         "b": {"Tags": null, "UserID": 5726068417823373},
         "c": {"Tags": null, "UserID": 4871317950140672},
+        "e": {"Tags": null, "UserID": 4871317950140672, "ShareeNode": true},
+        "f": {"Tags": null, "UserID": 4871317950140672, "ShareeNode": true},
         "d": {"Tags": ["tag:server"], "UserID": 4871317950140672}
       }
     }"#;
@@ -283,7 +288,7 @@ pub mod tests {
         assert_eq!(s.https_name(), Some("host.tail0.ts.net"));
         assert!(s.tagged);
         assert_eq!(s.ips.len(), 2);
-        assert_eq!(s.logins, ["owner@example.com", "guest@example.com"], "most untagged nodes first; a tagged one counts for nobody");
+        assert_eq!(s.logins, ["owner@example.com", "guest@example.com"], "most untagged nodes first; a tagged or shared-in one counts for nobody");
         let no_https = parse_status(&STATUS.replace(r#"["host.tail0.ts.net"]"#, "[]")).unwrap();
         assert_eq!(no_https.https_name(), None, "no certificate without the tailnet's HTTPS feature");
         let stopped = parse_status(r#"{"BackendState":"Stopped","Self":{}}"#).unwrap();

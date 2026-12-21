@@ -6,3 +6,4 @@
 pub mod file;
 pub mod gate;
 pub mod tailscale;
+pub mod webauthn;

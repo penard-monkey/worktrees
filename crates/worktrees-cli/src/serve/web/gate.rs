@@ -17,12 +17,18 @@
 //!    `Tailscale-User-Login` header alone, which anything able to connect to
 //!    the loopback port could write. Allowed: the one login of
 //!    `serve-web.json` on an untagged node, or this host's OWN node (a tagged
-//!    host carries no user identity, and a request from the host itself is
-//!    the trust loopback already has). When Serve did send the header, it
-//!    must agree with whois.
+//!    host carries no user identity, so a browser on the host itself would
+//!    otherwise be turned away; it still needs the passkey like any other).
+//!    When Serve did send the header, it must agree with whois.
 //!
-//! Passing the gate is not signing in: the passkey session (`session.rs`)
-//! comes after it, on every route but the sign-in page itself.
+//! **The gate is a FILTER, never a sign-in.** The listener is on 127.0.0.1,
+//! and any process on this host can connect to it and write whatever
+//! `X-Forwarded-For` it likes, naming the owner's own device; whois will
+//! vouch for that address. So the gate only turns away what plainly did not
+//! come from the owner's tailnet devices through Serve. What lets anyone in
+//! is the passkey session (`session.rs`), required on every route but the
+//! sign-in page itself, with NO bypass: not for this host's own node, not for
+//! loopback, not for a request whose identity header and whois agree.
 
 use std::net::IpAddr;
 

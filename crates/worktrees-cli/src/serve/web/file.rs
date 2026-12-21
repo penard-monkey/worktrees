@@ -146,7 +146,7 @@ pub struct Passkey {
     pub credential: String,
     /// The COSE public key, base64url without padding.
     pub public_key: String,
-    /// The COSE algorithm: -7 (ES256), -8 (EdDSA) or -257 (RS256).
+    /// The COSE algorithm: -7 (ES256), the one this build verifies.
     pub alg: i64,
     /// The authenticator's last sign counter; 0 for one that keeps none.
     pub sign_count: u32,
@@ -188,7 +188,7 @@ impl PasskeysFile {
         let mut ids = std::collections::BTreeSet::new();
         let mut creds = std::collections::BTreeSet::new();
         for p in &self.passkeys {
-            if !matches!(p.alg, -7 | -8 | -257) {
+            if p.alg != super::webauthn::ES256 {
                 return Err(format!("passkey {}: algorithm {}", p.id, p.alg));
             }
             if p.name.len() > NAME_MAX || p.name.chars().any(char::is_control) {
@@ -320,7 +320,7 @@ mod tests {
         assert!(twice.is_err(), "the same id twice is refused, and not written");
         assert_eq!(read_passkeys(&d).unwrap().passkeys.len(), 1);
         let rsa_less = update_passkeys(&d, |f| {
-            f.passkeys.push(Passkey { alg: -35, ..key("b") });
+            f.passkeys.push(Passkey { alg: -8, ..key("b") });
             Ok(())
         });
         assert!(rsa_less.is_err(), "an algorithm we do not verify");
