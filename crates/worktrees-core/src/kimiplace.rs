@@ -463,7 +463,7 @@ pub fn status() -> Status {
         mode,
         kimi_bin,
         worktrees_bin,
-        file: "<place>/.kimi-code/mcp.json",
+        file: "<lane>/.kimi-code/mcp.json",
         source: if env_mode().is_some() { "env" } else { "config" },
         config_path: crate::config::config_toml_path().to_string_lossy().into_owned(),
     }

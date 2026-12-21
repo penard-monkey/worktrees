@@ -72,12 +72,12 @@ try {
     ["![Logo](//cdn.example.com/l.png)", "remote image not loaded", "a protocol-relative URL"],
     ["![x](data:image/png;base64,AAAA)", "data: sources are never loaded", "a data: URI"],
     ["![x](file:///etc/passwd.png)", "file: sources are never loaded", "a file: URL"],
-    ["![Secret](/etc/secret.png)", "outside this place: /etc/secret.png", "an absolute path elsewhere"],
-    [`![Sib](/work/proj/.worktrees/other/a.png)`, "outside this place: /work/proj/.worktrees/other/a.png", "another place's tree"],
-    ["![Up](../other/s.png)", "outside this place: ../other/s.png", "a .. escape"],
-    ["![Up](shots/../../s.png)", "outside this place: shots/../../s.png", "a .. in the middle"],
-    [`![Dots](${place}/../x.png)`, "outside this place", "an absolute path with .."],
-    ["![Prefix](/work/proj/.worktrees/feat-xyz/a.png)", "outside this place", "a sibling whose name starts like the place"],
+    ["![Secret](/etc/secret.png)", "outside this lane: /etc/secret.png", "an absolute path elsewhere"],
+    [`![Sib](/work/proj/.worktrees/other/a.png)`, "outside this lane: /work/proj/.worktrees/other/a.png", "another place's tree"],
+    ["![Up](../other/s.png)", "outside this lane: ../other/s.png", "a .. escape"],
+    ["![Up](shots/../../s.png)", "outside this lane: shots/../../s.png", "a .. in the middle"],
+    [`![Dots](${place}/../x.png)`, "outside this lane", "an absolute path with .."],
+    ["![Prefix](/work/proj/.worktrees/feat-xyz/a.png)", "outside this lane", "a sibling whose name starts like the place"],
   ]) {
     const h = html(md);
     check(h.includes(needle) && !/<img|loading image/.test(h), `${why} is a note naming it and no image`);
@@ -92,7 +92,7 @@ try {
   check(kind("./.worktrees/x/a.png", true) === "note", "(main): ./.worktrees/ is a note too");
   check(kind(`${mroot}/.worktrees/x/a.png`, true) === "note", "(main): an absolute path under <root>/.worktrees/ is a note");
   check(kind(".Worktrees/x/a.png", true) === "note" && kind(`${mroot}/.WORKTREES/x/a.png`, true) === "note", "(main): .Worktrees is a note (APFS is case-insensitive)");
-  check(/outside this place/.test(chatImageSrc(`${mroot}/.worktrees/x/a.png`, "", mroot, true).text ?? ""), "(main): the note says `outside this place`");
+  check(/outside this lane/.test(chatImageSrc(`${mroot}/.worktrees/x/a.png`, "", mroot, true).text ?? ""), "(main): the note says `outside this lane`");
   check(kind("docs/a.png", true) === "show" && kind(`${mroot}/docs/a.png`, true) === "show" && kind(".worktrees-attachments/a.png", true) === "show", "(main): docs/a.png and .worktrees-attachments/ show");
   check(kind(".worktrees/x/a.png", false) === "show" && kind(`${mroot}/.worktrees/x/a.png`, false) === "show" && kind(".Worktrees/x/a.png", false) === "show", "a non-main place: the same paths show, unchanged");
   check(kind(".worktrees/x/a.png", undefined) === "show", "the flag defaults to a non-main place");
@@ -111,7 +111,7 @@ try {
     const mainNode = (src, cwd) => renderToStaticMarkup(createElement(Markdown, { src, renderImage: (s, a) => chatImageNode(s, a, mroot, { repo: mroot, slug: "(main)" }, cwd) }));
     check(/loading image…/.test(mainNode("![w](.worktrees-attachments/agent/a.png)", `${mroot}/.worktrees/ot-v1`)), "(main)'s chat asks the host for a path under a place's tree (the host says whose it is)");
     check(/loading image…/.test(mainNode(`![w](${mroot}/.worktrees/ot-v1/a.png)`)), "…and for an absolute one");
-    check(/outside this place/.test(mainNode("![w](../x.png)", `${mroot}/.worktrees/ot-v1`)), "…but `..` is still said at once");
+    check(/outside this lane/.test(mainNode("![w](../x.png)", `${mroot}/.worktrees/ot-v1`)), "…but `..` is still said at once");
     // the host is asked with the cwd, and a different cwd is a different picture
     IV.clearPlaceImages();
     const asked = [];
@@ -154,10 +154,10 @@ try {
   await Promise.all([p1, p2, p3]);
   check(calls.length === 1, "three bubbles naming one image share ONE call");
   check(IV.peekPlaceImage({ repo: "/work/proj", slug: "other" }, "a.png") === null, "the cache is per place");
-  globalThis.__invoke = async () => { throw "outside this place: /etc/x.png"; };
+  globalThis.__invoke = async () => { throw "outside this lane: /etc/x.png"; };
   let refused = null;
   await IV.loadPlaceImage(placeRef, "z.png", t0).catch((e) => { refused = String(e); });
-  check(refused === "outside this place: /etc/x.png" && IV.peekPlaceImage(placeRef, "z.png") === null, "a refusal reaches the viewer as the host's words and is not cached");
+  check(refused === "outside this lane: /etc/x.png" && IV.peekPlaceImage(placeRef, "z.png") === null, "a refusal reaches the viewer as the host's words and is not cached");
   IV.clearPlaceImages();
   globalThis.__invoke = async (_c, args) => ({ b64: "x".repeat(10 * 1024 * 1024), size: 1, truncated: false, mtime: 1, mime: "image/png", etag: `e-${args.path}`, unchanged: false });
   for (const n of ["1", "2", "3", "4"]) await IV.loadPlaceImage(placeRef, `${n}.png`, t0);
@@ -182,7 +182,7 @@ try {
   // ── the host disagrees: a Read the client called `show` ─────────────────
   check(/fallbackCall=\{c\.call_id \?/.test(fs.readFileSync(path.join(ROOT, "src/ChatPane.tsx"), "utf8")), "a Read with a call id hands ImageView the call to fall back to");
   const ivsrc = fs.readFileSync(path.join(ROOT, "src/ImageView.tsx"), "utf8");
-  check(/fallbackCall/.test(ivsrc) && /\^\(outside this place\|in place/.test(ivsrc), "ImageView falls back only on the host's `outside this place` or its (main) `in place <slug>'s tree` answer");
+  check(/fallbackCall/.test(ivsrc) && ivsrc.includes("/^(outside this (lane|place)|in (lane|place) .+'s tree, not \\(main\\)'s)/"), "ImageView falls back only on the host's `outside this lane` or its (main) `in lane <slug>'s tree` answer");
 
   // ── a guest's view of a shared session ──────────────────────────────────
   {
@@ -206,7 +206,7 @@ try {
     const ghtml = (src, a = at) => renderToStaticMarkup(createElement(Markdown, { src, renderImage: (s, alt) => G.sharedImageNode(s, alt, a, 7) }));
     const asks = (md, a) => /loading image…/.test(ghtml(md, a));
     check(asks("![Home](.worktrees-attachments/agent/disk-home.png)") && asks("![Abs](/Users/david/x/.worktrees/lane/a.png)"), "guest: a relative path and an absolute one are asked for (the host alone knows the place's root)");
-    for (const [md, needle] of [["![L](https://e.com/l.png)", "remote image not loaded"], ["![x](data:image/png;base64,AA)", "data: sources are never loaded"], ["![u](../o/s.png)", "outside this place"], ["![u](/a/../s.png)", "outside this place"], ["![n](n.txt)", "[n]"]])
+    for (const [md, needle] of [["![L](https://e.com/l.png)", "remote image not loaded"], ["![x](data:image/png;base64,AA)", "data: sources are never loaded"], ["![u](../o/s.png)", "outside this lane"], ["![u](/a/../s.png)", "outside this lane"], ["![n](n.txt)", "[n]"]])
       check(ghtml(md).includes(needle) && !/<img|loading image/.test(ghtml(md)), `guest: ${md} is a note, never asked for`);
     check(!asks("![w](.Worktrees/x/a.png)", { ...at, isMain: true }) && asks("![w](.worktrees/x/a.png)"), "guest: (main)'s .worktrees/ is a note there too");
 
@@ -227,7 +227,8 @@ try {
     const [r1, r2] = await Promise.allSettled([G.loadSharedImage(badAt, 1, "x.png", t0), G.loadSharedImage(badAt, 1, "y.png", t0)]);
     check(r1.reason === "not found: x.png" && r2.value?.b64 === "AAAA" && G.peekSharedImage(badAt, "x.png") === null, "guest: a refusal is the host's words, not cached, and does not hold up the next picture");
     check(G.refusalShows("unknown command: shared_image", false) === "plain" && G.refusalShows("unknown command: shared_image", true) === "plain", "guest: a host from before the row looks as it did: alt text, no thumbnail");
-    check(G.refusalShows("outside this place: /tmp/a.png", true) === "plain" && G.refusalShows("outside this place: a.png", false) === "words" && G.refusalShows("not found: a.png", true) === "words", "guest: a Read outside the place has no thumbnail; every other refusal is said");
+    check(G.refusalShows("outside this lane: /tmp/a.png", true) === "plain" && G.refusalShows("outside this lane: a.png", false) === "words" && G.refusalShows("not found: a.png", true) === "words", "guest: a Read outside the place has no thumbnail; every other refusal is said");
+    check(G.refusalShows("outside this place: /tmp/a.png", true) === "plain", "guest: a host from before the rename (\"outside this place\") is understood too");
     check(door === 0, "guest: nothing went through the engine door");
     const gs = fs.readFileSync(path.join(ROOT, "src/GuestSession.tsx"), "utf8");
     check((gs.match(/<Markdown [^>]*renderImage=/g) ?? []).length === 2 && /chat-bubble-agent"><Markdown [^>]*renderImage=\{renderImage\}/.test(gs) && /<Markdown src=\{sent\.text\} [^>]*renderImage=\{renderPersonImage\}/.test(gs) && /sharedImageNode\(src, alt, at, t\.seq, true\)/.test(gs), "guest: the agent's bubble draws pictures, and a person's asks as a PERSON's (the host shows only what it stored)");
@@ -250,7 +251,7 @@ try {
       await G.loadSharedCallImage(cat, "toolu_o", t0 + 60_000);
       check(JSON.stringify(cl.sent) === JSON.stringify([{ cmd: "shared_call_image", share: "s_1", call_id: "toolu_o" }]) && c1.b64 === "BBBB", "guest: a Read outside the place asks shared_call_image once by its call id, and keeps it (its pixels never change)");
       const gi = fs.readFileSync(path.join(ROOT, "src/GuestImage.tsx"), "utf8");
-      check(/startsWith\("outside this place"\) \? loadSharedCallImage\(here, callId\)\.catch\(\(\) => Promise\.reject\(e\)\)/.test(gi), "guest: only the host's `outside this place` falls back to the call's picture, and a failed fallback looks as before");
+      check(/OUTSIDE\.test\(String\(e\)\) \? loadSharedCallImage\(here, callId\)\.catch\(\(\) => Promise\.reject\(e\)\)/.test(gi) && /const OUTSIDE = \/\^outside this \(lane\|place\)\\b\//.test(gi), "guest: only the host's `outside this lane` (or an older host's `outside this place`) falls back to the call's picture, and a failed fallback looks as before");
     }
     // `marked` hands the path as the host's `image_paths` reads it (the Rust
     // test's own table): the two must agree or a picture is refused.

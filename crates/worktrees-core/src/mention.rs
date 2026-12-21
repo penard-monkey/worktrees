@@ -234,7 +234,7 @@ pub fn split_foreign_uri(uri: &str) -> Option<(&str, String)> {
 /// The plain-text ADDRESS a drag drops where an `@`-mention cannot work:
 /// a place in another project (the session's server cannot resolve its
 /// resource — cross-project §6.2), or any place dropped into a Codex or pi pane
-/// (no `@`-resources there at all). `place <project>:<slug>`, or `place <slug>`
+/// (no `@`-resources there at all). `lane <project>:<slug>`, or `lane <slug>`
 /// for an unregistered project's own place. Built here, beside `mention`, for
 /// the same reason: two producers of one string drift.
 ///
@@ -244,8 +244,8 @@ pub fn split_foreign_uri(uri: &str) -> Option<(&str, String)> {
 /// what a foreign drop types.
 pub fn address(project: Option<&str>, slug: &str) -> String {
     match project {
-        Some(p) => format!("place {p}:{slug}"),
-        None => format!("place {slug}"),
+        Some(p) => format!("lane {p}:{slug}"),
+        None => format!("lane {slug}"),
     }
 }
 
@@ -269,9 +269,9 @@ mod tests {
 
     #[test]
     fn an_address_is_the_qualified_form_place_status_takes() {
-        assert_eq!(address(Some("beta"), "lane-x"), "place beta:lane-x");
-        assert_eq!(address(Some("beta"), "(main)"), "place beta:(main)");
-        assert_eq!(address(None, "lane-x"), "place lane-x");
+        assert_eq!(address(Some("beta"), "lane-x"), "lane beta:lane-x");
+        assert_eq!(address(Some("beta"), "(main)"), "lane beta:(main)");
+        assert_eq!(address(None, "lane-x"), "lane lane-x");
     }
 
     fn p(slug: &str, is_main: bool) -> PlaceRef {

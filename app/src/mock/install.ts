@@ -85,7 +85,7 @@ const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
   worktrees_bin: "/Users/demo/.local/bin/worktrees",
-  file: "<place>/.kimi-code/mcp.json", source: "config", config_path: "/Users/demo/.config/worktrees/config.toml",
+  file: "<lane>/.kimi-code/mcp.json", source: "config", config_path: "/Users/demo/.config/worktrees/config.toml",
 });
 
 // Settings → pi's allowance (core keeps it in ~/.config/worktrees/config.toml).
@@ -3974,7 +3974,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
           reconcile(p);
         });
         // Multi-line, as core's is: every step `new` took comes before the refusal.
-        return { ok: false, code: 5, slug, output: `═══ Lane for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: worktrees open ${slug} --force` };
+        return { ok: false, code: 5, slug, output: `═══ Lane for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: worktrees open ${slug} --force` };
       }
       // Return the computed slug (mirrors core's new_place contract) so the
       // frontend selects the right place headlessly.
@@ -3984,7 +3984,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       console.info("[mock] open_place", args); // includes args.fresh so headless tests can assert the flag
       const provider: Harness = isHarness(args.provider) ? args.provider : "claude";
       if (provider === "pi" && String(args.model ?? "").includes("dead") && !args.force) {
-        return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: worktrees open ${args.slug} --force` };
+        return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: worktrees open ${args.slug} --force` };
       }
       editPlace(args.repo, args.slug, (p) => {
         const canonical = sessionName(findProject(args.repo)?.snapshot?.prefix ?? "repo", args.slug as string);
@@ -5230,7 +5230,7 @@ Phase 3: Frontend pane and mock harness
     case "read_place_image": {
       const place = mockPlacePath(args.repo, args.slug);
       const given = String(args.path ?? "").trim();
-      const outside = `outside this place: ${args.path}`;
+      const outside = `outside this lane: ${args.path}`;
       let rel: string;
       if (!given || given.includes("://") || given.startsWith("data:")) throw `not a file in this lane: ${args.path}`;
       if (given.startsWith("/")) {
@@ -5252,7 +5252,7 @@ Phase 3: Frontend pane and mock harness
       if (args.slug === "(main)" && rel.startsWith(".worktrees/")) {
         const [, slug, ...inner] = rel.split("/");
         if (!slug || !inner.length || (rel.split("/").pop() ?? "").startsWith("linked")) throw outside;
-        throw `in place ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
+        throw `in lane ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
       }
       const base = rel.split("/").pop() ?? "";
       // A file `agent_attach` kept in this place reads back as itself.
@@ -5553,7 +5553,7 @@ Phase 3: Frontend pane and mock harness
           p.tmux_session = { ...p.tmux_session, up: false };
           reconcile(p);
         });
-        result = { ok: false, code: 5, slug: r.slug, output: `═══ Lane ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The place is ready; to launch anyway: worktrees open ${r.slug} --force` };
+        result = { ok: false, code: 5, slug: r.slug, output: `═══ Lane ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The lane is ready; to launch anyway: worktrees open ${r.slug} --force` };
       }
       const started = { project: args.repo as string, slug: r.slug, at: "2026-11-23 10:00" };
       mockSetStarted(d, item.line, `${started.project} · ${started.slug} · ${started.at}`);
@@ -7492,7 +7492,7 @@ Phase 3: Frontend pane and mock harness
       const place = findProject(repo)?.snapshot?.places.find((p) => p.slug === slug);
       if (!place) throw `no such lane: ${slug}`;
       const live = Object.entries(place.agent_sessions ?? {}).find(([, a]) => (a as { up?: boolean }).up);
-      if (!live || mockQuery.get("share") === "unnamed") throw "no agent session is running in this place, or it has not named its session yet: start it, then share";
+      if (!live || mockQuery.get("share") === "unnamed") throw "no agent session is running in this lane, or it has not named its session yet: start it, then share";
       if (!["claude", "codex"].includes(live[0])) throw `${live[0]} sessions cannot be shared yet`;
       if (mockShares.some((x) => x.project === repo && x.slug === slug)) throw `${slug} is shared already`;
       const guests = (args.guests as string[]).map((id) => {
@@ -7508,7 +7508,7 @@ Phase 3: Frontend pane and mock harness
     case "share_again": {
       consoleOnly(cmd);
       const sh = mockShare(args.share);
-      if (mockQuery.get("share") === "unnamed") throw "no agent session is running in this place, or it has not named its session yet: start it, then share";
+      if (mockQuery.get("share") === "unnamed") throw "no agent session is running in this lane, or it has not named its session yet: start it, then share";
       // As the host: a binding active on the live id is refused, one active
       // on another id (`?share=moved`) is ended first.
       if (sh.binding?.state === "active" && mockLiveId(sh) === sh.binding.session) throw "this share is already bound to the live session";
@@ -8350,12 +8350,12 @@ function mockReference(args: Record<string, unknown>): string {
   if (args.repo === (args.intoRepo ?? args.repo)) {
     token = provider === "claude"
       ? `@worktrees:place://${String(args.slug).replace(/[^\p{L}\p{N}_.-]/gu, "-").replace(/^[-.]+|[-.]+$/g, "") || "place"}`
-      : `place ${from}:${args.slug}`;
+      : `lane ${from}:${args.slug}`;
   } else {
     if (mockReach === "off") throw "cross-project reach is off — turn it on in Settings → Agent policy";
     if (mockPrivate.has(from)) throw `'${from}' is private; its lanes cannot be referenced from other projects`;
     if (mockPrivate.has(into)) throw `this session's project ('${into}') is private, so it reaches no other project`;
-    token = `place ${from}:${args.slug}`;
+    token = `lane ${from}:${args.slug}`;
   }
   return token;
 }

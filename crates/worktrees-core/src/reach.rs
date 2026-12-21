@@ -446,11 +446,11 @@ mod tests {
         let g = reg();
         assert_eq!(plan_drop(&g, Level::Off, "/w/alpha", "lane", "/w/alpha", "claude").unwrap(), Drop::Token);
         // Same project into Codex/pi: an address, and no reach needed.
-        assert_eq!(plan_drop(&g, Level::Off, "/w/alpha", "lane", "/w/alpha", "codex").unwrap(), Drop::Address("place alpha:lane".into()));
-        assert_eq!(plan_drop(&g, Level::Off, "/w/elsewhere", "lane", "/w/elsewhere", "pi").unwrap(), Drop::Address("place lane".into()));
+        assert_eq!(plan_drop(&g, Level::Off, "/w/alpha", "lane", "/w/alpha", "codex").unwrap(), Drop::Address("lane alpha:lane".into()));
+        assert_eq!(plan_drop(&g, Level::Off, "/w/elsewhere", "lane", "/w/elsewhere", "pi").unwrap(), Drop::Address("lane lane".into()));
         // Across projects: an address, into any harness, with reach on.
         for h in ["claude", "codex", "pi"] {
-            assert_eq!(plan_drop(&g, Level::Read, "/w/beta", "lane", "/w/alpha", h).unwrap(), Drop::Address("place beta:lane".into()), "{h}");
+            assert_eq!(plan_drop(&g, Level::Read, "/w/beta", "lane", "/w/alpha", h).unwrap(), Drop::Address("lane beta:lane".into()), "{h}");
         }
         let refuse = |lvl, from, into| plan_drop(&g, lvl, from, "lane", into, "claude").unwrap_err();
         assert!(refuse(Level::Off, "/w/beta", "/w/alpha").contains("Settings"));

@@ -292,7 +292,7 @@ fn place_dirty(p: &Project) -> Option<String> {
 /// `launch` also starts the agent (the app); without it the place is created
 /// with no tmux session and `worktrees open` starts the agent on the brief
 /// later (the CLI). Returns `cmd_new`'s rc — `diag::EXIT_LAUNCH_REFUSED` when
-/// the machine guard refused the agent and the place is ready without one —
+/// the machine guard refused the agent and the lane is ready without one —
 /// and the slug.
 pub fn open_lane(p: &Project, ui: &mut dyn Ui, launch: bool, provider: Option<&str>, model: Option<&str>) -> (i32, String) {
     let slug = p.resolve_new_slug(FIX_BRANCH, None);

@@ -91,13 +91,13 @@ pub const SENDER_MAX: usize = 80;
 
 /// A sender as a line that carries no message text names it (the engine's
 /// wake lines, the lane-notice hook's note): an address of plain characters,
-/// cut short; anything else is "a place". A `from` is what the poster's server
+/// cut short; anything else is "a lane". A `from` is what the poster's server
 /// resolved, but a slug is whatever a directory was called, so it is shown
 /// only when it cannot carry anything but an address.
 pub fn shown_sender(from: &str) -> String {
     let ok = !from.is_empty() && from.chars().all(|c| c.is_ascii_alphanumeric() || "._:/()@~+-".contains(c));
     if !ok {
-        return "a place".into();
+        return "a lane".into();
     }
     if from.chars().count() > SENDER_MAX {
         return format!("{}…", from.chars().take(SENDER_MAX).collect::<String>());

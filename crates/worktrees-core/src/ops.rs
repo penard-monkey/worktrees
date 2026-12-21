@@ -525,9 +525,9 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         // AT it, and only the user can answer there (worktrees never types into
         // it). Say that, rather than offering --force as the fix.
         let anyway = if why.contains(crate::codextrust::PROMPT_PHRASE) {
-            "The place is ready. To start Codex anyway (it will wait at that prompt, to be answered in its pane)"
+            "The lane is ready. To start Codex anyway (it will wait at that prompt, to be answered in its pane)"
         } else {
-            "The place is ready; to launch anyway"
+            "The lane is ready; to launch anyway"
         };
         ui.error(&format!("{why}. {anyway}: {again}"));
         crate::diag::EXIT_LAUNCH_REFUSED
@@ -3419,7 +3419,7 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
         ui.warn(note);
     }
     let mcp_line = match mcp.state {
-        "mutations" => "mutating — each kimi worker gets <place>/.kimi-code/mcp.json".to_string(),
+        "mutations" => "mutating — each kimi worker gets <lane>/.kimi-code/mcp.json".to_string(),
         "read-only" => "READ-ONLY — kimi workers cannot create or close lanes".to_string(),
         "off" => "off — install with: worktrees mcp --install --ai kimi".to_string(),
         "cli-missing" => "on, but no `worktrees` binary was found to point it at".to_string(),

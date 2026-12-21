@@ -490,7 +490,7 @@ mod tests {
         let one = mail_line("(main)", &[m("lane-a", "SECRET-WORDS")], 9);
         assert_eq!(one, "message: 1 unread message for (main) from lane-a (after 9s); call messages to read it");
         let two = mail_line("(main)", &[m("lane-a", "SECRET"), m("x\ny", "SECRET")], 0);
-        assert!(two.contains("2 unread messages for (main) from lane-a, a place") && !two.contains("SECRET"), "{two}");
+        assert!(two.contains("2 unread messages for (main) from lane-a, a lane") && !two.contains("SECRET"), "{two}");
         assert_eq!((Outcome::Met(String::new()).code(), Outcome::Timeout(String::new()).code(), Outcome::Refused(String::new()).code()), (0, 75, 2));
     }
 }

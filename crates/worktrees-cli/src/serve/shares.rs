@@ -747,7 +747,7 @@ pub fn bindable(root: &str, slug: &str) -> Result<Live, String> {
     match live_session(root, slug) {
         LiveSession::Running { harness, id, transcript } => Ok(Live { harness: harness.to_string(), id, transcript }),
         LiveSession::Unsupported(label) => shareable(label).map(|()| unreachable!("no reader is unsupported")),
-        LiveSession::None => Err("no agent session is running in this place, or it has not named its session yet: start it, then share".into()),
+        LiveSession::None => Err("no agent session is running in this lane, or it has not named its session yet: start it, then share".into()),
     }
 }
 

@@ -304,7 +304,7 @@ pub mod rows {
         let img = files::place_image_at(&place, s.slug == "(main)", &path, None, files::READ_BASE64_MAX, etag.as_deref(), &allow)
             // The owner's chat is told whose tree a file under (main)'s `.worktrees/` is
             // in; a guest is not told another place's name: the one voice.
-            .map_err(|e| if e.starts_with("in place ") { format!("outside this place: {path}") } else { e })?;
+            .map_err(|e| if e.starts_with("in lane ") { format!("outside this lane: {path}") } else { e })?;
         // Again for the handle that was read: a file written between the two.
         if uploaded.is_some_and(|ms| img.mtime as i64 > ms) {
             return Err(not_shown());
@@ -484,15 +484,15 @@ mod tests {
         png(feat(&h).join(".env.png"));
         let (out, sib, main) = (out.to_str().unwrap(), sib.to_str().unwrap(), main.to_str().unwrap());
         let cases = [
-            (out, "outside this place"),
-            (sib, "outside this place"),
-            (main, "outside this place"),
-            ("../other/sib.png", "outside this place"),
-            ("a/../../other/sib.png", "outside this place"),
-            ("link.png", "outside this place"),
-            ("inlink.png", "outside this place"),
-            ("dir/secret.png", "outside this place"),
-            ("dir/nope.png", "outside this place"),
+            (out, "outside this lane"),
+            (sib, "outside this lane"),
+            (main, "outside this lane"),
+            ("../other/sib.png", "outside this lane"),
+            ("a/../../other/sib.png", "outside this lane"),
+            ("link.png", "outside this lane"),
+            ("inlink.png", "outside this lane"),
+            ("dir/secret.png", "outside this lane"),
+            ("dir/nope.png", "outside this lane"),
             ("gone.png", "not found"),
             ("notes.txt", "not an image"),
             ("https://example.com/a.png", "not a file in this lane"),
@@ -526,7 +526,7 @@ mod tests {
         let id = shared(&h, "(main)", "s-1", &text);
         assert!(ask(&h, &h.bret, &id, 0, "own.png").is_ok());
         for p in [".worktrees/other/sib.png", "./.worktrees/other/sib.png", sib] {
-            assert_eq!(said(ask(&h, &h.bret, &id, 0, p)), format!("outside this place: {p}"));
+            assert_eq!(said(ask(&h, &h.bret, &id, 0, p)), format!("outside this lane: {p}"));
         }
     }
 
@@ -741,7 +741,7 @@ mod tests {
         let id = shared(&h, "feat", "s-1", &text);
         let v = call(&h, &h.bret, &id, "c-ok").unwrap();
         assert_eq!((v["mime"].as_str(), v["b64"].as_str(), v["turn"].as_u64()), (Some("image/png"), Some(worktrees_api::files::b64_encode(PNG).as_str()), Some(0)));
-        assert!(said(ask(&h, &h.bret, &id, 0, out)).starts_with("outside this place"), "the path itself is never read for a guest");
+        assert!(said(ask(&h, &h.bret, &id, 0, out)).starts_with("outside this lane"), "the path itself is never read for a guest");
         for c in ["c-fail", "c-bash", "nope", ""] {
             assert_eq!(said(call(&h, &h.bret, &id, c)), ERR_NO_CALL_PICTURE, "{c}");
         }

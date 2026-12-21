@@ -284,7 +284,7 @@ function refusalLine(output: string): string {
   const line = lines.find((l) => l.toLowerCase().includes("not started")) ?? lines[lines.length - 1] ?? "";
   // "Ask the user before overriding" is core speaking to an AGENT caller; in
   // this dialog the reader is the user, and the button is the asking.
-  return line.split(". The place is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
+  return line.split(". The lane is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
 }
 
 function LaunchRefusedDialog({ refused, onClose, onForce }: {
@@ -7349,7 +7349,7 @@ function App() {
         intoSlug: sel.slug, intoSession: agent.name, name: nameOf(p), intoPath: intoChat ? selected?.path ?? null : null,
         provider, foreign: plan.foreign, token: plan.token,
         // What will be PASTED (core's `mention::address`), not just the slug.
-        label: from ? `place ${from}:${item.slug}` : `place ${item.slug}`,
+        label: from ? `lane ${from}:${item.slug}` : `lane ${item.slug}`,
         intoName: selected ? nameOf(selected) : sel.slug,
       };
     }

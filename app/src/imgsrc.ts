@@ -44,8 +44,8 @@ export function chatImageSrc(src: string, alt: string, root: string | null, isMa
   const parts = base !== undefined && path.startsWith("/")
     ? (path === base || path.startsWith(base + "/") ? path.slice(base.length + 1).split("/") : null)
     : path.split("/");
-  if (!parts || parts.some((p) => p === "..") ) return { kind: "note", text: `[image not shown: outside this place: ${path}]` };
-  if (isMain && parts.find((p) => p !== "" && p !== ".")?.toLowerCase() === ".worktrees") return { kind: "note", text: `[image not shown: outside this place: ${path}]` };
+  if (!parts || parts.some((p) => p === "..") ) return { kind: "note", text: `[image not shown: outside this lane: ${path}]` };
+  if (isMain && parts.find((p) => p !== "" && p !== ".")?.toLowerCase() === ".worktrees") return { kind: "note", text: `[image not shown: outside this lane: ${path}]` };
   const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase();
   if (!ext || !IMAGE_EXTS.includes(ext)) return { kind: "note", text: `[${alt || path}]` };
   const c = cwd?.trim().replace(/\/+$/, "");

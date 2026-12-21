@@ -100,7 +100,7 @@ if (ids({ piMcp: null }).length !== 0) fail("an unknown pi status must offer not
 
 // ── 1c'. the kimi offer: `off` is kimi's `absent` (never turned on) ─────────
 const kimi = (state, bin = "/Users/me/.kimi-code/bin/kimi") => ({ state, mode: state === "read-only" || state === "mutations" ? state : "off",
-  kimi_bin: bin, worktrees_bin: "/w", file: "<place>/.kimi-code/mcp.json", config_path: "/x/config.toml" });
+  kimi_bin: bin, worktrees_bin: "/w", file: "<lane>/.kimi-code/mcp.json", config_path: "/x/config.toml" });
 const KIMI = ["mutations", "read-only", "off", "cli-missing", "kimi-missing"];
 const kimiOffering = KIMI.filter((st) => ids({ kimiMcp: kimi(st) }).includes("kimi-mcp"));
 if (kimiOffering.join(",") !== "off") {

@@ -941,7 +941,7 @@ fn human(b: u64) -> String {
     }
 }
 
-/// `worktrees du [--json] [<place>]`: every place's own and shared bytes.
+/// `worktrees du [--json] [<lane>]`: every place's own and shared bytes.
 pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     let mut json = std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1");
     let mut names: Vec<String> = Vec::new();
@@ -958,7 +958,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     }
     names.extend(rest.iter().cloned());
     if names.len() > 1 {
-        ui.error("usage: worktrees du [--json] [<place>]");
+        ui.error("usage: worktrees du [--json] [<lane>]");
         return 1;
     }
     let u = scan_project(p);

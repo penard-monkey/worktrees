@@ -114,22 +114,22 @@ fn stopped(f: &Finish) -> &'static str {
 }
 
 /// The one line. Messages only, [`workspacewake::line_for`]'s own words:
-/// `[worktrees: 1 new message for this place, from feat-x. Read them with the
+/// `[worktrees: 1 new message for this lane, from feat-x. Read them with the
 /// messages tool. The engine typed this line; it needs no reply.]` With lanes
 /// that stopped, each kind in one clause, the lanes by name:
-/// `[worktrees: 1 new message for this place, from feat-x; lane feat-y went
+/// `[worktrees: 1 new message for this lane, from feat-x; lane feat-y went
 /// idle without reporting; lane feat-z failed. Read the messages with the
 /// messages tool and check the lanes with place_status. …]`.
 ///
 /// [`workspacewake::line_for`]: crate::workspacewake::line_for
 pub fn line(count: usize, from: &[String], lanes: &[(String, &'static str)]) -> String {
     if lanes.is_empty() {
-        return crate::workspacewake::line_for("place", count, from);
+        return crate::workspacewake::line_for("lane", count, from);
     }
     let mut said = Vec::new();
     if count > 0 {
         let what = if count == 1 { "1 new message".to_string() } else { format!("{count} new messages") };
-        said.push(format!("{what} for this place, from {}", messages::senders_named(from)));
+        said.push(format!("{what} for this lane, from {}", messages::senders_named(from)));
     }
     let mut kinds: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     for (lane, how) in lanes {
@@ -350,12 +350,12 @@ mod tests {
     fn the_line_is_counts_and_names_only() {
         assert_eq!(
             line(1, &["feat-x".into()], &[]),
-            "[worktrees: 1 new message for this place, from feat-x. Read them with the messages tool. The engine typed this line; it needs no reply.]"
+            "[worktrees: 1 new message for this lane, from feat-x. Read them with the messages tool. The engine typed this line; it needs no reply.]"
         );
         let l = line(1, &["feat-x".into()], &[("feat-y".into(), "went idle without reporting"), ("feat-z".into(), "failed"), ("feat-w".into(), "failed")]);
         assert_eq!(
             l,
-            "[worktrees: 1 new message for this place, from feat-x; workers feat-z, feat-w failed; worker feat-y went idle without reporting. \
+            "[worktrees: 1 new message for this lane, from feat-x; workers feat-z, feat-w failed; worker feat-y went idle without reporting. \
              Read the messages with the messages tool and check the workers with place_status. The engine typed this line; it needs no reply.]"
         );
         let only = line(0, &[], &[("feat-q".into(), "ended without reporting")]);
@@ -456,7 +456,7 @@ mod tests {
         w.post("feat-x", "done", T0 + 2_000);
         let n = w.tick(&mut wakes, &[], &[], T0 + 3_000);
         assert_eq!(n.len(), 1);
-        assert!(n[0].line.starts_with("[worktrees: 5 new messages for this place, from (main), other-project:feat-x, a place and 2 more."), "{}", n[0].line);
+        assert!(n[0].line.starts_with("[worktrees: 5 new messages for this lane, from (main), other-project:feat-x, a lane and 2 more."), "{}", n[0].line);
     }
 
     /// Two batches inside the gap are one line; the second goes after it.
