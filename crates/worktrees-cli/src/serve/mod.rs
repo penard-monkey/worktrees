@@ -41,6 +41,7 @@ mod shares;
 mod sharethread;
 mod stepup;
 mod tls;
+mod web;
 mod wire;
 
 use std::io::Write;
