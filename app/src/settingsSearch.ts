@@ -12,7 +12,8 @@
 //
 // The ranking is fixed and deterministic, best first:
 //   name       the section's label starts with the query
-//   word       a word of the label does (or each query word starts one)
+//   word       a word of the label does (or each query word starts one), or
+//              one of its keywords IS the query
 //   synonym    one of its keywords does
 //   context    its page's or group's label, or one of its keys, does — or the
 //              query's words are spread over those and the label ("claude
@@ -90,7 +91,9 @@ const starts = (hay: string, q: string, words: readonly string[]) =>
 
 function rankOf(d: SearchDoc, q: string, words: readonly string[]): Rank | null {
   if (d.name.startsWith(q)) return "name";
-  if (starts(d.name, q, words)) return "word";
+  // A keyword that IS the query ranks with the label's words: "lan" names
+  // Remote access ahead of every section with a "lane" keyword.
+  if (starts(d.name, q, words) || d.keywords.includes(q)) return "word";
   if (d.keywords.some((k) => starts(k, q, words))) return "synonym";
   if (d.context.some((c) => starts(c, q, words)) || (words.length > 1 && words.every((w) => wordStart(d.all, w)))) return "context";
   if (q.length >= SUBSTRING_MIN && d.all.includes(q)) return "substring";

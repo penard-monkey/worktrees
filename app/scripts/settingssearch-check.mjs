@@ -71,12 +71,15 @@ const sheetOrder = M.PAGES.flatMap((p) => M.SECTIONS.filter((s) => s.page === p.
   eq(find("server", all).map((h) => [h.id, h.rank]),
     [["mcp-server", "word"], ["codex-mcp", "word"], ["pi-mcp", "word"], ["kimi-mcp", "word"], ["connections", "synonym"]],
     "\"server\": label words, then the synonym");
-  // synonym > page/group label: three sections carry a keyword starting
-  // "remote" (Git's "refresh remotes" among them, in sheet order first); Paired
-  // devices and Guests only live in Remote access › Remote.
+  // A keyword that IS the query ranks as a word; then synonym > page/group
+  // label: two more sections carry a keyword starting "remote" (Git's
+  // "refresh remotes" among them, in sheet order first); Paired devices and
+  // Guests only live in Remote access › Remote.
   eq(find("remote", all).map((h) => [h.id, h.rank]),
-    [["auto-fetch", "synonym"], ["this-window-drives", "synonym"], ["remote-access", "synonym"], ["join-host", "context"], ["devices", "context"], ["guests", "context"]],
-    "\"remote\": synonyms, then the page's other section");
+    [["remote-access", "word"], ["auto-fetch", "synonym"], ["this-window-drives", "synonym"], ["join-host", "context"], ["devices", "context"], ["guests", "context"]],
+    "\"remote\": its exact keyword, synonyms, then the page's other section");
+  // "lan" is Remote access's keyword; every "lane" keyword only starts with it.
+  eq(find("lan", all)[0]?.id === "remote-access" || find("lan", all).slice(0, 2).some((h) => h.id === "remote-access"), true, "\"lan\" finds Remote access ahead of the lane synonyms");
   // context > substring: "keyboard" holds "board" mid-word only.
   eq(find("board", all).map((h) => [h.id, h.rank]), [["shortcuts", "substring"]], "\"board\": a substring, last");
   // words spread over the label and the page.
