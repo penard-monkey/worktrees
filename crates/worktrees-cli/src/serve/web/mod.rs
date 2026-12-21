@@ -352,7 +352,9 @@ impl WebAccess {
         drop(live);
         let (id, secret) = self.web.lock().unwrap().enroll(now());
         info(&format!("serve: web access: passkey enrollment {id} issued"));
-        Ok(json!({"id": id, "link": format!("{url}#enroll={secret}"), "expires_in": session::ENROLL_TTL.as_secs()}))
+        let link = format!("{url}#enroll={secret}");
+        let qr = super::pairing::qr(&link)?;
+        Ok(json!({"id": id, "link": link, "qr": qr, "expires_in": session::ENROLL_TTL.as_secs()}))
     }
 
     /// The console's Allow or Deny for the enrollment it was shown.

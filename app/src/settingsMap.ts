@@ -307,6 +307,10 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "join-host", page: "remote", tier: "beginner", label: "Join with a link", keywords: ["join", "guest", "pairing link", "worktrees-pair", "join a host", "group chat", "someone sent me a link"], scope: "window" },
   { id: "this-window-drives", page: "remote", tier: "beginner", label: "This window drives", keywords: ["remote host", "drive host", "which machine", "paired host", "other computer", "connect to host"], scope: "window" },
   { id: "remote-access", page: "remote", tier: "advanced", label: "Let devices reach this computer", keywords: ["remote", "lan", "network", "phone", "iphone", "pairing", "kill switch"], host: ["remote_access"], scope: "computer" },
+  // Web access (docs/proposals/web-edition.md): this computer's app in a
+  // browser, through Tailscale Serve and a passkey. Its own on/off, never
+  // remote access's: a different listener with a different rule set.
+  { id: "web-access", page: "remote", tier: "advanced", label: "Web access", keywords: ["web", "browser", "tailscale", "tailnet", "serve", "passkey", "https", "cloud", "vm"], scope: "computer", read: "web_status" },
   { id: "devices", page: "remote", tier: "advanced", label: "Paired devices", keywords: ["phone", "iphone", "ipad", "pair", "pairing", "revoke"], host: ["devices"], scope: "computer" },
   // Group chat's beta: beta.ts's `groupChatBeta`, handed in (`VisCtx.groupChat`),
   // since this file imports no value; not handed in, the section is off.

@@ -7394,6 +7394,58 @@ Phase 3: Frontend pane and mock harness
     // `?devices=0` starts with no device paired; `?notconsole` answers every
     // console row the way serve answers a paired device's window
     // (`console-only`).
+    // Web access (`serve/web/`), over `mockWeb` below. `?web=on` starts it
+    // serving; `?web=two` gives the tailnet two logins to pick from;
+    // `?web=nots` has Tailscale logged out. An enrollment's browser arrives
+    // three seconds after `web_enroll`, with the code `482913`.
+    case "web_status":
+      consoleOnly("web_status");
+      return mockWebStatus();
+    case "web_enable": {
+      consoleOnly("web_enable");
+      const st = mockWebStatus();
+      if (!st.tailscale.logins.includes(String(args.login))) throw `${args.login} owns no device on this tailnet that could open the page`;
+      Object.assign(mockWeb, { on: true, login: String(args.login) });
+      return mockWebStatus();
+    }
+    case "web_disable":
+      consoleOnly("web_disable");
+      Object.assign(mockWeb, { on: false, sessions: 0, enrollment: null });
+      return mockWebStatus();
+    case "web_enroll": {
+      consoleOnly("web_enroll");
+      if (!mockWeb.on) throw "web access is not serving";
+      const id = `en${Date.now().toString(36)}`;
+      const link = `https://demo-macbook-pro.tail1234.ts.net/#enroll=${"k".repeat(43)}`;
+      mockWeb.enrollment = { id, stage: "issued", code: "482913", name: null };
+      setTimeout(() => {
+        if (mockWeb.enrollment?.id === id) mockWeb.enrollment = { id, stage: "pending", code: "482913", name: "iPhone" };
+      }, 3000);
+      return { id, link, qr: mockQr(link), expires_in: 120 };
+    }
+    case "web_enroll_decide": {
+      consoleOnly("web_enroll_decide");
+      const e = mockWeb.enrollment;
+      if (!e || e.id !== args.id || e.stage !== "pending") throw "no enrollment is waiting for an answer";
+      if (args.allow) mockWeb.passkeys.push({ id: `pk${mockWeb.passkeys.length + 1}`, name: e.name ?? "Passkey", created_at: epochNow(), last_used: null });
+      mockWeb.enrollment = null;
+      return mockWebStatus();
+    }
+    case "web_enroll_cancel":
+      consoleOnly("web_enroll_cancel");
+      mockWeb.enrollment = null;
+      return mockWebStatus();
+    case "web_passkey_remove": {
+      consoleOnly("web_passkey_remove");
+      const before = mockWeb.passkeys.length;
+      mockWeb.passkeys = mockWeb.passkeys.filter((p) => p.id !== args.id);
+      if (mockWeb.passkeys.length === before) throw `no passkey ${args.id}`;
+      return mockWebStatus();
+    }
+    case "web_sign_out_all":
+      consoleOnly("web_sign_out_all");
+      mockWeb.sessions = 0;
+      return mockWebStatus();
     case "remote_status":
       consoleOnly("remote_status");
       return mockAccessStatus();
@@ -8026,6 +8078,44 @@ function remoteChanged() {
 /** Every remote-access and device row the page asked for, in order
  *  (`__mock.accessCalls()`): a remote window (`?remote`) must ask for none. */
 const accessCalls: string[] = [];
+/** Web access's state (`web_status`), for the harness. */
+const mockWeb: {
+  on: boolean;
+  login: string | null;
+  passkeys: { id: string; name: string; created_at: number; last_used: number | null }[];
+  enrollment: { id: string; stage: string; code: string; name: string | null } | null;
+  sessions: number;
+} = {
+  on: mockQuery.get("web") === "on",
+  login: mockQuery.get("web") === "on" ? "owner@example.com" : null,
+  passkeys: mockQuery.get("web") === "on" ? [{ id: "pk1", name: "MacBook", created_at: 1797800000, last_used: 1797870000 }] : [],
+  enrollment: null,
+  sessions: mockQuery.get("web") === "on" ? 1 : 0,
+};
+function mockWebStatus() {
+  const nots = mockQuery.get("web") === "nots";
+  const logins = mockQuery.get("web") === "two" ? ["owner@example.com", "other@example.com"] : ["owner@example.com"];
+  const serving = mockWeb.on && !nots;
+  return {
+    on: mockWeb.on,
+    serving,
+    url: serving ? "https://demo-macbook-pro.tail1234.ts.net/" : null,
+    port: serving ? 52811 : null,
+    https_port: 443,
+    login: mockWeb.login,
+    file_error: null,
+    error: mockWeb.on && nots ? "Tailscale is not connected here (state NeedsLogin)" : null,
+    web_root: true,
+    tailscale: nots
+      ? { installed: true, running: false, backend: "NeedsLogin", logins: [] as string[] }
+      : { installed: true, running: true, backend: "Running", name: "demo-macbook-pro.tail1234.ts.net", https: true, tagged: false, logins },
+    passkeys: clone(mockWeb.passkeys),
+    passkeys_error: null,
+    enrollment: mockWeb.enrollment ? { ...mockWeb.enrollment } : null,
+    sessions: Array.from({ length: mockWeb.sessions }, (_, i) => ({ id: `s${i + 1}`, passkey: "pk1", ends_in: 40000, stepped_up: false })),
+  };
+}
+
 function consoleOnly(cmd: string) {
   accessCalls.push(cmd);
   if (mockQuery.has("notconsole")) throw "console-only";

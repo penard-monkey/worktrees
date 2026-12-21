@@ -205,6 +205,37 @@ async function boot() {
     }
     void door.connect();
     gated = true;
+  } else if (!import.meta.env.VITE_MOCK && window.location.protocol === "https:" && !("__TAURI_INTERNALS__" in window)) {
+    // The web edition (`serve/web/`): this page, served by serve over the
+    // tailnet. A passkey session first (webdoor.ts), then the console over
+    // `wss://<this host>/__worktrees/ws`, keyed by the session's token.
+    const { signedIn, sessionToken, webLocal, withStepUp, WebError, ERR_SIGNED_OUT, WS_PATH } = await import("./webdoor");
+    await signedIn(document.getElementById("root") as HTMLElement);
+    const { engineDoor, openDoor, setAway } = await import("./ipc");
+    setAway("this page runs in a browser on another machine, which cannot open the host's files");
+    const { connectSocket } = await import("./ipcws");
+    const door = engineDoor(
+      webLocal,
+      async ({ onLost }) => {
+        let token: string;
+        try {
+          token = await sessionToken();
+        } catch (e) {
+          // The session ended (12 h, an hour idle, signed out on the host):
+          // back to the sign-in card.
+          if (e instanceof WebError && e.message === ERR_SIGNED_OUT) window.location.reload();
+          throw e;
+        }
+        const url = `wss://${window.location.host}${WS_PATH}`;
+        const sock = connectSocket({ ...socketDeps(onLost, "Reload the page to sign in again."), port: 0, token, url });
+        return { sock, owned: false, started: false };
+      },
+      retryEnv(),
+    );
+    openDoor(withStepUp(door));
+    document.addEventListener("visibilitychange", () => door.visibility());
+    void door.connect();
+    gated = true;
   }
   const { startFeedback, stopFeedback } = await import("./feedback");
   const { FeedbackNotice } = await import("./FeedbackSection");
