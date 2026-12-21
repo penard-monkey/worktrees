@@ -40,6 +40,7 @@ mod remote;
 mod winmenu;
 // Window state: where the window was, restored on launch. Its own file because
 // it is the one part of this shim with real logic of its own.
+mod webroot;
 mod winstate;
 
 // ── app log ──────────────────────────────────────────────────────────────────
@@ -721,12 +722,27 @@ pub fn run() {
             // The remote door's state: the hosts kept beside the app's other
             // files, and the one remote socket this window may hold.
             app.manage(Arc::new(remote::Remote::new(&config_dir)));
+            // The web edition's page (webroot.rs): this build's embedded
+            // frontend, written out once, for a serve this app starts.
+            let web_root = {
+                let resolver = app.asset_resolver();
+                let paths: Vec<String> = resolver.iter().map(|(p, _)| p.into_owned()).collect();
+                let key = webroot::key(env!("CARGO_PKG_VERSION"), resolver.iter());
+                match webroot::materialize(&config_dir, &key, &paths, |p| resolver.get(p.to_string()).map(|a| a.bytes)) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        applog("error", &format!("web root: {e}"));
+                        None
+                    }
+                }
+            };
             app.manage(Arc::new(engine::Engine::new(
                 config_dir.clone(),
                 origin,
                 dev,
                 bin,
                 worktrees_api::viewer::bundle_path(resource_dir.as_deref()),
+                web_root,
                 app.config().identifier.clone(),
                 env!("CARGO_PKG_VERSION").to_string(),
             )));
