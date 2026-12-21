@@ -5,5 +5,6 @@
 
 pub mod file;
 pub mod gate;
+pub mod session;
 pub mod tailscale;
 pub mod webauthn;
