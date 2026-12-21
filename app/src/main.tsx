@@ -239,7 +239,9 @@ async function boot() {
   }
   const { startFeedback, stopFeedback } = await import("./feedback");
   const { FeedbackNotice } = await import("./FeedbackSection");
-  void startFeedback();
+  // The feedback widget asks the shim which window it is in; a browser (the
+  // web edition, the dev stack) has none, so it does not start there.
+  if (import.meta.env.VITE_MOCK || "__TAURI_INTERNALS__" in window) void startFeedback();
   window.addEventListener("pagehide", stopFeedback, { once: true });
   if (import.meta.hot) import.meta.hot.dispose(stopFeedback);
   // The guest connections (group chat §7): one per host this machine is a

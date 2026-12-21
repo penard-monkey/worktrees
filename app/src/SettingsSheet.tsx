@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useEscape } from "./useEscape";
 import * as Icons from "./icons";
-import { invoke, notGranted, remoteHost, windowOnHost } from "./ipc";
+import { hasShim, invoke, notGranted, remoteHost, windowOnHost } from "./ipc";
 import { useKeepAwake } from "./KeepAwake";
 import { dismissCat, useRemote } from "./remoteStore";
 import { DEFAULTS } from "./settings";
@@ -229,7 +229,7 @@ export function SettingsSheet(props: SheetProps) {
   }, [seen, linked]);
 
   const vis: VisCtx = useMemo(() => ({
-    mode, settings, defaults: DEFAULTS, host, problems, installed, revealed, onHost: windowOnHost(), groupChat: groupChatBeta,
+    mode, settings, defaults: DEFAULTS, host, problems, installed, revealed, onHost: windowOnHost(), shim: hasShim(), groupChat: groupChatBeta,
   }), [mode, settings, host, problems, installed, revealed]);
 
   // Remember what this visit drew above the mode, so it stays put.

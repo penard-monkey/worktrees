@@ -203,6 +203,9 @@ export type SectionDef = {
   /** Only meaningful while this holds (the light/dark pair, for System; a
    *  beta's section, by the helper `ctx` hands in). */
   applies?: (s: Settings, ctx: Pick<VisCtx, "groupChat">) => boolean;
+  /** It asks the app's own process (the shim), so a browser never draws it
+   *  (`VisCtx.shim`). */
+  needsShim?: true;
 };
 
 export const SECTIONS: readonly SectionDef[] = [
@@ -304,8 +307,8 @@ export const SECTIONS: readonly SectionDef[] = [
   // drives", whose words are about driving another engine. Drawn in every
   // mode and with the beta off too, so a guest who follows the host's words
   // finds it; with the beta off its Join is refused in words (S5).
-  { id: "join-host", page: "remote", tier: "beginner", label: "Join with a link", keywords: ["join", "guest", "pairing link", "worktrees-pair", "join a host", "group chat", "someone sent me a link"], scope: "window" },
-  { id: "this-window-drives", page: "remote", tier: "beginner", label: "This window drives", keywords: ["remote host", "drive host", "which machine", "paired host", "other computer", "connect to host"], scope: "window" },
+  { id: "join-host", page: "remote", tier: "beginner", label: "Join with a link", keywords: ["join", "guest", "pairing link", "worktrees-pair", "join a host", "group chat", "someone sent me a link"], scope: "window", needsShim: true },
+  { id: "this-window-drives", page: "remote", tier: "beginner", label: "This window drives", keywords: ["remote host", "drive host", "which machine", "paired host", "other computer", "connect to host"], scope: "window", needsShim: true },
   { id: "remote-access", page: "remote", tier: "advanced", label: "Let devices reach this computer", keywords: ["remote", "lan", "network", "phone", "iphone", "pairing", "kill switch"], host: ["remote_access"], scope: "computer" },
   // Web access (docs/proposals/web-edition.md): this computer's app in a
   // browser, through Tailscale Serve and a passkey. Its own on/off, never
@@ -403,6 +406,8 @@ export type VisCtx = {
   revealed: ReadonlySet<string>;
   /** False on a window driving a paired host. */
   onHost: boolean;
+  /** False in a browser (ipc.ts `hasShim`); absent = true. */
+  shim?: boolean;
   /** beta.ts's `groupChatBeta`, handed in so this file imports no value
    *  (beta.ts: every surface of a beta asks its helper). */
   groupChat?: (s: Settings) => boolean;
@@ -436,8 +441,8 @@ export function sectionChanged(sec: SectionDef, ctx: Pick<VisCtx, "settings" | "
 
 /** Whether `sec` applies here at all (a remote window, the theme). A section
  *  that does not apply is neither drawn nor counted as hidden. */
-export const sectionApplies = (sec: SectionDef, ctx: Pick<VisCtx, "settings" | "onHost" | "groupChat">) =>
-  !(sec.localOnly && !ctx.onHost) && !(sec.applies && !sec.applies(ctx.settings, ctx));
+export const sectionApplies = (sec: SectionDef, ctx: Pick<VisCtx, "settings" | "onHost" | "groupChat" | "shim">) =>
+  !(sec.localOnly && !ctx.onHost) && !(sec.needsShim && ctx.shim === false) && !(sec.applies && !sec.applies(ctx.settings, ctx));
 
 export function sectionWhy(sec: SectionDef, ctx: VisCtx): Why | null {
   if (!sectionApplies(sec, ctx)) return null;

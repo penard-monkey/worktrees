@@ -471,6 +471,15 @@ export function listenShim<T>(label: string, event: string, handler: (payload: T
  *  and in a browser (the dev stack) there are no plugins at all. */
 let away: string | null = null;
 
+/** Does this window have the app's own process behind it (Tauri's shim, or
+ *  the mock harness that stands in for it)? False in a browser: the web
+ *  edition and the dev stack, where a surface that asks the shim (which
+ *  engine this window drives, joining a host, the feedback widget) is
+ *  hidden rather than refused. */
+export function hasShim(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 /** Does this window run on its engine's host — may it reveal, open or pick a
  *  host path? The ONE predicate every path-taking plugin call and button asks
  *  (`onhost.ts`). */
