@@ -1639,6 +1639,21 @@ impl Audit {
         self.record(Record::new("lifecycle", Value::Object(d)));
     }
 
+    /// Web access (`serve/web/`): its switch, enrollments, sign-ins,
+    /// step-ups, sign-outs and passkey removals, each a record of its own.
+    /// The detail names ids, the peer's tailnet address and whois login, a passkey's
+    /// name and a refusal's reason; never a secret, a cookie, a challenge or
+    /// a comparison code. A failed sign-in is rate-limited before it gets here
+    /// (`session::FAILS_MAX`), so a peer cannot buy log lines with it.
+    pub fn web(&self, event: &'static str, detail: Value) {
+        let mut d = match detail {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        d.insert("event".into(), Value::from(event));
+        self.record(Record::new("web", Value::Object(d)));
+    }
+
     /// What the push sender did since its last such record: counts per device,
     /// never a name, a token or a key (`serve::push`). Written at most every
     /// ten minutes and only when something happened, so 16 devices cost about
@@ -4542,6 +4557,24 @@ mod tests {
 
     /// The (main) wake is a record of its own too, kind `main`, and never the
     /// line.
+    /// Web access's events are records of their own kind, with the event's
+    /// name and its detail, and the chain holds.
+    #[test]
+    fn a_web_access_event_is_a_record_of_its_own() {
+        let d = dir("web");
+        let (a, _) = Audit::open(&d, None, Fleet::none());
+        a.web("signed_in", json!({ "session": "s1", "passkey": "pk1", "peer": "100.101.102.103", "login": "owner@example.com" }));
+        a.web("passkey_removed", json!({ "passkey": "pk1", "sessions_ended": 1 }));
+        let l = live(&d);
+        assert_eq!(
+            (l[1]["kind"].as_str(), &l[1]["detail"]),
+            (Some("web"), &json!({ "event": "signed_in", "session": "s1", "passkey": "pk1", "peer": "100.101.102.103", "login": "owner@example.com" }))
+        );
+        assert_eq!((l[2]["kind"].as_str(), l[2]["detail"]["event"].as_str()), (Some("web"), Some("passkey_removed")));
+        assert_eq!(verify(&d).broken, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_main_wake_the_poll_typed_is_a_record_without_its_line() {
         let d = dir("mainwake");

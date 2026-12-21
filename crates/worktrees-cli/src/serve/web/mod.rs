@@ -240,6 +240,7 @@ impl WebAccess {
             self.web.lock().unwrap().end_sessions(None);
         }
         info(&format!("serve: web access serving https://{name}{} → 127.0.0.1:{} for {login}", port_suffix(https_port), bound.port));
+        self.audit.web("serving", json!({ "name": name, "https_port": https_port, "port": bound.port, "login": login, "login_changed": changed_login }));
         *live = Some(Live { bound, name, https_port, login: login.to_string(), own_ips: st.ips.clone() });
         *self.error.lock().unwrap() = None;
         Ok(())
@@ -288,6 +289,7 @@ impl WebAccess {
             let saved = self.saved().unwrap_or_else(|_| Saved::off());
             file::write(&self.dir, &Saved { on: false, ..saved })?;
             info("serve: web access off");
+            self.audit.web("off", json!({}));
         }
         Ok(())
     }
@@ -352,6 +354,7 @@ impl WebAccess {
         drop(live);
         let (id, secret) = self.web.lock().unwrap().enroll(now());
         info(&format!("serve: web access: passkey enrollment {id} issued"));
+        self.audit.web("enroll_issued", json!({ "enrollment": id }));
         let link = format!("{url}#enroll={secret}");
         let qr = super::pairing::qr(&link)?;
         Ok(json!({"id": id, "link": link, "qr": qr, "expires_in": session::ENROLL_TTL.as_secs()}))
@@ -385,8 +388,10 @@ impl WebAccess {
                 Ok(())
             })?;
             info(&format!("serve: web access: passkey {} ({}) enrolled", pk.id, pk.name));
+            self.audit.web("enrolled", json!({ "enrollment": id, "passkey": pk.id, "name": pk.name }));
         } else {
             info(&format!("serve: web access: enrollment {id} denied"));
+            self.audit.web("enroll_denied", json!({ "enrollment": id }));
         }
         Ok(self.status_value())
     }
@@ -410,12 +415,14 @@ impl WebAccess {
         }
         let ended = self.web.lock().unwrap().end_sessions(Some(&id));
         info(&format!("serve: web access: passkey {id} removed, {ended} session(s) ended"));
+        self.audit.web("passkey_removed", json!({ "passkey": id, "sessions_ended": ended }));
         Ok(self.status_value())
     }
 
     pub fn sign_out_all(&self) -> Value {
         let n = self.web.lock().unwrap().end_sessions(None);
         info(&format!("serve: web access: {n} session(s) signed out"));
+        self.audit.web("signed_out_all", json!({ "sessions": n }));
         self.status_value()
     }
 
@@ -516,10 +523,12 @@ impl WebAccess {
                         if let Purpose::StepUp(k) = purpose {
                             self.web.lock().unwrap().step_up(&k, t);
                             info(&format!("serve: web access: a session stepped up with passkey {pk}"));
+                            self.audit.web("stepped_up", json!({ "passkey": pk, "peer": peer.addr.to_string(), "login": peer.login }));
                             return json_response(StatusCode::OK, &json!({"ok": true, "for": session::STEPUP_FOR.as_secs()}));
                         }
                         let si = self.web.lock().unwrap().sign_in(&pk, t);
                         info(&format!("serve: web access: session {} signed in with passkey {pk} from {} ({})", si.id, peer.addr, peer.login));
+                        self.audit.web("signed_in", json!({ "session": si.id, "passkey": pk, "peer": peer.addr.to_string(), "login": peer.login }));
                         let mut r = json_response(StatusCode::OK, &json!({"ok": true, "session": si.id}));
                         let c = format!("{COOKIE}={}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={}", si.cookie, session::SESSION_ABSOLUTE.as_secs());
                         r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&c).expect("hex cookie"));
@@ -528,6 +537,8 @@ impl WebAccess {
                     Err(e) => {
                         self.web.lock().unwrap().failed(t);
                         info(&format!("serve: web access: a sign-in from {} failed: {e}", peer.addr));
+                        let event = if matches!(purpose, Purpose::StepUp(_)) { "step_up_failed" } else { "sign_in_failed" };
+                        self.audit.web(event, json!({ "peer": peer.addr.to_string(), "login": peer.login, "why": e }));
                         fail(StatusCode::UNAUTHORIZED, "the passkey was not accepted")
                     }
                 }
@@ -542,6 +553,7 @@ impl WebAccess {
             "signout" => {
                 if let Some(c) = cookie {
                     self.web.lock().unwrap().sign_out(c);
+                    self.audit.web("signed_out", json!({ "peer": peer.addr.to_string(), "login": peer.login }));
                 }
                 let mut r = json_response(StatusCode::OK, &json!({"ok": true}));
                 let c = format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0");
@@ -552,6 +564,7 @@ impl WebAccess {
                 Ok((claim, code, ch)) => {
                     let exclude: Vec<String> = file::read_passkeys(&self.dir).map(|f| f.passkeys.into_iter().map(|p| p.credential).collect()).unwrap_or_default();
                     info(&format!("serve: web access: an enrollment link was opened from {} ({})", peer.addr, peer.login));
+                    self.audit.web("enroll_claimed", json!({ "peer": peer.addr.to_string(), "login": peer.login }));
                     json_response(
                         StatusCode::OK,
                         &json!({"claim": claim, "code": code, "challenge": b64url(&ch), "rp_id": rp_id, "user_id": b64url(&user_handle(&rp_id)), "user_name": login, "exclude": exclude, "timeout_ms": session::ENROLL_TTL.as_millis() as u64}),
@@ -579,6 +592,7 @@ impl WebAccess {
                     Err(e) => {
                         self.web.lock().unwrap().spoil(&claim, t);
                         info(&format!("serve: web access: an enrollment's passkey was refused: {e}"));
+                        self.audit.web("enroll_refused", json!({ "peer": peer.addr.to_string(), "login": peer.login, "why": e }));
                         fail(StatusCode::BAD_REQUEST, &format!("the passkey was refused: {e}"))
                     }
                 }
