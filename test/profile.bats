@@ -38,7 +38,7 @@ JSON
   local p0; p0="$(tmux_pane0_cmd repo-feat-x)"
 
   # the swap, and the flags that carry what a swapped dir cannot
-  [[ "$p0" == *"CLAUDE_CONFIG_DIR="*"/worktrees/profiles/work"* ]]
+  [[ "$p0" == *"CLAUDE_CONFIG_DIR="*"/riverpup/profiles/work"* ]]
   [[ "$p0" == *"--append-system-prompt-file"*"rules.md"* ]]
   [[ "$p0" == *"--mcp-config"*"mcp.json"* ]]
   [[ "$p0" == *"--strict-mcp-config"* ]]

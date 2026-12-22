@@ -3983,7 +3983,10 @@ fn prefix_findings(p: &Project, cfg: &ProjectConfig) -> Vec<Finding> {
     // reader hunting a bug that is not there.
     let env = crate::envname::var("RIVERPUP_PREFIX").ok().filter(|s| !s.trim().is_empty());
     let winner = match &env {
-        Some(v) => format!("$RIVERPUP_PREFIX (`{v}`) outranks both"),
+        Some(v) => {
+            let name = crate::envname::which("RIVERPUP_PREFIX").unwrap_or_else(|| "RIVERPUP_PREFIX".into());
+            format!("${name} (`{v}`) outranks both")
+        }
         None => format!("{} wins", init::PREFIX_FILE),
     };
     vec![Finding::warn(
