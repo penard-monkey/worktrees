@@ -949,7 +949,7 @@ function mockGuidance(): Record<string, unknown> {
     skill_hash: mockHash(MOCK_SKILL_DEFAULT),
     skill_edit: mockSkillEdit,
     edit_path: "/Users/demo/.config/riverpup/guidance/SKILL.md",
-    rules: "Managed by worktrees: every branch lives in its own LANE (a git worktree under .worktrees/ plus a tmux session). Do branch work in a lane: create_worktree or `worktrees new <branch>`. Never `git worktree add`; never switch branches in (main). Run gates, builds and full test suites as `worktrees run --slot gate -- <cmd>` (the machine is shared with every worker); nudge or launch workers at most three at a time. A worker commits, runs its gates and reports to the lane that briefed it; that lane, normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a worker to push, open a PR, merge, deploy or upload only when the user asked that worker to, and never hand it credentials or send it to change anything live. The user's ideas (their own notes) are readable from any lane with the MCP tools ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks. When work the user asks for is one of this project's plan items (MCP plan_items), (main) starts it with plan_start_work, or create_worktree with plan_item, and links a lane already running it with plan_link_work, so the plan shows its lane; a plain create_worktree leaves the item not started. For the how-to (handing work to another agent, messaging between lanes, finishing and releasing from a lane), use the worktrees skill if you have it, or run `worktrees guide`.",
+    rules: "Managed by Riverpup: every branch lives in its own LANE (a git worktree under .worktrees/ plus a tmux session). Do branch work in a lane: create_worktree or `riverpup new <branch>`. Never `git worktree add`; never switch branches in (main). Run gates, builds and full test suites as `riverpup run --slot gate -- <cmd>` (the machine is shared with every worker); nudge or launch workers at most three at a time. A worker commits, runs its gates and reports to the lane that briefed it; that lane, normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a worker to push, open a PR, merge, deploy or upload only when the user asked that worker to, and never hand it credentials or send it to change anything live. The user's ideas (their own notes) are readable from any lane with the MCP tools ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks. When work the user asks for is one of this project's plan items (MCP plan_items), (main) starts it with plan_start_work, or create_worktree with plan_item, and links a lane already running it with plan_link_work, so the plan shows its lane; a plain create_worktree leaves the item not started. For the how-to (handing work to another agent, messaging between lanes, finishing and releasing from a lane), use the worktrees skill if you have it, or run `riverpup guide`.",
   };
 }
 let mockMcp: Record<string, unknown> = (() => {
@@ -1197,7 +1197,7 @@ function mockHubPath(id: unknown): string {
     if (mockNoHub) throw new Error(HUB_MISSING);
     const primary = mockChosen[0];
     if (primary && !mockHubById(primary)) {
-      throw new Error(`the chosen hub '${MOCK_OLD_HUB.name}' is not connected — plug it in, choose another with \`worktrees sync hubs --choose NAME\`, or pass --hub PATH`);
+      throw new Error(`the chosen hub '${MOCK_OLD_HUB.name}' is not connected — plug it in, choose another with \`riverpup sync hubs --choose NAME\`, or pass --hub PATH`);
     }
     return MOCK_HUB;
   }
@@ -1347,8 +1347,8 @@ function mockCommitOutcome(root: string, push: boolean) {
   const notes = ["Committed 3f9a1c2 on branch 'agent-instructions' (off origin/main)."];
   if (!push) {
     notes.push(r.has_origin === false
-      ? "Nothing was pushed (there is no origin remote). Review it in its lane: `worktrees rules land` merges it into main, `worktrees rules abandon --yes` deletes it."
-      : "Nothing was pushed. Review it in its lane: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.");
+      ? "Nothing was pushed (there is no origin remote). Review it in its lane: `riverpup rules land` merges it into main, `riverpup rules abandon --yes` deletes it."
+      : "Nothing was pushed. Review it in its lane: `riverpup rules land` pushes it and opens a PR, `riverpup rules abandon --yes` deletes it.");
     return { branch: "agent-instructions", base: "origin/main", commit, pushed: false, pr_url: null, left_alone: [], notes };
   }
   const url = "https://github.com/demo/cautious-barnacle/pull/412";
@@ -1516,7 +1516,7 @@ function mockCommandList(harness: string): MockCommand[] {
     mockCmd("status", "Show Claude Code status including version, model, account, API connectivity, and tool statuses"),
     mockCmd("sub:nested", "nested scratch command", { source: "project" }),
     mockCmd("usage", "Show session cost, plan usage, and activity stats"),
-    mockCmd("worktrees:worktrees", "Use BEFORE any branch work in a repository managed by worktrees", { source: "plugin", plugin: "worktrees" }),
+    mockCmd("worktrees:worktrees", "Use BEFORE any branch work in a repository managed by Riverpup", { source: "plugin", plugin: "worktrees" }),
   ];
 }
 /** Claude 2.1.318's "Select model", as `claude-screen/2.1.318/slash/model-picker` reads. */
@@ -2372,7 +2372,7 @@ let mockFileFindings: Record<string, MockFinding[]> = {
       severity: "warn", code: "copy-stale", place: "billing-refactor", path: "apps/backoffice/.env.local",
       message:
         "copy `apps/backoffice/.env.local` differs from main and main is NEWER — " +
-        "re-seed with: worktrees relink billing-refactor --force",
+        "re-seed with: riverpup relink billing-refactor --force",
     },
     {
       // Verbatim from ops::undeclared_findings (an env file, so info). Its
@@ -2380,7 +2380,7 @@ let mockFileFindings: Record<string, MockFinding[]> = {
       severity: "info", code: "undeclared", place: null, path: "apps/backoffice/.env.push",
       message:
         "apps/backoffice/.env.push is gitignored and tracked nowhere — no [[file]] entry declares it, so every worktree is missing it. " +
-        "Add it:  worktrees init --diff",
+        "Add it:  riverpup init --diff",
     },
   ],
 };
@@ -2388,7 +2388,7 @@ let mockPortFindings: Record<string, MockFinding[]> = {
   [CDV_ROOT]: [
     {
       severity: "error", code: "no-slot", place: "kitchen-sink", path: ".worktree.env",
-      message: "no `.worktree.env` here — scripts that key off that file will treat this as the MAIN checkout. Fix: worktrees provision kitchen-sink",
+      message: "no `.worktree.env` here — scripts that key off that file will treat this as the MAIN checkout. Fix: riverpup provision kitchen-sink",
     },
     {
       severity: "info", code: "port-busy", place: "messaging", path: null,
@@ -2425,7 +2425,7 @@ function mockRulesOnly(root: string, state: "absent" | "outdated") {
   if (q.has("rulesonly")) mockRulesOnly(CDV_ROOT, q.get("rulesonly") === "outdated" ? "outdated" : "absent");
 }
 
-const SUGGESTED_TOML = `# .worktrees.toml — generated by 'worktrees init'. Commit it.
+const SUGGESTED_TOML = `# .worktrees.toml — generated by 'riverpup init'. Commit it.
 
 [[file]]
 path = ".env"
@@ -3148,7 +3148,7 @@ fn fixup_gui_path() -> Option<String> {
 
 ---
 
-Run \`worktrees new feature-x\` to make one.
+Run \`riverpup new feature-x\` to make one.
 
 Paths in prose open in the viewer: start at src/App.tsx, or \`src/main.rs:3\`;
 \`lib.rs\` names two files, \`Cargo.toml\` one, and src/ghost.ts nothing.
@@ -3979,7 +3979,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
           reconcile(p);
         });
         // Multi-line, as core's is: every step `new` took comes before the refusal.
-        return { ok: false, code: 5, slug, output: `═══ Lane for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: worktrees open ${slug} --force` };
+        return { ok: false, code: 5, slug, output: `═══ Lane for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: riverpup open ${slug} --force` };
       }
       // Return the computed slug (mirrors core's new_place contract) so the
       // frontend selects the right place headlessly.
@@ -3989,7 +3989,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       console.info("[mock] open_place", args); // includes args.fresh so headless tests can assert the flag
       const provider: Harness = isHarness(args.provider) ? args.provider : "claude";
       if (provider === "pi" && String(args.model ?? "").includes("dead") && !args.force) {
-        return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: worktrees open ${args.slug} --force` };
+        return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: riverpup open ${args.slug} --force` };
       }
       editPlace(args.repo, args.slug, (p) => {
         const canonical = sessionName(findProject(args.repo)?.snapshot?.prefix ?? "repo", args.slug as string);
@@ -4325,7 +4325,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
     case "remote_pair": {
       const link = String(args.link ?? "");
       const ev = args.onEvent as { onmessage?: (v: unknown) => void } | undefined;
-      if (!link.startsWith("worktrees-pair:v1?")) throw "not a worktrees pairing link (v1)";
+      if (!link.startsWith("worktrees-pair:v1?")) throw "not a Riverpup pairing link (v1)";
       if (/addr=(8\.8\.8\.8|1\.1\.1\.1)/.test(link)) throw "not-private: that address is public — only RFC 1918, 100.64.0.0/10, link-local and fc00::/7 may be used";
       ev?.onmessage?.({ dialling: { host: "Mock host", addr: "192.168.1.5:7461" } });
       await new Promise((r) => setTimeout(r, 300));
@@ -5558,7 +5558,7 @@ Phase 3: Frontend pane and mock harness
           p.tmux_session = { ...p.tmux_session, up: false };
           reconcile(p);
         });
-        result = { ok: false, code: 5, slug: r.slug, output: `═══ Lane ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The lane is ready; to launch anyway: worktrees open ${r.slug} --force` };
+        result = { ok: false, code: 5, slug: r.slug, output: `═══ Lane ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The lane is ready; to launch anyway: riverpup open ${r.slug} --force` };
       }
       const started = { project: args.repo as string, slug: r.slug, at: "2026-11-23 10:00" };
       mockSetStarted(d, item.line, `${started.project} · ${started.slug} · ${started.at}`);
@@ -5710,7 +5710,7 @@ Phase 3: Frontend pane and mock harness
       if (mockStartRefusals > 0) {
         mockStartRefusals--;
         // The engine's words, verbatim (ops::refuse_over_cap), session ids and all.
-        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`worktrees close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/riverpup/config.toml");
+        throw new Error("Not started: 4 agents are already live on this machine (limit 4, `[limits] max_live_agents`): worktrees~idea~01M8T8FD7WP8J7H0GWNBZP32R1, worktrees~ws~01M8BH0W56B0DX5MTW0FY7FXH5, worktrees~ws~01M8E4D0YXRG8GA7TF6PFESTED, claude pid 9750 (/Users/test-parallels). Close finished agents first (`riverpup close <slug>`, MCP close_session). The user can change these limits under `[limits]` in ~/.config/riverpup/config.toml");
       }
       const d = ideaById(args.id as string);
       const list = mockConvs.get(d.id!) ?? [];
@@ -6170,7 +6170,7 @@ Phase 3: Frontend pane and mock harness
     case "update_cli": {
       if (mockReleaseQ.has("updslow")) await sleep(900);
       if (mockReleaseQ.get("updfail") === "cli") {
-        return { ok: false, code: 1, output: "worktrees installer\nERROR: checksum verification FAILED" };
+        return { ok: false, code: 1, output: "riverpup installer\nERROR: checksum verification FAILED" };
       }
       if (mockReleaseQ.get("updfail") === "cli-cut") {
         mockCliVersion = (args.tag as string).replace(/^v/, "");
@@ -6179,7 +6179,7 @@ Phase 3: Frontend pane and mock harness
       mockCliVersion = (args.tag as string).replace(/^v/, "");
       return {
         ok: true, code: 0,
-        output: `worktrees installer\n→ ${args.tag}: darwin/arm64 prebuilt\n✓ checksum verified\n✓ installed to ~/.local/bin/worktrees\nworktrees ${mockCliVersion}`,
+        output: `riverpup installer\n→ ${args.tag}: darwin/arm64 prebuilt\n✓ checksum verified\n✓ installed to ~/.local/bin/worktrees\nworktrees ${mockCliVersion}`,
       };
     }
 
@@ -6303,7 +6303,7 @@ Phase 3: Frontend pane and mock harness
         return {
           code: 1,
           report: null,
-          error: `No lane '${args.slug}' under .worktrees/. See: worktrees ls`,
+          error: `No lane '${args.slug}' under .worktrees/. See: riverpup ls`,
         };
       }
       const facts = mockFacts(p);
@@ -6324,7 +6324,7 @@ Phase 3: Frontend pane and mock harness
     case "ai_status_report": {
       await new Promise((r) => setTimeout(r, 1500));
       const p = findProject(args.repo)?.snapshot?.places.find((x) => x.slug === args.slug);
-      if (!p) throw new Error(`No lane '${args.slug}' under .worktrees/. See: worktrees ls`);
+      if (!p) throw new Error(`No lane '${args.slug}' under .worktrees/. See: riverpup ls`);
       // The refusal path, reachable by clicking. `spike-graphql` stands in for a
       // repo whose `ai_cmd` is not claude — the real guard (claude_launch_check,
       // lib.rs) rejects BEFORE any spawn, and the message is copied from it so
@@ -6476,7 +6476,7 @@ Phase 3: Frontend pane and mock harness
       rows.sort((a, b) => (a.row.chosen ?? 99) - (b.row.chosen ?? 99) || Number(!a.row.connected) - Number(!b.row.connected));
       const primary = mockChosen[0];
       const default_error = MOCK_HUBS.length === 0 ? HUB_MISSING
-        : primary && !mockHubById(primary) ? `the chosen hub '${MOCK_OLD_HUB.name}' is not connected — plug it in, choose another with \`worktrees sync hubs --choose NAME\`, or pass --hub PATH`
+        : primary && !mockHubById(primary) ? `the chosen hub '${MOCK_OLD_HUB.name}' is not connected — plug it in, choose another with \`riverpup sync hubs --choose NAME\`, or pass --hub PATH`
           : null;
       return {
         hubs: rows.map((r) => ({ ...r.row, projects: r.projects.map((p) => ({ ...p, here: here(p.name) })), stale: r.stale, slow: r.slow })),
@@ -6487,7 +6487,7 @@ Phase 3: Frontend pane and mock harness
     case "sync_hub_choose": {
       const ids = (args.ids as string[]) ?? [];
       for (const id of ids) {
-        if (!mockHubById(id) && !(id === MOCK_OLD_HUB.id && !mockForgotOld)) throw new Error(`no such hub: ${id} (plug it in first — \`worktrees sync hubs\` lists them)`);
+        if (!mockHubById(id) && !(id === MOCK_OLD_HUB.id && !mockForgotOld)) throw new Error(`no such hub: ${id} (plug it in first — \`riverpup sync hubs\` lists them)`);
       }
       mockChosen = [...new Set(ids)];
       return mockChosen;
@@ -6696,7 +6696,7 @@ Phase 3: Frontend pane and mock harness
       const forced = args.force === true && [st.block, st.skill].some((f) => f.state === "edited");
       if (!st.applicable && !forced) {
         return { branch: "agent-instructions", base: "origin/main", commit: null, pushed: false, pr_url: null, left_alone: [],
-          notes: [`origin/main already carries the worktrees rules (v${MOCK_RULES_VERSION}).`] };
+          notes: [`origin/main already carries the Riverpup rules (v${MOCK_RULES_VERSION}).`] };
       }
       return mockCommitOutcome(root, args.push === true);
     }
@@ -7731,7 +7731,7 @@ Phase 3: Frontend pane and mock harness
       return {
         version: "0.2.2",
         changelog:
-          "# Changelog\n\n## [Unreleased]\n\n## [0.2.2] - 2026-07-26\n\n### Added\n- **Nav tier show/hide, sort modes and release notes.** Sort is last-used /\n  A–Z / manual drag — hard-wrapped like the real CHANGELOG to exercise\n  bullet unwrapping, and *bolded* lead-ins to exercise inline markup.\n- **`worktrees doctor --strict`** — bold wrapping a code span.\n\n### Fixed\n- Multi-client size clamp left stale cells in the embedded terminal;\n  sessions now use `window-size latest` + `aggressive-resize`.\n\n## [0.2.1] - 2026-07-25\n\n### Added\n- App self-update.\n",
+          "# Changelog\n\n## [Unreleased]\n\n## [0.2.2] - 2026-07-26\n\n### Added\n- **Nav tier show/hide, sort modes and release notes.** Sort is last-used /\n  A–Z / manual drag — hard-wrapped like the real CHANGELOG to exercise\n  bullet unwrapping, and *bolded* lead-ins to exercise inline markup.\n- **`riverpup doctor --strict`** — bold wrapping a code span.\n\n### Fixed\n- Multi-client size clamp left stale cells in the embedded terminal;\n  sessions now use `window-size latest` + `aggressive-resize`.\n\n## [0.2.1] - 2026-07-25\n\n### Added\n- App self-update.\n",
       };
 
     case "settings_info":

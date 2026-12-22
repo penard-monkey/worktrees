@@ -55,7 +55,7 @@ function deliveryLine(h: GuidanceHarness): string {
   if (!h.installed) return "not installed";
   switch (h.state) {
     case "on":
-      return h.id === "claude" ? "gets the worktrees plugin (skill)"
+      return h.id === "claude" ? "gets the Riverpup plugin (skill)"
         : h.id === "pi" ? "gets the skill and the rule"
         : h.id === "kimi" ? "gets the skill and the rule, as files in each lane's .kimi-code/"
         : "gets the rule";

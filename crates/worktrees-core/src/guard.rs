@@ -281,7 +281,7 @@ fn names(live: &[&Live]) -> String {
 /// `Some(reason)` to refuse. Pure: the caller gathers the inputs.
 pub fn decide(provider: Option<&str>, live: &[Live], mem: &Memory, l: &Limits, how: &str) -> Option<String> {
     let all: Vec<&Live> = live.iter().collect();
-    let close = "Close finished agents first (`worktrees close <slug>`, MCP close_session)";
+    let close = "Close finished agents first (`riverpup close <slug>`, MCP close_session)";
     if let Some(cap) = l.max_live {
         if all.len() as u32 >= cap {
             return Some(format!(

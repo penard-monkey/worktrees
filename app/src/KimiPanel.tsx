@@ -108,7 +108,7 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
       </div>
       {arm.armed && <div className="hint">Every kimi worker loses the Riverpup tools at its next launch.</div>}
       <div className="hint">kimi has no setting Riverpup can add a server to without editing kimi's own files, so each kimi launch writes it into the lane itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
-      <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>worktrees mcp --install --ai kimi [--read-only]</code>.</div>
+      <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>riverpup mcp --install --ai kimi [--read-only]</code>.</div>
     </>}
   </section>;
 }
@@ -143,7 +143,7 @@ export function KimiInstallSection({ status }: { status: KimiStatus | null }) {
       {!status ? <div className="hint">reading…</div> : status.kimi_bin ? <div className="ver-rows">
         <div className="ver-row" data-testid="kimi-version">kimi <b>{version === "" ? "…" : version ?? "version unknown"}</b> · <code>{status.kimi_bin}</code></div>
       </div> : <div className="hint">Kimi Code is not installed. Install it from kimi.com/code, then sign in with <code>kimi login</code>.</div>}
-      <div className="hint">kimi takes no prompt when it starts, so a brief's opener is typed into kimi once its prompt is empty — never over a question or into text you are typing — and given up on after ten minutes. <code>worktrees doctor --kimi</code> says how the last one went.</div>
+      <div className="hint">kimi takes no prompt when it starts, so a brief's opener is typed into kimi once its prompt is empty — never over a question or into text you are typing — and given up on after ten minutes. <code>riverpup doctor --kimi</code> says how the last one went.</div>
     </section>
   );
 }
@@ -208,7 +208,7 @@ export function KimiTrustSection({ status, allow }: {
           </button>
         </div>
       )}
-      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>worktrees trust kimi [--revoke]</code>.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>riverpup trust kimi [--revoke]</code>.</div>
     </section>
   );
 }

@@ -207,7 +207,7 @@ pub fn start_text(idea: &str, file: &str, conv: &str) -> String {
             `id:` line exactly as it is.\n\
          4. Never write anywhere else in this folder, except inside `{DESK_DIR}/{idea}/{conv}/`,\n\
             which is this conversation's own folder.\n\
-         5. When the person wants the idea BUILT, the `worktrees` MCP server carries it on (its `idea`\n\
+         5. When the person wants the idea BUILT, the `riverpup` MCP server carries it on (its `idea`\n\
             tool shows the idea, its plans and the workspaces it is linked to):\n\
             - `plan_make` writes a plan of this idea; `plan_write` edits it. `idea_create` makes a new\n\
               idea, which you may then edit with `idea_write` and `idea_append`.\n\

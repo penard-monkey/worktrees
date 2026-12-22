@@ -119,7 +119,7 @@ advance_base() {
 @test "status: usage guards — no name, and an unknown name, both exit 1" {
   run_wt status
   [ "$status" -eq 1 ]
-  [[ "$output" == *"usage: worktrees status"* ]]
+  [[ "$output" == *"usage: riverpup status"* ]]
 
   run_wt status nope
   [ "$status" -eq 1 ]

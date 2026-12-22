@@ -4034,13 +4034,13 @@ mod tests {
         let run = |screen: &'static str, tag: &str, who: fn(&Ctx) -> Ctx| {
             let f = Arc::new(Fake::with(vec![("claude", "repo-lane", script(screen, vec![bang_claude!("ran").into()]))]));
             let (ctx, repo) = setup(tag, f.clone());
-            let v = agent_command(&who(&ctx), repo.clone(), "lane".into(), "repo-lane".into(), "!".into(), Some("  worktrees trust codex ".into())).unwrap();
+            let v = agent_command(&who(&ctx), repo.clone(), "lane".into(), "repo-lane".into(), "!".into(), Some("  riverpup trust codex ".into())).unwrap();
             let typed = f.commands.lock().unwrap().clone();
             (v, typed, repo)
         };
         let me = |c: &Ctx| c.clone();
         let (v, typed, repo) = run(bang_claude!("ran"), "bang-idle", me);
-        assert_eq!(typed, vec![("!worktrees trust codex".to_string(), "!".to_string())]);
+        assert_eq!(typed, vec![("!riverpup trust codex".to_string(), "!".to_string())]);
         assert_eq!((v["delivered"].as_bool(), v["queued"].as_bool(), v["command"].as_str(), v["harness"].as_str()), (Some(true), Some(false), Some("!"), Some("claude")));
         assert!(v["note"].as_str().unwrap().contains("runs in Claude's shell"), "{v}");
         assert!(store::read_lenient(&repo).places.get("lane").and_then(|d| d.last_remote_send.clone()).is_none(), "the console is not stamped");

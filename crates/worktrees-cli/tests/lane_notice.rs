@@ -189,7 +189,7 @@ fn a_lane_still_working_is_no_finish_and_a_late_report_ends_the_notice() {
     // It reports afterwards: a new session hears of the report, not a finish.
     worktrees_core::messages::post(&repo.join(".git/worktrees-messages"), "docs-busy", "(main)", "done", None, None, t * 1000).unwrap();
     let s2 = sb.notice(&repo, "s2", "prompt", "");
-    assert_eq!(s2, "[worktrees] (main) has 1 new message, from docs-busy. Read it with the worktrees messages tool.\n");
+    assert_eq!(s2, "[worktrees] (main) has 1 new message, from docs-busy. Read it with the riverpup messages tool.\n");
 }
 
 /// The bug of 2026-12-13 (filed on 0.60.0): a Codex lane reported to (main),
@@ -205,7 +205,7 @@ fn a_lanes_report_reaches_main_at_its_next_prompt_and_stays_unread() {
     let m = worktrees_core::messages::post(&log, "feat-codex", "(main)", "SECRET-WORDS: done at abc123", None, None, now() * 1000).unwrap();
 
     let out = sb.notice(&repo, "sess-a", "prompt", "");
-    assert_eq!(out, "[worktrees] (main) has 1 new message, from feat-codex. Read it with the worktrees messages tool.\n");
+    assert_eq!(out, "[worktrees] (main) has 1 new message, from feat-codex. Read it with the riverpup messages tool.\n");
     assert_eq!(sb.notice(&repo, "sess-a", "prompt", ""), "", "once per session");
     assert!(sb.notice(&repo, "sess-a", "session", "startup").is_empty(), "a plain start does not repeat");
     assert!(sb.notice(&repo, "sess-b", "session", "startup").contains("from feat-codex"), "a new session hears at its start");

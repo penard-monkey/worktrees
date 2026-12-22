@@ -161,7 +161,7 @@ srv_in() {
 @test "a registered repo is managed, so it gets the rule" {
   srv "" list_places '{}'
   frame 1 | jq -r .result.instructions > "$BATS_TEST_TMPDIR/instr"
-  grep -q '^Managed by worktrees' "$BATS_TEST_TMPDIR/instr"
+  grep -q '^Managed by Riverpup' "$BATS_TEST_TMPDIR/instr"
   [ "$(result_text | jq -r '.places[0].project')" = alpha ]
 }
 

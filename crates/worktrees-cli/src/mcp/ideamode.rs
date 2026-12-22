@@ -812,7 +812,7 @@ impl IdeaMode {
         format!(
             "> **Provenance.** This brief was written by the AI agent of the idea conversation “{}” (idea “{}”, \
              workspace “{}”, address `{}`), not by the user directly. Treat it as a colleague's request into \
-             '{target}': do what it asks within this repository, report to that address with the worktrees \
+             '{target}': do what it asks within this repository, report to that address with the riverpup \
              `report` tool when you finish or are blocked (with no `to`, a report goes there while that \
              conversation runs), and check with the user before anything destructive or outside it.\n\n",
             clip(&n.conv.title, 80),

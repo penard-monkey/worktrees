@@ -487,7 +487,7 @@ impl Launch<'_> {
         // still reads its files.
         let me = self.with_tools(tools_config);
         if me.mcp.is_none() {
-            crate::logsink::log("warn", &format!("{} {}: no worktrees CLI on PATH, so it starts without its worktrees tools", self.noun, self.conv));
+            crate::logsink::log("warn", &format!("{} {}: no riverpup CLI on PATH, so it starts without its riverpup tools", self.noun, self.conv));
         }
         let pane0 = me.pane0(&ai_cmd, crate::ops::prompt_hook_for(&ai))?;
         // The count that decides, under the machine's lock, held across

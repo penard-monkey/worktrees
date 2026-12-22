@@ -110,7 +110,7 @@ jq_out() { printf '%s' "$output" | python3 -c "$1"; }
 
 # The CLI twin, through the real binary: `file:LINE` is the form every
 # compiler and agent prints, and it must queue the LINE, not a missing file.
-@test "worktrees show splits path:line and queues the position" {
+@test "riverpup show splits path:line and queues the position" {
   printf 'a\nb\nc\n' > "$REPO/notes.txt"
   run bash -c "cd '$REPO' && '$WT_BIN' show notes.txt:2"
   [ "$status" -eq 0 ]
@@ -861,7 +861,7 @@ print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) fo
   [[ "$output" == *'\"delivered\": true'* ]]
   # How to hear back: the background wait, from the caller's place root, and
   # MCP wait only for a short check.
-  grep -qF '&& worktrees wait feat-s --until message --timeout 3600' <<<"$output"
+  grep -qF '&& riverpup wait feat-s --until message --timeout 3600' <<<"$output"
   grep -qF '\"wait\": \"cd ' <<<"$output"
   grep -qF 'Use MCP wait only for a check under 2 minutes' <<<"$output"
   # Typed literally, labelled, then Enter as its own keystroke — in that order.
@@ -955,7 +955,7 @@ for r in results:
 
 @test "create_worktree keeps stdout pure JSON-RPC: git's own output never reaches the protocol stream" {
   # Core passes git's success output through ("branch 'x' set up to track …",
-  # "HEAD is now at …"). On the CLI that is the terminal; in `worktrees mcp`
+  # "HEAD is now at …"). On the CLI that is the terminal; in `riverpup mcp`
   # stdout IS the protocol, and one non-JSON line is a parse error for the
   # client. Every line must parse.
   mcp --mutations '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_worktree","arguments":{"branch":"agent-pure"}}}'
@@ -967,7 +967,7 @@ for r in results:
   done < "$BATS_TEST_TMPDIR/out.jsonl"
 }
 
-@test "place_status shows a slot the place holds (worktrees run --slot)" {
+@test "place_status shows a slot the place holds (riverpup run --slot)" {
   run_wt new feat-sl --no-tmux
   local wt="$REPO/.worktrees/feat-sl"
   local q='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"place_status","arguments":{"slug":"feat-sl"}}}'

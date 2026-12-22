@@ -30,7 +30,7 @@ setup() {
   run_wt wait
   [ "$status" -eq 2 ]
   grep -qF "needs a <slug>" <<<"$output"
-  grep -qF "usage: worktrees wait <slug> [--until idle|message] [--timeout <secs>]" <<<"$output"
+  grep -qF "usage: riverpup wait <slug> [--until idle|message] [--timeout <secs>]" <<<"$output"
   run_wt wait feat-x --until soon
   [ "$status" -eq 2 ]
   grep -qF "idle or message" <<<"$output"

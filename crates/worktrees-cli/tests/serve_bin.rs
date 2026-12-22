@@ -116,7 +116,7 @@ impl Sandbox {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn worktrees serve");
+            .expect("spawn riverpup serve");
         self.child = Some(child);
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -1355,7 +1355,7 @@ fn show(sb: &Sandbox, repo: &Path, file: &str) {
         .env("XDG_CONFIG_HOME", sb.root.join("xdg"))
         .output()
         .unwrap();
-    assert!(out.status.success(), "worktrees show: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "riverpup show: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// How many requests wait in the inbox.

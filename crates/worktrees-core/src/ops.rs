@@ -111,7 +111,7 @@ fn kimi_place_files(p: &Project, ui: &mut dyn Ui, wt: &str, launch: &crate::prof
         mode => match crate::profile::worktrees_bin() {
             Some(bin) => Some(kimiplace::render_mcp(&bin.to_string_lossy(), mode == McpMode::Mutations)),
             None => {
-                ui.warn("kimi MCP: no `worktrees` binary was found to point it at — kimi launches without the worktrees tools");
+                ui.warn("kimi MCP: no `riverpup` binary was found to point it at — kimi launches without the riverpup tools");
                 None
             }
         },
@@ -142,7 +142,7 @@ fn deferred_opener(ui: &mut dyn Ui, wt: &str, ai: &crate::profile::AiLaunch) -> 
     }
     let Some(bin) = crate::kimi::opener_bin() else {
         ui.warn(&format!(
-            "{}: no worktrees CLI with the opener helper was found, so the brief is not opened automatically — \
+            "{}: no riverpup CLI with the opener helper was found, so the brief is not opened automatically — \
              type \"{BRIEF_OPENER}\" into it (install or update the CLI)",
             adapter.provider().label
         ));
@@ -224,7 +224,7 @@ fn planning_for_level(
         return Vec::new();
     }
     let Some((bin, _)) = crate::plancmd::probe_cli() else {
-        ui.warn("planning: no worktrees CLI with the plan hook was found — Claude launches without plan reminders (install or update the CLI)");
+        ui.warn("planning: no riverpup CLI with the plan hook was found — Claude launches without plan reminders (install or update the CLI)");
         return Vec::new();
     };
     match crate::guidance::materialize_plan_in(&crate::guidance::data_root(), &bin) {
@@ -351,7 +351,7 @@ fn ai_launch_inner(p: &Project, ui: &mut dyn Ui, wt: &str, ai_cmd: &str) -> crat
             // nothing is stranded and the user can run claude by hand if they
             // want it anyway.
             let msg = format!(
-                "worktrees: profile '{}' could not be prepared: {e}\\nNOT launching claude — your profile's rules and MCP settings are not in effect.\\nFix the profile (or unset it) and reopen; run `claude` here to start an unprofiled session anyway.",
+                "riverpup: profile '{}' could not be prepared: {e}\\nNOT launching claude — your profile's rules and MCP settings are not in effect.\\nFix the profile (or unset it) and reopen; run `claude` here to start an unprofiled session anyway.",
                 prof.name
             );
             ui.error(&format!("profile '{}' could not be prepared ({e}) — claude not launched", prof.name));
@@ -517,9 +517,9 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         let again = if place_slug == "(main)" {
             "re-run with --force (the app: Launch anyway)".to_string()
         } else if let Some(brief) = &brief_retry {
-            format!("worktrees open {place_slug}{ai_retry} --force --brief {}", brief.display())
+            format!("riverpup open {place_slug}{ai_retry} --force --brief {}", brief.display())
         } else {
-            format!("worktrees open {place_slug}{ai_retry} --force")
+            format!("riverpup open {place_slug}{ai_retry} --force")
         };
         // Forcing does not answer Codex's folder-trust prompt: it starts Codex
         // AT it, and only the user can answer there (worktrees never types into
@@ -660,7 +660,7 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         if ai.opener.is_some() {
             ui.warn(&format!(
                 "the brief was written, but tmux session '{session}' is already running here, so its agent was not told to read it \
-                 — to start it on the brief: `worktrees close {place_slug}`, then `worktrees open {place_slug} --brief {}`; or message the agent",
+                 — to start it on the brief: `riverpup close {place_slug}`, then `riverpup open {place_slug} --brief {}`; or message the agent",
                 Path::new(wt).join(BRIEF_PATH).display()
             ));
         }
@@ -1367,7 +1367,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     if branch.is_empty() {
-        ui.error("Branch name required.  e.g. worktrees new feat/foo");
+        ui.error("Branch name required.  e.g. riverpup new feat/foo");
         return 1;
     }
     // A bad --model is refused before anything is created.
@@ -1405,7 +1405,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         if let Some(holder) = p.wt_for_branch(&branch) {
             if name.is_some() {
                 ui.error(&format!("Branch '{branch}' is already checked out in lane '{}' — can't also put it in '{slug}'.", basename(&holder)));
-                ui.error(&format!("Use: worktrees open {}   (or switch that lane off the branch first)", basename(&holder)));
+                ui.error(&format!("Use: riverpup open {}   (or switch that lane off the branch first)", basename(&holder)));
                 return 1;
             }
             slug = basename(&holder);
@@ -1697,10 +1697,10 @@ pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
                 ui.warn(&format!("No lane '{}' — treating args as <branch> <base> for '{t}' (from cwd).", pos[0]));
             }
         } else if pos.len() >= 2 {
-            ui.error(&format!("No lane '{}' under .worktrees/. See: worktrees ls", pos[0]));
+            ui.error(&format!("No lane '{}' under .worktrees/. See: riverpup ls", pos[0]));
             return 1;
         } else {
-            ui.error("Not inside a lane — name one: worktrees switch <worktree> <branch>");
+            ui.error("Not inside a lane — name one: riverpup switch <worktree> <branch>");
             return 1;
         }
         topic = t;
@@ -1712,14 +1712,14 @@ pub fn cmd_switch(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     if branch.is_empty() {
-        ui.error("switch needs a branch.  e.g. worktrees switch messaging feat/next");
+        ui.error("switch needs a branch.  e.g. riverpup switch messaging feat/next");
         return 1;
     }
     let branch = strip_origin(&branch).to_string();
     let wt = format!("{}/{}", p.wt_root_dir(), topic);
 
     if !p.is_registered(&wt) {
-        ui.error(&format!("'{topic}' exists but is not a registered worktree — refusing (a switch would hit the main checkout). Clean it up: worktrees rm {topic}"));
+        ui.error(&format!("'{topic}' exists but is not a registered worktree — refusing (a switch would hit the main checkout). Clean it up: riverpup rm {topic}"));
         return 1;
     }
     ui.header(&format!("Switching '{topic}' → '{branch}'"));
@@ -1888,7 +1888,7 @@ fn rebrief_refusal(p: &Project, slug: &str, wt: &str, canonical: &str, ai_cmd: &
     let live = session_to_reuse(p, wt, &agent_session_name(canonical, word), word)?;
     Some(format!(
         "tmux session '{live}' is already running in '{slug}', and --brief starts a NEW session on the brief — \
-         it never types into a live one, so nothing was written. Close it first (`worktrees close {slug}`, \
+         it never types into a live one, so nothing was written. Close it first (`riverpup close {slug}`, \
          which ends its agent) and run this again, or give the running agent the new work as a message"
     ))
 }
@@ -1899,7 +1899,7 @@ fn rebrief_refusal(p: &Project, slug: &str, wt: &str, canonical: &str, ai_cmd: &
 pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
     let name = req.name.as_str();
     if name.is_empty() {
-        ui.error("open needs a lane (slug or branch). See: worktrees ls");
+        ui.error("open needs a lane (slug or branch). See: riverpup ls");
         return 1;
     }
     if !tmux::have_tmux() {
@@ -1916,7 +1916,7 @@ pub fn open_place(p: &Project, ui: &mut dyn Ui, req: &OpenRequest) -> i32 {
                 ui.info(&format!("Branch '{name}' lives in lane '{slug}' — opening that."));
             }
             None => {
-                ui.error(&format!("No lane '{slug}' under .worktrees/.  Create it: worktrees new {name}"));
+                ui.error(&format!("No lane '{slug}' under .worktrees/.  Create it: riverpup new {name}"));
                 return 1;
             }
         }
@@ -1996,7 +1996,7 @@ fn plan_opener(
         OpenerPlan::Send => ai.opener = Some(BRIEF_OPENER.to_string()),
         OpenerPlan::Warn => ui.warn(&format!(
             "this lane has a brief ({BRIEF_PATH}), but {} has run here before, {BRIEF_SKIPPED} — to re-brief it: \
-             `worktrees close {slug}`, then `worktrees open {slug} --brief <file>`",
+             `riverpup close {slug}`, then `riverpup open {slug} --brief <file>`",
             adapter.map_or("the agent", |a| a.provider().id)
         )),
         OpenerPlan::Skip => {}
@@ -2104,7 +2104,7 @@ pub fn cmd_close(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     }
     if names.is_empty() {
-        ui.error("close needs a lane (slug or branch), or 'main'. See: worktrees ls");
+        ui.error("close needs a lane (slug or branch), or 'main'. See: riverpup ls");
         return 1;
     }
     // One name per session name: `--session` answers for ONE place, and spreading
@@ -2289,7 +2289,7 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
         ui.info(&format!("Branch '{name}' lives in lane '{holder_slug}' — closing that."));
         holder_slug
     } else {
-        ui.error(&format!("No lane '{s}' under .worktrees/. See: worktrees ls"));
+        ui.error(&format!("No lane '{s}' under .worktrees/. See: riverpup ls"));
         return Err(1);
     };
     let canonical = p.session_name(&slug);
@@ -2375,7 +2375,7 @@ fn close_one(p: &Project, ui: &mut dyn Ui, name: &str, yes: bool, expect: Option
     match (session == canonical, slug.as_str()) {
         (true, "(main)") => ui.info(&format!("closed tmux {session} — checkout untouched.")),
         (true, _) => {
-            ui.info(&format!("closed tmux {session} — worktree kept. Reopen: worktrees open {slug}"))
+            ui.info(&format!("closed tmux {session} — worktree kept. Reopen: riverpup open {slug}"))
         }
         (false, "(main)") => ui.info(&format!(
             "closed adopted tmux {session} (session living in the main checkout) — checkout untouched."
@@ -2408,7 +2408,7 @@ pub fn cmd_rm(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     }
     names.extend(rest.iter().cloned());
     if names.is_empty() {
-        ui.error("rm needs a lane name (slug or branch). See: worktrees ls");
+        ui.error("rm needs a lane name (slug or branch). See: riverpup ls");
         return 1;
     }
     let mut rc = 0;
@@ -2613,7 +2613,7 @@ pub fn set_under(p: &Project, slug: &str, target: UnderTarget, by: &str) -> Resu
 /// nothing (§8). A courtesy, not a boundary — an agent with a shell can `cd`
 /// out — and the stake is only where a row is drawn.
 pub fn cmd_place(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
-    const USE: &str = "Usage: worktrees place under <slug> <target | --top | --reset>";
+    const USE: &str = "Usage: riverpup place under <slug> <target | --top | --reset>";
     let (opts, rest) = crate::argv::split_options(args);
     let mut pos: Vec<String> = Vec::new();
     let (mut top, mut reset) = (false, false);
@@ -2778,7 +2778,7 @@ fn resolve_place(p: &Project, ui: &mut dyn Ui, name: &str) -> Result<String, i32
         match p.wt_for_branch(strip_origin(name)) {
             Some(holder) => holder,
             None => {
-                ui.error(&format!("No lane '{slug}' under .worktrees/. See: worktrees ls"));
+                ui.error(&format!("No lane '{slug}' under .worktrees/. See: riverpup ls"));
                 return Err(1);
             }
         }
@@ -2786,7 +2786,7 @@ fn resolve_place(p: &Project, ui: &mut dyn Ui, name: &str) -> Result<String, i32
     // Same registration gate as `switch` (ops.rs:386): a stale dir is not a
     // place, and materializing into one would write credentials nowhere useful.
     if !p.is_registered(&dir) {
-        ui.error(&format!("'{slug}' exists but is not a registered worktree — refusing. Clean it up: worktrees rm {slug}"));
+        ui.error(&format!("'{slug}' exists but is not a registered worktree — refusing. Clean it up: riverpup rm {slug}"));
         return Err(1);
     }
     Ok(dir)
@@ -2816,7 +2816,7 @@ pub fn cmd_relink(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     }
     if !all && names.is_empty() {
-        ui.error("relink needs a lane (slug or branch), or --all. See: worktrees ls");
+        ui.error("relink needs a lane (slug or branch), or --all. See: riverpup ls");
         return 1;
     }
 
@@ -2936,7 +2936,7 @@ fn provision_place(p: &Project, ui: &mut dyn Ui, cfg: &ProjectConfig, wt: &str, 
                 this.display()
             ));
             ui.error(&format!(
-                "or stop that stack and run: worktrees provision {slug} --reallocate"
+                "or stop that stack and run: riverpup provision {slug} --reallocate"
             ));
             1
         }
@@ -2983,7 +2983,7 @@ pub fn cmd_provision(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         return 1;
     }
     if !all && names.is_empty() {
-        ui.error("provision needs a lane (slug or branch), or --all. See: worktrees ls");
+        ui.error("provision needs a lane (slug or branch), or --all. See: riverpup ls");
         return 1;
     }
 
@@ -3120,7 +3120,7 @@ fn guidance_findings(p: &Project) -> Vec<Finding> {
     match guidance::delivery(crate::provider::CODEX.id, &m, &s, last.own) {
         Delivery::Skipped { reason } => vec![Finding::info(
             Code::GuidanceSkipped,
-            format!("Codex launches get no agent guidance: {reason}. The worktrees MCP tools still describe lanes; `worktrees guide` prints the rest."),
+            format!("Codex launches get no agent guidance: {reason}. The riverpup MCP tools still describe lanes; `riverpup guide` prints the rest."),
         )],
         _ => Vec::new(),
     }
@@ -3321,7 +3321,7 @@ fn codex_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
         "allowance" => "this repo is ALLOWED — Codex workers start trusted (a per-run -c; ~/.codex/config.toml is never written)".to_string(),
         "unspellable" => format!("allowed, but {}", launch.reason.as_deref().unwrap_or("its path cannot be spelled")),
         _ if own.is_ok() => "Codex's own config already trusts this folder (nothing is passed)".to_string(),
-        _ => "Codex asks once per repo (worktrees trust codex to allow this repo; launches are refused until then)".to_string(),
+        _ => "Codex asks once per repo (riverpup trust codex to allow this repo; launches are refused until then)".to_string(),
     };
     ui.info(&format!("trust {here}"));
     if repos.is_empty() {
@@ -3330,7 +3330,7 @@ fn codex_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
     for r in &repos {
         let verdict = match (r["trusted_launch"] == true, r["exists"] == true) {
             (true, _) => "launch trusted".to_string(),
-            (false, false) => "folder is gone (worktrees trust codex <repo> --revoke removes it)".to_string(),
+            (false, false) => "folder is gone (riverpup trust codex <repo> --revoke removes it)".to_string(),
             _ => format!("launch NOT trusted: {}", r["reason"].as_str().unwrap_or("?")),
         };
         ui.info(&format!("allowed {}  {verdict}", r["repo"].as_str().unwrap_or("")));
@@ -3411,7 +3411,7 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
     let trust = match launch.source {
         "allowance" => "this repo is ALLOWED — kimi workers start trusted (KIMI_CODE_TRUST_WORKSPACE=1, that launch only)",
         "shadowed" => "kimi asks: an MCP server named `riverpup` or `worktrees` that is not ours would answer a trusted worker here",
-        _ => "kimi asks once per lane (worktrees trust kimi to allow this repo)",
+        _ => "kimi asks once per lane (riverpup trust kimi to allow this repo)",
     };
     ui.info(&format!("trust {trust}"));
     let from = match perm_origin.source {
@@ -3429,8 +3429,8 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
     let mcp_line = match mcp.state {
         "mutations" => "mutating — each kimi worker gets <lane>/.kimi-code/mcp.json".to_string(),
         "read-only" => "READ-ONLY — kimi workers cannot create or close lanes".to_string(),
-        "off" => "off — install with: worktrees mcp --install --ai kimi".to_string(),
-        "cli-missing" => "on, but no `worktrees` binary was found to point it at".to_string(),
+        "off" => "off — install with: riverpup mcp --install --ai kimi".to_string(),
+        "cli-missing" => "on, but no `riverpup` binary was found to point it at".to_string(),
         other => other.to_string(),
     };
     ui.info(&format!("mcp   {mcp_line}"));
@@ -3461,7 +3461,7 @@ fn kimi_doctor(p: &Project, ui: &mut dyn Ui, json: bool, with_usage: bool) -> i3
     }
     if missed > 0 {
         ui.warn(&format!(
-            "kimi keeps {missed} session(s) for {place} under a workspace name worktrees does not derive — \
+            "kimi keeps {missed} session(s) for {place} under a workspace name Riverpup does not derive — \
              resume and the activity dots cannot see them (a kimi upgrade that changed its naming?)"
         ));
     }
@@ -3516,14 +3516,14 @@ fn pi_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
     let trust = match launch.source {
         "allowance" => "this repo is ALLOWED — pi workers load its .pi/, .agents/skills and .pi/mcp.json servers (--approve)".to_string(),
         "pi-trusted" => format!("pi's own trust.json trusts {entry} — pi workers here launch with --approve"),
-        "pi-untrusted" => format!("pi's own trust.json distrusts {entry} — --no-approve (worktrees trust pi to allow it anyway)"),
-        "shadowed" => "--no-approve: .pi/mcp.json replaces the worktrees server (below)".to_string(),
-        "ask" => "pi asks for this repo (worktrees trust pi to allow it)".to_string(),
-        _ => "--no-approve for this repo (worktrees trust pi to allow it)".to_string(),
+        "pi-untrusted" => format!("pi's own trust.json distrusts {entry} — --no-approve (riverpup trust pi to allow it anyway)"),
+        "shadowed" => "--no-approve: .pi/mcp.json replaces the riverpup server (below)".to_string(),
+        "ask" => "pi asks for this repo (riverpup trust pi to allow it)".to_string(),
+        _ => "--no-approve for this repo (riverpup trust pi to allow it)".to_string(),
     };
     ui.info(&format!("trust {trust}"));
     if pi_trust_bad {
-        ui.warn(&format!("{} does not parse, so worktrees ignores it — and pi, whenever it reads it, refuses it", pi_trust_file.display()));
+        ui.warn(&format!("{} does not parse, so Riverpup ignores it — and pi, whenever it reads it, refuses it", pi_trust_file.display()));
     }
     if shadowed {
         // Checked in the main checkout: `.pi/mcp.json` is per branch, so each
@@ -3535,7 +3535,7 @@ fn pi_doctor(p: &Project, ui: &mut dyn Ui, json: bool) -> i32 {
     ui.info(&format!("mcp   {}{exposure}  ({})", mcp.state, mcp.config_path));
     if mcp.state == "absent" {
         if let Some(c) = &mcp.command {
-            ui.info(&format!("      install with: worktrees mcp --install --ai pi   (runs: {c})"));
+            ui.info(&format!("      install with: riverpup mcp --install --ai pi   (runs: {c})"));
         }
     }
     if models.is_empty() {
@@ -3932,7 +3932,7 @@ fn undeclared_findings(p: &Project, cfg: &ProjectConfig) -> Vec<Finding> {
             };
             let msg = format!(
                 "{} is {what} — no [[file]] entry declares it, so every worktree is missing it. \
-                 Add it:  worktrees init --diff",
+                 Add it:  riverpup init --diff",
                 c.rel
             );
             Finding::new(severity, Code::Undeclared, msg).at_path(c.rel)
@@ -3993,7 +3993,7 @@ fn prefix_findings(p: &Project, cfg: &ProjectConfig) -> Vec<Finding> {
         Code::PrefixMismatch,
         format!(
             "{} says `{want}` but [project] prefix says `{got}` — {winner}, so sessions are \
-             named `{}-<slug>`. Delete {} to switch to the config (then: worktrees doctor, \
+             named `{}-<slug>`. Delete {} to switch to the config (then: riverpup doctor, \
              to see which sessions are still running under the old name).",
             init::PREFIX_FILE,
             p.prefix,
@@ -4035,7 +4035,7 @@ fn session_findings(p: &Project, places: &[(String, String)]) -> Vec<Finding> {
         };
         let remedy = if renames.iter().any(|(from, to)| *from == live && *to == canonical) {
             format!(
-                "Rename it, closing nothing, with: worktrees projects add {}",
+                "Rename it, closing nothing, with: riverpup projects add {}",
                 crate::profile::shell_quote(&p.main_root)
             )
         } else {
@@ -4086,7 +4086,7 @@ fn port_findings(p: &Project, cfg: &ProjectConfig, targets: &[String]) -> Vec<Fi
                     format!(
                         "{what} — this repo declares [ports], and a half-provisioned worktree is \
                          worse than none: scripts that key off that file will treat this as the \
-                         MAIN checkout. Fix: worktrees provision {slug}"
+                         MAIN checkout. Fix: riverpup provision {slug}"
                     ),
                 )
                 .at_place(slug.clone())
@@ -4115,7 +4115,7 @@ fn port_findings(p: &Project, cfg: &ProjectConfig, targets: &[String]) -> Vec<Fi
                     format!(
                         "`{ENV_FILE}` here declares slot {slot} but not {} — anything reading \
                          {} falls back to its default, which is the MAIN checkout's port. \
-                         Fix (the slot is kept): worktrees provision {slug}",
+                         Fix (the slot is kept): riverpup provision {slug}",
                         missing.join(", "),
                         if missing.len() == 1 { "it" } else { "them" }
                     ),
@@ -4130,7 +4130,7 @@ fn port_findings(p: &Project, cfg: &ProjectConfig, targets: &[String]) -> Vec<Fi
                     Code::SlotConflict,
                     format!(
                         "slot {slot} is also claimed by {} — stop one of the two stacks and run: \
-                         worktrees provision {slug} --reallocate",
+                         riverpup provision {slug} --reallocate",
                         other.display()
                     ),
                 )
@@ -4177,7 +4177,7 @@ fn compose_findings(p: &Project, cfg: &ProjectConfig, targets: &[String]) -> Vec
                     format!(
                         "{ENV_FILE} records COMPOSE_PROJECT_NAME={recorded}, but [compose] project \
                          now renders {want} — the recorded name is kept (it is what any running \
-                         containers are called). Fix: stop that stack and run: worktrees provision \
+                         containers are called). Fix: stop that stack and run: riverpup provision \
                          {slug} --reallocate"
                     ),
                 )
@@ -4231,7 +4231,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // Unlike `doctor`, a name is REQUIRED: a health report is about one place,
     // and "the whole project is at risk" is not a sentence this tool can mean.
     if names.len() != 1 {
-        ui.error("usage: worktrees status <name> [--json]");
+        ui.error("usage: riverpup status <name> [--json]");
         return 1;
     }
     // Same env override as `ls --json` / `doctor --json`, so a JSON-mode caller
@@ -4260,7 +4260,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     } else if let Some(holder) = p.wt_for_branch(strip_origin(name)) {
         basename(&holder)
     } else {
-        ui.error(&format!("No lane '{s}' under .worktrees/. See: worktrees ls"));
+        ui.error(&format!("No lane '{s}' under .worktrees/. See: riverpup ls"));
         return 1;
     };
 
@@ -4274,7 +4274,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // so there is no second git plumbing layer to drift out of sync with `ls`.
     let ls = p.ls();
     let Some(place) = ls.places.iter().find(|x| x.slug == slug) else {
-        ui.error(&format!("No lane '{slug}' under .worktrees/. See: worktrees ls"));
+        ui.error(&format!("No lane '{slug}' under .worktrees/. See: riverpup ls"));
         return 1;
     };
     // An unregistered place has NO git facts (ls emits nulls). Mapping those to
@@ -4282,7 +4282,7 @@ pub fn cmd_status(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // never heard of — so refuse instead of inventing a verdict.
     if !place.registered {
         ui.error(&format!(
-            "'{slug}' exists but is not a registered worktree — refusing. Clean it up: worktrees rm {slug}"
+            "'{slug}' exists but is not a registered worktree — refusing. Clean it up: riverpup rm {slug}"
         ));
         return 1;
     }
@@ -4506,7 +4506,7 @@ pub fn cmd_init(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     let existing = Path::new(&p.main_root).join(projcfg::CONFIG_FILE);
     if existing.exists() && !force && !print_only {
         ui.error(&format!(
-            "{} already exists — refusing to overwrite it. Edit it by hand, or: worktrees init --force",
+            "{} already exists — refusing to overwrite it. Edit it by hand, or: riverpup init --force",
             projcfg::CONFIG_FILE
         ));
         return 1;
@@ -4554,7 +4554,7 @@ pub fn cmd_init(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             ui.info("Nothing to configure — no gitignored credential file, no compose stack publishing ports.");
             ui.info(&format!(
                 "A repo with no {} behaves exactly as it does today. Re-run this after adding one, \
-                 or write the documented template anyway: worktrees init -y",
+                 or write the documented template anyway: riverpup init -y",
                 projcfg::CONFIG_FILE
             ));
             if sug.truncated {
@@ -4595,10 +4595,10 @@ pub fn cmd_init(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             sug.stale_places.len(),
             sug.stale_places.join(", ")
         ));
-        ui.info("Repair them now:  worktrees relink --all     (then check: worktrees doctor)");
+        ui.info("Repair them now:  riverpup relink --all     (then check: riverpup doctor)");
     }
     if sug.ports.is_some() {
-        ui.info("Allocate port slots:  worktrees provision --all");
+        ui.info("Allocate port slots:  riverpup provision --all");
     }
     ui.info("Commit it — this is project structure, like docker-compose.yml.");
     0
@@ -4656,7 +4656,7 @@ fn init_diff(p: &Project, ui: &mut dyn Ui) -> i32 {
         let noun = if n == 1 { "entry" } else { "entries" };
         ui.warn_aside(&format!(
             "{n} undeclared {noun}. Append to {}, set mode = \"copy\" on anything a script \
-             rewrites at runtime, then:  worktrees relink --all",
+             rewrites at runtime, then:  riverpup relink --all",
             projcfg::CONFIG_FILE
         ));
     }
@@ -4755,7 +4755,7 @@ fn hint_init(p: &Project, ui: &mut dyn Ui) {
     }
     let (noun, verb) = if n == 1 { ("file", "is") } else { ("files", "are") };
     ui.warn(&format!(
-        "hint: {n} untracked credential {noun} in main {verb} not linked into this worktree — run 'worktrees init'"
+        "hint: {n} untracked credential {noun} in main {verb} not linked into this worktree — run 'riverpup init'"
     ));
     init::record_hint(Path::new(&p.main_root), &digest);
 }

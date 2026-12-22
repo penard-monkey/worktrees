@@ -54,7 +54,7 @@ use worktrees_api::{host, Ctx};
 use worktrees_core::render::error_line;
 
 pub const USAGE: &str = "\
-usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
+usage: riverpup serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
 
   --config-dir DIR      the app's config dir (default: the desktop app's own —
                         ~/Library/Application Support/net.casadelvalle.riverpup
@@ -71,8 +71,8 @@ serves until SIGINT/SIGTERM. Logs to ~/.cache/riverpup/serve.log, and keeps an
 audit trail of what reached the socket in <config-dir>/audit.jsonl (mode 0600,
 hash-chained, rotated at 5 MiB, five files kept).
 
-       worktrees serve call | remote | pair …   (clients of a running serve;
-                                                `worktrees serve pair --help`)";
+       riverpup serve call | remote | pair …   (clients of a running serve;
+                                                `riverpup serve pair --help`)";
 
 pub struct Opts {
     pub config_dir: PathBuf,
@@ -593,7 +593,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         ));
         // The token is deliberately not printed: it is in the 0600 file and
         // nowhere else.
-        println!("worktrees serve: 127.0.0.1:{} · {}", running.port(), file.display());
+        println!("riverpup serve: 127.0.0.1:{} · {}", running.port(), file.display());
 
         // A serve the app started stops itself once no client has come back
         // for a while (`OWNED_IDLE_GRACE`), by the same way down as a signal.

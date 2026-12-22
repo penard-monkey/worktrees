@@ -18,7 +18,7 @@ import { EnvLine } from "./EnvLine";
 export function launchTrustText(t: PiLaunchTrust, trustPath: string): string {
   const at = t.pi_entry?.path ?? "";
   switch (t.source) {
-    case "shadowed": return "Launches with --no-approve: this repo's .pi/mcp.json defines its own worktrees server, which would replace the Riverpup tools. Nothing else overrides that.";
+    case "shadowed": return "Launches with --no-approve: this repo's .pi/mcp.json defines its own riverpup server, which would replace the Riverpup tools. Nothing else overrides that.";
     case "allowance": return "Allowed below: launches with --approve.";
     case "pi-trusted": return `pi's own trust applies: ${trustPath} trusts ${at}, so workers here launch with --approve.`;
     case "pi-untrusted": return `pi's own trust applies: ${trustPath} marks ${at} as not trusted, so workers here launch with --no-approve. Allowing the repo below overrides it.`;
@@ -382,7 +382,7 @@ export function PiTrustSection({ pi }: { pi: PiState }) {
             onClick={() => arm.confirm(r, () => allow(r, false))}>{arm.armed === r ? "Revoke — sure?" : "Revoke"}</button></div>
       ))}</div> : <div className="hint">None. pi workers in an allowed repo launch with --approve and load its own resources — code from that repo runs inside pi.</div>}
       {arm.armed && <div className="hint">A pi worker in that repo launches with --no-approve from its next start.</div>}
-      <div className="hint">Allowed means: the repo's pi extensions, skills and .pi/mcp.json servers run with no prompt when a worker starts. .pi/mcp.json comes with each BRANCH while the allowance covers the whole repo, so a branch you check out — a fork's PR included — brings its own. One that defines a worktrees server is never approved.</div>
+      <div className="hint">Allowed means: the repo's pi extensions, skills and .pi/mcp.json servers run with no prompt when a worker starts. .pi/mcp.json comes with each BRANCH while the allowance covers the whole repo, so a branch you check out — a fork's PR included — brings its own. One that defines a riverpup server is never approved.</div>
       {status?.repo_root && !status.repo_allowed && (
         <div className="ver-actions">
           <button className="ctrl sm" data-testid="pi-allow-repo" onClick={() => allow(status.repo_root!, true)}>
@@ -390,7 +390,7 @@ export function PiTrustSection({ pi }: { pi: PiState }) {
           </button>
         </div>
       )}
-      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] pi. pi's own trust.json is read, never written, so this does not reach a pi you run by hand. Also: <code>worktrees trust pi [--revoke]</code>.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] pi. pi's own trust.json is read, never written, so this does not reach a pi you run by hand. Also: <code>riverpup trust pi [--revoke]</code>.</div>
     </section>
   );
 }

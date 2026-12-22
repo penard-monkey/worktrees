@@ -318,7 +318,7 @@ pub fn auto_pick(vols: &[Volume]) -> Result<PathBuf, String> {
             let others = vols.iter().filter(|v| v.kind != HubKind::Removable).count();
             if others > 0 {
                 Err(format!(
-                    "no removable drive mounted ({others} other volume{} — pick one with `worktrees sync hubs --choose NAME` or pass --hub PATH)",
+                    "no removable drive mounted ({others} other volume{} — pick one with `riverpup sync hubs --choose NAME` or pass --hub PATH)",
                     if others == 1 { "" } else { "s" }
                 ))
             } else {
@@ -332,7 +332,7 @@ pub fn auto_pick(vols: &[Volume]) -> Result<PathBuf, String> {
                 .collect::<Vec<_>>()
                 .join("\n");
             Err(format!(
-                "multiple removable drives:\n{list}\nambiguous — choose one with `worktrees sync hubs --choose NAME`, or pass --hub PATH"
+                "multiple removable drives:\n{list}\nambiguous — choose one with `riverpup sync hubs --choose NAME`, or pass --hub PATH"
             ))
         }
     }
@@ -467,7 +467,7 @@ pub fn primary(file: &HubsFile, vols: &[Volume]) -> Option<Result<PathBuf, Strin
             let name = file.remembered(id).map(|h| h.name.as_str()).unwrap_or(id.as_str());
             Err(format!(
                 "the chosen hub '{name}' is not connected — plug it in, choose another with \
-                 `worktrees sync hubs --choose NAME`, or pass --hub PATH"
+                 `riverpup sync hubs --choose NAME`, or pass --hub PATH"
             ))
         }
     })
@@ -783,7 +783,7 @@ pub fn choose_in(file: &Path, vols: &[Volume], keys: &[String], now: i64) -> Res
             } else if f.remembered(k).is_some() {
                 k.clone()
             } else {
-                return Err(format!("no such hub: {k} (plug it in first — `worktrees sync hubs` lists them)"));
+                return Err(format!("no such hub: {k} (plug it in first — `riverpup sync hubs` lists them)"));
             };
             if !ids.contains(&id) {
                 ids.push(id);

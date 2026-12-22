@@ -204,7 +204,7 @@ fn real_file(wt: &str, rel: &str) -> bool {
 /// repo that pointed our writes elsewhere can still be found once the
 /// launch's own output is gone.
 fn refused(what: &str, why: &str) -> String {
-    let w = format!("{what}: {why} — worktrees does not write through it, so kimi launches without it");
+    let w = format!("{what}: {why} — Riverpup does not write through it, so kimi launches without it");
     crate::logsink::log("warn", &format!("kimiplace: {w}"));
     w
 }
@@ -235,7 +235,7 @@ fn sync_file(wt: &str, rel: &str, want: Option<&str>, ours: impl Fn(&str) -> boo
     if foreign {
         return want.map(|_| {
             format!(
-                "{what}: {} is the repo's own{} — worktrees does not overwrite it, so kimi launches without it",
+                "{what}: {} is the repo's own{} — Riverpup does not overwrite it, so kimi launches without it",
                 path.display(),
                 if tracked { " (tracked)" } else { "" }
             )
@@ -285,7 +285,7 @@ pub fn sync(wt: &str, git_common: &str, want: &Want) -> Vec<String> {
     } else if !ours || skill_tracked {
         if want.skill.is_some() {
             warn.push(format!(
-                "kimi skill: {} is the repo's own — worktrees does not overwrite it, so kimi launches without the worktrees skill",
+                "kimi skill: {} is the repo's own — Riverpup does not overwrite it, so kimi launches without the worktrees skill",
                 dir.display()
             ));
         }
@@ -310,7 +310,7 @@ pub fn sync(wt: &str, git_common: &str, want: &Want) -> Vec<String> {
         let places = worktree_dirs(wt);
         if !places.is_empty() && places.iter().all(|w| !ours_present(w)) {
             if let Err(e) = prune_excluded(git_common) {
-                warn.push(format!("could not remove worktrees' kimi lines from info/exclude: {e}"));
+                warn.push(format!("could not remove Riverpup's kimi lines from info/exclude: {e}"));
             }
         }
     }
@@ -325,7 +325,7 @@ pub fn sync(wt: &str, git_common: &str, want: &Want) -> Vec<String> {
         };
         if real_file(wt, rel) && !mine && !is_tracked(rel) && hidden_by_us(wt, rel) {
             warn.push(format!(
-                "{} is yours, but worktrees' line in {}/info/exclude hides it from git status and git add — \
+                "{} is yours, but Riverpup's line in {}/info/exclude hides it from git status and git add — \
                  `git add -f` it to keep it",
                 path.display(),
                 git_common

@@ -1,17 +1,17 @@
-## Working with worktrees
+## Working with Riverpup
 
-This repository is managed by [worktrees](https://github.com/penard-monkey/worktrees):
+This repository is managed by [Riverpup](https://github.com/penard-monkey/worktrees):
 every branch lives in its own LANE, a git worktree under `.worktrees/<slug>`
 plus a tmux session. `(main)` is the repository root's lane, stays on the
-default branch and never has a worker. If worktrees launched you, you also have the `worktrees` skill: it is
-newer than this section and wins where they differ (`worktrees guide` prints
-it). Without worktrees installed, ignore this section.
+default branch and never has a worker. If Riverpup launched you, you also have the `worktrees` skill: it is
+newer than this section and wins where they differ (`riverpup guide` prints
+it). Without Riverpup installed, ignore this section.
 
-- **Branch work:** MCP `create_worktree {branch}` or `worktrees new <branch>
+- **Branch work:** MCP `create_worktree {branch}` or `riverpup new <branch>
   --no-attach`, then work in `.worktrees/<slug>`. Never `git worktree add`;
   never switch branches in `(main)` or in a lane that is not yours.
 - **Start a worker** (hand work to another agent in a new lane): `create_worktree {branch,
-  provider, model, brief}` or `worktrees new <branch> --ai claude --brief
+  provider, model, brief}` or `riverpup new <branch> --ai claude --brief
   "<text>" --no-attach`. The brief lands in `.planning/brief.md` and is the
   whole handover: goal, deliverable, rules, and when to stop and report. Never
   type an agent command into a pane.

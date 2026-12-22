@@ -181,7 +181,7 @@ wt_head() { git -C "$REPO/.worktrees/$1" rev-parse --abbrev-ref HEAD; }
 
   run_wt switch some-branch
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Not inside a lane — name one: worktrees switch <worktree> <branch>"* ]]
+  [[ "$output" == *"Not inside a lane — name one: riverpup switch <worktree> <branch>"* ]]
 }
 
 @test "not inside a worktree + 2 args, first not a worktree → error exit 1" {

@@ -96,7 +96,7 @@ pub fn resolve(word: &str, cat: &[CodexModel]) -> Result<Resolved, String> {
     if cat.is_empty() {
         return Ok(Resolved {
             slug: w.to_string(),
-            note: Some("worktrees could not read Codex's model list, so the model was passed as given; Codex will say if it refuses it".into()),
+            note: Some("Riverpup could not read Codex's model list, so the model was passed as given; Codex will say if it refuses it".into()),
         });
     }
     let lc = w.to_ascii_lowercase();

@@ -141,7 +141,7 @@ fn eol_like(text: &str, like: &str) -> String {
 /// The block exactly as apply writes it.
 pub fn block() -> String {
     format!(
-        "{BEGIN}v{VERSION} sha={} — managed by `worktrees rules apply`; edit outside this block, or it stops updating -->\n{BLOCK_BODY}{END}\n",
+        "{BEGIN}v{VERSION} sha={} — managed by `riverpup rules apply`; edit outside this block, or it stops updating -->\n{BLOCK_BODY}{END}\n",
         hash(BLOCK_BODY)
     )
 }
@@ -219,7 +219,7 @@ pub fn with_block(text: &str) -> String {
 /// without it.
 pub fn managed_file(shipped: &str) -> String {
     let marker = format!(
-        "{MANAGED}v{VERSION} sha={} — written by `worktrees rules apply`; edit it and it stops updating -->\n",
+        "{MANAGED}v{VERSION} sha={} — written by `riverpup rules apply`; edit it and it stops updating -->\n",
         hash(shipped)
     );
     match frontmatter_end(shipped) {
@@ -441,7 +441,7 @@ fn inspect_fresh(p: &crate::project::Project, report: Report) -> Result<Inspecte
         (Some(l), _) => Found {
             state: State::Foreign,
             version: None,
-            detail: Some(format!("`{l}` is a symlink; worktrees does not write through it")),
+            detail: Some(format!("`{l}` is a symlink; Riverpup does not write through it")),
         },
         (None, Some(e)) => managed_state(read_blob(&e.sha).as_deref(), CLOSE_OUT_SKILL),
         (None, None) => Found::new(State::Absent, None),
@@ -492,12 +492,12 @@ fn may(f: &Found, force: bool) -> bool {
 /// Why apply leaves a piece alone — the same line for `apply` and `diff`.
 fn why(what: &str, f: &Found) -> String {
     match f.state {
-        State::Edited => format!("{what} was edited by hand — left alone (`worktrees rules diff` shows it; --force replaces it)"),
-        State::Newer => format!("{what} was written by a newer worktrees (v{}) — left alone; upgrade worktrees", f.version.unwrap_or(0)),
+        State::Edited => format!("{what} was edited by hand — left alone (`riverpup rules diff` shows it; --force replaces it)"),
+        State::Newer => format!("{what} was written by a newer Riverpup (v{}) — left alone; upgrade Riverpup", f.version.unwrap_or(0)),
         State::Malformed => format!("{what}: {} — left alone; fix the markers by hand", f.detail.clone().unwrap_or_default()),
         State::Foreign => match &f.detail {
             Some(d) => format!("{what}: {d} — left alone"),
-            None => format!("{what} is not one worktrees wrote — left alone"),
+            None => format!("{what} is not one Riverpup wrote — left alone"),
         },
         _ => String::new(),
     }
@@ -532,7 +532,7 @@ fn rules_changes(i: &Inspected, project: &str, force: bool) -> (Vec<Change>, Vec
         left.push(why(SKILL_PATH, &s.skill));
     }
     if let Some(l) = &i.config_link {
-        left.push(format!("{CONFIG_PATH}: `{l}` is a symlink; worktrees does not write through it — left alone"));
+        left.push(format!("{CONFIG_PATH}: `{l}` is a symlink; Riverpup does not write through it — left alone"));
     } else if !s.config && s.skill.state != State::Foreign {
         v.push(Change::Write { path: CONFIG_PATH.into(), content: close_out_config(project) });
     }
@@ -560,13 +560,13 @@ pub fn apply_with(p: &crate::project::Project, gh_bin: &str, push: bool, force: 
     let (ours, left) = rules_changes(&i, &project, force);
     changes.extend(ours);
     if changes.is_empty() {
-        out.notes.push(format!("{} already carries the worktrees rules (v{VERSION}).", i.report.reference));
+        out.notes.push(format!("{} already carries the Riverpup rules (v{VERSION}).", i.report.reference));
         out.notes.extend(left);
         return Ok(out);
     }
     let pr = agentfiles::Pr {
         message: message(&i.report, &i.status, &changes),
-        title: "Apply the worktrees rules".into(),
+        title: "Apply the Riverpup rules".into(),
         body: body(&i.report, &i.status, &changes, &left),
     };
     agentfiles::publish(p, &i.report, &changes, &pr, push, gh_bin, &mut out)?;
@@ -588,16 +588,16 @@ fn describe(c: &Change, s: &Status) -> String {
     match c {
         Change::Write { path, .. } if path == SKILL_PATH => format!("- `close-out` skill (`{path}`): {}", verb(&s.skill)),
         Change::Write { path, .. } if path == CONFIG_PATH => format!("- add `{path}`, this repository's close-out settings (yours to edit)"),
-        Change::Write { path, content } if content.contains(END) => format!("- worktrees rules block in `{path}`: {}", verb(&s.block)),
+        Change::Write { path, content } if content.contains(END) => format!("- Riverpup rules block in `{path}`: {}", verb(&s.block)),
         c => agentfiles::describe(c),
     }
 }
 
 fn message(r: &Report, s: &Status, changes: &[Change]) -> String {
-    let mut m = String::from("chore: apply the worktrees rules\n\n");
-    m.push_str("How this repository is worked on with worktrees — lanes, workers, the MCP\n");
+    let mut m = String::from("chore: apply the Riverpup rules\n\n");
+    m.push_str("How this repository is worked on with Riverpup — lanes, workers, the MCP\n");
     m.push_str("tools, planning, finishing and close-out — for every agent that reads\n");
-    m.push_str("AGENTS.md, including sessions worktrees did not start.\n\n");
+    m.push_str("AGENTS.md, including sessions Riverpup did not start.\n\n");
     for c in changes {
         m.push_str(&describe(c, s));
         m.push('\n');
@@ -607,8 +607,8 @@ fn message(r: &Report, s: &Status, changes: &[Change]) -> String {
 }
 
 fn body(r: &Report, s: &Status, changes: &[Change], left: &[String]) -> String {
-    let mut b = String::from("Writes the **worktrees rules** into this repository, so every agent — including one worktrees did not launch — knows how lanes, workers and close-out work here.\n\n");
-    b.push_str("The block in AGENTS.md is managed: `worktrees rules apply` updates it in place and leaves everything outside its markers alone. `.claude/close-out.md` is this repository's to edit.\n\n## Changes\n");
+    let mut b = String::from("Writes the **Riverpup rules** into this repository, so every agent — including one Riverpup did not launch — knows how lanes, workers and close-out work here.\n\n");
+    b.push_str("The block in AGENTS.md is managed: `riverpup rules apply` updates it in place and leaves everything outside its markers alone. `.claude/close-out.md` is this repository's to edit.\n\n## Changes\n");
     for c in changes {
         b.push_str(&describe(c, s));
         b.push('\n');
@@ -680,11 +680,11 @@ fn state_words(f: &Found) -> String {
     match f.state {
         State::Absent => "not applied".into(),
         State::Current => format!("current (v{})", f.version.unwrap_or(VERSION)),
-        State::Outdated => format!("outdated (v{} → v{VERSION}) — `worktrees rules apply` updates it", f.version.unwrap_or(0)),
-        State::Edited => "edited by hand — `worktrees rules diff`; apply leaves it alone unless --force".into(),
-        State::Newer => format!("written by a newer worktrees (v{})", f.version.unwrap_or(0)),
+        State::Outdated => format!("outdated (v{} → v{VERSION}) — `riverpup rules apply` updates it", f.version.unwrap_or(0)),
+        State::Edited => "edited by hand — `riverpup rules diff`; apply leaves it alone unless --force".into(),
+        State::Newer => format!("written by a newer Riverpup (v{})", f.version.unwrap_or(0)),
         State::Malformed => format!("damaged: {}", f.detail.clone().unwrap_or_default()),
-        State::Foreign => "a close-out skill worktrees did not write — left alone".into(),
+        State::Foreign => "a close-out skill Riverpup did not write — left alone".into(),
     }
 }
 
@@ -716,7 +716,7 @@ pub fn cmd_rules(p: &crate::project::Project, ui: &mut dyn crate::ui::Ui, rest: 
                 println!("{}", serde_json::to_string_pretty(&s).unwrap_or_default());
                 return 0;
             }
-            ui.header(&format!("worktrees rules on {} (this worktrees writes v{VERSION})", s.reference));
+            ui.header(&format!("riverpup rules on {} (this Riverpup writes v{VERSION})", s.reference));
             match (&s.blocked, &s.file) {
                 (Some(b), _) => ui.plain(&format!("  block:  cannot be written — {b}")),
                 (None, Some(f)) => ui.plain(&format!("  block:  {} ({f})", state_words(&s.block))),
@@ -728,14 +728,14 @@ pub fn cmd_rules(p: &crate::project::Project, ui: &mut dyn crate::ui::Ui, rest: 
                 if s.pending_on_origin {
                     ui.plain(&format!("  branch '{b}' is waiting to be merged"));
                 } else {
-                    ui.plain(&format!("  branch '{b}' is committed locally — review it (`worktrees rules review`), then `worktrees rules land` or `worktrees rules abandon --yes`"));
+                    ui.plain(&format!("  branch '{b}' is committed locally — review it (`riverpup rules review`), then `riverpup rules land` or `riverpup rules abandon --yes`"));
                 }
             } else if s.applicable {
                 let rules_todo = [&s.block, &s.skill].iter().any(|f| matches!(f.state, State::Absent | State::Outdated)) || !s.config;
                 ui.plain(if rules_todo {
-                    "  `worktrees rules apply` commits the rest on its own branch"
+                    "  `riverpup rules apply` commits the rest on its own branch"
                 } else {
-                    "  the rules are current; `worktrees rules apply` would commit only the AGENTS.md layout fix (see `worktrees agent-setup`)"
+                    "  the rules are current; `riverpup rules apply` would commit only the AGENTS.md layout fix (see `riverpup agent-setup`)"
                 });
             }
             0
@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn an_older_block_is_replaced_in_place_and_the_users_text_is_kept() {
-        let old_body = "## Working with worktrees\n\nold words\n";
+        let old_body = "## Working with Riverpup\n\nold words\n";
         let old = format!("{BEGIN}v0 sha={} — managed -->\n{old_body}{END}\n", hash(old_body));
         let text = format!("# Top\n\n{old}\n## After\nmine\n");
         assert_eq!(block_state(Some(&text)).state, State::Outdated);
@@ -906,7 +906,7 @@ mod tests {
     const V1_BODY: &str = include_str!("../tests/fixtures/rules-block/v1.md");
 
     fn v1_block() -> String {
-        format!("{BEGIN}v1 sha={} — managed by `worktrees rules apply`; edit outside this block, or it stops updating -->\n{V1_BODY}{END}\n", hash(V1_BODY))
+        format!("{BEGIN}v1 sha={} — managed by `riverpup rules apply`; edit outside this block, or it stops updating -->\n{V1_BODY}{END}\n", hash(V1_BODY))
     }
 
     /// A repository holding the v1 block, untouched since it was applied,
@@ -921,7 +921,7 @@ mod tests {
         let f = block_state(Some(&text));
         assert_eq!((f.state.clone(), f.version), (State::Outdated, Some(1)), "{f:?}");
         assert!(VERSION > 1, "a new rule bumps the version");
-        assert_eq!(state_words(&f), format!("outdated (v1 → v{VERSION}) — `worktrees rules apply` updates it"));
+        assert_eq!(state_words(&f), format!("outdated (v1 → v{VERSION}) — `riverpup rules apply` updates it"));
         assert_eq!(verb(&f), format!("update (v1 → v{VERSION})"));
         let applied = with_block(&text);
         assert_eq!(block_state(Some(&applied)).state, State::Current);
@@ -1054,7 +1054,7 @@ mod tests {
         assert!(forced.commit.is_some(), "{:?}", forced.notes);
         let b = "agent-instructions";
         // The reviewer of the branch is told it REPLACES their edit.
-        assert!(sh(&repo, &["log", "-1", "--format=%B", b]).contains("worktrees rules block in `AGENTS.md`: replace the hand-edited"));
+        assert!(sh(&repo, &["log", "-1", "--format=%B", b]).contains("Riverpup rules block in `AGENTS.md`: replace the hand-edited"));
         assert_eq!(block_state(Some(&sh(&repo, &["show", &format!("{b}:AGENTS.md")]))).state, State::Current);
         assert!(sh(&repo, &["show", &format!("{b}:{SKILL_PATH}")]).ends_with("mine"));
         assert_eq!(sh(&repo, &["show", &format!("{b}:{CONFIG_PATH}")]), "our settings");

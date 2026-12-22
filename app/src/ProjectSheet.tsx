@@ -437,7 +437,7 @@ export function ProjectSheet({
                         <span className="todo-acts">
                           {t.action === "relink" && (
                             <button className="ctrl sm" data-testid="todo-relink" disabled={busy || !canRelink}
-                              title={canRelink ? "worktrees relink --all" : "no readable .worktrees.toml — see Health"}
+                              title={canRelink ? "riverpup relink --all" : "no readable .worktrees.toml — see Health"}
                               onClick={() => { setTodoRan(true); run("relink", "relink --all", "relink", { repo: root, slug: null, force: false }); }}>
                               {running === "relink" ? "Relinking…" : "Relink"}
                             </button>
@@ -452,7 +452,7 @@ export function ProjectSheet({
                           )}
                           {t.action === "provision" && (
                             <button className="ctrl sm" data-testid="todo-provision" disabled={busy || !canProvision}
-                              title={canProvision ? "worktrees provision --all" : "no [ports] in a readable .worktrees.toml — see Health"}
+                              title={canProvision ? "riverpup provision --all" : "no [ports] in a readable .worktrees.toml — see Health"}
                               onClick={() => { setTodoRan(true); run("provision", "provision --all", "provision", { repo: root, slug: null }); }}>
                               {running === "provision" ? "Provisioning…" : "Provision"}
                             </button>
@@ -738,7 +738,7 @@ export function ProjectSheet({
                   // file: pasted in, the entries already there are duplicates.
                   <>
                     This is the whole file init would write today, to compare with yours: nothing
-                    here changes your .worktrees.toml. <code>worktrees init --diff</code> prints only
+                    here changes your .worktrees.toml. <code>riverpup init --diff</code> prints only
                     the entries it is missing; append those, then Relink files.
                   </>
                 ) : (

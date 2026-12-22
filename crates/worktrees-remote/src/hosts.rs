@@ -543,7 +543,7 @@ fn find<'a>(hosts: &'a [Entry], sel: &str) -> Result<&'a Entry, String> {
     let named: Vec<&Entry> = hosts.iter().filter(|h| h.rec.name == sel).collect();
     match named.as_slice() {
         [one] => Ok(one),
-        [] => Err(format!("no paired host is called {sel:?} (worktrees remote hosts lists them)")),
+        [] => Err(format!("no paired host is called {sel:?} (riverpup remote hosts lists them)")),
         _ => Err(format!("{} paired hosts are called {sel:?}; name one by its id", named.len())),
     }
 }

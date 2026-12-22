@@ -24,18 +24,18 @@ use worktrees_core::render::error_line;
 use super::{policy, servefile};
 
 pub const USAGE: &str = "\
-usage: worktrees serve call <command> [json-args] [--config-dir DIR]
-       worktrees serve remote on <address> [--iface IF] [--port N] [--advertise on|off] [--config-dir DIR]
-       worktrees serve remote off | status | advertise on|off [--config-dir DIR]
-       worktrees serve push key-import <file.p8> --key-id ID --team-id ID [--config-dir DIR]
-       worktrees serve push key-remove | status | dry-run on|off [--config-dir DIR]
-       worktrees serve push security <device-id> on|off [--config-dir DIR]
-       worktrees serve pair (--projects ROOT[,ROOT…] | --all-projects)
+usage: riverpup serve call <command> [json-args] [--config-dir DIR]
+       riverpup serve remote on <address> [--iface IF] [--port N] [--advertise on|off] [--config-dir DIR]
+       riverpup serve remote off | status | advertise on|off [--config-dir DIR]
+       riverpup serve push key-import <file.p8> --key-id ID --team-id ID [--config-dir DIR]
+       riverpup serve push key-remove | status | dry-run on|off [--config-dir DIR]
+       riverpup serve push security <device-id> on|off [--config-dir DIR]
+       riverpup serve pair (--projects ROOT[,ROOT…] | --all-projects)
                             [--preset observe|operate|drive] [--caps CAP[,CAP…]] [--admin]
                             [--expiry 30d|never|<YYYY-MM-DDTHH:MM:SSZ>] [--config-dir DIR]
-       worktrees serve pair (--invite NAME | --guest ID) [--expiry …] [--config-dir DIR]
+       riverpup serve pair (--invite NAME | --guest ID) [--expiry …] [--config-dir DIR]
 
-Console clients of the running `worktrees serve` (the one serve.json in the
+Console clients of the running `riverpup serve` (the one serve.json in the
 config dir names). `remote on` turns remote access on, on one private address
 of this host (§4.1); `remote off` is the kill switch: every device's
 connection, the listener and any pairing window, at once. `remote advertise
@@ -51,7 +51,7 @@ Pushes need remote access on and serve running: an app-owned serve stops after
 the app quits, and then nothing is sent.
 
 `pair` opens a pairing window over remote access (turn it on first): it prints
-the QR and the link (`worktrees remote pair '<link>'` on the other machine
+the QR and the link (`riverpup remote pair '<link>'` on the other machine
 takes it), then the six-digit code the device shows, and asks you to allow
 it. The scope comes first: name the projects, or --all-projects. The preset
 is Observe (read) unless you choose another; drive is read, write, answer,
@@ -59,14 +59,14 @@ instruct and stream, and a device holding it can run commands here as you.
 
 `pair --invite NAME` pairs ANOTHER person's device as a guest (group chat):
 NAME is a new guest, created when you allow the device; `--guest ID` pairs a
-further device of a guest you have (`worktrees serve call guests_list`). A
+further device of a guest you have (`riverpup serve call guests_list`). A
 guest holds no project: only what you share with them (`share_create`), your
 lane names unless you hide a project (`guest_places_hide`), and asking you
 for a share. A devices.json that names a guest is refused WHOLE by a
-worktrees from before guests, your own devices included.
+Riverpup from before guests, your own devices included.
 
 Each share has a thread beside it, between you and the guests you let in:
-`worktrees serve call thread_post '{\"share\": \"s_…\", \"id\": \"m-1\", \"text\": \"…\"}'`
+`riverpup serve call thread_post '{\"share\": \"s_…\", \"id\": \"m-1\", \"text\": \"…\"}'`
 posts as you (pick a new id per post; the same id again returns the first
 post instead of making a second), and `thread_read '{\"share\": \"s_…\",
 \"after\": 0}'` reads a page. Nothing in a thread reaches an agent. Stop
@@ -81,7 +81,7 @@ pub struct Console {
 impl Console {
     pub fn connect(config_dir: &Path) -> Result<Console, String> {
         let sf = servefile::read(config_dir).ok_or_else(|| {
-            format!("no `worktrees serve` is running for {} (no serve.json there); start one with `worktrees serve`", config_dir.display())
+            format!("no `riverpup serve` is running for {} (no serve.json there); start one with `riverpup serve`", config_dir.display())
         })?;
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, sf.port));
         let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| format!("serve on {addr}: {e}"))?;
@@ -220,7 +220,7 @@ fn call(args: &mut Vec<String>) -> Result<i32, String> {
     let (cmd, json_args) = match args.as_slice() {
         [cmd] => (cmd.clone(), json!({})),
         [cmd, a] => (cmd.clone(), serde_json::from_str::<Value>(a).map_err(|e| format!("json-args: {e}"))?),
-        _ => return Err("usage: worktrees serve call <command> [json-args]".into()),
+        _ => return Err("usage: riverpup serve call <command> [json-args]".into()),
     };
     let mut c = Console::connect(&dir)?;
     match c.call(&cmd, json_args) {
@@ -244,7 +244,7 @@ fn push(args: &mut Vec<String>) -> Result<i32, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let (cmd, a) = match words.as_slice() {
         ["key-import", p8] => {
-            let (Some(k), Some(t)) = (key_id, team_id) else { return Err("usage: worktrees serve push key-import <file.p8> --key-id ID --team-id ID".into()) };
+            let (Some(k), Some(t)) = (key_id, team_id) else { return Err("usage: riverpup serve push key-import <file.p8> --key-id ID --team-id ID".into()) };
             let p8 = std::fs::canonicalize(p8).map_err(|e| format!("{p8}: {e}"))?;
             ("push_key_import", json!({ "p8": p8, "key_id": k, "team_id": t }))
         }
@@ -252,7 +252,7 @@ fn push(args: &mut Vec<String>) -> Result<i32, String> {
         ["status"] => ("push_status", json!({})),
         ["dry-run", w] => ("push_dry_run", json!({ "on": on_off(w)? })),
         ["security", id, w] => ("push_allow_security", json!({ "id": id, "allowed": on_off(w)? })),
-        _ => return Err("usage: worktrees serve push key-import|key-remove|status|dry-run|security".into()),
+        _ => return Err("usage: riverpup serve push key-import|key-remove|status|dry-run|security".into()),
     };
     let mut c = Console::connect(&dir)?;
     match c.call(cmd, a) {
@@ -280,7 +280,7 @@ fn remote(args: &mut Vec<String>) -> Result<i32, String> {
         ["status"] | [] => ("remote_status", json!({})),
         ["advertise", "on"] => ("remote_advertise", json!({ "on": true })),
         ["advertise", "off"] => ("remote_advertise", json!({ "on": false })),
-        _ => return Err("usage: worktrees serve remote on <address> | off | status | advertise on|off".into()),
+        _ => return Err("usage: riverpup serve remote on <address> | off | status | advertise on|off".into()),
     };
     let mut c = Console::connect(&dir)?;
     match c.call(cmd, a) {
@@ -305,7 +305,7 @@ fn print_status(st: &Value) {
                 println!("  advertising: off — this host will not announce itself on the LAN when remote access is on");
             }
         }
-        Some("unreadable") => println!("remote access: off — {} (`worktrees serve remote off` removes it)", s("error")),
+        Some("unreadable") => println!("remote access: off — {} (`riverpup serve remote off` removes it)", s("error")),
         Some("listening") => {
             println!("remote access: on, listening on {} ({}, {} mode)", s("at"), s("iface"), s("mode"));
             if let Some(pin) = st["pin"].as_str() {
@@ -315,14 +315,14 @@ fn print_status(st: &Value) {
                 println!("  address code: {code}");
             }
             match (st["advertise"].as_bool(), st["advert"]["state"].as_str()) {
-                (Some(false), _) => println!("  advertised:   no — switched off (`worktrees serve remote advertise on`)"),
+                (Some(false), _) => println!("  advertised:   no — switched off (`riverpup serve remote advertise on`)"),
                 (_, Some("registered")) => println!("  advertised:   yes, on the LAN as {}", st["advert"]["host"].as_str().unwrap_or("?")),
                 _ => println!("  advertised:   no — {}", st["advert"]["why"].as_str().unwrap_or("not registered")),
             }
             if owned {
                 println!("  quitting Worktrees turns remote access off (the app started this serve)");
             }
-            println!("  `worktrees serve remote off` turns it off now, closing every device's connection");
+            println!("  `riverpup serve remote off` turns it off now, closing every device's connection");
         }
         Some(other) => {
             println!("remote access: on, {other} — {}", st["paused"].as_str().or(st["error"].as_str()).unwrap_or("waiting for its address"));
@@ -332,7 +332,7 @@ fn print_status(st: &Value) {
     if let Some(q) = st["question"].as_object() {
         println!("  {}", q.get("text").and_then(Value::as_str).unwrap_or_default());
         if let Some(a) = q.get("use_address").and_then(Value::as_str).filter(|a| !a.is_empty()) {
-            println!("  use this address: `worktrees serve remote on {a}`; keep it off: `worktrees serve remote off`");
+            println!("  use this address: `riverpup serve remote on {a}`; keep it off: `riverpup serve remote off`");
         }
     }
     if let Some(w) = st["warning"].as_str() {
@@ -419,7 +419,7 @@ fn pair(args: &mut Vec<String>) -> Result<i32, String> {
     let st = c.call("remote_status", json!({})).map_err(|e| err_text(&e))?;
     if st["state"] != json!("listening") {
         return Err(format!(
-            "remote access is {}: a device pairs over it, so turn it on first (`worktrees serve remote on <address>`)",
+            "remote access is {}: a device pairs over it, so turn it on first (`riverpup serve remote on <address>`)",
             st["state"].as_str().unwrap_or("off")
         ));
     }
@@ -432,7 +432,7 @@ fn pair(args: &mut Vec<String>) -> Result<i32, String> {
     // SAFETY: a handler that only stores to an atomic.
     unsafe { libc::signal(libc::SIGINT, on_sigint as *const () as libc::sighandler_t) };
     print_qr(&uri);
-    println!("Pairing link (paste it on a device with no camera: `worktrees remote pair '<link>'`):\n\n  {uri}\n");
+    println!("Pairing link (paste it on a device with no camera: `riverpup remote pair '<link>'`):\n\n  {uri}\n");
     let label = if caps.iter().any(|c| matches!(c.as_str(), "stream" | "instruct" | "answer")) {
         format!(" — can run commands on {} as you", w["host"].as_str().unwrap_or("this host"))
     } else {

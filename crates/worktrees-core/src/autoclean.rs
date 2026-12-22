@@ -257,7 +257,7 @@ impl Refusal {
             Refusal::Agent(_) => "something other than a shell runs in its session".into(),
             Refusal::Draft => "an agent there has an unsent draft".into(),
             Refusal::Terminal { open } => format!("{open} dock terminal{} open in it", if *open == 1 { " is" } else { "s are" }),
-            Refusal::Adopted { session } => format!("its live session {session} was adopted, not named by worktrees, and closing it would end that whole session"),
+            Refusal::Adopted { session } => format!("its live session {session} was adopted, not named by Riverpup, and closing it would end that whole session"),
             Refusal::Compose => "its project declares a compose stack, whose teardown deletes volumes".into(),
             Refusal::Locked => "it is locked (git worktree lock), and git removes a locked worktree only with two --force, which auto-clean never passes".into(),
             Refusal::Submodule { path, problem } => format!("submodule {path} {}", problem.why()),

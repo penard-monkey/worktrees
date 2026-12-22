@@ -2,7 +2,7 @@
 name: close-out
 description: Session close-out ritual before /clear — archive the session (summary + planning tarball), sweep stragglers into the roadmap, verify nothing is left uncommitted, then park the lane on a fresh branch. Use when the user says "close out", "wrap up the session", "archive this session", or wants to /clear and start a new thread in this repo.
 ---
-<!-- worktrees:managed v3 sha=7c26ad8456176d91 — written by `worktrees rules apply`; edit it and it stops updating -->
+<!-- worktrees:managed v3 sha=c5e5b2043970b052 — written by `riverpup rules apply`; edit it and it stops updating -->
 
 # Close-out ritual
 
@@ -117,4 +117,4 @@ Every lane has its OWN idle branch: a branch checked out in two worktrees
 leaves one of them with a stale tree that reads as the inverse of everything
 that landed. Confirm `git status` is clean, then tell the user the lane is
 ready and they can `/clear`. If the lane is not coming back, remove it
-instead (`remove_worktree`, or `worktrees rm <slug>`).
+instead (`remove_worktree`, or `riverpup rm <slug>`).

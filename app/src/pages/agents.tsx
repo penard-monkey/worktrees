@@ -51,8 +51,8 @@ export function agentSetupLabel(state: string | null): string {
  *  `--model` (core harness.rs reads `config::default_model` for pi and kimi
  *  only). */
 function cliLine(h: Harness): string {
-  if (h === "pi" || h === "kimi") return `From a terminal, worktrees reads [model] ${h} in config.toml instead.`;
-  return `From a terminal, worktrees passes no model unless you give --model, so ${HARNESS_LABEL[h]} uses its own default.`;
+  if (h === "pi" || h === "kimi") return `From a terminal, Riverpup reads [model] ${h} in config.toml instead.`;
+  return `From a terminal, Riverpup passes no model unless you give --model, so ${HARNESS_LABEL[h]} uses its own default.`;
 }
 
 /** Module scope: one picker row, fed by its own catalog read. */
@@ -218,7 +218,7 @@ export function AgentsPage() {
           Riverpup sends one line to (main)'s Claude once it is idle. It lists the message count,
           who sent them and which workers stopped. It never includes a message's words. Claude workers
           already tell (main) themselves. This works only while Riverpup is running on this
-          computer, in the app or as <code>worktrees serve</code>.
+          computer, in the app or as <code>riverpup serve</code>.
         </div>
       </section>
     </Sec>

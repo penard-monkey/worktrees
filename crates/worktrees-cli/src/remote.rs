@@ -18,19 +18,19 @@ use worktrees_remote::reach::{self, ReachError};
 use worktrees_remote::sign::Keys;
 
 pub const USAGE: &str = "\
-usage: worktrees remote pair <link> [--name NAME]          pair with a host from its pairing link
-       worktrees remote hosts [--json]                     the hosts this machine is paired with
-       worktrees remote call <host> <cmd> [JSON-ARGS] [--timeout S] [--follow S]
+usage: riverpup remote pair <link> [--name NAME]          pair with a host from its pairing link
+       riverpup remote hosts [--json]                     the hosts this machine is paired with
+       riverpup remote call <host> <cmd> [JSON-ARGS] [--timeout S] [--follow S]
                                                            run one request on a host and print its answer
                                                            (--follow: then keep the socket S seconds and
                                                            show what streams on it — a terminal's bytes)
-       worktrees remote use <host> | this                  which engine the desktop app's window drives,
+       riverpup remote use <host> | this                  which engine the desktop app's window drives,
                                                            from its next launch (this: this machine's own)
-       worktrees remote readdress <host> <code>            follow a host that moved, by the address code
-                                                           `worktrees serve remote status` shows there
-       worktrees remote forget <host>                      forget a host and delete this machine's key for it
+       riverpup remote readdress <host> <code>            follow a host that moved, by the address code
+                                                           `riverpup serve remote status` shows there
+       riverpup remote forget <host>                      forget a host and delete this machine's key for it
 
-  <host> is a host's id (h_…) or its name, as `worktrees remote hosts` lists them.
+  <host> is a host's id (h_…) or its name, as `riverpup remote hosts` lists them.
   --config-dir DIR  where the hosts are kept (default: the desktop app's config dir)
 
 The link is the `worktrees-pair:v1?…` text the host shows beside its pairing QR.
@@ -44,7 +44,7 @@ An address code (`worktrees-addr:v1?…`) is followed the same way: the new
 address is kept only once a connection to it proves the same key.
 
 A guest posts in the thread of a share it was let into with one JSON object:
-  worktrees remote call <host> thread_post '{\"share\": \"s_…\", \"id\": \"m-1\", \"text\": \"…\"}'
+  riverpup remote call <host> thread_post '{\"share\": \"s_…\", \"id\": \"m-1\", \"text\": \"…\"}'
 The id is yours: a retry with the same id returns the first post, never a
 second. `thread_read '{\"share\": \"s_…\", \"after\": 0}'` reads a page.";
 
@@ -111,14 +111,14 @@ pub fn cmd_remote(args: &[String]) -> i32 {
             return 0;
         }
         Err(e) => {
-            eprintln!("worktrees remote: {e}\n\n{USAGE}");
+            eprintln!("riverpup remote: {e}\n\n{USAGE}");
             return 2;
         }
     };
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("worktrees remote: {e}");
+            eprintln!("riverpup remote: {e}");
             return 1;
         }
     };
@@ -132,11 +132,11 @@ pub fn cmd_remote(args: &[String]) -> i32 {
         ("use", [host]) => choose(&store, host),
         ("readdress", [host, code]) => rt.block_on(readdress(&store, host, code, o.timeout)),
         ("pair" | "hosts" | "call" | "forget" | "use" | "readdress", _) => {
-            eprintln!("worktrees remote {verb}: wrong arguments\n\n{USAGE}");
+            eprintln!("riverpup remote {verb}: wrong arguments\n\n{USAGE}");
             2
         }
         _ => {
-            eprintln!("worktrees remote: unknown verb {verb:?}\n\n{USAGE}");
+            eprintln!("riverpup remote: unknown verb {verb:?}\n\n{USAGE}");
             2
         }
     }
@@ -158,11 +158,11 @@ async fn do_pair(store: &HostStore, link: &str, name: Option<&str>) -> i32 {
     match pair::pair(store, link, &name, worktrees_core::sysclock::now_epoch(), &mut on).await {
         Ok(rec) => {
             println!("Paired with {} ({}), as device {}.", rec.name, rec.addr, rec.device_id);
-            println!("Try: worktrees remote call {} list_workspace", rec.id);
+            println!("Try: riverpup remote call {} list_workspace", rec.id);
             0
         }
         Err(e) => {
-            eprintln!("worktrees remote pair: {e}");
+            eprintln!("riverpup remote pair: {e}");
             1
         }
     }
@@ -172,7 +172,7 @@ fn hosts(store: &HostStore, as_json: bool) -> i32 {
     let h = match store.list() {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("worktrees remote hosts: {e}");
+            eprintln!("riverpup remote hosts: {e}");
             return 1;
         }
     };
@@ -182,7 +182,7 @@ fn hosts(store: &HostStore, as_json: bool) -> i32 {
         return 0;
     }
     if h.hosts.is_empty() {
-        println!("No paired hosts. Pair with one: worktrees remote pair '<link>'");
+        println!("No paired hosts. Pair with one: riverpup remote pair '<link>'");
         return 0;
     }
     for r in &h.hosts {
@@ -199,21 +199,21 @@ async fn do_call(store: &HostStore, sel: &str, cmd: &str, args: &str, wait: Dura
     let rec = match store.get(sel) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("worktrees remote call: {e}");
+            eprintln!("riverpup remote call: {e}");
             return 2;
         }
     };
     let args: Value = match serde_json::from_str(args) {
         Ok(v @ Value::Object(_)) => v,
         _ => {
-            eprintln!("worktrees remote call: the arguments are one JSON object, e.g. '{{\"repo\": \"/path\"}}'");
+            eprintln!("riverpup remote call: the arguments are one JSON object, e.g. '{{\"repo\": \"/path\"}}'");
             return 2;
         }
     };
     let key = match store.key_for(&rec) {
         Ok(k) => k,
         Err(e) => {
-            eprintln!("worktrees remote call: {e}");
+            eprintln!("riverpup remote call: {e}");
             return 1;
         }
     };
@@ -222,9 +222,9 @@ async fn do_call(store: &HostStore, sel: &str, cmd: &str, args: &str, wait: Dura
     let reached = match reach::open(store, &rec, &keys, &reach::Env::platform(), wait, &mut said).await {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("worktrees remote call: {e}");
+            eprintln!("riverpup remote call: {e}");
             if matches!(e, ReachError::NotFound { .. }) {
-                eprintln!("Then, here: worktrees remote readdress {} '<address code>'", rec.id);
+                eprintln!("Then, here: riverpup remote readdress {} '<address code>'", rec.id);
             }
             return 1;
         }
@@ -234,7 +234,7 @@ async fn do_call(store: &HostStore, sel: &str, cmd: &str, args: &str, wait: Dura
     let mut s = match call::handshake(reached.pipe, &rec.name, wait).await {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("worktrees remote call: {} ({}): {e}", rec.name, rec.addr);
+            eprintln!("riverpup remote call: {} ({}): {e}", rec.name, rec.addr);
             return 1;
         }
     };
@@ -268,7 +268,7 @@ async fn do_call(store: &HostStore, sel: &str, cmd: &str, args: &str, wait: Dura
             1
         }
         Err(e) => {
-            eprintln!("worktrees remote call: {} ({}): {e}", rec.name, rec.addr);
+            eprintln!("riverpup remote call: {} ({}): {e}", rec.name, rec.addr);
             1
         }
     }
@@ -282,14 +282,14 @@ async fn readdress(store: &HostStore, sel: &str, code: &str, wait: Duration) -> 
     let code = match reach::parse_code(code) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("worktrees remote readdress: {e}");
+            eprintln!("riverpup remote readdress: {e}");
             return 2;
         }
     };
     let rec = match store.get(sel) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("worktrees remote readdress: {e}");
+            eprintln!("riverpup remote readdress: {e}");
             return 2;
         }
     };
@@ -297,7 +297,7 @@ async fn readdress(store: &HostStore, sel: &str, code: &str, wait: Duration) -> 
     let keys = match reach::check_code(&rec, &code).and_then(|()| store.key_for(&rec)) {
         Ok(k) => Keys::from(k),
         Err(e) => {
-            eprintln!("worktrees remote readdress: {}", worktrees_remote::printable(&e));
+            eprintln!("riverpup remote readdress: {}", worktrees_remote::printable(&e));
             return 1;
         }
     };
@@ -307,7 +307,7 @@ async fn readdress(store: &HostStore, sel: &str, code: &str, wait: Duration) -> 
             0
         }
         Err(e) => {
-            eprintln!("worktrees remote readdress: {}", worktrees_remote::printable(&e));
+            eprintln!("riverpup remote readdress: {}", worktrees_remote::printable(&e));
             1
         }
     }
@@ -321,7 +321,7 @@ fn choose(store: &HostStore, sel: &str) -> i32 {
         match store.get(sel) {
             Ok(r) => Some(r.id),
             Err(e) => {
-                eprintln!("worktrees remote use: {e}");
+                eprintln!("riverpup remote use: {e}");
                 return 2;
             }
         }
@@ -335,7 +335,7 @@ fn choose(store: &HostStore, sel: &str) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("worktrees remote use: {e}");
+            eprintln!("riverpup remote use: {e}");
             1
         }
     }
@@ -351,7 +351,7 @@ fn forget(store: &HostStore, sel: &str) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("worktrees remote forget: {e}");
+            eprintln!("riverpup remote forget: {e}");
             1
         }
     }

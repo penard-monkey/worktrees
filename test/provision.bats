@@ -174,7 +174,7 @@ write_ports_config() {   # $1 = max_slots (default 5)
   run_wt doctor feat-x
   [ "$status" -eq 2 ]
   [[ "$output" == *"worse than none"* ]]
-  [[ "$output" == *"worktrees provision feat-x"* ]]
+  [[ "$output" == *"riverpup provision feat-x"* ]]
   run_wt doctor --json
   [[ "$output" == *'"code":"no-slot"'* ]]
 

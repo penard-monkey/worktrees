@@ -148,7 +148,7 @@ wt_stdout_to() {
   rm "$REPO/.env"
   run_wt init
   [ "$status" -eq 0 ]
-  grep -qF "worktrees init -y" <<<"$output"
+  grep -qF "riverpup init -y" <<<"$output"
   [ ! -e "$REPO/.worktrees.toml" ]
 }
 
@@ -388,7 +388,7 @@ YAML
   run_wt new feat-a --no-tmux
   [ "$status" -eq 0 ]
   [[ "$output" == *"untracked credential file"* ]]
-  [[ "$output" == *"run 'worktrees init'"* ]]
+  [[ "$output" == *"run 'riverpup init'"* ]]
 
   run_wt new feat-b --no-tmux
   [ "$status" -eq 0 ]
@@ -415,13 +415,13 @@ YAML
   run_wt new feat-a --no-tmux
   [ "$status" -eq 0 ]
   [[ "$output" != *"untracked credential"* ]]
-  [[ "$output" != *"worktrees init"* ]]
+  [[ "$output" != *"riverpup init"* ]]
 }
 
 @test "new: no hint in a repo with no credentials at all" {
   run_wt new feat-a --no-tmux       # only a gitignored .env exists
   [ "$status" -eq 0 ]
-  [[ "$output" != *"worktrees init"* ]]
+  [[ "$output" != *"riverpup init"* ]]
 }
 
 # ── --diff — the second look ─────────────────────────────────────────────────

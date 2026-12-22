@@ -572,7 +572,7 @@ impl RemoteAccess {
     pub fn set_advertise(&self, on: bool) -> Result<Value, String> {
         let mut st = self.st.lock().unwrap();
         if st.unreadable.is_some() {
-            return Err("serve-remote.json is unreadable; `worktrees serve remote off` removes it".into());
+            return Err("serve-remote.json is unreadable; `riverpup serve remote off` removes it".into());
         }
         let saved = st.saved.get_or_insert(Saved { record: None, port: 0, advertise: true, on: false });
         saved.advertise = on;

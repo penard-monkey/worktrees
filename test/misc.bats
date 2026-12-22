@@ -435,8 +435,8 @@ write_config() {
   # The remedy renames, never closes: `repo-(main)` is provably main's (named
   # `<X>-(main)`, every pane in the checkout, `repo` no other project's
   # prefix, `teamx-(main)` free), so the command that adopts it is named.
-  grep -qF "Rename it, closing nothing, with: worktrees projects add '$REPO'" <<<"$output"
-  ! grep -qF "worktrees close" <<<"$output" || false
+  grep -qF "Rename it, closing nothing, with: riverpup projects add '$REPO'" <<<"$output"
+  ! grep -qF "riverpup close" <<<"$output" || false
 
   # a place-scoped run is a question about that place, so main stays out of it
   run_wt new feat-x --no-install --no-attach

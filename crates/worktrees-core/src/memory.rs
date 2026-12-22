@@ -711,7 +711,7 @@ fn neutralized(keys: &[String]) -> Result<Vec<String>, String> {
             _ => continue,
         };
         if sub.contains('=') || sub.chars().any(char::is_control) {
-            return Err(format!("the memory's .git/config names {section} {sub:?}, which worktrees will not run git with: remove it"));
+            return Err(format!("the memory's .git/config names {section} {sub:?}, which Riverpup will not run git with: remove it"));
         }
         for s in set {
             let c = format!("{section}.{sub}.{s}");
@@ -981,7 +981,7 @@ fn adopt(git: &Path) -> Result<(), String> {
     }
     let old = fs::read_to_string(git.join("config")).unwrap_or_default();
     if old.to_ascii_lowercase().contains("[extensions") {
-        return refuse("is of a format worktrees does not make");
+        return refuse("is of a format Riverpup does not make");
     }
     let keep = ["objects", "refs", "HEAD", "packed-refs", "index", "REVERT_HEAD", "ORIG_HEAD", "MERGE_MSG", "sequencer"];
     for e in fs::read_dir(git).map_err(|e| e.to_string())?.flatten() {

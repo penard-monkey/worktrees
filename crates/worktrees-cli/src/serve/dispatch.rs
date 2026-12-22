@@ -282,7 +282,7 @@ fn viewer_bundle() -> Result<(), String> {
     if viewer::bundle_path(None).is_some() {
         return Ok(());
     }
-    Err("this worktrees serve has no documentation viewer bundle: RIVERPUP_VIEWER_JS is not set \
+    Err("this riverpup serve has no documentation viewer bundle: RIVERPUP_VIEWER_JS is not set \
          (the desktop app sets it when it starts serve; a serve started from the CLI needs it \
          exported). The Docs tab lists and reads without it; only the browser page cannot render."
         .to_string())

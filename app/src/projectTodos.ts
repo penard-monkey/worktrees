@@ -139,7 +139,7 @@ export function projectTodos(
     if (registry > 0) {
       out.push({
         id: "doctor-registry",
-        label: `${registry} note${s(registry)} about your registered projects (nested, or sharing a session prefix) — see worktrees doctor`,
+        label: `${registry} note${s(registry)} about your registered projects (nested, or sharing a session prefix) — see riverpup doctor`,
         action: null, section: "health", n: 0, sev: "info",
       });
     }

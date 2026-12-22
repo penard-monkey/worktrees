@@ -958,7 +958,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     }
     names.extend(rest.iter().cloned());
     if names.len() > 1 {
-        ui.error("usage: worktrees du [--json] [<lane>]");
+        ui.error("usage: riverpup du [--json] [<lane>]");
         return 1;
     }
     let u = scan_project(p);
@@ -968,7 +968,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
             let want = if n == "main" { "(main)".to_string() } else { n.clone() };
             let v: Vec<&PlaceUsage> = u.places.iter().filter(|x| x.slug == want).collect();
             if v.is_empty() {
-                ui.error(&format!("No lane '{n}'. See: worktrees ls"));
+                ui.error(&format!("No lane '{n}'. See: riverpup ls"));
                 return 1;
             }
             v

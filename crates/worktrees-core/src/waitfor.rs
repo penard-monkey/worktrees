@@ -35,7 +35,7 @@ pub const EXIT_TIMEOUT: i32 = crate::slots::EXIT_TIMEOUT;
 /// reach, or the caller's own place.
 pub const EXIT_REFUSED: i32 = 2;
 
-pub const USAGE: &str = "usage: worktrees wait <slug> [--until idle|message] [--timeout <secs>]";
+pub const USAGE: &str = "usage: riverpup wait <slug> [--until idle|message] [--timeout <secs>]";
 
 /// Poll `check` every `step_ms` until it answers or `timeout_ms` has passed —
 /// a wait's loop, with the clock and the sleep injected so a test runs it on

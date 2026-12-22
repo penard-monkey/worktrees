@@ -64,7 +64,7 @@ impl Block {
             Block::Config(s) => s,
             Block::Prompt(target) => format!(
                 "Codex hasn't been told to trust {target} yet; {PROMPT_PHRASE}. \
-                 Allow it for this repo in Settings → Policy → Codex folder trust (`worktrees trust codex`), \
+                 Allow it for this repo in Settings → Policy → Codex folder trust (`riverpup trust codex`), \
                  or open Codex in that folder once and choose Trust"
             ),
         }
@@ -332,7 +332,7 @@ mod tests {
         // Not allowed: refused, and the words name the new way and no --force.
         let why = check_with(&repo, &cfg, || Terminal::Plain, || t(Some(&root), false)).unwrap_err();
         assert!(why.contains(PROMPT_PHRASE) && why.contains(&root), "{why}");
-        assert!(why.contains("Settings → Policy → Codex folder trust") && why.contains("worktrees trust codex"), "{why}");
+        assert!(why.contains("Settings → Policy → Codex folder trust") && why.contains("riverpup trust codex"), "{why}");
         assert!(!why.contains("--force"), "{why}");
         // Allowed: trusted, with no config file at all and nothing created.
         assert_eq!(check_with(&repo, &cfg, || Terminal::Plain, || t(Some(&root), true)), Ok(()));

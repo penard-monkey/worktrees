@@ -251,14 +251,14 @@ export function PendingHint({ pending, onOrigin, place = null, hasOrigin = true 
   return onOrigin ? (
     <div className="hint">
       Branch <code>{pending}</code> is waiting: merge its PR to finish. If that PR was closed,{" "}
-      <code>worktrees rules abandon --yes</code> deletes the branch so you can commit again. {lane}
+      <code>riverpup rules abandon --yes</code> deletes the branch so you can commit again. {lane}
     </div>
   ) : (
     <div className="hint">
       Branch <code>{pending}</code> is committed on this machine and not pushed.{" "}
       {hasOrigin
-        ? <>Applying it pushes it and opens a PR (<code>worktrees rules land</code>).</>
-        : <>There is no origin remote, so applying it merges it into the default branch here (<code>worktrees rules land</code>).</>}{" "}
+        ? <>Applying it pushes it and opens a PR (<code>riverpup rules land</code>).</>
+        : <>There is no origin remote, so applying it merges it into the default branch here (<code>riverpup rules land</code>).</>}{" "}
       {lane}
     </div>
   );

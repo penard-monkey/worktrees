@@ -1,8 +1,8 @@
 # close-out overrides — {project}
 
 Project config for the `close-out` skill (`.claude/skills/close-out`, written
-by worktrees). Only the deltas from that skill's defaults live here. This file
-belongs to the repository: worktrees writes it once and never again, so edit
+by Riverpup). Only the deltas from that skill's defaults live here. This file
+belongs to the repository: Riverpup writes it once and never again, so edit
 it freely.
 
 | Setting | This repo |

@@ -1,6 +1,6 @@
 ---
 name: worktrees
-description: Use BEFORE any branch work in a repository managed by worktrees (it has lanes under .worktrees/ or a .worktrees.toml) — creating a branch, fixing something for a PR, handing work to another agent, releasing, or cleaning up. Covers lanes, briefs, workers, messaging, finishing, and what never to touch.
+description: Use BEFORE any branch work in a repository managed by Riverpup (it has lanes under .worktrees/ or a .worktrees.toml) — creating a branch, fixing something for a PR, handing work to another agent, releasing, or cleaning up. Covers lanes, briefs, workers, messaging, finishing, and what never to touch.
 ---
 
 # Working in a worktrees-managed repository
@@ -25,9 +25,9 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
 
 ## Doing branch work yourself
 
-- Create a lane: MCP `create_worktree {branch}` or `worktrees new <branch>
+- Create a lane: MCP `create_worktree {branch}` or `riverpup new <branch>
   --no-attach` (attaching would take over your own terminal); the same goes
-  for `worktrees open <slug> --no-attach`. Then work in its directory,
+  for `riverpup open <slug> --no-attach`. Then work in its directory,
   `.worktrees/<slug>`.
 - Never `git worktree add` by hand: the tree gets no session, and outside
   `.worktrees/` it is invisible to the app and to `list_places`.
@@ -39,8 +39,8 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
 ## Handing work to another agent (a worker)
 
 - Start a worker with MCP `create_worktree {branch, provider, model, brief}`,
-  or `worktrees new <branch> --ai <provider> [--model <model>] [--brief <text> | --brief-file <file>|-]
-  --no-attach` (`worktrees open <slug> --ai … --no-attach` for a lane that
+  or `riverpup new <branch> --ai <provider> [--model <model>] [--brief <text> | --brief-file <file>|-]
+  --no-attach` (`riverpup open <slug> --ai … --no-attach` for a lane that
   exists). Always pass `--no-attach`: the lane belongs to the other agent, and
   attaching would take over your own terminal. `provider` picks
   the agent (claude, codex, pi) and `model` its model; pi's is
@@ -50,7 +50,7 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   is started on it. The brief is the whole handover: goal, deliverable, rules,
   and when to stop. It is never passed on a command line.
 - To give a lane that already exists a NEW brief, use MCP
-  `open_place {slug, brief}` or `worktrees open <slug> --brief-file <file>
+  `open_place {slug, brief}` or `riverpup open <slug> --brief-file <file>
   --no-attach`. Rewriting `.planning/brief.md` and reopening the lane does
   not tell an agent that has run there before to read it. A re-brief is
   refused while the lane's agent is running: close it first
@@ -75,16 +75,16 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   subscription to a worker that is already idle fires at once, so never
   re-subscribe to one that sits idle waiting on its own background job. Its
   `report`, or the unreported-finish note, will come. For a Codex,
-  pi or kimi worker, run `worktrees wait <slug> --until message --timeout <secs>`
+  pi or kimi worker, run `riverpup wait <slug> --until message --timeout <secs>`
   in a background shell (Claude: `run_in_background`) from your lane's root
   (in `(main)`, the repository root), because it waits for messages to the
   lane it runs in: it exits when the worker reports, and its exit wakes you
   (`--until idle` exits when the worker stops working instead). The answers of
   `create_worktree`, `open_place`, `send` and `report` about such a worker name
   the exact command. Use MCP `wait` only for a check under two minutes: it
-  returns within two and holds your worktrees server's other calls while it
-  waits. Do not loop MCP `wait` for a worker's run. While worktrees runs (the
-  app or `worktrees serve`), it also types one line into an idle Claude in
+  returns within two and holds your riverpup server's other calls while it
+  waits. Do not loop MCP `wait` for a worker's run. While Riverpup runs (the
+  app or `riverpup serve`), it also types one line into an idle Claude in
   `(main)` when a worker reports to it, or a Codex, pi or kimi worker stops
   without reporting (Settings → Agents → Wake (main) for workers). A notice
   that changes nothing (an idle notice, that wake line, an unreported-finish
@@ -99,7 +99,7 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   default brief says "commit locally, do not push, report to (main) when done".
 
 **Start an agent only that way. Never type an agent command into a lane's
-pane, and never exit the agent worktrees started there to make room for
+pane, and never exit the agent Riverpup started there to make room for
 another.** An agent typed into a pane:
 
 - has no record. Reopening the lane starts the agent it was created with,
@@ -109,7 +109,7 @@ another.** An agent typed into a pane:
   agent.
 - is seen only while it is its pane's foreground program. pi suspended, or
   started through a wrapper, reads as a program nobody reports on, and a
-  resume of that lane (`worktrees open <slug> --ai pi -r`, the app's reopen)
+  resume of that lane (`riverpup open <slug> --ai pi -r`, the app's reopen)
   opens the conversation it is still writing: two pi on one session file.
 
 ## Heavy work: gates, builds, full test runs
@@ -117,16 +117,16 @@ another.** An agent typed into a pane:
 Every worker on this machine shares its cores and memory, across every project.
 Seven workers starting the same monorepo gate at once have locked a machine up.
 
-- Wrap anything heavy in a slot: `worktrees run --slot gate -- <cmd>` (for
-  example `worktrees run --slot gate -- pnpm gate`). It runs the command once
+- Wrap anything heavy in a slot: `riverpup run --slot gate -- <cmd>` (for
+  example `riverpup run --slot gate -- pnpm gate`). It runs the command once
   one of the machine's gate slots is free and passes its exit code back. How
   many there are is the user's setting, sized from the machine's cores and
-  memory until they choose one; never change it (`worktrees slots set`) to
+  memory until they choose one; never change it (`riverpup slots set`) to
   get past the queue.
 - `waiting for slot gate (2/2 held by …)` is expected, not an error. Run the
   command in the background or with a long timeout, and wait. Never drop the
   wrapper to get past the queue. `--timeout <secs>` gives up with exit 75
-  and runs nothing; `worktrees slots` shows who holds and who waits.
+  and runs nothing; `riverpup slots` shows who holds and who waits.
 - When you lead workers, nudge or launch at most three at a time, and let their
   heavy work finish before the next batch. Talk to a worker with `send` or
   `SendMessage`, never a `tmux send-keys` loop.
@@ -141,7 +141,7 @@ Seven workers starting the same monorepo gate at once have locked a machine up.
 - `report` posts a message from your lane; `messages` reads yours (and marks
   them read); MCP `wait` blocks until a lane's agent goes idle or a message
   arrives, for at most two minutes, so it is for a check that settles sooner.
-  `worktrees wait <slug> [--until
+  `riverpup wait <slug> [--until
   idle|message] [--timeout <secs>]` is the same wait with no cap, for a shell:
   exit 0 when it holds, 75 on the timeout, 2 when refused. Unread messages to
   your lane are named, by count and sender, at your next prompt (Claude);
@@ -164,12 +164,12 @@ Seven workers starting the same monorepo gate at once have locked a machine up.
 
 ## Across projects
 
-Only when your worktrees server offers `list_projects` (the user turned
+Only when your riverpup server offers `list_projects` (the user turned
 cross-project reach on):
 
 - `list_projects` shows the user's other registered projects and their
   lanes. Address one as `<project>:<slug>`; `place_status`, `wait` (MCP and
-  `worktrees wait`) and `report` take that form. `list_places` stays this
+  `riverpup wait`) and `report` take that form. `list_places` stays this
   repository.
 - Those lanes belong to other repositories. Do not edit their trees; hand
   work over by `report`-ing to their agents.
@@ -191,8 +191,8 @@ cross-project reach on):
   `create_workspace`, `rename_workspace`, `workspace_add_project` and
   `workspace_remove_project` organize its workspaces. None deletes a workspace
   or unregisters a project.
-- The CLI equivalents work outside a repository: `worktrees projects add
-  <path>` and `worktrees workspaces ls [--json]|create|rename|add|rm-project`.
+- The CLI equivalents work outside a repository: `riverpup projects add
+  <path>` and `riverpup workspaces ls [--json]|create|rename|add|rm-project`.
 - A workspace write touching another project needs full cross-project reach
   and the usual consent checks. A narrowed worker can create an empty workspace
   and organize its own project, but cannot use a mixed workspace to widen its
@@ -201,13 +201,13 @@ cross-project reach on):
 ## Showing the user a file
 
 - When the user asks to open, see or look at a file (or a line of one), use
-  MCP `show_doc {path, line}` or `worktrees show <file>:<line>`: it opens in
-  the worktrees app's file viewer at that line. Print the file only when they
+  MCP `show_doc {path, line}` or `riverpup show <file>:<line>`: it opens in
+  the Riverpup app's file viewer at that line. Print the file only when they
   ask for its text.
 
 ## Showing the user an image
 
-- The worktrees app's chat view draws `![what it is](path)` in your reply as a
+- The Riverpup app's chat view draws `![what it is](path)` in your reply as a
   picture. Save an image the user should see (a render, screenshot, chart) in
   `.worktrees-attachments/agent/` at the ROOT of your lane (`mkdir -p` it;
   git-excluded, cleared after seven days), never in a scratchpad or `/tmp`, and
@@ -262,7 +262,7 @@ cross-project reach on):
 ## When it has gone wrong
 
 - You committed in `(main)` on a new branch: create a lane for that branch
-  (`worktrees new <branch>` adopts an existing branch after you switch
+  (`riverpup new <branch>` adopts an existing branch after you switch
   `(main)` back to its default branch), and continue there.
 - A worktree outside `.worktrees/`: move it with
   `git worktree move <path> .worktrees/<slug>`, or finish there and remove it.

@@ -182,7 +182,7 @@ pub fn install(mutations: bool) -> Result<Outcome, String> {
     let before = status();
     guard(&before)?;
     let pi = before.pi_bin.ok_or("pi is not installed")?;
-    let wt = before.worktrees_bin.ok_or("worktrees is not on PATH")?;
+    let wt = before.worktrees_bin.ok_or("riverpup is not on PATH")?;
     // `add` replaces an entry of the same name, so an existing one of ours
     // (read-only, stale, disabled) needs no `remove` first.
     let (ok, output) = run(&pi, &add_args(&wt, mutations))?;

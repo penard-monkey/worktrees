@@ -35,7 +35,7 @@ memory_fixture() {
   [ "$status" -eq 5 ]
   [[ "$output" == *"2 agents are already live on this machine (limit 2"* ]]
   [[ "$output" == *"other-a, other-b"* ]]
-  [[ "$output" == *"worktrees open feat-g --force"* ]]
+  [[ "$output" == *"riverpup open feat-g --force"* ]]
   [ -d "$REPO/.worktrees/feat-g" ]
   ! tmux_session_exists repo-feat-g
   run_wt open feat-g --force --no-attach

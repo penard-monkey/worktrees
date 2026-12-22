@@ -220,7 +220,7 @@ fn fresh(req: &Request, now: i64) -> bool {
 /// word), but refusing at the asking end is what produces an error message
 /// instead of a silence.
 pub fn cmd_show(project: &crate::Project, ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
-    const USAGE: &str = "usage: worktrees show <file>[:line[:col]] [--line N] [--col N]";
+    const USAGE: &str = "usage: riverpup show <file>[:line[:col]] [--line N] [--col N]";
     let (arg, flags) = match parse_show_args(args) {
         Ok(v) => v,
         Err(e) => {

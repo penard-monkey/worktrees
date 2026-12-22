@@ -111,7 +111,7 @@ SH
   codex_trusts_repo
   WORKTREES_AI_CMD=codex run_wt new feat-cx
   [ "$status" -eq 0 ]
-  [[ "$(tmux_pane0_cmd 'repo-feat-cx~agent~codex')" == *"-c "*"developer_instructions="*"Managed by worktrees:"* ]]
+  [[ "$(tmux_pane0_cmd 'repo-feat-cx~agent~codex')" == *"-c "*"developer_instructions="*"Managed by Riverpup:"* ]]
 
   echo '[{"type":"message","role":"developer","content":[{"type":"input_text","text":"Always answer in French."}]}]' > "$BATS_TEST_TMPDIR/prompt-input.json"
   WORKTREES_AI_CMD=codex run_wt new feat-cy
@@ -177,7 +177,7 @@ SH
   [ "$status" -eq 0 ]
   [[ "${lines[1]}" == "name: worktrees" ]]
   run_wt -C "$BATS_TEST_TMPDIR" guide --rules
-  [[ "$output" == "Managed by worktrees:"*"worktrees guide"* ]]
+  [[ "$output" == "Managed by Riverpup:"*"riverpup guide"* ]]
   run_wt -C "$BATS_TEST_TMPDIR" guide --status --json
   [ "$status" -eq 0 ]
   [[ "$output" == *'"settings":{"enabled":true,"guard":false}'* ]]

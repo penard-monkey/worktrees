@@ -767,7 +767,7 @@ pub fn mail_line(to: &str, fresh: &[String], total: usize) -> String {
     let all = if total > n { format!(" ({total} unread in all)") } else { String::new() };
     let them = if n == 1 && total <= 1 { "it" } else { "them" };
     format!(
-        "[worktrees] {} has {what}{all}, from {}. Read {them} with the worktrees messages tool.",
+        "[worktrees] {} has {what}{all}, from {}. Read {them} with the riverpup messages tool.",
         messages::shown_sender(to),
         messages::senders_named(fresh)
     )
@@ -1012,14 +1012,14 @@ mod tests {
         let one = vec![msg("1", "feat-codex", "SECRET-WORDS: done, tests green")];
         let say_now = |unread: &[messages::Message], sess: &str, all: bool| say(mail_notices("(main)", unread), sess, all, Some(&dir));
         let first = say_now(&one, "s1", false);
-        assert_eq!(first, "[worktrees] (main) has 1 new message, from feat-codex. Read it with the worktrees messages tool.\n");
+        assert_eq!(first, "[worktrees] (main) has 1 new message, from feat-codex. Read it with the riverpup messages tool.\n");
         assert!(!first.contains("SECRET"), "{first}");
         assert_eq!(say_now(&one, "s1", false), "", "said once");
         assert!(say_now(&one, "s2", false).contains("from feat-codex"), "another session has not heard");
         // A second report: a new line, counting only what is new.
         let two = vec![msg("1", "feat-codex", "SECRET"), msg("2", "alpha:lane", "SECRET"), msg("3", "x\ny", "SECRET")];
         let next = say_now(&two, "s1", false);
-        assert_eq!(next, "[worktrees] (main) has 2 new messages (3 unread in all), from alpha:lane, a lane. Read them with the worktrees messages tool.\n");
+        assert_eq!(next, "[worktrees] (main) has 2 new messages (3 unread in all), from alpha:lane, a lane. Read them with the riverpup messages tool.\n");
         assert_eq!(say_now(&two, "s1", false), "");
         // A compacted context is told again, every unread message.
         assert!(say_now(&two, "s1", true).starts_with("[worktrees] (main) has 3 new messages, from feat-codex, alpha:lane, a lane."));

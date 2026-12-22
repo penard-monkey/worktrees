@@ -31,15 +31,15 @@ use std::path::{Path, PathBuf};
 /// last 3 of them its own "..." (`MAX_NAMESPACE_DESCRIPTION_CHARS`,
 /// 0.157–0.159). "(main)" and not "a checkout you did not create": a lane
 /// moving its OWN place between branches is the paradigm, not a breach of it.
-pub const HEAD: &str = "Managed by worktrees: every branch lives in its own LANE (a git worktree \
-under .worktrees/ plus a tmux session). Do branch work in a lane: create_worktree or `worktrees new \
+pub const HEAD: &str = "Managed by Riverpup: every branch lives in its own LANE (a git worktree \
+under .worktrees/ plus a tmux session). Do branch work in a lane: create_worktree or `riverpup new \
 <branch>`. Never `git worktree add`; never switch branches in (main).";
 
 /// The shared-machine rule (resource-guard). NOT part of `HEAD`: that has to
 /// stand alone inside Codex's 247-char cut, and this would push the place
 /// rule out of it. It rides after `HEAD` in every channel that has room —
 /// `rules_text()` and the MCP server's managed instructions.
-pub const HEAVY: &str = "Run gates, builds and full test suites as `worktrees run --slot gate -- <cmd>` \
+pub const HEAVY: &str = "Run gates, builds and full test suites as `riverpup run --slot gate -- <cmd>` \
 (the machine is shared with every worker); nudge or launch workers at most three at a time.";
 
 /// Who publishes (`feat/guidance-lanes-stay-local`), ALWAYS ON beside [`HEAVY`]
@@ -79,7 +79,7 @@ owner which name and email its commits are by and set them in that repository (`
 /// with a full reply that repeated the same pending question.
 pub const WAIT: &str = "To hear when a worker you started finishes: for a Claude worker, SendMessage its session with \
 notify_when_idle after giving it work (a subscription to an idle worker fires at once); for a Codex, pi or kimi worker, \
-run `worktrees wait <slug> --until message --timeout <secs>` in a background shell from your lane's root (in (main), the \
+run `riverpup wait <slug> --until message --timeout <secs>` in a background shell from your lane's root (in (main), the \
 repository root), which exits when the worker reports. Use MCP wait only for a check under two minutes: it returns \
 within two and holds the server's other calls. Answer a notice that changes nothing in one line or none, and do not \
 repeat a question you already asked the user.";
@@ -114,7 +114,7 @@ pub const IMAGE_RULE: &str = "When the user should SEE an image you made (a rend
 save it in .worktrees-attachments/agent/ at the ROOT of your lane (mkdir -p it; git-excluded, cleared after seven \
 days), NOT in your scratchpad or /tmp, and link it by its ABSOLUTE path: ![what it is](/<lane root>/.worktrees-attachments/agent/name.png). \
 The lane's root is where your session started, not your shell's cwd: after you cd into a subfolder, or into another \
-lane's tree, it is still the same folder. That is how the worktrees chat view shows it (a terminal shows the \
+lane's tree, it is still the same folder. That is how the Riverpup chat view shows it (a terminal shows the \
 markdown). Only an image inside your own lane shows (png, jpg, gif, webp, bmp, svg; up to 4 MB). This overrides any \
 rule to keep temporary files elsewhere.";
 
@@ -162,7 +162,7 @@ pub const VERSION: u32 = 12;
 pub fn rules_text() -> String {
     format!(
         "{HEAD} {HEAVY} {LANES} list_places lists your lanes. {COMMIT_IDENTITY} {WAIT} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between lanes, finishing \
-         and releasing from a lane), use the worktrees skill if you have it, or run `worktrees guide`. {IMAGE_RULE}"
+         and releasing from a lane), use the worktrees skill if you have it, or run `riverpup guide`. {IMAGE_RULE}"
     )
 }
 
@@ -625,7 +625,7 @@ pub fn guard_bin() -> Option<PathBuf> {
     let mut cmd = crate::childenv::command(&bin);
     cmd.args(["guide", "--rules"]);
     let out = crate::proc::run_deadline(cmd, 5).ok()?;
-    (out.status.success() && String::from_utf8_lossy(&out.stdout).starts_with("Managed by worktrees:")).then_some(bin)
+    (out.status.success() && String::from_utf8_lossy(&out.stdout).starts_with("Managed by Riverpup:")).then_some(bin)
 }
 
 pub fn materialize_in(data_root: &Path, bin: Option<&Path>, skill: &str) -> Result<Materialized, String> {
@@ -701,7 +701,7 @@ pub fn materialize_plan_in(data_root: &Path, bin: &Path) -> Result<PathBuf, Stri
     let q = crate::profile::shell_quote(&bin.to_string_lossy());
     let plugin_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": "worktrees-planning",
-        "description": "Owned planning: this lane's plan, as worktrees resolves it, at session start and when it changes.",
+        "description": "Owned planning: this lane's plan, as Riverpup resolves it, at session start and when it changes.",
         "version": env!("CARGO_PKG_VERSION"),
     }))
     .map_err(|e| e.to_string())?;
@@ -739,7 +739,7 @@ fn prompt_plugin_files(bin: &Path) -> Result<Vec<(String, String)>, String> {
     let q = crate::profile::shell_quote(&bin.to_string_lossy());
     let plugin_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": "worktrees-prompts",
-        "description": "Keeps what a permission prompt asks while it is up, so worktrees can show a prompt taller than its pane whole. It never decides.",
+        "description": "Keeps what a permission prompt asks while it is up, so Riverpup can show a prompt taller than its pane whole. It never decides.",
         "version": env!("CARGO_PKG_VERSION"),
     }))
     .map_err(|e| e.to_string())?;
@@ -981,7 +981,7 @@ pub fn delivery(harness: &str, m: &Materialized, s: &Settings, codex_own: Option
     let q = |p: &Path| shell_quote(&p.to_string_lossy());
     let known = [crate::provider::CLAUDE.id, crate::provider::CODEX.id, crate::provider::PI.id, crate::provider::KIMI.id];
     if !known.contains(&harness) {
-        return Delivery::Skipped { reason: "not a harness worktrees knows".into() };
+        return Delivery::Skipped { reason: "not a harness Riverpup knows".into() };
     }
     if !s.enabled {
         return Delivery::Off;
@@ -1056,7 +1056,7 @@ pub fn guard_verdict(command: &str, cwd: &Path, is_main: &dyn Fn(&Path) -> bool)
         let has = |flags: &[&str]| rest.iter().any(|w| flags.contains(&w.as_str()));
         match sub {
             Some("worktree") if rest.first().map(String::as_str) == Some("add") => {
-                return Some(refusal("`git worktree add` makes a worktree worktrees does not manage: it gets no session, and outside .worktrees/ no tool or app can see it."));
+                return Some(refusal("`git worktree add` makes a worktree Riverpup does not manage: it gets no session, and outside .worktrees/ no tool or app can see it."));
             }
             Some("checkout") if has(&["-b", "-B"]) && is_main(&normalize(&at)) => {
                 return Some(refusal("a new branch in (main) moves the base checkout off its branch."));
@@ -1072,8 +1072,8 @@ pub fn guard_verdict(command: &str, cwd: &Path, is_main: &dyn Fn(&Path) -> bool)
 
 fn refusal(why: &str) -> String {
     format!(
-        "Refused by the worktrees guard: {why} This repository is managed by worktrees. Create a lane \
-         with the create_worktree tool (or `worktrees new <branch>`) and work in its directory. The guard \
+        "Refused by the riverpup guard: {why} This repository is managed by worktrees. Create a lane \
+         with the create_worktree tool (or `riverpup new <branch>`) and work in its directory. The guard \
          is optional: Settings → Agent policy turns it off."
     )
 }
@@ -1253,7 +1253,7 @@ pub fn status() -> Status {
 pub fn cmd_guide(args: &[String]) -> i32 {
     let has = |f: &str| args.iter().any(|a| a == f);
     if let Some(bad) = args.iter().find(|a| !["--status", "--json", "--rules", "--default", "--close-out"].contains(&a.as_str())) {
-        eprintln!("worktrees guide: unknown argument '{bad}' (expected --status, --json, --rules, --default, --close-out)");
+        eprintln!("riverpup guide: unknown argument '{bad}' (expected --status, --json, --rules, --default, --close-out)");
         return 1;
     }
     if has("--close-out") {
@@ -1283,7 +1283,7 @@ pub fn cmd_guide(args: &[String]) -> i32 {
         "Agent guidance: per-launch delivery {}, guard {}{} ({})",
         if st.settings.enabled { "on" } else { "off" },
         if st.settings.guard { "on" } else { "off" },
-        if st.settings.guard && !st.guard_available { " but unavailable: no worktrees CLI with `guard` on PATH" } else { "" },
+        if st.settings.guard && !st.guard_available { " but unavailable: no riverpup CLI with `guard` on PATH" } else { "" },
         st.settings_path
     );
     if let Some(e) = &st.error {
@@ -1308,11 +1308,11 @@ fn skill_line(edit: Option<&SkillEdit>, path: &str) -> String {
         None => "the default".into(),
         Some(SkillEdit { invalid: Some(why), .. }) => format!("the default — your edit at {path} is not used: {why}"),
         Some(SkillEdit { stale: true, base: Some(b), .. }) => format!(
-            "your edit ({path}); the default has changed since you edited v{} — compare in Settings → Guidance, or `worktrees guide --default`",
+            "your edit ({path}); the default has changed since you edited v{} — compare in Settings → Guidance, or `riverpup guide --default`",
             b.version
         ),
         Some(SkillEdit { stale: true, .. }) => {
-            format!("your edit ({path}); which default it was based on is unknown — compare with `worktrees guide --default`")
+            format!("your edit ({path}); which default it was based on is unknown — compare with `riverpup guide --default`")
         }
         Some(_) => format!("your edit ({path})"),
     }
@@ -1324,7 +1324,7 @@ fn skill_line(edit: Option<&SkillEdit>, path: &str) -> String {
 pub fn cmd_guard(args: &[String]) -> i32 {
     use std::io::Read;
     if args.first().map(String::as_str) != Some("pretooluse") {
-        eprintln!("worktrees guard: expected `pretooluse`");
+        eprintln!("riverpup guard: expected `pretooluse`");
         return 0;
     }
     let mut input = String::new();
@@ -1400,7 +1400,7 @@ mod tests {
         assert!(!HEAD.contains('\n'));
         let r = rules_text();
         assert!(r.starts_with(HEAD) && !r.contains('\n'), "{r}");
-        assert!(r.contains("worktrees guide"), "{r}");
+        assert!(r.contains("riverpup guide"), "{r}");
     }
 
     /// The prompt channels (pi, Codex) carry the shared-machine rule too —
@@ -1408,7 +1408,7 @@ mod tests {
     #[test]
     fn the_rules_line_carries_the_slot_rule() {
         let r = rules_text();
-        assert!(r.contains("worktrees run --slot gate --"), "{r}");
+        assert!(r.contains("riverpup run --slot gate --"), "{r}");
         assert!(r.contains("at most three at a time"), "{r}");
         assert!(!r.contains('\n'), "{r}");
         assert!(SKILL_MD.contains("## Heavy work"), "the skill has the how-to");
@@ -1448,7 +1448,7 @@ mod tests {
         let r = rules_text();
         assert!(r.contains(WAIT) && !r.contains('\n'), "{r}");
         for needle in [
-            "worktrees wait <slug> --until message --timeout <secs>",
+            "riverpup wait <slug> --until message --timeout <secs>",
             "background shell from your lane's root",
             "only for a check under two minutes",
             "notify_when_idle after giving it work (a subscription to an idle worker fires at once)",
@@ -1459,7 +1459,7 @@ mod tests {
         }
         let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
         for needle in [
-            "run `worktrees wait <slug> --until message --timeout <secs>` in a background shell",
+            "run `riverpup wait <slug> --until message --timeout <secs>` in a background shell",
             "from your lane's root",
             "Use MCP `wait` only for a check under two minutes",
             "Do not loop MCP `wait`",
@@ -1942,8 +1942,8 @@ mod tests {
             Delivery::On { flags } => {
                 assert_eq!(flags.len(), 2);
                 assert_eq!(flags[0], "-c");
-                assert!(flags[1].starts_with("'developer_instructions=\"Managed by worktrees:"), "{}", flags[1]);
-                assert!(flags[1].contains("worktrees guide"), "{}", flags[1]);
+                assert!(flags[1].starts_with("'developer_instructions=\"Managed by Riverpup:"), "{}", flags[1]);
+                assert!(flags[1].contains("riverpup guide"), "{}", flags[1]);
             }
             other => panic!("{other:?}"),
         }
@@ -1959,7 +1959,7 @@ mod tests {
         let no_guard = Materialized { claude_guard_plugin: None, ..fake_m() };
         assert_eq!(delivery("claude", &no_guard, &guarded, None), Delivery::On { flags: vec!["--plugin-dir".into(), "'/d/claude'".into()] });
         // Anything else (a custom --ai tool) gets nothing.
-        assert_eq!(delivery("aider", &m, &on, None), Delivery::Skipped { reason: "not a harness worktrees knows".into() });
+        assert_eq!(delivery("aider", &m, &on, None), Delivery::Skipped { reason: "not a harness Riverpup knows".into() });
     }
 
     #[test]
@@ -1970,7 +1970,7 @@ mod tests {
         for p in crate::provider::PROVIDERS {
             assert_ne!(
                 delivery(p.id, &m, &Settings::default(), Some(false)),
-                Delivery::Skipped { reason: "not a harness worktrees knows".into() },
+                Delivery::Skipped { reason: "not a harness Riverpup knows".into() },
                 "{} has no agent-guidance channel",
                 p.id
             );
@@ -2011,6 +2011,60 @@ mod tests {
     #[test]
     fn a_refusal_names_the_way_out() {
         let r = guard_verdict("git worktree add x", Path::new("/r"), &main_is("/r")).unwrap();
-        assert!(r.contains("create_worktree") && r.contains("worktrees new"), "{r}");
+        assert!(r.contains("create_worktree") && r.contains("riverpup new"), "{r}");
+    }
+
+    /// Riverpup has no `worktrees` command, so no text an agent or a person
+    /// reads may tell them to run one. A file in `ABOUT_WORKTREES` speaks of
+    /// the Worktrees program itself.
+    #[test]
+    fn no_text_names_a_worktrees_command() {
+        const VERBS: &[&str] = &[
+            "new", "open", "close", "rm", "ls", "switch", "run", "guide", "trust", "wait", "doctor", "status", "show", "agent-setup",
+            "init", "provision", "relink", "sync", "place", "mcp", "projects", "clone", "du", "slots", "serve", "remote", "workspaces",
+            "skills", "rules apply", "rules land", "rules abandon", "rules diff", "rules review", "rules status",
+        ];
+        const ABOUT_WORKTREES: &[&str] = &["wtmigrate.rs", "leftovers.rs", "cli/src/migrate.rs"];
+        // (file, what its line holds, why it stays)
+        const KEPT: &[(&str, &str, &str)] = &[
+            ("serve/mod.rs", "stop that `", "Worktrees' own serve"),
+            ("serve/identity.rs", "const SUBJECT", "the subject of certificates already pinned"),
+            ("core/src/store.rs", "app state (moved by `", "a header matched in files already written"),
+        ];
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs" || x == "md") {
+                    out.push(p);
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        for c in ["core", "cli", "api", "remote"] {
+            walk(&crates.join(format!("worktrees-{c}/src")), &mut files);
+        }
+        assert!(files.iter().any(|f| f.ends_with("guidance/SKILL.md")) && files.iter().any(|f| f.ends_with("worktrees-cli/src/mcp.rs")));
+        let mut hits = Vec::new();
+        for f in files {
+            let rel = f.to_string_lossy().into_owned();
+            if ABOUT_WORKTREES.iter().any(|x| rel.ends_with(x)) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap()).into_owned();
+            for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
+                let named = line.match_indices("worktrees ").any(|(at, w)| {
+                    let own_word = !line[..at].ends_with(|c: char| c.is_alphanumeric() || "./~:@-_".contains(c));
+                    let rest = &line[at + w.len()..];
+                    own_word && VERBS.iter().any(|v| rest.strip_prefix(v).is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '-')))
+                });
+                if named && !KEPT.iter().any(|(file, needle, _)| rel.ends_with(file) && line.contains(needle)) {
+                    hits.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(hits.is_empty(), "say `riverpup`, the command there is:\n{}", hits.join("\n"));
     }
 }

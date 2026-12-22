@@ -775,7 +775,7 @@ fn an_event_reaches_each_socket_projected_to_its_caller() {
     assert!(next(&mut phone).is_none(), "another project's finished turn");
     host.emit("app:open-doc", json!({ "repo": "/r/a", "slug": "(main)", "path": "/r/a/x.md" }));
     assert!(next(&mut console).is_some());
-    assert!(next(&mut phone).is_none(), "worktrees show is for someone at the host");
+    assert!(next(&mut phone).is_none(), "riverpup show is for someone at the host");
     // The grant is read per emit: narrowed to nothing, the phone hears nothing
     // more of the busy set, with no reconnect.
     *reg.0.lock().unwrap() = Grant::nothing();

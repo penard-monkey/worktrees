@@ -77,7 +77,7 @@ impl Sandbox {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .expect("spawn worktrees serve");
+            .expect("spawn riverpup serve");
         let pid = child.id();
         let sb = Sandbox { root, tmux, child: Some(child) };
         let deadline = Instant::now() + Duration::from_secs(30);

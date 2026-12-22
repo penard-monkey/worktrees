@@ -484,7 +484,7 @@ pub fn cmd_projects_at(ui: &mut dyn crate::ui::Ui, registry_path: &Path, args: &
                 return 0;
             }
             if reg.projects.is_empty() {
-                ui.info("No registered projects. Add one with: worktrees projects add [<dir>]");
+                ui.info("No registered projects. Add one with: riverpup projects add [<dir>]");
                 return 0;
             }
             let w = reg.projects.iter().map(|e| e.name.len()).max().unwrap_or(0);
@@ -525,7 +525,7 @@ pub fn cmd_projects_at(ui: &mut dyn crate::ui::Ui, registry_path: &Path, args: &
         }
         "rm" | "remove" => {
             let Some(key) = pos.first() else {
-                ui.error("usage: worktrees projects rm <name|root> [--close|--keep]");
+                ui.error("usage: riverpup projects rm <name|root> [--close|--keep]");
                 return 2;
             };
             let Some(e) = read_lenient_at(registry_path).find(&resolve_key(key)).cloned() else {
@@ -569,7 +569,7 @@ pub fn cmd_projects_at(ui: &mut dyn crate::ui::Ui, registry_path: &Path, args: &
                     ui.info(&format!("unregistered '{}' ({}); nothing on disk changed", e.name, e.root));
                     if kept {
                         ui.warn(&format!(
-                            "{} session(s) left running — worktrees no longer lists them; add the project again to see them",
+                            "{} session(s) left running — Riverpup no longer lists them; add the project again to see them",
                             live.len()
                         ));
                         if !keep && !ui.can_confirm() {
@@ -583,7 +583,7 @@ pub fn cmd_projects_at(ui: &mut dyn crate::ui::Ui, registry_path: &Path, args: &
         }
         "rename" => {
             let (Some(key), Some(new)) = (pos.first(), pos.get(1)) else {
-                ui.error("usage: worktrees projects rename <name|root> <new-name>");
+                ui.error("usage: riverpup projects rename <name|root> <new-name>");
                 return 2;
             };
             match rename_at(registry_path, key, new) {
@@ -596,7 +596,7 @@ pub fn cmd_projects_at(ui: &mut dyn crate::ui::Ui, registry_path: &Path, args: &
         }
         "private" => {
             let (Some(key), Some(v)) = (pos.first(), pos.get(1)) else {
-                ui.error("usage: worktrees projects private <name|root> on|off");
+                ui.error("usage: riverpup projects private <name|root> on|off");
                 return 2;
             };
             let on = match v.as_str() {

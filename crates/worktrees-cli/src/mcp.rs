@@ -670,7 +670,7 @@ fn cmd_kimi_mcp_setup(verb: &str, args: &[String]) -> i32 {
         }
         println!("kimi MCP: {}", s.state);
         if s.mode == McpMode::Off {
-            println!("  install with: worktrees mcp --install --ai kimi [--read-only]");
+            println!("  install with: riverpup mcp --install --ai kimi [--read-only]");
         }
         println!("  lands in: {} (each kimi launch writes it; never kimi's own config)", s.file);
         println!("  setting: kimi_mcp in {}", s.config_path);
@@ -764,7 +764,7 @@ fn cmd_mcp_migrate(args: &[String]) -> i32 {
                     if names.len() == start { return Err("--apply requires at least one server name.".into()); }
                     continue;
                 }
-                _ => return Err("Usage: worktrees mcp --migrate --ai codex [--json] [--apply <name>…]".into()),
+                _ => return Err("Usage: riverpup mcp --migrate --ai codex [--json] [--apply <name>…]".into()),
             }
             i += 1;
         }
@@ -810,7 +810,7 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::current_dir().ok());
     let Some(root) = root else {
-        eprintln!("worktrees mcp: cannot determine a working directory");
+        eprintln!("riverpup mcp: cannot determine a working directory");
         return 1;
     };
     // A workspace's own folder is asked FIRST, before git: a home directory
@@ -821,14 +821,14 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
     // stderr (never stdout, which carries protocol) and then served empty.
     let project = if ws.is_some() || ws_refusal.is_some() {
         if let Some(e) = &ws_refusal {
-            eprintln!("worktrees mcp: {e} — serving with no tools");
+            eprintln!("riverpup mcp: {e} — serving with no tools");
         }
         None
     } else {
         match Project::discover(&root) {
             Ok(p) => Some(p),
             Err(e) => {
-                eprintln!("worktrees mcp: {} — serving with no tools", e.msg);
+                eprintln!("riverpup mcp: {} — serving with no tools", e.msg);
                 None
             }
         }
@@ -844,7 +844,7 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
     let flag = args.iter().position(|a| a == "--cross-project").map(|i| {
         let v = args.get(i + 1).map(String::as_str).unwrap_or("");
         worktrees_core::reach::Level::parse(v).unwrap_or_else(|| {
-            eprintln!("worktrees mcp: --cross-project {v:?} is not off|read|full — treating it as off");
+            eprintln!("riverpup mcp: --cross-project {v:?} is not off|read|full — treating it as off");
             worktrees_core::reach::Level::Off
         })
     });
@@ -893,7 +893,7 @@ pub fn cmd_mcp(args: &[String]) -> i32 {
         let line = match line {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("worktrees mcp: stdin: {e}");
+                eprintln!("riverpup mcp: stdin: {e}");
                 return 1;
             }
         };
@@ -1262,7 +1262,7 @@ impl Server {
             ),
             tool(
                 "rules_status",
-                "Whether this repository carries the worktrees rules (the managed AGENTS.md \
+                "Whether this repository carries the Riverpup rules (the managed AGENTS.md \
                  block and the close-out skill) and whether they are current, outdated, edited \
                  by hand, or waiting on the agent-instructions branch. Read from the default \
                  branch, not a checkout.",
@@ -1399,7 +1399,7 @@ impl Server {
                  time tool calls out; while it waits it sends progress to a client that asked \
                  for it, which keeps pi's 60s timeout from firing). Use it only for a check you \
                  expect to settle within 2 minutes. To wait out a worker's whole run, run `cd <your \
-                 lane's root> && worktrees wait <slug> --until message --timeout <secs>` in a \
+                 lane's root> && riverpup wait <slug> --until message --timeout <secs>` in a \
                  background shell instead (in (main), the root is the repository's): it waits for \
                  messages to the lane it runs in, exits when the worker reports, and leaves this \
                  server free; the answers that launch, open, send to or report to a Codex, pi or \
@@ -1579,7 +1579,7 @@ impl Server {
                  scrolled to `line` when given, and bring the app to the front. Use it whenever \
                  the user asks to open, see, look at or be shown a file — \"open ops.rs at 1022\", \
                  \"show me CLAUDE.md\", \"let me see the plan\" — and prefer it to printing the \
-                 file when they are using the worktrees app. Any text file: source, config or \
+                 file when they are using the Riverpup app. Any text file: source, config or \
                  docs (markdown is rendered, or shown as source when a line is given). A relative \
                  path resolves in your own lane's working tree first, then the repository root; \
                  an absolute path must be inside the repository. Does nothing to the file and \
@@ -1632,13 +1632,13 @@ impl Server {
             ));
             t.push(tool(
                 "apply_rules",
-                "Write the worktrees rules into THIS repository (what `rules_status` reports): a \
+                "Write the Riverpup rules into THIS repository (what `rules_status` reports): a \
                  managed block at the end of AGENTS.md, the close-out skill, and \
                  .claude/close-out.md. Committed with plumbing on the local branch \
                  agent-instructions off the default branch: no working tree changes, nothing is \
                  pushed, and no review worker starts (you are the reviewer): tell the user what \
-                 it changes, then on their explicit word run `worktrees rules land` (merge, or \
-                 push + PR) or `worktrees rules abandon --yes`. \
+                 it changes, then on their explicit word run `riverpup rules land` (merge, or \
+                 push + PR) or `riverpup rules abandon --yes`. \
                  force: true replaces a block or skill someone EDITED by hand — needs confirm: true \
                  too; ask the user first.",
                 serde_json::json!({
@@ -1923,7 +1923,7 @@ impl Server {
                         if o.commit.is_some() {
                             o.notes.push(
                                 "Tell the user what the branch changes (`git diff <base>...agent-instructions`). \
-                                 Run `worktrees rules land` or `worktrees rules abandon --yes` only when they name one."
+                                 Run `riverpup rules land` or `riverpup rules abandon --yes` only when they name one."
                                     .into(),
                             );
                         }
@@ -2083,7 +2083,7 @@ impl Server {
                             _ => String::new(),
                         };
                         Ok(text_ok(&format!(
-                            "asked the worktrees app to show {}{pos} in its file viewer. If the app is \
+                            "asked the Riverpup app to show {}{pos} in its file viewer. If the app is \
                              not running, nothing happens and the request expires after {}s.",
                             canon.display(),
                             worktrees_core::inbox::MAX_AGE_SECS
@@ -2954,7 +2954,7 @@ impl Server {
     /// ([`lane_wait_command`]): the repository root for `(main)`, and for a
     /// server that cannot name its place.
     fn idle_wait_command(&self, slug: &str) -> String {
-        format!("cd {} && worktrees wait {} --until idle --timeout {LANE_WAIT_S}", sh_word(&self.caller_root()), sh_word(slug))
+        format!("cd {} && riverpup wait {} --until idle --timeout {LANE_WAIT_S}", sh_word(&self.caller_root()), sh_word(slug))
     }
 
     /// The root of the place this server runs in, see [`Self::caller_root`].
@@ -3067,7 +3067,7 @@ impl Server {
                             "nothing yet. MCP wait is for a check under 2 minutes: to keep waiting, run `{}` in a \
                              background shell instead, which leaves this server free",
                             match slug_raw.trim() {
-                                "" => format!("cd {} && worktrees wait <slug> --until message --timeout {LANE_WAIT_S}", sh_word(&self.caller_root())),
+                                "" => format!("cd {} && riverpup wait <slug> --until message --timeout {LANE_WAIT_S}", sh_word(&self.caller_root())),
                                 slug => lane_wait_command(&self.caller_root(), slug),
                             }
                         ),
@@ -4359,7 +4359,7 @@ fn subscribe_line(out: &mut serde_json::Value, project: &Project, slug: &str, ad
         format!(
             "To hear when '{slug}' finishes, subscribe now: SendMessage to \"{session}\" with notify_when_idle: true, \
              and again only after giving it new work (a subscription to an idle worker fires at once). \
-             Nothing else tells you when a worker stops; worktrees also names an unreported finish at your next prompt, \
+             Nothing else tells you when a worker stops; Riverpup also names an unreported finish at your next prompt, \
              and place_status shows it as unreported_finish."
         )
     } else {
@@ -4400,7 +4400,7 @@ fn sh_word(s: &str) -> String {
 /// shell is in, so it runs from `root`, the caller's place root (`(main)`'s
 /// is the repository root).
 fn lane_wait_command(root: &str, addr: &str) -> String {
-    format!("cd {} && worktrees wait {} --until message --timeout {LANE_WAIT_S}", sh_word(root), sh_word(addr))
+    format!("cd {} && riverpup wait {} --until message --timeout {LANE_WAIT_S}", sh_word(root), sh_word(addr))
 }
 
 /// What every answer about a Codex, pi or kimi place's agent adds (`send`,
@@ -4737,7 +4737,7 @@ fn organizing_write_tools() -> Vec<serde_json::Value> {
     vec![
         tool(
             "add_project",
-            "Register a repository by path, as `worktrees projects add` does: resolve its main checkout, add it once, and repair adoption drift. This does not grant this session cross-project reach.",
+            "Register a repository by path, as `riverpup projects add` does: resolve its main checkout, add it once, and repair adoption drift. This does not grant this session cross-project reach.",
             strings(&["path"]),
             false,
             false,
@@ -5642,7 +5642,7 @@ mod tests {
         // notes hand the caller the two verbs and the wait for the user.
         assert!(!root.join(".worktrees").join("agent-instructions").exists(), "apply_rules must not open a worker");
         let notes = out["notes"].to_string();
-        assert!(notes.contains("worktrees rules land") && notes.contains("only when they name one"), "{notes}");
+        assert!(notes.contains("riverpup rules land") && notes.contains("only when they name one"), "{notes}");
         let r = server.call(&json!({ "name": "rules_status", "arguments": {} })).unwrap();
         let st: serde_json::Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(st["pending"], json!("agent-instructions"));
@@ -5860,12 +5860,12 @@ mod tests {
         let say = last(&out);
         // The exact command, from the caller's place root (quoted), with a
         // timeout; MCP wait only for a short check.
-        assert!(say.contains("run `cd '/r/my repo' && worktrees wait docs-x --until message --timeout 3600` in a background shell"), "{say}");
+        assert!(say.contains("run `cd '/r/my repo' && riverpup wait docs-x --until message --timeout 3600` in a background shell"), "{say}");
         assert!(say.contains("Use MCP wait only for a check under 2 minutes") && say.contains("unreported_finishes") && !say.contains("SendMessage"), "{say}");
         // A lane started in another project is named as its reports name it.
         let mut out = ok();
         subscribe_line(&mut out, &project, "docs-x", "beta:docs-x", "pi", CREATE_REFUSED_NOTE, "/r/my repo");
-        assert!(last(&out).contains("&& worktrees wait beta:docs-x --until message --timeout 3600`"), "{}", last(&out));
+        assert!(last(&out).contains("&& riverpup wait beta:docs-x --until message --timeout 3600`"), "{}", last(&out));
 
         let mut failed = serde_json::json!({ "isError": true, "content": [{ "type": "text", "text": "no" }] });
         subscribe_line(&mut failed, &project, "docs-x", "docs-x", "claude", CREATE_REFUSED_NOTE, "/r/my repo");
@@ -6086,11 +6086,11 @@ mod tests {
         let note = r["note"].as_str().unwrap();
         assert!(note.contains("it types one line into its Claude within a minute"), "{note}");
         assert_eq!(r["recipient"]["engine_wakes"], true, "{r}");
-        assert!(!note.contains("worktrees wait") && r["recipient"].get("wait").is_none(), "a Claude needs no wait: {r}");
+        assert!(!note.contains("riverpup wait") && r["recipient"].get("wait").is_none(), "a Claude needs no wait: {r}");
         let r = with_activity(&[("(main)", agent_act("codex", activity::State::Idle, "proj-(main)~agent~codex"))], &mut to_main);
         let note = r["note"].as_str().unwrap();
         assert!(!note.contains("types one line") && r["recipient"].get("engine_wakes").is_none(), "{r}");
-        assert!(r["recipient"]["wait"].as_str().is_some_and(|w| w.ends_with("&& worktrees wait '(main)' --until message --timeout 3600")), "{r}");
+        assert!(r["recipient"]["wait"].as_str().is_some_and(|w| w.ends_with("&& riverpup wait '(main)' --until message --timeout 3600")), "{r}");
     }
 
     /// A report or a send to a Codex, pi or kimi place names the exact
@@ -6108,13 +6108,13 @@ mod tests {
                 let r = with_activity(&[("b", agent_act(harness, activity::State::Busy, "x"))], || {
                     body(&call(&mut s, "report", serde_json::json!({ "text": "go", "to": "b" })))
                 });
-                let cmd = format!("cd {} && worktrees wait b --until message --timeout 3600", sh_word(&root));
+                let cmd = format!("cd {} && riverpup wait b --until message --timeout 3600", sh_word(&root));
                 assert_eq!(r["recipient"]["wait"], cmd.as_str(), "{harness}: {r}");
                 let note = r["note"].as_str().unwrap();
                 assert!(note.contains(&format!("run `{cmd}` in a background shell")) && note.contains("Use MCP wait only for a check under 2 minutes"), "{note}");
             }
             let r = with_activity(&[("b", agent_act("claude", activity::State::Busy, "x"))], || body(&call(&mut s, "report", serde_json::json!({ "text": "go", "to": "b" }))));
-            assert!(r["recipient"].get("wait").is_none() && !r["note"].as_str().unwrap().contains("worktrees wait"), "{r}");
+            assert!(r["recipient"].get("wait").is_none() && !r["note"].as_str().unwrap().contains("riverpup wait"), "{r}");
         }
     }
 
@@ -6122,9 +6122,9 @@ mod tests {
     /// path with a space or a quote.
     #[test]
     fn the_background_wait_command_is_one_safe_shell_line() {
-        assert_eq!(lane_wait_command("/r/repo", "feat-x"), "cd /r/repo && worktrees wait feat-x --until message --timeout 3600");
-        assert_eq!(lane_wait_command("/r/my repo", "beta:feat-x"), "cd '/r/my repo' && worktrees wait beta:feat-x --until message --timeout 3600");
-        assert_eq!(lane_wait_command("/r/it's", "(main)"), "cd '/r/it'\\''s' && worktrees wait '(main)' --until message --timeout 3600");
+        assert_eq!(lane_wait_command("/r/repo", "feat-x"), "cd /r/repo && riverpup wait feat-x --until message --timeout 3600");
+        assert_eq!(lane_wait_command("/r/my repo", "beta:feat-x"), "cd '/r/my repo' && riverpup wait beta:feat-x --until message --timeout 3600");
+        assert_eq!(lane_wait_command("/r/it's", "(main)"), "cd '/r/it'\\''s' && riverpup wait '(main)' --until message --timeout 3600");
         assert_eq!(sh_word(""), "''");
     }
 
@@ -6516,7 +6516,7 @@ mod tests {
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("timeout"));
         // A timeout names the wait with no cap, so a loop of this one is not the plan.
-        assert!(w["note"].as_str().is_some_and(|n| n.contains("&& worktrees wait <slug> --until message --timeout 3600` in a background shell") && n.contains("a check under 2 minutes")), "{w}");
+        assert!(w["note"].as_str().is_some_and(|n| n.contains("&& riverpup wait <slug> --until message --timeout 3600` in a background shell") && n.contains("a check under 2 minutes")), "{w}");
         call(&mut feat, "report", serde_json::json!({ "text": "ready for review" }));
         let w = body(&call(&mut main, "wait", serde_json::json!({ "until": "message", "timeout_s": 0 })));
         assert_eq!(w["event"], serde_json::json!("message"));
@@ -6700,7 +6700,7 @@ mod tests {
         let text = instructions_at(&sc.root, &sc.root);
         assert!(!text.contains('\n'), "Codex keeps only the first line: {text}");
         let head: String = text.chars().take(247).collect();
-        for needle in ["LANE", "create_worktree", "worktrees new", "Never `git worktree add`", "never switch branches in (main)"] {
+        for needle in ["LANE", "create_worktree", "riverpup new", "Never `git worktree add`", "never switch branches in (main)"] {
             assert!(head.contains(needle), "{needle:?} must be inside the first 250 chars:\n{head}");
         }
     }
@@ -6713,7 +6713,7 @@ mod tests {
         git_in(&sc.root, &["commit", "-q", "--allow-empty", "-m", "init"]);
         git_in(&sc.root, &["worktree", "add", "-q", ".worktrees/lane", "-b", "lane"]);
         let text = instructions_at(&sc.root, &sc.root);
-        let at = text.find("worktrees run --slot gate --").expect(&text);
+        let at = text.find("riverpup run --slot gate --").expect(&text);
         assert!(at > 247, "must not push the lane rule out of Codex's cut: {text}");
         let lanes = text.find(worktrees_core::guidance::LANES).expect(&text);
         assert!(lanes > at && lanes > 247, "the worker rule rides after the slot rule: {text}");
@@ -6758,7 +6758,7 @@ mod tests {
 
         // Every role keeps the shared head first and the mutation tail last.
         for t in [&main, &lane] {
-            assert!(t.starts_with("Managed by worktrees:"), "{t}");
+            assert!(t.starts_with("Managed by Riverpup:"), "{t}");
             assert!(t.ends_with("destructive ones need confirm: true."), "{t}");
         }
     }
@@ -6774,7 +6774,7 @@ mod tests {
         git_in(&sc.root, &["commit", "-q", "--allow-empty", "-m", "init"]);
         let bare = instructions_at(&sc.root, &sc.root);
         assert!(bare.starts_with("Lane management for the repository at "), "unmanaged keeps today's text: {bare}");
-        assert!(!bare.contains("Managed by worktrees") && !bare.contains("You are in"), "{bare}");
+        assert!(!bare.contains("Managed by Riverpup") && !bare.contains("You are in"), "{bare}");
 
         // A plain directory under .worktrees/ is not a place git knows: still unmanaged.
         std::fs::create_dir_all(sc.root.join(".worktrees/scratch")).unwrap();
@@ -6782,12 +6782,12 @@ mod tests {
 
         std::fs::write(sc.root.join(".worktrees.toml"), "# per-project setup\n").unwrap();
         let toml = instructions_at(&sc.root, &sc.root);
-        assert!(toml.starts_with("Managed by worktrees:"), ".worktrees.toml alone is enough: {toml}");
+        assert!(toml.starts_with("Managed by Riverpup:"), ".worktrees.toml alone is enough: {toml}");
         std::fs::remove_file(sc.root.join(".worktrees.toml")).unwrap();
 
         git_in(&sc.root, &["worktree", "add", "-q", ".worktrees/lane", "-b", "lane"]);
         let placed = instructions_at(&sc.root, &sc.root);
-        assert!(placed.starts_with("Managed by worktrees:"), "a registered lane is enough: {placed}");
+        assert!(placed.starts_with("Managed by Riverpup:"), "a registered lane is enough: {placed}");
     }
 
     // ── cross-project reach (proposal P1a) ───────────────────────────────────
@@ -8988,7 +8988,7 @@ mod tests {
         assert!(!says(&f.lane).contains("--timeout <secs>"));
         let tools = f.server(&f.sc.root, true).tools();
         let wait = tools.iter().find(|t| t["name"] == "wait").unwrap()["description"].as_str().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-        for needle in ["Use it only for a check you expect to settle within 2 minutes", "worktrees wait <slug> --until message --timeout <secs>` in a background shell", "launch, open, send to or report to a Codex, pi or kimi lane"] {
+        for needle in ["Use it only for a check you expect to settle within 2 minutes", "riverpup wait <slug> --until message --timeout <secs>` in a background shell", "launch, open, send to or report to a Codex, pi or kimi lane"] {
             assert!(wait.contains(needle), "{needle}: {wait}");
         }
     }

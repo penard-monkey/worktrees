@@ -93,7 +93,7 @@ pub fn parse(s: &str, now: i64, addr_rule: AddrRule<'_>) -> Result<PairUri, Stri
     if s.len() > MAX_LEN {
         return Err("not a pairing link: too long".into());
     }
-    let query = s.strip_prefix(SCHEME).and_then(|r| r.strip_prefix('?')).ok_or("not a worktrees pairing link (v1)")?;
+    let query = s.strip_prefix(SCHEME).and_then(|r| r.strip_prefix('?')).ok_or("not a Riverpup pairing link (v1)")?;
     let (mut addr, mut pin, mut secret, mut host, mut exp) = (None, None, None, None, None);
     for pair in query.split('&') {
         let (k, v) = pair.split_once('=').ok_or_else(|| format!("pairing link: {pair:?} is not key=value"))?;

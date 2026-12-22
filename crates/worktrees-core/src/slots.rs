@@ -926,7 +926,7 @@ pub fn overview(in_use: bool) -> Overview {
     overview_in(root().as_deref(), &config_text(), machine(), in_use)
 }
 
-const SLOTS_USAGE: &str = "usage: worktrees slots [--json] | worktrees slots set <name> <N> | worktrees slots unset <name>";
+const SLOTS_USAGE: &str = "usage: riverpup slots [--json] | riverpup slots set <name> <N> | riverpup slots unset <name>";
 
 pub fn cmd_slots(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
@@ -965,7 +965,7 @@ pub fn cmd_slots(args: &[String]) -> i32 {
         if !odd.is_empty() {
             let asked: Vec<String> = odd.iter().map(|n| format!("--slots {n}")).collect();
             println!(
-                "  note: callers here asked for {} while this machine gives {}; run `worktrees slots set {} N` so every caller agrees",
+                "  note: callers here asked for {} while this machine gives {}; run `riverpup slots set {} N` so every caller agrees",
                 asked.join(", "),
                 s.capacity,
                 s.name
@@ -1013,7 +1013,7 @@ fn cmd_set(args: &[String], set: bool) -> i32 {
     };
     let after = capacity(name);
     for p in &after.problems {
-        eprintln!("worktrees: {p}");
+        eprintln!("riverpup: {p}");
     }
     let path = crate::config::config_toml_path();
     match (changed, set) {
@@ -1029,7 +1029,7 @@ fn cmd_set(args: &[String], set: bool) -> i32 {
 
 // ── `worktrees run` ─────────────────────────────────────────────────────────
 
-const RUN_USAGE: &str = "usage: worktrees run --slot <name> [--slots N] [--timeout SECS] -- <cmd> [args…]";
+const RUN_USAGE: &str = "usage: riverpup run --slot <name> [--slots N] [--timeout SECS] -- <cmd> [args…]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct RunArgs {
@@ -1141,7 +1141,7 @@ pub fn cmd_run_guard(args: &[String]) -> i32 {
     if !alive() {
         return 0;
     }
-    eprintln!("worktrees: run ended without finishing; stopping its job (process group {pgid})");
+    eprintln!("riverpup: run ended without finishing; stopping its job (process group {pgid})");
     // SAFETY: as above.
     unsafe { libc::kill(-pgid, libc::SIGTERM) };
     let until = std::time::Instant::now() + GUARD_GRACE;
@@ -1210,7 +1210,7 @@ fn start_guard(pgid: i32) -> Option<std::io::PipeWriter> {
         // init/launchd, which reaps it.
         Ok(_) => Some(w),
         Err(e) => {
-            eprintln!("worktrees: run: no guard for the job ({e}); a SIGKILL of run would leave it running");
+            eprintln!("riverpup: run: no guard for the job ({e}); a SIGKILL of run would leave it running");
             None
         }
     }
@@ -1227,7 +1227,7 @@ pub fn cmd_run(args: &[String]) -> i32 {
     };
     let configured = capacity(&ra.slot);
     for p in &configured.problems {
-        eprintln!("worktrees: {p}");
+        eprintln!("riverpup: {p}");
     }
     let cap = ra.slots.unwrap_or(configured.n);
     let Some(root) = root() else {
@@ -1248,13 +1248,13 @@ pub fn cmd_run(args: &[String]) -> i32 {
     let mut waited = false;
     let got = acquire_in(&dir, &ra.slot, cap, &me, ra.timeout.map(Duration::from_secs), |v| {
         waited = true;
-        eprintln!("worktrees: {}", v.line(now_ms()));
+        eprintln!("riverpup: {}", v.line(now_ms()));
     });
     let held = match got {
         Ok(h) => h,
         Err(AcquireError::TimedOut) => {
             eprintln!(
-                "worktrees: slot {} still busy after {}s; nothing ran",
+                "riverpup: slot {} still busy after {}s; nothing ran",
                 ra.slot,
                 ra.timeout.unwrap_or(0)
             );
@@ -1266,7 +1266,7 @@ pub fn cmd_run(args: &[String]) -> i32 {
         }
     };
     if waited {
-        eprintln!("worktrees: got slot {} ({}/{}) after {}", ra.slot, held.index + 1, cap, age(now_ms() - me.since_ms));
+        eprintln!("riverpup: got slot {} ({}/{}) after {}", ra.slot, held.index + 1, cap, age(now_ms() - me.since_ms));
     }
     // SAFETY: installing a handler that only calls kill(2).
     unsafe {
@@ -1336,7 +1336,7 @@ pub fn cmd_run(args: &[String]) -> i32 {
             // the shell sees its job stopped; on `fg`/`bg` resume the group.
             let why = libc::WSTOPSIG(st);
             if !fg && (why == libc::SIGTTIN || why == libc::SIGTTOU) && !std::mem::replace(&mut said_ttin, true) {
-                eprintln!("worktrees: run: the command wants the terminal, which it does not hold inside a pipeline; run it without the pipe");
+                eprintln!("riverpup: run: the command wants the terminal, which it does not hold inside a pipeline; run it without the pipe");
             }
             if fg {
                 // SAFETY: our own group.
@@ -1368,11 +1368,11 @@ pub fn cmd_run(args: &[String]) -> i32 {
     }
     let left = group_members(pid);
     if !left.is_empty() {
-        eprintln!("worktrees: run: still running in its process group {pid} after the command exited:");
+        eprintln!("riverpup: run: still running in its process group {pid} after the command exited:");
         for (p, age, c) in &left {
             eprintln!("  {p}  {age}  {c}");
         }
-        eprintln!("worktrees: run: the slot is free; stop them with: kill -- -{pid}");
+        eprintln!("riverpup: run: the slot is free; stop them with: kill -- -{pid}");
     }
     drop(held);
     if libc::WIFEXITED(raw) {

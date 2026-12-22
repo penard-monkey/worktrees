@@ -1055,7 +1055,7 @@ impl WsMode {
         let branch = worktrees_core::argv::branch_arg(&branch)?;
         if let Some(h) = &ai {
             if worktrees_core::provider::by_id(h).is_none() {
-                return Err(format!("ai: {h:?} is not a harness worktrees starts ({})", worktrees_core::provider::choices()));
+                return Err(format!("ai: {h:?} is not a harness Riverpup starts ({})", worktrees_core::provider::choices()));
             }
         }
         let Some(plan) = w.plan.as_deref() else {

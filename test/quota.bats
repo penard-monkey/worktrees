@@ -42,7 +42,7 @@ JSON
   [ -d "$REPO/.worktrees/feat-q" ]
   [ "$(git -C "$REPO/.worktrees/feat-q" rev-parse --abbrev-ref HEAD)" = "feat-q" ]
   # …and the retry names the place, not a flag the caller cannot use.
-  [[ "$output" == *"worktrees open feat-q --force"* ]]
+  [[ "$output" == *"riverpup open feat-q --force"* ]]
 }
 
 @test "quota: headroom launches exactly as before" {
@@ -199,10 +199,10 @@ JSON
   [ "$status" -eq 5 ]
   [ "$(cat "$REPO/.worktrees/feat-rr/.planning/brief.md")" = "new task" ]
   [ ! -f "$TMUX_STATE/repo-feat-rr" ]
-  local retry="worktrees open feat-rr --force --brief $REPO/.worktrees/feat-rr/.planning/brief.md"
+  local retry="riverpup open feat-rr --force --brief $REPO/.worktrees/feat-rr/.planning/brief.md"
   grep -qF -- "$retry" <<<"$output"
   # Run exactly that (the binary under test, from the repo).
-  run bash -c 'cd "$1" && shift && "$@" --no-attach' _ "$REPO" "$WT_BIN" ${retry#worktrees }
+  run bash -c 'cd "$1" && shift && "$@" --no-attach' _ "$REPO" "$WT_BIN" ${retry#riverpup }
   [ "$status" -eq 0 ]
   grep -qF -- "'$OPENER'" <<<"$(tmux_pane0_cmd repo-feat-rr)"
   [ "$(cat "$REPO/.worktrees/feat-rr/.planning/brief.md")" = "new task" ]
@@ -250,7 +250,7 @@ JSON
   [[ "$output" == *"the user's limit: 90% of a weekly window"* ]]
   [[ "$output" == *"Settings → Agent policy → Usage limits"* ]]
   [[ "$output" == *'`[quota]` in ~/.config/riverpup/config.toml'* ]]
-  [[ "$output" == *"worktrees open feat-wk92 --force"* ]]
+  [[ "$output" == *"riverpup open feat-wk92 --force"* ]]
 }
 
 @test "quota policy: the 5h window keeps the provider's grade under a weekly threshold" {

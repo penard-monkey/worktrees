@@ -570,7 +570,7 @@ pub fn cmd_lane(args: &[String]) -> i32 {
     }
     let cmd: Vec<String> = args.get(i + 1..).unwrap_or(&[]).to_vec();
     if session.is_empty() || dir.is_empty() || cmd.is_empty() {
-        eprintln!("usage: worktrees codex-lane --session S --dir D -- <codex> [args…]");
+        eprintln!("usage: riverpup codex-lane --session S --dir D -- <codex> [args…]");
         return 2;
     }
     let (bin, words) = (cmd[0].clone(), cmd[1..].to_vec());
@@ -580,11 +580,11 @@ pub fn cmd_lane(args: &[String]) -> i32 {
         let plain = || crate::codextrust::check(Path::new(&dir), || crate::codextrust::Terminal::Plain);
         if let Some(refused) = fallback_refusal(forced, plain) {
             let reason = format!("Codex's app-server could not be used ({why}), so this worker would start on Codex's own screen. {refused}.");
-            eprintln!("worktrees: {reason}");
+            eprintln!("riverpup: {reason}");
             write_state(&session, json!({"mode": "screen", "reason": reason, "refused": true, "at_ms": crate::sysclock::now_epoch_ms()}));
             return crate::diag::EXIT_LAUNCH_REFUSED;
         }
-        eprintln!("worktrees: Codex app-server not used ({why}); starting Codex the usual way.");
+        eprintln!("riverpup: Codex app-server not used ({why}); starting Codex the usual way.");
         write_state(&session, json!({"mode": "screen", "reason": why}));
         run_terminal(&bin, &words, &dir)
     };
@@ -679,7 +679,7 @@ pub fn cmd_lane(args: &[String]) -> i32 {
                 SERVER_PID.store(0, std::sync::atomic::Ordering::SeqCst);
                 let _ = std::fs::remove_file(switch_path(&session));
                 let why = format!("the app-server did not restart for a model switch ({e})");
-                eprintln!("worktrees: {why}; resuming Codex the usual way.");
+                eprintln!("riverpup: {why}; resuming Codex the usual way.");
                 write_state(&session, json!({"mode": "screen", "reason": why}));
                 let mut plain = resume_words(&base[2..], &thread, sw.model.as_deref(), sw.effort.as_deref());
                 for c in &cs {
@@ -822,7 +822,7 @@ fn sweep_stale(base: Option<&Path>) {
 /// types into a pane.
 fn cmd_call(a: &[String]) -> i32 {
     let (Some(session), Some(method)) = (a.first(), a.get(1)) else {
-        eprintln!("usage: worktrees codex-lane call <session> <method> [<json params>]");
+        eprintln!("usage: riverpup codex-lane call <session> <method> [<json params>]");
         return 2;
     };
     let params: serde_json::Value = match a.get(2) {
@@ -883,7 +883,7 @@ fn run_terminal(bin: &str, args: &[String], dir: &str) -> i32 {
             rc
         }
         Err(e) => {
-            eprintln!("worktrees: could not run {bin}: {e}");
+            eprintln!("riverpup: could not run {bin}: {e}");
             127
         }
     }

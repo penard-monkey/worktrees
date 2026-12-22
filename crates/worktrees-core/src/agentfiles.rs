@@ -565,9 +565,9 @@ pub(crate) fn publish(
 
     if !push {
         out.notes.push(if has_origin(root) {
-            "Nothing was pushed. Review it in the review lane: `worktrees rules land` pushes it and opens a PR, `worktrees rules abandon --yes` deletes it.".to_string()
+            "Nothing was pushed. Review it in the review lane: `riverpup rules land` pushes it and opens a PR, `riverpup rules abandon --yes` deletes it.".to_string()
         } else {
-            format!("Nothing was pushed (there is no origin remote). Review it in the review lane: `worktrees rules land` merges it into {}, `worktrees rules abandon --yes` deletes it.", p.default_base())
+            format!("Nothing was pushed (there is no origin remote). Review it in the review lane: `riverpup rules land` merges it into {}, `riverpup rules abandon --yes` deletes it.", p.default_base())
         });
         return Ok(());
     }
@@ -753,7 +753,7 @@ pub fn cmd_agent_setup(p: &crate::project::Project, ui: &mut dyn crate::ui::Ui, 
                 if r.pending_on_origin {
                     ui.plain(&format!("  a fix is waiting on branch '{b}' — merge its PR"));
                 } else {
-                    ui.plain(&format!("  branch '{b}' is committed locally — review it (`worktrees rules review`), then `worktrees rules land` or `worktrees rules abandon --yes`"));
+                    ui.plain(&format!("  branch '{b}' is committed locally — review it (`riverpup rules review`), then `riverpup rules land` or `riverpup rules abandon --yes`"));
                 }
             }
             if r.dirs.is_empty() {
@@ -769,7 +769,7 @@ pub fn cmd_agent_setup(p: &crate::project::Project, ui: &mut dyn crate::ui::Ui, 
             ui.header("Your skills (~/.claude/skills → ~/.agents/skills)");
             for s in &skills {
                 let st = match s.status.as_str() {
-                    "missing" => "not visible to Codex — `worktrees agent-setup link-skills`",
+                    "missing" => "not visible to Codex — `riverpup agent-setup link-skills`",
                     "conflict" => "a different skill of that name is in ~/.agents/skills — left alone",
                     _ => "ok",
                 };

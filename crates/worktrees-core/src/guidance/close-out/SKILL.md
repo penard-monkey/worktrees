@@ -116,4 +116,4 @@ Every lane has its OWN idle branch: a branch checked out in two worktrees
 leaves one of them with a stale tree that reads as the inverse of everything
 that landed. Confirm `git status` is clean, then tell the user the lane is
 ready and they can `/clear`. If the lane is not coming back, remove it
-instead (`remove_worktree`, or `worktrees rm <slug>`).
+instead (`remove_worktree`, or `riverpup rm <slug>`).

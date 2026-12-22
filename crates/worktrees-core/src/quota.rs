@@ -537,7 +537,7 @@ pub fn refusal(provider_label: &str, w: &Window, now: i64, others: &[&str], poli
         (true, Some(n), _) => format!(" (the user's limit: {n}% of a weekly window)"),
         (_, _, Grade::Provider) => format!(" ({provider_label} graded it nearly spent)"),
         (_, _, Grade::Threshold(n)) => {
-            format!(" ({n}% or more used: {provider_label} reports only the percentage, and {n}% is worktrees' line)")
+            format!(" ({n}% or more used: {provider_label} reports only the percentage, and {n}% is Riverpup's line)")
         }
     };
     format!(
@@ -876,7 +876,7 @@ mod tests {
         let ours = Window { grade: Grade::Threshold(80), ..w("5h", 85.0, "warning") };
         let msg = refusal("Kimi", &ours, 0, &[], &D, HOW);
         assert!(!msg.contains("graded it"), "{msg}");
-        assert!(msg.contains("80% or more used: Kimi reports only the percentage, and 80% is worktrees' line"), "{msg}");
+        assert!(msg.contains("80% or more used: Kimi reports only the percentage, and 80% is Riverpup's line"), "{msg}");
         assert!(msg.contains("Settings → Agent policy → Usage limits"), "{msg}");
     }
 

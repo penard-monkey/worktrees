@@ -62,7 +62,7 @@ export function CrossProjectSection({ status, onStatus, onReport, offerPending =
               <span><b>{p.name}</b> is private</span>
             </label>
           ))}
-          <div className="hint">Names come from <code>worktrees projects</code>, which can also rename them.</div>
+          <div className="hint">Names come from <code>riverpup projects</code>, which can also rename them.</div>
         </div>}
       <div className="hint">Settings file: {status.config_path}</div>
       {offerPending && onSilenceOffer && <div className="ver-actions"><button className="mcp-dismiss" onClick={onSilenceOffer}>Stop suggesting this</button></div>}

@@ -162,7 +162,7 @@ impl Reach {
                 "this session's profile turns cross-project reach off".to_string()
             })
         } else if me.is_none() {
-            Some("this repository is not a registered project, so it has no cross-project name (`worktrees projects add`)".to_string())
+            Some("this repository is not a registered project, so it has no cross-project name (`riverpup projects add`)".to_string())
         } else if me.as_ref().is_some_and(|m| m.private) {
             Some(format!("this project ('{}') is private, so it reaches no other project", me.as_ref().unwrap().name))
         } else {
@@ -242,7 +242,7 @@ impl Reach {
             // error is not an exception to §3.4.
             many => Err(format!(
                 "'{name}' is ambiguous: {} registered projects carry it. The user renames one with \
-                 `worktrees projects rename`.",
+                 `riverpup projects rename`.",
                 many.len()
             )),
         }
@@ -358,7 +358,7 @@ pub fn foreign_project(here_root: &str, reach: &Reach, registry: &Registry, name
     if project.main_root != entry.root {
         return Err(format!(
             "{}: the registered directory is no longer a repository's main checkout \
-             (`worktrees projects` lists it; the user can re-add or remove it)",
+             (`riverpup projects` lists it; the user can re-add or remove it)",
             entry.name
         ));
     }
@@ -428,11 +428,11 @@ mod tests {
         set_user_level_at(&p, Level::Full).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "ai_cmd = \"x\"\ncross_project = \"full\"\n[trust]\npi = []\n");
         // A comment block introducing the first table stays with it.
-        std::fs::write(&p, "ai_cmd = \"x\"\n\n# repos allowed to load pi resources\n# (see worktrees trust)\n[trust]\npi = []\n").unwrap();
+        std::fs::write(&p, "ai_cmd = \"x\"\n\n# repos allowed to load pi resources\n# (see riverpup trust)\n[trust]\npi = []\n").unwrap();
         set_user_level_at(&p, Level::Read).unwrap();
         assert_eq!(
             std::fs::read_to_string(&p).unwrap(),
-            "ai_cmd = \"x\"\n\ncross_project = \"read\"\n# repos allowed to load pi resources\n# (see worktrees trust)\n[trust]\npi = []\n"
+            "ai_cmd = \"x\"\n\ncross_project = \"read\"\n# repos allowed to load pi resources\n# (see riverpup trust)\n[trust]\npi = []\n"
         );
         // A broken file is refused, never rewritten.
         std::fs::write(&p, "this is = = not toml\n").unwrap();

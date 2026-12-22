@@ -148,11 +148,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await field(page).fill("!");
     check((await line(page).textContent()).startsWith("Type a shell command after"), `${name}: a bare ! asks for its command`);
     check(await page.locator('[data-testid="chat-send"]').isDisabled(), `${name}: and Send is off`);
-    await field(page).fill("! worktrees trust codex");
+    await field(page).fill("! riverpup trust codex");
     check((await line(page).textContent()).startsWith("Enter runs it in Claude’s shell"), `${name}: a ! line says it runs in Claude's shell`);
     check(await page.locator('[data-testid="chat-slash"]').count() === 0, `${name}: and opens no command menu`);
     await page.keyboard.press("Enter");
-    const shellNotice = page.locator('[data-testid="chat-notice-shell"]', { hasText: "! worktrees trust codex" });
+    const shellNotice = page.locator('[data-testid="chat-notice-shell"]', { hasText: "! riverpup trust codex" });
     await shellNotice.waitFor();
     check(await field(page).inputValue() === "", `${name}: Enter runs it: the draft clears and the command lands as a shell notice`);
     await field(page).fill("!echo a\u202Eb");

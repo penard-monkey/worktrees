@@ -91,7 +91,7 @@ export function CodexTrustSection({ status, allow }: {
               onClick={() => arm.confirm(r, () => allow(r, false))}>{arm.armed === r ? "Revoke — sure?" : "Revoke"}</button></div>
         ))}</div>
       </>}
-      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] codex. It trusts each launch only and is never written into Codex's own <code>~/.codex/config.toml</code>, so it does not reach a Codex you run by hand; turning a repo off applies at its next launch. Also: <code>worktrees trust codex [--revoke]</code>, and <code>worktrees doctor --codex</code> says what a launch would do. Only you can change this: no agent and no paired device can.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] codex. It trusts each launch only and is never written into Codex's own <code>~/.codex/config.toml</code>, so it does not reach a Codex you run by hand; turning a repo off applies at its next launch. Also: <code>riverpup trust codex [--revoke]</code>, and <code>riverpup doctor --codex</code> says what a launch would do. Only you can change this: no agent and no paired device can.</div>
     </section>
   );
 }

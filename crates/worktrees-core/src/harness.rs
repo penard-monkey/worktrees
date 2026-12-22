@@ -383,7 +383,7 @@ fn trust_retry(slug: &str, launch: &AiLaunch) -> String {
     if slug == "(main)" {
         return "launch again".to_string();
     }
-    let mut retry = format!("worktrees open {} --ai codex", shell_quote(slug));
+    let mut retry = format!("riverpup open {} --ai codex", shell_quote(slug));
     for (flag, word) in [("--model", &launch.model), ("--effort", &launch.effort)] {
         if let Some(w) = word.as_deref().filter(|w| !w.trim().is_empty()) {
             retry.push_str(&format!(" {flag} {}", shell_quote(w)));
@@ -1526,11 +1526,11 @@ mod tests {
     #[test]
     fn a_trust_retry_carries_the_model_and_effort_asked_for() {
         let mut l = AiLaunch::plain("codex");
-        assert_eq!(trust_retry("concepts", &l), "worktrees open 'concepts' --ai codex");
+        assert_eq!(trust_retry("concepts", &l), "riverpup open 'concepts' --ai codex");
         (l.model, l.effort) = (Some("astra".into()), Some("xhigh".into()));
-        assert_eq!(trust_retry("concepts", &l), "worktrees open 'concepts' --ai codex --model 'astra' --effort 'xhigh'");
+        assert_eq!(trust_retry("concepts", &l), "riverpup open 'concepts' --ai codex --model 'astra' --effort 'xhigh'");
         l.model = Some("it's".into());
-        assert_eq!(trust_retry("feat-x", &l), "worktrees open 'feat-x' --ai codex --model 'it'\\''s' --effort 'xhigh'");
+        assert_eq!(trust_retry("feat-x", &l), "riverpup open 'feat-x' --ai codex --model 'it'\\''s' --effort 'xhigh'");
         assert_eq!(trust_retry("(main)", &l), "launch again");
     }
 

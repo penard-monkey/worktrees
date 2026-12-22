@@ -299,7 +299,7 @@ assert h["place"] == "repo:(main)" and h["cmd"] == "sleep 30" and h["slots"] == 
   grep -qF "slot name \`Gate\` must be lowercase letters, digits and dashes" <<<"$output"
   run_wt slots unset
   [ "$status" -eq 1 ]
-  grep -qF "usage: worktrees slots" <<<"$output"
+  grep -qF "usage: riverpup slots" <<<"$output"
 }
 
 @test "slots set refuses a layout it cannot edit safely" {

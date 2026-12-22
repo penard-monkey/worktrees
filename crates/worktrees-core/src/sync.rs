@@ -28,10 +28,10 @@ use crate::sysclock;
 use crate::ui::{CaptureUi, Ui};
 
 const SYNC_USAGE: &str = "\
-usage: worktrees sync push   [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--json]
-       worktrees sync pull   [name] [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--install] [--json]
-       worktrees sync status [--hub PATH] [--json]
-       worktrees sync hubs   [--choose NAME|ID]... [--clear] [--json]";
+usage: riverpup sync push   [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--json]
+       riverpup sync pull   [name] [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--install] [--json]
+       riverpup sync status [--hub PATH] [--json]
+       riverpup sync hubs   [--choose NAME|ID]... [--clear] [--json]";
 
 /// The hub-side manifest a push leaves behind, so the other machine can adopt
 /// the project without registering it first.
@@ -200,7 +200,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
     if m.schema != SCHEMA {
         return Err(format!(
-            "manifest schema {} is not supported (this CLI reads {SCHEMA}) — update worktrees",
+            "manifest schema {} is not supported (this CLI reads {SCHEMA}) — update Riverpup",
             m.schema
         ));
     }
@@ -214,7 +214,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
 /// worktrees-core/Cargo.toml) — there is no serializer to call.
 fn render_manifest(m: &Manifest) -> String {
     format!(
-        "# written by `worktrees sync push` — DATA ONLY. A manifest that rode in on\n\
+        "# written by `riverpup sync push` — DATA ONLY. A manifest that rode in on\n\
          # removable media may never supply argv (ADR 0001); `hint` is printed, not run.\n\
          schema = {}\nname = {}\nlocal_root = {}\npushed_at = {}\nhost = {}\nhint = {}\n",
         m.schema,
@@ -288,7 +288,7 @@ fn pushed_from(m: &Manifest) -> &str {
 pub fn hub_copy_refusal(root: &Path) -> Option<String> {
     hub_copy_of(root).map(|m| {
         format!(
-            "this is a hub copy (pushed from {}) — run worktrees at the native path: {}",
+            "this is a hub copy (pushed from {}) — run Riverpup at the native path: {}",
             pushed_from(&m),
             m.local_root
         )
@@ -1236,7 +1236,7 @@ fn resolve_ctx(
                 return Err(format!("bad project name '{n}'"));
             }
             let m = read_manifest(&hub.join(&n).join(MANIFEST)).map_err(|e| {
-                format!("{e}\n(no push for '{n}' on this hub? run `worktrees sync push` there first)")
+                format!("{e}\n(no push for '{n}' on this hub? run `riverpup sync push` there first)")
             })?;
             (n, PathBuf::from(&m.local_root), true)
         }
@@ -1262,7 +1262,7 @@ fn resolve_ctx(
     let manifest = if dir == SyncDirection::Pull {
         if !manifest_path.is_file() {
             return Err(format!(
-                "hub has no push for '{name}' at {} — run `worktrees sync push` on the other Mac first",
+                "hub has no push for '{name}' at {} — run `riverpup sync push` on the other Mac first",
                 hub_proj.display()
             ));
         }
@@ -1446,7 +1446,7 @@ fn sync_one(ui: &mut dyn Ui, dir: SyncDirection, opts: &Opts) -> Result<i32, Str
                 // Named in the ERROR too: under --json the prose above is
                 // suppressed, and stderr is the one stream the JSON line is not on.
                 ui.error(&format!(
-                    "refusing to pull with --yes while {} is live — close the session(s) (worktrees close <name>) or run without --yes and answer the prompt.",
+                    "refusing to pull with --yes while {} is live — close the session(s) (riverpup close <name>) or run without --yes and answer the prompt.",
                     live.join(", ")
                 ));
                 return Ok(crate::diag::EXIT_NEEDS_CONFIRM);
@@ -1513,7 +1513,7 @@ fn sync_one(ui: &mut dyn Ui, dir: SyncDirection, opts: &Opts) -> Result<i32, Str
     match dir {
         SyncDirection::Push => {
             if !json {
-                ui.info("push complete — eject the hub, plug it into the other Mac, then: worktrees sync pull --install");
+                ui.info("push complete — eject the hub, plug it into the other Mac, then: riverpup sync pull --install");
             }
         }
         // `--install` still RUNS under --json (it is the point of the flag); only
@@ -1775,7 +1775,7 @@ pub fn skipped_files_finding(root: &Path, extra_excludes: &[String]) -> Option<F
     Some(Finding::warn(
         Code::SyncSkippedFiles,
         format!(
-            "{} tracked file(s) are missing from the working tree because a sync transfer skips them (excluded as rebuildable bulk): {shown}{tail} — nothing is lost, the blobs are in .git; any `worktrees sync push` or `worktrees sync pull` of this project restores them.",
+            "{} tracked file(s) are missing from the working tree because a sync transfer skips them (excluded as rebuildable bulk): {shown}{tail} — nothing is lost, the blobs are in .git; any `riverpup sync push` or `riverpup sync pull` of this project restores them.",
             hits.len()
         ),
     ))

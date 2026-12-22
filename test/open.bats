@@ -363,7 +363,7 @@ claude_has_run() {
   lacks "$OPENER" "$(tmux_pane0_cmd repo-feat-pw)"
   has "this lane has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" "$output"
   # this open STARTS the session, so the re-brief it names closes that first
-  has "to re-brief it: \`worktrees close feat-pw\`, then \`worktrees open feat-pw --brief <file>\`" "$output"
+  has "to re-brief it: \`riverpup close feat-pw\`, then \`riverpup open feat-pw --brief <file>\`" "$output"
 }
 
 @test "open: no re-brief warning when the opener is sent, when resuming, or on a live session" {
@@ -423,7 +423,7 @@ claude_has_run() {
   run_wt open feat-live --brief "$BATS_TEST_TMPDIR/brief.md" --no-attach
   [ "$status" -eq 1 ]
   has "tmux session 'repo-feat-live' is already running in 'feat-live'" "$output"
-  has "worktrees close feat-live" "$output"
+  has "riverpup close feat-live" "$output"
   # nothing changed: the file still says what the running agent was told,
   # and its session was neither killed nor replaced
   [ "$(cat "$REPO/.worktrees/feat-live/.planning/brief.md")" = "old task" ]
@@ -478,7 +478,7 @@ claude_has_run() {
   [ "$status" -eq 0 ]
   [ "$(cat "$REPO/.worktrees/feat-nl/.planning/brief.md")" = "do x" ]
   has "already running here, so its agent was not told to read it" "$output"
-  has "worktrees close feat-nl" "$output"
+  has "riverpup close feat-nl" "$output"
 }
 
 @test "open --brief-file: an alias of open --brief, from a file and from stdin" {

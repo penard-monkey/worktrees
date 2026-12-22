@@ -237,7 +237,7 @@ EOF
   [ "$status" -eq 0 ]
   local k="$REPO/.worktrees/feat-x/.kimi-code"
   head -1 "$k/AGENTS.md" | grep -qF '<!-- written by worktrees for this place'
-  grep -qF 'Managed by worktrees' "$k/AGENTS.md"
+  grep -qF 'Managed by Riverpup' "$k/AGENTS.md"
   grep -qx 'name: worktrees' "$k/skills/worktrees/SKILL.md"
   [ -f "$k/skills/worktrees/.worktrees" ]
   [ -z "$(git -C "$REPO/.worktrees/feat-x" status --porcelain)" ]

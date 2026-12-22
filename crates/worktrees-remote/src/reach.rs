@@ -123,7 +123,7 @@ impl ReachError {
         match self {
             ReachError::Pipe(e) => e.to_string(),
             ReachError::NotFound { host, addr, first, lan } => {
-                let code = format!("On {host}, `worktrees serve remote status` shows its address code.");
+                let code = format!("On {host}, `riverpup serve remote status` shows its address code.");
                 match lan {
                     Lan::Looked(_) => format!("Not found at {addr}, and not on the LAN. {code}"),
                     Lan::NoId => format!(
