@@ -240,7 +240,7 @@ export function GuardSection({ status, onStatus, onReport }: GuidanceProps) {
       <div className="hint">The guard refuses those two commands and tells Claude to use a lane. An agent moving its own lane to another branch is never refused. Switching it off applies to the next command. Off by default.</div>
       {!status.settings.enabled && <div className="hint" data-testid="guard-needs-guidance">The guard rides in the agent guidance, which is off: turn it on under Guidance first.</div>}
       {status.settings.guard && !status.guard_available && <div className="hint" data-testid="guard-unavailable">
-        The guard needs the Worktrees CLI, and none on your PATH has it (missing, or older than this app). Until you install or update it under Updates, Claude gets the skill without the guard.</div>}
+        The guard needs the worktrees CLI, and none on your PATH has it (missing, or older than this app). Until you install or update it under Updates, Claude gets the skill without the guard.</div>}
     </>}
   </section>;
 }

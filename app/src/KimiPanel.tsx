@@ -45,7 +45,7 @@ const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
   mutations: "Connected — kimi workers can report, wait for and message other lanes, and create or close lanes.",
   "read-only": "Connected with read-only tools.",
   off: "Not connected to kimi.",
-  "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
+  "cli-missing": "Install the worktrees CLI first (Settings → Updates).",
   "kimi-missing": "kimi is not installed.",
 };
 

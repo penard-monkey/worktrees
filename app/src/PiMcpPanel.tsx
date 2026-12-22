@@ -26,7 +26,7 @@ const VERDICT: Record<PiMcpStatus["state"], string> = {
   foreign: "Another server uses the worktrees name in pi's config. Riverpup leaves it untouched.",
   unreadable: "pi's mcp.json is not valid JSON — pi cannot read it either. Fix it by hand, then come back.",
   absent: "Not connected to pi.",
-  "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
+  "cli-missing": "Install the worktrees CLI first (Settings → Updates).",
   "pi-missing": "pi is not installed.",
 };
 

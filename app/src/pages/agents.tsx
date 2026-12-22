@@ -30,7 +30,7 @@ export function agentSetupLabel(state: string | null): string {
     absent: "Not connected",
     stale: "Needs repair",
     foreign: "Name in use",
-    "cli-missing": "Worktrees CLI missing",
+    "cli-missing": "No worktrees CLI",
     disabled: "Disabled in pi",
     unreadable: "Config unreadable",
     "pi-missing": "pi not installed",
@@ -40,7 +40,7 @@ export function agentSetupLabel(state: string | null): string {
     "kimi-mutations": "Connected",
     "kimi-read-only": "Connected (read only)",
     "kimi-off": "Not connected",
-    "kimi-cli-missing": "Worktrees CLI missing",
+    "kimi-cli-missing": "No worktrees CLI",
     "kimi-kimi-missing": "kimi not installed",
   } as Record<string, string>)[state] ?? state;
 }
