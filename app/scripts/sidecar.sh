@@ -206,8 +206,10 @@ unpack() {
       command -v readelf >/dev/null 2>&1 || die "readelf not found (binutils)"
       command -v unsquashfs >/dev/null 2>&1 || die "unsquashfs not found (squashfs-tools)"
       off="$(appimage_offset "$pkg")"
+      # -no-xattrs: an extended attribute the host cannot set (security.selinux
+      # inside Docker) fails the whole unpack, and the check reads no xattr.
       [ -n "$off" ] || die "${pkg##*/} has no ELF runtime header — not an AppImage"
-      unsquashfs -n -d "$dest" -o "$off" "$pkg" >/dev/null \
+      unsquashfs -n -no-xattrs -d "$dest" -o "$off" "$pkg" >/dev/null \
         || die "cannot unpack the squashfs in ${pkg##*/} (offset $off)"
       ;;
     *.deb)
