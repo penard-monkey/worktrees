@@ -201,26 +201,28 @@ impl WebAccess {
         }
         let mut saved = self.saved()?;
         let mut live = self.live.lock().unwrap();
-        let port = match live.as_ref() {
-            Some(l) => l.bound.port,
-            None => saved.port,
-        };
-        let bound = match live.take() {
-            Some(l) if l.bound.port == port => l.bound,
-            _ => listener::bind(self.clone(), port, &self.rt).or_else(|e| {
+        // What serves now is left alone until the new mapping is in place. A
+        // refused change (a port Serve gives to something else) used to drop
+        // the running listener on its way out, leaving Serve mapped to a dead
+        // port that `off` then no longer removed (2026-12-21).
+        let kept = live.as_ref().map(|l| l.bound.port);
+        let fresh = match kept {
+            Some(_) => None,
+            None => Some(listener::bind(self.clone(), saved.port, &self.rt).or_else(|e| {
                 // A port someone else took while we were off: a new one, and
                 // Serve's mapping follows it.
-                if port != 0 {
+                if saved.port != 0 {
                     listener::bind(self.clone(), 0, &self.rt)
                 } else {
                     Err(e)
                 }
-            })?,
+            })?),
         };
+        let target = kept.or(fresh.as_ref().map(|b| b.port)).unwrap_or_default();
         let maps = self.tailnet.serve_status()?;
-        match tailscale::port_use(&maps, https_port, bound.port) {
+        match tailscale::port_use(&maps, https_port, target) {
             PortUse::Ours => {}
-            PortUse::Free => self.tailnet.serve_on(https_port, bound.port)?,
+            PortUse::Free => self.tailnet.serve_on(https_port, target)?,
             PortUse::Taken(why) => {
                 // Ours from an earlier port of this serve's? Only replace a
                 // mapping to the port this file named, never anyone else's.
@@ -230,17 +232,29 @@ impl WebAccess {
                     return Err(why);
                 }
                 self.tailnet.serve_off(https_port)?;
-                self.tailnet.serve_on(https_port, bound.port)?;
+                self.tailnet.serve_on(https_port, target)?;
+            }
+        }
+        // A move to another HTTPS port: the old one's mapping goes, when ours.
+        if let Some(old) = live.as_ref().map(|l| l.https_port).filter(|p| *p != https_port) {
+            if tailscale::port_use(&maps, old, target) == PortUse::Ours {
+                if let Err(e) = self.tailnet.serve_off(old) {
+                    warn(&format!("serve: web access: removing Tailscale Serve's mapping of port {old}: {e}"));
+                }
             }
         }
         let changed_login = saved.login.as_deref() != Some(login);
-        saved = Saved { version: file::VERSION, on: true, port: bound.port, https_port, login: Some(login.to_string()) };
+        saved = Saved { version: file::VERSION, on: true, port: target, https_port, login: Some(login.to_string()) };
         file::write(&self.dir, &saved)?;
         if changed_login {
             self.web.lock().unwrap().end_sessions(None);
         }
-        info(&format!("serve: web access serving https://{name}{} → 127.0.0.1:{} for {login}", port_suffix(https_port), bound.port));
-        self.audit.web("serving", json!({ "name": name, "https_port": https_port, "port": bound.port, "login": login, "login_changed": changed_login }));
+        info(&format!("serve: web access serving https://{name}{} → 127.0.0.1:{target} for {login}", port_suffix(https_port)));
+        self.audit.web("serving", json!({ "name": name, "https_port": https_port, "port": target, "login": login, "login_changed": changed_login }));
+        let bound = match fresh {
+            Some(b) => b,
+            None => live.take().expect("a kept listener").bound,
+        };
         *live = Some(Live { bound, name, https_port, login: login.to_string(), own_ips: st.ips.clone() });
         *self.error.lock().unwrap() = None;
         Ok(())
@@ -731,5 +745,90 @@ mod tests {
         for name in STEPUP_EXEMPT {
             assert_eq!(dispatch::exposure(name), Some(Exposure::HostConsole), "{name}");
         }
+    }
+
+    /// A tailnet whose Serve mappings live in memory.
+    struct Scripted {
+        maps: Mutex<Vec<tailscale::Mapping>>,
+    }
+
+    impl Tailnet for Scripted {
+        fn status(&self) -> Result<tailscale::Status, String> {
+            Ok(tailscale::Status {
+                backend: "Running".into(),
+                dns_name: Some("host.tail0.ts.net".into()),
+                ips: vec!["100.64.0.1".parse().unwrap()],
+                tagged: true,
+                cert_domains: vec!["host.tail0.ts.net".into()],
+                logins: vec!["owner@example.com".into()],
+            })
+        }
+        fn whois(&self, _: IpAddr) -> Result<Whois, String> {
+            Err("not scripted".into())
+        }
+        fn serve_status(&self) -> Result<Vec<tailscale::Mapping>, String> {
+            Ok(self.maps.lock().unwrap().clone())
+        }
+        fn serve_on(&self, https_port: u16, target_port: u16) -> Result<(), String> {
+            let mut m = self.maps.lock().unwrap();
+            m.retain(|x| x.https_port != https_port);
+            m.push(tailscale::Mapping { https_port, proxy: Some(format!("http://127.0.0.1:{target_port}")), other: false });
+            Ok(())
+        }
+        fn serve_off(&self, https_port: u16) -> Result<(), String> {
+            self.maps.lock().unwrap().retain(|x| x.https_port != https_port);
+            Ok(())
+        }
+    }
+
+    fn mapped(t: &Scripted, https_port: u16) -> Option<String> {
+        t.maps.lock().unwrap().iter().find(|m| m.https_port == https_port).and_then(|m| m.proxy.clone())
+    }
+
+    #[test]
+    fn a_refused_port_change_keeps_what_serves_and_off_still_unmaps_it() {
+        let dir = std::env::temp_dir().join(format!("wt-web-ports-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        struct Quiet;
+        impl worktrees_api::Host for Quiet {
+            fn emit(&self, _: &str, _: Value) {}
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ctx = Ctx::new(dir.clone(), Arc::new(Quiet));
+        let (audit, _) = Audit::open(&dir, None, super::super::audit::Fleet::none());
+        let t = Arc::new(Scripted { maps: Mutex::new(vec![]) });
+        let w = WebAccess::new(dir.clone(), ctx, Arc::new(Clients::default()), audit, t.clone(), rt.handle().clone());
+        let owner = || "owner@example.com".to_string();
+
+        w.enable(owner(), Some(8471)).unwrap();
+        let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;
+        let ours = format!("http://127.0.0.1:{port}");
+        assert_eq!(mapped(&t, 8471).as_deref(), Some(ours.as_str()));
+
+        // 8472 belongs to someone else: refused, and nothing that served moved.
+        t.maps.lock().unwrap().push(tailscale::Mapping { https_port: 8472, proxy: Some("http://127.0.0.1:9".into()), other: false });
+        let e = w.enable(owner(), Some(8472)).unwrap_err();
+        assert!(e.contains("8472"), "{e}");
+        assert_eq!(w.live.lock().unwrap().as_ref().map(|l| (l.bound.port, l.https_port)), Some((port, 8471)), "the running listener was dropped");
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok(), "the listener stopped accepting");
+        assert_eq!(mapped(&t, 8471).as_deref(), Some(ours.as_str()));
+        assert_eq!(mapped(&t, 8472).as_deref(), Some("http://127.0.0.1:9"), "someone else's mapping was touched");
+        assert_eq!(file::read(&dir).unwrap().unwrap().https_port, 8471);
+
+        // Off removes our mapping, and only ours.
+        w.disable().unwrap();
+        assert_eq!(mapped(&t, 8471), None, "off left Serve mapped to a dead port");
+        assert_eq!(mapped(&t, 8472).as_deref(), Some("http://127.0.0.1:9"));
+
+        // A move to a free port takes the old port's mapping with it.
+        w.enable(owner(), Some(8471)).unwrap();
+        w.enable(owner(), Some(8473)).unwrap();
+        let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;
+        assert_eq!(mapped(&t, 8473), Some(format!("http://127.0.0.1:{port}")));
+        assert_eq!(mapped(&t, 8471), None, "the old port's mapping stayed");
+        w.disable().unwrap();
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
