@@ -647,6 +647,8 @@ struct Old {
     command: String,
     args: Vec<String>,
     extra: Vec<String>,
+    /// Every variable as found, the provider's included: what the restore
+    /// line puts back.
     env: Vec<(String, String)>,
 }
 
@@ -669,10 +671,9 @@ fn claude_old(entry: &serde_json::Value) -> Old {
     let mut env = Vec::new();
     if let Some(e) = entry.get("env").and_then(|e| e.as_object()) {
         for (k, v) in e {
-            if k == PROVIDER_VAR || *k == crate::envname::legacy(PROVIDER_VAR) {
-                continue;
+            if k != PROVIDER_VAR && *k != crate::envname::legacy(PROVIDER_VAR) {
+                extra.push(format!("env.{k}"));
             }
-            extra.push(format!("env.{k}"));
             env.push((k.clone(), v.as_str().unwrap_or("").to_string()));
         }
     }
@@ -686,10 +687,22 @@ fn quote_all(words: &[String]) -> String {
     words.iter().map(|w| if plain(w) { w.clone() } else { crate::profile::shell_quote(w) }).collect::<Vec<_>>().join(" ")
 }
 
+fn env_words(words: &mut Vec<String>, env: &[(String, String)]) {
+    for (k, v) in env {
+        words.push("--env".into());
+        words.push(format!("{k}={v}"));
+    }
+}
+
 /// Plan the three harnesses. `riverpup_bin` is the program the new entries
 /// run.
 pub fn plan_mcp(paths: &Paths) -> Vec<McpRow> {
-    vec![plan_claude(paths), plan_codex(paths), plan_pi(paths)]
+    let mut rows = vec![plan_claude(paths), plan_codex(paths), plan_pi(paths)];
+    // An entry left alone needs no way back, and its variables may be secrets.
+    for r in rows.iter_mut().filter(|r| r.state != McpState::Replace) {
+        r.restore = None;
+    }
+    rows
 }
 
 fn row(harness: Harness, config: &Path, state: McpState) -> McpRow {
@@ -713,10 +726,7 @@ fn plan_claude(paths: &Paths) -> McpRow {
     let old = claude_old(entry);
     let mut r = row(h, &paths.claude_json, McpState::Replace);
     let mut words = vec!["claude".into(), "mcp".into(), "add".into(), "-s".into(), "user".into(), WORKTREES_SERVER_KEY.into()];
-    for (k, v) in &old.env {
-        words.push("--env".into());
-        words.push(format!("{k}={v}"));
-    }
+    env_words(&mut words, &old.env);
     words.push("--".into());
     words.push(old.command.clone());
     words.extend(old.args.iter().cloned());
@@ -751,9 +761,17 @@ fn plan_codex(paths: &Paths) -> McpRow {
     let Some(e) = crate::codexmcp::entry_in(&root, WORKTREES_SERVER_KEY) else {
         return row(h, &paths.codex_config, McpState::None);
     };
-    let old = Old { command: e.command.clone(), args: e.args.clone(), extra: e.extra.clone(), env: Vec::new() };
+    let env = root
+        .get("mcp_servers")
+        .and_then(|s| s.get(WORKTREES_SERVER_KEY)?.get("env")?.as_table())
+        .map(|t| t.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
+        .unwrap_or_default();
+    let old = Old { command: e.command.clone(), args: e.args.clone(), extra: e.extra.clone(), env };
     let mut r = row(h, &paths.codex_config, McpState::Replace);
-    let mut words = vec!["codex".into(), "mcp".into(), "add".into(), WORKTREES_SERVER_KEY.into(), "--env".into(), "WORKTREES_MCP_PROVIDER=codex".into(), "--".into(), old.command.clone()];
+    let mut words = vec!["codex".into(), "mcp".into(), "add".into(), WORKTREES_SERVER_KEY.into()];
+    env_words(&mut words, &old.env);
+    words.push("--".into());
+    words.push(old.command.clone());
     words.extend(old.args.iter().cloned());
     r.restore = Some(quote_all(&words));
     r.mutations = e.mutations;
@@ -782,9 +800,15 @@ fn plan_pi(paths: &Paths) -> McpRow {
         return row(h, &paths.pi_config, McpState::Kept("cannot parse it".into()));
     };
     let Some(e) = found else { return row(h, &paths.pi_config, McpState::None) };
-    let old = Old { command: e.command.clone(), args: e.args.clone(), extra: e.extra.clone(), env: Vec::new() };
+    let env = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| Some(v.get("mcpServers")?.get(WORKTREES_SERVER_KEY)?.get("env")?.as_object()?.clone()))
+        .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
+        .unwrap_or_default();
+    let old = Old { command: e.command.clone(), args: e.args.clone(), extra: e.extra.clone(), env };
     let mut r = row(h, &paths.pi_config, McpState::Replace);
-    let mut words = vec!["pi".into(), "mcp".into(), "add".into(), WORKTREES_SERVER_KEY.into(), "--env".into(), "WORKTREES_MCP_PROVIDER=pi".into()];
+    let mut words = vec!["pi".into(), "mcp".into(), "add".into(), WORKTREES_SERVER_KEY.into()];
+    env_words(&mut words, &old.env);
     if let Some(x) = &e.exposure {
         words.push("--exposure".into());
         words.push(x.clone());
@@ -1553,6 +1577,41 @@ mod tests {
         assert!(restore.starts_with("codex mcp add worktrees "), "{restore}");
         assert_eq!(restore, "codex mcp add worktrees --env WORKTREES_MCP_PROVIDER=codex -- /u/.local/bin/worktrees mcp");
         assert_eq!(rows[2].state, McpState::Kept("it runs `/opt/other`, not Worktrees' server".into()));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_restore_line_is_the_entry_as_it_was_found() {
+        let root = tmp("restore");
+        let p = paths_in(&root);
+        let lines = |rows: &[McpRow]| rows.iter().map(|r| r.restore.clone().unwrap_or_default()).collect::<Vec<_>>();
+        // As a plain `<harness> mcp add worktrees -- …` writes them: no env.
+        put(&p.claude_json, r#"{"mcpServers":{"worktrees":{"type":"stdio","command":"/b/worktrees","args":["mcp","--mutations"],"env":{}}}}"#);
+        put(&p.codex_config, "[mcp_servers.worktrees]\ncommand = \"/b/worktrees\"\nargs = [\"mcp\", \"--mutations\"]\n");
+        put(&p.pi_config, r#"{"mcpServers":{"worktrees":{"command":"/b/worktrees","args":["mcp"]}}}"#);
+        assert_eq!(
+            lines(&plan_mcp(&p)),
+            [
+                "claude mcp add -s user worktrees -- /b/worktrees mcp --mutations",
+                "codex mcp add worktrees -- /b/worktrees mcp --mutations",
+                "pi mcp add worktrees -- /b/worktrees mcp",
+            ]
+        );
+        // With the provider's variable, under either name, it is put back.
+        put(&p.claude_json, r#"{"mcpServers":{"worktrees":{"command":"/b/worktrees","args":["mcp"],"env":{"WORKTREES_MCP_PROVIDER":"claude"}}}}"#);
+        put(&p.codex_config, "[mcp_servers.worktrees]\ncommand = \"/b/worktrees\"\nargs = [\"mcp\"]\nenv = { RIVERPUP_MCP_PROVIDER = \"codex\" }\n");
+        put(&p.pi_config, r#"{"mcpServers":{"worktrees":{"command":"/b/worktrees","args":["mcp"],"env":{"WORKTREES_MCP_PROVIDER":"pi"},"exposure":"direct"}}}"#);
+        assert_eq!(
+            lines(&plan_mcp(&p)),
+            [
+                "claude mcp add -s user worktrees --env WORKTREES_MCP_PROVIDER=claude -- /b/worktrees mcp",
+                "codex mcp add worktrees --env RIVERPUP_MCP_PROVIDER=codex -- /b/worktrees mcp",
+                "pi mcp add worktrees --env WORKTREES_MCP_PROVIDER=pi --exposure direct -- /b/worktrees mcp",
+            ]
+        );
+        // One left alone prints no line, so no secret of its env.
+        put(&p.codex_config, "[mcp_servers.worktrees]\ncommand = \"/b/worktrees\"\nargs = [\"mcp\"]\nenv = { TOKEN = \"s\" }\n");
+        assert_eq!(plan_mcp(&p)[1].restore, None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
