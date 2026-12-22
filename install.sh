@@ -18,7 +18,7 @@
 #   install.sh --with-app                same as WORKTREES_INSTALL_APP=1
 #   install.sh --uninstall               remove the installed binary (only that)
 #
-# Requirements: curl, git >= 2.23 and tmux. tmux is NOT optional — a place is a
+# Requirements: curl, git >= 2.23 and tmux. tmux is NOT optional — a lane is a
 # tmux session, so the installer stops if it is missing: on macOS it offers to
 # run `brew install tmux` (when a terminal is attached to ask on); on Linux it
 # prints your distribution's install command and exits without running anything.
@@ -62,7 +62,7 @@ detect_triple() {  # Rust target triple for this host, or "" if unknown
   esac
 }
 
-# Called ONLY when tmux is absent. tmux is a hard requirement (a place IS a tmux
+# Called ONLY when tmux is absent. tmux is a hard requirement (a lane IS a tmux
 # session: 'open' needs it, 'new' degrades), so this never returns unless tmux is
 # on PATH afterwards — every other branch exits 1.
 require_tmux() {
@@ -157,14 +157,29 @@ install_app_linux() {  # $1 version  $2 release download url  $3 tmp dir
 
   # The icon comes out of the AppImage itself. `--appimage-extract` runs the
   # AppImage's runtime (no FUSE needed for it) — the program just installed.
-  # Best effort: without it the entry still launches, with a generic icon.
-  local data="${XDG_DATA_HOME:-$HOME/.local/share}" icon=""
-  if ( cd "$tmp" && "$app" --appimage-extract 'usr/share/icons/hicolor/128x128/apps/*.png' ) >/dev/null 2>&1; then
-    icon="$(find "$tmp/squashfs-root/usr/share/icons/hicolor/128x128/apps" -name '*.png' 2>/dev/null | head -n 1)"
-  fi
-  if [ -n "$icon" ]; then
-    mkdir -p "$data/icons/hicolor/128x128/apps"
-    cp "$icon" "$data/icons/hicolor/128x128/apps/worktrees.png"
+  # Every size this script ever wrote is removed first, so an older build's
+  # icon never outlives the update: either the new one is installed, or the
+  # entry falls back to a generic icon. The 256 px one is the bundle's
+  # 128x128@2x (tauri files it under `256x256@2`).
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}" icon="" size=""
+  local hicolor="$data/icons/hicolor"
+  for size in 128x128 256x256; do
+    rm -f "$hicolor/$size/apps/worktrees.png"
+  done
+  for size in 128x128 256x256@2; do
+    icon=""
+    if ( cd "$tmp" && "$app" --appimage-extract "usr/share/icons/hicolor/$size/apps/*.png" ) >/dev/null 2>&1; then
+      icon="$(find "$tmp/squashfs-root/usr/share/icons/hicolor/$size/apps" -name '*.png' 2>/dev/null | head -n 1)"
+    fi
+    if [ -n "$icon" ]; then
+      mkdir -p "$hicolor/${size%@2}/apps"
+      cp -f "$icon" "$hicolor/${size%@2}/apps/worktrees.png"
+    fi
+  done
+  # The theme's cache would keep serving the old picture until it is rebuilt.
+  touch "$hicolor" 2>/dev/null || true
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f "$hicolor" >/dev/null 2>&1 || true
   fi
   mkdir -p "$data/applications"
   # StartupWMClass is the GUI binary's name (tauri.linux.conf.json's
@@ -172,8 +187,8 @@ install_app_linux() {  # $1 version  $2 release download url  $3 tmp dir
   cat > "$data/applications/worktrees.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=worktrees
-Comment=worktrees — one place per branch (desktop app)
+Name=Riverpup
+Comment=Riverpup — a lane for every work stream (desktop app)
 Exec="$app"
 Icon=worktrees
 Terminal=false

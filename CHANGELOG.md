@@ -15,7 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - A place is now a **lane**, and what the docs called a lane is now a **worker**: one agent run on one brief in a lane. `(main)` is a lane that never has a worker. When a worker creates a lane, that lane is a **nest**. In the app, worktree becomes lane, harness becomes agent CLI, provider becomes agent, and subscription plan becomes usage. Git terms, pi providers, planning, commands and tool names stay the same.
 - **Agents that run workers subscribe at the right moment and stop repeating themselves.** The `worktrees` skill, the always-on rule, `(main)`'s MCP instructions and a Claude worker's launch result now say to subscribe with `notify_when_idle` after giving the worker work, because a subscription to a worker that is already idle fires at once. They also say to answer a notice that changes nothing in one line or none, and to ask a pending question once instead of with every notice.
-- **The desktop app is now called Riverpup.** The new Stillwater icon shows a river otter pup peeking over a wave. The window, Settings, menus and feedback form use the new name. The command is still `worktrees`, and existing projects and settings stay in place.
+- **The desktop app is now called Riverpup.** The new Stillwater icon shows a river otter pup peeking over a wave. The window, Settings, menus and feedback form use the new name. On Linux, the menu entry is called Riverpup too, in the .deb, the AppImage and the entry `install.sh --with-app` writes; that installer now replaces the old icon instead of leaving it beside the new one. The command is still `worktrees`, and existing projects and settings stay in place.
 
 ### Fixed
 
