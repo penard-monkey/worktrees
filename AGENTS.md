@@ -1,7 +1,7 @@
 # worktrees — working notes for Claude
 
 One git worktree per branch, one tmux session per worktree. A worktree is a
-durable PLACE; a branch is work that flows through it. Full design docs:
+durable LANE; a branch is work that flows through it. Full design docs:
 DESIGN.md (app), MIGRATION.md (bash→Rust history).
 
 ## Architecture
@@ -39,7 +39,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `latest.json` would be installed by Worktrees 0.62.0 over `worktrees.app`.
   Wire and crypto names (`EXPORTER-worktrees-*`, `_worktrees._tcp`,
   `worktrees-pair:v1`) and the rules markers never change.
-- **Agents (since #183): project → place = a WORKSTREAM → agent = a claude
+- **Agents (since #183): project → lane = a WORKSTREAM → agent = a claude
   session launched against a brief.** The brief is `.planning/brief.md` in
   the worktree (`ops::BRIEF_PATH`); claude opens on the fixed
   `ops::BRIEF_OPENER` and NEVER receives the brief via argv. Pane-0 claude
@@ -53,24 +53,24 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `worktrees_mcp_mutations` or its injected server is read-only.
   Across PROVIDERS the bus is the MCP message log (`worktrees_core::messages`,
   in the git common dir; `report`/`messages`/`wait`, `from` derived from the
-  server's own place) — Claude↔Claude still uses Claude's own messaging, and
+  server's own lane) — Claude↔Claude still uses Claude's own messaging, and
   Codex activity for `place_status`/`wait` and the nav dots comes from ONE
   derivation, `worktrees_core::activity`.
-  **Re-briefing an existing place needs `open --brief` (MCP `open_place`
+  **Re-briefing an existing lane needs `open --brief` (MCP `open_place`
   with `brief`); a plain `open` never re-sends the opener.** The opener goes
-  out on a harness's FIRST launch in a place (`Adapter::never_launched`: it
+  out on a harness's FIRST launch in a lane (`Adapter::never_launched`: it
   exists for a `new --brief` whose launch was refused), so rewriting
   `.planning/brief.md` and reopening started four lanes blank for an hour on
   2026-10-22, while every surface showed the brief as their plan. `open` now
   warns in that case (`ops::opener_plan`). A re-brief refuses a live session
   and writes nothing, because the opener reaches only a session the launch
   CREATES (`ops::session_to_reuse`): close it, or message the agent.
-  **A `new` that REUSES a place without `--brief` takes `open`'s rule too**
+  **A `new` that REUSES a lane without `--brief` takes `open`'s rule too**
   (`ops::plan_opener`): that is the MCP `create_worktree` retry with `force`
   that a refused launch prescribes, and until 2026-11-05 it set the opener
   only for `--brief`, so the forced retry started Claude blank on the brief
   the refused call had just written.
-  **No agent types into Claude:** MCP `send` refuses a Claude place and names
+  **No agent types into Claude:** MCP `send` refuses a Claude lane and names
   its session for `SendMessage` (`harness::Claude::send`). **The one
   exception is serve's `agent_send`** (iOS MVP S8), decided by the user on
   2026-10-23 so a phone's "send a line" reaches every harness one way. It
@@ -195,7 +195,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   capture). Only while the poll sees the chat idle (not busy, no prompt, no
   fold), with the Workspace chats beta on (`beta_workspace_chats`, read from
   `ui-state.json`, never written), once per batch of unread messages, at most
-  one try per chat per `WAKE_GAP_MS` (60 s), and only for a PLACE's message:
+  one try per chat per `WAKE_GAP_MS` (60 s), and only for a LANE's message:
   another chat's waits in the count, so chats can never wake each other in a
   chain. Each line is an audit record (`Audit::wake`: ids, count, length and
   hash), and nothing reaches a paired device. Do not widen it: no person's
@@ -204,7 +204,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `worktrees_api::ideawake`): the same kind of fixed line
   (`workspacewake::line_for("conversation", …)`: a count and the senders'
   addresses, never a word of a message), typed into an idle idea conversation
-  when a PLACE's report lands in its inbox (`worktrees_core::ideainbox`, in
+  when a LANE's report lands in its inbox (`worktrees_core::ideainbox`, in
   the workspaces engine half, which the conversation's file tools cannot
   read). It goes through `agents::wake_at`'s same lock, prompt and
   empty-composer checks, only with the Ideas beta on (`beta_ideas`, read,
@@ -212,8 +212,8 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `WAKE_GAP_MS`. A chat's or another conversation's message waits in the count
   and never wakes it. Each line is an audit record (`Audit::idea_wake`, kind
   `idea`: ids, count, length and hash), and nothing reaches a paired device.
-  The engine wakes no place but a project's `(main)` (below), whose wake
-  only a place of its own project triggers, and a chat cannot write to an idea
+  The engine wakes no lane but a project's `(main)` (below), whose wake
+  only a lane of its own project triggers, and a chat cannot write to an idea
   inbox, so a chain the engine alone drives is at most lane → `(main)` →
   conversation → chat. Do not widen either. **The third is the `(main)`
   wake** (the owner's yes of 2026-12-15, `fix/wake-main-for-lanes`,
@@ -225,7 +225,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   there (`agents::main_wake`), through `agents::wake_at`'s same lock, prompt
   and empty-composer checks and `turn_shown` Idle on that capture. `wake_at`
   refuses any lane but a Claude (`ERR_WAKE_NOT_CLAUDE`), for all three. Two
-  triggers, no others: an unread message to `(main)` from a place of THIS
+  triggers, no others: an unread message to `(main)` from a lane of THIS
   project (`mainwake::wakes_for`: a bare slug; a message from `(main)`,
   another project, a chat, an idea conversation or auto-clean waits in the
   count), and the unreported finish of a Codex, pi or kimi lane whose reports
@@ -239,7 +239,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   Agents), once per batch, at most one try per project per `WAKE_GAP_MS`.
   Each line is an audit record (`Audit::main_wake`, kind `main`: the repo,
   count, length and hash), and nothing reaches a paired device. It works only
-  while serve runs. Do not widen it: no other place, no other harness, no
+  while serve runs. Do not widen it: no other lane, no other harness, no
   other trigger, never a word of what a lane wrote. **So a transcript's newest user
   line is not always the person's.** Anything that reads "what the person
   asked" from one excludes, besides a turn with `turns::Turn.notice`
@@ -291,7 +291,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   until then the chat hides the turn by id from `restored`. A QUEUED message
   is not put back: Esc submits it as the next turn.
 
-- **A place's session is `Project::live_session_in`'s, everywhere**: the
+- **A lane's session is `Project::live_session_in`'s, everywhere**: the
   canonical name, else the session adopted by pane cwd. `close`/`rm`/`doctor`
   (`ops::live_session`), the snapshot (`place_json`) and the agent rows
   (`agents::live_agent_sessions`) all call it. The rows once looked up the
@@ -303,7 +303,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   (`worktrees_core::adopt`, the rule is in `moved_renames`' doc) and repair
   its worktrees' git links. The rename is needed despite adoption because the
   provider sidecars are found by the CANONICAL name only. **Never match a
-  Claude probe to a place by `cwd` or by the session named in its `tmux`
+  Claude probe to a lane by `cwd` or by the session named in its `tmux`
   field**: Claude rewrites neither, so both still name the old folder after a
   rename. Match by `ClaudeProbe::place_dir()`/`session()`, which come from the
   probe's live pane (`agent::locate`, using the pane id `PaneList` carries as a
@@ -311,7 +311,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   because pane ids are per tmux server. A transcript is still found under
   `cwd`.
 
-- **A place's Claude is its interactive CLI Claude, not a child that inherited
+- **A lane's Claude is its interactive CLI Claude, not a child that inherited
   its pane.** Claude Code 2.1.318's `claude -p` child reports
   `kind: interactive`, `entrypoint: sdk-cli` and the SAME `tmux` pane as its
   parent; the security-guidance Python SDK review transcripts report
@@ -322,26 +322,26 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   keeps it out of the pane's chat transcript and model. Do not identify the
   pane's Claude by `kind` or pane id alone.
 
-- **A chat image is the PLACE's, and the host resolves it** (`feat/chat-images`).
+- **A chat image is the LANE's, and the host resolves it** (`feat/chat-images`).
   `![alt](path)` in a bubble and a Read's thumbnail go through ONE row,
   `read_place_image: Engine [read, place(repo, slug)]`, never `read_file_base64`
   (`file(path)`: judged against EVERY project the caller may see, which is the
-  wrong question for a picture an agent chose to show). **The place-only rule is
+  wrong question for a picture an agent chose to show). **The lane-only rule is
   the CHAT's containment, not an access boundary**: grants reach PROJECTS, not
-  places (`authz::Projects`), so a device with the project may read any place of
-  it by other rows; the rule keeps a reply from showing another place's or the
+  lanes (`authz::Projects`), so a device with the project may read any lane of
+  it by other rows; the rule keeps a reply from showing another lane's or the
   host's files. The rule is
-  `safepath::place_image`: relative to the place's root, or absolute and under
+  `safepath::place_image`: relative to the lane's root, or absolute and under
   it, then `safe_under` (string rule, lstat of the last component, canonical
-  containment: a link out, `..`, another place's tree, a URL all refused in
+  containment: a link out, `..`, another lane's tree, a URL all refused in
   words that name the path); an image extension from `IMAGE_TYPES`; and for
   `(main)` nothing under `.worktrees/`, because its root holds every other
-  place's tree, decided on the RESOLVED file by identity: is `<root>/.worktrees`
+  lane's tree, decided on the RESOLVED file by identity: is `<root>/.worktrees`
   one of its ancestors by (dev, ino)? A string compare passed `.Worktrees/x/y.png`
   on the default case-insensitive APFS. **Behind any link the answer is one
-  voice** ("outside this place"), whether or not a file exists past it
+  voice** ("outside this lane"), whether or not a file exists past it
   (`why_not` walks the components; `classify`'s answers differed and told a
-  reader which files exist outside); only real folders inside the place give
+  reader which files exist outside); only real folders inside the lane give
   "not found". `open_place_image` then OPENS the file `O_NOFOLLOW` and fstats the
   handle, which must be a regular file with the (dev, ino) `place_image` checked
   (a swap between check and open is refused), and reads `check_image` off the
@@ -356,8 +356,8 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   a round trip and to keep a remote URL from ever becoming an `<img>`; the host
   is the authority, and `chatimage-check.mjs` runs both the rule and the real
   `Markdown` + `chatImageNode`. **A Read's thumbnail has two sources.** Inside the
-  place it is the call's `file_path` through `read_place_image`. A Read of a file
-  OUTSIDE the place (a render in `/tmp`: the owner's potato, 2026-11-09, the
+  lane it is the call's `file_path` through `read_place_image`. A Read of a file
+  OUTSIDE the lane (a render in `/tmp`: the owner's potato, 2026-11-09, the
   sandbox's first run) has no path the rule allows, so it is the picture Claude
   was SHOWN, from the transcript, through `agent_call_image: Engine [read,
   place(repo, slug)]`, fetched when the thumbnail mounts and never in
@@ -368,7 +368,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   but the console** (`Ctx::is_console`; `ERR_CALL_IMAGE_CONSOLE`): that file may
   be anywhere on the host, so a paired device gets a note and no pixels. The
   console check lives in the body, not the capability column, because the row's
-  `read` is the base group and a device holds it. The cache is `ImageView.tsx`'s, by place + path + etag
+  `read` is the base group and a device holds it. The cache is `ImageView.tsx`'s, by lane + path + etag
   (`"<mtime ms>-<bytes>"`, answered `unchanged` with no bytes), a call's picture
   kept by call id: a mounted bubble
   paints from it in its first frame, which is also why an image arriving below
@@ -384,12 +384,12 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   the root on `not found` alone; the join only changes which path the same
   `place_image` is asked about (`resolve_image`; refusals name the path as
   written), so containment is unchanged and a forged cwd names no more than the
-  place. Codex's rollout has a `cwd` only per turn (the launch folder) and
+  lane. Codex's rollout has a `cwd` only per turn (the launch folder) and
   kimi's log was not measured, so they send none; neither does a guest
   (`shared_image`). **`(main)`'s refusal of a file under `.worktrees/` is
   `safepath::main_refusal`, kept apart on purpose** (showing such a file, if the
   owner ever says yes, is a change there alone): when the path as written is
-  real folders from the root to the file it says "in place <slug>'s tree, not
+  real folders from the root to the file it says "in lane <slug>'s tree, not
   (main)'s"; behind a link, and for a file directly under `.worktrees/`, it
   keeps the one voice. The chat's `![]()` passes `isMain=false` to
   `chatImageSrc` so the HOST says that (a Read's thumbnail keeps the client's
@@ -397,9 +397,9 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   matches both answers). **The save folder is told in absolute form**: the
   SessionStart hook (`guidance::image_hook_command`) prints
   `CLAUDE_PROJECT_DIR` (measured on 2.1.332: the directory the session STARTED
-  in, not the git root or a later cd; pane 0 starts in the place root, `(main)`
-  included), and `rules_text` is one string for every place, so pi, Codex and
-  kimi are told in words ("ROOT of your place, not your shell's cwd"), with no
+  in, not the git root or a later cd; pane 0 starts in the lane root, `(main)`
+  included), and `rules_text` is one string for every lane, so pi, Codex and
+  kimi are told in words ("ROOT of your lane, not your shell's cwd"), with no
   path. **The rule must be always-on, not skill-only**: the skill loads on demand, and
   "draw me a potato" never asks for "branch work", while Claude Code's own prompt
   says to keep temporary files in its scratchpad (the owner's sandbox run, with
@@ -713,7 +713,7 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `Clients::console_len()` only (§9.3), so a device never holds it up and
   quitting the app ends remote access. Settings → Remote access says so; the
   notice in the bottom bar (`RemoteNotice`, hosted by the status chip's rule:
-  `remoteNoticeHost`, the strip unless the meter lives in a place's footer)
+  `remoteNoticeHost`, the strip unless the meter lives in a lane's footer)
   says only that it is on, and §5.3's alerts keep the corner (`RemoteLayer`).
   mDNS: macOS through `dns_sd` with
   serve's own `wt-<id>.local` (`advert.rs`); Linux has none (zbus = +30
@@ -739,15 +739,15 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   counting as the device's lane. An MCP `create_worktree` or `open_place`
   passes its own lane's stamp, so a scoped lane cannot start an unscoped one
   through a tool; through its shell it still can (the O10 overlap; host policy
-  is the control). The device-lane cap counts places whose session is OPEN
+  is the control). The device-lane cap counts lanes whose session is OPEN
   (`PaneList::sessions_in`), not ones running an agent: a new pane is the
   shell for a moment before it execs the agent, and the next device launch,
   queued behind this one, counts exactly then. `provenance.rs`'s test reads
   `mcp.rs` and fails on any pairing, device, scope, remote-access or audit
-  name, so an agent never reaches a Phase 2 control. A place's stamps
+  name, so an agent never reaches a Phase 2 control. A lane's stamps
   (`launched_by`, `last_remote_*`, `note_by`, `title_by`) are named on READ,
   not stamped: `scope::stamps`, the filter on every row that answers with
-  places (`list_workspace`, `list_places`, and the project rows that answer
+  lanes (`list_workspace`, `list_places`, and the project rows that answer
   with the workspace — a dispatch test reads workspace.rs for them, and a
   scope test reads `Declared` for the stamps), adds
   `device_name` from `Registry::device_name` for every caller, and cuts
@@ -960,7 +960,7 @@ asked before the session closes:
 "HEAD is recorded" is not enough. With a local branch's commit inside the
 submodule and HEAD back at the recorded commit, the superproject's status is
 clean (measured). The report is a
-message to `(main)` from `autoclean::SENDER`, which has a space so no place can
+message to `(main)` from `autoclean::SENDER`, which has a space so no lane can
 be it, and `(main)`'s Claude sees it through the lane-notice hook. Nothing is
 typed into a pane.
 
@@ -1012,14 +1012,14 @@ repository nobody had trusted it RAN that repository's `SessionStart` hook
 (measured 2026-11-04): worktrees would be launching a cloned repo's code
 (ADR 0001). The slash-command list is read from files and tables instead
 (`worktrees_core::slash`), which is also why MCP prompts are not listed. And
-a scratch Codex for an e2e is found as a lane only under the place's
+a scratch Codex for an e2e is found as a worker only under the lane's
 CANONICAL session name (`<prefix>-(main)`): Claude is adopted by its pane's
 cwd, Codex is not (`workspace::agent_session_names`).
 
 **A client's string is never a flag (R3) — and `--` alone would have made it
 worse.** Every core `cmd_*` parser sorts flags from positionals by the leading
 `-`, and `worktrees-api` pushed the app's strings in bare: `relink`'s `slug:
-"--all"` relinked every place, `--force` included, and came back OK. Three
+"--all"` relinked every lane, `--force` included, and came back OK. Three
 parts, all required. The api builds every argv with `worktrees_api::argv::Argv`
 (our flags are `&'static str`, a value is glued on as `--x=<v>`, positionals go
 after `--`; a test fails on any other call to a `cmd_*`). The parsers honour
@@ -1331,8 +1331,8 @@ so pure tests own the map they assert against, leaving the global to the tests
 that are actually about it.
 
 **A recovery test that hand-clears the blocker asserts the bug away.** The
-failed-derive test set `fingerprint = 0` before checking that a broken place
-recovers — which was precisely the comparison preventing recovery, so a place
+failed-derive test set `fingerprint = 0` before checking that a broken lane
+recovers — which was precisely the comparison preventing recovery, so a lane
 broken by a re-open stayed `503` until the button was pressed again. If a test
 pokes state to reach the thing it is asserting, ask what the poke is standing in
 for and whether production ever does it.
@@ -1365,7 +1365,7 @@ partial guard looks like a working one: the rows the walker refused are missing,
 exactly as they would be if it all worked. `[docs]` paths had the same hole
 through `resolve_rel` and `root.join(rel)`. `docs::passes_through` closed it:
 it lstats every intermediate component and lets a link through only when its
-target canonicalises back under the place root (`safe_under`'s rule), so a
+target canonicalises back under the lane root (`safe_under`'s rule), so a
 monorepo's inside link keeps its tree.
 
 **A test can pass because its FIXTURE omits the thing.** The regression test for
@@ -1554,7 +1554,7 @@ included.
 The planning-with-files template ships `### Phase N` + `**Status:**` lines;
 of fifteen real `task_plan.md` files on this machine, two had them, nine had
 checkboxes, most had a `## Goal`, several were free prose. A parser written
-to the template would have rendered an empty Plan tab on thirteen places
+to the template would have rendered an empty Plan tab on thirteen lanes
 while every fixture-driven test passed. `worktrees_core::plan` mirrors the
 skill's own Stop-hook greps (`check-complete.sh`) instead and always shows
 the rendered file under the summary, so the summary being wrong hides
@@ -1629,7 +1629,7 @@ that each cost a measurement, all on 0.157.1:
 - Any `-c` forces Codex into "embedded" mode (no shared background server), and
   it warns so at startup. Every launch of ours passes `-c`.
 - Codex reads text typed at its prompt as the USER's intent, valid "even if
-  high-risk". That is why MCP `send` labels every message as from a place,
+  high-risk". That is why MCP `send` labels every message as from a lane,
   refuses a leading `/ @ ! #`, and refuses while Codex waits: Enter on its
   approval list is "Yes, proceed".
 - Never write Codex's config. MCP servers go through `codex mcp add|remove`;
@@ -1711,7 +1711,7 @@ argument) launches with `-c 'projects={"<repo root>"={trust_level="trusted"}}'`
 from `Codex::place_flags`, resume included. **Measured on codex-cli 0.172.0: only
 the INLINE TABLE works.** The dotted form `projects."<path>".trust_level=…` still
 stops at the modal for any path, with or without a `.` in it (the key's quotes
-are not honoured), while the inline table starts straight in for a place under
+are not honoured), while the inline table starts straight in for a lane under
 `.worktrees/` (the main repo's root is the key), takes spaces and dots in the
 path, and MERGES with the user's own `projects`. A path with `"`, `\` or a
 control character is refused (`codex_trust_override`), never escaped on a guess,
@@ -1736,7 +1736,7 @@ gives up, logged, after ten minutes. (2) In its `/model` picker, Enter writes
 `/model` trap Claude has, one key away. (3) `kimi provider list --json` prints
 the provider API key; the catalog is read from `[models.*]` alone
 (`kimimodels`). (4) `--skills-dir` REPLACES skill discovery, so guidance and
-the MCP server reach kimi as files in the place's own `.kimi-code/`
+the MCP server reach kimi as files in the lane's own `.kimi-code/`
 (`kimiplace`), each marked as ours and excluded in the common `info/exclude`.
 
 **`grep` here can skip a source file without a word.** It treats a file with
@@ -1803,7 +1803,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   worktrees, seconds across a workspace). Three v0.12.x bugs passed gates,
   review and harness checks and were then found by running the real app; all
   three lived in timing the harness cannot express. Before releasing anything
-  touching refresh, optimistic UI or per-place state, run it for real:
+  touching refresh, optimistic UI or per-lane state, run it for real:
   `app/scripts/sandbox.sh --app` (isolated identifier + its own tmux server, so it
   cannot collide with your installed app — and NOTE bare `sandbox.sh` is the
   CLI sandbox meant to be `eval`'d, it does not launch the app). Two tools now
@@ -2019,7 +2019,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   compact usage segments made bordered pills that could shrink to nothing.
   Separately, a popover positioned inside `.identity` was clipped to the
   header's 17px and its `autoFocus` SCROLLED that hidden-overflow box 34px,
-  pushing the place name off the header: fixed positioning from the anchor's
+  pushing the lane name off the header: fixed positioning from the anchor's
   rect plus `focus({ preventScroll: true })`. Both read fine as rects; only
   `elementFromPoint` and `scrollTop` told the truth.
 - **A synthetic pointer drag bypasses hit-testing on the way IN.** Dispatching
@@ -2097,7 +2097,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
 - **`sel` is a selection; `selected` is a LOOKUP that can be null while `sel`
   is set.** `selected` resolves `sel` against `ws`, so it is null for the
   seconds between a restored selection and the first `list_workspace`, and for
-  good once a place is removed elsewhere. Anything gated on `sel` that renders
+  good once a lane is removed elsewhere. Anything gated on `sel` that renders
   inside `selected && sel` disappears in that window — the status chip was
   assigned to a footer that did not exist and appeared nowhere at all. Gate on
   whatever the host actually renders under, which means declaring it below
@@ -2152,7 +2152,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   ring into a fresh xterm on every re-attach; any terminal query in the ring
   (vim's DA2 / CPR / colour / cursor-blink burst — every `git commit` without
   `-m` leaves one) was re-asked, xterm replied down the pty as INPUT, and zsh
-  echoed `2RR0;276;0c11;rgb:…` onto the prompt after every place switch.
+  echoed `2RR0;276;0c11;rgb:…` onto the prompt after every lane switch.
   `TerminalPane` mutes `onData` while the replay parses, lifted by
   `term.write(bytes, cb)`'s callback (xterm runs it after THAT chunk and before
   the next, synchronously). The replay is the channel's FIRST message when
@@ -2210,7 +2210,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   looks like a perfectly good terminal. `TERM_SCROLLBACK` (5000) is checked
   against `SHELL_RING` by `termresize-check.mjs`, the same mirror shape as
   `dnd-check.mjs`. The reflow that fixes a replay's WIDTH lives in the same
-  place and is safe only because the xterm is brand new when a replay arrives:
+  lane and is safe only because the xterm is brand new when a replay arrives:
   the temporary grid must never reach `tx.resize` or `sentRef`, or the pty takes
   a SIGWINCH for a size nobody is looking at and the shell redraws into the ring
   being restored.
@@ -2348,10 +2348,10 @@ wait loop on it never ended and a sandbox app ran for two hours.
   env or config into host policy; copy only after a set the host ACCEPTED.
 - **A `place_panels` field whose global twin is a SEED must be optional.** Every
   key in that record also exists as a flat `Settings` key, and `panelsFor` uses
-  the flat one as the seed for a place with no entry. `updatePanels` writes the
+  the flat one as the seed for a lane with no entry. `updatePanels` writes the
   WHOLE record, so filling a field in from `cur` (which is already seeded) freezes
-  the seed into a place the user never set it in — and then spreads that stale
-  value back over the global for the next place to inherit. `dock_open`/`dock_tab`/
+  the seed into a lane the user never set it in — and then spreads that stale
+  value back over the global for the next lane to inherit. `dock_open`/`dock_tab`/
   `dock_width` get away with it because each is written by an act you can SEE;
   `files_md_zoom` is optional so that ABSENT keeps meaning "still inheriting".
   Every test passed with the bug in: the value written was always correct at the
@@ -2582,9 +2582,9 @@ wait loop on it never ended and a sandbox app ran for two hours.
   last entry: measured across every transcript touched in a day, 24 of 28 had an
   mtime running from 12 minutes to **34 hours** ahead of the newest `timestamp`
   INSIDE the file. `backfill_worked` read that mtime to date a completion, so
-  every launch re-dated every place whose session was still up in tmux to "just
+  every launch re-dated every lane whose session was still up in tmux to "just
   finished" — and since the stamp is forward-only and the backfill runs on every
-  launch, the unread ring came back on each restart, on exactly the places the
+  launch, the unread ring came back on each restart, on exactly the lanes the
   user had just acked. `last_worked_epoch` is also the nav's row age and sort
   key, so the same read reshuffled the tree. Date a session by `transcript_epoch`
   (max `timestamp` over a tail of the file), never by `stat`. The general rule:
@@ -2634,7 +2634,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   **`agent_sessions.*.up` means a matching agent pane, not a tmux session.**
   A canonical shell can survive beside a live Codex sidecar; counting that
   shell as Claude makes the nav, agent cell and chat label lie. The snapshot
-  keeps session existence in `tmux_session.up` and lifecycle so the place
+  keeps session existence in `tmux_session.up` and lifecycle so the lane
   remains open and closeable (`workspace::agent_session_names`).
   **Codex 0.15x runs on the ALTERNATE screen and never asks for the mouse**, so
   tmux holds no history and the wheel had nothing to scroll: `term_wheel` could
@@ -2657,7 +2657,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   old Python/uv `kimi-cli` is archived; current Kimi Code is native or npm.
 - **A predicate that gates a DISPLAY must not also gate a WRITE.** The dot slot
   shows one glyph, so `unreadOf` subtracts live activity — correct for painting,
-  and fatal as the ack's guard: a visit to a place whose session sits at
+  and fatal as the ack's guard: a visit to a lane whose session sits at
   `waiting` (the state it is in *because* it wants you) spent nothing, and the
   ring returned the moment that session went quiet. `unseenWork` is the FACT and
   guards the write; `unreadOf` is the fact minus live state and only paints.
@@ -2836,7 +2836,7 @@ still escapes HOME, see `sandbox.sh` above), and stop everything by pid.
 
 `docs/adr/` holds decisions that must survive being forgotten. Read them before
 adding config surface. **ADR 0001: a cloned repo never supplies argv** — no
-`[hooks]`, no `[infra] up/stop/down`, no per-place `up_cmd`. `projcfg.rs`'s
+`[hooks]`, no `[infra] up/stop/down`, no per-lane `up_cmd`. `projcfg.rs`'s
 `USER_ONLY_KEYS` makes them hard parse errors, and `DESIGN.md` still *describes*
 them (marked superseded) because it was written before the reversal.
 
@@ -2870,7 +2870,7 @@ live in `.claude/close-out.md`, which the skill reads; edit THAT file. Short
 version: scratch → `~/.cache/riverpup/…`, session summary + planning tarball
 → `docs/sessions/<date>-<slug>/` + a row in `docs/sessions/index.md`
 (committed), stragglers → `ROADMAP.md`, one squash-merged PR, then park the
-place on its own `<place>-next` idle base (place = worktree here; the notes
+lane on its own `<lane>-next` idle base (lane = worktree here; the notes
 below say `<tree>-next` for the same thing).
 
 **A personal `~/.claude/skills/close-out` outranks the repo's copy.** Claude
@@ -2924,42 +2924,46 @@ last commit can look like the tip and not be. PR numbers are not merge order:
 a long-lived PR merges after higher-numbered ones, so a worktree parked on
 "close out #83" was a commit behind because #72 landed later.
 
-<!-- worktrees:rules v1 sha=69a0c1c2dd742cb8 — managed by `worktrees rules apply`; edit outside this block, or it stops updating -->
+<!-- worktrees:rules v3 sha=b4895e1d143445a0 — managed by `worktrees rules apply`; edit outside this block, or it stops updating -->
 ## Working with worktrees
 
 This repository is managed by [worktrees](https://github.com/penard-monkey/worktrees):
-every branch lives in its own PLACE, a git worktree under `.worktrees/<slug>`
-plus a tmux session. `(main)` is the repository root and stays on the default
-branch. If worktrees launched you, you also have the `worktrees` skill: it is
+every branch lives in its own LANE, a git worktree under `.worktrees/<slug>`
+plus a tmux session. `(main)` is the repository root's lane, stays on the
+default branch and never has a worker. If worktrees launched you, you also have the `worktrees` skill: it is
 newer than this section and wins where they differ (`worktrees guide` prints
 it). Without worktrees installed, ignore this section.
 
 - **Branch work:** MCP `create_worktree {branch}` or `worktrees new <branch>
   --no-attach`, then work in `.worktrees/<slug>`. Never `git worktree add`;
-  never switch branches in `(main)` or in a place that is not yours.
-- **Spin up a lane** (hand work to another agent): `create_worktree {branch,
+  never switch branches in `(main)` or in a lane that is not yours.
+- **Start a worker** (hand work to another agent in a new lane): `create_worktree {branch,
   provider, model, brief}` or `worktrees new <branch> --ai claude --brief
   "<text>" --no-attach`. The brief lands in `.planning/brief.md` and is the
   whole handover: goal, deliverable, rules, and when to stop and report. Never
   type an agent command into a pane.
-- **Which tool:** `list_places` (every place) · `place_status` (one place: is
+- **Which tool:** `list_places` (every lane) · `place_status` (one lane: is
   its agent busy, what is its plan) · `report` / `messages` / `wait` (talk
-  between places, wait for an agent to go idle) · `send` (type into a Codex or
+  between lanes, wait for an agent to go idle) · `send` (type into a Codex or
   pi pane; check it is not mid-input first) · `show_doc` (open a file for the
   user) · `set_note` / `set_lifecycle` · `remove_worktree` (needs `confirm`).
-  Claude sessions can also `SendMessage` the place's tmux session name.
-- **A place with a running agent belongs to that agent.** Do not edit its
+  Claude sessions can also `SendMessage` the lane's tmux session name.
+- **A lane with a running agent belongs to that agent.** Do not edit its
   tree; message it.
-- **Planning:** plans are working memory in `.planning/` inside each place
+- **Planning:** plans are working memory in `.planning/` inside each lane
   (`task_plan.md`, `findings.md`, `progress.md`). Not committed.
-- **Finishing:** a lane commits, runs its gates and reports to the place that
+- **Finishing:** a worker commits, runs its gates and reports to the lane that
   briefed it; it does not push, open a PR or merge unless the user asked that
-  lane to. `(main)` pushes the lane's branch, opens the PR and merges, as far
+  worker to. `(main)` pushes the worker's branch, opens the PR and merges, as far
   as the user asked, and a brief never grants more or hands over credentials.
-  Branch work you did yourself, in your own place: push and open the PR from it.
-  After it merges, remove the place or park it on a fresh `<place>-next`
+  Branch work you did yourself, in your own lane: push and open the PR from it.
+  After it merges, remove the lane or park it on a fresh `<lane>-next`
   branch. At the end of a work stream, run the `close-out` skill.
-- **Never touch:** another place's working tree, a branch checked out in
+- **A repository with no `user.email` of its own:** before its first commit,
+  ask the owner which name and email its commits are by and set them in that
+  repository (`git config user.name …`, `git config user.email …`), never the
+  global config; never commit with the global identity.
+- **Never touch:** another lane's working tree, a branch checked out in
   another worktree, a harness's own state files (`~/.claude.json`), or a
   running app you did not start.
 <!-- worktrees:rules end -->

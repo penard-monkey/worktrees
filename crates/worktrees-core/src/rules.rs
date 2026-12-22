@@ -37,7 +37,9 @@ use serde::Serialize;
 /// apply would replace with its older text.
 /// 2: commit identity: ask the owner before a repository's first commit,
 ///    never commit with the global identity (the owner, after #799).
-pub const VERSION: u32 = 2;
+/// 3: the unit of work is a lane, and the agent in it a worker (ADR 0004).
+///    Every line of the block changed, so each project is asked again.
+pub const VERSION: u32 = 3;
 
 pub const BLOCK_BODY: &str = include_str!("guidance/rules-block.md");
 pub const CLOSE_OUT_SKILL: &str = include_str!("guidance/close-out/SKILL.md");
