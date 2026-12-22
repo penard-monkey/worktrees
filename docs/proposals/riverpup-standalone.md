@@ -131,8 +131,10 @@ riverpup migrate [--apply] [--overwrite] [--json]
   `migrated-from-worktrees.json` in Riverpup's config folder: a hash of each
   file as copied. **A second run** copies what Worktrees changed since, when
   Riverpup's copy is still as copied (`updated`); a Riverpup file that
-  differs and was not written by the migration is kept and named
-  (`--overwrite` takes Worktrees'). A run with nothing new writes no byte and
+  differs is kept and named (`--overwrite` takes Worktrees'). That is no
+  failure when an earlier run copied the file and Riverpup changed it since
+  (its logs always do); it exits 1 when the file was never copied, because
+  someone has to choose, and for a refused or failed one. A run with nothing new writes no byte and
   calls no harness.
 - **The MCP entries** (D5, D19). For each of Claude (user scope), Codex and
   pi: a `worktrees` entry that runs `worktrees mcp` is replaced by adding

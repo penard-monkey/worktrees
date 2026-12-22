@@ -169,10 +169,13 @@ pub enum Act {
     Update,
     /// Riverpup's already is what the copy would write.
     Same,
-    /// Riverpup's differs and was not made by an earlier run: left alone
-    /// unless `--overwrite`.
+    /// An earlier run copied it and Riverpup has changed it since: left alone
+    /// unless `--overwrite`. Expected once Riverpup is in use, so no failure.
+    Kept,
+    /// Riverpup's differs and no run ever copied it, so Worktrees' was never
+    /// taken: left alone unless `--overwrite`, and someone has to choose.
     Conflict,
-    /// A conflict replaced because of `--overwrite`.
+    /// A `Kept` or `Conflict` replaced because of `--overwrite`.
     Overwrite,
     /// Never written: a folder on the way is a link, or the two are not the
     /// same kind of thing.
@@ -481,11 +484,15 @@ fn judge(
     if dst_hash == out_hash {
         return mk(Act::Same, None);
     }
-    if record.files.get(&key(area, rel)).is_some_and(|h| h.dst == dst_hash) {
+    let copied = record.files.get(&key(area, rel));
+    if copied.is_some_and(|h| h.dst == dst_hash) {
         return mk(Act::Update, None);
     }
     if overwrite {
         mk(Act::Overwrite, Some("Riverpup's copy differs; replaced (--overwrite)".into()))
+    } else if let Some(h) = copied {
+        let why = if h.src == src_hash { "changed in Riverpup" } else { "changed in both; Worktrees' change was not copied" };
+        mk(Act::Kept, Some(why.into()))
     } else {
         mk(Act::Conflict, Some("Riverpup's copy differs and was not made by `riverpup migrate`".into()))
     }
@@ -1442,13 +1449,18 @@ mod tests {
 
         // Worktrees changed one file and Riverpup's copy is untouched: updated.
         put(&p.config.old.join("config.toml"), "a = 2\n");
-        // Riverpup changed the other, and Worktrees too: a conflict.
+        // Riverpup alone changed the other: kept, and it says so.
         put(&p.config.new.join("planning.json"), "{\"mine\":1}\n");
+        let why = |rows: &[Row]| rows.iter().find(|r| r.rel == "planning.json").and_then(|r| r.why.clone());
+        let rows = plan_copy(&p, &read_record(&p.config.new), false, &mut Vec::new());
+        assert_eq!((act(&rows, Area::Config, "planning.json"), why(&rows).as_deref()), (Some(Act::Kept), Some("changed in Riverpup")));
+        // Then Worktrees did too: still kept, and the reason differs.
         put(&p.config.old.join("planning.json"), "{\"theirs\":1}\n");
         let rows = run(&p, false);
         assert_eq!(act(&rows, Area::Config, "config.toml"), Some(Act::Update));
         assert_eq!(std::fs::read_to_string(p.config.new.join("config.toml")).unwrap(), "a = 2\n");
-        assert_eq!(act(&rows, Area::Config, "planning.json"), Some(Act::Conflict));
+        assert_eq!(act(&rows, Area::Config, "planning.json"), Some(Act::Kept));
+        assert!(why(&rows).unwrap().starts_with("changed in both"));
         assert_eq!(std::fs::read_to_string(p.config.new.join("planning.json")).unwrap(), "{\"mine\":1}\n");
         // --overwrite takes Worktrees'.
         let rows = run(&p, true);

@@ -34,6 +34,7 @@ struct Counts {
     copy: usize,
     update: usize,
     same: usize,
+    kept: usize,
     conflict: usize,
     overwrite: usize,
     refused: usize,
@@ -145,6 +146,7 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
         copy: n(Act::Copy),
         update: n(Act::Update),
         same: n(Act::Same),
+        kept: n(Act::Kept),
         conflict: n(Act::Conflict),
         overwrite: n(Act::Overwrite),
         refused: n(Act::Refused),
@@ -217,6 +219,13 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
     if !named.is_empty() {
         println!("  Not copied (Riverpup's file is kept; `--apply --overwrite` takes Worktrees' for a differing one):");
         for r in named {
+            println!("    {}/{}: {}", r.area.label(), r.rel, r.why.as_deref().unwrap_or(""));
+        }
+    }
+    let kept: Vec<&m::Row> = rows.iter().filter(|r| r.act == Act::Kept).collect();
+    if !kept.is_empty() {
+        println!("  Kept as Riverpup has them, changed since they were copied (`--apply --overwrite` takes Worktrees'):");
+        for r in kept {
             println!("    {}/{}: {}", r.area.label(), r.rel, r.why.as_deref().unwrap_or(""));
         }
     }

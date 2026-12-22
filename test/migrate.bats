@@ -201,6 +201,14 @@ worktrees_tree() {
   grep -qF "config ~/.config/worktrees → ~/.config/riverpup: 0 copied, 0 updated" <<<"$output"
   [ "$(home_tree)" = "$again" ]
   [ "$(cat "$HOME"/*-argv.log | wc -l)" = "$calls" ]
+
+  # Riverpup's own later change is kept and named, and is no failure.
+  printf 'mine = 1\n' > "$HOME/.local/share/riverpup/ideas/old.md"
+  run_wt -C "$BATS_TEST_TMPDIR" migrate --apply
+  [ "$status" -eq 0 ]
+  grep -qF "data/ideas/old.md: changed in Riverpup" <<<"$output"
+  ! grep -qF "some of it was not done" <<<"$output" || false
+  [ "$(cat "$HOME/.local/share/riverpup/ideas/old.md")" = "mine = 1" ]
 }
 
 @test "a hand-extended MCP entry is left alone and named, and a Riverpup file of its own is kept" {
