@@ -80,6 +80,18 @@ const sheetOrder = M.PAGES.flatMap((p) => M.SECTIONS.filter((s) => s.page === p.
     "\"remote\": its exact keyword, synonyms, then the page's other section");
   // "lan" is Remote access's keyword; every "lane" keyword only starts with it.
   eq(find("lan", all)[0]?.id === "remote-access" || find("lan", all).slice(0, 2).some((h) => h.id === "remote-access"), true, "\"lan\" finds Remote access ahead of the lane synonyms");
+  // "lane" is the app's word for a worktree: the sections about lanes come
+  // first, Sort lanes at their head, and nothing else (Beta features' auto-
+  // clean, a worker's wake) comes between them.
+  {
+    const lanes = new Set(["place-sort", "restore-last", "sidebar", "layout", "show-all", "nav-width", "nav-tiers"]);
+    for (const q of ["lane", "lanes"]) {
+      const got = ids(q, all);
+      if (got[0] !== "place-sort") fail(`"${q}": Sort lanes should come first, got ${got[0]}`);
+      const firstOther = got.findIndex((id) => !lanes.has(id));
+      if (firstOther >= 0 && got.slice(firstOther).some((id) => lanes.has(id))) fail(`"${q}": the lane sections should come first, got ${JSON.stringify(got)}`);
+    }
+  }
   // context > substring: "keyboard" holds "board" mid-word only.
   eq(find("board", all).map((h) => [h.id, h.rank]), [["shortcuts", "substring"]], "\"board\": a substring, last");
   // words spread over the label and the page.
