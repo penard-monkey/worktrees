@@ -16,6 +16,7 @@ import { copyToClipboard } from "./clipboard";
 import { ConfirmDialog } from "./remoteui";
 import { GrantNote } from "./GrantNote";
 import { Qr, clock } from "./PairWindow";
+import { enrollView } from "./webenroll";
 import "./RemoteAccess.css";
 
 export type WebStatus = {
@@ -151,6 +152,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   };
   const h = webHeadline(st);
   const en = enroll && st.enrollment?.id === enroll.id ? st.enrollment : null;
+  const view = enrollView(enroll?.id ?? null, st.enrollment);
   const canTurnOn = st.tailscale.running && st.tailscale.https === true && logins.length > 0;
 
   return (
@@ -221,7 +223,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
             </div>
           ))}
           {!enroll && <div className="ver-actions"><button className="ctrl sm" onClick={startEnroll}>Add a passkey</button></div>}
-          {enroll && !en && (
+          {view === "qr" && enroll && (
             <div className="ra-picker" data-testid="web-enroll">
               <div className="ra-note">Open this on the device that will hold the passkey, within {clock(left)}. It works once.</div>
               <Qr size={enroll.qr.size} modules={enroll.qr.modules} />
@@ -232,13 +234,13 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
               <div className="ver-actions"><button className="ctrl sm" onClick={() => act("web_enroll_cancel", {}, () => setEnroll(null))}>Cancel</button></div>
             </div>
           )}
-          {en && (en.stage === "issued" || en.stage === "claimed") && (
+          {view === "claimed" && (
             <div className="ver-actions">
               <span className="ra-note">A browser opened the link and is making its passkey…</span>
               <button className="ctrl sm" onClick={() => act("web_enroll_cancel", {}, () => setEnroll(null))}>Cancel</button>
             </div>
           )}
-          {en && en.stage === "pending" && (
+          {view === "ask" && en && (
             <div className="ra-ask" data-testid="web-enroll-ask">
               <span className="ra-dot warn" aria-hidden />
               <div>
