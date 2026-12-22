@@ -549,7 +549,7 @@ pub fn cmd_trust(p: &crate::Project, ui: &mut dyn crate::Ui, args: &[String]) ->
             ui.info(&format!("pi allowed: {r}"));
         }
         let list = allowed("kimi");
-        ui.info("kimi folder trust for repos not listed: ask (kimi's own prompt, once per den)");
+        ui.info("kimi folder trust for repos not listed: ask (kimi's own prompt, once per lane)");
         for r in list {
             ui.info(&format!("kimi allowed: {r}"));
         }
@@ -582,7 +582,7 @@ pub fn cmd_trust(p: &crate::Project, ui: &mut dyn crate::Ui, args: &[String]) ->
     match set_allowed(harness, &root, !revoke) {
         Ok(changed) => {
             let state = match (revoke, changed) {
-                (false, true) if kimi => "now allowed: kimi workers in this repo launch trusted (KIMI_CODE_TRUST_WORKSPACE=1, for that launch only) and load each den's .kimi-code/ and .mcp.json — repo code runs with no prompt (a den whose own files define a `riverpup` MCP server that is not ours is still asked).",
+                (false, true) if kimi => "now allowed: kimi workers in this repo launch trusted (KIMI_CODE_TRUST_WORKSPACE=1, for that launch only) and load each lane's .kimi-code/ and .mcp.json — repo code runs with no prompt (a lane whose own files define a `riverpup` MCP server that is not ours is still asked).",
                 (true, true) if kimi => "no longer allowed: its next kimi launch asks again (kimi's own prompt).",
                 (false, true) if codex => "now allowed: Codex workers in this repo launch trusted (a per-run `-c` on that launch only; ~/.codex/config.toml is never written) and read the repo's AGENTS.md and .codex/ config — repo code runs with no folder prompt.",
                 (true, true) if codex => "no longer allowed: its next Codex launch is Codex's own again (its folder-trust prompt, unless ~/.codex/config.toml already trusts the repo).",

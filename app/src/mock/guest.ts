@@ -85,7 +85,7 @@ const LANE = "/Users/david/work/worktrees/.worktrees/feat-chat-redesign";
 transcripts.s_livechataaaaaaaaaaaaaaaaaa[43] = {
   ...transcripts.s_livechataaaaaaaaaaaaaaaaaa[43], user: "Show me the mockups. ![mine](shots/mine.png) [attached: .worktrees-attachments/20261124-00000000000000aa.png]", tools: ["Read", "Read"],
   steps: [
-    { kind: "text", at: T0 + 43 * 120 + 5, text: "I made two mockups.\n\n**Home**: every project\n![Home view](.worktrees-attachments/agent/wide-home.svg)\n\n**Den**: the treemap\n![Den view](shots/wide%20place.svg)\n\n![Gone](shots/missing.png)\n\n![Logo](https://example.com/logo.png)" },
+    { kind: "text", at: T0 + 43 * 120 + 5, text: "I made two mockups.\n\n**Home**: every project\n![Home view](.worktrees-attachments/agent/wide-home.svg)\n\n**Lane**: the treemap\n![Lane view](shots/wide%20place.svg)\n\n![Gone](shots/missing.png)\n\n![Logo](https://example.com/logo.png)" },
     { kind: "tool", at: T0 + 43 * 120 + 6, name: "Read", call_id: "call_r1", summary: `${LANE}/shots/wide-read.svg`, detail: true },
     { kind: "tool", at: T0 + 43 * 120 + 7, name: "Read", call_id: "call_r2", summary: "/private/tmp/render.png", detail: true },
   ],
@@ -129,7 +129,7 @@ async function sharedImage(args: Record<string, unknown>) {
   try {
     await sleep(Number(new URLSearchParams(location.search).get("imgslow") ?? 0));
     if (!draws) throw `not shown in this shared session: ${path}`;
-    if (path.startsWith("/") && !path.startsWith(`${LANE}/`)) throw `outside this place: ${path}`;
+    if (path.startsWith("/") && !path.startsWith(`${LANE}/`)) throw `outside this lane: ${path}`;
     if (path.includes("missing")) throw `not found: ${path}`;
     const etag = "1-1";
     const b = { size: 300, truncated: false, mtime: 1, mime: "image/svg+xml", etag };

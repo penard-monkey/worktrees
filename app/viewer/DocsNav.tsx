@@ -190,7 +190,7 @@ export function DocsNav({
   const shown = entries.filter((e) => matches(e, q)).length;
 
   return (
-    <nav className="dnav" aria-label="documents in this den">
+    <nav className="dnav" aria-label="documents in this lane">
       <div className="dnav-head">
         <input
           ref={filterRef}

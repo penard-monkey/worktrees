@@ -134,13 +134,13 @@ never a real project. Anything that pushes must point at a bare origin you made.
 
 ## 7. Switching, resume and sign-in
 
-- [ ] Claude → Codex → Claude in one den (three-dot menu → Switch to). Each
+- [ ] Claude → Codex → Claude in one lane (three-dot menu → Switch to). Each
       step leaves exactly ONE agent session, and each provider resumes its own
       conversation (`codex resume <uuid>`, resolved from this exact cwd's
       rollouts; a fresh launch when there is none).
 - [ ] A provider session under a personal tmux name or an older prefix makes
       the switch refuse and name it. It is never killed silently.
-- [ ] A legacy den with BOTH sessions reconciles to one.
+- [ ] A legacy lane with BOTH sessions reconciles to one.
 - [ ] The Codex CLI missing → the app shows install instructions before launch.
       Signed out → Codex's own ChatGPT browser sign-in (no API key is ever asked
       for).
@@ -238,7 +238,7 @@ with Ask permissions (`RIVERPUP_CODEX_PERMISSIONS=ask`), through an isolated
       the file system, not the transcript.
 - [ ] The nav's amber dot comes from the protocol: with an approval waiting,
       serve's `sessions:busy` push (declare it with `{"listen":
-      ["sessions:busy"]}`) names the den under `waiting_by.codex`, and the
+      ["sessions:busy"]}`) names the lane under `waiting_by.codex`, and the
       next push after the answer drops it. A fresh serve's poll knows a worker
       only once something has listed the workspace (`list_workspace`), as the
       app does at start.

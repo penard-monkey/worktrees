@@ -8,10 +8,10 @@ it freely.
 | Setting | This repo |
 | --- | --- |
 | archive dir | `docs/sessions/<YYYY-MM-DD>-<slug>/` (default) |
-| scratch dir | `~/.cache/riverpup/{project}/<place>/` (default) |
+| scratch dir | `~/.cache/riverpup/{project}/<lane>/` (default) |
 | roadmap | `ROADMAP.md` (default) |
 | merge | squash (default) |
-| idle branch | `<place>-next` (default) |
+| idle branch | `<lane>-next` (default) |
 
 ## Gates (step 1 — run before the archive PR)
 

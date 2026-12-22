@@ -463,7 +463,7 @@ pub fn status() -> Status {
         mode,
         kimi_bin,
         worktrees_bin,
-        file: "<place>/.kimi-code/mcp.json",
+        file: "<lane>/.kimi-code/mcp.json",
         source: if env_mode().is_some() { "env" } else { "config" },
         config_path: crate::config::config_toml_path().to_string_lossy().into_owned(),
     }
@@ -755,7 +755,7 @@ mod tests {
         assert!(sync(&wt, &common, &Want { mcp: None, agents: None, skill: None }).is_empty(), "off says nothing");
         assert_eq!(entries(&outside), ["AGENTS.md", "mcp.json", "skills"]);
         assert_eq!(entries(&outside.join("skills/worktrees")), [SKILL_MARK, "SKILL.md"]);
-        assert!(!ours_present(&wt), "what is behind the link is not this den's");
+        assert!(!ours_present(&wt), "what is behind the link is not this lane's");
         let _ = std::fs::remove_dir_all(place.parent().unwrap());
     }
 

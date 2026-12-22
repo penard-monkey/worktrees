@@ -42,7 +42,7 @@ setup() {
   grep -qF "unknown flag --follow" <<<"$output"
   run_wt wait a b
   [ "$status" -eq 2 ]
-  grep -qF "one den at a time" <<<"$output"
+  grep -qF "one lane at a time" <<<"$output"
 }
 
 @test "wait: the help lists it with its exit codes" {
@@ -55,19 +55,19 @@ setup() {
 @test "wait: an unknown place is refused (exit 2), as is another project's while reach is off" {
   run_wt wait ghost --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "no such den: ghost" <<<"$output"
+  grep -qF "no such lane: ghost" <<<"$output"
   run_wt wait ghost --until message --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "no such den: ghost" <<<"$output"
+  grep -qF "no such lane: ghost" <<<"$output"
   run_wt wait alpha:lane --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "names a den in another project" <<<"$output"
+  grep -qF "names a lane in another project" <<<"$output"
 }
 
 @test "wait: its own place is refused for idle" {
   run_wt wait '(main)' --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "(main) is your own den" <<<"$output"
+  grep -qF "(main) is your own lane" <<<"$output"
 }
 
 @test "wait: a place with no agent is idle at once (exit 0, one line)" {

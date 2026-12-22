@@ -182,7 +182,7 @@ export function shareWarning(names: readonly string[]): string {
  *  host cannot name its session yet. */
 export function shareRefusal(err: string): string {
   const e = String(err);
-  if (e.includes("no agent session is running in this place") || e.includes("has not named its session yet")) {
+  if (e.includes("no agent session is running in this lane") || e.includes("has not named its session yet")) {
     return "The agent has not started a session the host can name yet: send the agent something first, then share.";
   }
   return e;

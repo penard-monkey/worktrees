@@ -32,7 +32,7 @@ conventions of the application (bundle id, mcp, etc)."
    For 1.x, "the next major" is 2.0.
 4. **A folder is moved, and a link is left where it was.** The new build
    renames `…/worktrees` to `…/riverpup` and puts a symbolic link at the old
-   path. An older build, an old CLI still running in a den and a live serve
+   path. An older build, an old CLI still running in a lane and a live serve
    then all keep using the same files through that link. This avoids two
    diverging copies. It also lets a downgrade keep everything, because the old
    build follows the link. Copying would lose one of the two.
@@ -44,9 +44,10 @@ conventions of the application (bundle id, mcp, etc)."
    `~/.claude.json`, `~/.codex/config.toml` or anyone's permission rules.
 7. **Wire and crypto names are protocol.** None changes without a written
    `PROTO` plan that the owner has passed (§3.7).
-8. **#816's words are the words.** A den is a place, a worker is the agent a
-   brief starts there, and a nest is a den a worker made. What this branch
-   writes for people and agents uses them. It adds the `den` names to the MCP
+8. **The words are settled in
+   [ADR 0004](../adr/0004-lanes-replace-dens.html).** A lane is a worktree plus
+   its tmux session, a worker is the agent a brief starts there, and a nest is
+   a lane a worker made. #816 first said "den", so this branch added the `den` names to the MCP
    server only as hidden aliases (§3.6). The CLI's help says `riverpup`; the
    rest of the printed text is a follow-up (§5).
 
@@ -163,7 +164,7 @@ serve from the new sidecar. The old app's check of the CLI it installed runs
 - **WebKit storage.** It is keyed by the identifier
   (`~/Library/WebKit/<id>`, `~/.local/share/<id>` on Linux). The new app
   loses these `localStorage` keys: the last workspace view (`wt.last.view`),
-  the workspace each den was last opened from (`wt.place.ws`), and the edit
+  the workspace each lane was last opened from (`wt.place.ws`), and the edit
   or preview mode per document kind (`wt.doc.mode.*`). None is a setting, so
   nothing is copied.
 - **The app's log.** `app.log` starts again under `Logs/<new id>`. The old
@@ -238,7 +239,7 @@ needs its own look (tests assert many, and some are mirrored by
    removes ours under the new key if present, adds the new key, and only
    after the add is confirmed removes ours under the old key, so a failed add
    leaves the old server working. Claude, Codex and pi each go through their
-   own `mcp add|remove`. A den's `.kimi-code/mcp.json` is rewritten with the
+   own `mcp add|remove`. A lane's `.kimi-code/mcp.json` is rewritten with the
    new key at its next launch.
 3. **Permission rules are named, never changed.** Renaming moves every tool
    to `mcp__riverpup__*`, so a rule naming `mcp__worktrees__…` stops
@@ -260,7 +261,7 @@ needs its own look (tests assert many, and some are mirrored by
 | Name | Refs | Who depends on it |
 |---|---|---|
 | `$XDG_CONFIG_HOME/worktrees` (`config.rs`, `profile::config_root`) | 109 lines, 43 files | `projects.json` (the registry, shared by every CLI and engine), `config`, `config.toml`, `profiles.json`, `planning.json`, `skills.json`, `agent-guidance.json`, `guidance/`, `workspaces.json`, `pi-hosts.json`, the sync hub file |
-| `~/.cache/worktrees` | 123 lines, 72 files | `serve.log` (every serve), `inbox/` (`show` from any den), `codex-usage/`, `kimi-usage/`, `plan-hook/`, installer staging, auto-clean's kept plans, the close-out scratch folders (AGENTS.md) |
+| `~/.cache/worktrees` | 123 lines, 72 files | `serve.log` (every serve), `inbox/` (`show` from any lane), `codex-usage/`, `kimi-usage/`, `plan-hook/`, installer staging, auto-clean's kept plans, the close-out scratch folders (AGENTS.md) |
 | `$XDG_DATA_HOME/worktrees` | 21 lines, 10 files | `profiles/<id>` is a profile's `CLAUDE_CONFIG_DIR`. The code calls it "a PERMANENT directory name and keychain identity": Claude keys a profile's login on that path. Also `ideas/` and the workspaces folder |
 | `$XDG_STATE_HOME/worktrees` | — | Kept with the data dir |
 | `WORKTREES_*` | 501 lines, 118 files, 56 names | See below |
@@ -273,7 +274,7 @@ needs its own look (tests assert many, and some are mirrored by
   first read. Readers resolve the folder read-only (`userdirs::pick`): the
   new one if it exists, else the old one, so a process that has moved nothing
   yet still reads the right files. The registry keeps its one copy, and an
-  old CLI in a den writes into the same file through the link. `serve.log`
+  old CLI in a lane writes into the same file through the link. `serve.log`
   keeps growing in one file. At a terminal, the command that moved a folder
   says so, once. `doctor` names an old folder that is still a real folder,
   beside the new one or because a move failed.
@@ -297,7 +298,7 @@ needs its own look (tests assert many, and some are mirrored by
 - **Knobs a person sets.** `PREFIX`, `AI_CMD`, `CLAUDE_CMD`, `JSON`,
   `NO_PROMPT`, `CODEX_PERMISSIONS`, `KIMI_PERMISSIONS`, `PI_PROJECT_TRUST`,
   `NO_PROJECT_CONFIG`, `AGENT_GUIDANCE`, `SYNC_HUB`, `SSH`, `RSYNC`, …
-- **What the engine sets for a den or a chat.** `MCP_PROVIDER`, `PROFILE`,
+- **What the engine sets for a lane or a chat.** `MCP_PROVIDER`, `PROFILE`,
   `WORKSPACE_CHAT`, `IDEA_CONVERSATION`, `IDEAS_DIR`, `WORKSPACES_DIR`,
   `HISTFILE`, …
 - **App ↔ serve.** `SERVE_BIN`, `VIEWER_JS`, `RESPONSIBLE_APP`,
@@ -446,7 +447,7 @@ The whole rename is more than one PR can carry. It splits this way:
 pre-Riverpup build (`OLD_BIN`, by default the `worktrees` on `PATH` when it
 reports a 0.x version) make an install in a throwaway `HOME`:
 
-- a registered project with a den;
+- a registered project with a lane;
 - its MCP server in Claude and Codex, registered by the old build through
   fake `claude` and `codex` programs that edit `~/.claude.json` and
   `~/.codex/config.toml` under that `HOME` and record their argv;
@@ -495,4 +496,4 @@ Shown red: with the terminal notice taken out, its two checks fail.
   same `hostenv::adopt_legacy_config_dir` that `remote` and serve call here.
 - **pi and kimi registrations.** bats covers them (`test/mcp.bats`,
   `test/kimi.bats`): an old pi registration of ours is renamed, someone
-  else's is left alone, and a den's kimi file is written with the new key.
+  else's is left alone, and a lane's kimi file is written with the new key.

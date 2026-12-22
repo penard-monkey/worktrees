@@ -517,7 +517,7 @@ fn fixture(path: &std::path::Path, provider_id: &str) -> Vec<Window> {
 /// The sentence a refused launch carries.
 ///
 /// It does NOT name the retry: `ops::launch`'s `Refusal::Soft` arm already
-/// appends "The place is ready; to launch anyway: worktrees open <slug>
+/// appends "The lane is ready; to launch anyway: worktrees open <slug>
 /// --force", and the MCP boundary rewrites that for its own callers. One
 /// author per sentence.
 ///

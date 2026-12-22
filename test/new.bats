@@ -211,7 +211,7 @@ setup() {
 
   run_wt new b2 --no-tmux
   [ "$status" -eq 0 ]
-  [[ "$output" == *"already lives in den 'b1'"* ]]
+  [[ "$output" == *"already lives in lane 'b1'"* ]]
   [ ! -e "$REPO/.worktrees/b2" ]
   [ "$(git -C "$REPO/.worktrees/b1" rev-parse --abbrev-ref HEAD)" = "b2" ]
 }

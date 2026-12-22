@@ -3,7 +3,7 @@
 # Jekyll only converts files that have it; everything else is copied verbatim
 # (which is what we want for the media and the session tarballs).
 title: Riverpup
-description: A den for every work stream. Work with coding agents in the Riverpup desktop app and worktrees CLI.
+description: A lane for every work stream. Work with coding agents in the Riverpup desktop app and worktrees CLI.
 theme: jekyll-theme-primer
 
 # The repo is the canonical home; the site is a reading surface for it.

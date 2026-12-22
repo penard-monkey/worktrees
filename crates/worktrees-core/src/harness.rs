@@ -591,7 +591,7 @@ impl Adapter for Codex {
     }
 
     fn resume_display(&self) -> String {
-        "resume <per den session>".into()
+        "resume <per lane session>".into()
     }
 
     fn exact_resume(&self) -> bool {
@@ -794,7 +794,7 @@ impl Adapter for Pi {
     }
 
     fn resume_display(&self) -> String {
-        "--session-id <per den>".into()
+        "--session-id <per lane>".into()
     }
 
     fn exact_resume(&self) -> bool {
@@ -845,7 +845,7 @@ impl Adapter for Pi {
             let Some(model) = model else {
                 let ready = crate::pimodels::ready_names(&crate::pimodels::options());
                 return Err(Refusal::Hard(format!(
-                    "pi needs a model, and none was chosen for this den: pass --model <backend>/<id>, or set \
+                    "pi needs a model, and none was chosen for this lane: pass --model <backend>/<id>, or set \
                      `[model] pi = \"…\"` in ~/.config/riverpup/config.toml. pi's own default is never \
                      used. Ready: {}",
                     if ready.is_empty() { "none".to_string() } else { ready.join(", ") }
@@ -869,7 +869,7 @@ impl Adapter for Pi {
                 d.pi_session_gen = Some(next.get());
                 d.agent = Some(crate::store::AgentDecl { harness: self.provider().id.into(), model: Some(model.clone()) });
             })
-            .map_err(|e| Refusal::Hard(format!("could not record this den's pi session: {e}")))?;
+            .map_err(|e| Refusal::Hard(format!("could not record this lane's pi session: {e}")))?;
             launch.model = model_arg_value(model);
             next.get()
         };
@@ -1017,7 +1017,7 @@ impl Adapter for Kimi {
     }
 
     fn resume_display(&self) -> String {
-        "-S <per den session>".into()
+        "-S <per lane session>".into()
     }
 
     fn exact_resume(&self) -> bool {
@@ -1510,7 +1510,7 @@ pub(crate) fn may_type(label: &str, state: State) -> Result<(), String> {
         )),
         State::None => Err(format!("{label} is not running there (its pane is back at a shell). Use report.")),
         State::Unknown => Err(format!(
-            "what runs there is not a {label} this den launched (a program typed into its pane), \
+            "what runs there is not a {label} this lane launched (a program typed into its pane), \
              and send types only into an agent it launched. Use report."
         )),
     }
@@ -1648,7 +1648,7 @@ mod tests {
         assert_eq!(crate::ops::resume_command("pi", "/w"), "pi", "no trailing space into argv");
         // Settings' display default is never a session id derived from "".
         assert_eq!(CLAUDE.resume_display(), "-r");
-        assert_eq!(PI.resume_display(), "--session-id <per den>");
+        assert_eq!(PI.resume_display(), "--session-id <per lane>");
         assert!(!PI.resume_display().contains("place-"), "not a derived id");
     }
 
@@ -1734,7 +1734,7 @@ mod tests {
         assert!(matches!(kimi_prepare_in(&mut none, Err("missing".into()), || None), Err(Refusal::Hard(_))));
         assert_eq!(KIMI.resume_arg("/w"), "");
         assert!(KIMI.exact_resume());
-        assert_eq!(KIMI.resume_display(), "-S <per den session>");
+        assert_eq!(KIMI.resume_display(), "-S <per lane session>");
         assert_eq!(KIMI.provider().name_arg, None);
     }
 

@@ -16,13 +16,13 @@ mod stale;
 mod workspaces;
 
 const USAGE: &str = "\
-riverpup — a den is a git worktree with its own tmux session. A worker runs one brief in a den.
+riverpup — a lane is a git worktree with its own tmux session. A worker runs one brief in a lane.
 
-  riverpup new <branch> [base]          create a den (one AI pane)
+  riverpup new <branch> [base]          create a lane (one AI pane)
                                         (--spare: + a shell pane, which runs the detected install)
                                         (--brief <text> | --brief-file <file>|-: the agent's brief, in .planning/brief.md)
   riverpup co   <branch>                checkout a REMOTE branch (fetch if needed)
-  riverpup switch [<worktree>] <branch> [base]    move a den to another branch
+  riverpup switch [<worktree>] <branch> [base]    move a lane to another branch
   riverpup open <name> [--ai claude|codex|pi|kimi]   open or switch the active agent
                                         (--model <m>: pi takes backend/id, kimi an alias; --force: launch despite an advisory refusal)
                                         (--spare: + a shell pane beside the agent)
@@ -30,11 +30,11 @@ riverpup — a den is a git worktree with its own tmux session. A worker runs on
                                         agent on it, even where it has run; refused while its session runs)
   riverpup close <name> [name...]       end the tmux session (worktree stays; also: main)
                                         (-y to kill an adopted session; --session <s> binds that answer)
-                                        (names what the den left running; --kill-leftovers stops exactly those)
+                                        (names what the lane left running; --kill-leftovers stops exactly those)
   riverpup ls [--json]                  list worktrees + state (--json = machine-readable)
   riverpup rm <name> [name...]          tear one (or more) down (its nests move up one level)
                                         (names what was left running; --kill-leftovers stops exactly those)
-  riverpup place under <name> <target|--top|--reset>   draw a den under another den, at the
+  riverpup place under <name> <target|--top|--reset>   draw a lane under another lane, at the
                                         top level, or back under its starter (display only; not from a worker)
   riverpup relink [<name>|--all]        re-apply .worktrees.toml's files (--force to overwrite)
   riverpup provision [<name>|--all]     allocate a port slot + write .worktree.env (--reallocate)
@@ -44,26 +44,26 @@ riverpup — a den is a git worktree with its own tmux session. A worker runs on
   riverpup doctor --kimi                which kimi; trust, MCP, its models, the last brief opener (--json)
   riverpup doctor --codex               Codex folder trust: each allowed repo, and whether a launch here is trusted (--json)
   riverpup trust pi|kimi|codex [<repo>] [--revoke]   let a repo's own pi resources load / start kimi and Codex workers trusted
-  riverpup status <name>                health verdict for one den (--json)
+  riverpup status <name>                health verdict for one lane (--json)
   riverpup wait <name> [--until idle|message] [--timeout <secs>]   block until its agent stops working
-                                        (idle, the default) or an unread message from it reaches this den;
+                                        (idle, the default) or an unread message from it reaches this lane;
                                         no --timeout waits until then. Exit 0 met, 75 timeout, 2 refused
-  riverpup du [<name>] [--json]         disk used by each den: what only it holds, what it shares
+  riverpup du [<name>] [--json]         disk used by each lane: what only it holds, what it shares
   riverpup show <file>[:line] [--line N]   ask the riverpup app to open a file (at a line)
-  riverpup guide [--status] [--json]    what agents are told about dens (--rules: the one-line rule;
+  riverpup guide [--status] [--json]    what agents are told about lanes (--rules: the one-line rule;
                                         --default: the shipped skill, ignoring your edit;
                                         --close-out: the close-out skill `rules apply` writes)
-  riverpup plan [resolve] [--json]      how this den's plan resolves (owned planning; --json stamps the version)
+  riverpup plan [resolve] [--json]      how this lane's plan resolves (owned planning; --json stamps the version)
   riverpup plan default [unset|full|off]   your default for owned planning, every project
   riverpup plan level [inherit|off|full|show <path> [--scope place|main]]   this project's planning
   riverpup plan hook session|prompt     Claude's plan hook (prints nothing unless planning is full)
   riverpup agent-setup [status|fix|link-skills]   CLAUDE.md/AGENTS.md + skills for every agent (--json;
-                                        fix commits locally and opens a review den, --push
+                                        fix commits locally and opens a review lane, --push
                                         pushes and opens the PR)
   riverpup rules [status|diff|apply]    the riverpup way of working, written into this repo: a managed
                                         AGENTS.md block + the close-out skill (apply: --push, --force;
                                         --review starts the review worker)
-  riverpup rules review|land|abandon    the agent-instructions branch: open its review den, apply it
+  riverpup rules review|land|abandon    the agent-instructions branch: open its review lane, apply it
                                         (merge, or push + PR), or delete it (abandon needs --yes)
   riverpup init                         suggest a .worktrees.toml for this repo (--print, -y)
   riverpup init --diff                  print the [[file]] entries the config is MISSING
@@ -71,7 +71,7 @@ riverpup — a den is a git worktree with its own tmux session. A worker runs on
   riverpup projects [ls|add|rm|rename|private]   the registered projects (user-global, no repo needed)
   riverpup workspaces [ls [--json]|create|rename|add|rm-project]   named workspaces and their projects
                                         (create <name>; rename <old> <new>; add/rm-project <workspace> <project>)
-  riverpup digest [--json] [--since <epoch>] [--limit <n>]   where you left off: the dens that want you,
+  riverpup digest [--json] [--since <epoch>] [--limit <n>]   where you left off: the lanes that want you,
                                         every project, ranked (reads only; no repo needed)
   riverpup clone <url> [--into <dir>] [--name <folder>]   clone a repo and register it (no repo needed)
   riverpup sync push|pull [name]        courier-sync this project to/from an SSD hub (rsync)

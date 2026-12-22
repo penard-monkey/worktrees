@@ -35,12 +35,12 @@ alias t='tmux -L xp-check'
       session in `alpha`: `list_projects` lists `beta`, with no `root`.
 - [ ] A session started BEFORE the change still answers as before (it keeps
       the reach it started with), as the Settings note says.
-- [ ] `place_status beta:<a den with a busy agent>` from `alpha` shows the
+- [ ] `place_status beta:<a lane with a busy agent>` from `alpha` shows the
       same activity as `beta`'s nav dot at that moment.
 - [ ] Mark `beta` private: a new `alpha` session lists it as a name only, and
       `place_status beta:…` is refused with "private".
 
-## 2. Dropping a den into a composer (P1b)
+## 2. Dropping a lane into a composer (P1b)
 
 The drop pastes with `paste-buffer -p` (bracketed) and never presses Enter.
 A Claude permission prompt is known to ignore a bracketed paste. That is NOT
@@ -48,9 +48,9 @@ known for Codex's or pi's composer, so the app refuses a drop into a Codex or
 pi pane whose agent is waiting on an approval or a question. These checks
 decide whether that refusal can ever be lifted.
 
-For each of **Codex** and **pi**, in a den of `alpha`:
+For each of **Codex** and **pi**, in a lane of `alpha`:
 
-- [ ] Agent idle at its prompt: drag `beta`'s den onto the pane. The text
+- [ ] Agent idle at its prompt: drag `beta`'s lane onto the pane. The text
       `place beta:<slug>` arrives in the composer, surrounded by spaces, NOT
       submitted.
 - [ ] Same, with half a message already typed: the address is inserted at the
@@ -109,7 +109,7 @@ named reason ("could not file the message in beta's log … sandbox …").
 Reach `full`, and a session whose server has `--mutations`.
 
 - [ ] A Claude in `alpha` calls `create_worktree` with `project: "beta"` and
-      a brief: the den appears under `beta` in the nav, its session is named
+      a brief: the lane appears under `beta` in the nav, its session is named
       by `beta`'s prefix, and its agent opens on the brief.
 - [ ] `send` from `alpha` into a Codex worker in `beta` types the message,
       labelled from `alpha:<slug>`; into a Claude worker it answers with the

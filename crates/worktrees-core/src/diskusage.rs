@@ -756,14 +756,14 @@ fn lexically_ok(rel: &str) -> bool {
 /// ignores it.
 pub fn delete_refusal(root: &Path, is_main: bool, rel: &str, expect: Option<Ident>) -> Option<String> {
     if !lexically_ok(rel) {
-        return Some(format!("not a path inside the den: {rel:?}"));
+        return Some(format!("not a path inside the lane: {rel:?}"));
     }
     let first = rel.split('/').next().unwrap_or("");
     if first.eq_ignore_ascii_case(".git") {
         return Some("git's own folder is never deleted here".into());
     }
     if is_main && first.eq_ignore_ascii_case(".worktrees") {
-        return Some(".worktrees/ holds the other dens: remove a den with Remove, not here".into());
+        return Some(".worktrees/ holds the other lanes: remove a lane with Remove, not here".into());
     }
     let mut cur = root.to_path_buf();
     for c in rel.split('/') {
@@ -786,10 +786,10 @@ pub fn delete_refusal(root: &Path, is_main: bool, rel: &str, expect: Option<Iden
         return Some(format!("{rel} cannot be resolved"));
     };
     if !ccur.starts_with(&croot) || ccur == croot {
-        return Some(format!("{rel} is outside the den"));
+        return Some(format!("{rel} is outside the lane"));
     }
     if is_main && ccur.starts_with(croot.join(".worktrees")) {
-        return Some(".worktrees/ holds the other dens: remove a den with Remove, not here".into());
+        return Some(".worktrees/ holds the other lanes: remove a lane with Remove, not here".into());
     }
     let dir = root.to_string_lossy();
     let pathspec = format!(":(literal){rel}");
@@ -841,10 +841,10 @@ fn open_parent(root: &Path, rel: &str) -> Result<(std::os::fd::OwnedFd, std::ffi
     use std::os::fd::{FromRawFd, OwnedFd, AsRawFd};
     use std::os::unix::ffi::OsStrExt;
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    let croot = CString::new(root.as_os_str().as_bytes()).map_err(|_| "a NUL in the den's path".to_string())?;
+    let croot = CString::new(root.as_os_str().as_bytes()).map_err(|_| "a NUL in the lane's path".to_string())?;
     let fd = unsafe { libc::open(croot.as_ptr(), flags) };
     if fd < 0 {
-        return Err(format!("the den cannot be opened: {}", std::io::Error::last_os_error()));
+        return Err(format!("the lane cannot be opened: {}", std::io::Error::last_os_error()));
     }
     let mut dir = unsafe { OwnedFd::from_raw_fd(fd) };
     let parts: Vec<&str> = rel.split('/').collect();
@@ -941,7 +941,7 @@ fn human(b: u64) -> String {
     }
 }
 
-/// `worktrees du [--json] [<place>]`: every place's own and shared bytes.
+/// `worktrees du [--json] [<lane>]`: every place's own and shared bytes.
 pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     let mut json = crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1");
     let mut names: Vec<String> = Vec::new();
@@ -958,7 +958,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     }
     names.extend(rest.iter().cloned());
     if names.len() > 1 {
-        ui.error("usage: worktrees du [--json] [<place>]");
+        ui.error("usage: worktrees du [--json] [<lane>]");
         return 1;
     }
     let u = scan_project(p);
@@ -968,7 +968,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
             let want = if n == "main" { "(main)".to_string() } else { n.clone() };
             let v: Vec<&PlaceUsage> = u.places.iter().filter(|x| x.slug == want).collect();
             if v.is_empty() {
-                ui.error(&format!("No den '{n}'. See: worktrees ls"));
+                ui.error(&format!("No lane '{n}'. See: worktrees ls"));
                 return 1;
             }
             v
@@ -985,7 +985,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     let mut rows = places.clone();
     rows.sort_by_key(|x| std::cmp::Reverse(x.own.total()));
     let w = rows.iter().map(|x| x.slug.len()).max().unwrap_or(5).clamp(5, 40);
-    println!("{:<w$}  {:>9}  {:>9}  {:>9}  {:>9}", "DEN", "ONLY HERE", "SHARED", "ON DISK", "BUILD", w = w);
+    println!("{:<w$}  {:>9}  {:>9}  {:>9}  {:>9}", "LANE", "ONLY HERE", "SHARED", "ON DISK", "BUILD", w = w);
     for x in &rows {
         println!(
             "{:<w$}  {:>9}  {:>9}  {:>9}  {:>9}",
@@ -1001,7 +1001,7 @@ pub fn cmd_du(p: &Project, ui: &mut dyn crate::Ui, args: &[String]) -> i32 {
     let alloc: u64 = u.places.iter().map(|x| x.alloc).sum();
     println!();
     println!(
-        "{} dens · counted once {} · du-style {} · scanned in {:.1} s",
+        "{} lanes · counted once {} · du-style {} · scanned in {:.1} s",
         u.places.len(),
         human(u.unique),
         human(alloc),
@@ -1265,9 +1265,9 @@ mod tests {
         let d = repo("mainwt");
         fs::write(d.join(".gitignore"), "node_modules/\ntarget\nscratch.log\n.worktrees/\n").unwrap();
         write(&d.join(".worktrees/other/f"), 10);
-        assert!(delete_refusal(&d, true, ".worktrees", None).unwrap().contains("other dens"));
-        assert!(delete_refusal(&d, true, ".Worktrees/other", None).unwrap().contains("other dens"));
-        assert!(delete_refusal(&d, true, ".worktrees/other", None).unwrap().contains("other dens"));
+        assert!(delete_refusal(&d, true, ".worktrees", None).unwrap().contains("other lanes"));
+        assert!(delete_refusal(&d, true, ".Worktrees/other", None).unwrap().contains("other lanes"));
+        assert!(delete_refusal(&d, true, ".worktrees/other", None).unwrap().contains("other lanes"));
         fs::remove_dir_all(&d).unwrap();
     }
 }

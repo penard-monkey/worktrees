@@ -85,7 +85,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       left: document.querySelector('[data-testid="disk-bulk-left"]')?.textContent ?? null,
     }));
     check(!bulk.slugs.includes(victim), `${name}: Clean up… does not offer the removed place: ${bulk.slugs.join(",")}`);
-    check(/1 den was removed after the scan and is left out/.test(bulk.left ?? ""), `${name}: Clean up… says it left one out: ${bulk.left}`);
+    check(/1 lane was removed after the scan and is left out/.test(bulk.left ?? ""), `${name}: Clean up… says it left one out: ${bulk.left}`);
     await page.keyboard.press("Escape");
     await settle();
     check(scans.length === 0, `${name}: nothing rescanned on its own: ${scans.join(" | ")}`);

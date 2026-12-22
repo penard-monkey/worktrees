@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(line(1, &["a".into()]).split(" for ").next(), Some("[worktrees: 1 new message"));
         let many = line(5, &["a".into(), "b".into(), "c".into(), "d".into(), "e\u{202e}x".into()]);
         assert!(many.contains("from a, b, c and 2 more."), "{many}");
-        assert_eq!(messages::shown_sender("x\ny"), "a place");
+        assert_eq!(messages::shown_sender("x\ny"), "a lane");
         assert_eq!(messages::shown_sender(&"k".repeat(200)).chars().count(), messages::SENDER_MAX + 1);
         assert!(worktrees_core::harness::typed_line_ok(&l).is_ok(), "the composer's own rule takes it");
         assert!(l.starts_with(wc::WAKE_PREFIX), "start.md names the line by this");

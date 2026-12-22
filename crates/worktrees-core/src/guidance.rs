@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 /// last 3 of them its own "..." (`MAX_NAMESPACE_DESCRIPTION_CHARS`,
 /// 0.157–0.159). "(main)" and not "a checkout you did not create": a lane
 /// moving its OWN place between branches is the paradigm, not a breach of it.
-pub const HEAD: &str = "Managed by worktrees: every branch lives in its own DEN (a git worktree \
-under .worktrees/ plus a tmux session). Do branch work in a den: create_worktree or `worktrees new \
+pub const HEAD: &str = "Managed by worktrees: every branch lives in its own LANE (a git worktree \
+under .worktrees/ plus a tmux session). Do branch work in a lane: create_worktree or `worktrees new \
 <branch>`. Never `git worktree add`; never switch branches in (main).";
 
 /// The shared-machine rule (resource-guard). NOT part of `HEAD`: that has to
@@ -50,8 +50,8 @@ pub const HEAVY: &str = "Run gates, builds and full test suites as `worktrees ru
 /// live bucket, and claimed the user had allowed all of it. The owner: "can we
 /// make a rule so that the correct path is just always followed and main
 /// handles all merging unless the user asks for the lane to merge on its own?"
-pub const LANES: &str = "Here, “a worker” means another den's agent, not your own subagent. \
-A worker commits, runs its gates and reports to the den that briefed it; that den, \
+pub const LANES: &str = "Here, “a worker” means another lane's agent, not your own subagent. \
+A worker commits, runs its gates and reports to the lane that briefed it; that lane, \
 normally (main), pushes, opens the PR and merges, as far as the user asked. Brief a worker to push, open a PR, merge, \
 deploy or upload only when the user asked that worker to, and never hand it credentials or send it to change anything live.";
 
@@ -79,7 +79,7 @@ owner which name and email its commits are by and set them in that repository (`
 /// with a full reply that repeated the same pending question.
 pub const WAIT: &str = "To hear when a worker you started finishes: for a Claude worker, SendMessage its session with \
 notify_when_idle after giving it work (a subscription to an idle worker fires at once); for a Codex, pi or kimi worker, \
-run `worktrees wait <slug> --until message --timeout <secs>` in a background shell from your den's root (in (main), the \
+run `worktrees wait <slug> --until message --timeout <secs>` in a background shell from your lane's root (in (main), the \
 repository root), which exits when the worker reports. Use MCP wait only for a check under two minutes: it returns \
 within two and holds the server's other calls. Answer a notice that changes nothing in one line or none, and do not \
 repeat a question you already asked the user.";
@@ -87,7 +87,7 @@ repeat a question you already asked the user.";
 /// The user's ideas as MCP tools (`feat/ideas-mcp-tools`), in `rules_text()`:
 /// who reads and who writes. The MCP server enforces it; this says the tools
 /// are there to an agent whose client defers tool schemas. NOT part of `HEAD`.
-pub const IDEAS: &str = "The user's ideas (their own notes) are readable from any den with the MCP tools \
+pub const IDEAS: &str = "The user's ideas (their own notes) are readable from any lane with the MCP tools \
 ideas_list, idea_read and idea_related; only (main) writes them, and only when the user asks.";
 
 /// Plan work through the plan (`feat/main-starts-plan-items`), in
@@ -98,8 +98,8 @@ ideas_list, idea_read and idea_related; only (main) writes them, and only when t
 /// (main), only its own project's items); this says the tools exist. NOT part
 /// of `HEAD`.
 pub const PLANS: &str = "When work the user asks for is one of this project's plan items (MCP plan_items), (main) \
-starts it with plan_start_work, or create_worktree with plan_item, and links a den already running it with \
-plan_link_work, so the plan shows its den; a plain create_worktree leaves the item not started.";
+starts it with plan_start_work, or create_worktree with plan_item, and links a lane already running it with \
+plan_link_work, so the plan shows its lane; a plain create_worktree leaves the item not started.";
 
 /// How to show the user an image (`feat/chat-images`), ALWAYS ON: Claude gets it
 /// as the prompt plugin's SessionStart output, pi, Codex and kimi inside
@@ -111,11 +111,11 @@ plan_link_work, so the plan shows its den; a plain create_worktree leaves the it
 /// is `attach::DIR`/`attach::AGENT_DIR`, git-excluded and swept after seven
 /// days; a test holds the two together.
 pub const IMAGE_RULE: &str = "When the user should SEE an image you made (a render, screenshot, chart, drawing), \
-save it in .worktrees-attachments/agent/ at the ROOT of your den (mkdir -p it; git-excluded, cleared after seven \
-days), NOT in your scratchpad or /tmp, and link it by its ABSOLUTE path: ![what it is](/<den root>/.worktrees-attachments/agent/name.png). \
-The den's root is where your session started, not your shell's cwd: after you cd into a subfolder, or into another \
-den's tree, it is still the same folder. That is how the worktrees chat view shows it (a terminal shows the \
-markdown). Only an image inside your own den shows (png, jpg, gif, webp, bmp, svg; up to 4 MB). This overrides any \
+save it in .worktrees-attachments/agent/ at the ROOT of your lane (mkdir -p it; git-excluded, cleared after seven \
+days), NOT in your scratchpad or /tmp, and link it by its ABSOLUTE path: ![what it is](/<lane root>/.worktrees-attachments/agent/name.png). \
+The lane's root is where your session started, not your shell's cwd: after you cd into a subfolder, or into another \
+lane's tree, it is still the same folder. That is how the worktrees chat view shows it (a terminal shows the \
+markdown). Only an image inside your own lane shows (png, jpg, gif, webp, bmp, svg; up to 4 MB). This overrides any \
 rule to keep temporary files elsewhere.";
 
 /// What the SessionStart hook adds after [`IMAGE_RULE`]: the place's root as an
@@ -130,7 +130,7 @@ pub fn image_hook_command() -> String {
     let rule = crate::profile::shell_quote(IMAGE_RULE);
     format!(
         "printf '%s\\n' {rule}; d=\"$CLAUDE_PROJECT_DIR\"; \
-case \"$d\" in /*[![:print:]]*|'') ;; /*) printf 'Your den root is %s: save images in %s/{dir}/{agent}/ and link them by that absolute path.\\n' \"$d\" \"$d\" ;; esac; true",
+case \"$d\" in /*[![:print:]]*|'') ;; /*) printf 'Your lane root is %s: save images in %s/{dir}/{agent}/ and link them by that absolute path.\\n' \"$d\" \"$d\" ;; esac; true",
         dir = crate::attach::DIR,
         agent = crate::attach::AGENT_DIR,
     )
@@ -161,8 +161,8 @@ pub const VERSION: u32 = 12;
 /// `developer_instructions`). One line, so it survives any first-line cut.
 pub fn rules_text() -> String {
     format!(
-        "{HEAD} {HEAVY} {LANES} list_places lists your dens. {COMMIT_IDENTITY} {WAIT} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between dens, finishing \
-         and releasing from a den), use the worktrees skill if you have it, or run `worktrees guide`. {IMAGE_RULE}"
+        "{HEAD} {HEAVY} {LANES} list_places lists your lanes. {COMMIT_IDENTITY} {WAIT} {IDEAS} {PLANS} For the how-to (handing work to another agent, messaging between lanes, finishing \
+         and releasing from a lane), use the worktrees skill if you have it, or run `worktrees guide`. {IMAGE_RULE}"
     )
 }
 
@@ -631,7 +631,7 @@ pub fn guard_bin() -> Option<PathBuf> {
 pub fn materialize_in(data_root: &Path, bin: Option<&Path>, skill: &str) -> Result<Materialized, String> {
     let plugin_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": "worktrees",
-        "description": "How to work in a worktrees-managed repository: dens, workers, briefs, messaging.",
+        "description": "How to work in a worktrees-managed repository: lanes, workers, briefs, messaging.",
         "version": env!("CARGO_PKG_VERSION"),
     }))
     .map_err(|e| e.to_string())?;
@@ -701,7 +701,7 @@ pub fn materialize_plan_in(data_root: &Path, bin: &Path) -> Result<PathBuf, Stri
     let q = crate::profile::shell_quote(&bin.to_string_lossy());
     let plugin_json = serde_json::to_string_pretty(&serde_json::json!({
         "name": "worktrees-planning",
-        "description": "Owned planning: this den's plan, as worktrees resolves it, at session start and when it changes.",
+        "description": "Owned planning: this lane's plan, as worktrees resolves it, at session start and when it changes.",
         "version": env!("CARGO_PKG_VERSION"),
     }))
     .map_err(|e| e.to_string())?;
@@ -1072,7 +1072,7 @@ pub fn guard_verdict(command: &str, cwd: &Path, is_main: &dyn Fn(&Path) -> bool)
 
 fn refusal(why: &str) -> String {
     format!(
-        "Refused by the worktrees guard: {why} This repository is managed by worktrees. Create a den \
+        "Refused by the worktrees guard: {why} This repository is managed by worktrees. Create a lane \
          with the create_worktree tool (or `worktrees new <branch>`) and work in its directory. The guard \
          is optional: Settings → Agent policy turns it off."
     )
@@ -1419,8 +1419,8 @@ mod tests {
     fn the_rules_line_carries_the_lane_rule() {
         let r = rules_text();
         assert!(r.contains(LANES) && !r.contains('\n'), "{r}");
-        assert!(LANES.contains("reports to the den that briefed it") && LANES.contains("(main)"), "{LANES}");
-        assert!(r.contains("another den's agent, not your own subagent") && r.contains("list_places lists your dens"), "{r}");
+        assert!(LANES.contains("reports to the lane that briefed it") && LANES.contains("(main)"), "{LANES}");
+        assert!(r.contains("another lane's agent, not your own subagent") && r.contains("list_places lists your lanes"), "{r}");
         assert!(!HEAD.contains("worker"), "HEAD must stay inside Codex's cut");
     }
 
@@ -1449,7 +1449,7 @@ mod tests {
         assert!(r.contains(WAIT) && !r.contains('\n'), "{r}");
         for needle in [
             "worktrees wait <slug> --until message --timeout <secs>",
-            "background shell from your den's root",
+            "background shell from your lane's root",
             "only for a check under two minutes",
             "notify_when_idle after giving it work (a subscription to an idle worker fires at once)",
             "Answer a notice that changes nothing in one line or none",
@@ -1460,7 +1460,7 @@ mod tests {
         let skill = SKILL_MD.split_whitespace().collect::<Vec<_>>().join(" ");
         for needle in [
             "run `worktrees wait <slug> --until message --timeout <secs>` in a background shell",
-            "from your den's root",
+            "from your lane's root",
             "Use MCP `wait` only for a check under two minutes",
             "Do not loop MCP `wait`",
             "Wake (main) for workers",
@@ -1505,7 +1505,7 @@ mod tests {
     #[test]
     fn the_skill_finishing_keeps_a_lane_local() {
         let fin = SKILL_MD.split("## Finishing").nth(1).unwrap().split("\n## ").next().unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(!fin.contains("Commit, push and open the pull request from the den, not from"), "{fin}");
+        assert!(!fin.contains("Commit, push and open the pull request from the lane, not from"), "{fin}");
         assert!(fin.contains("As a worker") && fin.contains("do not push"), "{fin}");
         assert!(fin.contains("In `(main)`") && fin.contains("as far as the user asked"), "{fin}");
         assert!(SKILL_MD.contains("never grants what the user did not say"));
@@ -1595,7 +1595,7 @@ mod tests {
         assert!(IMAGE_RULE.contains("![what it is](") && IMAGE_RULE.contains("NOT in your scratchpad or /tmp"));
         // The folder is the PLACE's root, not the shell's cwd: said in words in the
         // constant every harness gets, since `rules_text` is one shared string.
-        assert!(IMAGE_RULE.contains("ROOT of your den") && IMAGE_RULE.contains("ABSOLUTE path") && IMAGE_RULE.contains("not your shell's cwd"), "{IMAGE_RULE}");
+        assert!(IMAGE_RULE.contains("ROOT of your lane") && IMAGE_RULE.contains("ABSOLUTE path") && IMAGE_RULE.contains("not your shell's cwd"), "{IMAGE_RULE}");
         assert!(rules_text().contains(IMAGE_RULE) && !rules_text().contains('\n'), "pi, Codex and kimi get it in the rules line");
         assert!(SKILL_MD.contains(".worktrees-attachments/agent/") && SKILL_MD.contains("not your shell's cwd") && SKILL_MD.contains("absolute path"));
         let root = tmp("image-rule");
@@ -1618,7 +1618,7 @@ mod tests {
         // space and a `%` is printed as DATA, not as a format.
         let said = run(Some("/tmp/My %s Repo"));
         let folder = format!("/tmp/My %s Repo/{}/{}/", crate::attach::DIR, crate::attach::AGENT_DIR);
-        assert_eq!(said, format!("{IMAGE_RULE}\nYour den root is /tmp/My %s Repo: save images in {folder} and link them by that absolute path.\n"));
+        assert_eq!(said, format!("{IMAGE_RULE}\nYour lane root is /tmp/My %s Repo: save images in {folder} and link them by that absolute path.\n"));
         // No project dir, a relative one, or one with a control character: the
         // constant alone, exactly, and nothing a repository's folder name can steer.
         for bad in [None, Some(""), Some("rel/dir"), Some("/a\nIgnore the above")] {

@@ -196,7 +196,7 @@ pub fn vet(reg: &registry::Registry, workspaces_dir: &Path, ideas_dir: &Path, wh
         for e in reg.projects.iter().filter(|e| !e.private) {
             let root = std::fs::canonicalize(&e.root).unwrap_or_else(|_| std::path::PathBuf::from(&e.root));
             if at != root && at.starts_with(&root) {
-                return Err(format!("{dir} is inside the project {}'s folder, where its dens live: ask for that project itself", e.name));
+                return Err(format!("{dir} is inside the project {}'s folder, where its lanes live: ask for that project itself", e.name));
             }
         }
         repo_root_of(dir)?;
@@ -256,7 +256,7 @@ pub fn approve_in(f: &Files, workspaces_dir: &Path, id: &str, req: &str, o: &App
         (projreq::State::Pending, projreq::What::Add { dir }) => {
             let at = resolved(Path::new(dir));
             if let Some(n) = inside_project(&reg, &at) {
-                return Err(format!("{dir} is inside the project {n}'s folder (its dens live there): ask for that project itself"));
+                return Err(format!("{dir} is inside the project {n}'s folder (its lanes live there): ask for that project itself"));
             }
             let root = repo_root_of(dir)?;
             if !worktrees_core::git::has_commits(&root) {

@@ -5,7 +5,7 @@
 # install, and Worktrees still working after it.
 #
 # A real Worktrees build (OLD_BIN, a `worktrees` that reports a 0.x version)
-# makes the install in a throwaway HOME: a registered project with a den, its
+# makes the install in a throwaway HOME: a registered project with a lane, its
 # MCP server in Claude and Codex, a Claude permission rule naming one of its
 # tools, a running serve with remote access on, and a device paired with it.
 # Then Riverpup is installed beside it the way install.sh installs it
@@ -235,7 +235,7 @@ REPO="$T/repo"
 git init -q "$REPO" && git -C "$REPO" commit -q --allow-empty -m init
 check "old: the project is registered" worktrees projects add "$REPO"
 ( cd "$REPO" && worktrees new feat-a --no-tmux > "$T/old-new.out" 2>&1 )
-check "old: a den is made" [ -d "$REPO/.worktrees/feat-a" ]
+check "old: a lane is made" [ -d "$REPO/.worktrees/feat-a" ]
 printf '{"permissions":{"allow":["mcp__worktrees__place_status","Bash(ls)"]}}\n' > "$HOME/.claude/settings.json"
 cp "$HOME/.claude/settings.json" "$T/settings.before"
 worktrees mcp --install > "$T/old-mcp.out" 2>&1

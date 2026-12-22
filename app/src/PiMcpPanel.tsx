@@ -19,7 +19,7 @@ export type PiMcpStatus = {
 type Outcome = { ok: boolean; output: string; status: PiMcpStatus };
 
 const VERDICT: Record<PiMcpStatus["state"], string> = {
-  installed: "Connected — pi workers can report, wait for and message other dens, and create or close dens.",
+  installed: "Connected — pi workers can report, wait for and message other lanes, and create or close lanes.",
   "read-only": "Connected with read-only tools.",
   disabled: "In pi's config but disabled (from pi's /mcp). Repair turns it back on.",
   stale: "Configured, but the riverpup binary it names is gone.",

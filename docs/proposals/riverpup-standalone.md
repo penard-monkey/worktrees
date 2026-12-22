@@ -143,7 +143,7 @@ riverpup migrate [--apply] [--overwrite] [--json]
   Worktrees' sessions lose its tools, so the report prints the line that
   puts the old entry back.
 - **The report**: every permission rule naming `mcp__worktrees` (`~/.claude/
-  settings*.json`, each project's and den's `.claude/settings*.json`,
+  settings*.json`, each project's and lane's `.claude/settings*.json`,
   `profiles.json`, and `~/.claude.json`'s per-project `allowedTools`, read
   only), by file and JSON path; every `WORKTREES_*` variable in shell
   profiles, `environment.d` and scripts in `~/bin` and `~/.local/bin`, by
@@ -262,7 +262,7 @@ are the only words a 0.62.0 user sees.
 `make migrate-check` (`scripts/riverpup-migrate-check.sh`) has a real
 Worktrees build (`OLD_BIN`, by default the `worktrees` on PATH when it reports
 0.x) make an install in a throwaway HOME, with its own tmux server: a
-registered project with a den; its MCP server in Claude and Codex, through
+registered project with a lane; its MCP server in Claude and Codex, through
 fake `claude` and `codex` programs that edit their files under that HOME and
 record their argv; a permission rule naming `mcp__worktrees__place_status`; a
 serve with remote access on this machine's private LAN address; and a device
@@ -317,12 +317,12 @@ a Riverpup file kept as a conflict, and the staging agent.
   files (76 Rust files name one of the three), `.worktrees.toml` on 281 lines
   in 70 files, `.worktree.env` on 89 lines in 20, `.worktrees.places.json` on
   132 in 55, `.worktrees-attachments` on 112 in 39. Renaming `.worktrees/`
-  also means moving every live worktree: `git worktree move` per den, which
-  refuses a den with a submodule checked out, rewrites git's links, and
+  also means moving every live worktree: `git worktree move` per lane, which
+  refuses a lane with a submodule checked out, rewrites git's links, and
   leaves each tmux session's panes and every running agent in the old path;
   and a committed `.worktrees.toml` is the repository's file, which Riverpup
   never rewrites. A later Riverpup could read both spellings of the config
-  file and create new dens under a new folder while old ones stay, which
+  file and create new lanes under a new folder while old ones stay, which
   costs little and moves nothing.
 - **D7**, editing shell profiles: proposed as `riverpup migrate
   --rename-variables`, which would rewrite only lines it reported, one

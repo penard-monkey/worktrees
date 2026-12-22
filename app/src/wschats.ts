@@ -233,7 +233,7 @@ export const accessWords = (c: AccessChange): string =>
  *  without its worktrees tools, or null when it has them. Every chat and
  *  conversation is launched with its own worktrees server (`--mcp-config`,
  *  core's `desksessions::tools_config`), whatever Claude's own config holds,
- *  so only a host with no worktrees CLI to point it at (`worktrees_bin`
+ *  so only a host with no riverpup CLI to point it at (`worktrees_bin`
  *  null) leaves one without, unless the user's own server still runs.
  *  Without it a chat reads files and nothing else: no lanes, no plan, no
  *  messages. */

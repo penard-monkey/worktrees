@@ -1019,10 +1019,10 @@ mod tests {
         // A second report: a new line, counting only what is new.
         let two = vec![msg("1", "feat-codex", "SECRET"), msg("2", "alpha:lane", "SECRET"), msg("3", "x\ny", "SECRET")];
         let next = say_now(&two, "s1", false);
-        assert_eq!(next, "[worktrees] (main) has 2 new messages (3 unread in all), from alpha:lane, a place. Read them with the worktrees messages tool.\n");
+        assert_eq!(next, "[worktrees] (main) has 2 new messages (3 unread in all), from alpha:lane, a lane. Read them with the worktrees messages tool.\n");
         assert_eq!(say_now(&two, "s1", false), "");
         // A compacted context is told again, every unread message.
-        assert!(say_now(&two, "s1", true).starts_with("[worktrees] (main) has 3 new messages, from feat-codex, alpha:lane, a place."));
+        assert!(say_now(&two, "s1", true).starts_with("[worktrees] (main) has 3 new messages, from feat-codex, alpha:lane, a lane."));
         // Read in `messages`: nothing left to say, and nothing was acked here.
         assert_eq!(say_now(&[], "s3", false), "");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1032,10 +1032,10 @@ mod tests {
     /// its own line; every other sender is only counted.
     #[test]
     fn an_auto_clean_report_keeps_its_line_beside_the_mail_count() {
-        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up den x."), msg("2", "feat-y", "SECRET")];
+        let unread = vec![msg("1", crate::autoclean::SENDER, "Auto-clean (beta) cleaned up lane x."), msg("2", "feat-y", "SECRET")];
         let n = mail_notices("(main)", &unread);
         assert_eq!(n.len(), 2, "{n:?}");
-        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up den x")));
+        assert!(matches!(&n[0], Notice::Line(id, l) if id == "clean:1" && l.contains("cleaned up lane x")));
         assert_eq!(n[1], Notice::Mail { to: "(main)".into(), msgs: vec![("2".into(), "feat-y".into())] });
         assert!(mail_notices("(main)", &[]).is_empty());
         let out = say(n, "s", false, None);

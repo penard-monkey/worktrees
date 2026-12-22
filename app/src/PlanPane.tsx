@@ -494,7 +494,7 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
   const resolved = resLine || projLine || skewLine ? (
     <div className="plan-resolved" data-testid="plan-resolved">
       {projLine && <div className="plan-resolved-how" data-testid="plan-project"
-        title={plan?.project?.rel ? `(main)'s ${plan.project.rel}, read from main's working tree — not this den's plan` : undefined}>{projLine}</div>}
+        title={plan?.project?.rel ? `(main)'s ${plan.project.rel}, read from main's working tree — not this lane's plan` : undefined}>{projLine}</div>}
       {resLine && <div className="plan-resolved-how" title={plan?.plan_path ?? undefined}>{resLine}</div>}
       {skewLine && <div className="plan-resolved-skew" data-testid="plan-skew">{skewLine}</div>}
     </div>
@@ -504,7 +504,7 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
     return (
       <div className="planpane">
         {status && <div className="plan-head">{status}</div>}
-        <div className="plan-note">{failed ? "could not read this den's plan" : "reading…"}</div>
+        <div className="plan-note">{failed ? "could not read this lane's plan" : "reading…"}</div>
       </div>
     );
   }
@@ -526,8 +526,8 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
                 data-track="dock.plan.generate"
                 disabled={!session || pasting}
                 title={session
-                  ? `Put a fixed prompt at this den's ${HARNESS_LABEL[agentProvider]} prompt asking it to write its plan files. Nothing is sent until you press Enter there.`
-                  : "start an agent session in this den first"}
+                  ? `Put a fixed prompt at this lane's ${HARNESS_LABEL[agentProvider]} prompt asking it to write its plan files. Nothing is sent until you press Enter there.`
+                  : "start an agent session in this lane first"}
                 onClick={generate}
               >
                 Generate plan
@@ -535,7 +535,7 @@ export function PlanPane({ root, slug, place, agentSession, agentProvider, worke
               {pasted && <div className="plan-gen-note">prompt pasted into the session — press Enter there</div>}
             </div>
             <div className="plan-empty-sub">
-              Reads <code>.planning/brief.md</code> and a <code>task_plan.md</code> when this den's session writes them.
+              Reads <code>.planning/brief.md</code> and a <code>task_plan.md</code> when this lane's session writes them.
             </div>
           </div>
         </div>

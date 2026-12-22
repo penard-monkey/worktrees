@@ -192,7 +192,7 @@ fn reference_for(repo: &str, slug: &str, into_repo: &str, into_slug: &str, provi
     let into = Project::discover(std::path::Path::new(into_repo)).map_err(|e| e.msg)?;
     let places = project.place_index();
     if !places.iter().any(|p| p.slug == slug) {
-        return Err(format!("no such den: {slug}"));
+        return Err(format!("no such lane: {slug}"));
     }
     let plan = worktrees_core::reach::plan_drop(
         &worktrees_core::registry::read_lenient(),
@@ -215,7 +215,7 @@ fn reference_for(repo: &str, slug: &str, into_repo: &str, into_slug: &str, provi
 /// project's index), named by the server the RECEIVING session has — read
 /// from `into_root`'s sidecar, where that session's profile stamp lives.
 pub fn drop_token(places: &[worktrees_core::model::PlaceRef], slug: &str, into_root: &str, into_slug: &str, claude_json: &Path) -> Result<String, String> {
-    let uri = mention::uri_for(places, slug).ok_or_else(|| format!("no such den: {slug}"))?;
+    let uri = mention::uri_for(places, slug).ok_or_else(|| format!("no such lane: {slug}"))?;
     let server = mention::server_name_for(into_root, into_slug, claude_json)?;
     Ok(mention::mention(&server, &uri))
 }

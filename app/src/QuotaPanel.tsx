@@ -51,7 +51,7 @@ export function QuotaSection({ q }: { q: Quota }) {
       </label>
       <div className="hint">
         Before starting Claude or Codex, Riverpup checks whether a usage window is nearly spent.
-        If so, it creates the den and saves its brief, then pauses the launch. Choose Launch anyway to override the check once.
+        If so, it creates the lane and saves its brief, then pauses the launch. Choose Launch anyway to override the check once.
       </div>
       {/* Hue in the glyph only, words in --txt-dim: `.hint`'s --txt-mute is
           2.2:1 in tokyo-day, too faint for the one line saying an edit did nothing. */}

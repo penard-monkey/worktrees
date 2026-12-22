@@ -193,8 +193,8 @@ export function subtreeOf<P>(items: readonly LaneItem<P>[], slug: string): strin
  *  `lineage.lanes`, `to` is `lineage.up`, else `(main)`. */
 export function handoffLine(lanes: readonly string[], to: string): string | null {
   if (lanes.length === 0) return null;
-  if (lanes.length === 1) return `1 den hangs from it (${lanes[0]}). It moves up to ${to}; it is not closed or removed.`;
-  return `${lanes.length} dens hang from it (${lanes.join(", ")}). They move up to ${to}; none is closed or removed.`;
+  if (lanes.length === 1) return `1 lane hangs from it (${lanes[0]}). It moves up to ${to}; it is not closed or removed.`;
+  return `${lanes.length} lanes hang from it (${lanes.join(", ")}). They move up to ${to}; none is closed or removed.`;
 }
 
 /** What a place's header says about its line (§8's table), from the

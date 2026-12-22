@@ -57,7 +57,7 @@ export function ReferencePage() {
           onChange={(e) => onChange({ files_md_zoom: clampMdZoom(+e.currentTarget.value) })}>
           {MD_ZOOM_STEPS.map((n) => <option key={n} value={n}>{n}%</option>)}
         </select>
-        <div className="hint">The size a den starts at. A den where you have set its own size with ⌘⌥+ / ⌘⌥− keeps it.</div>
+        <div className="hint">The size a lane starts at. A lane where you have set its own size with ⌘⌥+ / ⌘⌥− keeps it.</div>
       </section>
     </Sec>
 

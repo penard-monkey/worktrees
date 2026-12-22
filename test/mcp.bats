@@ -268,7 +268,7 @@ claude_ran() {
   [ "$(last_result | head -n1)" = false ]
   tmux_session_exists repo-agent-ow
   ! grep -qF "$OPENER" <<<"$(tmux_pane0_cmd repo-agent-ow)" || false
-  grep -qF "this den has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$(last_result)"
+  grep -qF "this lane has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$(last_result)"
   # The MCP result names the TOOL to re-brief with, not only the CLI.
   grep -qF "open_place with brief" <<<"$(last_result)"
 }
@@ -406,7 +406,7 @@ EOF
   local line; line="$(item_line Ours)"
   mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$line,\"title\":\"Ours\"}}}"
   [ "$(last_result | head -n1)" = false ] || { last_result; false; }
-  grep -qF 'now records the den ours' <<<"$(last_result)"
+  grep -qF 'now records the lane ours' <<<"$(last_result)"
   tmux_session_exists repo-ours
   [ "$(cat "$REPO/.worktrees/ours/.planning/brief.md")" = "Do ours." ]
   [ "$(git -C "$REPO/.worktrees/ours" rev-parse --abbrev-ref HEAD)" = ours ]
@@ -420,7 +420,7 @@ EOF
   # Started is started: a second start makes nothing and says whose it is.
   mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$line,\"title\":\"Ours\"}}}"
   [ "$(last_result | head -n1)" = true ]
-  grep -qF 'already has a den: ours' <<<"$(last_result)"
+  grep -qF 'already has a lane: ours' <<<"$(last_result)"
   [ "$(grep -c '^started:' "$WORKTREES_IDEAS_DIR/plan-repo-work.md")" -eq 1 ]
   # An item with no brief is refused before anything is made.
   mcp --mutations "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan_start_work\",\"arguments\":{\"plan\":\"$PLAN_ID\",\"line\":$(item_line Later),\"title\":\"Later\"}}}"
@@ -490,7 +490,7 @@ print(p["agent_state"], len(p["agents"]), a.get("name", "-"), a.get("tmux", "-")
   # record for a place that never existed.
   mcp "" '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"set_note","arguments":{"slug":"ghost","note":"x"}}}'
   [[ "$output" == *'"isError":true'* ]]
-  [[ "$output" == *"no such den"* ]]
+  [[ "$output" == *"no such lane"* ]]
   [ ! -f "$REPO/.worktrees.places.json" ]
 }
 
@@ -1077,7 +1077,7 @@ ideas_in() {
   ! grep -qF '"name":"idea_create"' <<<"$output" || false
   grep -qF 'without --mutations' <<<"$output"
   ideas_in "$wt" "--mutations" "$create"
-  grep -qF 'works only from (main); this server runs in the den feat-i' <<<"$output"
+  grep -qF 'works only from (main); this server runs in the lane feat-i' <<<"$output"
   [ ! -e "$ideas" ]
 
   ideas_in "$REPO" "--mutations" "$create"

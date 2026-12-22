@@ -627,10 +627,10 @@ impl Project {
         let found = self.place_index().into_iter().filter(|p| here.starts_with(&p.path)).max_by_key(|p| p.path.len());
         match found {
             Some(p) if p.is_main && here.starts_with(self.wt_root_dir()) => {
-                Err(format!("{} is not inside any den of this project", here.display()))
+                Err(format!("{} is not inside any lane of this project", here.display()))
             }
             Some(p) => Ok(p),
-            None => Err(format!("{} is not inside any den of this project", here.display())),
+            None => Err(format!("{} is not inside any lane of this project", here.display())),
         }
     }
 

@@ -1,50 +1,50 @@
 # Riverpup
 
-**A den for every work stream.** Riverpup is a desktop app and CLI for working
+**A lane for every work stream.** Riverpup is a desktop app and CLI for working
 on several branches at once. Use Claude Code, Codex, pi, Kimi Code, or a plain
 shell. The command is `riverpup`. Coming from Worktrees? Riverpup is a
 separate app: `riverpup migrate` copies your Worktrees projects and settings
 into it ([Moving from Worktrees](#moving-from-worktrees)).
 
-A **den** is a git worktree with its own tmux session. Its session, state,
+A **lane** is a git worktree with its own tmux session. Its session, state,
 and plan stay with it while it sits idle and when you switch branches.
-The den takes its name from its first branch unless you pass `--name`.
-The base checkout, `(main)`, is a den that never has a worker.
+The lane takes its name from its first branch unless you pass `--name`.
+The base checkout, `(main)`, is a lane that never has a worker.
 
-A **worker** is one agent run on one brief in a den. It works on this machine
-only, commits on its branch, reports, and finishes. The den stays. Each den
+A **worker** is one agent run on one brief in a lane. It works on this machine
+only, commits on its branch, reports, and finishes. The lane stays. Each lane
 can have one worker at a time.
 
-A **nest** is a den a worker creates. Riverpup shows it under that worker's
-den. It has its own worker, which can start more nests at any depth. Each
-worker reports to the nearest den above it with a running worker, or to
+A **nest** is a lane a worker creates. Riverpup shows it under that worker's
+lane. It has its own worker, which can start more nests at any depth. Each
+worker reports to the nearest lane above it with a running worker, or to
 `(main)` if none is running above it. Riverpup keeps track of those links.
-On disk, all the branch dens are siblings under `.worktrees/`.
+On disk, all the branch lanes are siblings under `.worktrees/`.
 
 ```
-riverpup new feat/checkout          # create a den on a new branch
-riverpup ls                         # what dens exist, what's on them
-riverpup switch feat/checkout-v2    # same den, next branch (run inside it)
+riverpup new feat/checkout          # create a lane on a new branch
+riverpup ls                         # what lanes exist, what's on them
+riverpup switch feat/checkout-v2    # same lane, next branch (run inside it)
 riverpup open feat-checkout         # reattach later
-riverpup rm feat-checkout           # tear the den down when it's done
+riverpup rm feat-checkout           # tear the lane down when it's done
 ```
 
 Works in **any** git repo. No config required.
 
 ## Features
 
-- **Keep parallel work in separate dens.** Create or check out a branch,
-  reopen its session, and switch that den to the next branch when the work
+- **Keep parallel work in separate lanes.** Create or check out a branch,
+  reopen its session, and switch that lane to the next branch when the work
   ships. Keep the directory, installed dependencies, and saved agent history
   through branch changes. Tmux agent sessions keep running when you quit the app.
 - **See all your projects and agents.** Add an existing repository, create a
-  project, or clone from a git URL. The desktop workspace groups dens by
+  project, or clone from a git URL. The desktop workspace groups lanes by
   activity and lifecycle, with working, waiting, and finished indicators,
   branch divergence, dirty files, names, pins, and notes. A Home view, quick
   switcher, and back/forward history help you resume work.
-- **Choose the agent for each den.** Claude Code, Codex, pi, and Kimi Code
+- **Choose the agent for each lane.** Claude Code, Codex, pi, and Kimi Code
   have dedicated integrations for launch, resume, models, activity, and
-  MCP setup. Run one agent at a time in a den, with a separate
+  MCP setup. Run one agent at a time in a lane, with a separate
   saved conversation for each. Custom AI commands are also supported.
 - **Chat with the agent or use its terminal.** Read replies and tool calls as
   a chat, answer the agent's prompts and send it lines from there, or switch to
@@ -52,22 +52,22 @@ Works in **any** git repo. No config required.
 - **Work beside the agent.** The embedded agent terminal attaches to tmux.
   Add named shell tabs, search terminal output, and open file paths at a line.
   Arrange the agent, navigation, reference panels, and lower terminal by
-  dragging; keep panel choices per den and choose light or dark themes.
+  dragging; keep panel choices per lane and choose light or dark themes.
 - **Read the work behind a branch.** Browse files with change markers, view
   diffs, render Markdown, inspect source and images, or expand a document into
   reading mode. Edit Markdown in the app with a check
   for concurrent file changes; open other code in your preferred editor.
-  The Docs tab indexes a den's documentation and shows how far its branch
+  The Docs tab indexes a lane's documentation and shows how far its branch
   is behind the project's base. Open docs in the browser viewer for rendered
   Mermaid diagrams.
 - **Give agents a brief and follow their plans.** Launch a worker on a written
   brief; the Plan tab shows its goal, current phase, checklist progress, and
   source document. Opt into Riverpup planning or point it at an
   existing plan. Apply shared agent instructions and close-out guidance to a
-  project, with a review den for the proposed instruction changes.
-- **Coordinate agents through MCP.** Agents can inspect dens and plans,
-  report to another den, wait for work or replies, and show you files.
-  Enable mutation tools to create and reopen dens, re-brief workers,
+  project, with a review lane for the proposed instruction changes.
+- **Coordinate agents through MCP.** Agents can inspect lanes and plans,
+  report to another lane, wait for work or replies, and show you files.
+  Enable mutation tools to create and reopen lanes, re-brief workers,
   manage their sessions, register projects, and organize named workspaces.
   Cross-project visibility and actions are opt-in.
 - **Configure Claude for each project.** AI profiles select Claude's rules,
@@ -82,7 +82,7 @@ Works in **any** git repo. No config required.
   and reset times. Configurable launch guards can hold new agents when a
   plan window is nearly spent, too many agents are running, or memory is low.
   Machine-wide job slots queue heavy builds and tests across projects.
-- **Set up each den consistently.** Optional `.worktrees.toml` declares
+- **Set up each lane consistently.** Optional `.worktrees.toml` declares
   files to link, copy, or template, port allocations, Compose naming, and
   documentation paths. Project settings and `doctor` expose drift and repair
   options. Courier sync can move projects through a mounted drive using
@@ -102,10 +102,10 @@ The CLI uses the same Rust core, so both work with the same git worktrees,
 tmux sessions, and declared state. The window can also connect to a paired
 remote host.
 
-Create a den, then talk to its agent in a **chat** or work in its
+Create a lane, then talk to its agent in a **chat** or work in its
 **terminal**; both are the same tmux session, and the Chat / Terminal switch
 above the agent is one click. Read the plan and changes, switch branches, and
-remove the den when you are finished. Agent terminals attach to tmux, so
+remove the lane when you are finished. Agent terminals attach to tmux, so
 their sessions survive quitting the app.
 
 The chat shows the conversation as messages: the agent's replies rendered as
@@ -122,19 +122,19 @@ it to the agent.
 
 <p align="center"><sub><i>Answer a question → send a line → read the reply → switch to the terminal. Recorded headlessly against the built-in mock harness, with an invented conversation; the real app runs your AI CLI in tmux.</i></sub></p>
 
-A den's chat, with the agent's last reply and a question waiting for an answer:
+A lane's chat, with the agent's last reply and a question waiting for an answer:
 
 <p align="center">
-  <img src="docs/media/desktop-chat.png" width="820" alt="Riverpup desktop app — a den's chat with a Markdown reply and a question to answer">
+  <img src="docs/media/desktop-chat.png" width="820" alt="Riverpup desktop app — a lane's chat with a Markdown reply and a question to answer">
 </p>
 
 The terminal is still there, attached to the same session:
 
 <p align="center">
-  <img src="docs/media/desktop-terminal.png" width="820" alt="Riverpup desktop app — the same den's terminal view">
+  <img src="docs/media/desktop-terminal.png" width="820" alt="Riverpup desktop app — the same lane's terminal view">
 </p>
 
-Every den, grouped by how active it is, with a Home panel to resume where you left off:
+Every lane, grouped by how active it is, with a Home panel to resume where you left off:
 
 <p align="center">
   <img src="docs/media/desktop-overview.png" width="820" alt="Riverpup desktop app — Home panel and workspace overview">
@@ -296,14 +296,14 @@ conversations start fresh: Claude keeps those by folder.
 ## Commands
 
 ```
-riverpup new <branch> [base]          create a den (one agent pane, --spare adds a shell)
-riverpup new <branch> --name <topic> name the den independently of the branch
+riverpup new <branch> [base]          create a lane (one agent pane, --spare adds a shell)
+riverpup new <branch> --name <topic> name the lane independently of the branch
 riverpup co   <branch>                checkout a REMOTE branch (fetch if needed)
-riverpup switch [<worktree>] <branch> [base]    move a den to another branch
-riverpup open <name>                  reopen a den's tmux session
+riverpup switch [<worktree>] <branch> [base]    move a lane to another branch
+riverpup open <name>                  reopen a lane's tmux session
 riverpup close <name> [name...]       end the tmux session (worktree stays; also: main)
-riverpup ls [--json]                  list dens and their state (--json: machine-readable)
-riverpup rm <name> [name...]          remove dens and move their nests up one level
+riverpup ls [--json]                  list lanes and their state (--json: machine-readable)
+riverpup rm <name> [name...]          remove lanes and move their nests up one level
 riverpup run --slot gate -- <cmd>     run a heavy job once one of the machine's gate slots is free
 riverpup slots                        each slot's capacity, where it comes from, who holds and waits
 riverpup                              (no args) → ls
@@ -314,7 +314,7 @@ Additional workflows (see `riverpup help` for options):
 | Commands | Purpose |
 |---|---|
 | `projects`, `clone` | Register, organize, or clone projects. |
-| `status <name>`, `doctor [<name>]` | Inspect a den's health or project configuration drift. |
+| `status <name>`, `doctor [<name>]` | Inspect a lane's health or project configuration drift. |
 | `init`, `relink`, `provision` | Suggest project config, apply declared files, and allocate worktree ports. |
 | `show <file>[:line]` | Open a file in the desktop viewer. |
 | `plan`, `guide`, `rules`, `agent-setup` | Resolve plans and set up shared agent instructions. |
@@ -324,11 +324,11 @@ Additional workflows (see `riverpup help` for options):
 | `serve`, `serve remote`, `serve pair` | Run the host engine and manage remote access or pairing. |
 | `remote pair`, `remote hosts`, `remote use`, `remote call`, `remote readdress`, `remote forget` | Pair with, select, use, readdress, or forget another host. |
 
-`new`/`co`/`switch` are do-what-I-mean: reuse an existing den, check out an
+`new`/`co`/`switch` are do-what-I-mean: reuse an existing lane, check out an
 existing local **or** remote branch (fetching it first), or create a new branch
 off `[base]` (default `main`). `origin/feat/x` is accepted and normalized to
-`feat/x`. If a branch already lives in a differently named den (after a
-`switch`), `new`/`open` find and reuse that den instead of failing.
+`feat/x`. If a branch already lives in a differently named lane (after a
+`switch`), `new`/`open` find and reuse that lane instead of failing.
 
 Flags:
 
@@ -336,7 +336,7 @@ Flags:
 |---|---|
 | `new`/`co`/`open` | `-r/--resume` (append the AI resume flag) · `--ai <cmd>` (AI pane command for this run) · `--model <m>` (the agent's model for this launch) · `--force` (launch despite an advisory refusal — see below) · `--spare` (add a spare shell as pane 1; for `new` it runs the detected install there — without it the install is printed as a `then:` hint) · `--no-spare` (accepted, and the default: single pane) |
 | `new`/`co` | `--no-install` · `--no-tmux` · `--no-attach` · `--no-fetch` · `--name <topic>` · `--brief <text>` (write the agent's task to `.planning/brief.md` and launch the selected agent on it) |
-| `open` | `--brief <file>` (re-brief: rewrite `.planning/brief.md` from the file, `-` for stdin, and start the agent on it even where it has run before — a plain `open` sends the brief's opener only on an agent's first launch there, and says so when it does not; refused while the den's session is running) |
+| `open` | `--brief <file>` (re-brief: rewrite `.planning/brief.md` from the file, `-` for stdin, and start the agent on it even where it has run before — a plain `open` sends the brief's opener only on an agent's first launch there, and says so when it does not; refused while the lane's session is running) |
 | `switch` | `--force` (despite uncommitted changes) · `--no-fetch` · `-y` |
 | `rm` | `--branch` (delete the branch too) · `--force` · `-y/--yes` |
 | `run` | `--slot <name>` (required; `gate` for gates, builds and full test runs) · `--slots N` (this call's capacity only) · `--timeout SECS` (give up with exit 75, running nothing) |
@@ -353,7 +353,7 @@ its memory in GiB divided by ten, from 1 to 4. `riverpup slots` says which.
 **Riverpup checks usage limits before starting an agent.** Claude and
 Codex report how much of the current usage window is left. If either warns
 that its window is nearly spent, Riverpup shows the percentage and reset
-time and pauses that launch. The den, branch and brief are ready. You can
+time and pauses that launch. The lane, branch and brief are ready. You can
 wait for the window to reset or choose **Launch anyway**. To override the
 check once from the CLI, run `riverpup open <slug> --force`. In MCP, pass
 `force: true`.
@@ -386,17 +386,17 @@ the reading altogether, and so does `gate = false`.
 Guards you'll be glad exist: dirty worktrees refuse to `switch`/`rm` (override
 with `--force`); a stale *unregistered* dir under `.worktrees/` is never treated
 as a worktree (git would silently operate on your main checkout); `switch` from
-inside den A targeting den B asks first. A mistyped den name can't
+inside lane A targeting lane B asks first. A mistyped lane name can't
 silently mint a junk branch.
 
-From `(main)`, `riverpup place under <name> <target>` moves a den in the
+From `(main)`, `riverpup place under <name> <target>` moves a lane in the
 sidebar. Use `--top` in place of the target for the top level or `--reset`
-to return it to its original position. This changes only where the den is
-drawn. The worker still reports to the same den.
+to return it to its original position. This changes only where the lane is
+drawn. The worker still reports to the same lane.
 
 ## The tmux layout
 
-Each den gets a session named `<prefix>-<slug>`: pane 0 launches your AI
+Each lane gets a session named `<prefix>-<slug>`: pane 0 launches your AI
 CLI through an interactive shell (so shell aliases resolve), and that is the
 whole session by default. `--spare` adds pane 1, which runs the detected
 package-manager install (pnpm/bun/yarn/npm, by lockfile) and drops to a shell;
@@ -410,9 +410,9 @@ snapshot instead of the table — for editors, scripts, and tooling. The human `
 output is byte-for-byte unchanged. Shape (`schema_version` 1):
 
 - a wrapper `{schema_version, repo, prefix, places_file, places:[…]}`;
-- the **main checkout first** (`slug:"(main)", is_main:true`), then each den in
+- the **main checkout first** (`slug:"(main)", is_main:true`), then each lane in
   the same recency order as the table;
-- per den: `slug, path, branch` (null when detached, with `detached:true`),
+- per lane: `slug, path, branch` (null when detached, with `detached:true`),
   `dirty, dirty_files, ahead, behind, upstream` (`ahead`/`behind` compare with
   the project's base ref; `upstream` names the branch's tracking ref),
   `created, created_epoch, last_commit_epoch, last_commit_subject,
@@ -471,18 +471,18 @@ ai_cmd = "codex"
 Examples: `--ai claude`, `--ai "claude --model opus"`, `--ai codex`,
 `--ai pi --model <backend/id>`, `--ai kimi`, `--ai opencode`, `--ai none`.
 
-Claude, Codex, pi, and Kimi can all be configured, but each den runs one
+Claude, Codex, pi, and Kimi can all be configured, but each lane runs one
 agent session at a time. Switching agents closes the current managed
 tmux session before opening the other; each agent keeps its own saved
-conversation. Configure them in their own Settings pages. The New den
+conversation. Configure them in their own Settings pages. The New lane
 dialog offers the available agents and preselects Settings → Agents →
-Default agent. Entering an existing den keeps its running agent.
+Default agent. Entering an existing lane keeps its running agent.
 The default is used when no agent is running. Changing the default does not
 stop a running session. The CLI keeps its
-`ai_cmd` default and accepts `open <place> --ai claude|codex|pi|kimi` and
-`close <place> --ai claude|codex|pi|kimi`. An unqualified `close` closes all managed
+`ai_cmd` default and accepts `open <lane> --ai claude|codex|pi|kimi` and
+`close <lane> --ai claude|codex|pi|kimi`. An unqualified `close` closes all managed
 agent sessions. Codex resumes the newest interactive conversation started in
-that exact den with `codex resume <session-id>`, excluding subagents and
+that exact lane with `codex resume <session-id>`, excluding subagents and
 scripted runs. Without a matching conversation it starts fresh. The generic
 resume-argument override does not apply to Codex: its `--last` selector can
 include sibling worktrees, so Riverpup always names the session explicitly.
@@ -498,24 +498,24 @@ Connect the Riverpup MCP tools in the agent's Settings category, or run
 `riverpup mcp --install --ai codex` (or `pi` / `kimi`). The unqualified MCP setup
 command still targets Claude. The MCP `create_worktree` tool accepts an optional
 `provider: "claude" | "codex" | "pi" | "kimi"`; without one it uses the project's AI command.
-`open_place` (with `--mutations`) starts the agent in a den that already
-exists; with `brief`, it re-briefs the den as `open --brief` does.
+`open_place` (with `--mutations`) starts the agent in a lane that already
+exists; with `brief`, it re-briefs the lane as `open --brief` does.
 
-In MCP, `list_places` lists your dens and `place_status` describes one.
-Agents in different dens of one project can talk through the same server.
+In MCP, `list_places` lists your lanes and `place_status` describes one.
+Agents in different lanes of one project can talk through the same server.
 
 - `report` sends a message. Set `to` to name a recipient or `reply_to` to
-  answer a message. By default, a worker reports to the nearest den above it
+  answer a message. By default, a worker reports to the nearest lane above it
   with a running worker, then to `(main)` if none is running above it.
   Workers started by a workspace chat or idea conversation report to it
   while it runs.
-- `messages` reads what was sent to your den. `wait` blocks for up to two
-  minutes until another den's agent goes idle or a message arrives.
-- With `--mutations`, `send` types a line into another den's Codex, pi, or
+- `messages` reads what was sent to your lane. `wait` blocks for up to two
+  minutes until another lane's agent goes idle or a message arrives.
+- With `--mutations`, `send` types a line into another lane's Codex, pi, or
   Kimi session. It labels the sender and avoids interrupting an approval.
   For Claude, it returns the session name to use with Claude's `SendMessage`.
 
-The server identifies the sender by the den the agent is working in.
+The server identifies the sender by the lane the agent is working in.
 Messages live in the repository's shared git data, untracked, and expire
 after a week. Anything running as your user can write to that log.
 
@@ -591,7 +591,7 @@ These scripts live in `app/scripts/`:
 | Script | What it does | Touches |
 |---|---|---|
 | `sandbox.sh` | Builds the current branch and hands you an isolated Riverpup to test it in. `--app` launches the desktop app against it. | a scratch repo, or one you name with `--repo` |
-| `staging.sh` | Keeps a den on the `staging` branch up to date with origin and built, and launches `sandbox.sh --app` from it. `--watch` does the pulling and building every 10 minutes. | its own den (`.worktrees/staging`) |
+| `staging.sh` | Keeps a lane on the `staging` branch up to date with origin and built, and launches `sandbox.sh --app` from it. `--watch` does the pulling and building every 10 minutes. | its own lane (`.worktrees/staging`) |
 | `record-readme.sh` | Regenerates the README's desktop media (`docs/media/desktop-*.{gif,png}`: the chat, terminal and Home views, and a chat flow). | nothing — mock harness |
 | `shoot-profiles.sh` | Regenerates the AI-profiles screenshots for `docs/ai-profiles.html`. | nothing — mock harness |
 | `record-profiles.sh` | Regenerates that page's walkthrough clip (`walkthrough.mp4`). | nothing — mock harness |
@@ -651,13 +651,13 @@ app/scripts/staging.sh --unwatch
 app/scripts/staging.sh --clean     # sandbox.sh --clean, for staging's sandbox
 ```
 
-It works in a den of its own, `.worktrees/staging` (made with `riverpup new
+It works in a lane of its own, `.worktrees/staging` (made with `riverpup new
 staging --no-tmux --no-install` the first time), and updates it with `git fetch`
-and `git merge --ff-only origin/staging`. That den holds no work: with local
+and `git merge --ff-only origin/staging`. That lane holds no work: with local
 changes or local commits the update refuses and says which. A commit it has not
 built yet gets the fresh-worktree bootstrap (submodules, `corepack pnpm install`
 in `app/` under the `.nvmrc` node) and `cargo build --release -p worktrees-cli`
-in the `gate` slot. `--app` then runs `sandbox.sh --app` from the den, so the
+in the `gate` slot. `--app` then runs `sandbox.sh --app` from the lane, so the
 app, its config dir and its tmux prefix are the sandbox's (`sbx-staging`), with
 `DISABLE_AUTOUPDATER=1` set. `--branch <b>` follows another branch.
 

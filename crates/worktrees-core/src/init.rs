@@ -454,7 +454,7 @@ pub fn render(s: &Suggestion) -> String {
     if let Some(p) = &s.ports {
         o.push_str(
             "\n# ── ports ─────────────────────────────────────────────────────────────────\n\
-             # Port isolation. Stands alone — no docker required. Each den takes the\n\
+             # Port isolation. Stands alone — no docker required. Each lane takes the\n\
              # lowest free slot k, and every port below becomes base + stride*k. The\n\
              # numbers are written to <worktree>/.worktree.env, which the tool owns and\n\
              # your scripts source. Run `worktrees provision --all` after editing this.\n",

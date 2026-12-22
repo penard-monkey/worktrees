@@ -388,7 +388,7 @@ impl Shares {
         }
         self.mutate(|f| {
             if let Some(s) = f.shares.iter().find(|s| s.project == project && s.slug == slug && s.place.same(&place)) {
-                return Err(format!("this den is shared already ({}): add a guest with share_allow, or bind the live session with share_again", s.id));
+                return Err(format!("this lane is shared already ({}): add a guest with share_allow, or bind the live session with share_again", s.id));
             }
             let mut id = new_id("s_");
             while f.shares.iter().any(|s| s.id == id) {
@@ -550,7 +550,7 @@ impl Shares {
             worktrees_core::harness::typed_line_ok(n)?;
         }
         if super::resolve::slug_rule(slug).is_err() || project_id.len() > 64 {
-            return Err("invalid args: a den is a project id and a slug".into());
+            return Err("invalid args: a lane is a project id and a slug".into());
         }
         let project = resolve(project_id);
         self.mutate(|f| {
@@ -747,13 +747,13 @@ pub fn bindable(root: &str, slug: &str) -> Result<Live, String> {
     match live_session(root, slug) {
         LiveSession::Running { harness, id, transcript } => Ok(Live { harness: harness.to_string(), id, transcript }),
         LiveSession::Unsupported(label) => shareable(label).map(|()| unreachable!("no reader is unsupported")),
-        LiveSession::None => Err("no agent session is running in this place, or it has not named its session yet: start it, then share".into()),
+        LiveSession::None => Err("no agent session is running in this lane, or it has not named its session yet: start it, then share".into()),
     }
 }
 
 /// Refused by `share_used` (and answered by `share_check`) when the lane's
 /// live session is another one than the share's binding.
-pub const ERR_NOT_SHARED: &str = "the den's session is not the shared one: Share again first";
+pub const ERR_NOT_SHARED: &str = "the lane's session is not the shared one: Share again first";
 /// ... and when the lane cannot name its session: no agent runs there, or a
 /// Codex reopened after a reboot or a close holds no rollout until its first
 /// turn, so the binding still reads active (2026-11-14, the test VMs).
@@ -936,7 +936,7 @@ pub mod rows {
 
     pub fn create(cx: &Call, repo: String, slug: String, guests: Vec<String>) -> Result<Value, String> {
         let guests = guests.iter().map(|g| guest_of(cx, g)).collect::<Result<Vec<_>, _>>()?;
-        let place = PlaceId::of(&place_dir(&repo, &slug)).ok_or_else(|| format!("no such den: {slug}"))?;
+        let place = PlaceId::of(&place_dir(&repo, &slug)).ok_or_else(|| format!("no such lane: {slug}"))?;
         let live = bindable(&repo, &slug)?;
         let s = store(cx).create(&repo, &slug, place, &guests, &live, now())?;
         tell(cx, "shared", Some(&s.id), &named(&s));

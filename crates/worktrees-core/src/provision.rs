@@ -234,7 +234,7 @@ impl fmt::Display for SlotError {
         match self {
             SlotError::Exhausted { max_slots, declared, busy } => write!(
                 f,
-                "no free slot in 1..={max_slots} ({declared} declared by other dens, \
+                "no free slot in 1..={max_slots} ({declared} declared by other lanes, \
                  {busy} port-busy)"
             ),
         }
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(e, SlotError::Exhausted { max_slots: 4, declared: 2, busy: 2 });
         assert_eq!(
             e.to_string(),
-            "no free slot in 1..=4 (2 declared by other dens, 2 port-busy)"
+            "no free slot in 1..=4 (2 declared by other lanes, 2 port-busy)"
         );
         // slot 0 is outside 1..=max_slots and is not counted as a declaration
         assert!(select_slot(&declared(&[0]), 1, |_| false).is_err());
@@ -1010,7 +1010,7 @@ mod tests {
         }
         match t.run("d", false) {
             Err(ProvisionError::NoSlot(e)) => {
-                assert_eq!(e.to_string(), "no free slot in 1..=3 (3 declared by other dens, 0 port-busy)")
+                assert_eq!(e.to_string(), "no free slot in 1..=3 (3 declared by other lanes, 0 port-busy)")
             }
             other => panic!("expected exhaustion, got {other:?}"),
         }

@@ -115,7 +115,7 @@ RIVERPUP_PI_PROJECT_TRUST=ask wt open feat --ai pi --no-attach   # after a close
 
 - [ ] Neither `--approve` nor `--no-approve` is on the command line.
 - [ ] pi shows `Trust project folder?`, and `place_status` says **waiting**.
-- [ ] MCP `send` to the den is refused, naming the prompt. No key reaches
+- [ ] MCP `send` to the lane is refused, naming the prompt. No key reaches
       the pane (the highlighted choice is Trust).
 - [ ] Answer it by hand; the opener then runs.
 
@@ -184,7 +184,7 @@ wt doctor --pi
 - [ ] Adding `"<repo root>": false` beside it (the nearest entry wins) gives
       `--no-approve`; `wt trust pi` then gives `--approve` again (the
       allowance grants over pi's distrust).
-- [ ] With the allowance on, a den whose `.pi/mcp.json` defines a
+- [ ] With the allowance on, a lane whose `.pi/mcp.json` defines a
       `riverpup` or `worktrees` server launches with `--no-approve`, the launch prints the
       "WITHOUT --approve" warning, and pi does not start the repo's server
       (make its command `touch` a marker file).
@@ -205,7 +205,7 @@ cat $PI_CODING_AGENT_DIR/mcp.json
       `wt mcp --status --ai pi` says `installed, exposure direct` and starts
       no server (`pi mcp list` would).
 - [ ] In a pi worker (a new one: running sessions need `/reload`), ask it to
-      `report` "hi": `messages` in `(main)` shows it `from` that den.
+      `report` "hi": `messages` in `(main)` shows it `from` that lane.
 - [ ] Ask the worker to call `wait` with `until: message, timeout_s: 90` (take
       its unread messages first, or it answers at once): it returns
       `{"event": "timeout", "waited_s": 90}` — not pi's `MCP request timed out
@@ -220,7 +220,7 @@ cat $PI_CODING_AGENT_DIR/mcp.json
 
 ## 11. A pi restarted by hand
 
-- [ ] In a den, run `/new` and send a message: the dot stays, and
+- [ ] In a lane, run `/new` and send a message: the dot stays, and
       `place_status` shows the worker busy then idle.
 - [ ] Exit pi (Ctrl-D on an empty prompt) and run a bare `pi` in the pane
       shell: the dot follows the new session.
@@ -234,7 +234,7 @@ Run against a scratch `PI_CODING_AGENT_DIR` AND a scratch `XDG_CONFIG_HOME`:
 the hosts file is `$XDG_CONFIG_HOME/worktrees/pi-models.json`.
 
 - [ ] Settings → pi → Models: add a host (`http://127.0.0.1:1234/v1`) and
-      declare a model it serves. `worktrees doctor --pi` and the New den
+      declare a model it serves. `worktrees doctor --pi` and the New lane
       model picker both list it, ready.
 - [ ] Launch a worker on it: the pane's command starts `pi -e '<…>/worktrees-models.js'`,
       and pi's footer names the model.

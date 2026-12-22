@@ -367,7 +367,7 @@ pub fn check_root(root: &Path, roots: &[String]) -> Result<(), String> {
         None => Ok(()),
         Some(r) => Err(format!(
             "the ideas folder {} is inside the registered project {r} (or holds it): conversations are not started there, \
-             because the project's dens would take them for their own. Point {} at a folder outside every project.",
+             because the project's lanes would take them for their own. Point {} at a folder outside every project.",
             root.display(),
             ideas::OVERRIDE_ENV
         )),

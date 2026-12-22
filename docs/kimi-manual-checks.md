@@ -7,7 +7,7 @@ title: "kimi — manual verification checklist"
 Everything here depends on how a real `kimi` (Kimi Code) behaves. None of it
 runs in CI: the bats suite drives fake `git`/`tmux` shims and a `kimi` shim
 that only logs its argv. The automated gates prove that worktrees *composes
-the right launch*, reads the right files and writes the right den files.
+the right launch*, reads the right files and writes the right lane files.
 They prove nothing about what kimi then does.
 
 **Re-run this whenever kimi is upgraded** (`kimi --version`; it auto-updates
@@ -61,7 +61,7 @@ worktrees doctor --kimi     # which kimi, trust, MCP, its models, the last opene
 - **Never write under `~/.kimi-code/`.** kimi writes its own sessions,
   `workspace-trust/` and `workspaces.json` there as you probe; delete the
   scratch repo's sessions by hand afterwards
-  (`~/.kimi-code/sessions/wd_<place>_*`) if you want them gone.
+  (`~/.kimi-code/sessions/wd_<lane>_*`) if you want them gone.
 - **Never read `~/.kimi-code/credentials` or `oauth`**, and never run
   `kimi provider list --json`: it prints the provider API key. worktrees reads
   only the `[models.*]` tables of `config.toml` (`kimimodels`).
@@ -85,8 +85,8 @@ wt new lane1 --ai kimi --model kimi-code/kimi-for-coding-highspeed --no-attach -
 t display -p -t '=repo-lane1~agent~kimi:' '#{pane_start_command}'
 ```
 
-- [x] The command is `( '<worktrees>' kimi-opener --pane "$TMUX_PANE" --dir '<place>' --since <ms> … & ); kimi -m '<alias>'; exec …` — **no opener word after kimi** (it has no positional prompt: a trailing word is `unknown command`).
-- [x] kimi shows **Trust this folder?** — every den is a new folder to kimi, even under a trusted repo. `place_status` says **waiting**; the helper waits and types nothing.
+- [x] The command is `( '<worktrees>' kimi-opener --pane "$TMUX_PANE" --dir '<lane>' --since <ms> … & ); kimi -m '<alias>'; exec …` — **no opener word after kimi** (it has no positional prompt: a trailing word is `unknown command`).
+- [x] kimi shows **Trust this folder?** — every lane is a new folder to kimi, even under a trusted repo. `place_status` says **waiting**; the helper waits and types nothing.
 - [x] Answer it (Enter on *Trust and continue*). The helper then types `Read .planning/brief.md and begin.` into the empty composer, presses Enter, and kimi answers PONG.
 - [x] `<git common dir>/worktrees-kimi-opener.log` gains `… lane1: delivered`; `doctor --kimi` and the worker's `place_status` agent row (`opener`) show the same line. The helper process is gone.
 - [x] `pane_current_command` reads `kimi`; `place_status` names the provider **kimi**.
@@ -159,7 +159,7 @@ API:
       logs measured), and `agent_turn_text` returns a long reply whole by it:
       the chat's **Show full reply**. Not yet run live (added 2026-11-12, after
       the main merge); the fixture pins it.
-- [ ] In the app: a kimi den opens on Chat, turns render, the Stop button
+- [ ] In the app: a kimi lane opens on Chat, turns render, the Stop button
       works, and a queued message shows `queued: true`. (Unit-tested on the
       fixtures + the mock's `ledger-sync`; the by-hand pass is §10.)
 
@@ -170,8 +170,8 @@ wt close lane1 -y
 wt open lane1 --ai kimi -r --no-attach --no-spare
 ```
 
-- [x] The command is `kimi -S 'session_<uuid>'` — the den's own session (its `state.json` `cwd` is the den, created no earlier than the den) — and **no `-m`**: kimi reopens on the session's own model.
-- [x] With no session for the den, `-r` launches fresh (never `-c`, which picks the newest session for the DIRECTORY, a removed den's included).
+- [x] The command is `kimi -S 'session_<uuid>'` — the lane's own session (its `state.json` `cwd` is the lane, created no earlier than the lane) — and **no `-m`**: kimi reopens on the session's own model.
+- [x] With no session for the lane, `-r` launches fresh (never `-c`, which picks the newest session for the DIRECTORY, a removed lane's included).
 - [x] `-S` with an id kimi does not have: `Session "…" not found`, exit 1, nothing created (why the id is resolved, never guessed).
 
 ## 5b. Permission mode (2.8.1, 2026-11-27)
@@ -182,9 +182,9 @@ then Ask When Needed). Findings and the "risky" table:
 `docs/proposals/harness-permission-modes.md`.
 
 - [x] Ask When Needed launches `kimi --yolo …`, Never Ask `kimi --auto …`, Always Ask adds nothing; a resume is `kimi --yolo -S '<id>'`. kimi's status row starts with `Ask When Needed` / `Never Ask` and names nothing in Always Ask.
-- [x] Ask When Needed still asks for `rm -rf` inside the den ("Dangerous: recursive delete"), not for a commit, network, an edit or a write outside the den. Always Ask asks for `touch`. The file tools refuse `.env` in every mode.
+- [x] Ask When Needed still asks for `rm -rf` inside the lane ("Dangerous: recursive delete"), not for a commit, network, an edit or a write outside the lane. Always Ask asks for `touch`. The file tools refuse `.env` in every mode.
 - [x] The opener's empty-composer wait and the approval-as-modal read work on every mode's screen (`kimi_2_8_1_screens_read_in_either_permission_mode`). Not yet driven end to end through `worktrees new --brief`.
-- [x] A resume keeps the conversation's mode: `kimi -S <id>` with no flag comes back in the mode it was last in, and kimi has no flag or variable for Always Ask. So under Always Ask a launch that may resume warns, and `doctor --kimi` warns, when the den's conversation is in another mode.
+- [x] A resume keeps the conversation's mode: `kimi -S <id>` with no flag comes back in the mode it was last in, and kimi has no flag or variable for Always Ask. So under Always Ask a launch that may resume warns, and `doctor --kimi` warns, when the lane's conversation is in another mode.
 - [x] `/permission` and `/yolo` change the session only: `config.toml` and `tui.toml` unchanged (md5). Shift+Tab is plan mode.
 - [ ] Never Ask, by hand, in a scratch repo with nothing of yours in it: a question is refused to the agent ("decide and continue"), and only a plan in plan mode waits.
 
@@ -203,26 +203,26 @@ wt trust kimi --revoke
 
 - [x] The pane command starts `KIMI_CODE_TRUST_WORKSPACE='1' kimi …`, and kimi shows no trust prompt. kimi writes no `workspace-trust/` record for that launch.
 - [x] `$S/xdg/worktrees/config.toml` gained `[trust] kimi = ["<repo root>"]` and nothing else changed. Revoking empties it, and the next launch asks again.
-- [ ] A den whose `.mcp.json` defines a `riverpup` or `worktrees` server while ours is NOT written launches without the variable (kimi asks).
+- [ ] A lane whose `.mcp.json` defines a `riverpup` or `worktrees` server while ours is NOT written launches without the variable (kimi asks).
 
-## 8. The den files (MCP, the rule, the skill)
+## 8. The lane files (MCP, the rule, the skill)
 
 ```sh
 wt mcp --install --ai kimi          # kimi_mcp = "mutations" in $S/xdg
 wt open lane1 --ai kimi --no-attach --no-spare   # after a close
 ```
 
-- [x] `<place>/.kimi-code/mcp.json` holds our `riverpup` server (marked with `"//": "written by worktrees for this place…"`), and `git status` in the den is clean (anchored lines in the common `info/exclude`).
+- [x] `<lane>/.kimi-code/mcp.json` holds our `riverpup` server (marked with `"//": "written by worktrees for this place…"`), and `git status` in the lane is clean (anchored lines in the common `info/exclude`).
 - [x] With agent guidance on in a managed repo, `.kimi-code/AGENTS.md` (marked on its first line) and `.kimi-code/skills/worktrees/` are written too. kimi's trust prompt then lists them ("Load project instructions — Check: .kimi-code/AGENTS.md · .kimi-code/skills/"), and the session's `profile.bind` names our AGENTS.md in `agentsMdPaths`.
-- [ ] In the den, kimi lists the `riverpup` MCP tools (`/mcp`), and a `report` from it arrives with `from` = the den.
+- [ ] In the lane, kimi lists the `riverpup` MCP tools (`/mcp`), and a `report` from it arrives with `from` = the lane.
 - [ ] `mcp --uninstall --ai kimi`, close, open: `mcp.json` is gone; a `.kimi-code/` file of the user's beside it is still there.
 
-- [ ] With every den's kimi files gone (settings off, or dens removed), the next kimi launch takes worktrees' lines (and their `# worktrees: …` header) out of `.git/info/exclude`. A `.kimi-code/AGENTS.md` of your own written while they are there is named at launch ("…is yours, but worktrees' line … hides it").
-- Your own per-den MCP server goes in the repo's `.mcp.json` or kimi's `~/.kimi-code/mcp.json`; `.kimi-code/mcp.json` in a den is worktrees' and rewritten at every launch.
+- [ ] With every lane's kimi files gone (settings off, or lanes removed), the next kimi launch takes worktrees' lines (and their `# worktrees: …` header) out of `.git/info/exclude`. A `.kimi-code/AGENTS.md` of your own written while they are there is named at launch ("…is yours, but worktrees' line … hides it").
+- Your own per-lane MCP server goes in the repo's `.mcp.json` or kimi's `~/.kimi-code/mcp.json`; `.kimi-code/mcp.json` in a lane is worktrees' and rewritten at every launch.
 
 ## 9. doctor
 
-- [ ] `sessions_missed` is 0 for every den (`doctor --kimi --json`): kimi's workspace-dir naming still matches `kimi::slug`.
+- [ ] `sessions_missed` is 0 for every lane (`doctor --kimi --json`): kimi's workspace-dir naming still matches `kimi::slug`.
 - [x] `worktrees doctor --kimi` says the permission mode and what decided it (`perms Ask When Needed (--yolo), from the default`), and `--json` has it under `permissions`.
 - [x] `worktrees doctor --kimi` lists the aliases from kimi's config with kimi's default marked, the trust posture, the MCP state and the last opener line — and nothing else from that config file.
 
@@ -259,7 +259,7 @@ step 7 write your real `~/.config/riverpup/config.toml` (`kimi_mcp`,
 `~/.kimi-code/`. Note what you change, and undo it in step 9. Use a scratch
 repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
 
-1. [ ] **New kimi den.** *New den* → *Start with* **Kimi**. The note
+1. [ ] **New kimi lane.** *New lane* → *Start with* **Kimi**. The note
    under it says "kimi asks to trust this new folder first…". The model
    list shows kimi's aliases (K3, K2.7 Code Highspeed…); pick the highspeed
    one. Brief: `Run ls, then reply with the single word DONE.` → Create. The
@@ -277,10 +277,10 @@ repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
    - While kimi works, the dot is **green**.
    - kimi asks to approve `ls`: the dot is **amber** until you approve it.
    - When it replies DONE, the dot settles and leaves the afterglow ring.
-     Visiting the den clears the ring.
+     Visiting the lane clears the ring.
    - The wheel scrolls back through kimi's transcript.
-5. [ ] **send.** From another den's agent (or an MCP client in the repo):
-   `send {slug: "<the den>", text: "Reply with the single word ACK."}`.
+5. [ ] **send.** From another lane's agent (or an MCP client in the repo):
+   `send {slug: "<the lane>", text: "Reply with the single word ACK."}`.
    - While kimi is idle it lands and is confirmed (`queued: false`), and kimi
      answers ACK.
    - Sent while kimi is still working, it comes back `queued: true`, and kimi
@@ -290,18 +290,18 @@ repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
    - *Switch agent…* → Claude, then back to Kimi: kimi reopens the same
      conversation (its history is above the prompt) on the model it was
      using.
-   - Quit the sandbox app and launch it again, then open the den: same
+   - Quit the sandbox app and launch it again, then open the lane: same
      result.
-   - The den's `place_status` agent row shows the same `model` before and
+   - The lane's `place_status` agent row shows the same `model` before and
      after.
 7. [ ] **Settings → Kimi.**
    - The version line reads `kimi 2.2.0` (or what you have) and its path.
    - The models are kimi's aliases. Pick a *Default model* and check the next
-     New den preselects it.
-   - *Set up kimi* says "Connected": the next kimi launch in a den writes
+     New lane preselects it.
+   - *Set up kimi* says "Connected": the next kimi launch in a lane writes
      `.kimi-code/mcp.json` there, and `git status` stays clean.
    - *Make read-only* / *Disconnect* change it.
-   - *Allow <repo>* lists the repo, and the next new kimi den opens with
+   - *Allow <repo>* lists the repo, and the next new kimi lane opens with
      no trust prompt; *Revoke* brings the prompt back.
    - Settings → Commands → *Worktrees tools* shows Kimi's state.
    - Before the tools were connected, the ✨ suggestions button listed "Let
@@ -315,7 +315,7 @@ repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
      after two minutes).
    - Turn it back on.
 9. [ ] **Remove and undo.**
-   - Remove the den: its `.kimi-code/` files go with it, and no
+   - Remove the lane: its `.kimi-code/` files go with it, and no
      `kimi-opener` process is left (`pgrep -fl kimi-opener`).
    - Undo step 7's settings if you want them gone:
      `worktrees mcp --uninstall --ai kimi`, `worktrees trust kimi --revoke`.
@@ -328,18 +328,18 @@ repo you don't mind kimi touching, and the cheap model (`K2.7 Code Highspeed`).
 |---|---|---|
 | Registry + adapter | `provider::KIMI`, `harness::Kimi` (`-m`, `-S`, no `--name`, trust as env) | bats `test/kimi.bats`, §1, §5 |
 | Pane identity | native binary, `pane_current_command` = `kimi`; `node` in its sidecar also reads kimi | unit (`provider.rs`), §1 |
-| Resume by den | session whose `state.json` `cwd` is the den and that is no older than it | unit + bats + §5 |
+| Resume by lane | session whose `state.json` `cwd` is the lane and that is no older than it | unit + bats + §5 |
 | Model | aliases from `[models.*]` only; never on a resume | unit + bats + §6 |
 | `place_status` / `wait` | `kimi::kimi_activity` (wire log; screen only for the trust modal and "is it up yet") | §3 |
 | App dot poll | `kimi_tick` + `watch_lane` arm (`every_harness_feeds_the_dot_poll`) | app unit tests; §10 open |
 | Re-list on model switch | `LaneTick::models_moved` from the wire log's alias | app unit test; §10 open |
-| MCP | per-den `.kimi-code/mcp.json`, `RIVERPUP_MCP_PROVIDER=kimi`, mode `kimi_mcp` | bats + §8 |
+| MCP | per-lane `.kimi-code/mcp.json`, `RIVERPUP_MCP_PROVIDER=kimi`, mode `kimi_mcp` | bats + §8 |
 | `send` | composer by position, receipt from `turn.prompt`, queue from screen | unit + §4 |
 | Chat (`agent_turns` / `agent_tool_call` / `agent_interrupt`) | `turns::kimi` on the wire log; approvals and questions as steps, either arrival order; the stop's witness is the log | unit + §4b (live, 2026-11-06) |
 | Plan paste / Ask (main) | refuse unless kimi is at an EMPTY composer | app unit test; §10 open |
 | Guidance | `.kimi-code/AGENTS.md` + `skills/worktrees/` (kimi never shows MCP `instructions`) | bats + §8 |
 | Security | trust asks by default; allowance per repo; protect-ours over it; `kimi_mcp` and `[trust] kimi` are user-only | unit + bats + §7 |
-| Frontend | `harness.ts`, row mark, dialog + trust note, model picker, Settings → Kimi, the `kimi-mcp` offer, mock den `ledger-sync` | harness-check, offers-check, mock harness (Playwright: panel, setup, offer count); §10 open |
+| Frontend | `harness.ts`, row mark, dialog + trust note, model picker, Settings → Kimi, the `kimi-mcp` offer, mock lane `ledger-sync` | harness-check, offers-check, mock harness (Playwright: panel, setup, offer count); §10 open |
 | Wheel | inline, no alt screen, no mouse mode (measured) | §10 open |
 | Usage | `kimi_usage`: kimi's own `kimi web`, one request, ended; the meter and the launch gate | unit (fake kimi: success, timeout, LAN, 401) + bats (gate) + §9b |
 

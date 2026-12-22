@@ -116,7 +116,7 @@ if (!call || !/intoRepo/.test(call[1]) || !/provider/.test(call[1])) {
   if (!/waitingBy\s*\?\s*!!waitingBy\[provider\]\?\.has\(selected\.path\)/.test(rd)) fail("the drop's waiting check is not keyed on the receiving harness (waiting_by)");
   else ok("the waiting check keys on the receiving harness");
   // The chip shows what will be PASTED (mention::address), not a bare slug.
-  if (!/label: from \? `place \$\{from\}:\$\{item\.slug\}` : `place \$\{item\.slug\}`/.test(rd)) fail("the drag chip no longer shows the address that will be pasted");
+  if (!/label: from \? `lane \$\{from\}:\$\{item\.slug\}` : `lane \$\{item\.slug\}`/.test(rd) || !/format!\("lane \{p\}:\{slug\}"\)/.test(fs.readFileSync(new URL("../../crates/worktrees-core/src/mention.rs", import.meta.url), "utf8"))) fail("the drag chip no longer shows the address that will be pasted");
   else ok("the drag chip shows the exact address that will be pasted");
   // Names and `private` from the registry as last read, not the workspace snapshot.
   if (!/const pv = \(root: string\) => crossProject\?\.projects/.test(rd)) fail("the drop reads names/private from ws rather than crossProject");

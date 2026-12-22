@@ -50,7 +50,7 @@ export function GuestsSection({ onRemote }: { onRemote: () => void }) {
       <label>Guests</label>
       <div className="ra-note">
         A guest is another person you pair with this computer. They see only the sessions you share with them, once you let them in, and
-        the names of your dens in projects you have not hidden. Nothing they write reaches an agent unless you send it.
+        the names of your lanes in projects you have not hidden. Nothing they write reaches an agent unless you send it.
       </div>
 
       <div className="ra-kv" data-testid="owner-name">
@@ -94,10 +94,10 @@ export function GuestsSection({ onRemote }: { onRemote: () => void }) {
         </ul>
       )}
 
-      <div className="ra-field-l" style={{ marginTop: "var(--s3)" }}>Show den names to guests</div>
+      <div className="ra-field-l" style={{ marginTop: "var(--s3)" }}>Show lane names to guests</div>
       <div className="ra-note">
-        A guest sees the names of your dens (a slug is usually a branch; a title is what you or an agent wrote) in every project switched on
-        here, and nothing inside them. A hidden project disappears for guests, its name included; you can still share a den in it.
+        A guest sees the names of your lanes (a slug is usually a branch; a title is what you or an agent wrote) in every project switched on
+        here, and nothing inside them. A hidden project disappears for guests, its name included; you can still share a lane in it.
       </div>
       {!projects && <div className="ra-note">Reading the projects…</div>}
       {projects?.map((p) => {

@@ -56,7 +56,7 @@ export function CodexMcpSection({ onReport, onStatus, offerPending = false, onSi
     <div className="hint">Riverpup uses Codex's ChatGPT account sign-in. Run <code>codex login</code> in a terminal to complete the browser flow, then <code>codex login status</code> to check it. Riverpup does not ask for an API key.</div>
     <div className="hint">Connect Riverpup tools to Codex. Claude's MCP setup is separate.</div>
     <div className="hint">{status ? {
-      installed: "Connected — Codex can create, inspect, and close dens.",
+      installed: "Connected — Codex can create, inspect, and close lanes.",
       "read-only": "Connected with read-only tools.",
       stale: `Configured, but ${status.entry?.command ?? "the server"} is unavailable.`,
       foreign: "Another server uses the riverpup name. Riverpup will leave it untouched.",

@@ -30,7 +30,7 @@ export function agentSetupLabel(state: string | null): string {
     absent: "Not connected",
     stale: "Needs repair",
     foreign: "Name in use",
-    "cli-missing": "Worktrees CLI missing",
+    "cli-missing": "No riverpup CLI",
     disabled: "Disabled in pi",
     unreadable: "Config unreadable",
     "pi-missing": "pi not installed",
@@ -40,7 +40,7 @@ export function agentSetupLabel(state: string | null): string {
     "kimi-mutations": "Connected",
     "kimi-read-only": "Connected (read only)",
     "kimi-off": "Not connected",
-    "kimi-cli-missing": "Worktrees CLI missing",
+    "kimi-cli-missing": "No riverpup CLI",
     "kimi-kimi-missing": "kimi not installed",
   } as Record<string, string>)[state] ?? state;
 }
@@ -161,7 +161,7 @@ export function AgentsPage() {
             </button>
           ))}
         </div>
-        <div className="hint">Preselected for new dens when more than one agent is installed. Entering a den keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
+        <div className="hint">Preselected for new lanes when more than one agent is installed. Entering a lane keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
       </section>
     </Sec>
 
@@ -169,7 +169,7 @@ export function AgentsPage() {
       <section className="setting">
         <label>Default model</label>
         <div className="model-rows">{shown.map((h) => <ModelRow key={h} harness={h} />)}</div>
-        <div className="hint">Preselected in New den and Switch agent. The CLI's default leaves the choice to the agent. pi always needs one, or it asks each time.</div>
+        <div className="hint">Preselected in New lane and Switch agent. The CLI's default leaves the choice to the agent. pi always needs one, or it asks each time.</div>
       </section>
     </Sec>
 
@@ -194,7 +194,7 @@ export function AgentsPage() {
           Show a Chat | Terminal switch on each agent (preview)
         </label>
         <div className="hint">
-          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each den
+          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each lane
           remembers your choice. Chat shows recent turns, waiting prompts, and a message box.
           Terminal is one click away for tool output, diffs, and slash commands.
         </div>
