@@ -161,7 +161,7 @@ pub fn decide(seen: Seen, ours: &str) -> Decision {
         Seen::Unproven(sf, why) => Decision::Refuse(format!(
             "something is listening on 127.0.0.1:{} (serve.json names pid {}) and it did not prove it holds \
              serve.json's token ({why}). It was not stopped, and serve.json was left as it is: a process that \
-             cannot prove it is our serve is not ours to stop. If no worktrees serve should be running, stop pid {} \
+             cannot prove it is our serve is not ours to stop. If no `riverpup serve` should be running, stop pid {} \
              yourself or delete serve.json, then reconnect.",
             sf.port, sf.pid, sf.pid
         )),
@@ -507,6 +507,10 @@ pub struct Engine {
     /// (`worktrees_api::macprivacy`).
     pub app_id: String,
     pub version: String,
+    /// The pid of a Worktrees serve that serve would refuse to start beside
+    /// (`wtmigrate::worktrees_serve_beside`). A field, so a test never sees
+    /// the Worktrees this machine may be running.
+    pub beside: fn() -> Option<u32>,
     connecting: Mutex<()>,
     owned: Mutex<Option<Owned>>,
 }
@@ -521,7 +525,7 @@ impl Engine {
         app_id: String,
         version: String,
     ) -> Self {
-        Engine { config_dir, origin, dev_origin, bin, viewer_js, app_id, version, connecting: Mutex::new(()), owned: Mutex::new(None) }
+        Engine { config_dir, origin, dev_origin, bin, viewer_js, app_id, version, beside: worktrees_beside, connecting: Mutex::new(()), owned: Mutex::new(None) }
     }
 
     /// Find or start the engine and say how to reach it. `phase` hears what a
@@ -550,11 +554,14 @@ impl Engine {
                 Ok(self.endpoint(&sf, false))
             }
             Decision::Start(why) => {
+                self.clear_to_start()?;
                 log("info", &format!("engine: {why} → starting one{on_request}"));
                 phase("starting");
                 self.start(ask.manual)
             }
             Decision::Replace(sf, theirs) => {
+                // Before the old one is stopped: it could not be replaced.
+                self.clear_to_start()?;
                 log("info", &format!("engine: {sf:?} proved v{theirs}, this app is v{} → replacing it{on_request}", self.version));
                 phase("starting");
                 self.terminate(&sf).map_err(ConnectError::failed)?;
@@ -569,6 +576,16 @@ impl Engine {
                 Err(ConnectError::failed(format!("{why} (serve's log: {SERVE_LOG})")))
             }
         }
+    }
+
+    /// Serve refuses to start beside a Worktrees serve on the same tmux server,
+    /// so look before starting one: the page then names the cause, and since
+    /// nothing was started (`started: false`) it spends no crash-loop budget
+    /// and the retries go on until Worktrees is gone.
+    fn clear_to_start(&self) -> Result<(), ConnectError> {
+        let Some(pid) = (self.beside)() else { return Ok(()) };
+        log("warn", &format!("engine: a Worktrees serve (pid {pid}) is running on the same tmux server; not starting one beside it"));
+        Err(ConnectError::failed(beside_message(pid)))
     }
 
     /// The answer for `sf`. Owned is what this shim MANAGES, not what the file
@@ -634,7 +651,7 @@ impl Engine {
             return Ok(());
         }
         let msg = format!(
-            "the running worktrees serve (pid {}, v{}) did not stop within {}s of SIGTERM, so this app (v{}) cannot \
+            "the running Riverpup engine (pid {}, v{}) did not stop within {}s of SIGTERM, so this app (v{}) cannot \
              start its own. It was not killed; stop it yourself and reconnect (serve's log: {SERVE_LOG})",
             sf.pid,
             sf.version,
@@ -710,7 +727,11 @@ impl Engine {
                         log("info", &format!("engine: another app's serve won the race: adopting {sf:?}"));
                         Ok(self.endpoint(&sf, true))
                     }
-                    _ => Err(ConnectError::after_start(format!("worktrees serve exited before it was ready ({status}); its log says why: {SERVE_LOG}"))),
+                    _ => {
+                        // Worktrees may have started between our look and serve's.
+                        self.clear_to_start()?;
+                        Err(ConnectError::after_start(format!("Riverpup's engine exited before it was ready ({status}); its log says why: {SERVE_LOG}")))
+                    }
                 }
             }
             Err(Ready::Failed(why)) => {
@@ -741,7 +762,7 @@ impl Engine {
                 };
             }
             if Instant::now() >= deadline {
-                return Err(Ready::Failed(format!("worktrees serve (pid {pid}) did not become ready within {}s", READY_WAIT.as_secs())));
+                return Err(Ready::Failed(format!("Riverpup's engine (pid {pid}) did not become ready within {}s", READY_WAIT.as_secs())));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -793,6 +814,18 @@ impl Engine {
             log("info", &format!("engine: quitting; serve pid={pid} was sent SIGTERM and is still flushing — it finishes on its own"));
         }
     }
+}
+
+fn worktrees_beside() -> Option<u32> {
+    worktrees_core::wtmigrate::worktrees_serve_beside().map(|(pid, _)| pid)
+}
+
+/// What the window says while Worktrees keeps the engine from starting.
+fn beside_message(pid: u32) -> String {
+    format!(
+        "Worktrees is running (its engine is pid {pid}), and the two cannot run at once: both would act on the same \
+         sessions. Quit Worktrees and Riverpup starts by itself, or press Reconnect now."
+    )
 }
 
 enum Ready {
@@ -966,7 +999,9 @@ mod tests {
     }
 
     fn engine_on(d: &Path, bin: Result<(PathBuf, String), String>) -> Engine {
-        Engine::new(d.to_path_buf(), APP_ORIGIN.into(), None, bin, None, "net.example.app".into(), "1.0.0".into())
+        let mut e = Engine::new(d.to_path_buf(), APP_ORIGIN.into(), None, bin, None, "net.example.app".into(), "1.0.0".into());
+        e.beside = || None;
+        e
     }
 
     /// A "serve" that records that it ran and exits at once, so a test can
@@ -1012,6 +1047,29 @@ mod tests {
         assert!(yes.started && !yes.declined && yes.message.contains("exited before it was ready"), "{yes:?}");
         assert!(marker.exists(), "start:true did not run the serve binary");
         assert_eq!(*phases.lock().unwrap(), ["starting"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn beside_worktrees_nothing_starts_and_the_window_is_told_why() {
+        let d = tmp("beside");
+        let (bin, marker) = marker_bin(&d);
+        let mut e = engine_on(&d, Ok((bin, "test".into())));
+        e.beside = || Some(4242);
+        for manual in [false, true] {
+            let r = e.connect(Ask { reason: None, may_start: true, manual }, &|_: &str| {}).unwrap_err();
+            assert!(!r.started && !r.declined, "no start spent, and the page retries: {r:?}");
+            assert!(r.message.contains("Worktrees is running") && r.message.contains("pid 4242") && r.message.contains("Quit Worktrees"), "{r:?}");
+            assert!(!r.message.contains("  "), "{r:?}");
+        }
+        assert!(!marker.exists(), "serve was started beside Worktrees");
+        // Worktrees quit: the next try starts.
+        e.beside = || None;
+        assert!(e.connect(Ask { reason: None, may_start: true, manual: false }, &|_: &str| {}).unwrap_err().started);
+        assert!(marker.exists());
+        // An ask that may not start is declined as ever, Worktrees or not.
+        e.beside = || Some(4242);
+        assert!(e.connect(Ask { reason: None, may_start: false, manual: false }, &|_: &str| {}).unwrap_err().declined);
         let _ = std::fs::remove_dir_all(&d);
     }
 

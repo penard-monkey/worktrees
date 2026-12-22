@@ -1196,6 +1196,18 @@ pub fn worktrees_serves_on(
         .collect()
 }
 
+/// The pid of a Worktrees serve that would act on the same sessions as an
+/// engine this process starts, and the tmux server they would share. Serve
+/// refuses to start beside one, and the app asks the same question before it
+/// starts serve, so its window can name the cause.
+pub fn worktrees_serve_beside() -> Option<(u32, PathBuf)> {
+    let mine = my_tmux_socket();
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let home_of = |pid: u32| crate::procinfo::env_var(pid as i32, "HOME");
+    let pid = *worktrees_serves_on(&crate::leftovers::snapshot(), &home, &mine, home_of, tmux_socket_of_pid).first()?;
+    Some((pid, mine))
+}
+
 /// This process's tmux server, by the same rule.
 pub fn my_tmux_socket() -> PathBuf {
     tmux_socket_of(std::env::var("TMUX").ok().as_deref(), std::env::var("TMUX_TMPDIR").ok().as_deref(), uid())

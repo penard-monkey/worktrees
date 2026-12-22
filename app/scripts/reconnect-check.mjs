@@ -100,7 +100,7 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
 {
   const h = rig();
   await h.booted();
-  h.m.lost("the connection to worktrees serve closed");
+  h.m.lost("the connection to Riverpup's engine closed");
   const delays = [];
   for (let i = 0; i < SEQ.length; i++) {
     const v = h.view();
@@ -151,8 +151,8 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
 {
   const h = rig();
   await h.booted(true, true); // the launch started serve: one start
-  h.m.lost("the connection to worktrees serve closed");
-  const exits = "worktrees serve exited before it was ready (exit status: 1)";
+  h.m.lost("the connection to Riverpup's engine closed");
+  const exits = "Riverpup's engine exited before it was ready (exit status: 1)";
   h.clk.advance(500); await ticks();
   const t1 = h.last();
   await h.failed(exits, { started: true });
@@ -189,6 +189,23 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
   check(R.CRASH_LOOP.starts === 3 && R.CRASH_LOOP.windowMs === 60_000, `the limit is the plan's: ${R.CRASH_LOOP.starts} starts in ${R.CRASH_LOOP.windowMs / 1000} s`);
 }
 {
+  // Worktrees is running (engine.rs `clear_to_start`): the shim starts nothing
+  // and says why, so no budget is spent and the retries outlast the limit.
+  const h = rig();
+  const why = "Worktrees is running (its engine is pid 7)";
+  void h.m.boot(); await ticks();
+  let good = true;
+  for (let i = 0; i < 8; i++) {
+    good &&= h.last().start;
+    await h.failed(why);
+    good &&= h.view().kind === "waiting" && h.view().reason === why;
+    h.clk.advance(30_000); await ticks();
+  }
+  check(good, "a start refused because Worktrees runs never counts toward the limit: every retry may start one, and the banner names the cause");
+  await h.up(true, true);
+  check(h.view().kind === "up", "…and once Worktrees has quit, a retry starts the engine on its own");
+}
+{
   // The window slides: three starts spread over more than a minute are not a loop.
   const h = rig();
   await h.booted(true, true); // t=0
@@ -218,7 +235,7 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
 {
   const h = rig();
   await h.booted(false, false); // someone else's serve
-  h.m.lost("the connection to worktrees serve closed");
+  h.m.lost("the connection to Riverpup's engine closed");
   const starts = [];
   for (const ms of [500, 1000, 2000, 4000]) {
     h.clk.advance(ms); await ticks();
@@ -399,7 +416,7 @@ const SEQ = [500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000];
   check(h.last().manual === true && h.last().start === false, "(neverStart) a press of Reconnect now reconnects, and still may not start one");
   await h.up(true, false);
   check(h.view().kind === "up", "(neverStart) the main window's serve, once there, is reached");
-  h.m.lost("the connection to worktrees serve closed");
+  h.m.lost("the connection to Riverpup's engine closed");
   h.clk.advance(500); await ticks();
   check(h.last().start === false && h.last().reason !== null, "(neverStart) after a loss of the app's OWN serve the retry still may not start one: the main window restarts it");
   h.visible = false;

@@ -251,7 +251,7 @@ export function connectSocket(d: SocketDeps): SocketDoor {
   const maybeSubtle = d.crypto?.subtle;
   if (!maybeSubtle) {
     const msg =
-      "this page is not a secure context, so it has no crypto.subtle, and worktrees serve's handshake needs it — " +
+      "this page is not a secure context, so it has no crypto.subtle, and the engine's handshake needs it — " +
       "open the dev page at http://localhost or http://127.0.0.1";
     d.onError(msg);
     return deadDoor(msg);
@@ -291,13 +291,13 @@ export function connectSocket(d: SocketDeps): SocketDoor {
   /** Whoever answers on serve.json's port is serve only once it proves it.
    *  Not the user's doing, and nothing of theirs reached it. */
   const unproven = (why: string) =>
-    `the server on ${addr} did not prove it holds serve.json's token (${why}), so it is not the worktrees serve ` +
+    `the server on ${addr} did not prove it holds serve.json's token (${why}), so it is not the Riverpup engine ` +
     `that wrote serve.json: the port is stale (serve exited and another process has it) or an impostor is on it. ` +
     `No request was sent to it. ${restart}`;
 
   const ws = new d.WebSocket(url);
   const timer = d.setTimeout(() => {
-    shut(`worktrees serve did not answer the handshake within ${AUTH_WAIT_MS / 1000}s (${url})`);
+    shut(`Riverpup's engine did not answer the handshake within ${AUTH_WAIT_MS / 1000}s (${url})`);
   }, AUTH_WAIT_MS);
 
   /** End the connection for good: every waiting call rejects with `msg`, and so
@@ -345,7 +345,7 @@ export function connectSocket(d: SocketDeps): SocketDoor {
   function onChannel(id: number, seq: number, f: Record<string, unknown>) {
     const st = streams.get(id);
     if (!st) {
-      warn(`worktrees serve: a frame for channel ${id}, which is not open here (never sent, or already ended)`);
+      warn(`Riverpup's engine: a frame for channel ${id}, which is not open here (never sent, or already ended)`);
       return;
     }
     if (seq < st.next || st.held.has(seq) || seq === st.end) return; // a duplicate
@@ -374,8 +374,8 @@ export function connectSocket(d: SocketDeps): SocketDoor {
     if (!p) {
       // `id: null` is the server saying it could not read a request at all —
       // a client bug, and the call it belonged to would otherwise hang.
-      if (WIRE.err in f) shut(`worktrees serve could not read a request: ${JSON.stringify(f[WIRE.err])}`);
-      else warn(`worktrees serve: a reply to unknown request ${JSON.stringify(id)}`);
+      if (WIRE.err in f) shut(`Riverpup's engine could not read a request: ${JSON.stringify(f[WIRE.err])}`);
+      else warn(`Riverpup's engine: a reply to unknown request ${JSON.stringify(id)}`);
       return;
     }
     pending.delete(id as number);
@@ -424,7 +424,7 @@ export function connectSocket(d: SocketDeps): SocketDoor {
       if (PROTO < min) return shut(UPDATE_APP);
     } else if (theirs !== d.version) {
       return shut(
-        `version mismatch: worktrees serve is ${typeof theirs === "string" ? `v${theirs}` : "of an unknown version"}, ` +
+        `version mismatch: Riverpup's engine is ${typeof theirs === "string" ? `v${theirs}` : "of an unknown version"}, ` +
           `this frontend is v${d.version} — refusing to drive it. ${rebuild}`,
       );
     }
@@ -443,7 +443,7 @@ export function connectSocket(d: SocketDeps): SocketDoor {
     if (state === "closed") return;
     const proven = state === "ready";
     if (typeof raw !== "string") {
-      shut(proven ? "worktrees serve sent a binary frame; the protocol is text only" : unproven("it sent a binary frame"));
+      shut(proven ? "Riverpup's engine sent a binary frame; the protocol is text only" : unproven("it sent a binary frame"));
       return;
     }
     let f: Record<string, unknown>;
@@ -457,8 +457,8 @@ export function connectSocket(d: SocketDeps): SocketDoor {
       // cut off to `onmessage` as a whole message, where Chromium reports the
       // close (measured, 2026-12-12). Said as the close it is.
       if (!proven) shut(unproven("it sent an unreadable frame"));
-      else if (raw.trimEnd().endsWith("}")) shut(`worktrees serve sent an unreadable frame: ${String(e)}`);
-      else shut(`the connection to worktrees serve closed in the middle of a message (${raw.length} characters of it arrived)${d.remedy ? `. ${d.remedy}` : ""}`);
+      else if (raw.trimEnd().endsWith("}")) shut(`Riverpup's engine sent an unreadable frame: ${String(e)}`);
+      else shut(`the connection to Riverpup's engine closed in the middle of a message (${raw.length} characters of it arrived)${d.remedy ? `. ${d.remedy}` : ""}`);
       return;
     }
     if (state === "hello" || state === "proving") {
@@ -472,7 +472,7 @@ export function connectSocket(d: SocketDeps): SocketDoor {
       const name = String(f[WIRE.event]);
       for (const h of [...(listeners.get(name) ?? [])]) h({ event: name, id: nextEvent++, payload: f[WIRE.payload] } as Event<unknown>);
     } else if (WIRE.id in f) onReply(f);
-    else warn(`worktrees serve: an unrecognised frame ${raw.slice(0, 80)}`);
+    else warn(`Riverpup's engine: an unrecognised frame ${raw.slice(0, 80)}`);
   }
 
   ws.onopen = () => {
@@ -504,13 +504,13 @@ export function connectSocket(d: SocketDeps): SocketDoor {
     // port. Name both; the stack's serve.log says which.
     if (state === "connecting")
       shut(
-        `could not connect to worktrees serve at ${url} — it is not running, or it refused ` +
+        `could not connect to Riverpup's engine at ${url} — it is not running, or it refused ` +
           `${d.origin ? `this page's Origin (${d.origin})` : "this page's Origin"}` +
           (d.remedy ? `. ${d.remedy}` : ": a dev stack needs --allow-origin for it"),
       );
     else if (state === "hello")
       shut(
-        "worktrees serve closed the connection at this client's hello, with nothing said — a serve older than handshake v1 " +
+        "Riverpup's engine closed the connection at this client's hello, with nothing said — a serve older than handshake v1 " +
           `reads a hello as a bad token. ${rebuild}`,
       );
     else if (state === "proving")
@@ -518,8 +518,8 @@ export function connectSocket(d: SocketDeps): SocketDoor {
         `the server on ${addr} refused this client's proof, closing with nothing said: it does not hold the token ` +
           `serve.json gave this page (serve.json is stale, or the port now belongs to another process). No request was sent. ${restart}`,
       );
-    else if (state === "verifying") shut("the connection to worktrees serve closed during the handshake; no request was sent");
-    else shut(d.remedy ? `the connection to worktrees serve closed. ${d.remedy}` : "the connection to worktrees serve closed");
+    else if (state === "verifying") shut("the connection to Riverpup's engine closed during the handshake; no request was sent");
+    else shut(d.remedy ? `the connection to Riverpup's engine closed. ${d.remedy}` : "the connection to Riverpup's engine closed");
   };
   // A failed socket fires `error` and then `close`; `close` says what happened.
   ws.onerror = () => {};
@@ -541,7 +541,7 @@ export function connectSocket(d: SocketDeps): SocketDoor {
     if (over) {
       const mib = (n: number) => `${Math.round((n / 2 ** 20) * 10) / 10} MiB`;
       return Promise.reject(
-        `${cmd}: this request is over ${mib(over)}, and worktrees serve reads at most ${mib(MAX_MESSAGE)} in one message — ` +
+        `${cmd}: this request is over ${mib(over)}, and Riverpup's engine reads at most ${mib(MAX_MESSAGE)} in one message — ` +
           "it would end the connection, every terminal on it too, rather than read it. Not sent.",
       );
     }
@@ -611,7 +611,7 @@ export async function bootSocket(d: BootDeps): Promise<SocketDoor> {
     port = j.port;
     token = j.token;
   } catch (e) {
-    const msg = `the dev server could not say where worktrees serve is: ${e instanceof Error ? e.message : String(e)}`;
+    const msg = `the dev server could not say where Riverpup's engine is: ${e instanceof Error ? e.message : String(e)}`;
     d.onError(msg);
     return deadDoor(msg);
   }

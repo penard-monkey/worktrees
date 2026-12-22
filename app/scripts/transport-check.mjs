@@ -828,7 +828,7 @@ for (const [label, opts, stage, reason, want] of [
   const p = settle(h.door.invoke("read_place_image"));
   h.recv(JSON.stringify({ [K.id]: 1, [K.ok]: { b64: "iVBORw0KGgo".repeat(1000) } }).slice(0, 5000));
   const r = await p;
-  check(r.err === "the connection to worktrees serve closed in the middle of a message (5000 characters of it arrived). Reconnect." && h.errors.length === 1,
+  check(r.err === "the connection to Riverpup's engine closed in the middle of a message (5000 characters of it arrived). Reconnect." && h.errors.length === 1,
     `a frame cut short is the connection closing mid-message, said once with the host's remedy (${r.err})`);
 }
 {
@@ -1619,9 +1619,9 @@ async function loadIpc() {
   dclk.advance(500); await ticks();
   check(st().kind === "waiting" && st().gen === 3 && st().reason === "engine_connect: no serve binary" && st().at === dclk.now() + 1000,
     `a dial that throws leaves the engine waiting, in the shim's words, 1 s further on (${JSON.stringify(st())})`);
-  script.push({ message: "worktrees serve exited before it was ready (exit status: 1)", started: true, declined: false });
+  script.push({ message: "Riverpup's engine exited before it was ready (exit status: 1)", started: true, declined: false });
   dclk.advance(1000); await ticks();
-  check(st().kind === "waiting" && st().reason === "worktrees serve exited before it was ready (exit status: 1)",
+  check(st().kind === "waiting" && st().reason === "Riverpup's engine exited before it was ready (exit status: 1)",
     `the shim's ConnectError is read by its fields, not stringified (${st().reason})`);
   script.push("impostor");
   dclk.advance(2000);
@@ -1711,7 +1711,7 @@ async function loadIpc() {
   // out of the window and the three below are the only starts in it.
   dclk.advance(61_000);
   dials[dials.length - 1].h.drop(); await tick();
-  const exits = { message: "worktrees serve exited before it was ready (exit status: 1)", started: true, declined: false };
+  const exits = { message: "Riverpup's engine exited before it was ready (exit status: 1)", started: true, declined: false };
   script.push(exits, exits, exits);
   for (const ms of [500, 1000, 2000]) { dclk.advance(ms); await ticks(); }
   script.push({ message: "nothing to reconnect to: serve.json names pid 7, which is not running", started: false, declined: true });
@@ -2361,11 +2361,11 @@ ${body}
   check(same([...connWhy].sort(), ["disabled", "removed", "revoked"]), `conn.rs ends a device with revoked, removed or disabled (${connWhy.join(", ")})`);
   const cls = (why) => G.removedBy(why);
   const expect = (what, got, want) => check(same(got, want), `${what}${same(got, want) ? "" : `: want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`}`);
-  expect("a close with `revoked` is removed", cls("the connection to worktrees serve closed. x (the host closed the connection: revoked)"), "revoked");
+  expect("a close with `revoked` is removed", cls("the connection to Riverpup's engine closed. x (the host closed the connection: revoked)"), "revoked");
   expect("a close with `removed` is removed", cls("the host closed the connection: removed"), "removed");
   expect("a close with `disabled` is removed", cls("the host closed the connection: disabled"), "disabled");
   expect("a refused key at TLS is removed", cls("macos.shared (10.211.55.15:49350): the secure connection failed: the host refused this device's key (AccessDenied): it was revoked, disabled or expired there, or never enrolled"), "refused");
-  expect("a host going away is offline", cls("the connection to worktrees serve closed (the host closed the connection: going away)"), null);
+  expect("a host going away is offline", cls("the connection to Riverpup's engine closed (the host closed the connection: going away)"), null);
   expect("an unreadable device file on the host is offline, not removed", cls("the host closed the connection: unreadable"), null);
   expect("no route is offline", cls("David's Mac (100.64.0.2:7461): could not connect: No route to host"), null);
   expect("a word that only begins like a reason is not one", cls("the host closed the connection: revokedness"), null);
@@ -2386,7 +2386,7 @@ ${body}
   check(l2.state().kind === "up", "a second link connects");
   closedWhy = "the host closed the connection: revoked";
   throwWith = "David's Mac (100.64.0.2:7461): the secure connection failed: the host refused this device's key (AccessDenied): it was revoked, disabled or expired there, or never enrolled";
-  socks2[0].onLost("the connection to worktrees serve closed. David's Mac may be asleep or its app closed; this window tries again on its own.");
+  socks2[0].onLost("the connection to Riverpup's engine closed. David's Mac may be asleep or its app closed; this window tries again on its own.");
   await ticks();
   check(l2.state().kind === "removed" && l2.state().by === "revoked", `the host closing with revoked is removed, not offline (${JSON.stringify(l2.state())})`);
   check(timers.length === 0, `a removed link schedules no redial (${timers.length} timer(s))`);

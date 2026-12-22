@@ -266,6 +266,8 @@ stop_fake_worktrees_serve() {
   stop_fake_worktrees_serve
   [ "$rc" -eq 1 ]
   grep -qF "a Worktrees serve (pid $FAKE_SERVE) is running on the same tmux server" "$BATS_TEST_TMPDIR/serve.out"
+  # One sentence, not a source line's indentation in the middle of it.
+  ! grep -qE '[^ ]   +[^ ]' "$BATS_TEST_TMPDIR/serve.out" || false
   [ ! -e "$BATS_TEST_TMPDIR/cfg/serve.json" ]
 }
 
