@@ -61,7 +61,7 @@ worktrees doctor --kimi     # which kimi, trust, MCP, its models, the last opene
 - **Never write under `~/.kimi-code/`.** kimi writes its own sessions,
   `workspace-trust/` and `workspaces.json` there as you probe; delete the
   scratch repo's sessions by hand afterwards
-  (`~/.kimi-code/sessions/wd_<place>_*`) if you want them gone.
+  (`~/.kimi-code/sessions/wd_<lane>_*`) if you want them gone.
 - **Never read `~/.kimi-code/credentials` or `oauth`**, and never run
   `kimi provider list --json`: it prints the provider API key. worktrees reads
   only the `[models.*]` tables of `config.toml` (`kimimodels`).
@@ -85,7 +85,7 @@ wt new lane1 --ai kimi --model kimi-code/kimi-for-coding-highspeed --no-attach -
 t display -p -t '=repo-lane1~agent~kimi:' '#{pane_start_command}'
 ```
 
-- [x] The command is `( '<worktrees>' kimi-opener --pane "$TMUX_PANE" --dir '<place>' --since <ms> … & ); kimi -m '<alias>'; exec …` — **no opener word after kimi** (it has no positional prompt: a trailing word is `unknown command`).
+- [x] The command is `( '<worktrees>' kimi-opener --pane "$TMUX_PANE" --dir '<lane>' --since <ms> … & ); kimi -m '<alias>'; exec …` — **no opener word after kimi** (it has no positional prompt: a trailing word is `unknown command`).
 - [x] kimi shows **Trust this folder?** — every lane is a new folder to kimi, even under a trusted repo. `place_status` says **waiting**; the helper waits and types nothing.
 - [x] Answer it (Enter on *Trust and continue*). The helper then types `Read .planning/brief.md and begin.` into the empty composer, presses Enter, and kimi answers PONG.
 - [x] `<git common dir>/worktrees-kimi-opener.log` gains `… lane1: delivered`; `doctor --kimi` and the worker's `place_status` agent row (`opener`) show the same line. The helper process is gone.
@@ -212,7 +212,7 @@ wt mcp --install --ai kimi          # kimi_mcp = "mutations" in $S/xdg
 wt open lane1 --ai kimi --no-attach --no-spare   # after a close
 ```
 
-- [x] `<place>/.kimi-code/mcp.json` holds our `worktrees` server (marked with `"//": "written by worktrees for this place…"`), and `git status` in the lane is clean (anchored lines in the common `info/exclude`).
+- [x] `<lane>/.kimi-code/mcp.json` holds our `worktrees` server (marked with `"//": "written by worktrees for this place…"`), and `git status` in the lane is clean (anchored lines in the common `info/exclude`).
 - [x] With agent guidance on in a managed repo, `.kimi-code/AGENTS.md` (marked on its first line) and `.kimi-code/skills/worktrees/` are written too. kimi's trust prompt then lists them ("Load project instructions — Check: .kimi-code/AGENTS.md · .kimi-code/skills/"), and the session's `profile.bind` names our AGENTS.md in `agentsMdPaths`.
 - [ ] In the lane, kimi lists the `worktrees` MCP tools (`/mcp`), and a `report` from it arrives with `from` = the lane.
 - [ ] `mcp --uninstall --ai kimi`, close, open: `mcp.json` is gone; a `.kimi-code/` file of the user's beside it is still there.

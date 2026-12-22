@@ -1107,7 +1107,7 @@ pub fn opener_bin() -> Option<PathBuf> {
 /// What `kimi-opener --probe` prints.
 pub const OPENER_PROBE: &str = "kimi-opener 1";
 
-/// `worktrees kimi-opener --pane %N --dir <place> --since <epoch ms>` — the
+/// `worktrees kimi-opener --pane %N --dir <lane> --since <epoch ms>` — the
 /// helper a fresh kimi launch with a brief starts in its own pane
 /// (`ops::deferred_opener`). Types `ops::BRIEF_OPENER` (fixed text, never an
 /// argument) once kimi is at an empty composer, and logs what happened.
@@ -1118,7 +1118,7 @@ pub fn cmd_opener(args: &[String]) -> i32 {
     }
     let val = |k: &str| args.windows(2).find(|w| w[0] == k).map(|w| w[1].clone());
     let (Some(pane), Some(dir)) = (val("--pane").and_then(|p| tmux::PaneId::parse(&p)), val("--dir")) else {
-        eprintln!("usage: worktrees kimi-opener --pane %N --dir <place> --since <epoch ms>");
+        eprintln!("usage: worktrees kimi-opener --pane %N --dir <lane> --since <epoch ms>");
         return 2;
     };
     let since: i64 = val("--since").and_then(|s| s.parse().ok()).unwrap_or(0);

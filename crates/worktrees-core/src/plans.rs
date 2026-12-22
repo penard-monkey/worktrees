@@ -618,7 +618,7 @@ pub fn read(text: &str) -> Sections {
                         it.started_line = Some(l.n);
                         it.place = Started::parse(value);
                         if it.place.is_none() && !value.is_empty() {
-                            bad(&mut problems, "not a started line: the app writes `started: <project> · <place> · <when>`".into());
+                            bad(&mut problems, "not a started line: the app writes `started: <project> · <lane> · <when>`".into());
                         }
                     }
                     "proposed" => {
