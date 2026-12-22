@@ -360,6 +360,8 @@ listener on `127.0.0.1:<port>` (the saved port when it is free, so a reboot
 keeps the mapping's target), then maps `https://<node>:<https_port>/` to it
 with `tailscale serve --bg`. It refuses a port that Serve already maps to
 anything else, and replaces only a mapping to the port its own file named.
+A refused change leaves what serves untouched; a move to another free port
+removes the old port's mapping.
 serve's exit removes the mapping (the name then answers nothing rather than
 whatever takes the port next), and boot maps it again, retrying every 30 s
 while Tailscale is not up. `web_disable` removes it and ends every session.
