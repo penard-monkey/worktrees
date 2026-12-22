@@ -356,6 +356,9 @@ fn web_enroll(c: &mut Console) -> Result<i32, String> {
     let link = e["link"].as_str().unwrap_or_default().to_string();
     let id = e["id"].as_str().unwrap_or_default().to_string();
     let by = worktrees_core::sysclock::now_epoch() + e["expires_in"].as_i64().unwrap_or(120);
+    // SAFETY: a handler that only stores to an atomic. Without it ^C killed
+    // the CLI and left the enrollment pending until it ran out.
+    unsafe { libc::signal(libc::SIGINT, on_sigint as *const () as libc::sighandler_t) };
     print_qr(&link);
     println!("{link}
 ");
