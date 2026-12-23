@@ -5,6 +5,20 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **A permission's reason: what is still open (#820).**
+  - A WHOLE edit or creation prompt whose reason has a shape we have not
+    captured gets no `why`, so it is sent with `asked`. `lines` still holds
+    the reason, but a client that draws from `asked` instead (the iPhone app)
+    drops it. No capture shows such a reason. The host could withhold `asked`
+    when rows over the box are neither the title, the path nor a known reason.
+  - How Claude draws a file path with a newline in it is not measured. On an
+    unstyled screen such a path could still pass for a hook's block
+    (`prompt::edit_reason`). serve's captures are styled, and there the dim
+    `│` check refuses it as long as Claude does not draw paths dim; that was
+    checked in one theme.
+  - Never tried on a real iPhone or in the real Mac app: only tests, and the
+    chat card in Chromium and WebKit against the mock.
+  _From: [2026-12-23 clipped-prompt-reason](docs/sessions/2026-12-23-clipped-prompt-reason/summary.md)_
 - **Chats' own worktrees server: what the review left open (feat/chat-mcp-always).**
   - The launch names its server by `mcpsetup::our_key`, which finds ours
     under ANY key. `mcpsetup::status()`, and the app's `mcpWords` that reads
