@@ -56,7 +56,7 @@ const APP_IDENT: &str = worktrees_api::hostenv::APP_IDENT;
 
 /// The identifier this PROCESS is actually running as, which is not always
 /// `APP_IDENT`: `sandbox.sh --app` passes
-/// `--config '{"identifier":"net.casadelvalle.riverpup.sbx"}'`, and while the
+/// `--config '{"identifier":"com.riverpup.app.sbx"}'`, and while the
 /// log read a `const` instead, every sandbox wrote into the REAL app's log —
 /// the gap AGENTS.md records under `sandbox.sh`. Resolved once at startup from
 /// the live config. A `OnceLock` and not a parameter because the panic hook

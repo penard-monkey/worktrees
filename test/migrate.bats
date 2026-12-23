@@ -13,8 +13,10 @@ setup() {
 
 # The app's folder, as hostenv computes it.
 app_dir() {
-  if [ "$(uname -s)" = Darwin ]; then echo "$HOME/Library/Application Support/net.casadelvalle.$1"
-  else echo "$HOME/.config/net.casadelvalle.$1"; fi
+  local id
+  case "$1" in riverpup) id=com.riverpup.app ;; *) id="net.casadelvalle.$1" ;; esac
+  if [ "$(uname -s)" = Darwin ]; then echo "$HOME/Library/Application Support/$id"
+  else echo "$HOME/.config/$id"; fi
 }
 
 # claude, codex and pi `mcp add|remove`, each editing its own config and

@@ -72,11 +72,11 @@ app/scripts/sandbox.sh --app        # builds the CLI, launches tauri dev under t
 Keep two terminals open on the logs, reading only what is appended from now on:
 
 ```sh
-tail -n0 -F ~/Library/Logs/net.casadelvalle.riverpup.sbx/app.log
+tail -n0 -F ~/Library/Logs/com.riverpup.app.sbx/app.log
 tail -n0 -F ~/.cache/riverpup/serve.log        # every line carries the writing serve's pid
 ```
 
-`serve.json` lives in `~/Library/Application Support/net.casadelvalle.riverpup.sbx/`.
+`serve.json` lives in `~/Library/Application Support/com.riverpup.app.sbx/`.
 Its `pid` is the serve to watch. The token is in that file too; do not paste
 the file anywhere.
 
@@ -214,7 +214,7 @@ minimised, then one `automatic retry 1` line the moment it is visible again.
 From the repo root, with the app quit:
 
 ```sh
-R=$PWD CFG="$HOME/Library/Application Support/net.casadelvalle.riverpup.sbx"
+R=$PWD CFG="$HOME/Library/Application Support/com.riverpup.app.sbx"
 ( eval "$(app/scripts/sandbox.sh)"   # the sandbox's XDG dirs and prefix, so serve reads its registry
   nohup python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
     "$R/target/release/riverpup" serve --config-dir "$CFG" --allow-origin http://localhost:1420 \

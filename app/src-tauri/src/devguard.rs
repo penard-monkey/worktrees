@@ -299,7 +299,7 @@ mod tests {
     use std::ffi::{OsStr, OsString};
 
     const REAL: &str = worktrees_api::hostenv::APP_IDENT;
-    const SBX: &str = "net.casadelvalle.riverpup.sbx";
+    const SBX: &str = "com.riverpup.app.sbx";
     const PRIVATE: &str = "/tmp/wt-sbx-501/branch";
 
     fn bundle_exe() -> &'static str {

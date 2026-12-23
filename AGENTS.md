@@ -2449,7 +2449,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   the name `app`, which is also the executable name inside
   `/Applications/Riverpup.app`. So `tell application "Riverpup"` resolves to
   the app the user is sitting in, `tell application id
-  "net.casadelvalle.riverpup.sbx"` resolves to NOTHING (that id only exists on
+  "com.riverpup.app.sbx"` resolves to NOTHING (that id only exists on
   a `tauri build` bundle), `tell process "app"` is a coin toss between the two,
   and a bare System Events `keystroke` goes to whatever window is frontmost —
   the one stray "x" this produced landed in the user's live session. The only
@@ -2457,7 +2457,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   worktree's path), prove it with `ps -o pid,command`, and quit it with `kill
   <pid>`. Do not script clicks or keys into it at all; the sandbox is for
   READING its own files (`~/Library/Application Support/
-  net.casadelvalle.riverpup.sbx/…`) and its app.log after using it by hand,
+  com.riverpup.app.sbx/…`) and its app.log after using it by hand,
   and the mock harness is for everything that does not need real timing. If
   the sandbox is not running, stop — never fall back to whatever answers to a
   name.
@@ -2472,7 +2472,7 @@ wait loop on it never ended and a sandbox app ran for two hours.
   measure the wrong thing and conclude the feature is broken. Point `CARGO_HOME`
   and `RUSTUP_HOME` at the real ones or the build re-downloads the registry.
   Second gap, unrelated, and now CLOSED: `--app` moves the CONFIG dir to
-  `net.casadelvalle.riverpup.sbx`, and `app.log` used to go to the **plain**
+  `com.riverpup.app.sbx`, and `app.log` used to go to the **plain**
   identifier regardless, so a sandbox wrote into your real app's log unless
   HOME was faked. `log_dir()` read `APP_IDENT`, a `const`; it reads a runtime
   `IDENT` now, set in `.setup()` from `app.config().identifier` — the same

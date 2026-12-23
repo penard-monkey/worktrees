@@ -105,10 +105,11 @@ pub fn fixup_gui_locale() {
 /// `riverpup serve` has to agree on it to share that directory.
 ///
 /// The one definition on the Rust side; tauri.conf.json's `identifier` is the
-/// bundler's, and a test holds the two equal. Still open (D1): the owner
-/// settles the final identifier with David, and changing it is these two
-/// lines, the scripts' own variables and the mock's `MOCK_IDENT`.
-pub const APP_IDENT: &str = "net.casadelvalle.riverpup";
+/// bundler's, and a test holds the two equal. Settled by the owner on
+/// 2026-12-23 (D1); after 1.0.0 ships, changing it costs users a migration.
+/// It ends in `.app`, so on macOS Finder draws the folders named by it (this
+/// config dir, the log dir) as applications; reads and writes are unaffected.
+pub const APP_IDENT: &str = "com.riverpup.app";
 
 /// Worktrees' identifier: a separate app, whose config dir Riverpup never
 /// reads except in `riverpup migrate`, which copies from it

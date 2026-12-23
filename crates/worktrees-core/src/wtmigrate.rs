@@ -1345,7 +1345,7 @@ mod tests {
             cache: Some(Pair { old: p("cache", "worktrees"), new: p("cache", "riverpup") }),
             data: Pair { old: p("data", "worktrees"), new: p("data", "riverpup") },
             state: Some(Pair { old: p("state", "worktrees"), new: p("state", "riverpup") }),
-            app: Pair { old: p("app", "net.casadelvalle.worktrees"), new: p("app", "net.casadelvalle.riverpup") },
+            app: Pair { old: p("app", "net.casadelvalle.worktrees"), new: p("app", "com.riverpup.app") },
             claude_json: root.join(".claude.json"),
             claude_dir: root.join(".claude"),
             codex_config: root.join(".codex/config.toml"),

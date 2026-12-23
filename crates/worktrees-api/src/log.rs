@@ -14,7 +14,7 @@
 //!
 //! What the seam buys that a `const` did not: `log_dir()` derived its path
 //! from `APP_IDENT`, a compile-time constant, so a sandbox launched under
-//! `net.casadelvalle.riverpup.sbx` wrote into the REAL app's log — a gap
+//! `com.riverpup.app.sbx` wrote into the REAL app's log — a gap
 //! AGENTS.md records under `sandbox.sh`. An installed sink knows the
 //! identifier it is actually running as.
 

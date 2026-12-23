@@ -41,7 +41,7 @@ So:
 
 | # | Decision | Source | Built |
 |---|---|---|---|
-| D1 | The bundle identifier is `net.casadelvalle.riverpup` for now, **open**: changing it after release breaks upgrade paths, so the owner settles it before 1.0.0. It is defined once per build system (§6). | the owner's comment, 2026-12-17 | one definition per build system |
+| D1 | The bundle identifier is `com.riverpup.app`. It ends in `.app`, which the Tauri CLI warns about: on macOS, Finder draws a folder with that name (the app's folder, its log folder) as an application, opened with Show Package Contents. Reading and writing it is unaffected. After 1.0.0 ships, changing it breaks upgrade paths. | the owner's decision, 2026-12-23 | yes, one definition per build system (§6) |
 | D2 | `Riverpup.app`, .deb `riverpup`, GUI `riverpup-app`, `Riverpup.AppImage` | the internal-rename review, unchanged | yes |
 | D3 | **No `worktrees` command.** No link, no alias; install.sh and `make install` write `riverpup` only, and uninstall leaves a Worktrees `worktrees` alone. | the owner's comment, 2026-12-17 (vetoed) | yes |
 | — | **The help never names `worktrees` as an old name** ("unnecessary and should be removed") | the owner's comment, 2026-12-17 | yes; `test/misc.bats` asserts it |
@@ -57,7 +57,7 @@ So:
 | D14 | `--version` prints `riverpup <ver>` | unchanged | yes |
 | D15 | Release assets only under the new names | unchanged | yes |
 | D16 | **No `/usr/bin/worktrees-app` wrapper** in the .deb, and no `Conflicts`/`Replaces: worktrees`: Riverpup's package leaves Worktrees' alone | the owner's comment, 2026-12-17 (no known Linux users) | yes |
-| D17 | **The staging agent's launchd label is `net.casadelvalle.riverpup.staging`.** `staging.sh watch`/`unwatch` boot out the old label's job; `riverpup migrate --apply` unloads and disables it on a developer machine. | the owner's comment, 2026-12-17 | yes |
+| D17 | **The staging agent's launchd label is `com.riverpup.app.staging`.** `staging.sh watch`/`unwatch` boot out the old label's job; `riverpup migrate --apply` unloads and disables it on a developer machine. | the owner's comment, 2026-12-17 | yes |
 | D18 | The after-update offer for the MCP rename is **moot**: there is no update from Worktrees, `riverpup migrate` names the rules, and a user who does not migrate gets Riverpup's ordinary "connect tools" offer, which adds `riverpup` beside `worktrees` | this plan | nothing to build |
 | D19 | A hand-extended Codex, pi or Claude entry is **left alone and named**, with its extra settings (`env.TOKEN`, `timeout`, …) | the owner's comment, 2026-12-17 | yes |
 | D20 | **The CHANGELOG carries Worktrees' releases forward** into Riverpup 1.0: every section back to 0.1.0 stays as written, and the file's header says that releases before 1.0.0 shipped as Worktrees. The line is in the header, not above `## [0.62.0]`: the app's "What's new" and `release.yml`'s notes take everything between two version headings, so there it would read as the end of 1.0.0's notes (shown with the app's own parser on a simulated 1.0.0 cut). | the owner's decision, 2026-12-17: "carrying the changelog forward from worktrees into the 1.0 riverpup release for historical context" | yes |
@@ -189,7 +189,7 @@ Text that names it for a reader: the serve help (`serve/mod.rs`),
 `docs/pane-windows-manual-checks.md`, this file and the CHANGELOG.
 `scripts/vmlab/vm-install-release.sh` names both identifiers, picking by the
 release it installs. Two checks name the folder they look in: a fixture in
-`wtmigrate.rs`'s tests and `scripts/riverpup-migrate-check.sh`. The sandbox's `net.casadelvalle.riverpup.sbx` is
+`wtmigrate.rs`'s tests and `scripts/riverpup-migrate-check.sh`. The sandbox's `com.riverpup.app.sbx` is
 derived for development only.
 
 ## 7. The crates (D8)

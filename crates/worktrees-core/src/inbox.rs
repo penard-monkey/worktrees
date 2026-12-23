@@ -12,7 +12,7 @@
 //! `app_config_dir()`. The CLI cannot go there: `app_config_dir()` is a Tauri
 //! API, and reproducing it means hardcoding the bundle identifier — which would
 //! then address the INSTALLED app and never `sandbox.sh --app`, whose identifier
-//! is `net.casadelvalle.riverpup.sbx`. That is the one build this repo insists
+//! is `com.riverpup.app.sbx`. That is the one build this repo insists
 //! on testing real timing against, so a channel it cannot reach is a channel
 //! that cannot be tested. `~/.cache/riverpup/` is identifier-free, derivable
 //! from `$HOME` on both sides, and already this repo's word for scratch —

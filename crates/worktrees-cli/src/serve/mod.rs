@@ -57,8 +57,8 @@ pub const USAGE: &str = "\
 usage: riverpup serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
 
   --config-dir DIR      the app's config dir (default: the desktop app's own —
-                        ~/Library/Application Support/net.casadelvalle.riverpup
-                        on macOS, $XDG_CONFIG_HOME/net.casadelvalle.riverpup on Linux)
+                        ~/Library/Application Support/com.riverpup.app
+                        on macOS, $XDG_CONFIG_HOME/com.riverpup.app on Linux)
   --port N              listen on 127.0.0.1:N (default: an ephemeral port)
   --allow-origin ORIGIN also accept this Origin (DEV ONLY; repeatable; a flag,
                         never a config key, so a dev entry cannot ship)

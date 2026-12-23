@@ -17,7 +17,7 @@ PRELUDE = ('export PATH=$HOME/.local/bin:/opt/homebrew/bin:$PATH; '
            'export NVM_DIR=$HOME/.nvm; . $NVM_DIR/nvm.sh >/dev/null 2>&1 || true; ')
 
 # The app's bundle identifier (hostenv::APP_IDENT): the lab's one copy.
-APP_IDENT = 'net.casadelvalle.riverpup'
+APP_IDENT = 'com.riverpup.app'
 APP_DIR = f'$HOME/Library/Application Support/{APP_IDENT}'
 # The app's config dir on Linux (tauri's app_config_dir).
 APP_DIR_LINUX = f'$HOME/.config/{APP_IDENT}'

@@ -38,7 +38,7 @@ chmod u+w "$D"      # put it back
 7. In main, press **Bring it back** on the card. The same, in the pane.
 8. Press ⌘Q. The app does not quit. The held window comes forward with the
    banner. The Dock's Quit and a logout take the same path; to try it without
-   logging out, run `osascript -e 'tell application id "net.casadelvalle.riverpup" to quit'`,
+   logging out, run `osascript -e 'tell application id "com.riverpup.app" to quit'`,
    which answers "User canceled". (`app/src-tauri/src/quitguard.rs`: macOS
    sends `terminate:`, which tauri's own exit hook never hears.)
    Press ⌘Q again within five seconds. A native dialog asks "Quit and lose

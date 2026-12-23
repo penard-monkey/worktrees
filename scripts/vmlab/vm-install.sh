@@ -6,7 +6,7 @@
 # starts the app. Prints one JSON line the driver reads.
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
-IDENT=net.casadelvalle.riverpup   # hostenv::APP_IDENT
+IDENT=com.riverpup.app   # hostenv::APP_IDENT
 D="$HOME/Library/Application Support/$IDENT"
 
 # Either build may be running: Riverpup, or worktrees before it.

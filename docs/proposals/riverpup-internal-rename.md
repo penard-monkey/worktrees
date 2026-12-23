@@ -8,7 +8,9 @@ title: "Riverpup's internal rename"
 > separate app (D4): no folder moves, no `worktrees` link, and a migration
 > tool instead of an in-place upgrade. See
 > [Riverpup 1.0 standalone, and riverpup migrate](riverpup-standalone.md).
-> The inventory below still describes each name.
+> The inventory below still describes each name, except the bundle
+> identifier: since 2026-12-23 it is `com.riverpup.app` (that document's D1),
+> and `net.casadelvalle.riverpup` below is the record of what was built first.
 
 **Plan and record, 2026-12-16. Built on `feat/riverpup-internal-rename`, on
 top of the rebrand (#816). Intended for 1.0.0.** #816 renames what a person

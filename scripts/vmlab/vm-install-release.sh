@@ -17,7 +17,7 @@ os=$(uname -s)
 # the old one, and Riverpup moves it to the new one and links the old path.
 if [ "$os" = Darwin ]; then
   base="$HOME/Library/Application Support"
-  osascript -e 'tell application id "net.casadelvalle.riverpup" to quit' >/dev/null 2>&1
+  osascript -e 'tell application id "com.riverpup.app" to quit' >/dev/null 2>&1
   osascript -e 'tell application id "net.casadelvalle.worktrees" to quit' >/dev/null 2>&1
   for _ in $(seq 1 10); do pgrep -f '[.]app/Contents/MacOS/app' >/dev/null || break; sleep 1; done
   for _ in $(seq 1 10); do pgrep -f '(riverpup|worktrees) serve' >/dev/null || break; sleep 1; done
@@ -49,7 +49,7 @@ else
   app_v=$(grep -o 'installed: .*AppImage.*' "$log" | head -1)
 fi
 for _ in $(seq 1 40); do
-  { [ -s "$base/net.casadelvalle.riverpup/serve.json" ] || [ -s "$base/net.casadelvalle.worktrees/serve.json" ]; } \
+  { [ -s "$base/com.riverpup.app/serve.json" ] || [ -s "$base/net.casadelvalle.worktrees/serve.json" ]; } \
     && "$cli" serve call shares_all >/dev/null 2>&1 && break
   sleep 1
 done

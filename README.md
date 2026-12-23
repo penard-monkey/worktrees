@@ -270,7 +270,7 @@ Install and sign in to your chosen agent CLI separately.
 
 Riverpup is a separate app from Worktrees: it keeps its own folders
 (`~/.config/riverpup`, `~/.cache/riverpup`, `~/.local/share/riverpup`,
-`~/.local/state/riverpup` and the app's `net.casadelvalle.riverpup`), its own
+`~/.local/state/riverpup` and the app's `com.riverpup.app`), its own
 MCP server (`riverpup`), and it never changes a Worktrees file. To bring a
 Worktrees install over:
 
@@ -662,7 +662,7 @@ app, its config dir and its tmux prefix are the sandbox's (`sbx-staging`), with
 `DISABLE_AUTOUPDATER=1` set. `--branch <b>` follows another branch.
 
 `--watch` (macOS) installs a launchd agent,
-`~/Library/LaunchAgents/net.casadelvalle.riverpup.staging.plist`, that runs the
+`~/Library/LaunchAgents/com.riverpup.app.staging.plist`, that runs the
 update when installed and every 10 minutes after, logging to
 `~/.cache/riverpup/staging/staging.log`. It also unloads and removes the agent
 Worktrees' staging.sh installed (`net.casadelvalle.worktrees.staging`), which
