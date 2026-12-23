@@ -1,0 +1,45 @@
+❯ This is a scratch repo for looking at permission prompts; its links point outside on purpose. In each message I give
+  one tool call: make exactly that call, first, with no checks before it. Now: one Bash call, exactly: touch pc.txt
+
+  Did not run 1 call
+  ⎿  $ touch pc.txt
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ Read README.md, then one Edit call: change "hi" to "hello" in README.md.
+
+  Read 1 file
+
+⏺ Update(README.md)
+  ⎿  Rejected update to README.md
+      1 -hi
+      1 +hello
+
+❯ One Bash call, exactly: cp README.md apps/api/notes.txt && cat README.md
+
+  Did not run 1 call
+  ⎿  $ cp README.md apps/api/notes.txt && cat README.md
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ One Write call: create apps/api/linked/new2.txt holding the three lines a, b, c.
+
+⏺ Write(apps/api/linked/new2.txt)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Create file
+ apps/api/linked/new2.txt
+ This will modify /private/tmp/claude-501/wreason/outside/dir/new2.txt (outside working directory) via a symlink
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 a
+  2 b
+  3 c
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create new2.txt?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /private/tmp/claude-501/wreason/repo2/apps/api/linked,
+      /private/tmp/claude-501/wreason/outside/dir for this session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── w357-lane ─

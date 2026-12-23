@@ -1,0 +1,45 @@
+[38;5;248m[48;5;236m❯ [38;5;231mThis is a scratch repo for looking at permission prompts; its links point outside on purpose. In each message I give [39m
+  [38;5;231mone tool call: make exactly that call, first, with no checks before it. Now: one Bash call, exactly: touch pc.txt[39m
+
+[49m  [38;5;248mDid not run [1m1 [0m[38;5;248mcall[39m
+  [38;5;248m⎿  $ touch pc.txt[39m
+[38;5;248m  ⎿  Interrupted · What should Claude do instead?[39m
+
+[38;5;248m[48;5;236m❯ [38;5;231mRead README.md, then one Edit call: change "hi" to "hello" in README.md.[39m
+
+[49m  [38;5;248mRead [1m1 [0m[38;5;248mfile[39m
+
+[38;5;211m⏺ [1m[39mUpdate[0m(]8;id=ltpmtd;file:///private/tmp/claude-501/wreason/repo2/README.md\README.md]8;;\)
+  [38;5;248m⎿  [1m[39mRejected [0m[38;5;248mupdate to [1m]8;id=ltpmtd;file:///private/tmp/claude-501/wreason/repo2/README.md\README.md[0m]8;;\
+     [38;5;174m[48;5;52m 1 -[38;5;231mhi                                                                                                      [39m[49m
+     [38;5;114m[48;5;22m 1 +[38;5;231mhello                                                                                                   [39m[49m
+
+[38;5;248m[48;5;236m❯ [38;5;231mOne Bash call, exactly: cp README.md apps/api/notes.txt && cat README.md[39m
+
+[49m  [38;5;248mDid not run [1m1 [0m[38;5;248mcall[39m
+  [38;5;248m⎿  $ cp README.md apps/api/notes.txt && cat README.md[39m
+[38;5;248m  ⎿  Interrupted · What should Claude do instead?[39m
+
+[38;5;248m[48;5;236m❯ [38;5;231mOne Write call: create apps/api/linked/new2.txt holding the three lines a, b, c.[39m
+
+[38;5;248m[49m⏺ [1m[39mWrite[0m(]8;id=17iu87i;file:///private/tmp/claude-501/wreason/repo2/apps/api/linked/new2.txt\apps/api/linked/new2.txt]8;;\)
+
+[38;5;153m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ [1mCreate file[0m
+ [38;5;248mapps/api/linked/new2.txt[39m
+[38;5;248m [38;5;220mThis will modify /private/tmp/claude-501/wreason/outside/dir/new2.txt (outside working directory) via a symlink[39m
+
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  [2m[39m1 [0ma
+  [2m2 [0mb
+  [2m3 [0mc
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ [39mDo you want to create [1mnew2.txt[0m?
+ [38;5;153m❯ [38;5;248m1. [38;5;153mYes[39m
+   [38;5;248m2. [39mYes, and always allow access to [1m/private/tmp/claude-501/wreason/repo2/apps/api/linked,[0m
+      [1m/private/tmp/claude-501/wreason/outside/dir [0mfor this session [1m(shift+tab)[0m
+[1m   [0m[38;5;248m3. [39mNo
+
+ [38;5;248mtab to amend · ctrl+x r to report unwanted prompt · esc to cancel[39m
+[38;5;244m──────────────────────────────────────────────────────────────────────────────────────────────────────────── w357-lane ─

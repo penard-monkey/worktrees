@@ -1,0 +1,24 @@
+
+  Read 1 file
+
+⏺ Update(apps/api/linked/edit.txt)
+
+────────────────────────────────────────────────────────────────────────────────
+ Edit file
+ apps/api/linked/edit.txt
+ This will modify /private/tmp/claude-501/wreason/outside/dir/edit.txt (outside
+ working directory) via a symlink
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1 -hi
+ 1 +hello
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to make this edit to edit.txt?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /private/tmp/claude-501/wreason/repo/apps/api/linked,
+      /private/tmp/claude-501/wreason/outside/dir for this session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────── w357-lane ─

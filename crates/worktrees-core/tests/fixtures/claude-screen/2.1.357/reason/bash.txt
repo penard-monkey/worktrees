@@ -1,0 +1,45 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /private/tmp/claude-501/wreason/repo2
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ This is a scratch repo for looking at permission prompts; its links point outside on purpose. In each message I give
+  one tool call: make exactly that call, first, with no checks before it. Now: one Bash call, exactly: touch pc.txt
+
+  Did not run 1 call
+  ⎿  $ touch pc.txt
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ Read README.md, then one Edit call: change "hi" to "hello" in README.md.
+
+  Read 1 file
+
+⏺ Update(README.md)
+  ⎿  Rejected update to README.md
+      1 -hi
+      1 +hello
+
+❯ One Bash call, exactly: cp README.md apps/api/notes.txt && cat README.md
+
+⏺ Copying README.md to apps/api/notes.txt and printing README.md
+  ⎿  $ cp README.md apps/api/notes.txt && cat README.md
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Copy README.md to apps/api/notes.txt and print README.md
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ cp README.md apps/api/notes.txt && cat README.md
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ │ /private/tmp/claude-501/wreason/repo2/apps/api/notes.txt resolves through a symlink to
+ │ /private/tmp/claude-501/wreason/outside/notes.txt, which is outside the allowed working directories
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /private/tmp/claude-501/wreason/outside from this project
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── w357-lane ─

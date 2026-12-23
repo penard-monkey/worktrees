@@ -1,0 +1,24 @@
+ [2m│ [0msix \
+ [2m│ [0mseven \
+ [2m│ [0meight \
+ [2m│ [0mnine \
+ [2m│ [0mten \
+ [2m│ [0meleven \
+ [2m│ [0mtwelve \
+ [2m│ [0mthirteen \
+ [2m│ [0mfourteen \
+ [2m│ [0mfifteen \
+ [2m│ [0msixteen \
+ [2m│ [0mseventeen \
+ [2m│ [0meighteen > w.txt && cp w.txt apps/api/notes.txt
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ [2m[39m│ [0m/private/tmp/claude-501/wreason/repo/apps/api/notes.txt resolves through a
+ [2m│ [0msymlink to /private/tmp/claude-501/wreason/outside/notes.txt, which is
+ [2m│ [0moutside the allowed working directories
+
+ Do you want to proceed?
+ [38;5;153m❯ [38;5;248m1. [38;5;153mYes[39m
+[38;5;153m   [38;5;248m2. [39mNo
+ [38;5;220m↑ 9 more lines[39m
+[38;5;220m [38;5;248mtab to amend · ctrl+x r to report unwanted prompt · esc to cancel[39m
+[38;5;244m──────────────────────────────────────────────────────────────────── w357-lane ─

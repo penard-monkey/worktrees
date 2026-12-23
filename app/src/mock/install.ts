@@ -1423,7 +1423,7 @@ type MockChoice = {
   preview?: string; preview_hidden?: number;
 };
 type MockScreen =
-  | { kind: "permission" | "question"; lines: string[]; choices: MockChoice[]; multi?: true; detail?: { tool: string; input: Record<string, unknown>; from: "hook" | "plan-file" }; review?: (labels: string[]) => MockScreen; picker?: "resume" | "model" | "effort" | "view" | "menu"; hidden?: number; previews?: "all" | "shown"; notes?: { open: boolean; text?: string } }
+  | { kind: "permission" | "question"; lines: string[]; choices: MockChoice[]; multi?: true; detail?: { tool: string; input: Record<string, unknown>; from: "hook" | "plan-file" }; review?: (labels: string[]) => MockScreen; picker?: "resume" | "model" | "effort" | "view" | "menu"; hidden?: number; previews?: "all" | "shown"; notes?: { open: boolean; text?: string }; why?: string[] }
   | { unreadable: string[] };
 const mockPromptAt = new Map<string, { screen: MockScreen | null; gen: number; resumedAt?: number }>();
 function mockPromptOpts() {
@@ -2189,8 +2189,9 @@ function mockScreen(variant: string, harness: string, place: string): MockScreen
       lines: [
         " 58 +row 58 changed", " 59 +row 59 changed", " 60 +row 60 changed", " 61  line 61 of the probe file", " 62  line 62 of the probe file", " 63  line 63 of the probe file",
         "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌", " Do you want to make this edit to big.txt?",
-        " ❯ 1. Yes", "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "   3. No", " Esc to cancel · Tab to amend",
+        " ❯ 1. Yes", "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "   3. No", " ↑ 24 more lines · flagged by a hook", " tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
       ],
+      why: ["flagged by a hook"],
       choices: [
         { n: 1, label: "Yes", highlighted: true, text: "amend" },
         { n: 2, label: "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", highlighted: false, host_only: "widens" },
@@ -6928,7 +6929,7 @@ Phase 3: Frontend pane and mock harness
         note: sc.detail ? MOCK_PROMPT_NOTE + MOCK_DETAIL_NOTE : sc.picker ? MOCK_PROMPT_NOTE + MOCK_PICKER_NOTE : MOCK_PROMPT_NOTE,
         ...(sc.multi ? { multi: true } : {}), ...(sc.detail ? { detail: clone(sc.detail) } : {}),
         ...(sc.picker ? { picker: sc.picker } : {}), ...(sc.hidden ? { hidden: sc.hidden } : {}),
-        ...(sc.previews ? { previews: sc.previews, notes: clone(sc.notes) } : {}),
+        ...(sc.previews ? { previews: sc.previews, notes: clone(sc.notes) } : {}), ...(sc.why ? { why: [...sc.why] } : {}),
       };
     }
     case "agent_answer": {
