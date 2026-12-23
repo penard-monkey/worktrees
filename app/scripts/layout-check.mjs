@@ -190,6 +190,18 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
   else ok("App.tsx: the float-stack takes no inline position");
   if (/\bleftOfMain\b|\bbubbleLift\b/.test(app.replace(/\/\/.*$/gm, ""))) fail("App.tsx still derives a layout offset (leftOfMain / bubbleLift) for the floats");
   if (!/--float-top:\s*\d+px/.test(read("../src/tokens.css"))) fail("tokens.css: --float-top is gone");
+  // The floats sit ABOVE every scrim. Settings reports through them (a deleted
+  // profile's "Left behind: …", a failed save), and at z-index 80 they were
+  // drawn under the sheet's own scrim (100): said, and never seen (2026-12-23).
+  const z = (body) => Number(body?.match(/z-index:\s*(\d+)/)?.[1] ?? NaN);
+  const scrims = [...css.matchAll(/(?:^|\n)(\.(?:modal-)?scrim[^\s{,]*)\s*\{([^}]*)\}/g)].map((m) => [m[1], z(m[2])]).filter(([, n]) => !Number.isNaN(n));
+  const top = Math.max(...scrims.map(([, n]) => n));
+  if (scrims.length < 2) fail("App.css: found fewer than two scrim rules with a z-index — the float check reads nothing");
+  for (const sel of [".float-stack", ".err-float"]) {
+    const n = z(rule(sel));
+    if (!(n > top)) fail(`${sel} has z-index ${n}, under a scrim at ${top} (${scrims.map(([s, k]) => `${s} ${k}`).join(", ")}): a notice from a sheet is drawn behind it`);
+    else ok(`${sel} (${n}) is above every scrim (${top})`);
+  }
 }
 
 // ── the hand-dismissed floats carry a labelled × wired to clearing them ─────

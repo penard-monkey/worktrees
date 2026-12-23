@@ -4846,3 +4846,20 @@ fn set_place_under_moves_where_a_lane_is_drawn_and_back() {
     assert!(r["ok"].as_str().is_some_and(|s| s.contains("b is drawn under a now")), "{r}");
     assert!(worktrees_core::store::read_lenient(&root).places["b"].under.is_none());
 }
+
+/// Settings asks `profiles_info` with `repo: null` when it opens (its
+/// snapshot has no project to name). The row declares the project optional,
+/// so the body must take it absent: until 2026-12-23 it took a `String`, the
+/// call failed with "invalid args `repo`", the snapshot never learnt that
+/// profiles exist, and the Profiles page stayed out of Beginner mode for a
+/// user who had some, who then could neither edit nor delete them.
+#[test]
+fn profiles_info_answers_with_no_project_named() {
+    let l = live("profiles-info-null");
+    let mut ws = client(&l);
+    for (id, args) in [(1, json!({ "repo": null })), (2, json!({})), (3, json!({ "repo": "" }))] {
+        let r = rpc(&mut ws, json!(id), "profiles_info", args.clone());
+        assert!(r["ok"]["profiles"].is_array(), "profiles_info {args} answered {r}");
+        assert!(r["ok"]["assigned_id"].is_null(), "no project, so none assigned: {r}");
+    }
+}

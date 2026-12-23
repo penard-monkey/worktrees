@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "./ipc";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
 import { useArmed } from "./useArmed";
+import { freshProfileName } from "./profileNames";
 
 // AI profiles: the rules / skills / MCP / model a worktrees-launched `claude`
 // runs with, instead of the user's global ~/.claude setup.
@@ -137,7 +138,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
   const create = async () => {
     setBusy(true);
     try {
-      const name = "New profile";
+      const name = freshProfileName((info?.profiles ?? []).map((x) => x.name));
       const id = await invoke<string>("new_profile_id", { name });
       const p: Profile = { id, name, rules: "", skills: [] };
       await invoke("save_profile", { profile: p });
@@ -158,8 +159,12 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
         { id },
       );
       await reload();
-      setSel("");
-      setDraft(null);
+      // A row's own Delete can remove a profile that is not the one open in
+      // the editor: that editor, and an edit in it, stay.
+      if (sel === id) {
+        setSel("");
+        setDraft(null);
+      }
       // Say what was NOT done. A never-launched profile has no transcripts and
       // no keychain item, so claiming either would send the user hunting for
       // something that was never there.
@@ -257,6 +262,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
   };
 
   const profiles = info?.profiles ?? [];
+  const defaultProfile = profiles.find((p) => p.id === info?.default_id) ?? null;
   // EVERY checkbox in this panel goes through here. Two separate traps, and the
   // first fix originally landed on one checkbox out of four:
   //
@@ -307,7 +313,7 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
         <div className="ver-rows">
           {profiles.length === 0 ? <div className="ver-row">No profiles yet.</div> : null}
           {profiles.map((p) => (
-            <div key={p.id} className="ver-row">
+            <div key={p.id} className="ver-row profile-row">
               <button
                 className={"settings-cat" + (sel === p.id ? " on" : "")}
                 onClick={() => pick(p)}
@@ -317,19 +323,44 @@ export default function ProfilesPanel({ repo, onReport }: { repo: string; onRepo
               >
                 {p.name}
               </button>
+              {/* The identifier is what tells two profiles with one name
+                  apart; it is fixed, so it is also what a path or a log names. */}
+              <code className="profile-id" title="Identifier: fixed for the life of the profile">{p.id}</code>
               {info?.default_id === p.id ? <span className="upd-tag">default</span> : null}
               {info?.effective_id === p.id ? <span className="upd-tag">this repo</span> : null}
               {p.ever_launched === false ? (
                 // The pane will say `Not logged in · Run /login` on first launch —
                 // claude's credential is keyed to the config-dir path. Saying so
                 // here is the difference between "expected" and "broken".
-                <span className="upd-tag warn" title="First launch asks you to sign in once">
-                  needs sign-in
+                // Said in advance, because the pane's "Not logged in" reads as
+                // broken otherwise. But not a warning: nothing is wrong with a
+                // profile nobody has launched yet, and an orange "needs
+                // sign-in" on every new row read as an error.
+                <span className="upd-tag quiet" title="Not launched yet. Its first launch asks you to sign in once: a profile keeps its own sign-in.">
+                  signs in on first launch
                 </span>
               ) : null}
+              {/* Delete lives where the list is. It was only at the bottom of
+                  the editor, below the fold, which read as "cannot be deleted". */}
+              <button
+                className={"ctrl sm danger profile-row-del" + (armed === "profile:" + p.id ? " armed" : "")}
+                onClick={() => arm.confirm("profile:" + p.id, () => void remove(p.id))}
+                disabled={busy}
+                data-track="profiles.delete-row"
+                aria-label={armed === "profile:" + p.id ? "Really delete this profile?" : "Delete this profile"}
+              >
+                {armed === "profile:" + p.id ? "Really delete?" : "Delete"}
+              </button>
             </div>
           ))}
         </div>
+        {profiles.length > 0 ? (
+          <div className="hint" data-testid="profiles-default-line">
+            {defaultProfile
+              ? <>Default: <b>{defaultProfile.name}</b> (<code>{defaultProfile.id}</code>). Projects with no profile of their own launch with it.</>
+              : <>No default profile: projects with none of their own launch with your normal <code>~/.claude</code> setup. Pick a profile and choose Make default to change that.</>}
+          </div>
+        ) : null}
         <div className="ver-actions">
           <button className="ctrl sm" onClick={create} disabled={busy}>
             New profile

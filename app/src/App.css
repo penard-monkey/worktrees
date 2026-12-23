@@ -236,7 +236,8 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
 /* app-level error toast — the nav can be hidden, errors can't be */
 .err-float {
   position: fixed; left: 50%; top: var(--float-top); transform: translateX(-50%);
-  z-index: 80; max-width: min(440px, calc(100vw - 2 * var(--s3))); margin: 0; cursor: pointer;
+  /* above every scrim (100, stacked 110): a sheet's own report is said here */
+  z-index: 120; max-width: min(440px, calc(100vw - 2 * var(--s3))); margin: 0; cursor: pointer;
   background: color-mix(in srgb, var(--danger) 14%, var(--bg-panel));
   box-shadow: var(--shadow-float);
   animation: pop var(--dur-slow) var(--ease);
@@ -1434,7 +1435,7 @@ body.dragging .menu-catch { pointer-events: none; }
    holds it. */
 .float-stack {
   position: fixed; left: 50%; top: var(--float-top); transform: translateX(-50%);
-  z-index: 80; display: flex; flex-direction: column; gap: var(--s2);
+  z-index: 120; display: flex; flex-direction: column; gap: var(--s2);
   align-items: center; max-width: calc(100vw - 2 * var(--s3));
 }
 .float-stack .err-float { position: static; transform: none; }
@@ -3153,6 +3154,15 @@ body.dragging .menu-catch { pointer-events: none; }
    session started before the profile was last edited — restarting applies it.
    Scoped to rules/model/MCP: skills are symlinked, so they already reached it. */
 .profile-badge { color: var(--txt-dim); }
+/* Settings → Profiles' list: name, identifier, tags, and the row's own Delete
+   at the right edge. The name is the only part that shrinks. */
+.profile-row { display: flex; align-items: center; gap: var(--s2); padding: 1px 0; }
+.profile-row .settings-cat { width: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-row .upd-tag { margin-left: 0; flex: none; }
+/* "signs in on first launch" is a fact, not a state to act on: no accent, no warning. */
+.profile-row .upd-tag.quiet { color: var(--txt-dim); background: color-mix(in srgb, var(--txt-dim) 14%, transparent); }
+.profile-id { flex: none; color: var(--txt-dim); font-size: var(--fs-meta); }
+.profile-row-del { flex: none; margin-left: auto; }
 .profile-badge.stale { color: var(--warn); }
 /* Provenance (Server Edition Phase 2, §7.3, §7.5). Words in a text token, hue
    in the dot only: --warn as text on a tint fails contrast in the light
