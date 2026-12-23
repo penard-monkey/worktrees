@@ -1,0 +1,24 @@
+
+  [38;5;248mRead [1m1 [0m[38;5;248mfile[39m
+
+[38;5;248m⏺ [1m[39mUpdate[0m(]8;id=pb417q;file:///private/tmp/claude-501/wreason/repo/apps/api/linked/edit.txt\apps/api/linked/edit.txt]8;;\)
+
+[38;5;153m────────────────────────────────────────────────────────────────────────────────
+ [1mEdit file[0m
+ [38;5;248mapps/api/linked/edit.txt[39m
+[38;5;248m [38;5;220mThis will modify /private/tmp/claude-501/wreason/outside/dir/edit.txt (outside[39m
+[38;5;220m working directory) via a symlink[39m
+
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+[38;5;174m[48;5;52m 1 -[38;5;231mhi
+[38;5;114m[48;5;22m 1 +[38;5;231mhello
+[38;5;239m[49m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ [39mDo you want to make this edit to [1medit.txt[0m?
+ [38;5;153m❯ [38;5;248m1. [38;5;153mYes[39m
+[38;5;153m   [38;5;248m2. [39mYes, and always allow access to
+      [1m/private/tmp/claude-501/wreason/repo/apps/api/linked,[0m
+      [1m/private/tmp/claude-501/wreason/outside/dir [0mfor this session [1m(shift+tab)[0m
+[1m   [0m[38;5;248m3. [39mNo
+
+ [38;5;248mtab to amend · ctrl+x r to report unwanted prompt · esc to cancel[39m
+[38;5;244m──────────────────────────────────────────────────────────────────── w357-lane ─

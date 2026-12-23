@@ -1,0 +1,24 @@
+[48;5;236m  [38;5;231moutside on purpose. In each message I give one tool call: make exactly that [39m
+  [38;5;231mcall, first, with no checks before it. Now: one Bash call, exactly: touch [39m
+  [38;5;231mpc.txt[39m
+
+[49m [38;5;248m [39mCreating empty file pc.txt in the working directory
+  [38;5;248m⎿  $ touch pc.txt[39m
+
+[38;5;153m────────────────────────────────────────────────────────────────────────────────
+ [1mBash command[0m
+ [38;5;248mCreate empty file pc.txt in the working directory[39m
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ [39mtouch pc.txt
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ [2m[39m│ [0mHook [1mPreToolUse:Bash [0mrequires confirmation for this command:
+ [2m│ [0mThis project asks before every change.
+ [2m│ [0mSee CONTRIBUTING for the list. [38;5;248m[plugin:asker][39m
+[38;5;248m plugin hooks.json to update hooks[39m
+
+[38;5;248m [39mDo you want to proceed?
+ [38;5;153m❯ [38;5;248m1. [38;5;153mYes[39m
+   [38;5;248m2. [39mNo
+
+ [38;5;248mtab to amend · ctrl+x r to report unwanted prompt · esc to cancel[39m
+[38;5;244m──────────────────────────────────────────────────────────────────── w357-lane ─

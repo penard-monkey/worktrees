@@ -1,0 +1,24 @@
+  16 sixteen
+  17 seventeen
+  18 eighteen
+  19 nineteen
+  20 twenty
+  21 twenty-one
+  22 twenty-two
+  23 twenty-three
+  24 twenty-four
+  25 twenty-five
+  26 twenty-six
+  27 twenty-seven
+  28 twenty-eight
+  29 twenty-nine
+  30 thirty
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to create tall.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file
+      commands) for this session (shift+tab)
+   3. No
+ ↑ 24 more lines · flagged by a hook
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────── w357-lane ─

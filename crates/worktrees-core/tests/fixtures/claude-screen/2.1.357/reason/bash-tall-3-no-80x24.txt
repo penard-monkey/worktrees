@@ -1,0 +1,24 @@
+ │ ten \
+ │ eleven \
+ │ twelve \
+ │ thirteen \
+ │ fourteen \
+ │ fifteen \
+ │ sixteen \
+ │ seventeen \
+ │ eighteen && cp README.md apps/api/notes.txt && cat README.md
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ /private/tmp/claude-501/wreason/acme-storefront/.worktrees/feat-seasonal-cat
+ │ alogue-export-for-wholesale/apps/api/notes.txt resolves through a symlink to
+ │ /private/tmp/claude-501/wreason/acme-storefront/apps/api/notes.txt, which
+ │ is outside the allowed working directories
+
+ Do you want to proceed?
+   1. Yes
+   2. Yes, and always allow access to
+      /private/tmp/claude-501/wreason/acme-storefront/apps/api from this
+      project
+ ❯ 3. No
+ ↑ 13 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────── w357-lane ─

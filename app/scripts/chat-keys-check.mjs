@@ -313,6 +313,23 @@ expect("no digit is offered for it", C.cardDigits(CONTINUE), null);
   else ok("a box and the free-text box name their digit in aria-keyshortcuts");
 }
 
+// ── why Claude asks (`why`): said once, by the rows or by a line under them ──
+{
+  const FX = here("../../crates/worktrees-core/tests/fixtures/claude-screen/2.1.357/reason/");
+  const pane = fs.readFileSync(PANE, "utf8");
+  const lines = (name) => fs.readFileSync(FX + name, "utf8").trimEnd().split("\n");
+  const yes = [{ n: 1, label: "Yes", highlighted: true, text: "amend" }];
+  const bash = prompt(yes, { lines: lines("bash-tall-80x24.txt"), why: ["symlink to /private/tmp/claude-501/wreason/outside/notes.txt, which is", "outside the allowed working directories"], detail: {} });
+  const under = C.splitAtRule(C.promptBody(bash)).question;
+  if (!under.some((l) => l.includes(bash.why[1])) || C.whyUnsaid(bash, under) !== "") fail("a clipped command's reason is not in the question's rows, or is said twice");
+  else ok("a clipped command's reason is in the rows under its box, and said once");
+  const write = prompt(yes, { lines: lines("by-hook-write-tall.txt"), why: ["flagged by a hook"], detail: {} });
+  if (C.whyUnsaid(write, C.splitAtRule(C.promptBody(write)).question) !== "flagged by a hook") fail("a clipped creation's reason, on the row under its choices, is not said");
+  else ok("a clipped creation flagged by a hook says so");
+  if (!pane.includes("whyUnsaid(p, question)") || !pane.includes('data-testid="chat-prompt-why"')) fail("ChatPane does not draw whyUnsaid");
+  else ok("ChatPane draws the reason its rows leave out");
+}
+
 if (failed) {
   console.log(`\nchat-keys-check: ${failed} failure(s)`);
   process.exit(1);
