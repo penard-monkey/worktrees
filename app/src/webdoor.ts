@@ -46,6 +46,19 @@ export function unb64url(s: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** No answer at all: the usual cause on a phone is Tailscale being off. */
+export const UNREACHABLE = "The host did not answer. Check that Tailscale is connected on this device and that the host is awake.";
+
+/** A passkey refusal in words that say what to do next. `making`: the link was
+ *  spent by the attempt, so the way on is a new one. */
+export function passkeyWords(e: unknown, making: boolean): string {
+  const name = e instanceof Error ? e.name : "";
+  if (making && name === "InvalidStateError") return "This device already has a passkey for this host (iCloud Keychain shares it between your devices). Continue, and sign in with it.";
+  const again = making ? " The link is used up: ask the host for a new one." : " Try again.";
+  if (name === "NotAllowedError") return "The passkey was cancelled or timed out." + again;
+  return (e instanceof Error ? e.message : String(e)) + (making && name !== "Error" ? again : "");
+}
+
 // ── the JSON ops ─────────────────────────────────────────────────────────────
 
 export class WebError extends Error {
@@ -55,13 +68,19 @@ export class WebError extends Error {
 }
 
 export async function api<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
-  const r = await fetch(API + op, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(args),
-    credentials: "same-origin",
-    cache: "no-store",
-  });
+  let r: Response;
+  try {
+    r = await fetch(API + op, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(args),
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    // The browser's own words are "Load failed" (Safari).
+    throw new Error(UNREACHABLE);
+  }
   const text = await r.text();
   let j: { err?: string } & Record<string, unknown> = {};
   try {
@@ -198,17 +217,49 @@ export async function signedIn(root: HTMLElement): Promise<void> {
     await enrollCard(root, secret);
   }
   for (;;) {
-    const st = await api<{ passkeys: boolean; session: unknown; login: string; peer: string }>("state");
+    let st: { passkeys: boolean; session: unknown };
+    try {
+      st = await api<{ passkeys: boolean; session: unknown; login: string; peer: string }>("state");
+    } catch (e) {
+      await retryCard(root, e instanceof Error ? e.message : String(e));
+      continue;
+    }
     if (st.session) return;
     await signInCard(root, st.passkeys);
   }
 }
 
+const CARD_CSS = `
+:root { color-scheme: light dark; background: Canvas; color: CanvasText; }
+.web-card { box-sizing: border-box; max-width: 26rem; margin: 12vh auto 0; padding: 1.5rem; font: 16px/1.45 system-ui, sans-serif; }
+.web-card h1 { font-size: 1.35rem; margin: 0 0 1rem; }
+.web-card input, .web-card button { box-sizing: border-box; display: block; width: 100%; min-height: 44px; margin: 0 0 .75rem; font: inherit; border-radius: 10px; }
+.web-card input { padding: 0 .75rem; border: 1px solid GrayText; background: Field; color: FieldText; }
+.web-card button { border: 0; background: #2f6fed; color: #fff; font-weight: 600; cursor: pointer; }
+.web-card button:disabled { opacity: .45; cursor: default; }
+.web-card p { margin: 0 0 1rem; }
+.web-card [hidden] { display: none; }
+.web-card .web-code { font-size: 2rem; letter-spacing: .2em; text-align: center; font-variant-numeric: tabular-nums; margin: 1rem 0 .5rem; }
+.web-card .web-code:empty { display: none; }
+`;
+
+/** Nothing answered: say so, and try again when told to. */
+function retryCard(root: HTMLElement, why: string): Promise<void> {
+  return new Promise((done) => {
+    const box = card(root, "Worktrees");
+    const again = el("button", {}, "Try again");
+    again.onclick = () => done();
+    box.append(el("p", { role: "alert" }, why), again);
+  });
+}
+
 function card(root: HTMLElement, title: string): HTMLElement {
   root.replaceChildren();
   const box = el("div", { class: "web-card" });
-  box.style.cssText = "max-width:26rem;margin:15vh auto;padding:1.5rem;font:15px system-ui,sans-serif;border:1px solid #8884;border-radius:10px";
-  box.append(el("h1", { style: "font-size:1.2rem;margin:0 0 1rem" }, title));
+  // The page has no stylesheet yet: App.css comes with the app. 16px fields,
+  // or Safari on a phone zooms the page to the one being typed in.
+  root.append(el("style", {}, CARD_CSS));
+  box.append(el("h1", {}, title));
   root.append(box);
   return box;
 }
@@ -232,7 +283,7 @@ function signInCard(root: HTMLElement, hasKeys: boolean): Promise<void> {
         await signIn();
         done();
       } catch (e) {
-        msg.textContent = e instanceof Error ? e.message : String(e);
+        msg.textContent = passkeyWords(e, false);
         go.disabled = false;
       }
     };
@@ -255,13 +306,14 @@ function enrollCard(root: HTMLElement, secret: string): Promise<void> {
     box.append(el("p", {}, "This link adds a passkey for this device. Nothing is added until you allow it on the host, where the same code will be shown."));
     const name = el("input", { value: deviceWord(navigator.userAgent), "aria-label": "Passkey name", maxlength: "64" });
     const go = el("button", {}, "Make a passkey");
-    const code = el("p", { style: "font-size:1.6rem;letter-spacing:.2em;font-variant-numeric:tabular-nums" });
+    const code = el("p", { class: "web-code" });
     const msg = el("p", { role: "status" });
     go.onclick = async () => {
       go.disabled = true;
       try {
         const r = await enroll(secret, name.value, (c) => {
           code.textContent = c;
+          name.hidden = go.hidden = true;
           msg.textContent = "On the host, check that it shows this code, then choose Allow.";
         });
         msg.textContent = r === "allowed" ? "Allowed. Sign in with it next." : r === "denied" ? "The host denied it: nothing was added." : "The link ran out: ask the host for a new one.";
@@ -269,7 +321,8 @@ function enrollCard(root: HTMLElement, secret: string): Promise<void> {
         next.onclick = () => done();
         box.append(next);
       } catch (e) {
-        msg.textContent = e instanceof Error ? e.message : String(e);
+        code.textContent = "";
+        msg.textContent = passkeyWords(e, true);
         const next = el("button", {}, "Continue");
         next.onclick = () => done();
         box.append(next);
