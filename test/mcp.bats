@@ -683,7 +683,7 @@ SH
   local wt="$REPO/.worktrees/feat-p"
   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"report","arguments":{"text":"hi"}}}' > "$BATS_TEST_TMPDIR/in.jsonl"
   run bash -c "cd '$wt' && CLAUDE_PROJECT_DIR='$REPO' WORKTREES_MCP_PROVIDER=pi '$WT_BIN' mcp < '$BATS_TEST_TMPDIR/in.jsonl' 2>/dev/null"
-  [[ "$output" == *'\"from\": \"feat-p\"'* ]]
+  [[ "$output" == *'\"from\":\"feat-p\"'* ]]
 }
 
 # ── place↔place messaging ───────────────────────────────────────────────────
@@ -728,14 +728,14 @@ print(b["place"], len(b["messages"]), *(m["from"] + ":" + m["text"] for m in b["
   [ "$(jq_out "$pick")" = "(main) 0" ]
   # wait until: message from the worktree now sees nothing new, at once.
   mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wait","arguments":{"until":"message","timeout_s":0}}}'
-  [[ "$output" == *'\"event\": \"timeout\"'* ]]
+  [[ "$output" == *'\"event\":\"timeout\"'* ]]
 }
 
 @test "wait until idle answers at once for a place with no agent" {
   run_wt new feat-w --no-tmux
   mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait","arguments":{"until":"idle","slug":"feat-w","timeout_s":5}}}'
   [[ "$output" == *'"isError":false'* ]]
-  [[ "$output" == *'\"event\": \"none\"'* ]]
+  [[ "$output" == *'\"event\":\"none\"'* ]]
 }
 
 @test "place_status reports a Codex place's activity from its rollout" {
@@ -762,7 +762,7 @@ print(p["agent_state"], a["provider"], a["state"], a["last_done"], a["session"])
   [ "$(jq_out "$pick")" = "busy codex busy None repo-feat-cx~agent~codex" ]
   # …and `wait until: idle` on it times out rather than lying.
   mcp_in "$REPO" "" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"until":"idle","slug":"feat-cx","timeout_s":0}}}'
-  [[ "$output" == *'\"event\": \"timeout\"'* ]]
+  [[ "$output" == *'\"event\":\"timeout\"'* ]]
 }
 
 # A program in a place's OWN session that no harness reports on — here vim,
@@ -858,11 +858,11 @@ print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) fo
   cp "$fixtures/empty.txt" "$TMUX_STATE/.after-enter"
   mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
   [[ "$output" == *'"isError":false'* ]]
-  [[ "$output" == *'\"delivered\": true'* ]]
+  [[ "$output" == *'\"delivered\":true'* ]]
   # How to hear back: the background wait, from the caller's place root, and
   # MCP wait only for a short check.
   grep -qF '&& riverpup wait feat-s --until message --timeout 3600' <<<"$output"
-  grep -qF '\"wait\": \"cd ' <<<"$output"
+  grep -qF '\"wait\":\"cd ' <<<"$output"
   grep -qF 'Use MCP wait only for a check under 2 minutes' <<<"$output"
   # Typed literally, labelled, then Enter as its own keystroke — in that order.
   local typed enter
@@ -904,7 +904,7 @@ print(a["provider"], a.get("session"), *[g["provider"] + "@" + str(g["tmux"]) fo
   # typed, but the fresh look before Enter sees the modal and holds Enter back.
   printf '{"type":"event_msg","payload":{"type":"task_complete","completed_at":1790000000}}\n' >> "$day/rollout-a.jsonl"
   mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
-  [[ "$output" == *'\"delivered\": false'* ]]
+  [[ "$output" == *'\"delivered\":false'* ]]
   grep -q -- 'send-keys -t %0 -l --' "$TMUX_LOG"
   ! grep -q 'send-keys -t %0 Enter' "$TMUX_LOG"
 }
@@ -946,7 +946,7 @@ for r in results:
   cp "$BATS_TEST_DIRNAME/../crates/worktrees-core/tests/fixtures/codex-send/pasted.txt" "$TMUX_STATE/$s.screen"
   grep -q '\[Pasted Content 1284 chars\]' "$TMUX_STATE/$s.screen"
   mcp_in "$REPO" "--mutations" '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send","arguments":{"slug":"feat-s","text":"hi"}}}'
-  [[ "$output" == *'\"delivered\": false'* ]]
+  [[ "$output" == *'\"delivered\":false'* ]]
   local store="$REPO/.git/worktrees-messages"
   grep -q '"text":"hi"' "$store"/*.json
   [ ! -d "$store/.read" ] || [ "$(find "$store/.read" -type f | wc -l | tr -d ' ')" = 0 ]

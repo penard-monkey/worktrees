@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use crate::activity::{self, State};
 use crate::model::PlaceRef;
 use crate::project::Project;
-use crate::{agent, harness, lineage, messages, ops, store, tmux};
+use crate::{agent, clientinbox, harness, lineage, messages, ops, store, tmux};
 
 /// How much of a transcript's end is read for the last turn.
 pub const TAIL_BYTES: u64 = 256 * 1024;
@@ -128,11 +128,7 @@ impl Finish {
     pub fn line(&self, now: i64) -> String {
         let age = age(now - self.finished);
         let what = if self.ended { "'s session ended" } else { " went idle" };
-        let work = match (self.ahead, self.commits.first()) {
-            (0, _) => "no commits".to_string(),
-            (n, Some(_)) => format!("{n} commit{} ahead: {}", if n == 1 { "" } else { "s" }, self.commits.join(", ")),
-            (n, None) => format!("{n} commit{} ahead", if n == 1 { "" } else { "s" }),
-        };
+        let work = self.work();
         if let Some(why) = &self.failed {
             let head = if self.never_started { "did not start" } else { "stopped on an error" };
             // Codex's message ends a sentence of its own.
@@ -146,6 +142,28 @@ impl Finish {
             "Worker {}{what} {age} ago ({work}) and has not reported. Check it: place_status {}, then read its terminal or message it.",
             self.lane, self.lane
         )
+    }
+
+    fn work(&self) -> String {
+        match (self.ahead, self.commits.first()) {
+            (0, _) => "no commits".to_string(),
+            (n, Some(_)) => format!("{n} commit{} ahead: {}", if n == 1 { "" } else { "s" }, self.commits.join(", ")),
+            (n, None) => format!("{n} commit{} ahead", if n == 1 { "" } else { "s" }),
+        }
+    }
+
+    /// The line this computer files for the client that started the lane. It
+    /// says who wrote it, because it is filed under the lane's address, and
+    /// gives no age, because it is read at any later time.
+    pub fn client_line(&self) -> String {
+        let how = match (&self.failed, self.never_started, self.ended) {
+            (Some(_), true, _) => "did not start",
+            (Some(_), false, _) => "stopped on an error",
+            (None, _, true) => "ended without a report",
+            (None, _, false) => "went idle without a report",
+        };
+        let why = self.failed.as_deref().map(|w| format!(": {}", w.trim_end().trim_end_matches('.').chars().take(1000).collect::<String>())).unwrap_or_default();
+        format!("[worktrees: this computer wrote this line, not the lane] The lane {how} ({}){why}. place_status and read_agent show where it is.", self.work())
     }
 }
 
@@ -369,10 +387,16 @@ impl<'a> Reader<'a> {
     }
 
     /// Where `lane`'s reports route to now. `None` for `(main)` and for a lane
-    /// a workspace chat started (its reports go to the chat, which is no place).
+    /// a workspace chat or an idea conversation started (its reports go there,
+    /// which is no place). A client's lane routes to the client's address while
+    /// that takes reports, else up the tree, as `report` does.
     pub fn route_of(&self, lane: &str) -> Option<String> {
-        if lane == lineage::MAIN || self.store.places.get(lane).and_then(|d| d.started_by.as_ref()).is_some_and(|l| l.conversation().is_some()) {
+        let link = self.store.places.get(lane).and_then(|d| d.started_by.as_ref());
+        if lane == lineage::MAIN || link.is_some_and(|l| l.chat.is_some() || l.idea.is_some()) {
             return None;
+        }
+        if let Some(client) = link.and_then(|l| l.client.as_ref()).filter(|c| clientinbox::takes_reports(&self.p.main_root, c)) {
+            return Some(client.clone());
         }
         let index = lineage::Index::new(self.births.iter().map(|(s, b)| (s.as_str(), *b)), &self.store.places);
         Some(index.route(lane, &|s| self.live(s)).to)
@@ -390,9 +414,13 @@ impl<'a> Reader<'a> {
         let brief = Path::new(&path).join(ops::BRIEF_PATH);
         let md = std::fs::symlink_metadata(&brief).ok().filter(|m| m.file_type().is_file())?;
         let brief_at = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
-        let dir = messages::dir(Path::new(&self.p.git_common));
-        let reports: Vec<i64> =
-            messages::for_place(&dir, to, messages::now_ms()).into_iter().filter(|s| s.msg.from == lane).map(|s| s.msg.created).collect();
+        let reports: Vec<i64> = match clientinbox::ClientAddress::parse(to) {
+            Some(addr) => clientinbox::reports(&self.p.main_root, &addr, lane),
+            None => {
+                let dir = messages::dir(Path::new(&self.p.git_common));
+                messages::for_place(&dir, to, messages::now_ms()).into_iter().filter(|s| s.msg.from == lane).map(|s| s.msg.created).collect()
+            }
+        };
         // Cheapest first: a Claude lane that reported its last turn is done
         // with here, before any harness is asked what it is doing (the bulk of
         // the cost on a project with many lanes).
@@ -576,6 +604,9 @@ pub fn signature(p: &Project, lanes: &[(String, String)]) -> String {
         s.push('\n');
     }
     s.push_str(&stat_key(&messages::dir(Path::new(&p.git_common))));
+    s.push('\n');
+    // A client's lane reports there.
+    s.push_str(&stat_key(&clientinbox::inbox_path(&crate::wsfolder::root())));
     s.push('\n');
     s.push_str(&stat_key(&Path::new(&p.main_root).join(".worktrees.places.json")));
     s.push('\n');

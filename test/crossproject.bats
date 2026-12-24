@@ -83,7 +83,9 @@ is_error() { frame 3 | jq -r '.result.isError'; }
   [ "$(is_error)" = false ]
   [ "$(result_text | jq -r '[.projects[].project] | join(",")')" = alpha,beta ]
   [ "$(result_text | jq '[.projects[] | select(has("root"))] | length')" -eq 0 ]
-  [ "$(result_text | jq -r '.projects[1].places | map(.address) | join(",")')" = 'beta:(main),beta:lane' ]
+  [ "$(result_text | jq '.projects[1].place_count')" -eq 2 ]
+  srv "" list_projects '{"project":"beta"}'
+  [ "$(result_text | jq -r '.projects[0].places | map(.address) | join(",")')" = 'beta:(main),beta:lane' ]
   reach full
   srv "" list_projects '{}'
   [ "$(result_text | jq -r '.projects[1].root')" = "$(cd "$BETA" && pwd -P)" ]

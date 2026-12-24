@@ -29,7 +29,7 @@ export function clock(s: number): string {
 /** The QR as SVG, black on white whatever the theme: a camera reads dark on
  *  light, and a theme's inversion would cost a scan. Four modules of quiet
  *  zone, as the standard asks. */
-function Qr({ size, modules }: { size: number; modules: string }) {
+export function Qr({ size, modules }: { size: number; modules: string }) {
   const q = 4;
   return (
     <svg className="ra-qr" viewBox={`${-q} ${-q} ${size + 2 * q} ${size + 2 * q}`} role="img" aria-label="Pairing QR code" shapeRendering="crispEdges">

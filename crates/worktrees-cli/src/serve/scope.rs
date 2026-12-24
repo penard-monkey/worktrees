@@ -917,10 +917,11 @@ mod tests {
         want.sort();
         assert_eq!(fields(lineage, "Lineage"), want, "a Lineage field is neither same-project nor cut");
         // A starter, and a link, name another project by `project`, a
-        // workspace chat by `chat` and an idea conversation by `idea`:
+        // workspace chat by `chat`, an idea conversation by `idea` and a
+        // client of the MCP endpoint by `client`:
         // `cut_foreign_starter` cuts each.
-        assert_eq!(fields(lineage, "Starter"), ["at", "chat", "idea", "place", "project", "removed"]);
-        assert_eq!(fields(store, "Link"), ["at", "by", "chat", "from", "idea", "place", "project"]);
+        assert_eq!(fields(lineage, "Starter"), ["at", "chat", "client", "idea", "place", "project", "removed"]);
+        assert_eq!(fields(store, "Link"), ["at", "by", "chat", "client", "from", "idea", "place", "project"]);
         // The declared links: only `started_by` may carry `project`.
         let decl = fields(store, "Declared");
         for k in ["started_by", "handed_to", "under"] {

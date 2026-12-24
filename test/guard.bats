@@ -180,7 +180,7 @@ f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w"
 }
 
 @test "guard: a launch that waits for the machine lock says so" {
-  hold_launch_lock 1
+  hold_launch_lock 5   # longer than a busy machine takes to get here
   run_wt new feat-wait
   [ "$status" -eq 0 ]
   [[ "$output" == *"waiting for another launch to finish"* ]]

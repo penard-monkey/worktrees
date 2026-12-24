@@ -2030,6 +2030,7 @@ mod tests {
             ("serve/mod.rs", "stop that `", "Worktrees' own serve"),
             ("serve/identity.rs", "const SUBJECT", "the subject of certificates already pinned"),
             ("core/src/store.rs", "app state (moved by `", "a header matched in files already written"),
+            ("mcphttp/oauth.rs", "\"worktrees mcp approval v1\"", "the label inside what a passkey signs, shown to nobody"),
         ];
         fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {

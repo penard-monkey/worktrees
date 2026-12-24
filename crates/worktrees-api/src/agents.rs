@@ -294,10 +294,22 @@ impl Locus {
 
     /// Where a desk session's transcript may be (`None` for a place, whose
     /// transcript is found through its lane's probe).
-    fn desk_transcripts(&self) -> Option<Vec<PathBuf>> {
+    pub(crate) fn desk_transcripts(&self) -> Option<Vec<PathBuf>> {
         let d = self.desk()?;
         Some(worktrees_core::desksessions::transcript_paths(&worktrees_core::profile::default_claude_dir(), d.dir, d.session_id))
     }
+}
+
+/// A desk conversation's whole transcript, for a client that pages back
+/// through it, and the lines the engine opened it with. `None`: none on disk.
+pub struct DeskLog {
+    pub transcript: Option<PathBuf>,
+    pub openers: Vec<String>,
+}
+
+pub(crate) fn desk_log(at: &Locus, openers: Vec<turns::Opener>) -> DeskLog {
+    let transcript = at.desk_transcripts().unwrap_or_default().into_iter().find(|p| p.is_file());
+    DeskLog { transcript, openers: openers.into_iter().map(|o| o.text).collect() }
 }
 
 /// Every pane and transcript the rows touch. [`Live`] is tmux and the
@@ -2324,6 +2336,13 @@ fn switch_words(model: Option<&str>, effort: Option<&str>) -> String {
 /// `turns::MAX_TURNS`) of the transcript of the agent in `session`, or of the
 /// place's first running agent — `{harness, session, turns, more, note}`.
 /// Never the pane.
+/// The session of the place's agent, the first `agent_turns` reads: what
+/// `agent_send` is given by a caller that names a place alone.
+pub fn agent_session(ctx: &Ctx, repo: &str, slug: &str) -> Option<String> {
+    let at = Locus::place(repo, slug.to_string()).ok()?;
+    ctx.agents.io.lanes(&at).into_iter().next().map(|l| l.session)
+}
+
 pub fn agent_turns(ctx: &Ctx, repo: String, slug: String, session: Option<String>, n: Option<u32>) -> Result<Value, String> {
     turns_at(ctx, &Locus::place(&repo, slug)?, session, n, &[])
 }

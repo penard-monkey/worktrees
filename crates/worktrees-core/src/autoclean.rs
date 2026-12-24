@@ -662,7 +662,7 @@ fn keep_dir(cache: &Path, p: &Project, slug: &str, now: i64) -> PathBuf {
 }
 
 /// `YYYYMMDD-HHMMSS`, UTC.
-fn stamp(epoch: i64) -> String {
+pub(crate) fn stamp(epoch: i64) -> String {
     let (days, rem) = (epoch.div_euclid(86_400), epoch.rem_euclid(86_400));
     let (y, m, d) = crate::attach::civil_from_days(days);
     format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60)

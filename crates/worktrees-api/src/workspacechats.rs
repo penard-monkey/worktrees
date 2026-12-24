@@ -389,6 +389,12 @@ fn opened(ctx: &Ctx, id: &str, conv: &str) -> Result<(Locus, Vec<turns::Opener>)
     Ok((locus_of(ctx, id, &c)?, chats::openers(&wsfolder::folder_at(ctx.workspaces_dir(), id)?, &c)))
 }
 
+/// The chat's transcript, for a client that reads further back than a row.
+pub fn chat_log(ctx: &Ctx, id: &str, conv: &str) -> Result<agents::DeskLog, String> {
+    let (at, openers) = opened(ctx, id, conv)?;
+    Ok(agents::desk_log(&at, openers))
+}
+
 /// A turn the engine sent says so (`engine`: `start`, `fold`): it is not the
 /// person's, and no client needs to know it by its words.
 pub fn workspace_turns(ctx: &Ctx, id: String, conv: String, n: Option<u32>) -> Result<Value, String> {

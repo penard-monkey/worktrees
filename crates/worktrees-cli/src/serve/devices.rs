@@ -741,7 +741,12 @@ pub struct DeviceRegistry {
     last_flush: AtomicI64,
     generation: AtomicU64,
     hooks: Mutex<Vec<Hook>>,
+    /// What a client of the MCP endpoint is called (`mcphttp::book`): its
+    /// stamps say `paired` too, and its record is not one of these.
+    clients: std::sync::OnceLock<ClientName>,
 }
+
+pub type ClientName = Box<dyn Fn(&DeviceId) -> Option<String> + Send + Sync>;
 
 fn sha256(b: &[u8]) -> [u8; 32] {
     Sha256::digest(b).into()
@@ -787,6 +792,10 @@ impl DeviceRegistry {
     }
 
     /// An empty registry that never touches the disk.
+    pub fn name_clients(&self, f: ClientName) {
+        let _ = self.clients.set(f);
+    }
+
     pub fn in_memory() -> DeviceRegistry {
         DeviceRegistry::with_dir(None)
     }
@@ -799,6 +808,7 @@ impl DeviceRegistry {
             last_flush: AtomicI64::new(worktrees_core::sysclock::now_epoch()),
             generation: AtomicU64::new(1),
             hooks: Mutex::new(Vec::new()),
+            clients: Default::default(),
         }
     }
 
@@ -1641,6 +1651,9 @@ impl Registry for DeviceRegistry {
     /// revoked under). A scan of at most `MAX_DEVICES` live records and their
     /// tombstones under the read lock, per stamp a reply names a device in.
     fn device_name(&self, principal: &PrincipalId, device: &DeviceId) -> Option<String> {
+        if let Some(name) = self.clients.get().filter(|_| principal.is_owner()).and_then(|f| f(device)) {
+            return Some(name);
+        }
         let st = self.state.read().unwrap();
         let d = st.file.as_ref().ok()?.device(device)?;
         (&d.principal == principal).then(|| d.name.clone())

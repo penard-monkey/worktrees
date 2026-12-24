@@ -8,6 +8,8 @@ import { HostsPanel } from "../HostsPanel";
 import { JoinHostSection } from "../JoinHost";
 import { groupChatBeta } from "../beta";
 import { RemoteAccessSection } from "../RemoteAccessPanel";
+import { WebAccessSection } from "../WebAccessPanel";
+import { RemoteMcpSection } from "../RemoteMcpPanel";
 import { DevicesSection } from "../DevicesPanel";
 import { GuestsSection } from "../GuestsPanel";
 import { presetDefaults } from "../presets";
@@ -27,6 +29,12 @@ export function RemotePage() {
     </Sec>
     <Sec id="remote-access" problem={listenerProblem}>
       <RemoteAccessSection onReport={onReport} advertise={mode === "expert" || r.status?.advertise === false} />
+    </Sec>
+    <Sec id="web-access">
+      <WebAccessSection onReport={onReport} />
+    </Sec>
+    <Sec id="remote-mcp">
+      <RemoteMcpSection onReport={onReport} />
     </Sec>
     <Sec id="devices" problem={r.alerts.some((a) => a.cat === "devices")}>
       <DevicesSection onRemote={() => goto("remote", "remote-access")} stepup={mode === "expert"}

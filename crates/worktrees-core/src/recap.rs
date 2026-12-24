@@ -136,7 +136,9 @@ pub fn talk_of(turns: &[Turn]) -> Talk {
     Talk { asked, reply, read: true }
 }
 
-fn is_persons(u: &str) -> bool {
+/// Whether a transcript's user line is the person's own: not the brief's
+/// opener, a wake line of the engine's, or another place's `send`.
+pub fn is_persons(u: &str) -> bool {
     let u = u.trim();
     !u.is_empty() && u != crate::ops::BRIEF_OPENER.trim() && !is_wake_line(u) && !crate::messages::is_send_label(u)
 }

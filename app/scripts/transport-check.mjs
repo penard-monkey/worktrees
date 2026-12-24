@@ -2174,6 +2174,17 @@ ${body}
     /visible: \(\) => document\.visibilityState !== "hidden"/.test(main) && /now: \(\) => performance\.now\(\)/.test(main),
     "the app's retries run on performance.now() and hear every visibilitychange, so a hidden window defers them");
   check(/engineDoor\(\s*null,/.test(main), "the dev stack's engine door has no local half");
+  // The web edition (`serve/web/`): after the app's branch, its own guard, and
+  // keyed by the passkey session's token from `session` alone, over the
+  // page's own origin; stores and logs it nowhere.
+  const webAt = lines.findIndex((l, i) => i > appAt && /\{ connectSocket \} = await import\("\.\/ipcws"\)/.test(l));
+  const webGuard = webAt < 0 ? null : guardOf(webAt);
+  const webBlock = webAt < 0 ? "" : lines.slice(webAt, lines.findIndex((l, i) => i > webAt && /^\s*gated = true;/.test(l))).join("\n");
+  check(webAt > appAt && /\} else if \(!import\.meta\.env\.VITE_MOCK && window\.location\.protocol === "https:" && !\("__TAURI_INTERNALS__" in window\)\) \{/.test(webGuard ?? "") &&
+    /token = await sessionToken\(\);/.test(webBlock) && /const url = `wss:\/\/\$\{window\.location\.host\}\$\{WS_PATH\}`;/.test(webBlock) &&
+    /connectSocket\(\{ \.\.\.socketDeps\(onLost, [^)]*\), port: 0, token, url \}\)/.test(webBlock) &&
+    !/localStorage|sessionStorage|console\./.test(webBlock) && !/engine_connect/.test(webBlock),
+    `the web edition connects over its own origin with the passkey session's token alone, and stores and logs it nowhere (${webGuard?.trim() ?? "no guard found"})`);
   const statics = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

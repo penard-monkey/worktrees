@@ -13,6 +13,8 @@
 //   publish.yml          — a v* tag push. Calls release.yml with dry_run: false
 //                          and the key, and is the one file that creates the
 //                          release or holds `contents: write`, on that job only.
+//                          It waits for update-check: what this release does to
+//                          a Worktrees install, red while any data is lost.
 //   any other caller     — dry_run: true, no `secrets:` at all, never
 //                          pull_request_target (which runs with the base
 //                          repository's secrets and a write token).
@@ -194,6 +196,26 @@ if (!src[PUBLISHER]) {
   if (made !== 2) fail(`${SHARED}: legacy-assets.sh must run in both jobs that build assets, found ${made}`);
   for (const f of ["dist/riverpup-*", "dist/worktrees-*", "dist/latest.json", "dist/checksums.txt"]) {
     if (!publish.includes(` ${f} `)) fail(`${PUBLISHER}: the release is created without ${f}`);
+  }
+}
+// ── the update a Worktrees user gets ─────────────────────────────────────────
+// Publishing latest.json offers the release to every Worktrees app, for good.
+// So the job that publishes waits for scripts/riverpup-update-check.sh on the
+// release's own files, and nothing may let it go on without: a job's `if:`
+// (always() runs after a failed need), or an ignored failure.
+{
+  const J = jobs(src[PUBLISHER] ?? []);
+  const step = (J["update-check"] ?? []).join("\n");
+  if (!/^\s*RELEASE_GATE=1 NEW_BIN="\$PWD\/dist\/riverpup-\$T" NEW_APP=\S+ make update-check$/m.test(step)) {
+    fail(`${PUBLISHER}: no update-check job that runs \`make update-check\` as RELEASE_GATE=1 on dist/riverpup-<triple>`);
+  }
+  if (/continue-on-error|^\s*(- )?if:|\bONLY\b/m.test(step)) {
+    fail(`${PUBLISHER}: update-check must run whole, always, and count when it fails`);
+  }
+  for (const [name, lines] of Object.entries(J)) {
+    if (!has(lines, /\bgh\s+release\s+create\b/)) continue;
+    if (!has(lines, /^    needs:\s*\[(.*,\s*)?update-check(\s*,.*)?\]\s*$/)) fail(`${PUBLISHER}: job ${name} publishes without needing update-check`);
+    if (has(lines, /^    if:/)) fail(`${PUBLISHER}: job ${name} has an \`if:\`, which can run it after a failed update-check`);
   }
 }
 if (dryRuns === 0) fail("no workflow runs release.yml as a dry run — the first release would be its first run");

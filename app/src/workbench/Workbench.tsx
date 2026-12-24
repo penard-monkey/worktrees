@@ -31,7 +31,7 @@ import { cliSkew, type PlanningStatus } from "../PlanningPanel";
 
 import { StatusBody } from "../StatusSheet";
 
-import { fromDevice, instructionLine, instructionTitle, launchedTitle, deviceLabel } from "../provenance";
+import { fromDevice, instructionLine, clientSendLine, instructionTitle, launchedTitle, deviceLabel } from "../provenance";
 
 import { laneLines } from "../lanetree";
 import { type WsTab } from "../navHistory";
@@ -565,6 +565,12 @@ export function Workbench({
                         title={instructionTitle(selected.declared!.last_remote_instruction!)}>
                         <span className="remote-dot" aria-hidden="true" />
                         {instructionLine(selected.declared!.last_remote_instruction!)}
+                      </span>
+                    )}
+                    {clientSendLine(selected.declared?.last_remote_send) && (
+                      <span className="s remote-edit" data-testid="client-send">
+                        <span className="remote-dot" aria-hidden="true" />
+                        {clientSendLine(selected.declared?.last_remote_send)}
                       </span>
                     )}
                   </span>

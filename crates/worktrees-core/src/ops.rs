@@ -1076,7 +1076,54 @@ fn write_brief(wt: &str, text: &str) -> std::io::Result<()> {
     if !body.ends_with('\n') {
         body.push('\n');
     }
+    keep_old_brief(&path, &Path::new(wt).join(OLD_BRIEFS_DIR), body.as_bytes(), crate::sysclock::now_epoch())?;
     crate::fsx::write_atomic(&path, body.as_bytes(), None)
+}
+
+/// Where a replaced brief goes: git ignores `.planning/`, so nothing else has it.
+pub const OLD_BRIEFS_DIR: &str = ".planning/old-briefs";
+
+/// The most replaced briefs a place keeps; past it the oldest goes.
+const OLD_BRIEFS_MAX: usize = 10;
+
+/// Copy the brief at `path` into `dir` before `new` replaces it. A brief that
+/// says the same, and a link (never read through), leave no copy. An error
+/// stops the write: the old text would have no other copy.
+fn keep_old_brief(path: &Path, dir: &Path, new: &[u8], now: i64) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    let old = std::fs::read(path)?;
+    if old == new {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{OLD_BRIEFS_DIR} is not a real directory here"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(dir)?,
+        Err(e) => return Err(e),
+    }
+    let base = format!("brief-{}", crate::autoclean::stamp(now));
+    // Two digits always, so the names sort by age.
+    let to = (1..100).map(|n| dir.join(format!("{base}-{n:02}.md"))).find(|p| std::fs::symlink_metadata(p).is_err());
+    let to = to.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{OLD_BRIEFS_DIR} has no free name")))?;
+    crate::fsx::write_atomic(&to, &old, None)?;
+    let mut ours: Vec<_> = std::fs::read_dir(dir)?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| is_old_brief(n)).collect();
+    ours.sort();
+    for n in ours.iter().take(ours.len().saturating_sub(OLD_BRIEFS_MAX)) {
+        let _ = std::fs::remove_file(dir.join(n));
+    }
+    Ok(())
+}
+
+/// `brief-YYYYMMDD-HHMMSS-NN.md`: a name `keep_old_brief` made, so a file of
+/// anybody else's in that folder is never pruned.
+fn is_old_brief(name: &str) -> bool {
+    let shape = "brief-00000000-000000-00.md";
+    name.len() == shape.len() && name.bytes().zip(shape.bytes()).all(|(a, b)| if b == b'0' { a.is_ascii_digit() } else { a == b })
 }
 
 /// Write a brief and say so — `new --brief` and `open --brief` alike. A
@@ -1232,6 +1279,7 @@ pub fn record_origin(p: &Project, ui: &mut dyn Ui, slug: &str) {
             .then(|| crate::store::Link { project, ..crate::store::Link::to(&from, now) }),
         StartedFrom::Chat { conv, address } => Some(crate::store::Link { chat: Some(address), ..crate::store::Link::to(&conv, now) }),
         StartedFrom::Idea { conv, address } => Some(crate::store::Link { idea: Some(address), ..crate::store::Link::to(&conv, now) }),
+        StartedFrom::Client { name, address } => Some(crate::store::Link { client: Some(address), ..crate::store::Link::to(&name, now) }),
     };
     let stale = crate::store::read_lenient(&p.main_root)
         .places
@@ -1242,6 +1290,7 @@ pub fn record_origin(p: &Project, ui: &mut dyn Ui, slug: &str) {
     }
     let said = starter.as_ref().map(|l| match (&l.chat, &l.project) {
         (Some(addr), _) => format!("the workspace chat {addr}"),
+        _ if l.client.is_some() => format!("the client {}", l.client.as_deref().unwrap_or_default()),
         _ if l.idea.is_some() => format!("the idea conversation {}", l.idea.as_deref().unwrap_or_default()),
         (None, Some(pn)) => format!("{pn}:{}", l.place),
         (None, None) => l.place.clone(),
@@ -1255,6 +1304,20 @@ pub fn record_origin(p: &Project, ui: &mut dyn Ui, slug: &str) {
     } else if let Some(s) = said {
         ui.info(&format!("started by: {s}"));
     }
+}
+
+/// Record `client` as who runs the lane `slug`, whoever started it. Where the
+/// lane is DRAWN (`under`) stays: that is the user's.
+pub fn take_over(p: &Project, slug: &str, client: &crate::clientinbox::ClientAddress) -> Result<(), String> {
+    if slug == crate::lineage::MAIN || !p.place_index().iter().any(|r| r.slug == slug) {
+        return Err(format!("{slug} is not a lane"));
+    }
+    let link = crate::store::Link { client: Some(client.text()), ..crate::store::Link::to(client.name(), crate::sysclock::now_epoch()) };
+    crate::store::edit(&p.main_root, slug, |d| {
+        d.started_by = Some(link);
+        d.handed_to = None;
+    })
+    .map(|_| ())
 }
 
 pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
@@ -5267,6 +5330,43 @@ mod tests {
         assert!(write_brief(&wt2.to_string_lossy(), "do the thing").is_err());
         assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "followed the .planning link");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A replaced brief is kept, the newest ten, and nobody else's file goes.
+    #[test]
+    fn a_replaced_brief_is_kept_and_the_copies_are_bounded() {
+        let wt = std::env::temp_dir().join(format!("wt-ops-oldbrief-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&wt);
+        std::fs::create_dir_all(&wt).unwrap();
+        let (at, dir) = (wt.join(BRIEF_PATH), wt.join(OLD_BRIEFS_DIR));
+        let w = wt.to_string_lossy().into_owned();
+        write_brief(&w, "one").unwrap();
+        write_brief(&w, "one").unwrap();
+        assert!(!dir.exists(), "nothing was replaced");
+        write_brief(&w, "two").unwrap();
+        let kept = || {
+            let mut v: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| is_old_brief(&e.file_name().to_string_lossy())).map(|e| e.path()).collect();
+            v.sort();
+            v.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!((kept(), std::fs::read_to_string(&at).unwrap()), (vec!["one\n".to_string()], "two\n".to_string()));
+        std::fs::write(dir.join("brief-mine.md"), "mine").unwrap();
+        // Two in one second, then one a second: the oldest go first.
+        for (n, now) in [(3, 4_000_000_000), (4, 4_000_000_000)].into_iter().chain((5..15).map(|n| (n, 4_000_000_000 + n))) {
+            std::fs::write(&at, format!("{n}\n")).unwrap();
+            keep_old_brief(&at, &dir, b"new", now).unwrap();
+        }
+        assert_eq!(kept(), (5..15).map(|n| format!("{n}\n")).collect::<Vec<_>>());
+        assert!(dir.join("brief-mine.md").exists());
+
+        // A linked folder is not written through, and the brief stays.
+        std::fs::remove_dir_all(&dir).unwrap();
+        let elsewhere = wt.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+        assert!(write_brief(&w, "lost").is_err());
+        assert_eq!((std::fs::read_to_string(&at).unwrap().as_str(), std::fs::read_dir(&elsewhere).unwrap().count()), ("14\n", 0));
+        let _ = std::fs::remove_dir_all(&wt);
     }
 
     /// Doctor names root plan files git would commit, and only those: an

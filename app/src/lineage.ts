@@ -20,6 +20,9 @@ export type Link = {
   /** `started_by` only: the starter is an idea conversation, at this bus
    *  address (`idea:<idea>/<conv>`); `place` is then the conversation's id. */
   idea?: string;
+  /** `started_by` only: the starter is a client of the MCP endpoint, at this
+   *  bus address (`client:mcp/<name>`); `place` is then its name. */
+  client?: string;
 };
 
 /** What a caller that may not see other projects gets in place of a starter
@@ -38,6 +41,8 @@ export type Starter = Elsewhere | {
   chat?: string;
   /** An idea conversation's bus address, when one started it. */
   idea?: string;
+  /** The bus address of a client of the MCP endpoint, when one started it. */
+  client?: string;
   /** The place it names is gone (removed, or its slug reused). */
   removed?: boolean;
 };

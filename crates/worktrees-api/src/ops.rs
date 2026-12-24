@@ -728,20 +728,21 @@ pub struct CmdResult {
 }
 
 pub fn run_op<F: FnOnce(&Project, &mut CaptureUi) -> i32>(op: &str, repo: &str, f: F) -> Result<CmdResult, String> {
-    run_op_for(op, repo, None, f)
+    run_op_for(op, repo, None, Default::default(), f)
 }
 
 /// [`run_op`] for an op that may START an agent: `launched_by` is who it is
 /// launched for (`Ctx::launched_by`), and core's launch records it on the place
 /// before the session exists (Server Edition Phase 2, §7.5).
 pub fn run_launch<F: FnOnce(&Project, &mut CaptureUi) -> i32>(ctx: &Ctx, op: &str, repo: &str, f: F) -> Result<CmdResult, String> {
-    run_op_for(op, repo, ctx.launched_by().cloned(), f)
+    run_op_for(op, repo, ctx.launched_by().cloned(), ctx.starter.clone(), f)
 }
 
 fn run_op_for<F: FnOnce(&Project, &mut CaptureUi) -> i32>(
     op: &str,
     repo: &str,
     launched_by: Option<store::LaunchedBy>,
+    started_from: worktrees_core::ui::StartedFrom,
     f: F,
 ) -> Result<CmdResult, String> {
     let project = Project::discover(Path::new(repo)).map_err(|e| {
@@ -759,7 +760,7 @@ fn run_op_for<F: FnOnce(&Project, &mut CaptureUi) -> i32>(
     if let Some(msg) = sync::hub_copy_refusal(Path::new(&project.main_root)) {
         return Ok(refused(op, repo, msg));
     }
-    let mut ui = CaptureUi { launched_by, ..CaptureUi::default() };
+    let mut ui = CaptureUi { launched_by, started_from, ..CaptureUi::default() };
     let code = f(&project, &mut ui);
     let warnings = ui.warnings();
     if code == 0 {
@@ -804,7 +805,8 @@ pub fn new_place(
 /// is written to `ops::BRIEF_PATH` and the agent opens on it. The text is the
 /// glued value of `--brief=`, which core's parser consumes whole, never as a
 /// flag. Not on `new_place`'s row, which a device holds: a plan's Start
-/// (`plans::plan_start`, console) is the one caller.
+/// (`plans::plan_start`, console) and an approved MCP client
+/// (`new_place_briefed`) are its callers.
 #[allow(clippy::too_many_arguments)]
 pub fn new_place_with(
     ctx: &Ctx,
@@ -998,6 +1000,25 @@ pub fn open_place(
             args.call(p, ui, ops::cmd_open)
         }
     })
+}
+
+/// [`open_place`], with a brief: `open --brief`'s own path in core, which
+/// refuses a place whose agent runs. Without one it is `open_place`.
+pub fn open_place_with(ctx: &Ctx, repo: String, slug: String, provider: Option<String>, model: Option<String>, force: Option<bool>, brief: Option<String>) -> Result<CmdResult, String> {
+    let Some(brief) = brief else { return open_place(ctx, repo, slug, None, provider, model, force) };
+    let slug = match argv::safe_arg(&slug, "slug") {
+        Ok(s) if s == "(main)" => return Ok(refused("open", &repo, "(main) takes no brief: send its agent a message".into())),
+        Ok(s) => s,
+        Err(msg) => return Ok(refused("open", &repo, msg)),
+    };
+    let provider = provider.unwrap_or_else(|| harness::default_adapter().provider().id.into());
+    known_harness(&provider)?.installed()?;
+    let model = model.filter(|m| !m.trim().is_empty());
+    if let Some(m) = &model {
+        worktrees_core::choice::validate_model(m)?;
+    }
+    let req = ops::OpenRequest { name: slug, ai: Some(provider), model, force: force.unwrap_or(false), brief: Some(brief), ..Default::default() };
+    run_launch(ctx, &format!("open {} --brief", req.name), &repo, |p, ui| ops::open_place(p, ui, &req))
 }
 
 // `close_place` stays in the Tauri shim for now: it sweeps the dock's owned

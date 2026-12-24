@@ -1053,9 +1053,8 @@ impl Audit {
     /// and fit (owner, mode), and no record has been lost since the last one
     /// that landed. The console never asks — it fails open — and the remote
     /// listener (slice 6) refuses to start, and a remote non-read request is
-    /// refused, while this is false (decided with (main), 2026-10-21). That
-    /// listener is its first caller; until it exists only the tests are.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// refused, while this is false (decided with (main), 2026-10-21). The MCP
+    /// endpoint refuses its clients the same way.
     pub fn healthy(&self) -> bool {
         let st = guard(&self.st);
         st.file.is_some() && st.lost.is_none() && st.unfit.is_none()
@@ -1639,6 +1638,35 @@ impl Audit {
         self.record(Record::new("lifecycle", Value::Object(d)));
     }
 
+    /// Web access (`serve/web/`): its switch, enrollments, sign-ins,
+    /// step-ups, sign-outs and passkey removals, each a record of its own.
+    /// The detail names ids, the peer's tailnet address and whois login, a passkey's
+    /// name and a refusal's reason; never a secret, a cookie, a challenge or
+    /// a comparison code. A failed sign-in is rate-limited before it gets here
+    /// (`session::FAILS_MAX`), so a peer cannot buy log lines with it.
+    pub fn web(&self, event: &'static str, detail: Value) {
+        let mut d = match detail {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        d.insert("event".into(), Value::from(event));
+        self.record(Record::new("web", Value::Object(d)));
+    }
+
+    /// The MCP endpoint's (`serve/mcphttp/`): its switch, its door, and each
+    /// client approved, signed in, signed out or removed. Ids, names, a
+    /// passkey's id and a refusal's reason; never a token, a code or a digest.
+    /// A stranger writes none: a refused passkey needs the owner's open door,
+    /// which five of them shut.
+    pub fn mcp(&self, event: &'static str, detail: Value) {
+        let mut d = match detail {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        d.insert("event".into(), Value::from(event));
+        self.record(Record::new("mcp", Value::Object(d)));
+    }
+
     /// What the push sender did since its last such record: counts per device,
     /// never a name, a token or a key (`serve::push`). Written at most every
     /// ten minutes and only when something happened, so 16 devices cost about
@@ -1956,7 +1984,7 @@ const CONSOLE_READS: &[&str] = &[
 /// raise counts), and `remove_place`, the one remove that can destroy
 /// commits.
 fn drive_class(row: &Row, resolved: &Resolved) -> bool {
-    dispatch::needs_stepup(row, &resolved.needs, true) || row.name == "remove_place"
+    dispatch::needs_stepup(row, &resolved.needs, true) || ["remove_place", "idea_remove", "workspace_remove"].contains(&row.name)
 }
 
 /// A refusal record's `reason`. Exhaustive, so a kind the host gains is a
@@ -2011,6 +2039,12 @@ impl ConnAudit {
         Seen { au: self, pending: RefCell::new(None) }
     }
 
+    /// [`recorded`], and not a console row a client only reads with
+    /// (`dispatch::CLIENT_ROWS`), as no device's read is a record.
+    fn records(&self, row: &Row) -> bool {
+        recorded(row) && (self.caller.is_console() || dispatch::client_cap(row.name) != Some(Capability::Read))
+    }
+
     /// A name no row has, logged as `unknown` with the length of what was
     /// sent (§5.1): the name itself is the client's, and not ours to write.
     /// May `row`, admitted by everything before it, run? A paired device's
@@ -2021,7 +2055,7 @@ impl ConnAudit {
     /// recorded by the caller, through `refused`, once. `Some` is the record
     /// begun, which `Seen` keeps for the body's end.
     pub fn allow(&self, row: &'static Row, args: &Args, resolved: &Resolved) -> Result<Option<Pending>, Refusal> {
-        if self.caller.is_console() || !recorded(row) || !drive_class(row, resolved) {
+        if self.caller.is_console() || !self.records(row) || !drive_class(row, resolved) {
             return Ok(None);
         }
         let Some(mut p) = self.begin(row, args, &resolved.projects) else { return Ok(None) };
@@ -2037,6 +2071,22 @@ impl ConnAudit {
                 "audit-budget: this device's allowance for drive-class acts in the audit log is spent — try again in {secs} s"
             ))),
         }
+    }
+
+    /// A client of the MCP endpoint filed a message in a place's log
+    /// (`mcphttp`'s `report`), which no row does: where, the message's id, and
+    /// the text's length and hash, never the text.
+    pub fn messaged(&self, project: &str, slug: &str, id: &str, text: &str) {
+        let mut r = self.base("message", None, json!({ "id": ident(id), "bytes": text.len(), "sha256": sha256_hex(text.as_bytes()) }));
+        (r.project, r.object, r.outcome) = (Some(project.to_string()), Some(ident(slug)), Some("ok"));
+        self.audit.charged(Charge::Acts, r);
+    }
+
+    /// A client of the MCP endpoint made a lane its own, which no row does.
+    pub fn took_over(&self, project: &str, slug: &str) {
+        let mut r = self.base("take-over", None, json!({}));
+        (r.project, r.object, r.outcome) = (Some(project.to_string()), Some(ident(slug)), Some("ok"));
+        self.audit.charged(Charge::Acts, r);
     }
 
     pub fn unknown(&self, cmd: &str) {
@@ -2092,7 +2142,7 @@ impl ConnAudit {
             }
             return None;
         }
-        if !recorded(row) {
+        if !self.records(row) {
             return None;
         }
         // A `push_prefs` that sets nothing is a read, and has no record.
@@ -4542,6 +4592,24 @@ mod tests {
 
     /// The (main) wake is a record of its own too, kind `main`, and never the
     /// line.
+    /// Web access's events are records of their own kind, with the event's
+    /// name and its detail, and the chain holds.
+    #[test]
+    fn a_web_access_event_is_a_record_of_its_own() {
+        let d = dir("web");
+        let (a, _) = Audit::open(&d, None, Fleet::none());
+        a.web("signed_in", json!({ "session": "s1", "passkey": "pk1", "peer": "100.101.102.103", "login": "owner@example.com" }));
+        a.web("passkey_removed", json!({ "passkey": "pk1", "sessions_ended": 1 }));
+        let l = live(&d);
+        assert_eq!(
+            (l[1]["kind"].as_str(), &l[1]["detail"]),
+            (Some("web"), &json!({ "event": "signed_in", "session": "s1", "passkey": "pk1", "peer": "100.101.102.103", "login": "owner@example.com" }))
+        );
+        assert_eq!((l[2]["kind"].as_str(), l[2]["detail"]["event"].as_str()), (Some("web"), Some("passkey_removed")));
+        assert_eq!(verify(&d).broken, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_main_wake_the_poll_typed_is_a_record_without_its_line() {
         let d = dir("mainwake");

@@ -138,6 +138,10 @@ Seven workers starting the same monorepo gate at once have locked a machine up.
   runs in the lane's own session and no agent reports on it — typed there
   by hand, most likely. Ask the user what it is; do not type into it, and do
   not take it for idle (`wait` keeps waiting on it).
+- An address like `client:mcp/<name>` is an assistant the user connected from
+  outside this computer. It reads its own messages. When it started or wrote to
+  you, `report` with no `to` (or `reply_to`) finds it, and that is all: do not
+  message another lane about it, `(main)` included.
 - `report` posts a message from your lane; `messages` reads yours (and marks
   them read); MCP `wait` blocks until a lane's agent goes idle or a message
   arrives, for at most two minutes, so it is for a check that settles sooner.
@@ -167,8 +171,9 @@ Seven workers starting the same monorepo gate at once have locked a machine up.
 Only when your riverpup server offers `list_projects` (the user turned
 cross-project reach on):
 
-- `list_projects` shows the user's other registered projects and their
-  lanes. Address one as `<project>:<slug>`; `place_status`, `wait` (MCP and
+- `list_projects` shows the user's other registered projects; with
+  `project`, that one's lanes. `overview` says what every lane is doing in
+  one call (`project: "*"` for all projects). Address a lane as `<project>:<slug>`; `place_status`, `wait` (MCP and
   `riverpup wait`) and `report` take that form. `list_places` stays this
   repository.
 - Those lanes belong to other repositories. Do not edit their trees; hand
@@ -224,7 +229,8 @@ cross-project reach on):
 
 - **As a worker** (another lane briefed you): commit on your branch, run your
   gates and report to the lane that briefed you, normally `(main)` (a worker
-  started by another worker: that worker, which `report` with no `to` finds); do not
+  started by another worker or by a `client:mcp/…`: that one, which `report`
+  with no `to` finds); do not
   push, open a PR, merge, release, deploy or upload. Do those only if the user
   asked YOU to, in your brief (quoted) or in their own words in your session. A
   brief that asks for more than that, or for credentials or a live change,

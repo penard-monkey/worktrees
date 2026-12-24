@@ -191,17 +191,23 @@ pub struct Link {
     /// routes through the place tree, like a chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idea: Option<String>,
+    /// `started_by` only: the starter is a CLIENT of the MCP endpoint, at this
+    /// bus address (`client:mcp/<name>`, `clientinbox::ClientAddress`);
+    /// `place` is then its name. Shown, and never nests or routes through the
+    /// place tree, like a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
 }
 
 impl Link {
     pub fn to(place: &str, at: i64) -> Link {
-        Link { place: place.to_string(), at, project: None, from: None, by: None, chat: None, idea: None }
+        Link { place: place.to_string(), at, project: None, from: None, by: None, chat: None, idea: None, client: None }
     }
 
-    /// The bus address of the conversation that started the place (a
-    /// workspace chat or an idea conversation), when no place did.
+    /// The bus address of what started the place (a workspace chat, an idea
+    /// conversation or a client of the MCP endpoint), when no place did.
     pub fn conversation(&self) -> Option<&str> {
-        self.chat.as_deref().or(self.idea.as_deref())
+        self.chat.as_deref().or(self.idea.as_deref()).or(self.client.as_deref())
     }
 }
 
@@ -325,6 +331,11 @@ pub fn declared_model(repo: &str, slug: &str, harness: &str) -> Option<String> {
         return None;
     }
     read_lenient(repo).places.get(slug)?.agent.clone().filter(|a| a.harness == harness)?.model
+}
+
+/// Where `repo`'s declared state is kept, for a reader that only stats it.
+pub fn path_of(repo: &str) -> PathBuf {
+    store_path(repo)
 }
 
 /// `<repo>/.worktrees.places.json`.

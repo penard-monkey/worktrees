@@ -8,7 +8,10 @@
 # it should just switch and work." Each scenario starts from a REAL Worktrees
 # release (OLD_TAG), put in a throwaway HOME by that release's own install.sh,
 # with a project, a profile with its login, a workspace with a chat, settings,
-# Claude and Codex MCP entries, a paired device and a live tmux lane. Then:
+# Claude and Codex MCP entries, a paired device and a live tmux lane. It also
+# has what 0.63.0 added: web access on, a passkey, Remote MCP on and a Claude
+# app approved there, written as 0.63.0 writes them (an engine before 0.63.0
+# does not look at those files, so only a later one is asked). Then:
 #
 #   app     Settings → Updates → Update, in the old app's own order
 #           (oneupdate.ts `RUN_ORDER`): fetch <tag>/latest.json and the bundle;
@@ -23,8 +26,13 @@
 #
 # and `app` and `both` end by going back to OLD_TAG.
 #
+# RELEASE_GATE=1 is publish.yml's: the same run, but the one failure in
+# KNOWN_RED, which no release can fix, does not decide the exit status, and a
+# check that had to be skipped is a failure.
+#
 # What stands in for the real thing: `curl` is a shim that answers from a
-# local mirror and logs every address; `claude` and `codex` are fakes; the
+# local mirror and logs every address; `claude`, `codex` and `tailscale` are
+# fakes, and this machine's own Tailscale cannot be run at all; the
 # swap is a Python copy of updater.rs `install_inner`; and "relaunch" starts
 # the new bundle's engine, not its window. NOT covered here: the updater's
 # signature check (only that both apps carry one public key), its admin
@@ -85,7 +93,9 @@ if [ -z "${RPUPD_T:-}" ]; then
     (deny file-write*)
     (allow file-write* (subpath \"$T\") (subpath \"/private/var/folders\") (subpath \"/dev\"))
     (deny network-outbound (remote tcp \"*:443\") (remote tcp \"*:80\"))
-    (allow process-exec (literal \"/bin/ps\") (with no-sandbox))"
+    (allow process-exec (literal \"/bin/ps\") (with no-sandbox))
+    (deny process-exec (literal \"/Applications/Tailscale.app/Contents/MacOS/Tailscale\") (literal \"/usr/local/bin/tailscale\")
+      (literal \"/opt/homebrew/bin/tailscale\") (subpath \"/opt/homebrew/Cellar/tailscale\"))"
   sandbox-exec -p "$PROFILE" /usr/bin/env bash "$ROOT/scripts/riverpup-update-check.sh"
   rc=$?
   if [ -n "${KEEP:-}" ]; then echo "kept: $T"; else rm -rf -- "${T:?}"; fi
@@ -120,9 +130,17 @@ PASS=0
 FAIL=0
 SC=""
 ok() { PASS=$((PASS + 1)); printf 'ok    [%s] %s\n' "$SC" "$1"; }
-bad() { FAIL=$((FAIL + 1)); printf 'FAIL  [%s] %s\n' "$SC" "$1"; }
+# After --with-app, OLD_TAG's own installer puts worktrees.app back beside
+# Riverpup.app, which it does not know. Its code is out; nothing here changes it.
+KNOWN_RED="[both] back: one app"
+KNOWN=0
+bad() {
+  FAIL=$((FAIL + 1)); printf 'FAIL  [%s] %s\n' "$SC" "$1"
+  if [ "[$SC] $1" = "$KNOWN_RED" ]; then KNOWN=$((KNOWN + 1)); fi
+}
 check() { local what="$1"; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
-skip() { printf 'skip  [%s] %s\n' "$SC" "$1"; }
+# A release is not let out on a check nobody ran.
+skip() { if [ -n "${RELEASE_GATE:-}" ]; then bad "$1 (not checked)"; else printf 'skip  [%s] %s\n' "$SC" "$1"; fi; }
 has() { grep -qF -- "$1" "$2" 2>/dev/null; }
 wait_for() {
   local n="$1" i=0; shift
@@ -277,6 +295,81 @@ with open(f, "a") as o:
     if env: o.write("\n[mcp_servers.%s.env]\n" % argv[2] + "".join("%s = %s\n" % (k, q(v)) for k, v in env))
 PY
 printf '#!/bin/sh\nexec python3 -I "%s" "$@"\n' "$T/fake/codex.py" > "$T/fake/codex"
+# tailscale: one tailnet, and its `serve` mappings in ~/tailscale.json.
+cat > "$T/fake/tailscale.py" <<'PY'
+import json, os, sys
+argv, f = sys.argv[1:], os.environ["HOME"] + "/tailscale.json"
+maps = json.load(open(f)) if os.path.exists(f) else {}
+name, me = "host.tail0.ts.net", "owner@example.invalid"
+if argv[:1] == ["status"]:
+    print(json.dumps({"BackendState": "Running", "CertDomains": [name],
+        "Self": {"DNSName": name + ".", "TailscaleIPs": ["100.64.0.1"], "UserID": 1}, "User": {"1": {"LoginName": me}},
+        "Peer": {"p": {"UserID": 1, "HostName": "laptop"}}}))
+elif argv[:1] == ["whois"]:
+    print(json.dumps({"UserProfile": {"LoginName": me}, "Node": {"Name": "laptop.tail0.ts.net."}}))
+elif argv[:2] == ["serve", "status"]:
+    print(json.dumps({"TCP": {p: {"HTTPS": True} for p in maps}, "Web": {name + ":" + p: {"Handlers": {"/": {"Proxy": t}}} for p, t in maps.items()}}))
+elif argv[:1] in (["serve"], ["funnel"]):
+    port = [a for a in argv if a.startswith("--https=")][0][8:]
+    if argv[-1] == "off": maps.pop(port, None)
+    else: maps[port] = argv[-1]
+    json.dump(maps, open(f, "w"))
+else: sys.exit(2)
+PY
+printf '#!/bin/sh\nexec python3 -I "%s" "$@"\n' "$T/fake/tailscale.py" > "$T/fake/tailscale"
+# The web page's and a Claude app's side. `plant <app folder>`: what 0.63.0
+# holds once both are set up. `passkey`: sign in as a browser does, through
+# whatever Tailscale maps. `claude-app`: refresh its key, and call the server.
+cat > "$T/fake/remote.py" <<'PY'
+import base64, hashlib, http.client, json, os, socket, subprocess, sys, time, urllib.parse
+O, name = os.environ["O"], "host.tail0.ts.net"
+pem, held, count = O + "/passkey.pem", O + "/claude-app.token", O + "/passkey.count"
+b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+sha = lambda b: hashlib.sha256(b).digest()
+cred, client = b"a passkey of the update check", "wtreg_" + "ab" * 16
+def free():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+def put(path, v):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: json.dump(v, f, indent=2)
+def post(https, path, body, kind, **more):
+    to = json.load(open(os.environ["HOME"] + "/tailscale.json"))[str(https)]
+    c = http.client.HTTPConnection(to.split("//")[1], timeout=10)
+    c.request("POST", path, body, {"Host": name if https == 443 else "%s:%d" % (name, https), "Content-Type": kind, **more})
+    r = c.getresponse(); t = r.read()
+    if r.status != 200: sys.exit("%s: %d %s" % (path, r.status, t[:200]))
+    return json.loads(t)
+def plant(d):
+    subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", pem], check=True)
+    pub = subprocess.run(["openssl", "ec", "-in", pem, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout[-64:]
+    cose = b"\xa5\x01\x02\x03\x26\x20\x01\x21\x58\x20" + pub[:32] + b"\x22\x58\x20" + pub[32:]
+    web, mcp, now, token = free(), free(), int(time.time()), "a refresh token of the update check"
+    put(d + "/serve-web.json", {"version": 1, "on": True, "port": web, "https_port": 8443, "login": "owner@example.invalid"})
+    put(d + "/web-passkeys.json", {"version": 1, "passkeys": [{"id": "pk1", "credential": b64(cred), "public_key": b64(cose), "alg": -7,
+        "sign_count": 1, "rp_id": name, "name": "laptop", "created_at": now}]})
+    put(d + "/serve-mcp.json", {"version": 1, "on": True, "reach": "tailnet", "port": mcp, "https_port": 443})
+    put(d + "/mcp-clients.json", {"version": 1, "clients": [{"id": "mcp-0123456789abcdef", "name": "Claude", "address": "client:mcp/claude",
+        "grant": {"capabilities": ["read", "write"], "projects": "*"}, "removes": False, "passkey": "pk1", "client_id": client,
+        "created_at": now, "approved_at": now, "last_used": now, "refresh": sha(token.encode()).hex()}]})
+    put(os.environ["HOME"] + "/tailscale.json", {"8443": "http://127.0.0.1:%d" % web, "443": "http://127.0.0.1:%d" % mcp})
+    open(held, "w").write(token); open(count, "w").write("1")
+def passkey():
+    origin = "https://%s:8443" % name
+    ask = lambda op, v: post(8443, "/__worktrees/web/" + op, json.dumps(v), "application/json", Origin=origin, **{"X-Forwarded-For": "100.64.0.9"})
+    q = ask("signin_begin", {})
+    if q["rp_id"] != name or b64(cred) not in q["allow"]: sys.exit("the passkey is not offered: %s" % q)
+    n = int(open(count).read()) + 1; open(count, "w").write(str(n))
+    cd = json.dumps({"type": "webauthn.get", "challenge": q["challenge"], "origin": origin, "crossOrigin": False}).encode()
+    ad = sha(name.encode()) + b"\x05" + n.to_bytes(4, "big")
+    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=ad + sha(cd), check=True, capture_output=True).stdout
+    a = ask("signin_finish", {"challenge_id": q["challenge_id"], "credential": b64(cred), "client_data_json": b64(cd), "authenticator_data": b64(ad), "signature": b64(sig)})
+    if a.get("ok") is not True: sys.exit(str(a))
+def claude_app():
+    t = post(443, "/oauth/token", urllib.parse.urlencode({"grant_type": "refresh_token", "refresh_token": open(held).read(), "client_id": client}), "application/x-www-form-urlencoded")
+    open(held, "w").write(t["refresh_token"])
+    a = post(443, "/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), "application/json", Authorization="Bearer " + t["access_token"])
+    if not a["result"]["tools"]: sys.exit(str(a))
+{"plant": lambda: plant(sys.argv[2]), "passkey": passkey, "claude-app": claude_app}[sys.argv[1]]()
+PY
 chmod +x "$T/fake/"*
 
 # tauri-plugin-updater 2.10.1, updater.rs `install_inner` (macOS): unpack
@@ -390,6 +483,9 @@ make_old() {  # make_old <scenario>
   worktrees projects add "$REPO" > "$O/add.out" 2>&1
   worktrees mcp --install > "$O/mcp1.out" 2>&1
   worktrees mcp --install --ai codex > "$O/mcp2.out" 2>&1
+  mkdir -p "$OLD_APP"
+  if [ "$(command -v tailscale)" != "$T/fake/tailscale" ]; then die "a real tailscale would be asked"; fi
+  O="$O" python3 -I "$T/fake/remote.py" plant "$OLD_APP" || { bad "0.63.0's files are planted"; return 1; }
   start_serve "$(sidecar "$APP")" "$O/old-serve.out" --config-dir "$OLD_APP" --owner app
   OLD_SERVE=$SERVE_PID
   wait_for 100 answers worktrees || { bad "the old app's engine starts"; cat "$O/old-serve.out"; return 1; }
@@ -466,12 +562,22 @@ everything() {  # everything <cli> <its version> <what>
   check "$w: the live lane's agent is untouched" same_agent
   check "$w: and no path it holds is gone" python3 -I "$T/fake/dangling.py" "$LAUNCH"
 }
+# An engine answers a CLI of its own version alone, so <cli>'s is the engine's.
+has_web() { python3 -I -c 'import sys; sys.exit([int(x) for x in sys.argv[1].split(".")[:2]] < [0, 63])' "$("$1" --version | sed 's/.* //')"; }
+status_says() { "$1" serve call "$2" 2>&1 | tr -d ' \n' > "$O/$2.out"; has "$3" "$O/$2.out"; }
+remote_side() { O="$O" python3 -I "$T/fake/remote.py" "$1" >> "$O/remote-$1.out" 2>&1; }
 engine_has_all() {  # engine_has_all <cli that finds it> <what>: with an engine running
   local cli="$1" w="$2"
   "$cli" serve call get_settings > "$O/settings.out" 2>&1
   check "$w: the settings are kept" has kept "$O/settings.out"
   "$cli" serve call workspace_chats "{\"id\":\"$WS\"}" > "$O/chats.out" 2>&1
   check "$w: the workspace chat is listed" has "$CHAT" "$O/chats.out"
+  if has_web "$cli"; then
+    check "$w: web access is on, at the same address" wait_for 50 status_says "$cli" web_status '"url":"https://host.tail0.ts.net:8443/"'
+    check "$w: the passkey signs in" remote_side passkey
+    check "$w: Remote MCP is on, at the same address" wait_for 50 status_says "$cli" remote_mcp_status '"url":"https://host.tail0.ts.net/mcp"'
+    check "$w: the approved Claude app still gets in" remote_side claude-app
+  fi
   if [ -n "$HOSTID" ]; then check "$w: the paired device reaches it" wait_for 25 phone; else skip "$w: the paired device: no private LAN address"; fi
 }
 relaunch() {  # the new bundle's engine, as the app starts it; sets NEW_SERVE
@@ -609,4 +715,9 @@ echo "addresses asked for that the mirror does not have:"
 grep -v '^200' "$T/curl.log" | sort | uniq -c
 echo
 echo "passed $PASS, failed $FAIL"
-[ "$FAIL" -eq 0 ]
+if [ -n "${RELEASE_GATE:-}" ]; then
+  echo "release gate: $((FAIL - KNOWN)) that a release must not have ($KNOWN known: $KNOWN_RED)"
+  [ "$PASS" -gt 0 ] && [ "$FAIL" -eq "$KNOWN" ]
+else
+  [ "$FAIL" -eq 0 ]
+fi

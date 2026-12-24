@@ -155,9 +155,80 @@ pub struct Call {
     /// Remote access (§4.1), for the console's `remote_*` rows. `None` in a
     /// serve built without it (the in-process tests).
     pub remote: Option<Arc<super::remote::RemoteAccess>>,
+    /// Web access (`serve/web/`), for the `web_*` rows.
+    pub web: Option<Arc<super::web::WebAccess>>,
+    /// The MCP endpoint (`serve/mcphttp/`), for the `remote_mcp_*` rows.
+    pub mcp: Option<Arc<super::mcphttp::access::McpAccess>>,
     /// Notifications (`serve::push`). `None` in a serve built without them
     /// (the in-process tests that hand in their own registry).
     pub push: Option<Arc<super::push::Push>>,
+    /// A client of the MCP endpoint is asking (`mcphttp`): set there alone,
+    /// and what opens [`CLIENT_ROWS`] to it.
+    pub client: bool,
+}
+
+/// The console's rows a client of the MCP endpoint may run, and what its
+/// grant must hold for each. The whole list: `resolve::authorize` reads it for
+/// a client's call and for no other, so a paired phone's rules are unchanged.
+pub const CLIENT_ROWS: &[(&str, Capability)] = &[
+    ("new_place_briefed", Capability::Instruct),
+    ("open_place_briefed", Capability::Instruct),
+    // A workspace's chats and an idea's conversations: the agent rows' own
+    // bodies, on a session of theirs.
+    ("workspace_chats", Capability::Read),
+    ("workspace_turns", Capability::Read),
+    ("workspace_turn_text", Capability::Read),
+    ("workspace_prompt", Capability::Read),
+    ("workspace_chat_start", Capability::Instruct),
+    ("workspace_chat_resume", Capability::Instruct),
+    ("workspace_chat_close", Capability::Instruct),
+    ("workspace_send", Capability::Instruct),
+    ("workspace_interrupt", Capability::Instruct),
+    ("workspace_answer", Capability::Answer),
+    ("workspace_answer_text", Capability::Instruct),
+    ("workspace_answer_many", Capability::Answer),
+    ("idea_conversations", Capability::Read),
+    ("idea_turns", Capability::Read),
+    ("idea_turn_text", Capability::Read),
+    ("idea_prompt", Capability::Read),
+    ("idea_conversation_start", Capability::Instruct),
+    ("idea_conversation_resume", Capability::Instruct),
+    ("idea_conversation_close", Capability::Instruct),
+    ("idea_send", Capability::Instruct),
+    ("idea_interrupt", Capability::Instruct),
+    ("idea_answer", Capability::Answer),
+    ("idea_answer_text", Capability::Instruct),
+    ("idea_answer_many", Capability::Answer),
+    // Ideas, plans and workspaces.
+    ("ideas_list", Capability::Read),
+    ("idea_read", Capability::Read),
+    ("idea_related", Capability::Read),
+    ("idea_versions", Capability::Read),
+    ("idea_create", Capability::Write),
+    ("idea_write", Capability::Write),
+    ("idea_rename", Capability::Write),
+    ("idea_relate", Capability::Write),
+    ("idea_restore", Capability::Write),
+    ("idea_remove", Capability::Write),
+    ("plan_read", Capability::Read),
+    ("plan_make", Capability::Write),
+    ("plan_link_place", Capability::Write),
+    ("plan_start", Capability::Instruct),
+    ("workspace_create", Capability::Write),
+    ("workspace_rename", Capability::Write),
+    ("workspace_set_projects", Capability::Write),
+    ("workspace_link_idea", Capability::Write),
+    ("workspace_unlink_idea", Capability::Write),
+    ("workspace_remove", Capability::Write),
+    ("workspace_memory", Capability::Read),
+    ("workspace_memory_file", Capability::Read),
+    ("workspace_memory_log", Capability::Read),
+    ("workspace_memory_write", Capability::Write),
+];
+
+/// What a client's grant must hold for console row `name`, if it is listed.
+pub fn client_cap(name: &str) -> Option<Capability> {
+    CLIENT_ROWS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
 impl Call {
@@ -176,7 +247,10 @@ impl Call {
             pairing: self.pairing.clone(),
             flights: self.flights.clone(),
             remote: self.remote.clone(),
+            web: self.web.clone(),
+            mcp: self.mcp.clone(),
             push: self.push.clone(),
+            client: self.client,
         }
     }
 }
@@ -246,6 +320,14 @@ fn reply<T: Serialize, E: Serialize>(r: Result<T, E>) -> Result<Value, Value> {
 /// in-process tests) says so.
 fn remote(cx: &Call) -> Result<&Arc<super::remote::RemoteAccess>, String> {
     cx.remote.as_ref().ok_or_else(|| "this serve has no remote access".into())
+}
+
+fn web(cx: &Call) -> Result<&Arc<super::web::WebAccess>, String> {
+    cx.web.as_ref().ok_or_else(|| "this serve has no web access".into())
+}
+
+fn mcp(cx: &Call) -> Result<&Arc<super::mcphttp::access::McpAccess>, String> {
+    cx.mcp.as_ref().ok_or_else(|| "this serve has no MCP endpoint".into())
 }
 
 /// `err` for a device's non-read request while the audit log is unhealthy.
@@ -927,6 +1009,13 @@ commands! { cx, a;
     new_place: Engine [write, project(repo)] => ops::new_place(
         &cx.ctx, a.get("repo")?, a.get("branch")?, a.get("base")?, a.get("name")?, a.get("provider")?, a.get("model")?, a.get("effort")?, a.get("force")?,
     ),
+    // With a brief, which drives an agent: the console's, and an approved MCP client's (`CLIENT_ROWS`), never a phone's.
+    new_place_briefed: HostConsole [console, project(repo)] => ops::new_place_with(
+        &cx.ctx, a.get("repo")?, a.get("branch")?, a.get("base")?, None, a.get("provider")?, a.get("model")?, a.get("effort")?, a.get("force")?, a.get::<Option<String>>("brief")?.as_deref(),
+    ),
+    open_place_briefed: HostConsole [console, place(repo, slug)] => ops::open_place_with(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("provider")?, a.get("model")?, a.get("force")?, a.get("brief")?,
+    ),
     switch_place: Engine [write, place(repo, slug)] => ops::switch_place(a.get("repo")?, a.get("slug")?, a.get("branch")?, a.get("base")?),
     list_branches: Engine [read, place(repo, slug)] => ops::list_branches(a.get("repo")?, a.get("slug")?),
     open_place: Engine [write, place(repo, slug)] => ops::open_place(
@@ -1474,6 +1563,27 @@ commands! { cx, a;
     // The addresses `remote_enable` would take now: the host app's picker.
     remote_candidates: HostConsole => remote(cx)?.candidates(),
     remote_advertise: HostConsole => remote(cx)?.set_advertise(a.get("on")?),
+    // ── web access (`docs/proposals/web-edition.md`): the host's own acts ──
+    // Settings → Web access and `riverpup serve web …` both drive these, so
+    // both read and write the one `serve-web.json`. From a web session every
+    // one but `web_status` needs a fresh passkey step-up (`web::needs_stepup`).
+    web_status: HostConsole => ok(web(cx)?.status_value()),
+    web_enable: HostConsole => web(cx)?.enable(a.get("login")?, a.get("https_port")?),
+    web_disable: HostConsole => web(cx)?.disable(),
+    web_enroll: HostConsole => web(cx)?.enroll(),
+    web_enroll_decide: HostConsole => web(cx)?.enroll_decide(a.get("id")?, a.get("allow")?),
+    web_enroll_cancel: HostConsole => ok(web(cx)?.enroll_cancel()),
+    web_passkey_remove: HostConsole => web(cx)?.passkey_remove(a.get("id")?),
+    web_sign_out_all: HostConsole => ok(web(cx)?.sign_out_all()),
+    // ── the MCP endpoint (`docs/proposals/remote-mcp.md` §7): the host's own
+    // acts. No client of the endpoint reaches them (`CLIENT_ROWS`), so none
+    // lets another in or widens itself. ──
+    remote_mcp_status: HostConsole => ok(mcp(cx)?.status_value()),
+    remote_mcp_enable: HostConsole => mcp(cx)?.enable(a.get("reach")?, a.get("https_port")?),
+    remote_mcp_disable: HostConsole => mcp(cx)?.disable(),
+    remote_mcp_connect: HostConsole => mcp(cx)?.connect(a.get("name")?, a.get("client")?, a.get("can")?, a.get("projects")?, a.get("removes")?),
+    remote_mcp_connect_cancel: HostConsole => ok(mcp(cx)?.connect_cancel()),
+    remote_mcp_client_remove: HostConsole => mcp(cx)?.client_remove(a.get("id")?),
     // ── named workspaces (idea board phase 2, `workspaces.json`) ──
     // Lists of references to registered projects. Console, by the owner's
     // decision of 2026-11-08: nothing a paired device or an agent reaches —
@@ -1608,7 +1718,10 @@ mod tests {
             pairing: Arc::new(Pairing::new(None, Arc::new(DeviceRegistry::in_memory()))),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         };
         (call, dir, rx)
     }
@@ -1656,12 +1769,13 @@ mod tests {
     /// console-only visit log (`note_visit`), and a Codex
     /// lane's queued model switch (`agent_model_switch`), and the console's
     /// `commit_identities` (who a new project's first commit could be by);
+    /// web access's eight console rows (`web_*`, `serve/web/`);
     /// the check scripts hold the page's commands against them.
     #[test]
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 338, "the table has 338 commands");
+        assert_eq!(TABLE.len(), 354, "the table has 354 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2010,6 +2124,9 @@ mod tests {
         ("workspace_memory_diff", "path", "a path the named change lists (a console act)"),
         ("disk_delete", "path", "a path in the PLACE, relative to its root: the body refuses anything but a plain relative path, then lstats every component and resolves it under `place(repo, slug)`'s own root (`diskusage::delete_refusal`), which is not a `file(path)` judged against every project"),
         ("read_place_image", "path", "a path in the PLACE (relative to its root, or absolute under it): the body resolves it under `place(repo, slug)`'s own root by `safepath::place_image`, which is not a `file(path)` judged against every project"),
+        ("web_enroll_decide", "id", "a passkey ENROLLMENT's id, issued by `web_enroll` and held in serve's memory (a console act)"),
+        ("web_passkey_remove", "id", "an enrolled PASSKEY's id in `web-passkeys.json` (a console act)"),
+        ("remote_mcp_client_remove", "id", "a client's id in `mcp-clients.json` (a console act)"),
         ("shared_image", "path", "a path the shared SESSION shows: the body refuses one its turn does not draw, then resolves it under the share's own place (`share(share)`) by the same `safepath::place_image`; a guest names no repo or slug"),
     ];
 
@@ -2090,7 +2207,7 @@ mod tests {
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
     /// two `guest` rows (`thread_read`, `thread_post`) and PR C's two
-    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data). A row that moves group
+    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data); and web access's eight (console: `web_status`, `web_enable`, `web_disable`, `web_enroll`, `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`, `web_sign_out_all`); and the MCP endpoint's six (console: `remote_mcp_*`). A row that moves group
     /// fails here until the count (and the proposal's table) move with it.
     #[test]
     fn every_row_has_one_base_group_and_the_counts_are_section_3_4s() {
@@ -2107,7 +2224,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 149), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 165), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

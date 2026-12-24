@@ -65,6 +65,17 @@ export function instructionLine(i: RemoteInstruction, now?: number): string {
   return `${name} edited from ${deviceLabel(i)}, ${agoWords(i.at, now)}`;
 }
 
+/** The last line a device sent this place's agent. */
+export type RemoteSend = By & { session: string; at: number };
+
+/** "Claude Duet wrote to the agent, 2 min ago" — for a client of the MCP
+ *  endpoint alone (its ids start `mcp-`): its line may be a prompt's answer,
+ *  which the chat cannot label. A phone's sends are the person's own. */
+export function clientSendLine(s: RemoteSend | null | undefined, now?: number): string | null {
+  if (!fromDevice(s) || !s.device.id?.startsWith("mcp-")) return null;
+  return `${s.device_name ?? "A removed Claude app"} wrote to the agent, ${agoWords(s.at, now)}`;
+}
+
 /** The longer form, for a tooltip. */
 export function instructionTitle(i: RemoteInstruction): string {
   const who = i.principal === "owner" ? "" : ` (${i.principal})`;

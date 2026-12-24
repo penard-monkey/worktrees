@@ -501,6 +501,9 @@ pub struct Engine {
     /// The docs viewer's browser bundle, handed to a serve we start as
     /// `RIVERPUP_VIEWER_JS` (serve has no resource dir of its own).
     pub viewer_js: Option<PathBuf>,
+    /// The web edition's page (`webroot.rs`), handed to a serve we start as
+    /// `RIVERPUP_WEB_ROOT` unless one is set already.
+    pub web_root: Option<PathBuf>,
     /// This app's bundle id, handed to a serve we start as
     /// `RESPONSIBLE_APP_ENV`: macOS charges that serve's file reads to this
     /// app, and serve has no other way to learn which app that is
@@ -522,10 +525,11 @@ impl Engine {
         dev_origin: Option<String>,
         bin: Result<(PathBuf, String), String>,
         viewer_js: Option<PathBuf>,
+        web_root: Option<PathBuf>,
         app_id: String,
         version: String,
     ) -> Self {
-        Engine { config_dir, origin, dev_origin, bin, viewer_js, app_id, version, beside: worktrees_beside, connecting: Mutex::new(()), owned: Mutex::new(None) }
+        Engine { config_dir, origin, dev_origin, bin, viewer_js, web_root, app_id, version, beside: worktrees_beside, connecting: Mutex::new(()), owned: Mutex::new(None) }
     }
 
     /// Find or start the engine and say how to reach it. `phase` hears what a
@@ -677,6 +681,11 @@ impl Engine {
         if worktrees_core::envname::var_os("RIVERPUP_VIEWER_JS").is_none() {
             if let Some(js) = &self.viewer_js {
                 cmd.env("RIVERPUP_VIEWER_JS", js);
+            }
+        }
+        if worktrees_core::envname::var_os("RIVERPUP_WEB_ROOT").is_none() {
+            if let Some(root) = &self.web_root {
+                cmd.env("RIVERPUP_WEB_ROOT", root);
             }
         }
         // Always ours, never an inherited value: this app is the spawner, so it
@@ -999,7 +1008,7 @@ mod tests {
     }
 
     fn engine_on(d: &Path, bin: Result<(PathBuf, String), String>) -> Engine {
-        let mut e = Engine::new(d.to_path_buf(), APP_ORIGIN.into(), None, bin, None, "net.example.app".into(), "1.0.0".into());
+        let mut e = Engine::new(d.to_path_buf(), APP_ORIGIN.into(), None, bin, None, None, "net.example.app".into(), "1.0.0".into());
         e.beside = || None;
         e
     }
