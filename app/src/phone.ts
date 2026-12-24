@@ -65,21 +65,22 @@ export function usePhonePage(on: boolean): boolean {
   return on && keyboard;
 }
 
-/** The lane this phone was last on, in its own browser: the host's "last used"
- *  is whatever the Mac did last. */
-const LANE_KEY = "wt.phone.lane";
+/** The lane this window was last on, kept in its own browser or app: the host's
+ *  "last used" is whatever any device did last. One per host it drives. */
+const LANE_KEY = "wt.lane";
 type Lane = { repo: string; slug: string };
-export function lastLane(): Lane | null {
+const laneKey = (host: string | null) => (host ? `${LANE_KEY}@${host}` : LANE_KEY);
+export function lastLane(host: string | null): Lane | null {
   try {
-    const v = JSON.parse(window.localStorage.getItem(LANE_KEY) ?? "null");
+    const v = JSON.parse(window.localStorage.getItem(laneKey(host)) ?? "null");
     return typeof v?.repo === "string" && typeof v?.slug === "string" ? { repo: v.repo, slug: v.slug } : null;
   } catch { return null; }
 }
-export function keepLane(at: Lane | null) {
+export function keepLane(host: string | null, at: Lane | null) {
   try {
-    if (at) window.localStorage.setItem(LANE_KEY, JSON.stringify({ repo: at.repo, slug: at.slug }));
-    else window.localStorage.removeItem(LANE_KEY);
-  } catch { /* no storage: it starts on Home */ }
+    if (at) window.localStorage.setItem(laneKey(host), JSON.stringify({ repo: at.repo, slug: at.slug }));
+    else window.localStorage.removeItem(laneKey(host));
+  } catch { /* no storage: the host's last used */ }
 }
 
 const HOLD_MS = 450;

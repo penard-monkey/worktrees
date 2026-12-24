@@ -8346,6 +8346,15 @@ function App() {
   // Fires exactly once, and only after BOTH settings hydration and the
   // first workspace load have landed, only if restore_last is on, and only if the
   // user hasn't already selected something.
+  //
+  // "Last used" is the HOST's, moved by every device that enters a lane, so it is
+  // asked only when this window has no lane of its own yet (a first launch, or the
+  // lane is gone). A phone never asks it: its first visit opens on Home.
+  const restoreLane = () => {
+    const mine = lastLane(remoteHost());
+    if (mine && allPlaces.some(({ pv, p }) => pv.root === mine.repo && p.slug === mine.slug)) setSel(mine);
+    else if (!phone && restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
+  };
   const restoredOnce = useRef(false);
   useEffect(() => {
     if (restoredOnce.current) return;
@@ -8359,15 +8368,14 @@ function App() {
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
     if (view && frameOn) { setWsRestore(view); return; }
-    // A phone goes back to the lane IT was on, not the one last used on the host.
-    if (phone) {
-      const mine = lastLane();
-      if (mine && allPlaces.some(({ pv, p }) => pv.root === mine.repo && p.slug === mine.slug)) setSel(mine);
-      return;
-    }
-    if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
+    restoreLane();
   }, [ws, settings.restore_last, restoreTarget, sel]);
-  useEffect(() => { if (phone && restoredOnce.current) keepLane(sel); }, [phone, sel]);
+  // A phone left on Home comes back to Home; elsewhere the last lane stays the
+  // answer, and (main) is no lane, as in `restoreTarget`.
+  useEffect(() => {
+    if (sel ? !allPlaces.some(({ pv, p }) => p.is_main && pv.root === sel.repo && p.slug === sel.slug) : phone && restoredOnce.current) keepLane(remoteHost(), sel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the selection's change, not the list's
+  }, [phone, sel]);
   const [wsRestore, setWsRestore] = useState<LastView | null>(null);
   useEffect(() => {
     if (!wsRestore || !wsList) return;
@@ -8375,7 +8383,7 @@ function App() {
     if (sel || wsOpen || ideaOpenRef.current) return; // something was clicked meanwhile
     navAmend.current = true;
     if (wsById(wsRestore.id)) void showWsRef.current(wsRestore.id, wsRestore.tab, { doc: wsRestore.doc, chat: wsRestore.chat ?? null });
-    else if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
+    else restoreLane();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the list is here
   }, [wsRestore, wsList]);
 

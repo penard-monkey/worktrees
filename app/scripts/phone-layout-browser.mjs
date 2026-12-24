@@ -179,6 +179,24 @@ const shut = async (page) => { await page.touchscreen.tap(200, 20); await page.w
   await page.context().close();
 }
 {
+  // The Mac's own last lane, whatever the host was last used for.
+  const page = await open(1280, 800, false, "turns=tools&agentprompt=off&slowlist=600", { restore_last: true });
+  await page.waitForTimeout(1200);
+  const name = () => page.evaluate(() => document.querySelector(".identity .name, .identity")?.textContent ?? null);
+  const hosts = await name();
+  const other = hosts?.includes("messaging") ? "billing-refactor" : "messaging";
+  await step("a desktop window with no lane of its own opens on the host's last used", async () => !!hosts || hosts);
+  await page.click(`li.row[data-slug="${other}"] .row-name`);
+  await page.waitForTimeout(600);
+  await step("…and after that on the lane IT was on, not the host's", async () => { await page.reload(); await page.waitForTimeout(2500); const n = await name(); return !!n?.includes(other) || [n, other]; });
+  await step("…and when that lane is gone, on the host's again", async () => {
+    await page.evaluate(() => { const k = "wt.lane", v = JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify({ ...v, slug: "long-gone" })); });
+    await page.reload(); await page.waitForTimeout(2500);
+    const n = await name(); return (!!n && n === hosts) || [n, hosts];
+  });
+  await page.context().close();
+}
+{
   const page = await open(844, 390, true);
   await lane(page);
   await shot(page, "phoneland-lane");
