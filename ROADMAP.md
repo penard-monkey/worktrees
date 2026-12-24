@@ -5,6 +5,21 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Web access's port check: its two limits (#823).** `tailscale::listening`
+  connects to the port on loopback.
+  - A program bound to loopback alone is refused too, though Tailscale Serve
+    would take nothing from it. It also counts when serve starts again: a dev
+    server on the saved port keeps web access off, with the reason shown, until
+    it goes (serve retries every 30 s).
+  - A program bound only to the Tailscale address is not seen, so Serve's
+    mapping may take its traffic. Asking on that address needs a check on real
+    Tailscale first: tailscaled answers there for its own mappings.
+  _From: [2026-12-24 web-edition-first-try](docs/sessions/2026-12-24-web-edition-first-try/summary.md)_
+- **The rules block changed with no version bump (#823).** One line now names
+  Kimi, but `guidance::VERSION` stayed 12, so a repository with the older block
+  reads "outdated (v12 → v12)" until `worktrees rules apply`. Bump it with the
+  next change to the block.
+  _From: [2026-12-24 web-edition-first-try](docs/sessions/2026-12-24-web-edition-first-try/summary.md)_
 - **A permission's reason: what is still open (#820).**
   - A WHOLE edit or creation prompt whose reason has a shape we have not
     captured gets no `why`, so it is sent with `asked`. `lines` still holds
