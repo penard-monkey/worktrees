@@ -19,7 +19,7 @@ BATS   := ./test/lib/bats-core/bin/bats
 RELEASE_BIN := $(CURDIR)/target/release/riverpup
 
 .PHONY: build build-debug install install-copy install-app dev-app uninstall lint \
-        test test-real-tmux test-mcp test-frontend check release migrate-check
+        test test-real-tmux test-mcp test-frontend check release migrate-check update-check
 
 build:
 	cargo build --release -p worktrees-cli
@@ -160,7 +160,7 @@ uninstall:
 	@echo "removed: $(BINDIR)/riverpup"
 
 lint:
-	shellcheck -x bin/riverpup install.sh scripts/riverpup-migrate-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
+	shellcheck -x bin/riverpup install.sh scripts/riverpup-migrate-check.sh scripts/riverpup-update-check.sh app/scripts/sidecar.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
 	bash -n bin/riverpup && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/staging.sh
 	@# bash-4-ism gate on the shim, the installer, the sidecar script, which
 	@# `make install-app` runs, and staging.sh, which launchd runs with
@@ -196,6 +196,12 @@ test-mcp: build
 # OLD_BIN names that build; by default the `worktrees` on PATH, if it is one.
 migrate-check: build
 	bash scripts/riverpup-migrate-check.sh
+
+# A Worktrees user updates, from the app or with install.sh, and everything
+# they had still works (scripts/riverpup-update-check.sh says what and how).
+# NEW_BIN (and NEW_APP) must be a build whose version says 1.0.0 or later.
+update-check:
+	bash scripts/riverpup-update-check.sh
 
 test-frontend:
 	@for f in app/scripts/*-check.mjs; do \
