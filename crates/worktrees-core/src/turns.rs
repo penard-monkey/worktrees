@@ -1283,6 +1283,8 @@ pub struct Indexer {
     early: HashMap<(String, String), (u64, u64)>,
     /// Calls found since [`Indexer::take_calls`] last asked, with their turn.
     calls: Vec<(String, usize)>,
+    /// The turns begun since [`Indexer::take_ids`] last asked, by their id.
+    ids: Vec<(String, usize)>,
 }
 
 enum Reader {
@@ -1318,7 +1320,7 @@ impl Indexer {
             "codex" => Reader::Codex(CodexReader::default()),
             _ => return None,
         };
-        Some(Indexer { reader, count: 0, pending: None, early: HashMap::new(), calls: Vec::new() })
+        Some(Indexer { reader, count: 0, pending: None, early: HashMap::new(), calls: Vec::new(), ids: Vec::new() })
     }
 
     /// Turns begun so far.
@@ -1330,6 +1332,19 @@ impl Indexer {
     /// the turn it is in.
     pub fn take_calls(&mut self) -> Vec<(String, usize)> {
         std::mem::take(&mut self.calls)
+    }
+
+    /// The ids ([`Turn::id`]) of the turns begun since the last ask, each with
+    /// its place in the history; a turn with none is left out.
+    pub fn take_ids(&mut self) -> Vec<(String, usize)> {
+        std::mem::take(&mut self.ids)
+    }
+
+    /// The newest held turn's id, as it begins.
+    fn note_id(&mut self, held: &[Turn]) {
+        if let (Some(t), Some(turn)) = (held.last().filter(|t| !t.id.is_empty()), self.count.checked_sub(1)) {
+            self.ids.push((t.id.clone(), turn));
+        }
     }
 
     /// The newest held turn's calls past its first `from` steps, as turn
@@ -1374,6 +1389,9 @@ impl Indexer {
                 let from = if held > before { 0 } else { steps };
                 let turns = std::mem::take(&mut r.turns);
                 self.note_calls(&turns, from);
+                if held > before {
+                    self.note_id(&turns);
+                }
                 let Reader::Claude(r) = &mut self.reader else { unreachable!() };
                 r.turns = turns;
                 if r.turns.len() > 2 * INDEX_TAIL {
@@ -1411,6 +1429,9 @@ impl Indexer {
                 let from = if after.0 > before.0 { 0 } else { before.1 .0 };
                 let mut turns = std::mem::take(&mut r.turns);
                 self.note_calls(&turns, from);
+                if after.0 > before.0 {
+                    self.note_id(&turns);
+                }
                 if turns.len() > 2 * INDEX_TAIL {
                     turns.drain(..turns.len() - INDEX_TAIL);
                 }
@@ -2955,6 +2976,9 @@ mod tests {
             for (id, turn) in want {
                 assert_eq!(got.get(&id), Some(&turn), "fixture {n}: {id}");
             }
+            // And every turn by its id.
+            let want: Vec<(String, usize)> = whole.iter().enumerate().filter(|(_, (t, _))| !t.id.is_empty()).map(|(i, (t, _))| (t.id.clone(), i)).collect();
+            assert_eq!(ix.take_ids(), want, "fixture {n}");
         }
     }
 

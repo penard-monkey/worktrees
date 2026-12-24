@@ -77,8 +77,10 @@ impl ScriptedAgent {
 }
 
 impl worktrees_api::agents::AgentIo for ScriptedAgent {
-    fn lanes(&self, _: &worktrees_api::agents::Locus) -> Vec<worktrees_api::agents::Lane> {
-        vec![worktrees_api::agents::Lane { harness: "claude", session: self.session.clone(), pane: "%1".into() }]
+    /// A desk conversation's lane is in its own session.
+    fn lanes(&self, at: &worktrees_api::agents::Locus) -> Vec<worktrees_api::agents::Lane> {
+        let session = at.desk().map_or(self.session.clone(), |d| d.session.to_string());
+        vec![worktrees_api::agents::Lane { harness: "claude", session, pane: "%1".into() }]
     }
     fn activity(&self, _: &worktrees_api::agents::Locus) -> worktrees_core::activity::Activity {
         worktrees_core::activity::Activity::none()
@@ -391,6 +393,22 @@ fn a_loopback_client_is_served_and_the_three_forgeries_are_closed_with_nothing_s
 
     let (_s, forged) = upgrade(p, Some("attacker.example"), Some(DEV_ORIGIN), "");
     assert!(forged.is_empty(), "a forged Host was answered: {:?}", String::from_utf8_lossy(&forged));
+}
+
+/// A request that came through a proxy (Tailscale Serve pointed at the
+/// loopback port instead of web access's listener) is closed with nothing
+/// said, whatever else it gets right: served case FIRST, so a dead server
+/// cannot pass (docs/proposals/web-edition.md §1.7).
+#[test]
+fn a_proxied_request_never_reaches_the_loopback_socket() {
+    let l = live("proxied");
+    let p = l.port();
+    let (_s, head) = upgrade(p, Some(&good_host(p)), Some(DEV_ORIGIN), "");
+    assert!(String::from_utf8_lossy(&head).starts_with("HTTP/1.1 101 "), "served: {:?}", String::from_utf8_lossy(&head));
+    for extra in ["X-Forwarded-For: 100.101.102.103\r\n", "Tailscale-User-Login: owner@example.com\r\n", "Forwarded: for=100.101.102.103\r\n"] {
+        let (_s, r) = upgrade(p, Some(&good_host(p)), Some(DEV_ORIGIN), extra);
+        assert!(r.is_empty(), "{extra:?} was answered: {:?}", String::from_utf8_lossy(&r));
+    }
 }
 
 /// The built-in origins are served without any flag; the dev one only
@@ -1964,7 +1982,7 @@ mod devices {
                 let dial = tokio::spawn(TcpStream::connect(addr));
                 let (server, peer) = l.accept().await.unwrap();
                 let ws = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
-                let task = tokio::spawn(conn::serve_caller(ws, ctx, clients, id, who, exporter, au, None));
+                let task = tokio::spawn(conn::serve_caller(ws, ctx, clients, id, who, exporter, au, None, None));
                 (WebSocketStream::from_raw_socket(dial.await.unwrap().unwrap(), Role::Client, None).await, (task, peer))
             });
             let (task, peer) = task;
@@ -2101,7 +2119,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         };
         assert_eq!(dispatch::call(&stale, "get_changelog", &Args(Default::default())), Err(json!("denied")));
         // And its next handshake.
@@ -2179,7 +2200,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         };
         let enable = || Args(json!({"id": phone.id.as_str()}).as_object().cloned().unwrap());
         assert_eq!(dispatch::call(&stale, "get_changelog", &Args(Default::default())), Err(json!("denied")));
@@ -2281,7 +2305,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         });
         call.frames.note_term(901, "sa".into());
         call.frames.note_term(902, "sb".into());
@@ -2342,7 +2369,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         };
         call.frames.reconciled().store(1, Ordering::SeqCst);
         call.frames.note_term(903, "sa".into());
@@ -2379,7 +2409,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         });
         call.frames.note_shell(ShellHold { repo: a.clone(), slug: "(main)".into(), index: 0, gen: 7 });
         let _kill = e.clients.join(1, out, call.clone());
@@ -2440,7 +2473,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         };
         frames.reconciled().store(1, Ordering::SeqCst);
         // No `cols`: the body fails on its arguments before it reaches tmux.
@@ -3643,7 +3679,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         };
         let write = |cmd: &str, extra: Value| {
             let mut args = json!({"repo": a, "slug": "(main)", "index": 0, "data": [104, 105], "id": 905});
@@ -3777,7 +3816,10 @@ mod devices {
             pairing: e.clients.pairing(),
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         });
         let grant = authz::effective(&*e.reg, &call.caller);
         let mut args = Args(json!({"id": "job-1", "parent": "/x", "url": "https://example.com/r.git"}).as_object().cloned().unwrap());

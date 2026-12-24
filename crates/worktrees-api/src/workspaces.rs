@@ -17,6 +17,8 @@ use std::path::Path;
 use serde::Serialize;
 use worktrees_core::{registry, workspaces as store};
 
+use crate::declwatch::Announced;
+
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct WsProject {
     pub root: String,
@@ -143,13 +145,29 @@ fn states(f: &store::WorkspacesFile) -> serde_json::Value {
 /// Emit [`CHANGED`] on `ctx` after every write to `path`, for as long as the
 /// returned watch lives. Installed once, by `host::start` for the real file:
 /// the store's `edit_at` is the one place every writer shares, so no row
-/// emits it itself.
-pub fn emit_writes(ctx: &crate::Ctx, path: &Path) -> store::WriteWatch {
-    let ctx = ctx.clone();
+/// emits it itself. Another PROCESS's write (an MCP server's, the CLI's) is
+/// heard by the poll instead ([`emit_moved`]); `told` keeps the two from
+/// saying one write twice.
+pub fn emit_writes(ctx: &crate::Ctx, path: &Path, told: &Announced) -> store::WriteWatch {
+    let (ctx, told) = (ctx.clone(), told.clone());
     store::watch_writes(
         path,
-        std::sync::Arc::new(move |before, after| ctx.emit(CHANGED, serde_json::json!({ "before": states(before), "after": states(after) }))),
+        std::sync::Arc::new(move |before, after| {
+            told.set(after);
+            emit_changed(&ctx, before, after);
+        }),
     )
+}
+
+fn emit_changed(ctx: &crate::Ctx, before: &store::WorkspacesFile, after: &store::WorkspacesFile) {
+    ctx.emit(CHANGED, serde_json::json!({ "before": states(before), "after": states(after) }));
+}
+
+/// One poll tick: [`CHANGED`] for a write no observer here announced.
+pub fn emit_moved(ctx: &crate::Ctx, last: &mut Option<crate::declwatch::Stamp>, told: &Announced) {
+    if let Some((before, after)) = crate::declwatch::workspaces_moved(ctx.workspaces_file(), last, told) {
+        emit_changed(ctx, &before, &after);
+    }
 }
 
 fn paths() -> (std::path::PathBuf, std::path::PathBuf) {
@@ -281,7 +299,7 @@ mod tests {
         fs::write(&reg, r#"{"version":1,"projects":[{"root":"/r/a","name":"a"}]}"#).unwrap();
         let rec = std::sync::Arc::new(crate::tests::Recorder::default());
         let ctx = crate::Ctx::new(d.clone(), rec.clone());
-        let watch = emit_writes(&ctx, &ws);
+        let watch = emit_writes(&ctx, &ws, &Announced::default());
         let id = create_in(&ws, &reg, "One").unwrap().workspaces[0].id.clone();
         set_projects_in(&ws, &reg, &id, &["/r/a".into()]).unwrap();
         rename_in(&ws, &reg, &id, "One").unwrap();

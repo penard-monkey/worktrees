@@ -56,6 +56,10 @@ pub struct Starter {
     /// (`idea:<idea>/<conv>`). `place` is then the conversation's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idea: Option<String>,
+    /// Set when the starter is a client of the MCP endpoint: its bus address
+    /// (`client:mcp/<name>`). `place` is then its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
     /// The place it names is gone (removed, or its slug now belongs to a
     /// place made later). Never set for another project's starter, which this
     /// snapshot cannot see.
@@ -235,6 +239,7 @@ impl<'a> Index<'a> {
             project: l.project.clone(),
             chat: l.chat.clone(),
             idea: l.idea.clone(),
+            client: l.client.clone(),
             removed: l.project.is_none() && l.conversation().is_none() && !self.names_live_place(slug, l),
         });
         // All three rules: a link a loop voids is not shown, or a header would
@@ -247,7 +252,7 @@ impl<'a> Index<'a> {
             handed_to: holding(d.and_then(|d| d.handed_to.as_ref()), Self::raw_up),
             parent: self.parent(slug),
             up: self.up(slug),
-            // A chat or an idea conversation that started this place takes
+            // A chat, an idea conversation or a client that started this place takes
             // its reports while `live` says it does (the MCP `report`'s own
             // rule), so the two agree.
             reports_to: (slug != MAIN).then(|| match d.and_then(|d| d.started_by.as_ref()).and_then(|l| l.conversation()) {
@@ -359,11 +364,19 @@ pub fn cut_foreign_starter(place: &mut serde_json::Value) {
     for ptr in ["/lineage/starter", "/declared/started_by"] {
         if let Some(v) = place.pointer_mut(ptr) {
             // A chat starter names a workspace, which such a caller may not
-            // see either; an idea starter names an idea of the user's.
-            if ["project", "chat", "idea"].iter().any(|k| v.get(*k).is_some_and(|p| !p.is_null())) {
+            // see either; an idea starter names an idea of the user's, and a client
+            // starter another of the user's clients.
+            if ["project", "chat", "idea", "client"].iter().any(|k| v.get(*k).is_some_and(|p| !p.is_null())) {
                 let at = v.get("at").cloned().unwrap_or(serde_json::Value::Null);
                 *v = serde_json::json!({ "at": at, "elsewhere": true });
             }
+        }
+    }
+    // Where its reports go is that same starter by its address. A slug has no
+    // `/`, so a place of the row's own project is never cut.
+    for ptr in ["/lineage/reports_to", "/unreported_finish/reports_to"] {
+        if let Some(v) = place.pointer_mut(ptr).filter(|v| v.as_str().is_some_and(|s| s.contains('/'))) {
+            *v = serde_json::json!("its starter");
         }
     }
 }
@@ -739,6 +752,31 @@ mod tests {
         let idea = "idea:01JC90A1000000000000000000/01JC90A1000000000000000001";
         let mut row = serde_json::json!({ "lineage": { "starter": { "place": "01JC90A1000000000000000001", "at": 5, "idea": idea } }, "declared": { "started_by": { "place": "01JC90A1000000000000000001", "at": 5, "idea": idea } } });
         cut_foreign_starter(&mut row);
+        assert_eq!(row["lineage"]["starter"], serde_json::json!({ "at": 5, "elsewhere": true }));
+        assert_eq!(row["declared"]["started_by"], serde_json::json!({ "at": 5, "elsewhere": true }));
+    }
+
+    /// A place a client of the MCP endpoint started: shown with it, never
+    /// nested, reporting to it while it is connected, and cut for a caller
+    /// that may not see the user's other clients.
+    #[test]
+    fn a_client_starter_takes_reports_while_connected_and_is_cut() {
+        let client = "client:mcp/duet";
+        let mut decl = BTreeMap::new();
+        // A place of the client's own name is not its starter.
+        decl.insert("kid".to_string(), Declared { started_by: Some(Link { client: Some(client.into()), ..Link::to("duet", 5) }), ..Default::default() });
+        let i = Index::new([("kid", Some(1)), ("duet", Some(1))], &decl);
+        let l = i.lineage("kid", &|s| s == client);
+        assert_eq!(l.reports_to.as_deref(), Some(client));
+        let s = l.starter.clone().unwrap();
+        assert_eq!((s.client.as_deref(), s.removed), (Some(client), false));
+        assert!(l.parent.is_none() && l.up.is_none());
+        assert!(i.lineage("duet", &|_| false).started.is_empty());
+        assert_eq!(i.lineage("kid", &|_| false).reports_to.as_deref(), Some(MAIN), "not connected: (main)");
+        let mut row = serde_json::json!({ "lineage": l, "declared": { "started_by": { "place": "duet", "at": 5, "client": client } }, "unreported_finish": { "reports_to": client } });
+        cut_foreign_starter(&mut row);
+        assert!(!row.to_string().contains("client:mcp"), "its address is on no field: {row}");
+        assert_eq!(row["unreported_finish"]["reports_to"], "its starter");
         assert_eq!(row["lineage"]["starter"], serde_json::json!({ "at": 5, "elsewhere": true }));
         assert_eq!(row["declared"]["started_by"], serde_json::json!({ "at": 5, "elsewhere": true }));
     }

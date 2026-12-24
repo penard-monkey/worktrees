@@ -152,12 +152,13 @@ pub fn start(ctx: Ctx, hooks: Hooks) -> std::thread::JoinHandle<()> {
     // `workspaces:changed` on every write of the workspaces file, for the
     // life of the poll, which is the life of the engine. The engine's own
     // file (`Ctx::workspaces_file`), which a test's engine moves.
-    let ws_watch = crate::workspaces::emit_writes(&ctx, ctx.workspaces_file());
+    let ws_told = crate::declwatch::Announced::default();
+    let ws_watch = crate::workspaces::emit_writes(&ctx, ctx.workspaces_file(), &ws_told);
     std::thread::Builder::new()
         .name("engine-poll".into())
         .spawn(move || {
             let _ws_watch = ws_watch;
-            poll(ctx, hooks)
+            poll(ctx, hooks, ws_told)
         })
         .expect("could not spawn the engine's poll thread")
 }
@@ -171,7 +172,7 @@ pub fn start(ctx: Ctx, hooks: Hooks) -> std::thread::JoinHandle<()> {
 ///
 /// Ported from the desktop app's `run()` without behavioural change; every
 /// comment that explains a beat travelled with it.
-fn poll(pollctx: Ctx, hooks: Hooks) {
+fn poll(pollctx: Ctx, hooks: Hooks, ws_told: crate::declwatch::Announced) {
     // Claude's real working state — read from ~/.claude/sessions/<pid>.json
     // probes (see claude_activity), keyed by worktree path. Replaces the old
     // tmux #{session_activity} signal, which tracked CLIENT attach/keypress,
@@ -183,6 +184,7 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     let mut wakes = crate::workspacewake::Wakes::default();
     let mut idea_wakes = crate::ideawake::IdeaWakes::default();
     let mut main_wakes = crate::mainwake::MainWakes::default();
+    let mut client_finishes = crate::clientfinish::Told::default();
     let mut switches_seen = std::collections::HashSet::new();
     let started_at = worktrees_core::sysclock::now_epoch();
     let mut last_models: Option<Vec<(i32, Option<String>)>> = None;
@@ -238,6 +240,9 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
     // tick, and a commit after a quiet minute (`memory::tick`).
     let mut memory_watch = crate::memory::MemoryWatch::default();
     let mut requests_watch = crate::projectrequests::Watch::default();
+    // What an MCP server or the CLI wrote that the nav shows (`declwatch`).
+    let mut decl_watch = crate::declwatch::DeclWatch::default();
+    let mut ws_stamp = None;
     // One `Ctx` for the thread's whole life, and the registries out of it: the
     // dot poll is the hottest reader of both and must not re-resolve them 20
     // times a minute.
@@ -397,7 +402,9 @@ fn poll(pollctx: Ctx, hooks: Hooks) {
                 lanes_moved |= watch.lane_moved(root);
             }
         }
-        if lanes_moved {
+        client_finishes.tick(&roots.iter().filter_map(|r| watch.lane_view(r)).map(|(p, f)| (p.main_root, f)).collect::<Vec<_>>());
+        crate::workspaces::emit_moved(&pollctx, &mut ws_stamp, &ws_told);
+        if decl_watch.moved(&roots, &worktrees_core::registry::path()) || lanes_moved {
             pollctx.emit("places:changed", serde_json::Value::Null);
         }
         let ((busy, waiting, models), idea_sessions, chats) = claude_activity(watch, &mut panes, &fp);

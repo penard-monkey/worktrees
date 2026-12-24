@@ -110,7 +110,7 @@ pub const PREAUTH_BYTES: usize = 512;
 pub const MAX_MESSAGE: usize = 16 << 20;
 
 /// The frame codec's read buffer, per connection (`WebSocketConfig`).
-const READ_BUFFER: usize = 8 * 1024;
+pub(super) const READ_BUFFER: usize = 8 * 1024;
 
 /// hyper's buffer for the HTTP request, before any upgrade (its default is
 /// ~400 KiB). Cookies are per host, not per port, so a browser may send those
@@ -277,6 +277,10 @@ pub struct Clients {
     /// Remote access, for the console's rows (`remote_*`). Weak: remote
     /// access holds this client set, not the other way round.
     remote: std::sync::OnceLock<std::sync::Weak<RemoteAccess>>,
+    /// Web access, for the console's rows (`web_*`). Weak, as `remote`.
+    web: std::sync::OnceLock<std::sync::Weak<super::web::WebAccess>>,
+    /// The MCP endpoint, for the console's rows (`remote_mcp_*`). Weak too.
+    mcp: std::sync::OnceLock<std::sync::Weak<super::mcphttp::access::McpAccess>>,
     /// Notifications, one service per serve (`serve::push`).
     push: std::sync::OnceLock<Arc<super::push::Push>>,
 }
@@ -308,6 +312,8 @@ impl Clients {
             ready: Default::default(),
             next_id: AtomicU64::new(1),
             remote: Default::default(),
+            web: Default::default(),
+            mcp: Default::default(),
             push: Default::default(),
         }
     }
@@ -326,6 +332,8 @@ impl Clients {
             ready: Default::default(),
             next_id: AtomicU64::new(1),
             remote: Default::default(),
+            web: Default::default(),
+            mcp: Default::default(),
             push: Default::default(),
         }
     }
@@ -344,12 +352,52 @@ impl Clients {
     pub fn remote(&self) -> Option<Arc<RemoteAccess>> {
         self.remote.get().and_then(std::sync::Weak::upgrade)
     }
+    /// Web access, once serve has made it (`mod::start_with`).
+    pub fn set_web(&self, w: &Arc<super::web::WebAccess>) {
+        let _ = self.web.set(Arc::downgrade(w));
+    }
+    pub fn web(&self) -> Option<Arc<super::web::WebAccess>> {
+        self.web.get().and_then(std::sync::Weak::upgrade)
+    }
+    /// The MCP endpoint, once serve has made it (`mod::start_with`).
+    pub fn set_mcp(&self, m: &Arc<super::mcphttp::access::McpAccess>) {
+        let _ = self.mcp.set(Arc::downgrade(m));
+    }
+    pub fn mcp(&self) -> Option<Arc<super::mcphttp::access::McpAccess>> {
+        self.mcp.get().and_then(std::sync::Weak::upgrade)
+    }
     /// Notifications, once serve has made them (`mod::start_with`).
     pub fn set_push(&self, p: Arc<super::push::Push>) {
         let _ = self.push.set(p);
     }
     pub fn push(&self) -> Option<Arc<super::push::Push>> {
         self.push.get().cloned()
+    }
+    /// A [`Call`] for a request that has no socket (the MCP endpoint): this
+    /// set's world and flights, and the grants of the caller's OWN registry.
+    /// It is handed none of the console's (remote access, web access, push),
+    /// and its outbox has no reader: such a caller holds no stream.
+    pub(super) fn call_without_socket(&self, ctx: &Ctx, caller: &Caller, registry: Arc<dyn Registry>) -> Call {
+        let (outbox, _) = Outbox::new(0, 0, std::time::Duration::ZERO);
+        Call {
+            ctx: ctx.clone(),
+            frames: Frames::with_exporter(outbox, None),
+            caller: caller.clone(),
+            registry,
+            world: self.world.clone(),
+            devices: self.devices(),
+            pairing: self.pairing(),
+            flights: self.flights.clone(),
+            remote: None,
+            web: None,
+            mcp: None,
+            push: None,
+            client: true,
+        }
+    }
+    /// What such a caller spends from: the budget both listeners' do.
+    pub(super) fn account(&self, id: u64, caller: &Caller, au: Arc<ConnAudit>) -> Option<budget::Account> {
+        self.budget.open(id, caller, Some(au))
     }
     /// A fresh id for a connection on either listener.
     pub fn next_id(&self) -> u64 {
@@ -1039,6 +1087,13 @@ fn handshake(mut req: Request<Incoming>, shared: Arc<Shared>, slot: Arc<Slot>, p
         Refused(why)
     };
     let h = req.headers();
+    // A request a proxy forwarded (Tailscale Serve pointed at this port by
+    // mistake, instead of web access's own listener) is refused loudly: the
+    // loopback socket's only guard is serve.json's token, which no proxy has,
+    // and a tailnet peer must never reach it (docs/proposals/web-edition.md §1.7).
+    if policy::proxied(|n| h.contains_key(n)) {
+        return Err(refuse("proxied"));
+    }
     let host = one_header(h, HOST).map_err(|e| refuse(e.0))?;
     if !policy::host_ok(host.as_deref(), shared.port) {
         return Err(refuse("host"));
@@ -1233,7 +1288,7 @@ async fn session(mut ws: Ws, shared: Arc<Shared>, id: u64, origin: String, slot:
     // Every audit record the connection writes names it (§5.1).
     let caller = shared.caller();
     let au = Arc::new(ConnAudit::new(shared.audit.clone(), id, peer, caller.clone()));
-    serve_caller(ws, shared.ctx.clone(), shared.clients.clone(), id, caller, None, au, None).await;
+    serve_caller(ws, shared.ctx.clone(), shared.clients.clone(), id, caller, None, au, None, None).await;
 }
 
 /// A remote connection's keepalive and lifetime (Phase 2 §4.2, §6): a ping
@@ -1257,6 +1312,23 @@ pub struct RemoteSession {
     pub bind_open: Arc<AtomicBool>,
 }
 
+/// What a web session's socket has that loopback's does not
+/// (`serve/web/`): its passkey session, asked before each request and on a
+/// timer. Everything else about the socket is the console's.
+pub(super) trait WebConn: Send + Sync {
+    /// Before each request, after it is parsed and before anything runs:
+    /// `Err` is the refusal to answer it with (a step-up the row needs, or a
+    /// session that ended).
+    fn admit(&self, cmd: &str) -> Result<(), Value>;
+    /// On [`WEB_CHECK`]: `Some(why)` when the socket must close (the session
+    /// expired, was signed out or its passkey removed, or web access went
+    /// off).
+    fn gone(&self) -> Option<&'static str>;
+}
+
+/// How often a web socket asks whether its session still lives.
+pub(super) const WEB_CHECK: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// An authenticated connection's life, whoever accepted it: requests until
 /// the client goes or its device is revoked or disabled (§2.5). `caller` is
 /// the listener's, fixed here for the life of the socket — the console for
@@ -1279,6 +1351,7 @@ pub(super) async fn serve_caller<S>(
     stepup_exporter: Option<[u8; 32]>,
     au: Arc<ConnAudit>,
     remote: Option<RemoteSession>,
+    web: Option<Arc<dyn WebConn>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -1321,7 +1394,10 @@ pub(super) async fn serve_caller<S>(
         pairing: clients.pairing(),
         flights: clients.flights.clone(),
         remote: clients.remote(),
+        web: clients.web(),
+        mcp: clients.mcp(),
         push: clients.push(),
+        client: false,
     });
     frames.reconciled().store(call.registry.generation(), Ordering::SeqCst);
     let kill = clients.join(id, outbox.clone(), call.clone());
@@ -1334,7 +1410,7 @@ pub(super) async fn serve_caller<S>(
     let live = remote.as_ref().map(|r| r.live);
     let born = tokio::time::Instant::now();
     let mut heard = born;
-    let mut next_ping = live.map(|l| born + l.ping_every);
+    let mut next_ping = live.map(|l| born + l.ping_every).or(web.as_ref().map(|_| born + WEB_CHECK));
     while !killed {
         let next = std::pin::pin!(stream.next());
         let stop = std::pin::pin!(kill.notified());
@@ -1361,6 +1437,16 @@ pub(super) async fn serve_caller<S>(
             }
             // A remote session's keepalive and lifetime (§4.2, §6).
             Either::Right((Either::Right((Either::Right(_), _)), _)) => {
+                if let Some(w) = &web {
+                    if let Some(why) = w.gone() {
+                        info(&format!("serve: web client {id}: {why}; closing"));
+                        let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Policy, reason: why.into() })));
+                        killed = true;
+                        break;
+                    }
+                    next_ping = Some(tokio::time::Instant::now() + WEB_CHECK);
+                    continue;
+                }
                 let Some(l) = live else { continue };
                 let now = tokio::time::Instant::now();
                 let why = if now.duration_since(born) >= l.lifetime {
@@ -1422,6 +1508,13 @@ pub(super) async fn serve_caller<S>(
                 // refusal lines and audit records it can make serve write.
                 // Step-up and the object checks need what the resolver finds,
                 // so they run in the job, under the request's slot.
+                // A web session's own gate first: its step-up, its session.
+                if let Some(w) = &web {
+                    if let Err(e) = w.admit(&cmd) {
+                        let _ = outbox.push(wire::reply_err(&rid, e));
+                        continue;
+                    }
+                }
                 if let Some(r) = precheck_of(&call.caller, &*call.registry, &cmd, &args, &au.request(), || account.charge()) {
                     let _ = outbox.push(match r {
                         Ok(v) => wire::reply_ok(&rid, v),
@@ -1595,6 +1688,15 @@ pub(super) fn answer(call: &Call, au: &ConnAudit, id: &Value, cmd: &str, args: &
 }
 
 fn answer_now(call: &Call, au: &ConnAudit, id: &Value, cmd: &str, args: &Args) -> String {
+    match run(call, au, cmd, args) {
+        Ok(v) => wire::reply_ok(id, v),
+        Err(e) => wire::reply_err(id, e),
+    }
+}
+
+/// One row, run for `call`'s caller and recorded in `au`. A body that panics
+/// is logged and answered `internal error`.
+pub(super) fn run(call: &Call, au: &ConnAudit, cmd: &str, args: &Args) -> Result<Value, Value> {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     let seen = au.request();
     let r = catch_unwind(AssertUnwindSafe(|| {
@@ -1614,11 +1716,10 @@ fn answer_now(call: &Call, au: &ConnAudit, id: &Value, cmd: &str, args: &Args) -
     };
     let _ = catch_unwind(AssertUnwindSafe(|| seen.finish(outcome)));
     match r {
-        Ok(Ok(v)) => wire::reply_ok(id, v),
-        Ok(Err(e)) => wire::reply_err(id, e),
+        Ok(r) => r,
         Err(p) => {
             error(&format!("serve: {cmd} panicked: {}; answered {:?}", worktrees_api::log::panic_text(&*p), wire::INTERNAL_ERROR));
-            wire::reply_err(id, Value::from(wire::INTERNAL_ERROR))
+            Err(Value::from(wire::INTERNAL_ERROR))
         }
     }
 }

@@ -2252,3 +2252,73 @@ fn a_new_projects_first_commit_is_by_the_identity_the_client_names() {
     assert_eq!(std::fs::read(&global).unwrap(), before, "the global config is never written");
     assert_eq!(sb.terminate().code(), Some(0));
 }
+
+/// A `tailscale` in `dir` that keeps its one mapping in `dir/map`. Written by
+/// a child, as [`fake_chat_claude`] is.
+fn fake_tailscale(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let d = dir.display();
+    let body = format!(
+        "#!/bin/sh\ncase \"$*\" in\n\
+         'status --json') echo '{{\"BackendState\":\"Running\",\"CertDomains\":[\"fake.tail0.ts.net\"],\"Self\":{{\"DNSName\":\"fake.tail0.ts.net.\",\"TailscaleIPs\":[]}}}}';;\n\
+         'serve status --json') cat '{d}/map' 2>/dev/null || echo '{{}}';;\n\
+         *' off') rm -f '{d}/map';;\n\
+         'serve --bg --https='*) p=${{3#--https=}}; printf '{{\"Web\":{{\"fake.tail0.ts.net:%s\":{{\"Handlers\":{{\"/\":{{\"Proxy\":\"%s\"}}}}}}}}}}' \"$p\" \"$4\" > '{d}/map';;\n\
+         *) echo \"no such: $*\" >&2; exit 1;;\nesac\n"
+    );
+    let mut c = Command::new("sh").arg("-c").arg("cat > \"$1\" && chmod 755 \"$1\"").arg("sh").arg(dir.join("tailscale")).stdin(Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+    assert!(c.wait().unwrap().success());
+}
+
+/// Remote MCP through the binary: `worktrees serve mcp` turns it on in the
+/// running serve, a stop takes its mapping down, and the next start, with
+/// nobody asking, maps it again on the same port.
+#[test]
+fn remote_mcp_is_turned_on_by_the_cli_and_comes_back_with_serve() {
+    let mut sb = Sandbox::new("mcp");
+    let fake = sb.root.join("fake");
+    fake_tailscale(&fake);
+    // serve puts the login shell's PATH first (`fixup_gui_path`).
+    std::fs::write(sb.root.join("home/.profile"), format!("PATH=\"{}:$PATH\"; export PATH\n", fake.display())).unwrap();
+    sb.launch(&[]);
+    let cfg = sb.cfg();
+    let cli = |args: &[&str]| {
+        let o = Command::new(bin()).args(["serve"]).args(args).arg("--config-dir").arg(&cfg).stdin(Stdio::null()).output().unwrap();
+        (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+    };
+    // Never this machine's own Tailscale: nothing is turned on unless the
+    // fake is the one that answers.
+    let (_, st) = cli(&["web", "status"]);
+    assert!(st.contains("fake.tail0.ts.net"), "serve found another tailscale: {st}");
+    let map = || std::fs::read_to_string(fake.join("map")).unwrap_or_default();
+
+    assert!(cli(&["mcp"]).1.contains("remote MCP: off") && map().is_empty());
+    assert!(!cli(&["mcp", "on"]).0, "how far it reaches must be said");
+    assert!(cli(&["mcp", "connect", "Duet"]).1.contains("not on"));
+    let (ok, out) = cli(&["mcp", "on", "--tailnet"]);
+    assert!(ok && out.contains("https://fake.tail0.ts.net/mcp (this tailnet only)"), "{out}");
+    let on = map();
+    let port: u16 = on.split("127.0.0.1:").nth(1).and_then(|s| s.split('"').next()).unwrap().parse().unwrap();
+    let get = |path: &str| {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: fake.tail0.ts.net\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let mut b = String::new();
+        s.read_to_string(&mut b).unwrap();
+        b
+    };
+    assert!(get("/.well-known/oauth-protected-resource/mcp").contains("\"resource\":\"https://fake.tail0.ts.net/mcp\""));
+    assert!(get("/").starts_with("HTTP/1.1 404"), "nothing of the app is there");
+    let (ok, out) = cli(&["mcp", "connect", "Duet"]);
+    assert!(!ok && out.contains("passkey"), "{out}");
+
+    assert!(sb.terminate().success());
+    assert!(map().is_empty(), "a stopped serve left its mapping: {}", map());
+    sb.launch(&[]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while map() != on {
+        assert!(Instant::now() < deadline, "it did not come back: {:?}", map());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(cli(&["mcp", "off"]).1.contains("remote MCP: off") && map().is_empty());
+}

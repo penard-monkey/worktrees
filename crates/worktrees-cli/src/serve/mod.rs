@@ -27,6 +27,9 @@ mod dispatch;
 mod flight;
 mod history;
 mod identity;
+// Nothing starts it yet (its module note), so nothing in a release names it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod mcphttp;
 mod netwatch;
 mod pairing;
 mod policy;
@@ -41,6 +44,7 @@ mod shares;
 mod sharethread;
 mod stepup;
 mod tls;
+mod web;
 mod wire;
 
 use std::io::Write;
@@ -62,6 +66,8 @@ usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... 
   --port N              listen on 127.0.0.1:N (default: an ephemeral port)
   --allow-origin ORIGIN also accept this Origin (DEV ONLY; repeatable; a flag,
                         never a config key, so a dev entry cannot ship)
+  --web-root DIR        the app's built frontend, served by web access
+                        (`worktrees serve web --help`; else WORKTREES_WEB_ROOT)
   --owner app           the desktop app started this serve and stops it when it
                         quits; recorded in serve.json so an app relaunched after
                         a crash adopts it instead of leaving it running unseen
@@ -82,6 +88,9 @@ pub struct Opts {
     /// CLI, the dev stack — means nobody: a client that finds it uses it and
     /// never signals it.
     pub owner: Option<String>,
+    /// The app's built frontend for the web listener (`web/`); else
+    /// `WORKTREES_WEB_ROOT`.
+    pub web_root: Option<PathBuf>,
 }
 
 /// The owners `--owner` takes. One today: the desktop app, which SIGTERMs a
@@ -90,7 +99,7 @@ pub struct Opts {
 pub const OWNERS: &[&str] = &["app"];
 
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
-    let mut o = Opts { config_dir: worktrees_api::hostenv::default_config_dir(), port: 0, allow_origin: Vec::new(), owner: None };
+    let mut o = Opts { config_dir: worktrees_api::hostenv::default_config_dir(), port: 0, allow_origin: Vec::new(), owner: None, web_root: None };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -109,6 +118,10 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
                     return Err(format!("--owner {v:?}: the only owner is {}", OWNERS.join(", ")));
                 }
                 o.owner = Some(v.clone());
+            }
+            "--web-root" => {
+                let v = it.next().ok_or("--web-root needs a directory")?;
+                o.web_root = Some(PathBuf::from(v));
             }
             "--allow-origin" => {
                 let v = it.next().ok_or("--allow-origin needs an origin")?;
@@ -262,6 +275,12 @@ pub struct Running {
     /// Remote access (Phase 2 §4.1): off unless `serve-remote.json` says
     /// otherwise; `None` with a caller's own registry, as `devices`.
     pub remote: Option<Arc<remote::RemoteAccess>>,
+    /// Web access (`web/`): off unless `serve-web.json` says otherwise;
+    /// `None` with a caller's own registry, as `devices`.
+    pub web: Option<Arc<web::WebAccess>>,
+    /// The MCP endpoint (`mcphttp/`): off unless `serve-mcp.json` says
+    /// otherwise; `None` with a caller's own registry, as `devices`.
+    pub mcp: Option<Arc<mcphttp::access::McpAccess>>,
 }
 
 impl Running {
@@ -308,8 +327,23 @@ pub fn start_with(config_dir: PathBuf, port: u16, allow_origin: Vec<String>, lim
     let p = push::Push::new(Some(running.ctx.config_dir.clone()), store, devices.clone(), deps, Some(tokio::runtime::Handle::current()));
     p.spawn();
     running.clients.set_push(p);
+    // Web access (`web/`): its rows, now; its listener only once `boot` finds
+    // `serve-web.json` on, or the console turns it on.
+    let tailnet: Arc<dyn web::tailscale::Tailnet> = Arc::new(web::tailscale::Cli::find());
+    let w = web::WebAccess::new(running.ctx.config_dir.clone(), running.ctx.clone(), running.clients.clone(), running.listener.audit(), tailnet.clone(), tokio::runtime::Handle::current());
+    running.clients.set_web(&w);
+    // The MCP endpoint: its rows, now; its listener as web access's.
+    let dir = running.ctx.config_dir.clone();
+    let book = Arc::new(mcphttp::book::Book::open(&dir));
+    let names = book.clone();
+    devices.name_clients(Box::new(move |id| names.list().into_iter().find(|r| &r.id == id).map(|r| r.name)));
+    let host = mcphttp::Host::new(running.ctx.clone(), running.clients.clone(), running.listener.audit(), book, w.keys(), worktrees_core::registry::path());
+    let m = mcphttp::access::McpAccess::new(dir, Arc::new(host), tailnet, tokio::runtime::Handle::current());
+    running.clients.set_mcp(&m);
+    running.mcp = Some(m);
     running.devices = Some(devices);
     running.remote = Some(r);
+    running.web = Some(w);
     Ok(running)
 }
 
@@ -335,7 +369,7 @@ pub fn start_in(
     let ctx = Ctx::new(config_dir, Arc::new(conn::Broadcast(clients.clone())));
     let token = servefile::new_token();
     let listener = conn::start(ctx.clone(), token.clone(), port, allow_origin, clients.clone(), limits)?;
-    Ok(Running { ctx, token, listener, clients, devices: None, remote: None })
+    Ok(Running { ctx, token, listener, clients, devices: None, remote: None, web: None, mcp: None })
 }
 
 // ── device expiry ────────────────────────────────────────────────────────────
@@ -564,6 +598,19 @@ pub fn cmd_serve(args: &[String]) -> i32 {
             r.start_watch();
             let _ = tokio::task::spawn_blocking(move || r.tick()).await;
         }
+        // Web access, if `serve-web.json` turned it on: maps Tailscale Serve
+        // to its listener, or keeps trying while tailscale is not up.
+        if let Some(w) = running.web.clone() {
+            let root = web::web_root_from(opts.web_root.as_deref());
+            if opts.web_root.is_some() && root.is_none() {
+                worktrees_api::log::warn("serve: --web-root has no index.html; web access will say it has no frontend");
+            }
+            w.set_web_root(root);
+            w.boot();
+        }
+        if let Some(m) = &running.mcp {
+            m.boot();
+        }
         let file = servefile::path(&opts.config_dir);
         worktrees_api::log::info(&format!(
             "serve: listening on 127.0.0.1:{} serve.json={} origins=+{}",
@@ -597,6 +644,12 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         }
         if let Some(r) = &running.remote {
             r.shutdown();
+        }
+        if let Some(m) = &running.mcp {
+            m.shutdown();
+        }
+        if let Some(w) = &running.web {
+            w.shutdown();
         }
         running.listener.stop();
         host::stop(&running.ctx);
@@ -639,6 +692,8 @@ fn signals() -> std::io::Result<Arc<tokio::sync::Notify>> {
     Ok(n)
 }
 
+#[cfg(test)]
+mod mcp_coverage;
 #[cfg(test)]
 mod tests;
 

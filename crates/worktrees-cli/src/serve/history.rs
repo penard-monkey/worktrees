@@ -71,6 +71,8 @@ pub struct Index {
     spans: Vec<Vec<(u64, u64)>>,
     /// The turn each call id is in.
     calls: HashMap<String, usize>,
+    /// Each turn by its id, a client's cursor ([`before`]).
+    ids: HashMap<String, usize>,
     /// Bytes read so far: every complete line before this is indexed.
     built_to: u64,
     /// The file it was read from (device, inode).
@@ -85,7 +87,7 @@ pub struct Index {
 
 impl Index {
     fn new(harness: &str, file: (u64, u64)) -> Option<Index> {
-        Some(Index { indexer: turns::Indexer::new(harness)?, spans: Vec::new(), calls: HashMap::new(), built_to: 0, file, index_bytes: 0, skipping: false })
+        Some(Index { indexer: turns::Indexer::new(harness)?, spans: Vec::new(), calls: HashMap::new(), ids: HashMap::new(), built_to: 0, file, index_bytes: 0, skipping: false })
     }
 
     /// Read `f` from where the index stopped to `len`, complete lines only:
@@ -149,6 +151,7 @@ impl Index {
         for (id, turn) in self.indexer.take_calls() {
             self.calls.insert(id, turn);
         }
+        self.ids.extend(self.indexer.take_ids());
     }
 
     /// Turns whose first byte is below `limit`.
@@ -226,6 +229,14 @@ impl Indexes {
             .map(|b| (b.harness.as_str(), b.transcript.as_path()))
             .collect();
         self.map.lock().unwrap().retain(|(c, h, p), _| c != config || named.iter().any(|(nh, np)| nh == h && np == p));
+    }
+
+    /// Start over once `max` transcripts are held.
+    fn trim(&self, max: usize) {
+        let mut map = self.map.lock().unwrap();
+        if map.len() > max {
+            map.clear();
+        }
     }
 
     #[cfg(test)]
@@ -339,6 +350,28 @@ pub(crate) fn turns_at(config: &Path, b: &Binding, seq: usize) -> Result<Vec<tur
     }
     let lines = ix.lines(&f, seq, to)?;
     Ok(turns::history_turns(&b.harness, &lines, turns::TURN_TEXT_MAX).into_iter().map(|(t, _)| t).collect())
+}
+
+/// Transcripts a client's paging keeps indexed at once: past it they start
+/// over, an index being offsets that a read builds again.
+const PAGED_MAX: usize = 16;
+
+/// Up to `want` turns older than turn `id` of a LIVE session's `transcript`,
+/// newest first, and whether older ones are left. With `itself`, turn `id` and
+/// no other. `None`: the transcript has no such turn. A message Claude gave
+/// back unanswered (`turns::claude`) is still a turn here.
+pub(crate) fn before(indexes: &Indexes, harness: &str, transcript: &Path, id: &str, want: usize, itself: bool) -> Result<Option<(Vec<turns::Turn>, bool)>, String> {
+    indexes.trim(PAGED_MAX);
+    let (ix, f, to) = indexes.read_to(Path::new(""), harness, transcript, None)?;
+    let ix = ix.lock().unwrap();
+    let Some(&at) = ix.ids.get(id) else { return Ok(None) };
+    let (from, hi) = if itself { (at, at + 1) } else { (at.saturating_sub(want), at) };
+    let mut out = Vec::new();
+    for i in (from..hi).rev() {
+        let lines = ix.lines(&f, i, to)?;
+        out.extend(turns::history_turns(harness, &lines, turns::TURN_TEXT_MAX).into_iter().rev().map(|(t, _)| t));
+    }
+    Ok(Some((out, from > 0)))
 }
 
 /// A call id this shared session does not hold below its limit.

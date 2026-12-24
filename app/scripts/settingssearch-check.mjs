@@ -69,12 +69,12 @@ const sheetOrder = M.PAGES.flatMap((p) => M.SECTIONS.filter((s) => s.page === p.
   eq(find("server", all).map((h) => [h.id, h.rank]),
     [["mcp-server", "word"], ["codex-mcp", "word"], ["pi-mcp", "word"], ["kimi-mcp", "word"], ["connections", "synonym"]],
     "\"server\": label words, then the synonym");
-  // synonym > page/group label: three sections carry a keyword starting
+  // the label that starts with it; then synonym > page/group label: three sections carry a keyword starting
   // "remote" (Git's "refresh remotes" among them, in sheet order first); Paired
   // devices and Guests only live in Remote access › Remote.
   eq(find("remote", all).map((h) => [h.id, h.rank]),
-    [["auto-fetch", "synonym"], ["this-window-drives", "synonym"], ["remote-access", "synonym"], ["join-host", "context"], ["devices", "context"], ["guests", "context"]],
-    "\"remote\": synonyms, then the page's other section");
+    [["remote-mcp", "name"], ["auto-fetch", "synonym"], ["this-window-drives", "synonym"], ["remote-access", "synonym"], ["join-host", "context"], ["web-access", "context"], ["devices", "context"], ["guests", "context"]],
+    "\"remote\": the label, synonyms, then the page's other section");
   // context > substring: "keyboard" holds "board" mid-word only.
   eq(find("board", all).map((h) => [h.id, h.rank]), [["shortcuts", "substring"]], "\"board\": a substring, last");
   // words spread over the label and the page.

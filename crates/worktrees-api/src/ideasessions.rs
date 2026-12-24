@@ -195,6 +195,12 @@ pub fn close_all(ctx: &Ctx, id: &str) {
 
 // ── the chat: the agent rows' bodies on the conversation ────────────────────
 
+/// The conversation's transcript, for a client that reads further back than a
+/// row.
+pub fn conversation_log(ctx: &Ctx, id: &str, conv: &str) -> Result<agents::DeskLog, String> {
+    Ok(agents::desk_log(&locus(ctx, id, conv)?, vec![sessions::start_opener(id, conv)]))
+}
+
 pub fn idea_turns(ctx: &Ctx, id: String, conv: String, n: Option<u32>) -> Result<Value, String> {
     agents::turns_at(ctx, &locus(ctx, &id, &conv)?, None, n, &[sessions::start_opener(&id, &conv)])
 }

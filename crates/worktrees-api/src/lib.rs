@@ -57,6 +57,7 @@ pub mod agents;
 pub mod autoclean;
 pub mod argv;
 pub mod config;
+pub mod declwatch;
 pub mod digest;
 pub mod disk;
 pub mod docserver;
@@ -83,6 +84,7 @@ pub mod watch;
 pub mod workspace;
 pub mod workspacechats;
 pub mod workspacefolds;
+pub mod clientfinish;
 pub mod ideawake;
 pub mod mainwake;
 pub mod workspacewake;
@@ -190,6 +192,9 @@ pub struct Ctx {
     /// device's launch narrows to — Server Edition Phase 2, §7.3, §7.5).
     /// `None` is the engine's own work. Set only through [`Ctx::acting_for`].
     acting: Arc<Option<worktrees_core::store::LaunchedBy>>,
+    /// What starts the places this call makes: a client of serve's MCP
+    /// endpoint, or nobody. Set only through [`Ctx::started_from`].
+    starter: worktrees_core::ui::StartedFrom,
     /// The ideas folder this engine serves (`worktrees_core::ideas::dir()` at
     /// start, so `WORKTREES_IDEAS_DIR` moves it for a spawned engine). A test
     /// that runs the engine in-process moves it with [`Ctx::with_ideas_dir`],
@@ -228,6 +233,7 @@ impl Ctx {
             caps: worktrees_core::authz::Caps::ALL,
             console: true,
             acting: Arc::new(None),
+            starter: Default::default(),
             ideas_dir: Arc::new(worktrees_core::ideas::dir()),
             workspaces_dir: Arc::new(worktrees_core::wsfolder::root()),
             folds: Arc::new(workspacefolds::Folds::default()),
@@ -344,6 +350,11 @@ impl Ctx {
     /// second capability beside its row's one (`agents::agent_answer_text`).
     pub fn holds(&self, cap: worktrees_core::authz::Capability) -> bool {
         self.caps.has(cap)
+    }
+
+    /// This call's `Ctx`, with the places it makes started by `who`.
+    pub fn started_from(&self, who: worktrees_core::ui::StartedFrom) -> Ctx {
+        Ctx { starter: who, ..self.clone() }
     }
 
     pub fn acting_for(&self, who: worktrees_core::store::LaunchedBy) -> Ctx {

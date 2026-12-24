@@ -27,6 +27,12 @@ pub const USAGE: &str = "\
 usage: worktrees serve call <command> [json-args] [--config-dir DIR]
        worktrees serve remote on <address> [--iface IF] [--port N] [--advertise on|off] [--config-dir DIR]
        worktrees serve remote off | status | advertise on|off [--config-dir DIR]
+       worktrees serve web on [--login LOGIN] [--https-port N] [--config-dir DIR]
+       worktrees serve web off | status | enroll | remove <passkey-id> | sign-out [--config-dir DIR]
+       worktrees serve mcp on (--tailnet | --public) [--https-port N] [--config-dir DIR]
+       worktrees serve mcp connect <name> [--as <client-id>] [--can see,organize,talk,answer] [--removes]
+                            [--projects NAME[,NAME…]] [--config-dir DIR]
+       worktrees serve mcp off | status | cancel | remove <client-id> [--config-dir DIR]
        worktrees serve push key-import <file.p8> --key-id ID --team-id ID [--config-dir DIR]
        worktrees serve push key-remove | status | dry-run on|off [--config-dir DIR]
        worktrees serve push security <device-id> on|off [--config-dir DIR]
@@ -42,6 +48,15 @@ connection, the listener and any pairing window, at once. `remote advertise
 off` keeps this host from announcing itself over mDNS on the LAN — set it
 before `remote on` and nothing is ever announced; it is on unless you turn it
 off (§4.7), and it is remembered.
+
+`web` is web access: this host's app, in a browser, over the tailnet
+(docs/proposals/web-edition.md). `web on` sets up Tailscale Serve itself and
+lets in ONE tailnet login; with none given it takes the tailnet's only login
+that owns a device, and asks you to name one when there are more. Every
+browser then needs a passkey: `web enroll` prints a one-use link (and its QR),
+good for two minutes, and once a browser has used it shows the code that
+browser shows and asks you to allow it. `web off` ends every web session and
+removes the Serve mapping. Settings → Web access in the app does the same.
 
 `push` is notifications, at this console only. `key-import` takes the team's
 APNs key from a `.p8` you name here; nothing reads it back. `dry-run on` seals
@@ -195,7 +210,7 @@ fn fail(msg: &str) -> i32 {
 pub fn dispatch(args: &[String]) -> Option<i32> {
     let (sub, rest) = args.split_first()?;
     let mut rest = rest.to_vec();
-    if rest.iter().any(|a| a == "-h" || a == "--help") && matches!(sub.as_str(), "call" | "remote" | "pair" | "push") {
+    if rest.iter().any(|a| a == "-h" || a == "--help") && matches!(sub.as_str(), "call" | "remote" | "pair" | "push" | "web" | "mcp") {
         println!("{USAGE}");
         return Some(0);
     }
@@ -204,6 +219,8 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
         "remote" => remote(&mut rest),
         "pair" => pair(&mut rest),
         "push" => push(&mut rest),
+        "web" => web(&mut rest),
+        "mcp" => mcp(&mut rest),
         _ => return None,
     };
     Some(run.unwrap_or_else(|e| {
@@ -289,6 +306,191 @@ fn remote(args: &mut Vec<String>) -> Result<i32, String> {
             Ok(0)
         }
         Err(e) => Ok(fail(&err_text(&e))),
+    }
+}
+
+fn web(args: &mut Vec<String>) -> Result<i32, String> {
+    let dir = config_dir(args)?;
+    let login = take(args, "--login")?;
+    let https_port = take(args, "--https-port")?.map(|p| p.parse::<u16>().map_err(|_| format!("--https-port {p:?}: not a port number"))).transpose()?;
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut c = Console::connect(&dir)?;
+    let (cmd, a) = match words.as_slice() {
+        ["on"] => {
+            let login = match login {
+                Some(l) => l,
+                None => {
+                    let st = c.call("web_status", json!({})).map_err(|e| err_text(&e))?;
+                    let logins: Vec<String> = st["tailscale"]["logins"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
+                    match logins.as_slice() {
+                        [one] => {
+                            if !ask_yes(&format!("Let {one} in (the tailnet's one login with a device)? [y/N] "), worktrees_core::sysclock::now_epoch() + 300) {
+                                return Ok(fail("not turned on"));
+                            }
+                            one.clone()
+                        }
+                        [] => return Ok(fail("no login on this tailnet owns a device that could open the page; is Tailscale up?")),
+                        many => return Ok(fail(&format!("more than one login owns a device here; name one with --login: {}", many.join(", ")))),
+                    }
+                }
+            };
+            ("web_enable", json!({ "login": login, "https_port": https_port }))
+        }
+        ["off"] => ("web_disable", json!({})),
+        ["status"] | [] => ("web_status", json!({})),
+        ["sign-out"] => ("web_sign_out_all", json!({})),
+        ["remove", id] => ("web_passkey_remove", json!({ "id": id })),
+        ["enroll"] => return web_enroll(&mut c),
+        _ => return Err("usage: worktrees serve web on [--login LOGIN] | off | status | enroll | remove <passkey-id> | sign-out".into()),
+    };
+    match c.call(cmd, a) {
+        Ok(st) => {
+            print_web_status(&st);
+            Ok(0)
+        }
+        Err(e) => Ok(fail(&err_text(&e))),
+    }
+}
+
+/// A client's permissions as the CLI names them, and as a grant does.
+const CAN: [(&str, &str); 4] = [("see", "read"), ("organize", "write"), ("talk", "instruct"), ("answer", "answer")];
+
+/// `serve mcp`: the endpoint Claude's apps connect to.
+fn mcp(args: &mut Vec<String>) -> Result<i32, String> {
+    let dir = config_dir(args)?;
+    let https_port = take(args, "--https-port")?.map(|p| p.parse::<u16>().map_err(|_| format!("--https-port {p:?}: not a port number"))).transpose()?;
+    let (tailnet, public, removes) = (take_flag(args, "--tailnet"), take_flag(args, "--public"), take_flag(args, "--removes"));
+    let (client, can, projects) = (take(args, "--as")?, take(args, "--can")?, take(args, "--projects")?);
+    let list = |s: String| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let usage = "usage: worktrees serve mcp on (--tailnet | --public) [--https-port N] | connect <name> [--as <client-id>] [--can see,organize,talk,answer] [--removes] [--projects NAME,…] | off | status | cancel | remove <client-id>";
+    let (cmd, a) = match words.as_slice() {
+        ["on"] if tailnet != public => {
+            if public && !ask_yes("This puts the MCP address on the internet. Only clients you approve with a passkey can use it. Go on? [y/N] ", worktrees_core::sysclock::now_epoch() + 300) {
+                return Ok(fail("not turned on"));
+            }
+            ("remote_mcp_enable", json!({ "reach": if public { "public" } else { "tailnet" }, "https_port": https_port }))
+        }
+        ["connect", name] => {
+            let can = can.map_or_else(|| vec!["see".to_string(), "organize".into()], list);
+            let can = can.iter().map(|c| CAN.iter().find(|(w, _)| w == c).map(|(_, g)| *g).ok_or_else(|| format!("--can {c:?}: see, organize, talk or answer"))).collect::<Result<Vec<_>, _>>()?;
+            ("remote_mcp_connect", json!({ "name": name, "client": client, "can": can, "projects": projects.map(list), "removes": removes }))
+        }
+        ["off"] => ("remote_mcp_disable", json!({})),
+        ["cancel"] => ("remote_mcp_connect_cancel", json!({})),
+        ["remove", id] => ("remote_mcp_client_remove", json!({ "id": id })),
+        ["status"] | [] => ("remote_mcp_status", json!({})),
+        _ => return Err(usage.into()),
+    };
+    let mut c = Console::connect(&dir)?;
+    match c.call(cmd, a) {
+        Ok(st) => {
+            print_mcp_status(&st);
+            Ok(0)
+        }
+        Err(e) => Ok(fail(&err_text(&e))),
+    }
+}
+
+fn print_mcp_status(st: &Value) {
+    match (st["on"] == json!(true), st["url"].as_str()) {
+        (true, Some(url)) => println!("remote MCP: on, at {url} ({})", if st["reach"] == json!("public") { "public" } else { "this tailnet only" }),
+        (true, None) => println!("remote MCP: on but not serving"),
+        _ => println!("remote MCP: off"),
+    }
+    if let Some(e) = st["error"].as_str() {
+        println!("  {e}");
+    }
+    let lines = |v: &Value| v["words"].as_array().into_iter().flatten().filter_map(Value::as_str).for_each(|w| println!("      {w}"));
+    if st["door"].is_object() {
+        let d = &st["door"];
+        println!("  letting in {} for {} s more: add the address above in Claude, then approve with your passkey", d["name"].as_str().unwrap_or("?"), d["ends_in"]);
+        lines(d);
+    }
+    for c in st["clients"].as_array().into_iter().flatten() {
+        let (s, out) = (|k: &str| c[k].as_str().unwrap_or("?"), if c["signed_in"] == json!(true) { "" } else { " — signed out; connect it again with --as" });
+        println!("  {}  {}  {}{out}", s("id"), s("name"), s("address"));
+        lines(c);
+    }
+}
+
+/// `web enroll`: the link and its QR, then the browser's code and a yes.
+fn web_enroll(c: &mut Console) -> Result<i32, String> {
+    let e = match c.call("web_enroll", json!({})) {
+        Ok(v) => v,
+        Err(e) => return Ok(fail(&err_text(&e))),
+    };
+    let link = e["link"].as_str().unwrap_or_default().to_string();
+    let id = e["id"].as_str().unwrap_or_default().to_string();
+    let by = worktrees_core::sysclock::now_epoch() + e["expires_in"].as_i64().unwrap_or(120);
+    // SAFETY: a handler that only stores to an atomic. Without it ^C killed
+    // the CLI and left the enrollment pending until it ran out.
+    unsafe { libc::signal(libc::SIGINT, on_sigint as *const () as libc::sighandler_t) };
+    print_qr(&link);
+    println!("{link}
+");
+    println!("Open it on the device that will hold the passkey, within two minutes. It works once.");
+    loop {
+        if INTERRUPTED.load(Ordering::SeqCst) {
+            let _ = c.call("web_enroll_cancel", json!({}));
+            return Ok(fail("cancelled"));
+        }
+        let st = c.call("web_status", json!({})).map_err(|e| err_text(&e))?;
+        let en = &st["enrollment"];
+        if en["id"].as_str() != Some(id.as_str()) {
+            return Ok(fail("the enrollment was replaced or cancelled"));
+        }
+        match en["stage"].as_str() {
+            Some("pending") => {
+                let code = en["code"].as_str().unwrap_or("??????");
+                let name = en["name"].as_str().unwrap_or("a passkey");
+                println!("A browser is adding a passkey ({name}). It shows the code {code}.");
+                let allow = ask_yes("Does that browser show the same code, and is it yours? Allow [y/N] ", by);
+                let r = c.call("web_enroll_decide", json!({ "id": id, "allow": allow })).map_err(|e| err_text(&e))?;
+                if allow {
+                    println!("Allowed: the passkey is enrolled.");
+                    print_web_status(&r);
+                    return Ok(0);
+                }
+                return Ok(fail("denied: nothing was enrolled"));
+            }
+            Some("expired") => return Ok(fail("the link ran out before a browser used it")),
+            Some("denied") => return Ok(fail("the browser's passkey was refused: nothing was enrolled")),
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn print_web_status(st: &Value) {
+    let ts = &st["tailscale"];
+    let on = st["on"] == json!(true);
+    match (on, st["serving"] == json!(true)) {
+        (false, _) => println!("web access: off"),
+        (true, true) => println!("web access: on, at {}", st["url"].as_str().unwrap_or("?")),
+        (true, false) => println!("web access: on but not serving — {}", st["error"].as_str().unwrap_or("starting")),
+    }
+    if let Some(l) = st["login"].as_str() {
+        println!("  allowed login: {l}");
+    }
+    if ts["installed"] == json!(false) {
+        println!("  tailscale:     not installed");
+    } else if ts["running"] != json!(true) {
+        println!("  tailscale:     not connected ({})", ts["error"].as_str().or(ts["backend"].as_str()).unwrap_or("?"));
+    } else {
+        println!("  tailscale:     {}{}", ts["name"].as_str().unwrap_or("?"), if ts["https"] == json!(true) { "" } else { " (no HTTPS certificates: turn on HTTPS in the tailnet's DNS settings)" });
+    }
+    if st["web_root"] == json!(false) {
+        println!("  frontend:      none (start serve with --web-root, or set WORKTREES_WEB_ROOT)");
+    }
+    let keys = st["passkeys"].as_array().cloned().unwrap_or_default();
+    println!("  passkeys:      {}", if keys.is_empty() { "none (`worktrees serve web enroll`)".to_string() } else { keys.len().to_string() });
+    for k in keys {
+        println!("    {}  {}", k["id"].as_str().unwrap_or("?"), k["name"].as_str().unwrap_or(""));
+    }
+    let n = st["sessions"].as_array().map(Vec::len).unwrap_or(0);
+    if n > 0 {
+        println!("  sessions:      {n} signed in (`worktrees serve web sign-out` ends them)");
     }
 }
 

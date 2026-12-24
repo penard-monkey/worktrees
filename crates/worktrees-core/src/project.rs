@@ -448,6 +448,9 @@ impl Project {
                 let probes = probes.get_or_init(|| crate::agent::live_probes_in(panes));
                 return crate::ideainbox::takes_reports(&self.main_root, slug, probes);
             }
+            if crate::clientinbox::ClientAddress::claims(slug) {
+                return crate::clientinbox::takes_reports(&self.main_root, slug);
+            }
             let Some(path) = paths.get(slug) else { return false };
             let probes = probes.get_or_init(|| crate::agent::live_probes_in(panes));
             self.agent_running(slug, path, probes, panes)

@@ -69,6 +69,9 @@ pub enum StartedFrom {
     /// An idea conversation's MCP server: `address` is its bus address
     /// (`ideainbox::IdeaAddress`), `conv` its id.
     Idea { conv: String, address: String },
+    /// A client of serve's MCP endpoint: `address` is its bus address
+    /// (`clientinbox::ClientAddress`), `name` its last part.
+    Client { name: String, address: String },
 }
 
 /// The CLI's terminal UI — byte-parity with the bash helpers.

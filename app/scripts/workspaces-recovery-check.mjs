@@ -10,7 +10,7 @@ const start = app.indexOf('  const wsRegKey =');
 const end = app.indexOf('  /** Adding never asks.', start);
 assert(start >= 0 && end > start);
 const code = `export function render(env) {
-const {ws, wsList, invoke, setWsList, useEffect, window, remoteHost} = env;
+const {ws, wsList, invoke, setWsList, useEffect, window, remoteHost, listen} = env;
 type WsList = any; const WS_CHANGED_KEY = 'ws-changed';
 ${app.slice(start, end)}
 }`;
@@ -19,7 +19,7 @@ const { render } = await import('data:text/javascript;base64,' + Buffer.from(js)
 const list = { workspaces: [{ id: 'a', name: 'Kept workspace', projects: [] }] };
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 function harness(remote = null) {
-  let state = null, roots = [], slots = [], next = 0, calls = [], listeners = new Map(), timers = new Map(), timerId = 0;
+  let state = null, roots = [], slots = [], next = 0, calls = [], listeners = new Map(), timers = new Map(), timerId = 0, engine = new Set();
   const window = {
     addEventListener: (k, f) => { if (!listeners.has(k)) listeners.set(k, new Set()); listeners.get(k).add(f); },
     removeEventListener: (k, f) => listeners.get(k)?.delete(f),
@@ -27,6 +27,8 @@ function harness(remote = null) {
     clearTimeout: (id) => timers.delete(id),
   };
   const env = { window, remoteHost: () => remote,
+    // The real door hands the unlisten over a promise, so a late one must land too.
+    listen: (name, f) => { const e = [name, f]; engine.add(e); return Promise.resolve(() => engine.delete(e)); },
     invoke: (cmd) => { assert.equal(cmd, 'workspaces_list'); return new Promise((resolve, reject) => calls.push({ resolve, reject })); },
     setWsList: (v) => { state = typeof v === 'function' ? v(state) : v; },
     useEffect: (effect, deps) => {
@@ -39,6 +41,7 @@ function harness(remote = null) {
   return { draw, calls, get state() { return state; }, roots: (r) => { roots = r; draw(); },
     focus: () => { for (const f of listeners.get('focus') ?? []) f(); },
     tick: () => { const todo = [...timers.values()]; timers.clear(); todo.forEach(({ f }) => f()); },
+    event: (name) => { for (const [n, f] of [...engine]) if (n === name) f(); }, get listening() { return engine.size; },
     stop: () => slots.forEach(s => s.cleanup?.()), get timers() { return timers.size; },
     get delays() { return [...timers.values()].map(t => t.ms); },
     storage: () => { for (const f of listeners.get('storage') ?? []) f({ key: 'ws-changed' }); } };
@@ -51,6 +54,13 @@ await test('registry refresh refused busy keeps workspace headers and focus can 
  assert.deepEqual(h.state, list, 'a transient refusal must retain the loaded workspace list');
  h.focus(); assert.equal(h.calls.length, 1); h.calls.shift().resolve({workspaces: []}); await flush();
  assert.deepEqual(h.state, {workspaces: []}, 'a successful empty list is still authoritative'); h.stop();
+});
+await test('a write made elsewhere is read at once, and unmount stops listening', async () => {
+ const h = harness(); h.draw(); h.calls.shift().resolve(list); await flush(); h.draw();
+ h.event('workspaces:changed'); assert.equal(h.calls.length, 1, 'an agent or the CLI wrote the list: no focus needed');
+ h.calls.shift().resolve({workspaces: []}); await flush(); assert.deepEqual(h.state, {workspaces: []});
+ h.draw(); await flush(); assert.equal(h.listening, 1, 'one listener however often it renders');
+ h.stop(); await flush(); assert.equal(h.listening, 0); h.event('workspaces:changed'); assert.equal(h.calls.length, 0);
 });
 await test('first read refused busy recovers on focus without another registry edit', async () => {
  const h = harness(); h.draw(); h.calls.shift().reject('busy'); await flush(); h.draw();

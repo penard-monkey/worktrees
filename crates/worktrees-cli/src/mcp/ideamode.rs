@@ -532,7 +532,7 @@ impl IdeaMode {
             other => Err(format!("unknown tool: {other}")),
         };
         match r {
-            Ok(v) => text_ok(&serde_json::to_string_pretty(&v).unwrap_or_default()),
+            Ok(v) => text_ok(&serde_json::to_string(&v).unwrap_or_default()),
             Err(e) => text_err(&e),
         }
     }
@@ -677,7 +677,7 @@ impl IdeaMode {
                     Some(act) => json!({ "event": act.state, "address": address, "activity": act, "waited_s": waited }),
                     None => json!({ "event": "timeout", "address": address, "activity": last, "waited_s": waited, "note": "still busy — call wait again to keep waiting" }),
                 };
-                text_ok(&serde_json::to_string_pretty(&v).unwrap_or_default())
+                text_ok(&serde_json::to_string(&v).unwrap_or_default())
             }
             Some("message") => {
                 let from = a.get("place").and_then(|v| v.as_str()).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
@@ -698,7 +698,7 @@ impl IdeaMode {
                     Some(msgs) => json!({ "event": "message", "conversation": self.address(), "messages": msgs, "waited_s": waited, "note": "Not marked read yet: call messages to take them." }),
                     None => json!({ "event": "timeout", "conversation": self.address(), "waited_s": waited, "note": "nothing yet — call wait again to keep waiting" }),
                 };
-                text_ok(&serde_json::to_string_pretty(&v).unwrap_or_default())
+                text_ok(&serde_json::to_string(&v).unwrap_or_default())
             }
             _ => text_err("until must be \"idle\", \"message\" or \"request\""),
         }
