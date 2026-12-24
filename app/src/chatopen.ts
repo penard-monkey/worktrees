@@ -1,0 +1,71 @@
+// The link that opens one agent's own chat in the web edition
+// (docs/proposals/remote-approvals.md §4.2): `#chat=<project>/<place>`, or
+// `#chat=workspace:<ws>/<chat>`. serve writes them (`crates/worktrees-cli/src/weblink.rs`);
+// chatopen-check.mjs holds the two ends to one grammar.
+//
+// Any page can link here, so a link only ever PICKS a chat: it starts no
+// agent, types nothing and fills nothing in, and what it says is never shown
+// back (a name in it could be a sentence). Other keys in the fragment are
+// ignored. A suggested reply (D2, open) would come from the asking agent's
+// stored question on the host, never from here.
+//
+// Import-free, so the check loads it as a data: module.
+
+export type ChatTarget = { kind: "place"; project: string; slug: string } | { kind: "chat"; ws: string; conv: string };
+
+/** An id's shape; the lists it is looked up in decide whether it is one. */
+const ID = /^[0-9A-Z]{26}$/;
+
+/** What the page's fragment names; `null`: no chat link; `"bad"`: one that
+ *  names nothing readable. */
+export function chatTarget(hash: string): ChatTarget | "bad" | null {
+  const raw = new URLSearchParams(hash.replace(/^#/, "")).get("chat");
+  if (raw === null) return null;
+  const at = raw.lastIndexOf("/");
+  const [head, tail] = [raw.slice(0, Math.max(at, 0)), raw.slice(at + 1)];
+  if (head.startsWith("workspace:")) {
+    const ws = head.slice("workspace:".length);
+    return ID.test(ws) && ID.test(tail) ? { kind: "chat", ws, conv: tail } : "bad";
+  }
+  return head && tail ? { kind: "place", project: head, slug: tail } : "bad";
+}
+
+/** What the window knows so far; `null`: not answered yet. */
+export type Known = {
+  projects: readonly { root: string; name?: string | null; ok: boolean; places: readonly { slug: string; agent: boolean }[] }[] | null;
+  /** Workspace chats are on here. */
+  chatsOn: boolean;
+  workspaces: readonly string[] | null;
+  /** The named workspace's chats, or why they could not be read. */
+  chats: readonly { id: string; live: boolean }[] | { error: string } | null;
+};
+
+export type Step =
+  | { do: "wait" }
+  | { do: "say"; say: string }
+  | { do: "place"; root: string; slug: string; say?: string }
+  | { do: "chat"; ws: string; conv: string; say?: string };
+
+const say = (s: string): Step => ({ do: "say", say: s });
+export const NO_AGENT = "No agent is running here, so nobody would read an answer. Start it, then answer.";
+
+export function openStep(t: ChatTarget | "bad", k: Known): Step {
+  if (t === "bad") return say("That link does not name a chat. Ask the agent for a new one.");
+  if (t.kind === "place") {
+    if (!k.projects) return { do: "wait" };
+    const p = k.projects.find((x) => (x.name ?? x.root.split("/").pop()) === t.project);
+    if (!p) return say("That link names a project this host does not have.");
+    if (!p.ok) return say("The project that link names could not be read on the host just now.");
+    const pl = p.places.find((x) => x.slug === t.slug);
+    if (!pl) return say("The place that link names is gone: it was probably cleaned up.");
+    return { do: "place", root: p.root, slug: pl.slug, ...(pl.agent ? {} : { say: NO_AGENT }) };
+  }
+  if (!k.chatsOn) return say("That link names a workspace chat, and workspace chats are off on this host.");
+  if (!k.workspaces) return { do: "wait" };
+  if (!k.workspaces.includes(t.ws)) return say("The workspace that link names is gone.");
+  if (!k.chats) return { do: "wait" };
+  if ("error" in k.chats) return say("The workspace's chats could not be read on the host just now.");
+  const c = k.chats.find((x) => x.id === t.conv);
+  if (!c) return say("The chat that link names is gone.");
+  return { do: "chat", ws: t.ws, conv: t.conv, ...(c.live ? {} : { say: NO_AGENT }) };
+}

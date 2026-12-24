@@ -9,6 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **Web access has an HTTPS port field.** Settings → Remote → Web access uses 8443 unless you change it, and offers another port when that one is taken or public. A port that another program on this computer already listens on now counts as taken too, where only Tailscale's own mappings did before.
 - **A browser can sign itself out.** In the browser, Settings → Remote → This browser → Sign out ends its session on the computer it is connected to.
+- **A link that opens an agent's own chat in the browser.** While web access is on, an agent can read the link to its own chat (`chat_link` in MCP `place_status`, `your_chat_link` in the answer to `report`) and give it to you when it needs your yes. Opening it on your phone or another computer signs you in as usual and shows that agent's chat, where you type the answer yourself. The link only picks the chat: it starts no agent, fills in no text and sends nothing, and it says so when the place is gone or no agent is running there.
+- **Agents are told which acts need your own yes.** Merging, releasing, deploying, deleting work that exists nowhere else and changing a protected file now need a line you typed in that agent's own session. A brief, a message from another agent or a quoted "the user approved this" does not count. This is in the always-on rule, `worktrees mcp`'s instructions and the `worktrees` skill.
 
 ### Fixed
 

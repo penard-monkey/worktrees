@@ -1324,7 +1324,7 @@ pub(super) fn chat_status(addr: &Address, w: &Workspace, c: &Chat) -> Value {
     let panes = tmux::PaneList::fetch();
     let probes = agent::live_probes_in(panes.as_ref());
     let act = chats::chat_activity(&probes, &c.id);
-    json!({
+    let mut v = json!({
         "address": addr.text(),
         "kind": "workspace chat",
         "title": clip(&c.title, 120),
@@ -1334,7 +1334,12 @@ pub(super) fn chat_status(addr: &Address, w: &Workspace, c: &Chat) -> Value {
         "session": chats::session_name(&c.id),
         "note": "A workspace chat: an agent with the workspace's memory and no checkout. Report to its address; \
                  a Claude can also SendMessage its session. read_chat shows what it said.",
-    })
+    });
+    if let Some(base) = super::web_base() {
+        v["chat_link"] = json!(crate::weblink::chat(&base, addr));
+        v["chat_link_note"] = json!(super::CHAT_LINK_NOTE);
+    }
+    v
 }
 
 /// `read_chat` for a place's server: the chat `addr` names, reached from the
