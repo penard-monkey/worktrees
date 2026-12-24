@@ -297,8 +297,10 @@ PY
 printf '#!/bin/sh\nexec python3 -I "%s" "$@"\n' "$T/fake/codex.py" > "$T/fake/codex"
 # tailscale: one tailnet, and its `serve` mappings in ~/tailscale.json.
 cat > "$T/fake/tailscale.py" <<'PY'
-import json, os, sys
+import fcntl, json, os, sys
 argv, f = sys.argv[1:], os.environ["HOME"] + "/tailscale.json"
+# The engine maps the web page and Remote MCP at the same moment: one at a time.
+lock = open(f + ".lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)
 maps = json.load(open(f)) if os.path.exists(f) else {}
 name, me = "host.tail0.ts.net", "owner@example.invalid"
 if argv[:1] == ["status"]:
