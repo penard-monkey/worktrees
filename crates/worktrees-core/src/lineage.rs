@@ -299,10 +299,10 @@ impl<'a> Index<'a> {
             return Err("(main) is the top of every project; it cannot be moved".into());
         }
         if !self.nodes.contains_key(slug) {
-            return Err(format!("no such lane: {slug}"));
+            return Err(format!("no such place: {slug}"));
         }
         if !self.exists(target) {
-            return Err(format!("no such lane to move it under: {target}"));
+            return Err(format!("no such place to move it under: {target}"));
         }
         if target == slug {
             return Err(format!("{slug} cannot be drawn under itself"));

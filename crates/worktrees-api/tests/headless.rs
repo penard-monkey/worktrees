@@ -216,7 +216,7 @@ fn a_place_reference_answers_with_the_words_and_types_nothing() {
     };
     let said = ask("(main)", "codex").unwrap();
     assert!(said.starts_with("lane ") && said.ends_with("(main)"), "{said}");
-    assert_eq!(ask("nope", "codex").unwrap_err(), "no such lane: nope");
+    assert_eq!(ask("nope", "codex").unwrap_err(), "no such place: nope");
     assert_eq!(ask("(main)", "nobody").unwrap_err(), "unknown agent: nobody");
     let _ = std::fs::remove_dir_all(&dir);
 }

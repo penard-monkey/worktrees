@@ -75,7 +75,10 @@ eq("a spent window: reason kept, agent instruction dropped",
 // the marker refusalLine splits on, or the dialog shows the CLI's instruction.
 const ops = read("../../crates/worktrees-core/src/ops.rs");
 const marker = (rl.match(/split\("\. ([^"]+)"\)/) ?? [])[1];
-const anyway = [...ops.matchAll(/"(The \w+ is ready[^"]*)"/g)].map((m) => m[1]);
+// Core says "place", as the phone reads it; ipc.ts rewords it on the way in.
+const hw = (await transformWithEsbuild(read("../src/hostwords.ts"), "hostwords.ts", { loader: "ts", format: "esm" })).code;
+const { hostWords } = await import("data:text/javascript;base64," + Buffer.from(hw).toString("base64"));
+const anyway = [...ops.matchAll(/"(The \w+ is ready[^"]*)"/g)].map((m) => hostWords(m[1]));
 eq("refusalLine splits on a marker", typeof marker, "string");
 eq("core has both launch-anyway lines", anyway.length, 2);
 for (const a of anyway) eq(`core's "${a.slice(0, 30)}…" starts with refusalLine's marker`, a.startsWith(marker), true);

@@ -64,12 +64,14 @@ function makeDom() {
  *  the one question that matters below: what this door does with a command
  *  before the engine has connected. */
 const reconnect = evaluate('app/src/reconnect.ts');
+const hostwords = evaluate('app/src/hostwords.ts');
 function realIpc(tauriInvoke) {
   return evaluate('app/src/ipc.ts', {
     require(name) {
       if (name === '@tauri-apps/api/core') return { invoke: tauriInvoke, Channel: class {} };
       if (name === '@tauri-apps/api/event') return { listen: () => Promise.resolve(() => {}) };
       if (name === './reconnect') return reconnect;
+      if (name === './hostwords') return hostwords;
       throw Error(name);
     },
     setTimeout, clearTimeout,

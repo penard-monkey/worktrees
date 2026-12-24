@@ -768,11 +768,11 @@ pub fn plan_ask_main(ctx: &Ctx, root: String, session: String, provider: Option<
     let canon = |p: &Path| std::fs::canonicalize(p).ok();
     let place = canon(&dir).ok_or_else(|| format!("not a directory: {root}"))?;
     if place.parent().map(Path::to_path_buf) != canon(Path::new(&project.wt_root)) {
-        return Err("only a lane under .worktrees/ can ask (main) about its plan".into());
+        return Err("only a place under .worktrees/ can ask (main) about its plan".into());
     }
     let slug = place.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let prompt = ops::plan_update_prompt(&slug)
-        .ok_or_else(|| format!("refusing to put the lane name {slug:?} in a prompt — it is not a plain directory name"))?;
+        .ok_or_else(|| format!("refusing to put the place name {slug:?} in a prompt — it is not a plain directory name"))?;
     let ai_word = provider.as_deref().unwrap_or(harness::default_adapter().provider().id);
     let Some(adapter) = harness::by_id(ai_word) else { return Err("unknown agent provider".into()) };
     let prov = adapter.provider();
@@ -1386,7 +1386,7 @@ pub fn read_file_base64(ctx: &Ctx, path: String, max_bytes: Option<u64>) -> Resu
 pub fn read_place_image(ctx: &Ctx, repo: String, slug: String, path: String, cwd: Option<String>, max_bytes: Option<u64>, etag: Option<String>) -> Result<PlaceImage, String> {
     let project = Project::discover(Path::new(&repo)).map_err(|e| e.to_string())?;
     if slug.contains('/') || slug.starts_with('-') || slug == ".." {
-        return Err(format!("not a lane: {slug}"));
+        return Err(format!("not a place: {slug}"));
     }
     let root = PathBuf::from(project.place_dir(&slug));
     let cap = read_cap(max_bytes, READ_BASE64_MAX);

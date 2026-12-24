@@ -3498,9 +3498,9 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       const to = (args.under as string | null | undefined)?.trim() || null;
       if (slug === LINEAGE_MAIN) throw "(main) is the top of every project; it cannot be moved";
       const pl = places.find((p) => p.slug === slug);
-      if (!pl) throw `no such lane: ${slug}`;
+      if (!pl) throw `no such place: ${slug}`;
       if (to && to !== LINEAGE_MAIN) {
-        if (!places.some((p) => p.slug === to)) throw `no such lane to move it under: ${to}`;
+        if (!places.some((p) => p.slug === to)) throw `no such place to move it under: ${to}`;
         if (to === slug) throw `${slug} cannot be drawn under itself`;
         const lin = lineageOf(places);
         for (let cur: string | undefined = to, n = 0; cur && n < 64; cur = lin.get(cur)?.parent, n++)
@@ -3992,7 +3992,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
           reconcile(p);
         });
         // Multi-line, as core's is: every step `new` took comes before the refusal.
-        return { ok: false, code: 5, slug, output: `═══ Lane for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: riverpup open ${slug} --force` };
+        return { ok: false, code: 5, slug, output: `═══ Lane for '${args.branch}' ═══\nCreating new branch '${args.branch}' off 'main'.\nbrief: .planning/brief.md\n${String(args.model).split("/")[0]}'s host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: riverpup open ${slug} --force` };
       }
       // Return the computed slug (mirrors core's new_place contract) so the
       // frontend selects the right place headlessly.
@@ -4002,7 +4002,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       console.info("[mock] open_place", args); // includes args.fresh so headless tests can assert the flag
       const provider: Harness = isHarness(args.provider) ? args.provider : "claude";
       if (provider === "pi" && String(args.model ?? "").includes("dead") && !args.force) {
-        return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: riverpup open ${args.slug} --force` };
+        return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: riverpup open ${args.slug} --force` };
       }
       editPlace(args.repo, args.slug, (p) => {
         const canonical = sessionName(findProject(args.repo)?.snapshot?.prefix ?? "repo", args.slug as string);
@@ -5248,9 +5248,9 @@ Phase 3: Frontend pane and mock harness
     case "read_place_image": {
       const place = mockPlacePath(args.repo, args.slug);
       const given = String(args.path ?? "").trim();
-      const outside = `outside this lane: ${args.path}`;
+      const outside = `outside this place: ${args.path}`;
       let rel: string;
-      if (!given || given.includes("://") || given.startsWith("data:")) throw `not a file in this lane: ${args.path}`;
+      if (!given || given.includes("://") || given.startsWith("data:")) throw `not a file in this place: ${args.path}`;
       if (given.startsWith("/")) {
         if (!given.startsWith(place + "/")) throw outside;
         rel = given.slice(place.length + 1);
@@ -5270,7 +5270,7 @@ Phase 3: Frontend pane and mock harness
       if (args.slug === "(main)" && rel.startsWith(".worktrees/")) {
         const [, slug, ...inner] = rel.split("/");
         if (!slug || !inner.length || (rel.split("/").pop() ?? "").startsWith("linked")) throw outside;
-        throw `in lane ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
+        throw `in place ${slug}'s tree, not (main)'s: ${args.path} (the chat of (main) shows only (main)'s own files)`;
       }
       const base = rel.split("/").pop() ?? "";
       // A file `agent_attach` kept in this place reads back as itself.
@@ -5571,7 +5571,7 @@ Phase 3: Frontend pane and mock harness
           p.tmux_session = { ...p.tmux_session, up: false };
           reconcile(p);
         });
-        result = { ok: false, code: 5, slug: r.slug, output: `═══ Lane ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The lane is ready; to launch anyway: riverpup open ${r.slug} --force` };
+        result = { ok: false, code: 5, slug: r.slug, output: `═══ Lane ═══\nbrief: .planning/brief.md\n5 agents are running on this machine (the limit). The place is ready; to launch anyway: riverpup open ${r.slug} --force` };
       }
       const started = { project: args.repo as string, slug: r.slug, at: "2026-11-23 10:00" };
       mockSetStarted(d, item.line, `${started.project} · ${started.slug} · ${started.at}`);
@@ -7195,7 +7195,7 @@ Phase 3: Frontend pane and mock harness
     // the place is busy, applied at once while it is idle; cancel drops it.
     case "agent_model_switch": {
       const path = mockPlacePath(args.repo, args.slug);
-      if (mockHarnessAt(path) !== "codex") throw "agent_model_switch changes a Codex worker's model; Claude's is changed with /model";
+      if (mockHarnessAt(path) !== "codex") throw "agent_model_switch changes a Codex lane's model; Claude's is changed with /model";
       const cur = mockSwitches.get(path) ?? { pending: null, applied: null };
       const base = { harness: "codex", session: mockAgentSession(args.slug), via: "app-server" };
       if (args.cancel) {
@@ -7218,7 +7218,7 @@ Phase 3: Frontend pane and mock harness
       const path = mockPlacePath(args.repo, args.slug);
       const harness = mockHarnessAt(path);
       const mode = new URLSearchParams(location.search).get("agentinterrupt");
-      if (mode === "gone") throw "no agent is running in this lane";
+      if (mode === "gone") throw "no agent is running in this place";
       if (mode === "unsupported" || (!mode && harness === "pi")) {
         throw `agent_interrupt stops Claude's, Codex's and Kimi's turns; ${harness}'s cannot be stopped from here yet`;
       }

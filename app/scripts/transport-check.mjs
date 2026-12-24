@@ -1093,12 +1093,12 @@ for (const want of ['from "@tauri-apps/api/core"', 'from "@tauri-apps/api/event"
 }
 check(/^import \{ retrier, [^}]*\} from "\.\/reconnect";$/m.test(ipcSrc), "ipc.ts takes its retries from reconnect.ts — the module inlined below");
 const unimported = (src) => src.split("\n").filter((l) => !/^\s*import\s/.test(l)).join("\n");
-/** ipc.ts with its Tauri imports replaced by recording stubs, and its one
- *  relative import — reconnect.ts — inlined as the REAL source, exports
+/** ipc.ts with its Tauri imports replaced by recording stubs, and its two
+ *  relative imports — reconnect.ts, hostwords.ts — inlined as the REAL source, exports
  *  dropped: a `data:` module cannot resolve `./reconnect`, and a stub would be
  *  a second answer to the rules reconnect-check.mjs holds. */
 async function loadIpc() {
-  const machine = unimported(read(SRC.reconnect)).replace(/^export (function|const|type) /gm, "$1 ");
+  const machine = [SRC.reconnect, here("../src/hostwords.ts")].map((f) => unimported(read(f)).replace(/^export (function|const|type) /gm, "$1 ")).join("\n");
   const js = (await transformWithEsbuild(
     // A fresh module per load (the statement changes the data: URL; esbuild
     // strips a comment, and every load then shared ONE module and its state):

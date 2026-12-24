@@ -260,7 +260,7 @@ fn applied_path(session: &str) -> PathBuf {
 /// app-server takes one (its helper applies it).
 pub fn request_switch(session: &str, sw: &Switch) -> Result<(), String> {
     if !matches!(mode(session), Some(Mode::AppServer { .. })) {
-        return Err("this Codex worker is not on its own app-server, so its model cannot be switched from here".into());
+        return Err("this Codex lane is not on its own app-server, so its model cannot be switched from here".into());
     }
     sw.check()?;
     let body = serde_json::to_vec(sw).map_err(|e| e.to_string())?;

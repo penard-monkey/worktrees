@@ -216,7 +216,7 @@ impl KeepAwake {
 }
 
 fn unsupported() -> String {
-    "this computer has nothing Riverpup can hold sleep off with (Linux needs systemd and systemd-inhibit)".into()
+    "this computer has nothing Worktrees can hold sleep off with (Linux needs systemd and systemd-inhibit)".into()
 }
 
 /// The rail button and Settings → General → Keep awake: HOST policy,

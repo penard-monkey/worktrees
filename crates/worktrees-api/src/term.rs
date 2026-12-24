@@ -868,7 +868,7 @@ pub fn shell_detach(repo: String, slug: String, index: u32, gen: u64, shells: &S
 pub fn place_session_cwd(repo: &str, slug: &str) -> Result<(String, String), String> {
     let p = Project::discover(Path::new(repo)).map_err(|e| e.msg)?;
     if !p.place_index().iter().any(|pl| pl.slug == slug) {
-        return Err(format!("no such lane: {slug}"));
+        return Err(format!("no such place: {slug}"));
     }
     Ok((p.session_name(slug), p.place_dir(slug)))
 }
@@ -2697,8 +2697,8 @@ mod tests {
         for (slug, why) in [
             ("--all", "may not begin with '-'"),
             ("-x", "may not begin with '-'"),
-            ("nope", "no such lane: nope"),
-            ("lane/sub", "no such lane: lane/sub"),
+            ("nope", "no such place: nope"),
+            ("lane/sub", "no such place: lane/sub"),
             ("lane/../..", "not allowed"),
             ("", "slug is required"),
         ] {

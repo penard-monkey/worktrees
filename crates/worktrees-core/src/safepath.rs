@@ -162,12 +162,12 @@ pub struct PlaceImageFile {
 
 /// Why `rel` names no file under `root`, in ONE voice for everything behind a
 /// link: when any component up to the file's own name is a symlink (or `rel`
-/// itself is one), the answer is "outside this lane" whether or not anything
+/// itself is one), the answer is "outside this place" whether or not anything
 /// exists on the other side, or `linkdir/x.png` would tell a reader which files
 /// exist outside. Only a path of real directories inside the place can be
 /// "not found".
 fn why_not(root: &Path, rel: &str, path: &str) -> String {
-    let outside = || format!("outside this lane: {path}");
+    let outside = || format!("outside this place: {path}");
     let mut cur = root.to_path_buf();
     let parts: Vec<&str> = rel.split('/').collect();
     for (i, part) in parts.iter().enumerate() {
@@ -253,10 +253,10 @@ fn cwd_candidate(root: &Path, path: &str, cwd: Option<&str>) -> Option<String> {
 /// (they differ when `path` was joined onto a cwd).
 fn resolve_image(root: &Path, is_main: bool, path: &str, shown: &str) -> Result<PlaceImageFile, String> {
     use std::os::unix::fs::MetadataExt;
-    let outside = || format!("outside this lane: {shown}");
+    let outside = || format!("outside this place: {shown}");
     let p = path.trim();
     if p.is_empty() || p.contains('\0') || p.contains("://") || p.starts_with("data:") {
-        return Err(format!("not a file in this lane: {shown}"));
+        return Err(format!("not a file in this place: {shown}"));
     }
     let mut rel: String = if p.starts_with('/') {
         let canon = std::fs::canonicalize(root).map_err(|_| outside())?;
@@ -291,7 +291,7 @@ fn resolve_image(root: &Path, is_main: bool, path: &str, shown: &str) -> Result<
 }
 
 /// Why `(main)` may not show `file`, which lies under its `.worktrees/`. ONE
-/// voice ("outside this lane") unless the answer tells nothing the asker could
+/// voice ("outside this place") unless the answer tells nothing the asker could
 /// not see: the path as written is made of REAL folders from `(main)`'s root to
 /// the file (no link crossed, `why_not`'s rule), and the folder under
 /// `.worktrees/` is a place's own tree. Then it says whose tree it is, because
@@ -299,7 +299,7 @@ fn resolve_image(root: &Path, is_main: bool, path: &str, shown: &str) -> Result<
 /// the picture there. Kept apart from `resolve_image` so that showing such a
 /// file, if the owner ever says yes, is a change to this function alone.
 fn main_refusal(root: &Path, file: &Path, rel: &str, shown: &str) -> String {
-    let outside = format!("outside this lane: {shown}");
+    let outside = format!("outside this place: {shown}");
     let mut cur = root.to_path_buf();
     for part in rel.split('/') {
         cur.push(part);
@@ -314,7 +314,7 @@ fn main_refusal(root: &Path, file: &Path, rel: &str, shown: &str) -> String {
     };
     match (under.next(), under.next()) {
         (Some(std::path::Component::Normal(slug)), Some(_)) => {
-            format!("in lane {}'s tree, not (main)'s: {shown} (the chat of (main) shows only (main)'s own files)", slug.to_string_lossy())
+            format!("in place {}'s tree, not (main)'s: {shown} (the chat of (main) shows only (main)'s own files)", slug.to_string_lossy())
         }
         _ => outside,
     }
@@ -376,10 +376,10 @@ fn open_place_image_with(
     // comes before the file is opened, read or looked into: nothing about a
     // file it may not read (its size, header or pixel count) is ever said.
     allow(&f.path)?;
-    let mut file = open(&f.path).map_err(|e| if e.raw_os_error() == Some(libc::ELOOP) { format!("outside this lane: {path}") } else { format!("not found: {path}") })?;
+    let mut file = open(&f.path).map_err(|e| if e.raw_os_error() == Some(libc::ELOOP) { format!("outside this place: {path}") } else { format!("not found: {path}") })?;
     let md = file.metadata().map_err(|e| e.to_string())?;
     if !md.is_file() || (md.dev(), md.ino()) != (f.dev, f.ino) {
-        return Err(format!("outside this lane: {path}"));
+        return Err(format!("outside this place: {path}"));
     }
     let on_disk = md.len();
     let mtime_ms = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -618,11 +618,11 @@ mod tests {
             "/etc/hosts.png".into(),
         ] {
             let e = ok(&bad).unwrap_err();
-            assert!(e.starts_with("outside this lane: ") && e.ends_with(&bad), "{bad}: {e}");
+            assert!(e.starts_with("outside this place: ") && e.ends_with(&bad), "{bad}: {e}");
         }
         // never fetched: URLs and data: are not files at all
         for url in ["https://example.com/a.png", "http://x/a.png", "data:image/png;base64,AAAA", "file:///etc/a.png"] {
-            assert!(ok(url).unwrap_err().starts_with("not a file in this lane: "), "{url}");
+            assert!(ok(url).unwrap_err().starts_with("not a file in this place: "), "{url}");
         }
         // other refusals say what they are
         assert!(ok("notes.txt").unwrap_err().starts_with("not an image: "));
@@ -632,7 +632,7 @@ mod tests {
         // (main)'s root holds every other place's tree
         assert!(place_image(&root, false, ".worktrees/sib/c.png").is_ok());
         let e = place_image(&root, true, ".worktrees/sib/c.png").unwrap_err();
-        assert!(e.starts_with("in lane sib's tree, not (main)'s: .worktrees/sib/c.png"), "{e}");
+        assert!(e.starts_with("in place sib's tree, not (main)'s: .worktrees/sib/c.png"), "{e}");
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -656,7 +656,7 @@ mod tests {
         eprintln!("volume is case-{}sensitive", if insensitive { "in" } else { "" });
         if insensitive {
             let e = place_image(&root, true, ".Worktrees/sib/c.png").unwrap_err();
-            assert!(e.starts_with("in lane sib's tree, not (main)'s: .Worktrees/sib/c.png"), "the real folder's name, not the spelling: {e}");
+            assert!(e.starts_with("in place sib's tree, not (main)'s: .Worktrees/sib/c.png"), "the real folder's name, not the spelling: {e}");
         }
         let _ = fs::remove_dir_all(&base);
     }
@@ -696,14 +696,14 @@ mod tests {
         assert!(at("a.png", Some(&format!("{app}/../../other"))).unwrap_err().starts_with("not found: "));
         for bad in ["../../other/secret.png", "../other/secret.png"] {
             let e = at(bad, Some(&app)).unwrap_err();
-            assert_eq!(e, format!("outside this lane: {bad}"), "named as the agent wrote it");
+            assert_eq!(e, format!("outside this place: {bad}"), "named as the agent wrote it");
         }
         // a link under the cwd is the one voice, existing target or not
-        assert_eq!(at("away/secret.png", Some(&app)).unwrap_err(), "outside this lane: away/secret.png");
-        assert_eq!(at("away/none.png", Some(&app)).unwrap_err(), "outside this lane: away/none.png");
+        assert_eq!(at("away/secret.png", Some(&app)).unwrap_err(), "outside this place: away/secret.png");
+        assert_eq!(at("away/none.png", Some(&app)).unwrap_err(), "outside this place: away/none.png");
         // an absolute path is the root's rule alone: a cwd changes nothing about it
         assert!(at(&format!("{}/app/shots/a.png", root.display()), Some(&app)).is_ok());
-        assert_eq!(at(&o, Some(&app)).unwrap_err(), format!("outside this lane: {o}"));
+        assert_eq!(at(&o, Some(&app)).unwrap_err(), format!("outside this place: {o}"));
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -731,7 +731,7 @@ mod tests {
         symlink(root.join(".worktrees/ot-v1"), root.join("via")).unwrap();
         let wt = |s: &str| root.join(".worktrees").join(s).to_string_lossy().into_owned();
         let said = |p: &str, cwd: Option<&str>| place_image_from(&root, true, p, cwd).unwrap_err();
-        let want = |slug: &str, p: &str| format!("in lane {slug}'s tree, not (main)'s: {p} (the chat of (main) shows only (main)'s own files)");
+        let want = |slug: &str, p: &str| format!("in place {slug}'s tree, not (main)'s: {p} (the chat of (main) shows only (main)'s own files)");
         let rel = format!("{att}/a.png");
         // the case in the report: cwd in the place's tree, path relative to it
         assert_eq!(said(&rel, Some(&wt("ot-v1"))), want("ot-v1", &rel));
@@ -741,13 +741,13 @@ mod tests {
         assert!(place_image_from(&root, true, &format!("{att}/own.png"), None).is_ok());
         assert!(place_image_from(&root, true, &format!("{att}/own.png"), Some(&wt("ot-v1"))).is_ok(), "found in the root once the cwd's tree has no such file");
         // a file directly under `.worktrees/` is no place's tree
-        assert_eq!(said(".worktrees/top.png", None), "outside this lane: .worktrees/top.png");
+        assert_eq!(said(".worktrees/top.png", None), "outside this place: .worktrees/top.png");
         // behind a link: the one voice, whatever is on the other side
         let lnk = format!(".worktrees/lnk/{att}/z.png");
-        assert_eq!(said(&lnk, None), format!("outside this lane: {lnk}"));
-        assert_eq!(said(&rel, Some(&wt("lnk"))), format!("outside this lane: {rel}"));
+        assert_eq!(said(&lnk, None), format!("outside this place: {lnk}"));
+        assert_eq!(said(&rel, Some(&wt("lnk"))), format!("outside this place: {rel}"));
         let via = format!("via/{rel}");
-        assert_eq!(said(&via, None), format!("outside this lane: {via}"), "a link INTO a place's tree is a link");
+        assert_eq!(said(&via, None), format!("outside this place: {via}"), "a link INTO a place's tree is a link");
         // a case-folded `.Worktrees` is the same folder on APFS, and says the real name
         if root.join(".WORKTREES").exists() {
             let p = format!(".Worktrees/ot-v1/{rel}");
@@ -755,7 +755,7 @@ mod tests {
             assert_eq!(said(&rel, Some(&format!("{}/.Worktrees/ot-v1", root.display()))), want("ot-v1", &rel));
         }
         // `..` out of the tree is refused before any of this
-        assert_eq!(said("../x.png", Some(&wt("ot-v1"))), "outside this lane: ../x.png");
+        assert_eq!(said("../x.png", Some(&wt("ot-v1"))), "outside this place: ../x.png");
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -773,7 +773,7 @@ mod tests {
         symlink(base.join("nowhere"), root.join("dangling")).unwrap();
         let said = |p: &str| place_image(&root, false, p).unwrap_err().replace(p, "<p>");
         let there = said("linkdir/there.png");
-        assert_eq!(there, "outside this lane: <p>");
+        assert_eq!(there, "outside this place: <p>");
         assert_eq!(said("linkdir/absent.png"), there, "an absent file behind the link says the same");
         assert_eq!(said("linkdir/deeper/absent.png"), there, "and a deeper one");
         assert_eq!(said("dangling/x.png"), there, "and behind a dangling link");
@@ -810,7 +810,7 @@ mod tests {
             fs::rename(root.join("shots/new.png"), p).unwrap();
             open(p)
         };
-        assert_eq!(open_place_image_with(&root, false, "shots/a.png", None, 1 << 20, None, &|_| Ok(()), swapped).unwrap_err(), "outside this lane: shots/a.png");
+        assert_eq!(open_place_image_with(&root, false, "shots/a.png", None, 1 << 20, None, &|_| Ok(()), swapped).unwrap_err(), "outside this place: shots/a.png");
         // a link planted in its place in the window: O_NOFOLLOW refuses it
         fs::write(root.join("shots/b.png"), "x").unwrap();
         let linked = |p: &Path| {
@@ -819,7 +819,7 @@ mod tests {
             open(p)
         };
         let e = open_place_image_with(&root, false, "shots/b.png", None, 1 << 20, None, &|_| Ok(()), linked).unwrap_err();
-        assert_eq!(e, "outside this lane: shots/b.png");
+        assert_eq!(e, "outside this place: shots/b.png");
         // ... and WITHOUT O_NOFOLLOW it would have read the secret (what the flag is for)
         fs::remove_file(root.join("shots/b.png")).unwrap();
         fs::write(root.join("shots/b.png"), "x").unwrap();
@@ -829,7 +829,7 @@ mod tests {
             std::fs::File::open(p)
         };
         let e = open_place_image_with(&root, false, "shots/b.png", None, 1 << 20, None, &|_| Ok(()), follows).unwrap_err();
-        assert_eq!(e, "outside this lane: shots/b.png", "the identity check alone refuses a followed link too");
+        assert_eq!(e, "outside this place: shots/b.png", "the identity check alone refuses a followed link too");
         let _ = fs::remove_dir_all(&base);
     }
 

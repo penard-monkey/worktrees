@@ -129,7 +129,7 @@ async function sharedImage(args: Record<string, unknown>) {
   try {
     await sleep(Number(new URLSearchParams(location.search).get("imgslow") ?? 0));
     if (!draws) throw `not shown in this shared session: ${path}`;
-    if (path.startsWith("/") && !path.startsWith(`${LANE}/`)) throw `outside this lane: ${path}`;
+    if (path.startsWith("/") && !path.startsWith(`${LANE}/`)) throw `outside this place: ${path}`;
     if (path.includes("missing")) throw `not found: ${path}`;
     const etag = "1-1";
     const b = { size: 300, truncated: false, mtime: 1, mime: "image/svg+xml", etag };

@@ -525,9 +525,9 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         // AT it, and only the user can answer there (worktrees never types into
         // it). Say that, rather than offering --force as the fix.
         let anyway = if why.contains(crate::codextrust::PROMPT_PHRASE) {
-            "The lane is ready. To start Codex anyway (it will wait at that prompt, to be answered in its pane)"
+            "The place is ready. To start Codex anyway (it will wait at that prompt, to be answered in its pane)"
         } else {
-            "The lane is ready; to launch anyway"
+            "The place is ready; to launch anyway"
         };
         ui.error(&format!("{why}. {anyway}: {again}"));
         crate::diag::EXIT_LAUNCH_REFUSED
@@ -1467,7 +1467,7 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     if !Path::new(&wt).exists() {
         if let Some(holder) = p.wt_for_branch(&branch) {
             if name.is_some() {
-                ui.error(&format!("Branch '{branch}' is already checked out in lane '{}' — can't also put it in '{slug}'.", basename(&holder)));
+                ui.error(&format!("Branch '{branch}' is already checked out in worktree '{}' — can't also put it in '{slug}'.", basename(&holder)));
                 ui.error(&format!("Use: riverpup open {}   (or switch that lane off the branch first)", basename(&holder)));
                 return 1;
             }

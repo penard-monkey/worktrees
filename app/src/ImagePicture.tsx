@@ -5,6 +5,7 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { basename, humanSize } from "./filekind";
 import type { FileBlob } from "./imagecache";
+import { hostWords } from "./hostwords";
 import { useEscape } from "./useEscape";
 import * as Icons from "./icons";
 import { MarkupContext } from "./markup/context";
@@ -45,7 +46,7 @@ export function ImagePicture({ blob, err, path, mime, inline = false, alt = "", 
   // React puts prose in is invalid nesting the browser reparents.
   const note = (cls: string, body: ReactNode) =>
     inline ? <span className={`tree-note inline-note ${cls}`}>{body}</span> : <div className={`tree-note ${cls}`}>{body}</div>;
-  if (err) return note("err-note", `${errPrefix}${err}`);
+  if (err) return note("err-note", `${errPrefix}${hostWords(err)}`);
   if (!blob) return note("", "loading image…");
   // A partial image decodes to garbage or nothing — say so instead of showing it.
   if (blob.truncated) return note("", `image too large to preview (${humanSize(blob.size)}+)`);

@@ -232,7 +232,7 @@ export const AGENT_ERR = {
   /** `agent_interrupt` for pi. */
   stopUnsupportedPrefix: "agent_interrupt stops Claude's, Codex's and Kimi's turns;",
   /** `agent_interrupt` in a place with no agent running. */
-  noAgent: "no agent is running in this lane",
+  noAgent: "no agent is running in this place",
   /** How `agent_turns` ends for a Claude with no session yet (`the claude in
    *  <session> has written no session file yet`): its resume picker is up,
    *  or it is starting. */

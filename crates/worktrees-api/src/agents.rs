@@ -139,12 +139,12 @@ pub const ERR_STOP_DRAFT: &str = "the agent's prompt has unsent text in it (some
 pub const ERR_STOP_UNSUPPORTED: &str = "agent_interrupt stops Claude's, Codex's and Kimi's turns;";
 
 /// A protocol call on a lane that has no app-server worktrees drives.
-pub const ERR_NO_DRIVE: &str = "this worker is not driven through an app-server";
+pub const ERR_NO_DRIVE: &str = "this lane is not driven through an app-server";
 
 /// `agent_command`'s `/model` on a Codex lane on its app-server: the model
 /// changes through `agent_model_switch`, queued until the turn ends, never
 /// through the picker on the screen.
-pub const ERR_MODEL_BY_SWITCH: &str = "this Codex worker runs on its own app-server: change its model or effort with agent_model_switch (applied when the running turn ends), not with /model";
+pub const ERR_MODEL_BY_SWITCH: &str = "this Codex lane runs on its own app-server: change its model or effort with agent_model_switch (applied when the running turn ends), not with /model";
 
 /// `agent_command` with a sensitive command from a caller without `admin`.
 pub const ERR_NEEDS_ADMIN: &str = "denied: this command is in the sensitive tier (account, permissions, settings, MCP, hooks, plugins, directories, or a file that runs a shell or grants tools), which needs the admin capability";
@@ -1724,7 +1724,7 @@ fn composer_check(agents: &Agents, lane: &Lane, screen: &str, baseline: Option<B
 fn lane_of(lanes: Vec<Lane>, session: Option<String>) -> Result<Lane, String> {
     match session.filter(|s| !s.is_empty()) {
         Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("{ERR_NO_LANE_PREFIX}{s}")),
-        None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this lane".to_string()),
+        None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this place".to_string()),
     }
 }
 
@@ -2019,7 +2019,7 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let lanes = io.lanes(at);
     if lanes.is_empty() {
-        return Err("no agent is running in this lane".into());
+        return Err("no agent is running in this place".into());
     }
     // A Codex lane on its own app-server stops through it (`turn/interrupt`),
     // proved by its thread's status; its screen is never read or pressed.
@@ -2242,7 +2242,7 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let lanes = io.lanes(&at);
     if lanes.is_empty() {
-        return Err("no agent is running in this lane".into());
+        return Err("no agent is running in this place".into());
     }
     let lane = match session.filter(|s| !s.is_empty()) {
         Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("{ERR_NO_LANE_PREFIX}{s}"))?,
@@ -2253,7 +2253,7 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
     }
     let Some(info) = io.drive_info(&lane) else {
         let why = io.drive_fallback(&lane).unwrap_or_else(|| "it is not on its own app-server".into());
-        return Err(format!("this Codex worker is driven through its screen ({why}), so its model is changed in its terminal"));
+        return Err(format!("this Codex lane is driven through its screen ({why}), so its model is changed in its terminal"));
     };
     let base = json!({ "harness": lane.harness, "session": lane.session, "via": "app-server" });
     if cancel == Some(true) {
@@ -2320,7 +2320,7 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
 }
 
 /// `agent_model_switch` for anything but a Codex lane.
-pub const ERR_SWITCH_CODEX: &str = "agent_model_switch changes a Codex worker's model; Claude's is changed with /model";
+pub const ERR_SWITCH_CODEX: &str = "agent_model_switch changes a Codex lane's model; Claude's is changed with /model";
 
 /// "gpt-x, effort high", "effort low", "gpt-x".
 fn switch_words(model: Option<&str>, effort: Option<&str>) -> String {
@@ -2359,7 +2359,7 @@ pub(crate) fn turns_at(ctx: &Ctx, at: &Locus, session: Option<String>, n: Option
         Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("{ERR_NO_LANE_PREFIX}{s}"))?,
         None => match lanes.into_iter().next().or_else(|| ended_lane(at)) {
             Some(l) => l,
-            None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this lane", "note": TURNS_NOTE })),
+            None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this place", "note": TURNS_NOTE })),
         },
     };
     if ![provider::CLAUDE.id, provider::CODEX.id, provider::KIMI.id].contains(&lane.harness) {
@@ -2575,7 +2575,7 @@ fn no_probe(session: &str, unreadable: &[agent::UnreadableProbe], pids_on_pane: 
         let on_pane = pids_on_pane();
         if let Some(u) = unreadable.iter().find(|u| on_pane.contains(&u.pid)) {
             return format!(
-                "the claude in {session} has a session file Riverpup can't read ({}): restart that Claude (/exit, then reopen it)",
+                "the claude in {session} has a session file worktrees can't read ({}): restart that Claude (/exit, then reopen it)",
                 u.shown()
             );
         }
@@ -2896,7 +2896,7 @@ impl AgentIo for Live {
                 agent::transcript_path(&p.root, &p.cwd, sid)
             }
             h if h == provider::CODEX.id => {
-                codex::latest_rollout(&project.place_dir(slug)).ok_or("this lane has no Codex rollout yet")?
+                codex::latest_rollout(&project.place_dir(slug)).ok_or("this place has no Codex rollout yet")?
             }
             h if h == provider::KIMI.id => {
                 // The place's own current session (created no earlier than the
@@ -5238,7 +5238,7 @@ mod tests {
             mtime: None,
         }];
         let err = no_probe("worktrees-(main)", &unreadable, || vec![812, 5389, 5402]);
-        assert!(err.starts_with("the claude in worktrees-(main) has a session file Riverpup can't read ("), "{err}");
+        assert!(err.starts_with("the claude in worktrees-(main) has a session file worktrees can't read ("), "{err}");
         assert!(err.contains("/.claude/sessions/5389.json)"), "{err}");
         assert!(err.contains("/exit"), "the remedy is a restart: {err}");
 
@@ -5655,7 +5655,7 @@ mod tests {
             assert_eq!(fake.keys(), vec![], "{tag}: nothing pressed");
         }
         let (ctx, repo) = setup("stop-none", Arc::new(Fake::default()));
-        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this lane".into()));
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this place".into()));
     }
 
     /// A turn that is not seen to stop is `unconfirmed` after a BOUNDED

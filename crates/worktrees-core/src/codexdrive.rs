@@ -90,7 +90,7 @@ pub struct Conn {
 /// Connect to the server of tmux session `session`'s lane.
 pub fn connect(session: &str) -> Result<Conn, String> {
     let Some(Mode::AppServer { sock, .. }) = codexlane::mode(session) else {
-        return Err("this worker has no app-server".into());
+        return Err("this lane has no app-server".into());
     };
     let mut rpc = Rpc::connect(&sock, WAIT)?;
     let loaded = rpc.call("thread/loaded/list", json!({}), WAIT)?;
@@ -150,7 +150,7 @@ pub enum Sent {
 
 fn read_info(c: &mut Conn) -> Result<Info, String> {
     let t = c.rpc.call("thread/read", json!({"threadId": c.thread}), WAIT)?;
-    info_from(&t["thread"]).ok_or_else(|| "the worker's thread could not be read".to_string())
+    info_from(&t["thread"]).ok_or_else(|| "the lane's thread could not be read".to_string())
 }
 
 fn text_input(text: &str) -> Value {
@@ -190,10 +190,10 @@ pub fn send(session: &str, text: &str, model: Option<&str>, effort: Option<&str>
                     Err(e) => return Err(format!("turn/steer: {e}")),
                 }
             }
-            Status::Other(o) => return Err(format!("the worker is in a state this build does not know ({o})")),
+            Status::Other(o) => return Err(format!("the lane is in a state this build does not know ({o})")),
         }
     }
-    Err("the worker's turn changed while sending; nothing was sent".into())
+    Err("the lane's turn changed while sending; nothing was sent".into())
 }
 
 /// What [`interrupt`] did.
