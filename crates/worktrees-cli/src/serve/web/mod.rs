@@ -595,8 +595,7 @@ impl WebAccess {
             },
             "enroll_attest" => {
                 let claim = s("claim");
-                let name: String = s("name").chars().filter(|c| !c.is_control()).take(file::NAME_MAX).collect::<String>().trim().to_string();
-                let name = if name.is_empty() { "Passkey".to_string() } else { name };
+                let name = file::passkey_name(&s("name"));
                 let ch = match self.web.lock().unwrap().take_enroll_challenge(&claim, t) {
                     Ok(c) => c,
                     Err(e) => return fail(StatusCode::GONE, e),
