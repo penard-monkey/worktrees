@@ -524,7 +524,7 @@ fn print_status(st: &Value) {
                 _ => println!("  advertised:   no — {}", st["advert"]["why"].as_str().unwrap_or("not registered")),
             }
             if owned {
-                println!("  quitting Worktrees turns remote access off (the app started this serve)");
+                println!("  quitting Riverpup turns remote access off (the app started this serve)");
             }
             println!("  `riverpup serve remote off` turns it off now, closing every device's connection");
         }
