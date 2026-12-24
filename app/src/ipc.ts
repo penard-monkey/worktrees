@@ -471,6 +471,15 @@ export function listenShim<T>(label: string, event: string, handler: (payload: T
  *  and in a browser (the dev stack) there are no plugins at all. */
 let away: string | null = null;
 
+/** Does this window have the app's own process behind it (Tauri's shim, or
+ *  the mock harness that stands in for it)? False in a browser: the web
+ *  edition and the dev stack, where a surface that asks the shim (which
+ *  engine this window drives, joining a host, the feedback widget) is
+ *  hidden rather than refused. */
+export function hasShim(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 /** Does this window run on its engine's host — may it reveal, open or pick a
  *  host path? The ONE predicate every path-taking plugin call and button asks
  *  (`onhost.ts`). */
@@ -895,6 +904,8 @@ export const CONSOLE_ROWS: readonly string[] = [
   "device_set_expiry", "device_set_stepup", "devices_revoke_all_others", "pair_begin", "pair_decide",
   "pair_cancel", "pair_status", "identity_rotate", "set_slot_capacity", "remote_enable", "remote_disable",
   "remote_status", "remote_advertise", "remote_candidates", "device_rename",
+  "web_status", "web_enable", "web_disable", "web_enroll", "web_enroll_decide", "web_enroll_cancel", "web_passkey_remove", "web_sign_out_all",
+  "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove",
   // who a new project's first commit could be by: other projects' identities
   // and the global one are the host's personal data
   "commit_identities",
@@ -923,7 +934,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   // plans and their workspaces (idea board phase 4): desktop only
   "plan_make", "plan_read", "plan_add_ideas", "plan_remove_idea", "plan_add_project",
   // and what a plan does (phase 5)
-  "plan_set_project", "plan_start", "plan_link_place",
+  "plan_set_project", "new_place_briefed", "open_place_briefed", "plan_start", "plan_link_place",
   "workspace_from_plan", "workspace_set_plan", "workspace_link_idea", "workspace_unlink_idea", "workspace_overview",
   // the Ideas window's chips: the workspaces an idea is linked to
   "idea_workspaces",

@@ -105,6 +105,16 @@ pub struct Handshake<'a> {
 /// outright means nothing a client might put there is ever parsed), and the
 /// `Connection` and `Upgrade` tokens are matched as the comma-lists they are
 /// (`Connection: keep-alive, Upgrade` is what some browsers send).
+/// The headers a proxy in front of serve adds: Tailscale Serve's identity
+/// headers and `X-Forwarded-For`. The loopback listener refuses a request
+/// that carries any of them (web access's listener is the one Serve maps).
+pub const PROXY_HEADERS: &[&str] = &["tailscale-user-login", "tailscale-user-name", "tailscale-user-profile-pic", "x-forwarded-for", "forwarded"];
+
+/// Whether a request came through a proxy, by `has(header name)`.
+pub fn proxied(has: impl Fn(&str) -> bool) -> bool {
+    PROXY_HEADERS.iter().any(|n| has(n))
+}
+
 pub fn upgrade_ok(h: &Handshake) -> bool {
     if h.method != "GET" || h.path != "/" || h.query.is_some() {
         return false;
@@ -305,6 +315,10 @@ mod tests {
             version: Some("13"), key: Some("dGhlIHNhbXBsZSBub25jZQ=="),
         };
         assert!(upgrade_ok(&ok));
+        assert!(!proxied(|_| false));
+        for n in PROXY_HEADERS {
+            assert!(proxied(|h| h == *n), "{n}");
+        }
         // What browsers actually send, in their various spellings.
         assert!(upgrade_ok(&Handshake { connection: Some("keep-alive, Upgrade"), upgrade: Some("WebSocket"), ..ok }));
         assert!(!upgrade_ok(&Handshake { method: "POST", ..ok }));

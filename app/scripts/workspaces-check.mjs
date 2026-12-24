@@ -146,7 +146,7 @@ for (const r of ROWS) {
 }
 const mcp = read("../../crates/worktrees-cli/src/mcp.rs");
 const mcpWorkspaceTools = [...mcp.matchAll(/\btool\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((name) => name.includes("workspace"));
-eq("MCP offers exactly the five organizing workspace tools", mcpWorkspaceTools, ["list_workspaces", "create_workspace", "rename_workspace", "workspace_add_project", "workspace_remove_project"]);
+eq("MCP offers exactly the seven organizing workspace tools", mcpWorkspaceTools, ["list_workspaces", "create_workspace", "rename_workspace", "workspace_add_project", "workspace_remove_project", "workspace_link_idea", "workspace_unlink_idea"]);
 const forbiddenWorkspaceTools = ["workspace_remove", "workspace_reorder", "workspace_set_color", "workspace_set_projects", "workspaces_list"];
 eq("MCP has no workspace removal, reorder, color, set-projects or serve-list tool", mcpWorkspaceTools.filter((name) => forbiddenWorkspaceTools.includes(name)), []);
 

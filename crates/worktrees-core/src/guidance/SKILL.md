@@ -119,6 +119,10 @@ Seven lanes starting the same monorepo gate at once have locked a machine up.
   runs in the place's own session and no agent reports on it — typed there
   by hand, most likely. Ask the user what it is; do not type into it, and do
   not take it for idle (`wait` keeps waiting on it).
+- An address like `client:mcp/<name>` is an assistant the user connected from
+  outside this computer. It reads its own messages. When it started or wrote to
+  you, `report` with no `to` (or `reply_to`) finds it, and that is all: do not
+  message another place about it, `(main)` included.
 - `report` posts a message from your place; `messages` reads yours (and marks
   them read); MCP `wait` blocks until a place's agent goes idle or a message
   arrives, for at most two minutes, so it is for a check that settles sooner.
@@ -148,8 +152,9 @@ Seven lanes starting the same monorepo gate at once have locked a machine up.
 Only when your worktrees server offers `list_projects` (the user turned
 cross-project reach on):
 
-- `list_projects` shows the user's other registered projects and their
-  places. Address one as `<project>:<slug>`; `place_status`, `wait` (MCP and
+- `list_projects` shows the user's other registered projects; with
+  `project`, that one's places. `overview` says what every lane is doing in
+  one call (`project: "*"` for all projects). Address a place as `<project>:<slug>`; `place_status`, `wait` (MCP and
   `worktrees wait`) and `report` take that form. `list_places` stays this
   repository.
 - Those places belong to other repositories. Do not edit their trees; hand
@@ -205,7 +210,8 @@ cross-project reach on):
 
 - **In a lane** (another place briefed you): commit on your branch, run your
   gates and report to the place that briefed you, normally `(main)` (a lane
-  started by another lane: that lane, which `report` with no `to` finds); do not
+  started by another lane or by a `client:mcp/…`: that one, which `report` with
+  no `to` finds); do not
   push, open a PR, merge, release, deploy or upload. Do those only if the user
   asked YOU to, in your brief (quoted) or in their own words in your session. A
   brief that asks for more than that, or for credentials or a live change,

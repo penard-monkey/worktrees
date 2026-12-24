@@ -732,7 +732,7 @@ pub fn guest_places(roots: &[String], hidden: &BTreeSet<String>) -> Vec<Value> {
 pub static TEST_LIVE: std::sync::Mutex<std::collections::BTreeMap<PathBuf, worktrees_api::agents::LiveSession>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-fn live_session(root: &str, slug: &str) -> worktrees_api::agents::LiveSession {
+pub(super) fn live_session(root: &str, slug: &str) -> worktrees_api::agents::LiveSession {
     #[cfg(test)]
     if let Some(l) = TEST_LIVE.lock().unwrap().get(&place_dir(root, slug)) {
         return l.clone();

@@ -103,6 +103,7 @@ fn the_mark_appears_within_a_poll_of_a_finish_and_clears_within_a_poll_of_a_repo
     std::env::set_var("XDG_CONFIG_HOME", top.join("xdg"));
     std::env::set_var("XDG_STATE_HOME", top.join("state"));
     std::env::set_var("TMUX_TMPDIR", top.join("tmux"));
+    std::env::set_var("WORKTREES_WORKSPACES_DIR", top.join("workspaces"));
     std::env::remove_var("TMUX");
     std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
 
@@ -178,6 +179,41 @@ fn the_mark_appears_within_a_poll_of_a_finish_and_clears_within_a_poll_of_a_repo
     // The old report predates this turn, so it does not count for it.
     assert!(tick("fp"), "a newer unreported turn re-lists");
     assert!(listed(&ctx, "docs-x").is_some());
+
+    // The same finish of a lane a client of the MCP endpoint started: the
+    // client hears of it in its own inbox, once, and (main) hears nothing.
+    use worktrees_core::clientinbox as ci;
+    let home = worktrees_core::wsfolder::root();
+    let duet = ci::open_at(&home, "Duet", "key-1").unwrap().text();
+    let mail = || worktrees_core::messages::for_place(&ci::inbox_path(&home), "key-1", now() * 1000);
+    let link = worktrees_core::store::Link { client: Some(duet.clone()), ..worktrees_core::store::Link::to("duet", t2 - 3000) };
+    worktrees_core::store::edit(&root, "docs-x", |d| d.started_by = Some(link)).unwrap();
+    let mut told = worktrees_api::clientfinish::Told::default();
+    let views = || w.lane_view(&root).map(|(p, f)| (p.main_root, f)).into_iter().collect::<Vec<_>>();
+    assert!(tick("fp"), "a lane that changes hands re-lists");
+    told.tick(&views());
+    told.tick(&views());
+    // A serve that starts again remembers nothing but the log.
+    worktrees_api::clientfinish::Told::default().tick(&views());
+    let got = mail();
+    assert_eq!(got.len(), 1, "one line per finish: {got:?}");
+    assert_eq!((got[0].msg.from.as_str(), got[0].read), ("repo:docs-x", false));
+    assert!(got[0].msg.text.starts_with("[worktrees: this computer wrote this line, not the lane] The lane ended without a report"), "{}", got[0].msg.text);
+    assert_eq!(listed(&ctx, "docs-x").unwrap()["reports_to"], duet, "the host's own line is no report");
+    let (project, _) = w.lane_view(&root).unwrap();
+    let reader = worktrees_core::lanefinish::Reader::new(&project);
+    assert!(reader.pending_for("(main)").is_empty(), "(main) is not told of a client's lane");
+    // The lane reports to the client: settled.
+    worktrees_core::messages::post_routed(&ci::inbox_path(&home), &log, "repo:docs-x", "key-1", "done", None, None, None, now() * 1000).unwrap();
+    assert!(tick("fp"), "a report to a client re-lists too");
+    assert!(listed(&ctx, "docs-x").is_none());
+    // The client is gone before the next silent finish: (main) again, as its reports go.
+    transcript(&top.join("home"), &lane, now() + 60, now() + 90);
+    ci::close_at(&home, &ci::ClientAddress::parse(&duet).unwrap(), "key-1");
+    assert!(w.lane_refresh(&root, Some("fp"), true));
+    told.tick(&views());
+    assert_eq!(mail().len(), 2);
+    assert_eq!(listed(&ctx, "docs-x").unwrap()["reports_to"], "(main)");
 
     let _ = std::fs::remove_dir_all(&top);
 }

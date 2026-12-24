@@ -73,15 +73,28 @@ pub fn send_label(from: &str, text: &str) -> String {
     format!("{SEND_HEAD}{from}{SEND_TAIL} {text}")
 }
 
-/// Whether `line` opens with MCP `send`'s label: its head, a sender with no
-/// quote or line break in it, then its tail. A person's line that merely
-/// quotes the label later on is still theirs.
+/// The label serve puts in front of a line a client of its MCP endpoint types
+/// into an agent: `[worktrees: message from the client "<name>", not typed by
+/// the user] <text>`. Always, and never in the client's words: the line goes in
+/// as a person's does, and an agent must be able to tell the two apart.
+pub const CLIENT_HEAD: &str = "[worktrees: message from the client \"";
+/// Its end, after the client's name.
+pub const CLIENT_TAIL: &str = "\", not typed by the user]";
+
+/// The line `client` types: the label, a space, the message. The name is an
+/// address's (`[a-z0-9-]`, at most 32), so it cannot close the quote.
+pub fn client_label(client: &crate::clientinbox::ClientAddress, text: &str) -> String {
+    format!("{CLIENT_HEAD}{}{CLIENT_TAIL} {text}", client.name())
+}
+
+/// Whether `line` opens with MCP `send`'s label or a client's: its head, a
+/// sender with no quote or line break in it, then its tail. A person's line
+/// that merely quotes the label later on is still theirs.
 pub fn is_send_label(line: &str) -> bool {
-    let Some(rest) = line.trim_start().strip_prefix(SEND_HEAD) else { return false };
-    match rest.find(SEND_TAIL) {
-        Some(i) => !rest[..i].contains(['"', '\n']),
-        None => false,
-    }
+    [(SEND_HEAD, SEND_TAIL), (CLIENT_HEAD, CLIENT_TAIL)].iter().any(|(head, tail)| {
+        let Some(rest) = line.trim_start().strip_prefix(head) else { return false };
+        rest.find(tail).is_some_and(|i| !rest[..i].contains(['"', '\n']))
+    })
 }
 
 /// How many senders [`senders_named`] names before "and N more".
@@ -437,6 +450,20 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A client's line and a place's are both the engine's to mark, and a
+    /// person's that only quotes or half-writes a label stays theirs.
+    #[test]
+    fn a_clients_label_is_recognized_and_a_quoted_one_is_not() {
+        let duet = crate::clientinbox::ClientAddress::parse("client:mcp/duet").unwrap();
+        let line = client_label(&duet, "run the tests");
+        assert_eq!(line, "[worktrees: message from the client \"duet\", not typed by the user] run the tests");
+        assert!(is_send_label(&line) && is_send_label(&send_label("lane", "hi")));
+        assert!(!crate::recap::is_persons(&line));
+        for person in [format!("why did it say {line}"), format!("{CLIENT_HEAD}duet\" hello"), format!("{CLIENT_HEAD}a\nb{CLIENT_TAIL} x"), format!("{SEND_HEAD}a\"b{SEND_TAIL} x")] {
+            assert!(!is_send_label(&person) && crate::recap::is_persons(&person), "{person:?}");
+        }
+    }
 
     struct Tmp(PathBuf);
     impl Drop for Tmp {

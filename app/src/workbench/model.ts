@@ -6,7 +6,7 @@ import { type ComponentType } from "react";
 import * as Icons from "../icons";
 
 import { type StatusReport } from "../StatusSheet";
-import { type By, type LaunchedBy, type RemoteInstruction } from "../provenance";
+import { type By, type LaunchedBy, type RemoteInstruction, type RemoteSend } from "../provenance";
 import type { Elsewhere, Lineage, Link } from "../lineage";
 import { type WsTab } from "../navHistory";
 import { type PlacePanels, type Settings } from "../settings";
@@ -36,6 +36,7 @@ export type Declared = {
   /// here, and who set the note and title through serve.
   launched_by?: LaunchedBy;
   last_remote_instruction?: RemoteInstruction;
+  last_remote_send?: RemoteSend;
   note_by?: By;
   title_by?: By;
   /// Lane children (store.rs, ./lineage): read through `Place.lineage`, which

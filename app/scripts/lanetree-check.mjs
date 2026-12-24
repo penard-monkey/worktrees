@@ -136,6 +136,8 @@ eq("from another project", laneLines({ starter: { place: "chats", at: 1, project
   const st = { place: "01JC90A1000000000000000001", at: 1, idea: addr };
   eq("started by an idea conversation, which takes its reports", laneLines({ starter: st, reports_to: addr }, () => false, d), ["started by an idea conversation", "reports to it"]);
   eq("…not running: its reports go to (main), said as ever", laneLines({ starter: st, reports_to: "(main)" }, () => false, d), ["started by an idea conversation"]);
+  const cl = { place: "duet", at: 1, client: "client:mcp/duet" };
+  eq("started by a client, which takes its reports", laneLines({ starter: cl, reports_to: "client:mcp/duet" }, () => false, d), ["started by the client “duet”", "reports to it"]);
   eq("a conversation id is never named as a place", laneLines({ starter: st, reports_to: addr }, (x) => x === st.place, d).some((l) => l.includes(st.place)), false);
 }
 eq("a starter the caller may not see", laneLines({ starter: { at: 1, elsewhere: true }, reports_to: "(main)" }, () => false, d), ["started in another project"]);

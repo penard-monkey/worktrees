@@ -38,7 +38,7 @@ use worktrees_core::authz::{Caller, Device, DeviceId, Listener};
 use super::audit::{ConnAudit, EPISODE_QUIET};
 
 use super::dispatch::{self, Args, Exposure};
-use super::provenance::LAUNCH_ROWS;
+use super::provenance::{CLIENT_CHAT_ROWS, CLIENT_LAUNCH_ROWS, LAUNCH_ROWS};
 
 /// `err` for a request refused because a slot it needs is taken.
 pub const BUSY: &str = "busy";
@@ -510,7 +510,7 @@ impl Account {
             self.check(t, "request_rate", RATE, ok.then_some(()), now)?;
         }
         // The rows that start an agent (LLM10), the lane gate's own list.
-        if LAUNCH_ROWS.contains(&cmd) {
+        if [LAUNCH_ROWS, CLIENT_LAUNCH_ROWS, CLIENT_CHAT_ROWS].iter().any(|l| l.contains(&cmd)) {
             let ok = d.launches.lock().unwrap().take(p.launches, 1.0, now);
             self.check(t, "launch_rate", START_BUDGET, ok.then_some(()), now)?;
         }
@@ -901,7 +901,7 @@ mod tests {
         let t0 = Instant::now();
         let ok = (0..15).filter(|_| a.admit_at("new_place", &args(json!({})), None, t0).is_ok()).count();
         assert_eq!(ok, 10, "ten an hour");
-        for row in LAUNCH_ROWS {
+        for row in LAUNCH_ROWS.iter().chain(CLIENT_LAUNCH_ROWS).chain(CLIENT_CHAT_ROWS) {
             assert_eq!(a.admit_at(row, &args(json!({})), None, t0).err(), Some(START_BUDGET), "{row}: every launch row shares it");
         }
         assert_eq!(a.answer(START_BUDGET, &args(json!({})), t0), json!("start-budget: 360"));

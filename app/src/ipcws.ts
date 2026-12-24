@@ -162,6 +162,10 @@ export type SocketDeps = {
   warn?: (msg: string) => void;
   /** This page's origin, for the one failure the browser cannot diagnose. */
   origin?: string;
+  /** The web edition's socket (`serve/web/`): the page's own origin, as
+   *  `wss://<host>/__worktrees/ws`, keyed by the signed-in session's token.
+   *  Absent: serve's loopback port. */
+  url?: string;
   /** What the person can DO about a server this client will not drive — said
    *  at the end of every such failure. The dev stack's default restarts the
    *  stack; the app passes its Reconnect, which finds, starts or replaces
@@ -246,8 +250,8 @@ export function connectSocket(d: SocketDeps): SocketDoor {
   const warn = d.warn ?? (() => {});
   const restart = d.remedy ?? "Restart the stack (app/scripts/server-stack.sh): serve picks a new port and rewrites serve.json.";
   const rebuild = d.remedy ?? "Rebuild (cargo build --release -p worktrees-cli) and restart the stack.";
-  const addr = `${SERVE_HOST}:${d.port}`;
-  const url = `ws://${addr}/`;
+  const addr = d.url ? d.url.replace(/^wss?:\/\//, "").replace(/\/.*$/, "") : `${SERVE_HOST}:${d.port}`;
+  const url = d.url ?? `ws://${addr}/`;
   const maybeSubtle = d.crypto?.subtle;
   if (!maybeSubtle) {
     const msg =

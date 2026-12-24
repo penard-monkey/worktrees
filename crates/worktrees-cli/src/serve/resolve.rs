@@ -385,8 +385,13 @@ pub struct Resolved {
 /// canonical objects. `Err` is a refusal: the body must not run. `world` is
 /// [`Live`] in serve (`dispatch::call_seen`) and a fixture in the tests.
 pub fn authorize(row: &Row, cx: &Call, grant: &Grant, args: &mut Args, world: &dyn World) -> Result<Resolved, Refusal> {
-    admissible(row, &cx.caller, grant)?;
-    let out = Resolved { needs: row.cap.into_iter().collect(), ..Resolved::default() };
+    let listed = super::dispatch::client_cap(row.name).filter(|_| cx.client && row.exposure == Exposure::HostConsole);
+    match listed {
+        Some(cap) if !grant.allows(cap) => return Err(Refusal::denied(format!("{} needs `{cap}`", row.name))),
+        Some(_) => {}
+        None => admissible(row, &cx.caller, grant)?,
+    }
+    let out = Resolved { needs: row.cap.or(listed).into_iter().collect(), ..Resolved::default() };
     let mut st = St { cx, grant, world, roots: None, panes: None, bound: Vec::new(), out };
     for obj in row.objects {
         st.resolve(row, obj, args)?;
@@ -1077,7 +1082,10 @@ pub(crate) mod fixture {
             pairing,
             flights: Default::default(),
             remote: None,
+            web: None,
+            mcp: None,
             push: None,
+            client: false,
         }
     }
 

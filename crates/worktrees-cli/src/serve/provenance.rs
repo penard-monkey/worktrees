@@ -107,6 +107,13 @@ pub fn record_instruction(caller: &Caller, i: &Instruction) {
 /// cap, and the hourly launch bucket (`budget.rs`), which reads this list;
 /// the test below holds each name to the table.
 pub const LAUNCH_ROWS: &[&str] = &["new_place", "open_place", "rules_review"];
+/// The same two with a brief, and a plan's item, which only the console and a client of the MCP
+/// endpoint may run (`dispatch::CLIENT_ROWS`): one cap and one bucket for all.
+pub const CLIENT_LAUNCH_ROWS: &[&str] = &["new_place_briefed", "open_place_briefed", "plan_start"];
+/// The rows that start a conversation of a workspace or an idea. No place, so
+/// the cap below has nothing to count; the bucket and the host's own limit on
+/// live agents hold them.
+pub const CLIENT_CHAT_ROWS: &[&str] = &["workspace_chat_start", "workspace_chat_resume", "idea_conversation_start", "idea_conversation_resume"];
 
 /// Whether the lane gate counts `name` as a launch: [`LAUNCH_ROWS`], and in
 /// test builds the dispatcher's shared test row, which no real row is — the
@@ -117,7 +124,7 @@ fn launches(name: &str) -> bool {
     if name == super::dispatch::TEST_SHARED {
         return true;
     }
-    LAUNCH_ROWS.contains(&name)
+    LAUNCH_ROWS.contains(&name) || CLIENT_LAUNCH_ROWS.contains(&name)
 }
 
 /// Lanes launched from paired devices that may be live at once, host-wide.
@@ -140,7 +147,7 @@ static DEVICE_LAUNCH: Mutex<()> = Mutex::new(());
 /// is the host's ([`RefusalKind::DeviceLanes`]), so the dispatcher logs and
 /// audits it as it does the resolver's.
 ///
-/// `open_place`'s own target is not counted: reopening a place reuses its
+/// `open_place`'s own target (`open_place_briefed`'s too) is not counted: reopening a place reuses its
 /// lane, or replaces it with another agent in the same place, and never adds
 /// one. `new_place` and `rules_review` cannot name theirs before the body
 /// runs, and a reuse there is counted — the cap errs closed.
@@ -149,7 +156,7 @@ pub fn device_lane_gate(cx: &Call, row: &Row, args: &Args, world: &dyn World) ->
         return Ok(None);
     }
     let held = DEVICE_LAUNCH.lock().unwrap_or_else(|e| e.into_inner());
-    let target = (row.name == "open_place").then(|| (args.raw("repo"), args.raw("slug")));
+    let target = matches!(row.name, "open_place" | "open_place_briefed").then(|| (args.raw("repo"), args.raw("slug")));
     let target = target.as_ref().and_then(|(r, s)| Some((r.as_str()?, s.as_str()?)));
     let live = live_device_lanes(world, target);
     if live.len() >= MAX_DEVICE_LANES {
@@ -440,6 +447,13 @@ mod tests {
         // A provider that does not exist: should the gate ever let one of
         // these through, its body fails before it can reach git or tmux.
         let launch = json!({"repo": s(&root), "slug": "feat", "branch": "x", "provider": NO_HARNESS});
+        for cmd in CLIENT_LAUNCH_ROWS {
+            let mut cx = call_as(phone(), reg.clone());
+            cx.client = true;
+            // `plan_start` is resolved against a plan first, and there is none here.
+            let e = if *cmd == "plan_start" { gate(phone(), reg.clone(), &world, cmd, launch.clone()).err() } else { call_in(&cx, cmd, &args(launch.clone()), &world).err() };
+            assert_eq!(e, Some(json!(ERR_DEVICE_LANES)), "{cmd}");
+        }
         for cmd in LAUNCH_ROWS {
             let r = call_in(&call_as(phone(), reg.clone()), cmd, &args(launch.clone()), &world);
             assert!(refused_for_lanes(&r), "{cmd}: {r:?}");
@@ -481,6 +495,8 @@ mod tests {
     const WSMODE_RS: &str = include_str!("../mcp/wsmode.rs");
     /// Its idea mode (`mcp/ideamode.rs`), an idea conversation's server: read too.
     const IDEAMODE_RS: &str = include_str!("../mcp/ideamode.rs");
+    /// Its `overview` tool (`mcp/overview.rs`): read too.
+    const OVERVIEW_RS: &str = include_str!("../mcp/overview.rs");
 
     /// The live half of a Rust file: cut at the `#[cfg(test)]` that heads
     /// `mod tests`, not at the first `#[cfg(test)]` (a gated item above the
@@ -542,6 +558,9 @@ mod tests {
         let ws = live(WSMODE_RS);
         assert!(src.contains("mod wsmode;") && ws.contains("\"plan_propose_work\""), "the workspace mode is read as well");
         assert_eq!(control_names(ws, &control_rows()), Vec::<String>::new());
+        let over = live(OVERVIEW_RS);
+        assert!(src.contains("mod overview;") && over.contains("fn waiting"), "the overview is read as well");
+        assert_eq!(control_names(over, &control_rows()), Vec::<String>::new());
         let idea = live(IDEAMODE_RS);
         assert!(src.contains("mod ideamode;") && idea.contains("\"idea_append\""), "the idea mode is read as well");
         assert_eq!(control_names(idea, &control_rows()), Vec::<String>::new());

@@ -276,6 +276,30 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   with (`ClaudeReader::rewound`; the full-history `Indexer` does not), and
   until then the chat hides the turn by id from `restored`. A QUEUED message
   is not put back: Esc submits it as the next turn.
+  **A client of the MCP endpoint may type through the same bodies, and it is
+  not a new path** (the owner's yes of 2026-12-23,
+  `docs/proposals/remote-mcp.md`). `message_agent`, `stop_agent` and
+  `answer_agent` are the rows `agent_send`, `agent_interrupt`, `agent_answer`,
+  `agent_answer_text` and `agent_answer_many` (and their `workspace_*` and
+  `idea_*` twins), with every check those have: the place lock, the empty
+  composer, no prompt open, the proof before Enter, the character rules, the
+  audit's DRIVE budget, the length and hash and never the text. Do not write a
+  second body for a client, and give it no slash command and no `!`. They are
+  offered only to a client that signed in with OAuth and whose grant was
+  approved with a passkey, never to one that holds a fixed token: with them, a
+  stolen token is a shell on the host.
+  **A client's line is labelled** (`[worktrees: message from the client
+  "<name>", not typed by the user]`), because an agent must be able to tell it
+  from the person's own; so it is no approval of a merge, a release, a deploy
+  or a deletion, and `recap::is_persons` excludes it.
+  **An answer to a prompt carries no label**: it goes into the prompt's own
+  field, so the agent takes it as the person's. The audit log and the place's
+  stamp name the client; the agent is not told. The owner accepted this on
+  2026-12-23.
+  **MCP `send` and every stdio server keep their rule**: no agent on this host
+  types into Claude, and `send` refuses a Claude place. The console-only rows a
+  client may run are ONE exact list, checked in one place; a paired phone's
+  rules do not change.
 
 - **A place's session is `Project::live_session_in`'s, everywhere**: the
   canonical name, else the session adopted by pane cwd. `close`/`rm`/`doctor`

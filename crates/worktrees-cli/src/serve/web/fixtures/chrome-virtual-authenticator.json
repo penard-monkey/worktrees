@@ -1,0 +1,17 @@
+{
+ "captured": "2026-12-21, Playwright 1.63.0 Chromium 153.0.8010.12, CDP WebAuthn virtual authenticator (ctap2, internal, resident key, user verification), attestation none, ES256",
+ "origin": "http://localhost:64253",
+ "rp_id": "localhost",
+ "create_challenge": "ERERERERERERERERERERERERERERERERERERERERERE",
+ "get_challenge": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI",
+ "credential": "3UsxQNp5YqQT74ZmIlOdPzZPThzE8wedpKuMa5p_4Qw",
+ "create": {
+  "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiRVJFUkVSRVJFUkVSRVJFUkVSRVJFUkVSRVJFUkVSRVJFUkVSRVJFUkVSRSIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NjQyNTMiLCJjcm9zc09yaWdpbiI6ZmFsc2UsIm90aGVyX2tleXNfY2FuX2JlX2FkZGVkX2hlcmUiOiJkbyBub3QgY29tcGFyZSBjbGllbnREYXRhSlNPTiBhZ2FpbnN0IGEgdGVtcGxhdGUuIFNlZSBodHRwczovL2dvby5nbC95YWJQZXgifQ",
+  "attestation_object": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVikSZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2NFAAAAAQECAwQFBgcIAQIDBAUGBwgAIN1LMUDaeWKkE--GZiJTnT82T04cxPMHnaSrjGuaf-EMpQECAyYgASFYIMfqMRi9UOQ4jt0jb05F1wlrL4gg_bxNPPx6vfMwYYckIlggb1SiJobXUoxytjj1n-leuS5fpNWShvi77UIRkdGGGIQ"
+ },
+ "get": {
+  "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiSWlJaUlpSWlJaUlpSWlJaUlpSWlJaUlpSWlJaUlpSWlJaUlpSWlJaUlpSSIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NjQyNTMiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+  "authenticator_data": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAg",
+  "signature": "MEUCIQD_wDpXE_hRpYFPZ-Lt6AtW3rQJx7d2JsXAOMvXiUL-6AIgEvgFUZ0cxnFhyUmB5NmJP5L_xCiPeOcpSt6M298YKBw"
+ }
+}

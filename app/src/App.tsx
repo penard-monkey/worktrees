@@ -5719,9 +5719,13 @@ function App() {
     const onStorage = (e: StorageEvent) => { if (e.key === WS_CHANGED_KEY) again(); };
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", again);
+    // Written elsewhere: an agent over MCP, the CLI, another window or a phone.
+    // Without it the change waited for the next focus.
+    const un = listen("workspaces:changed", again);
     again();
     return () => {
       alive = false;
+      un.then((f) => f()).catch(() => {});
       window.clearTimeout(retry);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", again);
@@ -10727,7 +10731,7 @@ function App() {
                   .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
                 // Back where its own line draws it: the lane it was handed to on
                 // a removal, else its starter (core's `first_holding` order).
-                const own = lin?.starter && "place" in lin.starter && !lin.starter.project && !lin.starter.chat && !lin.starter.idea && !lin.starter.removed ? lin.starter.place : null;
+                const own = lin?.starter && "place" in lin.starter && !lin.starter.project && !lin.starter.chat && !lin.starter.idea && !lin.starter.client && !lin.starter.removed ? lin.starter.place : null;
                 const home = lin?.handed_to ? lin.handed_to.place : own;
                 const starter = home && home !== "(main)" ? home : null;
                 return (
