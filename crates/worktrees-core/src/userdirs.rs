@@ -198,8 +198,10 @@ mod tests {
         assert!(alone.contains("has not moved") && alone.contains("nothing is lost"), "{alone}");
         assert!(matches!(adopt(&old, &new, Keep::Each), Adopted::Moved { link: true, .. }));
         assert_eq!(leftover_in(&t.0), None, "moved and linked: nothing to say");
-        std::fs::remove_file(&old).unwrap();
+        let t = tmp();
+        let (old, new) = (t.0.join(LEGACY_NAME), t.0.join(NAME));
         std::fs::create_dir(&old).unwrap();
+        std::fs::create_dir(&new).unwrap();
         let both = leftover_in(&t.0).expect("both are folders");
         assert!(both.contains(&format!("{} is in use", old.display())), "the pick, not a guess: {both}");
     }

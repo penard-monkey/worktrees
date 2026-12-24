@@ -123,8 +123,25 @@ impl Adopted {
 /// one when it is (nothing has moved it yet, the move failed, or a person's
 /// own link is there); with two, the one that holds the person's data
 /// ([`in_use`]); with none, the new one, which the first write makes. Changes
-/// nothing, so any process may ask.
+/// nothing on disk, so any process may ask.
+///
+/// Decided once per process: an older app at work in the other folder would
+/// otherwise change the answer under a running engine, which would then read
+/// one folder and write the other. Only this process's own [`adopt`] changes
+/// it. Another process's move changes no answer that matters: it leaves a
+/// link, and either name then leads to the folder in use.
 pub fn pick(legacy: &Path, new: &Path) -> PathBuf {
+    picked().entry((legacy.into(), new.into())).or_insert_with(|| look(legacy, new)).clone()
+}
+
+type Picked = std::collections::HashMap<(PathBuf, PathBuf), PathBuf>;
+fn picked() -> std::sync::MutexGuard<'static, Picked> {
+    static PICKED: std::sync::OnceLock<std::sync::Mutex<Picked>> = std::sync::OnceLock::new();
+    PICKED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// [`pick`], from the disk as it is now.
+fn look(legacy: &Path, new: &Path) -> PathBuf {
     // After the move, every call ends here.
     if std::fs::read_link(legacy).is_ok_and(|t| t == link_target(legacy, new)) {
         return new.to_path_buf();
@@ -168,30 +185,94 @@ const DATA_FILES: &[&str] = &[
     "push-devices.json",
 ];
 
-/// Which of [`DATA_FILES`] `dir` has, with something in them.
-fn data_in(dir: &Path) -> Vec<String> {
-    DATA_FILES.iter().filter(|f| holds_data(&dir.join(f))).map(|f| f.to_string()).collect()
+/// What else a person would miss, files and folders: named when a folder is
+/// set aside ([`notes`]), and no help in telling which folder was in use,
+/// because a first start writes several of them.
+const ALSO_THEIRS: &[&str] = &[
+    // The config folder.
+    "project-requests.json",
+    "guidance",
+    "ideas",
+    "chats.json",
+    "chats",
+    "memory",
+    // The app's.
+    "server-identity.key",
+    "server-identity.crt",
+    "audit.jsonl",
+    "serve-remote.json",
+    "serve-web.json",
+    "serve-mcp.json",
+    "apns-key.json",
+    "remote-ui-state.json",
+    "remote-keys",
+    "share-threads",
+    "shell-cwds.json",
+    "attachments.json",
+    "left-off-visits.jsonl",
+    "term-history",
+    // The cache folder: messages nobody has read yet.
+    "inbox",
+];
+
+/// How much a file or folder says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Content {
+    /// Missing, empty, or an empty `{}` or `[]`: anything may take its place.
+    Nothing,
+    /// It parses and has a key, all of them off, zero or empty. A switch
+    /// turned off is a choice, so it is never replaced or left out in silence;
+    /// but a program's first start writes such files too, so it does not show
+    /// which folder the person was using.
+    Written,
+    /// A person's.
+    Data,
 }
 
-/// Whether a data file says anything. One that cannot be read, or does not
-/// parse, counts: it is a person's until somebody has looked.
-fn holds_data(p: &Path) -> bool {
+/// The [`DATA_FILES`] of `dir` that show it was in use.
+fn data_in(dir: &Path) -> Vec<String> {
+    DATA_FILES.iter().filter(|f| content(&dir.join(f)) == Content::Data).map(|f| f.to_string()).collect()
+}
+
+/// Everything in `dir` that a person could miss.
+fn theirs_in(dir: &Path) -> Vec<String> {
+    DATA_FILES.iter().chain(ALSO_THEIRS).filter(|f| content(&dir.join(f)) > Content::Nothing).map(|f| f.to_string()).collect()
+}
+
+/// One that cannot be read, or does not parse, is a person's until somebody
+/// has looked.
+fn content(p: &Path) -> Content {
+    if p.is_dir() {
+        return if has_a_file(p) { Content::Data } else { Content::Nothing };
+    }
     let bytes = match std::fs::read(p) {
         Ok(b) => b,
-        Err(e) => return e.kind() != io::ErrorKind::NotFound,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Content::Nothing,
+        Err(_) => return Content::Data,
     };
     let text = String::from_utf8_lossy(&bytes);
+    if text.trim().is_empty() {
+        return Content::Nothing;
+    }
     if p.extension().is_some_and(|x| x == "json") {
         return match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(v) => says_something(&v),
-            Err(_) => !text.trim().is_empty(),
+            Ok(serde_json::Value::Object(o)) if o.is_empty() => Content::Nothing,
+            Ok(serde_json::Value::Array(a)) if a.is_empty() => Content::Nothing,
+            Ok(v) if !says_something(&v) => Content::Written,
+            _ => Content::Data,
         };
     }
-    text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+    let says = text.lines().any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'));
+    if says { Content::Data } else { Content::Nothing }
 }
 
-/// An empty list, a version number or a switch that is off is a file somebody's
-/// program wrote, not something a person did.
+fn has_a_file(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return true };
+    entries.flatten().any(|e| if real_dir(&e.path()) { has_a_file(&e.path()) } else { true })
+}
+
+/// Whether a value is more than what a program writes on its first start: an
+/// empty list, a version number, a switch that is off.
 fn says_something(v: &serde_json::Value) -> bool {
     match v {
         serde_json::Value::Array(a) => !a.is_empty(),
@@ -206,9 +287,13 @@ fn says_something(v: &serde_json::Value) -> bool {
 /// data file the new one has, which covers a new folder with none. The new one
 /// does when that holds the other way round. When each has one the other
 /// lacks, or both have the same, the one whose data was written last: that is
-/// the program the person was using.
+/// the program the person was using. With no such file in either, the same
+/// question is asked of everything else of theirs.
 fn in_use(legacy: &Path, new: &Path) -> bool {
-    let (o, n) = (data_in(legacy), data_in(new));
+    let (mut o, mut n) = (data_in(legacy), data_in(new));
+    if o.is_empty() && n.is_empty() {
+        (o, n) = (theirs_in(legacy), theirs_in(new));
+    }
     let within = |a: &[String], b: &[String]| a.iter().all(|f| b.contains(f));
     match (within(&n, &o), within(&o, &n)) {
         (true, false) => true,
@@ -247,6 +332,15 @@ pub fn adopt(legacy: &Path, new: &Path, keep: Keep) -> Adopted {
 }
 
 fn adopt_with(legacy: &Path, new: &Path, keep: Keep, fs: &Steps) -> Adopted {
+    let got = decide(legacy, new, keep, fs);
+    // What this process uses from here on ([`pick`]).
+    if matches!(got, Adopted::Moved { .. } | Adopted::Settled { .. } | Adopted::AlreadyLinked) {
+        picked().insert((legacy.into(), new.into()), look(legacy, new));
+    }
+    got
+}
+
+fn decide(legacy: &Path, new: &Path, keep: Keep, fs: &Steps) -> Adopted {
     // Asked first, without the lock: every start after the first ends here.
     if !real_dir(legacy) {
         return if is_link(legacy) { Adopted::AlreadyLinked } else { Adopted::Nothing };
@@ -325,7 +419,7 @@ fn settle(legacy: &Path, new: &Path, target: &Path, keep: Keep, fs: &Steps) -> A
     let old_won = !new.is_dir() || in_use(legacy, new);
     let (winner, loser) = if old_won { (legacy, new) } else { (new, legacy) };
     let brought = if keep == Keep::Each { fill_empty(loser, winner, fs) + bring_over(loser, winner) } else { 0 };
-    let clash = data_in(loser);
+    let clash = theirs_in(loser);
     // The link a start that died here left is where to go on from.
     let Some(aside) = free_name(new, (!old_won).then_some(target)) else {
         return Adopted::Failed(format!("no free name beside {} to set a folder aside", new.display()));
@@ -352,13 +446,13 @@ fn settle(legacy: &Path, new: &Path, target: &Path, keep: Keep, fs: &Steps) -> A
     Adopted::Settled { old_won, brought, aside: (!gone).then_some(aside), clash }
 }
 
-/// A data file that says nothing in `to` and something in `from` changes
-/// places with it: an empty project list is not one to keep over a real one.
+/// A file that is empty in `to` (nothing, `{}` or `[]`) and is not in `from`
+/// changes places with it. One with any key in it was somebody's choice.
 fn fill_empty(from: &Path, to: &Path, fs: &Steps) -> usize {
-    data_in(from)
+    DATA_FILES
         .iter()
         .map(|f| (from.join(f), to.join(f)))
-        .filter(|(src, dst)| dst.is_file() && !holds_data(dst) && (fs.exchange)(src, dst).is_ok())
+        .filter(|(src, dst)| dst.is_file() && content(dst) == Content::Nothing && content(src) > Content::Nothing && (fs.exchange)(src, dst).is_ok())
         .count()
 }
 
@@ -399,7 +493,7 @@ pub fn notes(legacy: &Path, new: &Path) -> Vec<String> {
     let used = pick(legacy, new);
     let other = if used == new { legacy } else { new };
     if other.is_dir() && !one_folder(legacy, new) {
-        let has = data_in(other);
+        let has = theirs_in(other);
         if !has.is_empty() {
             out.push(note(other, &used, &has));
         }
@@ -410,7 +504,7 @@ pub fn notes(legacy: &Path, new: &Path) -> Vec<String> {
         beside.filter(|e| prefix.as_ref().is_some_and(|p| e.file_name().to_string_lossy().starts_with(p.as_str()))).map(|e| e.path()).collect();
     asides.sort();
     for a in asides.into_iter().filter(|a| !one_folder(a, &used)) {
-        let has = data_in(&a);
+        let has = theirs_in(&a);
         if !has.is_empty() {
             out.push(note(&a, &used, &has));
         }
@@ -507,7 +601,8 @@ fn guard(legacy: &Path, new: &Path) -> Result<(), Adopted> {
     if !legacy.is_absolute() || !new.is_absolute() || legacy == new {
         return Err(Adopted::Failed(format!("refused: {} and {} must be two absolute paths", legacy.display(), new.display())));
     }
-    if account_home().is_some_and(|home| legacy.starts_with(&home) || new.starts_with(&home)) {
+    // Not the spelling: `HOME` may be a link, or lead through one.
+    if account_home().is_some_and(|home| within_home(legacy, &home) || within_home(new, &home)) {
         may_move_here().map_err(|why| Adopted::Left(why.into()))?;
     }
     if cfg!(test) || crate::registry::real_writes_forbidden() {
@@ -524,6 +619,16 @@ fn guard(legacy: &Path, new: &Path) -> Result<(), Adopted> {
         }
     }
     Ok(())
+}
+
+/// Whether `p` is under `home`, as written or where its folder really is: by
+/// what the folders are, so no spelling of either (a link, `..`, another case
+/// on a Mac's disk) makes one home look like another.
+fn within_home(p: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |d: &Path| std::fs::metadata(d).ok().map(|m| (m.dev(), m.ino()));
+    let real = p.parent().and_then(|d| std::fs::canonicalize(d).ok());
+    p.starts_with(home) || id(home).is_some_and(|h| p.ancestors().chain(real.iter().flat_map(|r| r.ancestors())).any(|a| id(a) == Some(h)))
 }
 
 /// The tag this build was released under: release.yml and install.sh's source
@@ -597,7 +702,7 @@ fn account_home() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{notes as notes_here, pick as pick_here, *};
     use std::fs;
 
     struct T(PathBuf);
@@ -627,6 +732,15 @@ mod tests {
     /// The steps with this exchange and a link that works.
     fn no(exchange: &dyn Fn(&Path, &Path) -> io::Result<()>) -> Steps<'_> {
         Steps { exchange, link: &|to, at| std::os::unix::fs::symlink(to, at) }
+    }
+    /// What a process started now would say; the ones before it do not count.
+    fn pick(old: &Path, new: &Path) -> PathBuf {
+        picked().remove(&(old.into(), new.into()));
+        pick_here(old, new)
+    }
+    fn notes(old: &Path, new: &Path) -> Vec<String> {
+        picked().remove(&(old.into(), new.into()));
+        notes_here(old, new)
     }
     const DONE: Adopted = Adopted::Moved { link: true, note: None };
 
@@ -796,10 +910,12 @@ mod tests {
                 taken(&new, &[(stray, if stray.ends_with("json") { r#"{"version":1,"devices":[]}"# } else { "x" })]);
                 assert_eq!(pick(&old, &new), old, "{stray}: a reader before the move");
                 let got = adopt(&old, &new, keep);
-                assert!(matches!(&got, Adopted::Settled { old_won: true, clash, .. } if clash.is_empty()), "{stray}: {got:?}");
+                // Left out, a file with a key in it is said, whatever it says.
+                let said = usize::from(keep == Keep::Together && stray.ends_with("json"));
+                assert!(matches!(&got, Adopted::Settled { old_won: true, clash, .. } if clash.len() == said), "{stray}: {got:?}");
                 moved(&old, &new);
                 assert_eq!(pick(&old, &new), new);
-                assert!(notes(&old, &new).is_empty(), "nothing of theirs was left out");
+                assert_eq!(notes(&old, &new).len(), said);
                 // What was there is still somewhere.
                 let kept = if keep == Keep::Each { new.join(stray) } else { t_aside(&new).join(stray) };
                 assert!(kept.is_file(), "{}", kept.display());
@@ -962,24 +1078,112 @@ mod tests {
     }
 
     #[test]
-    fn a_file_holds_data_when_a_person_put_something_in_it() {
+    fn a_file_says_nothing_only_when_it_is_empty() {
+        use Content::{Data, Nothing, Written};
         let t = scratch("says");
         for (name, text, want) in [
-            ("projects.json", "[]", false),
-            ("projects.json", "[{\"root\":\"/r\"}]", true),
-            ("projects.json", "{not json", true),
-            ("projects.json", " \n", false),
-            ("devices.json", "{\"version\":2,\"seq\":4,\"devices\":[]}", false),
-            ("devices.json", "{\"version\":2,\"devices\":[{\"n\":1,\"id\":\"a\"}]}", true),
-            ("ui-state.json", "{}", false),
-            ("ui-state.json", "{\"theme\":\"nord\"}", true),
-            ("config.toml", "# [model]\n\n", false),
-            ("config.toml", "[model]\n", true),
+            ("projects.json", "[]", Nothing),
+            ("projects.json", "[{\"root\":\"/r\"}]", Data),
+            ("projects.json", "{not json", Data),
+            ("projects.json", " \n", Nothing),
+            ("devices.json", "{\"version\":2,\"seq\":4,\"devices\":[]}", Written),
+            ("devices.json", "{\"version\":2,\"devices\":[{\"n\":1,\"id\":\"a\"}]}", Data),
+            ("ui-state.json", "{}", Nothing),
+            ("ui-state.json", "{\"wake_main\":false}", Written),
+            ("ui-state.json", "{\"theme\":\"nord\"}", Data),
+            ("config.toml", "# [model]\n\n", Nothing),
+            ("config.toml", "[model]\n", Data),
         ] {
             fs::write(t.0.join(name), text).unwrap();
-            assert_eq!(holds_data(&t.0.join(name)), want, "{name}: {text}");
+            assert_eq!(content(&t.0.join(name)), want, "{name}: {text}");
         }
-        assert!(!holds_data(&t.0.join("none.json")));
+        assert_eq!(content(&t.0.join("none.json")), Nothing);
+    }
+
+    // ── the second review's ────────────────────────────────────────────────
+
+    /// A switch turned OFF is a choice: another folder's ON never takes its
+    /// place, and what was left out is said.
+    #[test]
+    fn a_setting_turned_off_is_not_an_empty_file() {
+        for off in [r#"{"wake_main":false}"#, r#"{"limit":0}"#, r#"{"name":""}"#, r#"{"a":{"b":[]}}"#, r#"{"a":null}"#] {
+            let (_t, old, new) = old_install("off");
+            fs::write(old.join("planning.json"), r#"{"wake_main":true,"name":"x"}"#).unwrap();
+            taken(&new, &[("planning.json", off), ("projects.json", "[1]"), ("workspaces.json", "[3]")]);
+            late(&new.join("workspaces.json"));
+            assert!(matches!(adopt(&old, &new, Keep::Each), Adopted::Settled { old_won: false, .. }), "{off}");
+            assert_eq!(read(new.join("planning.json")), off);
+            assert!(notes(&old, &new).iter().any(|n| n.contains("planning.json")), "{off}");
+        }
+        // An empty file says nothing, and is filled.
+        for empty in ["", " \n", "{}", "[]"] {
+            let (_t, old, new) = old_install("blank");
+            fs::write(old.join("planning.json"), r#"{"wake_main":false}"#).unwrap();
+            taken(&new, &[("planning.json", empty), ("projects.json", "[1]"), ("workspaces.json", "[3]")]);
+            late(&new.join("workspaces.json"));
+            adopt(&old, &new, Keep::Each);
+            assert_eq!(read(new.join("planning.json")), r#"{"wake_main":false}"#, "{empty:?}");
+        }
+    }
+    fn late(f: &Path) {
+        let t = std::time::SystemTime::now() + Duration::from_secs(60);
+        fs::File::options().write(true).open(f).unwrap().set_modified(t).unwrap();
+    }
+
+    /// Whatever of theirs is in the folder set aside, it is said.
+    #[test]
+    fn a_folder_set_aside_is_named_for_anything_of_the_persons() {
+        for theirs in [
+            "chats.json", "server-identity.key", "server-identity.crt", "audit.jsonl", "serve-remote.json", "serve-web.json", "serve-mcp.json",
+            "shell-cwds.json", "attachments.json", "project-requests.json", "guidance/rules.md", "ideas/a.md", "share-threads/x.jsonl", "remote-keys/k.pem",
+        ] {
+            let (_t, old, new) = old_install("theirs");
+            taken(&new, &[(theirs, if theirs.ends_with(".json") { r#"{"on":false}"# } else { "x" })]);
+            assert!(matches!(adopt(&old, &new, Keep::Together), Adopted::Settled { old_won: true, .. }), "{theirs}");
+            let said = notes(&old, &new);
+            assert!(said.len() == 1 && said[0].contains(theirs.split('/').next().unwrap()), "{theirs}: {said:?}");
+        }
+        // Not for what a program makes again, nor for an empty folder.
+        let (_t, old, new) = old_install("remade");
+        taken(&new, &[("serve.log", "x"), ("serve.json", r#"{"pid":1}"#), ("viewer/a.js", "x"), ("window-state.json", r#"{"w":1}"#)]);
+        fs::create_dir_all(new.join("ideas")).unwrap();
+        adopt(&old, &new, Keep::Together);
+        assert!(notes(&old, &new).is_empty());
+    }
+
+    /// An older app at work in the folder that is not in use never moves a
+    /// running engine to it.
+    #[test]
+    fn a_process_keeps_the_folder_it_started_with() {
+        let (_t, old, new) = old_install("steady");
+        taken(&new, &[("projects.json", "[2]")]);
+        late(&new.join("projects.json"));
+        assert_eq!(pick_here(&old, &new), new);
+        fs::write(old.join("workspaces.json"), "[3]").unwrap();
+        assert_eq!(pick_here(&old, &new), new, "the older app wrote more");
+        // The move itself is what changes the answer.
+        let (_t, old, new) = old_install("steady2");
+        assert_eq!(pick_here(&old, &new), old);
+        assert_eq!(adopt(&old, &new, Keep::Each), DONE);
+        assert_eq!(pick_here(&old, &new), new);
+    }
+
+    /// `HOME` spelled through a link is the same home, and so is a config
+    /// folder kept somewhere else and linked from it.
+    #[test]
+    fn a_home_spelled_through_a_link_is_the_same_home() {
+        let t = scratch("spelled");
+        let (home, alias, away) = (t.0.join("home"), t.0.join("alias"), t.0.join("away"));
+        fs::create_dir_all(home.join(".config")).unwrap();
+        fs::create_dir_all(&away).unwrap();
+        std::os::unix::fs::symlink(&home, &alias).unwrap();
+        std::os::unix::fs::symlink(&away, home.join(".cache")).unwrap();
+        for p in [home.join(".config/worktrees"), alias.join(".config/worktrees"), home.join(".cache/worktrees"), alias.join(".config/../.config/riverpup")] {
+            assert!(within_home(&p, &home), "{}", p.display());
+            assert!(within_home(&p, &alias), "the account's own home may be the link: {}", p.display());
+        }
+        assert!(!within_home(&away.join("worktrees"), &home));
+        assert!(!within_home(&t.0.join("home2/.config/worktrees"), &home));
     }
 
     // ── who may move ───────────────────────────────────────────────────────
