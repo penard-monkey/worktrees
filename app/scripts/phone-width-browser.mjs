@@ -14,6 +14,7 @@
 //   - no text field on screen is under 16px (Safari zooms to it);
 //   - Settings' Advanced and Expert are reachable by a finger, and turning web
 //     access on past a taken or public HTTPS port needs no CLI;
+//   - no Settings page has a control past its edge, a profile's Delete included;
 //   - a desktop-size window keeps its pinned column.
 const { webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.PHONE_MOCK_URL ?? "http://localhost:1486";
@@ -139,6 +140,30 @@ for (const phone of [true, false]) {
     return true;
   });
   if (phone) ok((await small(page)).length === 0, `phone: no Settings field under 16px ${JSON.stringify(await small(page))}`);
+  await page.context().close();
+}
+{
+  const page = await open("");
+  const past = () => page.locator(".settings-body").evaluate((b) => [...b.querySelectorAll("button, input, select")]
+    .filter((e) => e.offsetParent && e.getBoundingClientRect().right > b.getBoundingClientRect().right + 1).map((e) => e.innerText || e.className));
+  await page.tap("[data-track=settings]");
+  await page.tap("[data-mode=advanced]");
+  const cats = await page.locator(".settings-cats .settings-cat[data-cat]").evaluateAll((e) => e.map((x) => x.dataset.cat));
+  const cut = [];
+  for (const cat of cats) {
+    await page.tap(`.settings-cats .settings-cat[data-cat=${cat}]`);
+    await page.waitForTimeout(300);
+    for (const b of await past()) cut.push(`${cat}: ${b}`);
+  }
+  ok(cats.length > 10 && cut.length === 0, `phone: no button or field past a Settings page's edge ${JSON.stringify(cut)}`);
+  await step("phone: a new profile's name and its own Delete are on screen", async () => {
+    await page.tap(".settings-cats .settings-cat[data-cat=profiles]");
+    await page.locator(".settings-body button", { hasText: /^New profile$/ }).last().tap();
+    await page.waitForTimeout(500);
+    await shot(page, "phone-profiles");
+    const row = page.locator(".profile-row").last();
+    return (await past()).length === 0 && await row.locator(".settings-cat").evaluate((e) => e.scrollWidth <= e.clientWidth + 1);
+  });
   await page.context().close();
 }
 {

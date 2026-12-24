@@ -4482,4 +4482,8 @@ html[data-guides="off"] .lane-rails { display: none; }
   .settings-modal .settings-mode { order: 1; margin-right: 0; }
   .settings-modal .settings-split { flex-direction: column; }
   .settings-modal .settings-cats { flex: 0 0 auto; max-height: 30%; border-right: 0; border-bottom: 1px solid var(--line); }
+  /* A profile's identifier and tags take a second line, so its name is
+     readable and its Delete is on screen. */
+  .settings-modal .profile-row { flex-wrap: wrap; }
+  .settings-modal .settings-body .seg button { padding-inline: var(--s2); }
 }
