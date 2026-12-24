@@ -23,7 +23,8 @@ server identity. Worktrees keeps every file and keeps working.
                 developer staging agent. Refused while Worktrees' app or serve
                 runs. Running it again copies only what changed in Worktrees.
   --overwrite   with --apply: where Riverpup already has a different file of
-                its own, take Worktrees' copy (otherwise it is named and kept)
+                its own, take Worktrees' copy (otherwise it is named and kept).
+                Riverpup's own audit log is always kept
   --json        the report as JSON
 
 It never deletes anything: it lists what to delete once you no longer need
@@ -222,7 +223,13 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
             println!("    {}/{}: {}", r.area.label(), r.rel, r.why.as_deref().unwrap_or(""));
         }
     }
-    let kept: Vec<&m::Row> = rows.iter().filter(|r| r.act == Act::Kept).collect();
+    let (audit, kept): (Vec<&m::Row>, Vec<&m::Row>) = rows.iter().filter(|r| r.act == Act::Kept).partition(|r| r.area == m::Area::App && m::is_audit(&r.rel));
+    if !audit.is_empty() {
+        println!("  Riverpup keeps its own audit log; Worktrees' stays in Worktrees' folder.");
+    }
+    if m::devices_beside_own_audit(&rows) {
+        println!("  That log has no record of paired devices copied from Worktrees, so Riverpup turns them off when it starts. Enable the ones you know in Settings → Remote access.");
+    }
     if !kept.is_empty() {
         println!("  Kept as Riverpup has them, changed since they were copied (`--apply --overwrite` takes Worktrees'):");
         for r in kept {
@@ -303,4 +310,13 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
         return 1;
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    /// The migration names the audit log by its file name; serve owns it.
+    #[test]
+    fn the_migration_knows_serves_audit_log() {
+        assert!(super::m::is_audit(crate::serve::audit::FILE));
+    }
 }

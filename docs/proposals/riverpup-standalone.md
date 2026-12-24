@@ -135,7 +135,12 @@ riverpup migrate [--apply] [--overwrite] [--json]
   failure when an earlier run copied the file and Riverpup changed it since
   (its logs always do); it exits 1 when the file was never copied, because
   someone has to choose, and for a refused or failed one. A run with nothing new writes no byte and
-  calls no harness.
+  calls no harness. **The audit log is the exception to `--overwrite`**: once
+  Riverpup has written its own `audit.jsonl`, no file of Worktrees' log
+  replaces or joins it, because it is the only record of what Riverpup did and
+  its files are one hash chain. Paired devices copied beside such a log are
+  ones it has no record of, so serve turns them off at its next start and the
+  report says to turn them on again.
 - **The MCP entries** (D5, D19). For each of Claude (user scope), Codex and
   pi: a `worktrees` entry that runs `worktrees mcp` is replaced by adding
   `riverpup` through the harness's `mcp add`, reading the config back to

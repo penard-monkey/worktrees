@@ -226,9 +226,15 @@ worktrees_tree() {
   [ "$(cat "$HOME/.claude.json")" = "$cj" ]
   ! grep -qF "mcp add" "$HOME/claude-argv.log" 2>/dev/null || false
   [ "$(cat "$HOME/.config/riverpup/projects.json")" = '{"version":1,"projects":[]}' ]
-  # --overwrite takes Worktrees' copy
+  # --overwrite takes Worktrees' copy, but never of the audit log Riverpup wrote
+  printf 'theirs\n' > "$(app_dir worktrees)/audit.jsonl"
+  printf 'mine\n' > "$(app_dir riverpup)/audit.jsonl"
+  printf '{"devices":[],"mine":1}' > "$(app_dir riverpup)/devices.json"
   run_wt -C "$BATS_TEST_TMPDIR" migrate --apply --overwrite
   grep -qF '"name":"proj"' "$HOME/.config/riverpup/projects.json"
+  [ "$(cat "$(app_dir riverpup)/audit.jsonl")" = mine ]
+  grep -qF "Riverpup keeps its own audit log" <<<"$output"
+  grep -qF "Riverpup turns them off when it starts" <<<"$output"
 }
 
 # A process whose command line is `<dir>/worktrees serve`, running for this

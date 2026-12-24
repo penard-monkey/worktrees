@@ -171,6 +171,7 @@ pub enum Act {
     Same,
     /// An earlier run copied it and Riverpup has changed it since: left alone
     /// unless `--overwrite`. Expected once Riverpup is in use, so no failure.
+    /// Riverpup's own audit log is always this (`keep_own_audit`).
     Kept,
     /// Riverpup's differs and no run ever copied it, so Worktrees' was never
     /// taken: left alone unless `--overwrite`, and someone has to choose.
@@ -344,7 +345,45 @@ pub fn plan_copy(paths: &Paths, record: &Record, overwrite: bool, notes: &mut Ve
         };
         walk(area, &src_root, &pair.new, &mut Vec::new(), &roots, record, overwrite, &mut rows, notes);
     }
+    keep_own_audit(&paths.app.new, record, &mut rows);
     rows
+}
+
+/// The audit log's files in the app folder: `audit.jsonl` and its rotated
+/// `audit.jsonl.<n>`.
+pub fn is_audit(rel: &str) -> bool {
+    rel.strip_prefix("audit.jsonl").is_some_and(|r| r.is_empty() || r.strip_prefix('.').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+}
+
+/// Once Riverpup has written its audit log, none of Worktrees' replaces or
+/// joins it, `--overwrite` or not: it is the only record of what Riverpup
+/// did, and the files are one hash chain, which a single file of another's
+/// breaks. It is Riverpup's when any of its files is not as a run copied it.
+fn keep_own_audit(app_new: &Path, record: &Record, rows: &mut [Row]) {
+    let audit = |r: &Row| r.area == Area::App && is_audit(&r.rel);
+    let same: Vec<String> = rows.iter().filter(|r| audit(r) && r.act == Act::Same).map(|r| r.rel.clone()).collect();
+    let own = std::fs::read_dir(app_new).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).any(|n| {
+        let as_copied = || {
+            let now = std::fs::read(app_new.join(&n)).map(|b| hash(&b)).ok();
+            now.is_some() && now.as_ref() == record.files.get(&key(Area::App, &n)).map(|h| &h.dst)
+        };
+        is_audit(&n) && !same.contains(&n) && !as_copied()
+    });
+    if !own {
+        return;
+    }
+    for r in rows.iter_mut().filter(|r| audit(r) && matches!(r.act, Act::Copy | Act::Update | Act::Overwrite | Act::Conflict | Act::Kept)) {
+        r.act = Act::Kept;
+        r.why = Some("Riverpup keeps its own audit log, with --overwrite too".into());
+    }
+}
+
+/// Whether this plan takes Worktrees' paired devices beside an audit log of
+/// Riverpup's own, which has no record of them: serve turns those off
+/// (`unrecorded`) until someone turns them on again.
+pub fn devices_beside_own_audit(rows: &[Row]) -> bool {
+    let app = |f: &dyn Fn(&Row) -> bool| rows.iter().any(|r| r.area == Area::App && f(r));
+    app(&|r| r.rel == "devices.json" && matches!(r.act, Act::Copy | Act::Update | Act::Overwrite)) && app(&|r| is_audit(&r.rel) && r.act == Act::Kept)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1491,6 +1530,58 @@ mod tests {
         assert_eq!(act(&rows, Area::Config, "planning.json"), Some(Act::Overwrite));
         assert_eq!(std::fs::read_to_string(p.config.new.join("planning.json")).unwrap(), "{\"theirs\":1}\n");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn overwrite_never_takes_the_audit_log_riverpup_wrote() {
+        let root = tmp("audit");
+        let p = paths_in(&root);
+        let (old, new) = (p.app.old.clone(), p.app.new.clone());
+        let read = |f: &str| std::fs::read_to_string(new.join(f)).ok();
+        put(&old.join("audit.jsonl"), "wt 1\n");
+        put(&old.join("devices.json"), "{}\n");
+        // Never written by Riverpup: copied, and updated like any other file.
+        run(&p, false);
+        put(&old.join("audit.jsonl"), "wt 2\n");
+        assert_eq!(act(&run(&p, true), Area::App, "audit.jsonl"), Some(Act::Update));
+        // Riverpup rotated the copy and began its own file; Worktrees wrote
+        // on and rotated too. None of Worktrees' files may join that chain.
+        std::fs::rename(new.join("audit.jsonl"), new.join("audit.jsonl.1")).unwrap();
+        put(&new.join("audit.jsonl"), "rp\n");
+        put(&old.join("audit.jsonl"), "wt 4\n");
+        put(&old.join("audit.jsonl.1"), "wt 3\n");
+        put(&old.join("audit.jsonl.2"), "wt 2\n");
+        put(&old.join("devices.json"), "{\"theirs\":1}\n");
+        for overwrite in [false, true] {
+            let rows = run(&p, overwrite);
+            for f in ["audit.jsonl", "audit.jsonl.1", "audit.jsonl.2"] {
+                assert_eq!(act(&rows, Area::App, f), Some(Act::Kept), "{f} overwrite={overwrite}");
+            }
+            assert_eq!((read("audit.jsonl").as_deref(), read("audit.jsonl.1").as_deref(), read("audit.jsonl.2")), (Some("rp\n"), Some("wt 2\n"), None));
+        }
+        // Everything else still follows --overwrite, and the devices it takes
+        // are ones that log does not know.
+        put(&new.join("devices.json"), "{\"mine\":1}\n");
+        let rows = run(&p, true);
+        assert_eq!(read("devices.json").as_deref(), Some("{\"theirs\":1}\n"));
+        assert!(devices_beside_own_audit(&rows));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_audit_log_from_before_the_first_migration_is_kept_whole() {
+        let root = tmp("audit-first");
+        let p = paths_in(&root);
+        put(&p.app.old.join("audit.jsonl"), "wt\n");
+        put(&p.app.old.join("audit.jsonl.1"), "wt 1\n");
+        put(&p.app.new.join("audit.jsonl"), "rp\n");
+        let rows = run(&p, false);
+        assert_eq!((act(&rows, Area::App, "audit.jsonl"), act(&rows, Area::App, "audit.jsonl.1")), (Some(Act::Kept), Some(Act::Kept)));
+        assert_eq!(std::fs::read_to_string(p.app.new.join("audit.jsonl")).unwrap(), "rp\n");
+        assert!(!p.app.new.join("audit.jsonl.1").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(is_audit("audit.jsonl") && is_audit("audit.jsonl.12"));
+        assert!(!is_audit("audit.jsonl.") && !is_audit("audit.jsonl.bak") && !is_audit("audit.jsonlx") && !is_audit("x/audit.jsonl"));
     }
 
     #[test]

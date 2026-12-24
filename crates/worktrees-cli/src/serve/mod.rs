@@ -18,7 +18,7 @@
 //! (`audit.jsonl`, which only `conn` writes), `budget` (what an authenticated
 //! client may cost) and `flight` (the reads concurrent callers share).
 
-mod audit;
+pub(crate) mod audit;
 mod budget;
 mod client;
 mod conn;
