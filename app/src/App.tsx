@@ -3330,8 +3330,13 @@ function App() {
   // writes a choice. Gate the switch on `settingsReady`: before hydration the
   // default is only a guess, and its shallow stash would replace the whole
   // `place_panels` map.
+  // On a phone the view is this page's own: a lane opens on the provider's
+  // default (Chat, for all but pi), whatever the Mac last showed, and Terminal
+  // there does not turn the Mac's chat into a terminal.
+  const [phoneViews, setPhoneViews] = useState<Settings["place_panels"]>({});
   const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
-    setSettings((prev) => {
+    if (isPhone()) setPhoneViews((prev) => withAgentView({ ...DEFAULTS, place_panels: prev }, key, on ? "chat" : "terminal", provider).place_panels);
+    else setSettings((prev) => {
       const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
       if (next !== prev && hydrated.current) saveSettings(next);
       return next;
@@ -9973,6 +9978,7 @@ function App() {
         sel={selPopped ? null : sel}
         navButtons={navButtons}
         phoneHeader={phoneHeader}
+        phoneViews={phone ? phoneViews : undefined}
         placeWsAll={placeWsAll}
         placeWs={placeWs}
         backToWs={backToWs}

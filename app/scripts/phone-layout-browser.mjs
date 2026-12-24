@@ -154,6 +154,28 @@ const shut = async (page) => { await page.touchscreen.tap(200, 20); await page.w
   await page.context().close();
 }
 {
+  // The Mac's own choices: every lane's chat turned to its terminal, and a last-used lane.
+  const probe = await open(390, 664, true);
+  const root = await probe.evaluate(() => document.querySelector("[data-project-root]").dataset.projectRoot);
+  await probe.context().close();
+  const page = await open(390, 664, true, "turns=tools&agentprompt=off&slowlist=600", { restore_last: true, place_panels: { [`${root}|messaging`]: { dock_open: false, agent_view: "terminal" } } });
+  // `slowlist`: the restore runs as the list lands after the settings, as it does off the mock.
+  await page.waitForTimeout(1200);
+  await lane(page);
+  await step("a lane opens on Chat, though the Mac left it on Terminal", async () => page.locator("[data-testid=chat]").isVisible());
+  await step("Terminal there is not stored for the Mac", async () => {
+    await page.tap("[data-testid=agent-view-chat]");
+    await page.tap("[data-testid=agent-view-terminal]");
+    await page.waitForTimeout(500);
+    const chat = await page.locator("[data-testid=chat]").count();
+    await page.tap("[data-testid=agent-view-chat]");
+    await page.waitForTimeout(500);
+    const v = await page.evaluate((k) => JSON.parse(sessionStorage.getItem("wt-mock-ui-state")).place_panels[k].agent_view, `${root}|messaging`);
+    return chat === 0 && v === "terminal" || [chat, v];
+  });
+  await page.context().close();
+}
+{
   const page = await open(844, 390, true);
   await lane(page);
   await shot(page, "phoneland-lane");
