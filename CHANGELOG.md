@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-12-24
+
 ### Added
 
 - **Web access has an HTTPS port field.** Settings → Remote → Web access uses 8443 unless you change it, and offers another port when that one is taken or public. A port that another program on this computer already listens on now counts as taken too, where only Tailscale's own mappings did before.
