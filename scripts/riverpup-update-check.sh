@@ -191,12 +191,10 @@ if grep -q 'legacy-assets\.sh dist' "$WF"; then
   rm -f "$M/$NEW_TAG/"*.sha256
 fi
 ( cd "$M/$NEW_TAG" && shasum -a 256 [rw]*-"$TRIPLE"* > checksums.txt )
-MANIFEST="$(sed -n 's/.*pub const UPDATER_MANIFEST: &str = "\([^"]*\)".*/\1/p' "$ROOT/crates/worktrees-api/src/ops.rs")"
-MANIFEST="${MANIFEST:-latest.json}"
+MANIFEST=latest.json
 cat > "$M/$NEW_TAG/$MANIFEST" <<JSON
 {"version": "$NEW_VER", "platforms": {"darwin-${TRIPLE%%-*}": {"url": "https://github.com/$REPO_SLUG/releases/download/$NEW_TAG/riverpup-app-$TRIPLE.app.tar.gz", "signature": "not checked here"}}}
 JSON
-if grep -q "cp dist/$MANIFEST dist/latest.json" "$WF"; then cp "$M/$NEW_TAG/$MANIFEST" "$M/$NEW_TAG/latest.json"; fi
 fi
 
 # curl: the two GitHub hosts, from the mirror. A pattern in $T/curl.fail
