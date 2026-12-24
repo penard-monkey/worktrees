@@ -45,16 +45,6 @@ write_config() {
   done
 }
 
-# test/install.bats runs the installer itself; this refusal comes before any of it.
-@test "install.sh installs no Worktrees release" {
-  local dir="$BATS_TEST_TMPDIR/bin"
-  run env RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0 RIVERPUP_INSTALL_DIR="$dir" \
-    bash "$BATS_TEST_DIRNAME/../install.sh"
-  [ "$status" -eq 1 ]
-  grep -qF 'v0.62.0 is a Worktrees release' <<<"$output"
-  [ ! -e "$dir/riverpup" ]
-}
-
 @test "install.sh --uninstall removes riverpup and leaves Worktrees' worktrees" {
   local dir="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$dir"

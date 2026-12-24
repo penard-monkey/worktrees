@@ -12,7 +12,7 @@ import { invoke, notGranted } from "../ipc";
 import { copyToClipboard } from "../clipboard";
 import type { HarnessManual, UpdateInfo } from "../settings";
 import { harnessPaneAction } from "../updatepoll";
-import { runUpdate, type Half, type OneUpdate } from "../oneupdate";
+import { installable, runUpdate, type Half, type OneUpdate } from "../oneupdate";
 import {
   forceConfirm, forceLabel, inactiveConfirm, inactiveLabel, outsideLine, restartPlan, resultLine, showForce, showInactive,
   summaryLine, tallyLine, type HarnessRestarted, type HarnessSessions,
@@ -60,6 +60,8 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   const [checkState, setCheckState] = useState<"" | "checking" | "done">("");
   const [releases, setReleases] = useState<Release[] | null>(null);
   const [releasesErr, setReleasesErr] = useState("");
+  // Releases left out because this app cannot be replaced by them.
+  const [leftOut, setLeftOut] = useState(false);
   const [pickTag, setPickTag] = useState("");
   const [pinning, setPinning] = useState(false);
   const pickArm = useArmed<"install">();
@@ -123,7 +125,10 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   const loadReleases = async () => {
     setReleasesErr("");
     try {
-      const rs = await invoke<Release[]>("list_releases");
+      const all = await invoke<Release[]>("list_releases");
+      const build = await invoke<{ install: string }>("app_build").catch(() => null);
+      const rs = installable(all, build?.install ?? null);
+      setLeftOut(rs.length < all.length);
       setReleases(rs);
       const cur = update?.app_version ? `v${update.app_version}` : "";
       setPickTag(rs.find((r) => r.tag !== cur && cmpVer(r.tag, cur) < 0)?.tag ?? rs.find((r) => r.tag !== cur)?.tag ?? "");
@@ -148,7 +153,7 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   };
   const choose = (tag: string) => { setPickTag(tag); pickArm.disarm(); };
   return {
-    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, leftOut, pickTag, pinning,
     pickArmed: pickArm.armed === "install", doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   };
 }
@@ -313,7 +318,7 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
 export function UpdatesPage() {
   const { settings, onChange, update, oneUpdate: plan, onShowNotes, runs } = useSheet();
   const {
-    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning, pickArmed,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, leftOut, pickTag, pinning, pickArmed,
     doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   } = runs;
   return <Page page="updates">
@@ -449,6 +454,7 @@ export function UpdatesPage() {
           </div>
         )}
         {releasesErr && <div className="hint">✗ {releasesErr}</div>}
+        {leftOut && <div className="hint">Releases before 1.0 are not listed: the system refuses their .deb beside this one. The README says how to go back with apt.</div>}
         <div className="hint">
           {plan.pinnable
             ? <>For when a release breaks something. Installs the app{update?.cli_version && !update.cli_link ? " and the CLI" : ""} at

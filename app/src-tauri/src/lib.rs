@@ -209,6 +209,11 @@ async fn install_app_version(app: AppHandle, tag: String, step: Option<String>) 
     if want == env!("CARGO_PKG_VERSION") {
         return Err(format!("already running {tag}"));
     }
+    // Before anything is downloaded or the CLI moves: dpkg refuses the old
+    // package beside Riverpup's, which conflicts with it (measured).
+    if worktrees_api::status::before_riverpup(&tag) && app_build().await.install == "deb" {
+        return Err(format!("{tag} is a Worktrees release, and a .deb cannot be replaced by an older name's from inside the app: use apt (see the README, Going back)"));
+    }
     // The latest tag needs no list: it is what the redirect names, as
     // `update_cli` decides. Any other must be a published release.
     if worktrees_api::ops::latest_release_tag().as_deref() != Some(tag.as_str())

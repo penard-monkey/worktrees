@@ -15,7 +15,8 @@
 # as its own update, this replaces that CLI, and with --with-app that app. A
 # `worktrees` that is not ours (another program, a clone's `make install` link)
 # is left alone. No project, setting or folder is touched. A release before
-# v1.0.0 is installed by that release's own install.sh, not by this one.
+# v1.0.0 is installed by that release's own install.sh, which this one fetches
+# and runs.
 #   RIVERPUP_INSTALL_VERSION=v0.1.0      pin a specific release
 #   RIVERPUP_INSTALL_DIR=~/bin           alternate target dir
 #   RIVERPUP_INSTALL_FROM_SOURCE=1       force a cargo build from source
@@ -325,6 +326,27 @@ old_name_is() {  # $1 path
   fi
 }
 
+# A release from before 1.0 (asked for, or still the latest) knows itself as
+# Worktrees, so its own tag's install.sh installs it, from the same repository
+# over the same connection as this script. It reads only the old names.
+install_worktrees() {  # $1 version, $2 dir, $3 with_app, $4 force
+  if [ -n "${RIVERPUP_INSTALL_HANDED_ON:-}" ]; then
+    echo "ERROR: $1 is a Worktrees release, and its own installer handed it back. Nothing was installed." >&2
+    return 1
+  fi
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "${TMP_DIR:-}"' EXIT
+  if ! curl -fsSL -o "$TMP_DIR/install.sh" "https://raw.githubusercontent.com/$REPO/$1/install.sh"; then
+    echo "ERROR: $1 is a Worktrees release, and its own installer could not be fetched. Nothing was installed." >&2
+    return 1
+  fi
+  echo "$1 is a Worktrees release (Riverpup starts at v1.0.0): running its own installer ..."
+  RIVERPUP_INSTALL_HANDED_ON=1 WORKTREES_INSTALL_VERSION="$1" WORKTREES_INSTALL_DIR="$2" \
+    WORKTREES_INSTALL_APP="$3" WORKTREES_INSTALL_FORCE="$4" \
+    WORKTREES_INSTALL_FROM_SOURCE="${RIVERPUP_INSTALL_FROM_SOURCE:-${WORKTREES_INSTALL_FROM_SOURCE:-}}" \
+    bash "$TMP_DIR/install.sh"
+}
+
 main() {
   local dir="${RIVERPUP_INSTALL_DIR:-${WORKTREES_INSTALL_DIR:-$HOME/.local/bin}}"
   local target="$dir/$BIN_NAME" oldname="$dir/$OLD_NAME"
@@ -413,10 +435,8 @@ main() {
   fi
   case "$version" in
     v0.*)
-      echo "ERROR: $version is a Worktrees release, not Riverpup's (Riverpup starts at v1.0.0)." >&2
-      echo "       Install it with its own installer:" >&2
-      echo "         curl -fsSL https://raw.githubusercontent.com/$REPO/$version/install.sh | bash" >&2
-      exit 1 ;;
+      install_worktrees "$version" "$dir" "$with_app" "$force"
+      exit $? ;;
   esac
 
   # TMP_DIR is a global on purpose: the EXIT trap fires after main() returns,
@@ -460,7 +480,7 @@ main() {
     echo "building $version from source with cargo ..."
     git clone --depth 1 --branch "$version" "https://github.com/$REPO" "$tmp/src" >/dev/null 2>&1 \
       || { echo "ERROR: git clone of $version failed" >&2; exit 1; }
-    ( cd "$tmp/src" && cargo build --release -p worktrees-cli ) \
+    ( cd "$tmp/src" && RIVERPUP_RELEASE_TAG="$version" cargo build --release -p worktrees-cli ) \
       || { echo "ERROR: cargo build failed" >&2; exit 1; }
     chmod +x "$tmp/src/target/release/$BIN_NAME"
     mv -f "$tmp/src/target/release/$BIN_NAME" "$target"

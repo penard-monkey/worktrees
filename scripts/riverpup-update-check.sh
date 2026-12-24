@@ -24,7 +24,8 @@
 #   fault-download, fault-installer, fault-swap, fault-move, fault-serve
 #           the same Update with one step broken: what is left still works
 #
-# and `app` and `both` end by going back to OLD_TAG.
+# and `app` ends by going back to OLD_TAG from the new app (Install another
+# version, the same order), `both` by OLD_TAG's own installer.
 #
 # RELEASE_GATE=1 is publish.yml's: the same run, but a check that had to be
 # skipped is a failure.
@@ -49,7 +50,7 @@
 #             v0.55.0 to v0.62.0 is an update known to work
 #   OLD_TAG   the release to start from (v0.62.0)
 #   OLD_REL   a folder with that release's assets and its install.sh; by
-#             default downloaded once to ~/.cache/riverpup/update-check/<tag>
+#             default downloaded once to ~/.cache/riverpup-dev/update-check/<tag>
 #   OLD_REF   the commit OLD_REL was built from, when OLD_TAG is not tagged yet
 #   ONLY      the scenarios to run (default: all). KEEP=1 keeps the temp dir.
 set -uo pipefail
@@ -80,7 +81,7 @@ if [ -z "${RPUPD_T:-}" ]; then
     "") die "NEW_BIN ($NEW_BIN) is not a riverpup build" ;;
     0.*) die "NEW_BIN is $NEW_VER. Build it from a scratch copy whose version says 1.0.0: a release's own number is part of what an update checks" ;;
   esac
-  OLD_REL="${OLD_REL:-$HOME/.cache/riverpup/update-check/$OLD_TAG}"
+  OLD_REL="${OLD_REL:-$HOME/.cache/riverpup-dev/update-check/$OLD_TAG}"
   mkdir -p "$OLD_REL" || die "cannot make $OLD_REL"
   for f in "worktrees-$TRIPLE" "worktrees-app-$TRIPLE.app.tar.gz" checksums.txt; do
     [ -s "$OLD_REL/$f" ] || curl -fsSL -o "$OLD_REL/$f" "https://github.com/$REPO_SLUG/releases/download/$OLD_TAG/$f" || die "could not fetch $f of $OLD_TAG"
@@ -155,6 +156,9 @@ sys.exit(not eval(sys.argv[2], {"v": v, "json": json}))' "$1" "$2"; }
 M="$T/mirror"
 mkdir -p "$M/$OLD_TAG" "$M/$NEW_TAG" "$T/fake"
 cp "$OLD_REL/install.sh" "$OLD_REL/worktrees-$TRIPLE" "$OLD_REL/worktrees-app-$TRIPLE.app.tar.gz" "$OLD_REL/checksums.txt" "$M/$OLD_TAG/"
+cat > "$M/$OLD_TAG/latest.json" <<JSON
+{"version": "${OLD_TAG#v}", "platforms": {"darwin-${TRIPLE%%-*}": {"url": "https://github.com/$REPO_SLUG/releases/download/$OLD_TAG/worktrees-app-$TRIPLE.app.tar.gz", "signature": "not checked here"}}}
+JSON
 CONF="$ROOT/app/src-tauri/tauri.conf.json"
 PRODUCT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["productName"])' "$CONF")"
 NEW_IDENT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["identifier"])' "$CONF")"
@@ -525,9 +529,10 @@ make_old() {  # make_old <scenario>
 }
 
 # ── the ways to update ──────────────────────────────────────────────────────
-app_download() {  # latest.json as install_app_version asks for it, then the bundle
-  curl -fsSL -o "$O/manifest" "https://github.com/$REPO_SLUG/releases/download/$NEW_TAG/latest.json" 2>/dev/null \
-    && json "$O/manifest" 'v["version"] == "'"$NEW_VER"'"' \
+app_download() {  # app_download [<tag>]: latest.json as install_app_version asks for it, then the bundle
+  local tag="${1:-$NEW_TAG}"
+  curl -fsSL -o "$O/manifest" "https://github.com/$REPO_SLUG/releases/download/$tag/latest.json" 2>/dev/null \
+    && json "$O/manifest" 'v["version"] == "'"${tag#v}"'"' \
     && curl -fsSL -o "$O/app.tgz" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["platforms"][sys.argv[2]]["url"])' "$O/manifest" "darwin-${TRIPLE%%-*}")" 2>/dev/null
 }
 engine_update() { worktrees serve call update_cli "{\"tag\":\"$NEW_TAG\"}" > "$O/update_cli.out" 2>&1; json "$O/update_cli.out" 'v["ok"] is True'; }
@@ -581,10 +586,21 @@ relaunch() {  # the new bundle's engine, as the app starts it; sets NEW_SERVE
   start_serve "$(sidecar "$(apps | head -1)")" "$O/$1.out" --owner app
   NEW_SERVE=$SERVE_PID
 }
-go_back() {  # OLD_TAG's own installer, run by hand
-  stop_serve "$NEW_SERVE"
-  WORKTREES_INSTALL_VERSION="$OLD_TAG" WORKTREES_INSTALL_APP=1 bash "$M/$OLD_TAG/install.sh" > "$O/back.out" 2>&1
-  check "going back: $OLD_TAG's installer runs" [ $? -eq 0 ]
+go_back() {  # go_back app|hand: Settings → Updates → Install another version, or OLD_TAG's own installer
+  if [ "$1" = app ]; then
+    "$RP" serve call list_releases > "$O/releases.out" 2>&1
+    check "going back: the new app lists $OLD_TAG" json "$O/releases.out" '"'"$OLD_TAG"'" in [r["tag"] for r in v]'
+    check "going back: 1. the old app is downloaded" app_download "$OLD_TAG"
+    "$RP" serve call update_cli "{\"tag\":\"$OLD_TAG\"}" > "$O/back.out" 2>&1
+    check "going back: 2. update_cli succeeds, by the new engine's own word" json "$O/back.out" 'v["ok"] is True'
+    check "going back: 3. the bundle is swapped" app_swap
+    check "going back: 4. the app is $OLD_VER" app_is "$OLD_VER"
+    stop_serve "$NEW_SERVE"
+  else
+    stop_serve "$NEW_SERVE"
+    WORKTREES_INSTALL_VERSION="$OLD_TAG" WORKTREES_INSTALL_APP=1 bash "$M/$OLD_TAG/install.sh" > "$O/back.out" 2>&1
+    check "going back: $OLD_TAG's installer runs" [ $? -eq 0 ]
+  fi
   everything "$WT" "$OLD_VER" "back"
   start_serve "$APP/Contents/MacOS/worktrees" "$O/back-serve.out" --owner app
   check "back: the old app's engine starts" wait_for 60 answers worktrees
@@ -607,7 +623,7 @@ s_app() {
   check "the new app's engine starts" wait_for 60 answers "$RP"
   everything "$RP" "$NEW_VER" "after"
   engine_has_all "$RP" "after"
-  go_back
+  go_back app
 }
 s_cli() {
   make_old cli || return
@@ -633,7 +649,7 @@ s_both() {
   check "the new app's engine starts" wait_for 60 answers "$RP"
   everything "$RP" "$NEW_VER" "after"
   engine_has_all "$RP" "after"
-  go_back
+  go_back hand
 }
 s_fault_download() {
   make_old fault-download || return

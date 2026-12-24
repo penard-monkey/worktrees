@@ -28,6 +28,11 @@ const mac = { version: "0.57.0", install: "macos", dev: false };
 const base = { appVersion: "0.57.0", cliVersion: "0.57.0", cliPath: "/Users/d/.local/bin/worktrees", cliLink: null, latest: "v0.58.0", build: mac, remote: null };
 const plan = (over) => M.oneUpdate({ ...base, ...over, build: over.build ?? { ...mac, version: over.appVersion ?? mac.version } });
 
+// ── going back past 1.0 ────────────────────────────────────────────────────
+const tags = [{ tag: "v1.0.1" }, { tag: "v1.0.0" }, { tag: "v0.63.1" }];
+eq(M.installable(tags, "deb").map((r) => r.tag), ["v1.0.1", "v1.0.0"], "a .deb is not offered a Worktrees release, whose package dpkg refuses");
+for (const i of ["macos", "appimage", null]) eq(M.installable(tags, i).length, 3, `${i}: every release is offered`);
+
 // ── both behind, the same ──────────────────────────────────────────────────
 let p = plan({});
 eq(p.steps, ["cli", "app"], "both behind: both move");

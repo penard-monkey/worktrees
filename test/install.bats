@@ -215,3 +215,56 @@ bundle() { mkdir -p "$A/$1.app/Contents"; echo "$2" > "$A/$1.app/Contents/Info.p
   bundle other net.casadelvalle.worktrees; ln -s other.app "$A/worktrees.app"
   [ "$(mac_name)" = Riverpup ]
 }
+
+# ── a release from before 1.0 ────────────────────────────────────────────────
+# GitHub between the merge and the v1.0.0 tag: the latest release is 0.63.1,
+# and every tag serves its own install.sh.
+before_1_0() {
+  shim curl '
+out="" url="" fmt=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; -w) fmt="$2"; shift ;; -*) ;; *) url="$1" ;; esac
+  shift
+done
+case "$url" in
+  */releases/latest) printf "%s" "https://github.com/x/releases/tag/v0.63.1" ;;
+  */releases/tag/v1.0.0) exit 22 ;;
+  */releases/tag/*) exit 0 ;;
+  */v0.63.1/install.sh|*/v0.62.0/install.sh) [ -f "$REL/old-install.sh" ] && cp "$REL/old-install.sh" "$out" ;;
+  *) exit 22 ;;
+esac'
+  cat > "$REL/old-install.sh" <<'SH'
+echo "old installer: $WORKTREES_INSTALL_VERSION app=$WORKTREES_INSTALL_APP dir=$WORKTREES_INSTALL_DIR"
+printf '#!/bin/sh\necho "worktrees %s"\n' "${WORKTREES_INSTALL_VERSION#v}" > "$WORKTREES_INSTALL_DIR/worktrees"
+chmod +x "$WORKTREES_INSTALL_DIR/worktrees"
+SH
+}
+
+@test "while the latest release is still a Worktrees one, the README's line installs that" {
+  before_1_0
+  run env RIVERPUP_INSTALL_APP=0 bash "$BATS_TEST_DIRNAME/../install.sh"
+  [ "$status" -eq 0 ]
+  grep -qF "old installer: v0.63.1 app=0 dir=$DIR" <<<"$output"
+  [ "$("$DIR/worktrees" --version)" = "worktrees 0.63.1" ]
+  [ ! -e "$DIR/riverpup" ]
+}
+
+@test "a pinned Worktrees release is installed by its own installer" {
+  before_1_0
+  install_sh RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0
+  [ "$status" -eq 0 ]
+  [ "$("$DIR/worktrees" --version)" = "worktrees 0.62.0" ]
+}
+
+@test "with that installer out of reach, or one that hands back, nothing is installed" {
+  before_1_0
+  rm "$REL/old-install.sh"
+  install_sh RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0
+  [ "$status" -eq 1 ]
+  grep -qF 'could not be fetched. Nothing was installed' <<<"$output"
+  cp "$BATS_TEST_DIRNAME/../install.sh" "$REL/old-install.sh"
+  install_sh RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0
+  [ "$status" -eq 1 ]
+  grep -qF 'handed it back' <<<"$output"
+  [ ! -e "$DIR/worktrees" ]
+}

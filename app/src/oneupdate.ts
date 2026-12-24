@@ -189,6 +189,13 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
   return { tag: i.latest, steps, label: `Update to ${L}`, summary, notes, available: true, manual: false, pinnable };
 }
 
+/** The releases this app can put in its own place. A .deb of Riverpup's cannot
+ *  take one from before 1.0: that package is called `worktrees`, the two
+ *  conflict, and the updater's `dpkg -i` refuses it. README, Going back. */
+export function installable<R extends { tag: string }>(releases: R[], install: string | null): R[] {
+  return install === "deb" ? releases.filter((r) => !r.tag.startsWith("v0.")) : releases;
+}
+
 /** How a run ended, as the page reports it. */
 export type RunEnd =
   | { kind: "download-failed"; error: string }
