@@ -60,12 +60,8 @@ the two names in one system call, so the old path is never missing.
   rest through the link.
 - **It fails:** Riverpup uses the old folder, says so in its log and in
   `riverpup doctor`, and tries again at the next start.
-- **Both folders already hold something:** neither is touched, the new one is
-  used, and doctor names the other. Only someone who ran an earlier build of
-  Riverpup as a separate app has both.
 
-`riverpup --version` and `riverpup help` move nothing. A build run from a
-source checkout moves nothing in the account's real home.
+`riverpup --version` and `riverpup help` move nothing.
 
 ## 3. The rest
 
