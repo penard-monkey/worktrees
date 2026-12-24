@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+Update to this version before you turn Remote MCP on.
+
+### Added
+
+- **Remove every connected Claude app at once.** Settings → Remote → Remote MCP has **Remove all** when more than one app is connected, and the CLI has `worktrees serve mcp remove-all`. Every app is signed out at once, along with one still signing in.
+
+### Fixed
+
+- **Removing a passkey also signs out the Claude apps it approved.** The confirmation names them. If they cannot be signed out, nothing is removed and Settings says so.
+- **Taking a permission or a project away from a Claude app works from its next call.** What you add still waits for your passkey.
+- **Remote MCP takes its address down with it.** After a crash, the next start of worktrees removes the address the last one left, whether Remote MCP is on or off, and only if it is still the one worktrees made. Until then the address stays public; `tailscale funnel --https=443 off`, with its port, removes it by hand.
+- **Web access and Remote MCP refuse an HTTPS port that is in use.** They wait up to about two seconds for it to come free, since Tailscale itself may hold a port just after an address on it is turned off. The message says so, and what to do. A Remote MCP address that already works keeps working when the new port is in use. A change that is refused later, as when your tailnet does not allow a public address, starts the old address again after a short break.
+- **Letting a Claude app in is sturdier.** Sign-in requests are limited in number; when there are too many, the one that waited longest is told to try again. The ten minutes go on while the computer sleeps, and the approval page tells nobody which passkeys you have. Approving uses a passkey your browser or phone holds; a security key that cannot store passkeys can still sign in to Web access, but not approve an app.
+- **A Claude app's `report` is refused while the audit log cannot be written**, like its other acts.
+
 ## [0.63.1] - 2026-12-24
 
 ### Added

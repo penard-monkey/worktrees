@@ -166,6 +166,13 @@ impl Sandbox {
         std::fs::write(&reg, serde_json::to_vec(&v).unwrap()).unwrap();
     }
 
+    /// SIGKILL: it cleans nothing up.
+    fn kill(&mut self) {
+        let mut child = self.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
     /// SIGTERM, then the exit status, within a bound.
     fn terminate(&mut self) -> std::process::ExitStatus {
         let pid = self.pid() as libc::pid_t;
@@ -2291,23 +2298,27 @@ fn remote_mcp_is_turned_on_by_the_cli_and_comes_back_with_serve() {
     // fake is the one that answers.
     let (_, st) = cli(&["web", "status"]);
     assert!(st.contains("fake.tail0.ts.net"), "serve found another tailscale: {st}");
+    // Whether this machine's 443 is free is not the question here.
+    let https = (21000..21100).find(|p| TcpStream::connect(("127.0.0.1", *p)).is_err() && TcpStream::connect(("::1", *p)).is_err()).unwrap().to_string();
+    let name = format!("fake.tail0.ts.net:{https}");
     let map = || std::fs::read_to_string(fake.join("map")).unwrap_or_default();
 
     assert!(cli(&["mcp"]).1.contains("remote MCP: off") && map().is_empty());
     assert!(!cli(&["mcp", "on"]).0, "how far it reaches must be said");
     assert!(cli(&["mcp", "connect", "Duet"]).1.contains("not on"));
-    let (ok, out) = cli(&["mcp", "on", "--tailnet"]);
-    assert!(ok && out.contains("https://fake.tail0.ts.net/mcp (this tailnet only)"), "{out}");
+    let (ok, out) = cli(&["mcp", "on", "--tailnet", "--https-port", &https]);
+    assert!(ok && out.contains(&format!("https://{name}/mcp (this tailnet only)")), "{out}");
     let on = map();
     let port: u16 = on.split("127.0.0.1:").nth(1).and_then(|s| s.split('"').next()).unwrap().parse().unwrap();
+    assert!((18800..=18899).contains(&port), "{port}: not one the OS gives to anybody");
     let get = |path: &str| {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: fake.tail0.ts.net\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
         let mut b = String::new();
         s.read_to_string(&mut b).unwrap();
         b
     };
-    assert!(get("/.well-known/oauth-protected-resource/mcp").contains("\"resource\":\"https://fake.tail0.ts.net/mcp\""));
+    assert!(get("/.well-known/oauth-protected-resource/mcp").contains(&format!("\"resource\":\"https://{name}/mcp\"")));
     assert!(get("/").starts_with("HTTP/1.1 404"), "nothing of the app is there");
     let (ok, out) = cli(&["mcp", "connect", "Duet"]);
     assert!(!ok && out.contains("passkey"), "{out}");
@@ -2321,4 +2332,34 @@ fn remote_mcp_is_turned_on_by_the_cli_and_comes_back_with_serve() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(cli(&["mcp", "off"]).1.contains("remote MCP: off") && map().is_empty());
+
+    // Killed while it was on, and off by the time it is started again: what
+    // it left mapped is taken down, and another program's never is.
+    assert!(cli(&["mcp", "on", "--tailnet", "--https-port", &https]).0);
+    let left = map();
+    assert!(!left.is_empty());
+    let switch = cfg.join("serve-mcp.json");
+    let off = std::fs::read_to_string(&switch).unwrap().replace("\"on\": true", "\"on\": false");
+    sb.kill();
+    std::fs::write(&switch, &off).unwrap();
+    assert_eq!(map(), left, "a killed serve cannot clean up");
+    let theirs = left.replace(&format!("127.0.0.1:{port}"), "127.0.0.1:18791");
+    assert_ne!(left, theirs);
+    let gone = |what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while std::fs::read_to_string(cfg.join("serve-mcp-mapping.json")).unwrap().contains("https_port") {
+            assert!(Instant::now() < deadline, "{what}: never looked at");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let record = std::fs::read(cfg.join("serve-mcp-mapping.json")).unwrap();
+    sb.launch(&[]);
+    gone("ours");
+    assert!(map().is_empty(), "left: {}", map());
+    sb.kill();
+    std::fs::write(cfg.join("serve-mcp-mapping.json"), record).unwrap();
+    std::fs::write(fake.join("map"), &theirs).unwrap();
+    sb.launch(&[]);
+    gone("theirs");
+    assert_eq!(map(), theirs);
 }

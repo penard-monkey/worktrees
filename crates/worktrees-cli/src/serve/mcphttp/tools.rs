@@ -894,6 +894,7 @@ fn report(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     if answers.is_some_and(|id| !mail(h, s, &r).iter().any(|(m, _)| m.msg.id == id)) {
         return Err("reply_to names no message of yours".into());
     }
+    h.recorded().map_err(|e| said(&e))?;
     let log = messages::dir(Path::new(&at.project.git_common));
     let own = worktrees_core::clientinbox::inbox_path(h.ctx.workspaces_dir());
     let m = messages::post_into(&log, &own, &me.text(), &at.place.slug, body, answers, None, messages::now_ms())
@@ -960,9 +961,7 @@ fn sent(me: &worktrees_core::clientinbox::ClientAddress, at: &At, body: &str) {
 fn take_over(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).place(text(a, "place")?)?;
     let me = h.book.address(&s.id).ok_or("this client is no longer connected")?;
-    if !h.audit.healthy() {
-        return Err("the audit log cannot be written, so nothing is changed for a client now".into());
-    }
+    h.recorded().map_err(|e| said(&e))?;
     worktrees_core::ops::take_over(&at.project, &at.place.slug, &me)?;
     s.au.took_over(&at.project.main_root, &at.place.slug);
     Ok(json!({ "place": at.address, "started_by": "you", "note": "Its reports with no `to` come to you now. An agent told earlier to report elsewhere still does: tell it with message_agent." }))

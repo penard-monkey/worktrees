@@ -149,7 +149,7 @@ fn token_err(error: &str) -> Answer {
 /// One request to a sign-in path; its method, origin and content type are
 /// checked already (`http::route`). Blocks on the passkey file.
 pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> Answer {
-    let (base, now) = (front.base(), std::time::Instant::now());
+    let (base, now) = (front.base(), super::clock::Moment::now());
     let object = || serde_json::from_slice::<Value>(body).ok().filter(Value::is_object);
     let ok = |v: Value| respond(StatusCode::OK, v.to_string());
     match r {
@@ -189,13 +189,10 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
         }
         Route::Begin => {
             let Some(v) = object() else { return refuse(StatusCode::BAD_REQUEST, "refused") };
-            let allow = match h.keys.credentials(&front.name) {
-                Ok(k) if k.is_empty() => return refuse(StatusCode::CONFLICT, "no passkey is enrolled for this address yet: add one in Settings → Web access"),
-                Ok(k) => k,
-                Err(_) => return refuse(StatusCode::SERVICE_UNAVAILABLE, "this computer cannot read its passkeys: see Settings → Web access"),
-            };
+            // Which passkeys there are, and whether there are any, is not for
+            // a stranger to ask: the browser offers the ones it holds.
             match h.desk.begin(v["ask"].as_str().unwrap_or(""), now) {
-                Ok(d) => ok(json!({ "challenge": b64url(&d), "rp_id": front.name, "allow": allow, "timeout_ms": 120_000 })),
+                Ok(d) => ok(json!({ "challenge": b64url(&d), "rp_id": front.name, "allow": [], "timeout_ms": 120_000 })),
                 Err(e) => refuse(StatusCode::GONE, e),
             }
         }
@@ -204,9 +201,12 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
             let b = |k: &str| v[k].as_str().and_then(|s| unb64url(s).ok()).unwrap_or_default();
             let given = super::super::web::file::Assertion { credential: b("credential"), client_data: b("client_data_json"), auth_data: b("authenticator_data"), signature: b("signature") };
             let mut asked = false;
-            let r = h.desk.finish(v["ask"].as_str().unwrap_or(""), &base, now, |digest| {
+            // The browser says which challenge it signed; `finish` whether it
+            // is ours, and `check` whether it is what was signed.
+            let challenge = serde_json::from_slice::<Value>(&given.client_data).ok().and_then(|c| unb64url(c["challenge"].as_str()?).ok()).unwrap_or_default();
+            let r = h.desk.finish(v["ask"].as_str().unwrap_or(""), &challenge, &base, now, || {
                 asked = true;
-                h.keys.check(&given, digest, &base, &front.name)
+                h.keys.check(&given, &challenge, &base, &front.name)
             });
             match r {
                 Ok(to) => {
@@ -215,7 +215,9 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
                 }
                 Err(e) if asked => {
                     // Why goes to the log: a stranger learns nothing of keys.
-                    h.audit.mcp("approve_refused", json!({ "why": e }));
+                    if h.desk.refused(now) {
+                        h.audit.mcp("approve_refused", json!({ "why": e }));
+                    }
                     refuse(StatusCode::UNAUTHORIZED, "that passkey was not accepted")
                 }
                 Err(e) => refuse(StatusCode::GONE, &e),

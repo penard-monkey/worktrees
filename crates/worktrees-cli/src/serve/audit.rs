@@ -1656,8 +1656,8 @@ impl Audit {
     /// The MCP endpoint's (`serve/mcphttp/`): its switch, its door, and each
     /// client approved, signed in, signed out or removed. Ids, names, a
     /// passkey's id and a refusal's reason; never a token, a code or a digest.
-    /// A stranger writes none: a refused passkey needs the owner's open door,
-    /// which five of them shut.
+    /// A stranger writes few: a refused passkey needs the owner's open door,
+    /// and is recorded five times for each (`Desk::refused`).
     pub fn mcp(&self, event: &'static str, detail: Value) {
         let mut d = match detail {
             Value::Object(m) => m,

@@ -4,7 +4,8 @@
 // state shown is `remote_mcp_status` as serve last answered it.
 //
 // What a client may do is chosen HERE, before it connects: the public page only
-// shows the choice, and the owner's passkey approves it there.
+// shows the choice, and the owner's passkey approves it there. What is taken
+// from one that is connected goes at its next call, with no passkey.
 import { useCallback, useEffect, useState } from "react";
 import { invoke, notGranted } from "./ipc";
 import { copyToClipboard } from "./clipboard";
@@ -36,6 +37,20 @@ const CAN: [string, string][] = [
   ["answer", "Answer agents’ questions and permission prompts for you"],
 ];
 
+type Form = { client: string | null; name: string; can: string[]; removes: boolean; only: string[] | null };
+
+/** What a change does to a connected client, as serve's `connect` decides it:
+ *  whether it loses something, and whether it must sign in again. */
+export function mcpChange(c: McpClient | undefined, f: Form): { less: boolean; door: boolean } {
+  if (!c) return { less: false, door: true };
+  const had = c.projects;
+  const lessIn = had === "*" ? f.only !== null : f.only !== null && had.some((p) => !f.only!.includes(p));
+  const moreIn = had !== "*" && (f.only === null || f.only.some((p) => !had.includes(p)));
+  const less = lessIn || c.can.some((x) => !f.can.includes(x)) || (c.removes && !f.removes);
+  const more = moreIn || f.can.some((x) => !c.can.includes(x)) || (f.removes && !c.removes);
+  return { less, door: more || !less || !c.signed_in || f.name.trim() !== c.name };
+}
+
 export function mcpHeadline(st: McpStatus): { dot: "off" | "on" | "warn"; text: string } {
   if (st.serving) return { dot: "on", text: st.reach === "public" ? "On. The address is on the internet; only clients you approved can use it." : "On, for this tailnet only." };
   if (st.on) return { dot: "warn", text: `On, but not serving: ${st.error ?? "starting"}.` };
@@ -49,8 +64,8 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
   const [busy, setBusy] = useState(false);
   const [reach, setReach] = useState<Reach | null>(null);
   const [port, setPort] = useState(443);
-  const [form, setForm] = useState<{ client: string | null; name: string; can: string[]; removes: boolean; only: string[] | null } | null>(null);
-  const [confirm, setConfirm] = useState<{ off: true } | { client: McpClient } | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [confirm, setConfirm] = useState<"off" | "all" | McpClient | null>(null);
   const [copied, setCopied] = useState(false);
   const projects = useProjects();
 
@@ -100,6 +115,7 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
   const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
   const copy = () => copyToClipboard(st.url!).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2000); }, (e) => onReport(String(e)));
   const h = mcpHeadline(st);
+  const change = form && mcpChange(st.clients.find((c) => c.id === form.client), form);
 
   return (
     <>
@@ -121,7 +137,7 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
         {!reach && (
           <div className="ver-actions">
             <button className="ctrl sm" onClick={() => { setErr(null); setPort(st.https_port); setReach(st.reach ?? "tailnet"); }}>{st.on ? "Change…" : "Turn on…"}</button>
-            {st.on && <button className="ctrl sm ra-danger" onClick={() => setConfirm({ off: true })}>Turn off</button>}
+            {st.on && <button className="ctrl sm ra-danger" onClick={() => setConfirm("off")}>Turn off</button>}
           </div>
         )}
         {reach && (
@@ -159,7 +175,7 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
               <div className="ra-note">Agents write to it at <code>{c.address}</code></div>
               <div className="ver-actions">
                 {st.serving && <button className="ctrl sm" disabled={busy} onClick={() => openForm(c)}>{c.signed_in ? "Change what it can do…" : "Connect again…"}</button>}
-                <button className="ctrl sm ra-danger" disabled={busy} onClick={() => setConfirm({ client: c })}>Remove</button>
+                <button className="ctrl sm ra-danger" disabled={busy} onClick={() => setConfirm(c)}>Remove</button>
               </div>
             </div>
           ))}
@@ -173,7 +189,12 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
               </div>
             </div>
           )}
-          {st.serving && !st.door && !form && <div className="ver-actions"><button className="ctrl sm" onClick={() => openForm(null)}>Connect a Claude app…</button></div>}
+          {((st.serving && !st.door && !form) || st.clients.length > 1) && (
+            <div className="ver-actions">
+              {st.serving && !st.door && !form && <button className="ctrl sm" onClick={() => openForm(null)}>Connect a Claude app…</button>}
+              {st.clients.length > 1 && <button className="ctrl sm ra-danger" disabled={busy} onClick={() => setConfirm("all")}>Remove all</button>}
+            </div>
+          )}
           {form && (
             <form className="ra-picker" data-testid="mcp-connect" onSubmit={(e) => {
               e.preventDefault();
@@ -200,8 +221,9 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
                   ))}
                 </div>
               )}
+              {change?.less && <div className="ra-note" data-testid="mcp-less">What you take away is gone at its next call.{change.door && " The rest waits for your passkey: connect again in Claude."}</div>}
               <div className="ver-actions">
-                <button className="enter-btn sm" type="submit" disabled={busy || !form.name.trim() || form.only?.length === 0}>Let it in for 10 minutes</button>
+                <button className="enter-btn sm" type="submit" disabled={busy || !form.name.trim() || form.only?.length === 0}>{change?.door === false ? "Take it away now" : "Let it in for 10 minutes"}</button>
                 <button className="ctrl sm" type="button" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
               </div>
             </form>
@@ -210,17 +232,24 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
       )}
       {confirm && (
         <ConfirmDialog
-          title={"off" in confirm ? "Turn off remote MCP?" : `Remove ${confirm.client.name}?`}
-          confirm={"off" in confirm ? "Turn off" : "Remove"}
+          title={confirm === "off" ? "Turn off remote MCP?" : confirm === "all" ? `Remove all ${st.clients.length} Claude apps?` : `Remove ${confirm.name}?`}
+          confirm={confirm === "off" ? "Turn off" : confirm === "all" ? "Remove all" : "Remove"}
           danger
           busy={busy}
           error={err}
           onClose={() => setConfirm(null)}
-          onConfirm={() => ("off" in confirm ? act("remote_mcp_disable", {}, () => setConfirm(null)) : act("remote_mcp_client_remove", { id: confirm.client.id }, () => setConfirm(null)))}
+          onConfirm={() => {
+            const done = () => setConfirm(null);
+            if (confirm === "off") void act("remote_mcp_disable", {}, done);
+            else if (confirm === "all") void act("remote_mcp_clients_remove_all", {}, done);
+            else void act("remote_mcp_client_remove", { id: confirm.id }, done);
+          }}
         >
-          <div className="ra-line">{"off" in confirm
+          <div className="ra-line">{confirm === "off"
             ? "The address stops answering at once. The apps you approved stay approved for when it is on again; until then their lanes report to (main)."
-            : "It is signed out at once and its address is closed: its lanes report to (main) from now on. To let it back in, connect it as a new app."}</div>
+            : confirm === "all"
+              ? "They are signed out at once and their addresses are closed: their lanes report to (main) from now on. To let one back in, connect it as a new app."
+              : "It is signed out at once and its address is closed: its lanes report to (main) from now on. To let it back in, connect it as a new app."}</div>
         </ConfirmDialog>
       )}
     </>

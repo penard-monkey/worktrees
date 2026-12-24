@@ -7411,7 +7411,7 @@ Phase 3: Frontend pane and mock harness
       if (mockQuery.get("web") === "taken") {
         if (port === 443) throw "HTTPS port 443 is public (Tailscale Funnel); web access takes a port only the tailnet reaches";
         if (port === 8443) throw "Tailscale Serve already maps HTTPS port 8443 to http://127.0.0.1:9";
-        if (port === 8444) throw "HTTPS port 8444 is already in use by another program on this computer";
+        if (port === 8444) throw "HTTPS port 8444 is already in use by another program on this computer or by Tailscale itself: wait a moment and try again, or choose another port";
       }
       Object.assign(mockWeb, { on: true, login: String(args.login), https_port: port });
       return mockWebStatus();
@@ -7448,6 +7448,7 @@ Phase 3: Frontend pane and mock harness
       const before = mockWeb.passkeys.length;
       mockWeb.passkeys = mockWeb.passkeys.filter((p) => p.id !== args.id);
       if (mockWeb.passkeys.length === before) throw `no passkey ${args.id}`;
+      for (const c of mockRemoteMcp.clients) if (c.passkey === args.id) c.signed_in = false;
       return mockWebStatus();
     }
     case "web_sign_out_all":
@@ -7472,12 +7473,25 @@ Phase 3: Frontend pane and mock harness
       if (!mockRemoteMcp.on) throw "remote MCP is not on";
       const a = args as { name: string; client: string | null; can: string[]; projects: string[] | null; removes: boolean };
       const door = { name: a.name.trim(), client: a.client, until: epochNow() + 600, can: a.can, projects: a.projects ?? ("*" as const), removes: a.removes };
+      const was = mockRemoteMcp.clients.find((c) => c.id === a.client);
+      if (was) {
+        // serve's `Book::narrow`: what is left out goes now.
+        const [had, asked] = [was.projects, door.projects];
+        const next = {
+          can: was.can.filter((x) => a.can.includes(x)), removes: was.removes && a.removes,
+          projects: had === "*" ? asked : asked === "*" ? had : had.filter((p) => asked.includes(p)),
+        };
+        const took = JSON.stringify([next.can, next.removes, next.projects]) !== JSON.stringify([was.can, was.removes, was.projects]);
+        const more = a.can.some((x) => !was.can.includes(x)) || (a.removes && !was.removes) || (had !== "*" && (asked === "*" || asked.some((p) => !had.includes(p))));
+        Object.assign(was, next);
+        if (took && !more && was.signed_in && door.name === was.name) return mockMcpStatus();
+      }
       mockRemoteMcp.door = door;
       setTimeout(() => {
         if (mockRemoteMcp.door !== door) return;
         const id = door.client ?? `mcp-${mockRemoteMcp.clients.length + 1}`;
         const had = mockRemoteMcp.clients.find((c) => c.id === id);
-        const c = { id, name: door.name, address: had?.address ?? `client:mcp/${door.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, can: door.can, projects: door.projects, removes: door.removes, approved_at: epochNow(), last_used: epochNow(), signed_in: true };
+        const c = { id, name: door.name, address: had?.address ?? `client:mcp/${door.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, can: door.can, projects: door.projects, removes: door.removes, approved_at: epochNow(), last_used: epochNow(), signed_in: true, passkey: "pk1" };
         mockRemoteMcp.clients = [...mockRemoteMcp.clients.filter((x) => x.id !== id), c];
         mockRemoteMcp.door = null;
       }, 4000);
@@ -7491,6 +7505,10 @@ Phase 3: Frontend pane and mock harness
       consoleOnly("remote_mcp_client_remove");
       if (!mockRemoteMcp.clients.some((c) => c.id === args.id)) throw "no such client";
       mockRemoteMcp.clients = mockRemoteMcp.clients.filter((c) => c.id !== args.id);
+      return mockMcpStatus();
+    case "remote_mcp_clients_remove_all":
+      consoleOnly("remote_mcp_clients_remove_all");
+      Object.assign(mockRemoteMcp, { clients: [], door: null });
       return mockMcpStatus();
     case "remote_status":
       consoleOnly("remote_status");
@@ -8145,11 +8163,11 @@ type MockMcpGrant = { can: string[]; projects: "*" | string[]; removes: boolean 
 const mockRemoteMcp: {
   on: boolean; reach: string; https_port: number;
   door: (MockMcpGrant & { name: string; client: string | null; until: number }) | null;
-  clients: (MockMcpGrant & { id: string; name: string; address: string; approved_at: number; last_used: number; signed_in: boolean })[];
+  clients: (MockMcpGrant & { id: string; name: string; address: string; approved_at: number; last_used: number; signed_in: boolean; passkey: string })[];
 } = {
   on: mockQuery.get("mcp") === "on", reach: mockQuery.get("mcp") === "on" ? "public" : "tailnet", https_port: 443, door: null,
   clients: mockQuery.get("mcp") === "on"
-    ? [{ id: "mcp-0", name: "Claude Duet", address: "client:mcp/claude-duet", can: ["read", "write", "instruct", "answer"], projects: "*", removes: true, approved_at: 1797800000, last_used: 1797870000, signed_in: true }]
+    ? [{ id: "mcp-0", name: "Claude Duet", address: "client:mcp/claude-duet", can: ["read", "write", "instruct", "answer"], projects: "*", removes: true, approved_at: 1797800000, last_used: 1797870000, signed_in: true, passkey: "pk1" }]
     : [],
 };
 /** serve's `door::words`. */
@@ -8191,7 +8209,7 @@ function mockWebStatus() {
     tailscale: nots
       ? { installed: true, running: false, backend: "NeedsLogin", logins: [] as string[] }
       : { installed: true, running: true, backend: "Running", name: "demo-macbook-pro.tail1234.ts.net", https: true, tagged: false, logins },
-    passkeys: clone(mockWeb.passkeys),
+    passkeys: mockWeb.passkeys.map((p) => ({ ...p, approved: mockRemoteMcp.clients.filter((c) => c.signed_in && c.passkey === p.id).map((c) => c.name) })),
     passkeys_error: null,
     enrollment: mockWeb.enrollment ? { ...mockWeb.enrollment } : null,
     sessions: Array.from({ length: mockWeb.sessions }, (_, i) => ({ id: `s${i + 1}`, passkey: "pk1", ends_in: 40000, stepped_up: false })),

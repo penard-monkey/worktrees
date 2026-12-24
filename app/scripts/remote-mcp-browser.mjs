@@ -69,7 +69,16 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
 
   await press(client, "Change what it can do…");
   ok(await boxes.nth(1).isChecked() && (await form.locator(".ra-projects input:checked").count()) === 1, `${name}: a change starts from what it has`);
-  await press(form, "Cancel");
+  ok(!(await at("mcp-less").count()), `${name}: nothing changed, nothing said`);
+  await boxes.nth(2).check();
+  ok(await form.getByRole("button", { name: "Let it in" }).count() === 1, `${name}: more waits for the passkey`);
+  await boxes.nth(1).uncheck();
+  ok((await at("mcp-less").innerText()).includes("The rest waits for your passkey"), `${name}: less and more says both`);
+  await boxes.nth(2).uncheck();
+  await shot("less");
+  await press(form, "Take it away now");
+  await form.waitFor({ state: "detached", timeout: 3000 });
+  ok(!(await at("mcp-door").count()) && !(await client.innerText()).includes("close to giving it a shell"), `${name}: less is applied at once, with no door`);
   await press(client, "Remove");
   ok(await client.count() === 1, `${name}: removing asks first`);
   await shot("remove");
@@ -80,6 +89,33 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   await press(page.getByRole("dialog", { name: "Turn off remote MCP?" }), "Turn off");
   await page.waitForTimeout(200);
   ok((await mcp.innerText()).includes("Off."), `${name}: off again`);
+
+  // One app has no "Remove all"; two do, and it asks first.
+  await open("?mcp=on");
+  ok(!(await at("mcp-clients").getByRole("button", { name: "Remove all" }).count()), `${name}: one app needs no "Remove all"`);
+  await press(at("mcp-clients"), "Connect a Claude app…");
+  await at("mcp-connect").locator(".ra-name-input").fill("Phone");
+  await press(at("mcp-connect"), "Let it in");
+  await page.locator("[data-client]").nth(1).waitFor({ timeout: 8000 });
+  await press(at("mcp-clients"), "Remove all");
+  await shot("remove-all");
+  ok(await page.locator("[data-client]").count() === 2, `${name}: removing all asks first`);
+  await press(page.getByRole("dialog", { name: "Remove all 2 Claude apps?" }), "Remove all");
+  await page.waitForFunction(() => !document.querySelector("[data-client]"), null, { timeout: 4000 });
+  ok(true, `${name}: …and then removes them all`);
+
+  // A passkey's removal says which apps go with it, and they go.
+  await open("?web=on&mcp=on");
+  const keys = at("web-passkeys");
+  await press(keys, "Remove");
+  const gone = page.getByRole("dialog", { name: "Remove the passkey MacBook?" });
+  ok((await gone.innerText()).includes("So is the Claude app it approved: Claude Duet."), `${name}: removing a passkey names the apps it approved`);
+  await shot("passkey-remove");
+  ok(await page.locator("[data-passkey]").count() === 1, `${name}: …and asks first`);
+  await press(gone, "Remove");
+  await page.locator("[data-passkey]").waitFor({ state: "detached", timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector("[data-client=mcp-0]")?.textContent?.includes("signed out"), null, { timeout: 5000 });
+  ok(true, `${name}: …and its app is signed out`);
   ok(errors.length === 0, `${name}: no page errors ${errors.join(" | ")}`);
   await browser.close();
 }

@@ -176,7 +176,7 @@ const COVERAGE: &[(How, &[&str])] = &[
             "identity_rotate", "push_allow_security", "push_key_import", "push_key_remove", "push_status", "push_dry_run", "push_register", "push_unregister",
             "push_prefs", "push_test", "remote_enable", "remote_disable", "remote_status", "remote_candidates", "remote_advertise", "web_status", "web_enable",
             "web_disable", "web_enroll", "web_enroll_decide", "web_enroll_cancel", "web_passkey_remove", "web_sign_out_all",
-            "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove",
+            "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove", "remote_mcp_clients_remove_all",
         ],
     ),
     (
