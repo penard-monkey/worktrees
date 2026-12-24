@@ -51,6 +51,7 @@
 #   OLD_TAG   the release to start from (v0.62.0)
 #   OLD_REL   a folder with that release's assets and its install.sh; by
 #             default downloaded once to ~/.cache/riverpup/update-check/<tag>
+#   OLD_REF   the commit OLD_REL was built from, when OLD_TAG is not tagged yet
 #   ONLY      the scenarios to run (default: all). KEEP=1 keeps the temp dir.
 set -uo pipefail
 
@@ -710,7 +711,7 @@ for s in $ONLY; do
 done
 echo
 SC=all
-check "both apps verify updates with one public key" [ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$CONF")" = "$(git -C "$ROOT" show "$OLD_TAG:app/src-tauri/tauri.conf.json" 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["plugins"]["updater"]["pubkey"])' 2>/dev/null)" ]
+check "both apps verify updates with one public key" [ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$CONF")" = "$(git -C "$ROOT" show "${OLD_REF:-$OLD_TAG}:app/src-tauri/tauri.conf.json" 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["plugins"]["updater"]["pubkey"])' 2>/dev/null)" ]
 echo "addresses asked for that the mirror does not have:"
 grep -v '^200' "$T/curl.log" | sort | uniq -c
 echo
