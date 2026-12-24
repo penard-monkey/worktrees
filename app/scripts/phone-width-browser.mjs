@@ -1,0 +1,143 @@
+// Optional browser gate for the app at a phone's size (390x844, touch) in
+// WebKit, against the mock: what a first try of web access on a phone needs.
+//
+//   VITE_MOCK=1 vite --port 1486 --strictPort --force           (in app/)
+//   PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright/index.mjs \
+//     PHONE_MOCK_URL=http://localhost:1486 node app/scripts/phone-width-browser.mjs
+//
+// What it holds:
+//   - pinned Places takes no column (the chat was 82px wide beside it); the
+//     rail icon shows and hides it, a tap in it does not make it go, and
+//     opening a lane does; the stored `nav_pinned` is not rewritten;
+//   - an idea opened from the drawer is not left under it;
+//   - a message is typed and sent, and a permission prompt answered, by taps;
+//   - no text field on screen is under 16px (Safari zooms to it);
+//   - Settings' Advanced and Expert are reachable by a finger, and turning web
+//     access on past a taken port 443 needs no CLI;
+//   - a desktop-size window keeps its pinned column.
+const { webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const BASE = process.env.PHONE_MOCK_URL ?? "http://localhost:1486";
+let failed = 0;
+const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
+const step = async (m, f) => { try { ok(await f(), m); } catch (e) { ok(false, `${m}: ${e.message.split("\n")[0]}`); } };
+const browser = await webkit.launch();
+const open = async (query, phone = true) => {
+  const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, restore_last: false, nav_pinned: true, nav_view: "projects", beta_ideas: true })));
+  await page.goto(`${BASE}/?${query}`);
+  await page.waitForSelector("[data-testid=places-rail]");
+  await page.waitForTimeout(800);
+  return page;
+};
+const shot = async (page, n) => { if (process.env.SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); } };
+const width = (page, sel) => page.locator(sel).first().evaluate((e) => e.getBoundingClientRect().width);
+const navUp = (page) => page.locator(".nav").evaluate((e) => getComputedStyle(e).display !== "none");
+const small = (page) => page.evaluate(() => [...document.querySelectorAll("input, textarea, select, [contenteditable=true]")]
+  .filter((e) => e.offsetParent && !["checkbox", "radio", "range"].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16)
+  .map((e) => `${e.tagName}.${e.className}`));
+const LANE = 'li.row[data-slug="messaging"]';
+const toLane = async (page) => {
+  await page.tap("[data-testid=places-rail]");
+  await page.tap(LANE);
+  await page.waitForTimeout(900);
+  if (!await page.locator("[data-testid=chat]").count()) await page.locator("button", { hasText: /^Chat$/ }).first().tap();
+  await page.waitForSelector("[data-testid=chat]");
+};
+
+{
+  const page = await open("turns=tools&agentprompt=off");
+  ok(!await navUp(page) && await width(page, ".space") > 300, `pinned Places leaves the page its width (${await width(page, ".space")}px)`);
+  await shot(page, "home");
+  await page.tap("[data-testid=places-rail]");
+  await page.waitForTimeout(700);
+  ok(await navUp(page), "a tap on the rail icon shows Places, and it stays");
+  await shot(page, "places");
+  await page.tap("[data-testid=places-rail]");
+  await page.waitForTimeout(300);
+  ok(!await navUp(page), "a second tap hides it");
+  await step("a lane opens and Places goes", async () => { await toLane(page); return !await navUp(page) && await width(page, "[data-testid=chat]") > 300; });
+  await shot(page, "chat");
+  ok((await small(page)).length === 0, `no field on screen is under 16px ${JSON.stringify(await small(page))}`);
+  await step("a message is typed and sent", async () => {
+    await page.tap("[data-testid=chat] textarea");
+    await page.keyboard.type("hello from the phone");
+    await page.tap("[data-testid=chat-send]");
+    await page.waitForTimeout(900);
+    return (await page.innerText("[data-testid=chat]")).includes("hello from the phone") && await page.inputValue("[data-testid=chat] textarea") === "";
+  });
+  await shot(page, "sent");
+  ok(await page.evaluate(() => JSON.parse(sessionStorage.getItem("wt-mock-ui-state")).nav_pinned) === true, "nav_pinned, the host's own setting, is unchanged");
+  await page.setViewportSize({ width: 390, height: 440 });
+  await page.waitForTimeout(300);
+  ok(await page.locator("[data-testid=chat] textarea").evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight), "at the height a keyboard leaves, the message box is on screen");
+  await shot(page, "short");
+  await page.context().close();
+}
+{
+  const page = await open("agentprompt=permission");
+  await step("a permission prompt is answered by taps", async () => {
+    await toLane(page);
+    await page.waitForSelector("[data-testid=chat-prompt]");
+    await shot(page, "prompt");
+    await page.locator("[data-testid=chat-prompt] button", { hasText: /Yes/ }).first().tap();
+    const send = page.locator("[data-testid=chat-send-answer]");
+    if (await send.count()) await send.tap();
+    await page.waitForTimeout(1200);
+    return await page.locator("[data-testid=chat-prompt]").count() === 0;
+  });
+  await page.context().close();
+}
+{
+  const page = await open("ideas=seed");
+  await step("an idea opens, the Ideas drawer goes, and it can be typed in", async () => {
+    await page.tap("[data-testid=ideas-rail]");
+    await page.tap("[data-testid=drawer-idea]");
+    await page.waitForSelector(".cm-content");
+    await page.waitForTimeout(500);
+    if (await page.locator("[data-testid=ideas-drawer]").count()) return false;
+    await page.tap(".cm-content");
+    await page.keyboard.type("typed here ");
+    return (await page.innerText(".cm-content")).includes("typed here");
+  });
+  await shot(page, "idea");
+  await page.context().close();
+}
+for (const phone of [true, false]) {
+  const at = phone ? "phone" : "desktop";
+  const page = await open("web=taken", phone);
+  const hit = (s) => { const l = typeof s === "string" ? page.locator(s) : s; return phone ? l.first().tap() : l.first().click(); };
+  await step(`${at}: Settings → Advanced → Remote`, async () => {
+    await hit("[data-track=settings]");
+    await hit("[data-mode=advanced]");
+    await shot(page, `${at}-settings`);
+    await hit(".settings-cat[data-cat=remote]");
+    return page.locator("[data-testid=web-access]").first().isVisible();
+  });
+  await step(`${at}: 443 taken is refused, with a way on`, async () => {
+    await hit(page.locator("[data-testid=web-access] button", { hasText: "Turn on…" }));
+    await hit(page.locator("[data-testid=web-access] button", { hasText: /^Turn on$/ }));
+    await page.waitForSelector("[data-testid=web-access] >> text=already maps HTTPS port 443");
+    await page.locator("[data-testid=web-access] .ra-err").scrollIntoViewIfNeeded();
+    await shot(page, `${at}-taken`);
+    return true;
+  });
+  await step(`${at}: Use 8443 turns it on there`, async () => {
+    await hit(page.locator("[data-testid=web-access] button", { hasText: "Use 8443" }));
+    await hit(page.locator("[data-testid=web-access] button", { hasText: /^Turn on$/ }));
+    await page.waitForSelector("[data-testid=web-access] >> text=:8443/");
+    await shot(page, `${at}-on`);
+    return true;
+  });
+  if (phone) ok((await small(page)).length === 0, `phone: no Settings field under 16px ${JSON.stringify(await small(page))}`);
+  await page.context().close();
+}
+{
+  const page = await open("turns=tools", false);
+  ok(await navUp(page) && await page.locator(".nav.overlay").count() === 0, "desktop: pinned Places keeps its column");
+  await page.context().close();
+}
+await browser.close();
+console.log(failed ? `\nphone-width-browser: ${failed} failure(s)` : "\nphone-width-browser: all good");
+process.exit(failed ? 1 : 0);

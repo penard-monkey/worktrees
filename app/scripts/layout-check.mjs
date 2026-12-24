@@ -75,6 +75,16 @@ for (const [blob, p, d, why] of cases) {
 }
 if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_side step needs 4`);
 
+// ── a phone-wide window: pinned Places is the overlay, never a column ───────
+{
+  const pinned = { ...S.DEFAULTS, nav_pinned: true, dock_open: false, nav_width: 300 };
+  const phone = S.fitLayout(pinned, true, 390);
+  if (phone.navShown || phone.navW !== 0) fail(`at 390px a pinned nav takes ${phone.navW}px and leaves the chat ${phone.mainW}px`);
+  else ok(`at 390px pinned Places takes no column (${phone.mainW}px left)`);
+  if (!pinned.nav_pinned) fail("fitLayout rewrote nav_pinned, the host's own setting");
+  for (const w of [S.NAV_COLUMN_MIN, 900, 1440]) if (!S.fitLayout(pinned, true, w).navShown) fail(`at ${w}px pinned Places lost its column`);
+}
+
 // ── geometry: merged frees one rail, and only the merged shapes do ──────────
 {
   const base = { ...S.DEFAULTS, nav_pinned: true, dock_open: true, nav_width: 300, dock_width: 360 };

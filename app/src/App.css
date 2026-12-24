@@ -4453,3 +4453,23 @@ html[data-guides="off"] .lane-rails { display: none; }
 .row-popped { color: var(--txt-dim); }
 /* The card main shows while its selection is out. */
 .popped-acts { display: flex; gap: var(--s2); justify-content: center; margin-top: var(--s3); }
+
+/* ── a phone's browser (the web edition) ──
+   Safari zooms the page to a focused field under 16px, and leaves it zoomed.
+   `!important` because every field sets its own size; `pointer: coarse` is a
+   finger, so no desktop window changes. xterm's hidden textarea is one of
+   them: tapping the terminal focuses it. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select,
+  [contenteditable="true"] { font-size: 16px !important; }
+}
+/* Settings at a phone's width: the header wraps, so Advanced and Expert are
+   not cut off, the keyboard hints go, and the page list sits above the page
+   instead of taking half its width. */
+@media (max-width: 599px) {
+  .settings-modal .settings-h { flex-wrap: wrap; row-gap: var(--s3); padding: var(--s3); }
+  .settings-modal .settings-h .kbd { display: none; }
+  .settings-modal .settings-mode { order: 1; margin-right: 0; }
+  .settings-modal .settings-split { flex-direction: column; }
+  .settings-modal .settings-cats { flex: 0 0 auto; max-height: 30%; border-right: 0; border-bottom: 1px solid var(--line); }
+}
