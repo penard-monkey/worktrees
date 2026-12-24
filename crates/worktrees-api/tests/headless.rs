@@ -55,6 +55,37 @@ fn a_caller_with_no_window_can_build_a_ctx_and_be_answered() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Two windows, one file: a save made over a file that has moved on writes
+/// nothing, and one made over the file as it is writes exactly what it was given.
+#[test]
+fn a_settings_save_over_a_newer_file_is_refused_and_writes_nothing() {
+    use serde_json::json;
+    use worktrees_api::ops::{get_settings, set_settings, ERR_SETTINGS_CHANGED};
+    let (c, _, dir) = ctx("settings-was");
+    set_settings(&c, json!({"theme": "nord", "w": 0.1}), Some(json!({}))).unwrap();
+    let morning = get_settings(&c).unwrap().unwrap();
+    // A phone saves; key order and an unknown key are no difference.
+    set_settings(&c, json!({"theme": "nord", "w": 0.2, "later": [1]}), Some(json!({"w": 0.1, "theme": "nord"}))).unwrap();
+    let phones = get_settings(&c).unwrap();
+    // The Mac, open since morning.
+    assert_eq!(set_settings(&c, json!({"theme": "latte", "w": 0.1}), Some(morning)), Err(ERR_SETTINGS_CHANGED.to_string()));
+    assert_eq!(get_settings(&c).unwrap(), phones, "nothing was written");
+    set_settings(&c, json!({"theme": "latte"}), phones).unwrap();
+    assert_eq!(get_settings(&c).unwrap(), Some(json!({"theme": "latte"})), "written as given, nothing merged in");
+    // A client that names no file writes as it always did, and a broken file is no wall.
+    set_settings(&c, json!({"a": 1}), None).unwrap();
+    std::fs::write(dir.join("ui-state.json"), "{half").unwrap();
+    set_settings(&c, json!({"a": 2}), Some(json!({"a": 1}))).unwrap();
+    assert_eq!(get_settings(&c).unwrap(), Some(json!({"a": 2})));
+    // Kept behind a link (dotfiles), the link stays and its file is written.
+    std::fs::rename(dir.join("ui-state.json"), dir.join("kept.json")).unwrap();
+    std::os::unix::fs::symlink("kept.json", dir.join("ui-state.json")).unwrap();
+    set_settings(&c, json!({"a": 3}), Some(json!({"a": 2}))).unwrap();
+    assert!(dir.join("ui-state.json").symlink_metadata().unwrap().is_symlink());
+    assert_eq!(std::fs::read_to_string(dir.join("kept.json")).unwrap(), "{\n  \"a\": 3\n}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// `ui-state.json` is the app's settings blob, written whole by the frontend.
 /// It round-trips through the config dir the `Ctx` names — which is the part
 /// that moved, from `AppHandle::path()` to a plain `PathBuf`.
@@ -64,7 +95,7 @@ fn settings_round_trip_through_the_ctx_config_dir() {
     assert!(worktrees_api::ops::get_settings(&c).unwrap().is_none(), "nothing stored yet");
 
     let want = serde_json::json!({ "theme": "tokyo-night", "dock_width": 420 });
-    worktrees_api::ops::set_settings(&c, want.clone()).unwrap();
+    worktrees_api::ops::set_settings(&c, want.clone(), None).unwrap();
     assert_eq!(worktrees_api::ops::get_settings(&c).unwrap(), Some(want));
 
     // …and the file is where `settings_info` says it is, because Settings →

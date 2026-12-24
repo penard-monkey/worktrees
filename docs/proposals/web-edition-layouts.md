@@ -22,6 +22,7 @@ David decides; 4 and 5 are not built. Every name in the pictures is sample data.
   page: Back, links and bookmarks.
 - **One thing affects all three:** a browser and the Mac app save the same
   settings file, whole. Whichever saves last wins.
+  *(Fixed on this branch: a save now changes only what that window changed.)*
 
 ## How this was checked
 

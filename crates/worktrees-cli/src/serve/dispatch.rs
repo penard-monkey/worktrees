@@ -972,7 +972,7 @@ commands! { cx, a;
     // ── settings, planning, and the mutating verbs (ops) ─────────────────
     settings_info: Engine [read, global] => ops::settings_info(&cx.ctx),
     get_settings: Engine [read, global] => ops::get_settings(&cx.ctx),
-    set_settings: Engine [write, global] => ops::set_settings(&cx.ctx, a.get("settings")?),
+    set_settings: Engine [write, global] => ops::set_settings(&cx.ctx, a.get("settings")?, a.get("was")?),
     set_lifecycle: Engine [write, place(repo, slug)] => ops::set_lifecycle(a.get("repo")?, a.get("slug")?, a.get("label")?),
     set_pin: Engine [write, place(repo, slug)] => ops::set_pin(a.get("repo")?, a.get("slug")?, a.get("on")?),
     set_note: Engine [write, place(repo, slug)] => ops::set_note(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("note")?),
