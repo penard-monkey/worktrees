@@ -17,7 +17,7 @@ import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
   blockedWords, dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
   isContinue, promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
-  putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat,
+  putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat, whyUnsaid,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
 } from "./chat";
 import { previewOf, type ChoiceWay } from "./chat";
@@ -888,6 +888,8 @@ function PromptCard(props: {
   const ids = useId();
   const rows = promptBody(p);
   const { above, question } = p.detail ? splitAtRule(rows) : { above: [] as string[], question: rows };
+  // Not the rows folded above: a reason is never left to a click.
+  const why = whyUnsaid(p, question);
   const { boxes, freeBox } = p.multi ? boxesOf(p) : { boxes: [] as PromptChoice[], freeBox: null };
   const others = p.multi ? p.choices.filter((c) => c.checked === undefined) : p.choices;
   const ticks = p.multi ? ticksOf(v, p) : [];
@@ -984,6 +986,7 @@ function PromptCard(props: {
         </details>
       )}
       {!resume && <pre className="chat-prompt-lines" data-testid="chat-prompt-lines">{question.join("\n")}</pre>}
+      {why && <p className="chat-hint" data-testid="chat-prompt-why">{agent} says why it asks: {why}</p>}
       {listed && (
         <p className="chat-hint" data-testid="chat-session-only">
           The chat chooses for this session only. A default for new sessions is set in the terminal.

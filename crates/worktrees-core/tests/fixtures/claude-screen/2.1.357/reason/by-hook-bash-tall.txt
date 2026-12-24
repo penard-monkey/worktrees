@@ -1,0 +1,24 @@
+ │ seven \
+ │ eight \
+ │ nine \
+ │ ten \
+ │ eleven \
+ │ twelve \
+ │ thirteen \
+ │ fourteen \
+ │ fifteen \
+ │ sixteen \
+ │ seventeen \
+ │ eighteen > w.txt && cp w.txt apps/api/notes.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ Hook PreToolUse:Bash requires confirmation for this command:
+ │ This project asks before every change.
+ │ See CONTRIBUTING for the list. [plugin:asker]
+ plugin hooks.json to update hooks
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ ↑ 10 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────── w357-lane ─

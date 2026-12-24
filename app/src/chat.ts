@@ -133,6 +133,11 @@ export type AgentPrompt =
     /** Claude's question with a preview per option: `all` (every option's,
      *  from Claude's own call) or `shown` (only the one the terminal shows). */
     previews?: "all" | "shown"; notes?: PromptNotes;
+    /** Why Claude asks, a row each (`prompt::Modal.why`): a symlink out of the
+     *  project, a rule, a hook. The same rows are in `lines`, except a hook's
+     *  on an edit taller than the pane, of which only Claude's `flagged by a
+     *  hook` is left. */
+    why?: string[];
   }
   | { waiting: true; readable: false; harness: string | null; session: string | null; reason: string; lines?: string[]; note?: string };
 export type ReadablePrompt = Extract<AgentPrompt, { readable: true }>;
@@ -837,6 +842,10 @@ export function splitAtRule(rows: string[]): { above: string[]; question: string
   const question = rows.slice(at + 1);
   return at < 0 || !question.some((l) => l.trim()) ? { above: [], question: rows } : { above: rows.slice(0, at + 1), question };
 }
+
+/** The reason for asking that the rows shown do not already say. */
+export const whyUnsaid = (p: ReadablePrompt, shown: string[]): string =>
+  (p.why ?? []).filter((w) => !shown.some((l) => l.includes(w))).join(" ");
 
 /** How a choice is answered from this window, and whether it can be:
  *  - `plain`: `agent_answer`. A field someone has typed into reads as its

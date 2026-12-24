@@ -1,0 +1,24 @@
+ │ six \
+ │ seven \
+ │ eight \
+ │ nine \
+ │ ten \
+ │ eleven \
+ │ twelve \
+ │ thirteen \
+ │ fourteen \
+ │ fifteen \
+ │ sixteen \
+ │ seventeen \
+ │ eighteen > w.txt && cp w.txt apps/api/notes.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ /private/tmp/claude-501/wreason/repo/apps/api/notes.txt resolves through a
+ │ symlink to /private/tmp/claude-501/wreason/outside/notes.txt, which is
+ │ outside the allowed working directories
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ ↑ 9 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+──────────────────────────────────────────────────────────────────── w357-lane ─
