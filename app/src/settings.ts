@@ -1008,6 +1008,7 @@ function migrate(s: Settings, from: number, fresh: boolean): boolean {
 }
 
 export async function loadSettings(): Promise<Settings> {
+  watchFile();
   const { settings, save } = await readSettings();
   if (save) saveSettings(settings);
   return settings;
@@ -1122,6 +1123,10 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     mine = save ? file : copy(s);
     return { settings: s, save };
   } catch {
+    // The window now draws the defaults, which are no change to anyone's file:
+    // told from an earlier load's settings, the next save would write them over it.
+    mine = copy(DEFAULTS);
+    disk = null;
     return { settings: { ...DEFAULTS }, save: false };
   }
 }
@@ -1165,9 +1170,14 @@ let saving = false;
 async function flush(): Promise<void> {
   if (saving) return; // the one under way takes `pending` when it is done
   saving = true;
+  try { await drain(); } finally { saving = false; }
+}
+
+async function drain(): Promise<void> {
   while (pending) {
-    const ours = copy(pending);
+    const s = pending;
     pending = null;
+    const ours = copy(s);
     for (let i = 0; i < SAVE_TRIES; i++) {
       try {
         // No await before the write while the file is known: a page that is going
@@ -1179,7 +1189,6 @@ async function flush(): Promise<void> {
         // value: one another window removed would come back.
         for (const [k, v] of Object.entries(copy(DEFAULTS))) if (!(k in next)) next[k] = v;
         const was = disk;
-        disk = null;
         await invoke("set_settings", { settings: next, was });
         disk = next;
         mine = ours;
@@ -1188,10 +1197,28 @@ async function flush(): Promise<void> {
         // Anything else is a harness or a lost engine: `mine` has not moved, so
         // the next save carries this one's changes too.
         if (!String(e).includes(SETTINGS_CHANGED)) break;
+        disk = null;
       }
     }
   }
-  saving = false;
+}
+
+/** Know the file again as the window comes back to the front: a save made as the
+ *  page goes away has one try, and one made over an old file is refused. */
+async function refresh(): Promise<void> {
+  const knew = disk;
+  if (!knew || saving) return;
+  try {
+    const now = copy(await invoke("get_settings"));
+    if (disk === knew && !saving) disk = now;
+  } catch { /* the next save asks */ }
+}
+let watching = false;
+function watchFile() {
+  if (watching || typeof window === "undefined") return;
+  watching = true;
+  window.addEventListener("focus", () => void refresh());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(); });
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;

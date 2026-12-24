@@ -31,6 +31,10 @@ globalThis.__host = async (cmd, a) => {
   host.file = structuredClone(a.settings);
   return null;
 };
+// What the page's window is to settings.ts: something that gets the focus.
+const heard = [];
+globalThis.window = { addEventListener: (e, f) => e === "focus" && heard.push(f) };
+globalThis.document = { addEventListener: () => {}, hidden: false };
 let n = 0;
 const load = async (settings, after, harness) => {
   const inline = (s) => s.replace(/^export /gm, "") + "\n";
@@ -114,6 +118,49 @@ for (const order of ["Mac first", "phone first"]) {
   mac.S.saveSettingsNow({ ...mac.s, theme: "tokyo-day" });
   eq("a page going away sends its write at once, with no read first", host.calls, ["set_settings"]);
   await wait();
+}
+{
+  await seed();
+  heard.length = 0;
+  const mac = await open(), phone = await open();
+  await phone.set({ term_size: 18 });
+  heard[0]?.();
+  await wait();
+  host.calls.length = 0;
+  mac.S.saveSettingsNow({ ...mac.s, left_off_last_active: 42 });
+  await wait();
+  eq("a quit after another window saved lands on its first try, once this one had the focus", [host.file.left_off_last_active, host.file.term_size, host.calls], [42, 18, ["set_settings"]]);
+  host.down = true;
+  await mac.set({ dock_width: 410 });
+  host.down = false;
+  host.calls.length = 0;
+  mac.S.saveSettingsNow({ ...mac.s, dock_width: 411 });
+  eq("a quit after a failed save still sends its write at once", host.calls, ["set_settings"]);
+  await wait();
+}
+{
+  await seed();
+  const w = await open();
+  host.down = true;
+  w.s = await w.S.loadSettings();
+  host.down = false;
+  const before = structuredClone(host.file);
+  await wait();
+  eq("a second load that fails sends nothing itself", host.file, before);
+  await w.set({ dock_width: 420 });
+  eq("…and the next save writes no defaults over the file", host.file, { ...before, dock_width: 420 });
+}
+{
+  await seed();
+  const w = await open();
+  const loop = { ...w.s }; loop.self = loop;
+  const quiet = () => {};
+  process.once("unhandledRejection", quiet);
+  w.S.saveSettingsNow(loop);
+  await wait();
+  process.off("unhandledRejection", quiet);
+  await w.set({ term_size: 12 });
+  eq("a save that cannot be written down does not stop the next one", host.file.term_size, 12);
 }
 {
   // Down to an older build and back: its loader is run on what this one wrote.

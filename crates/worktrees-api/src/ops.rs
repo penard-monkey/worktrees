@@ -59,9 +59,10 @@ pub const ERR_SETTINGS_CHANGED: &str = "settings-changed";
 pub fn set_settings(ctx: &Ctx, settings: serde_json::Value, was: Option<serde_json::Value>) -> Result<(), String> {
     let _held = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let p = ui_state_file(ctx)?;
-    // A file that is missing or cannot be parsed has nothing to lose: `get_settings`
-    // says "none" for both, so refusing would refuse every save from then on.
-    let held = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    // A file that is missing, cannot be parsed or holds no object has nothing to
+    // lose, and no client can name it back in `was`: refusing would refuse every
+    // save from then on.
+    let held = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).filter(|v| v.is_object());
     if let (Some(was), Some(held)) = (&was, &held) {
         if !same_json(was, held) {
             return Err(ERR_SETTINGS_CHANGED.into());

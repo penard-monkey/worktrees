@@ -197,6 +197,41 @@ const shut = async (page) => { await page.touchscreen.tap(200, 20); await page.w
   await page.context().close();
 }
 {
+  // An iPad window narrowed to a phone's width: the terminal is the one it had.
+  const page = await open(820, 1180, true, "turns=tools&agentprompt=off", { chat_view: false });
+  await page.evaluate(() => {
+    window.typed = [];
+    const t = window.__TAURI_INTERNALS__, was = t.invoke;
+    t.invoke = (c, a, o) => { if (/write/.test(c) && a?.data) window.typed.push(...a.data); return was(c, a, o); };
+  });
+  await page.click('li.row[data-slug="messaging"] .row-name');
+  await page.locator(".term-host .xterm-helper-textarea").first().waitFor({ state: "attached" });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { window.pane = document.querySelector(".term-host .xterm"); });
+  await page.setViewportSize({ width: 500, height: 1180 });
+  await page.waitForTimeout(600);
+  await step("a window that becomes a phone's keeps its terminal, and Ctrl works in it", async () => {
+    const same = await page.evaluate(() => window.pane === document.querySelector(".term-host .xterm"));
+    await page.tap("[data-testid=agent-view-terminal]"); // the phone opens it on Chat
+    await page.waitForTimeout(300);
+    await page.tap(".term-key[aria-label=Control]");
+    await page.locator(".term-host .xterm-helper-textarea").first().focus();
+    await page.keyboard.type("c");
+    await page.waitForTimeout(200);
+    const t = await page.evaluate(() => window.typed);
+    return (same && t.at(-1) === 3) || [same, t];
+  });
+  await page.context().close();
+}
+{
+  // (main) is no lane.
+  const page = await open(1280, 800, false, "turns=tools&agentprompt=off", {});
+  await page.locator('li.row[data-slug="(main)"] .row-name').first().click();
+  await page.waitForTimeout(400);
+  await step("(main) is not kept as the last lane", async () => { const v = await page.evaluate(() => localStorage.getItem("wt.lane")); return v === null || v; });
+  await page.context().close();
+}
+{
   const page = await open(844, 390, true);
   await lane(page);
   await shot(page, "phoneland-lane");

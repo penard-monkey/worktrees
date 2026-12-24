@@ -77,6 +77,11 @@ fn a_settings_save_over_a_newer_file_is_refused_and_writes_nothing() {
     std::fs::write(dir.join("ui-state.json"), "{half").unwrap();
     set_settings(&c, json!({"a": 2}), Some(json!({"a": 1}))).unwrap();
     assert_eq!(get_settings(&c).unwrap(), Some(json!({"a": 2})));
+    // Nor is one that is JSON and no settings.
+    for junk in ["null", "[]", "7"] {
+        std::fs::write(dir.join("ui-state.json"), junk).unwrap();
+        assert_eq!(set_settings(&c, json!({"a": 2}), Some(json!({}))), Ok(()), "over {junk}");
+    }
     // Kept behind a link (dotfiles), the link stays and its file is written.
     std::fs::rename(dir.join("ui-state.json"), dir.join("kept.json")).unwrap();
     std::os::unix::fs::symlink("kept.json", dir.join("ui-state.json")).unwrap();

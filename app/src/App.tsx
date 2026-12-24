@@ -8371,10 +8371,10 @@ function App() {
     restoreLane();
   }, [ws, settings.restore_last, restoreTarget, sel]);
   // A phone left on Home comes back to Home; elsewhere the last lane stays the
-  // answer, and (main) is no lane, as in `restoreTarget`.
+  // answer, and (main) is no lane, as in `restoreTarget`: told by its slug, since
+  // it can be picked before the first list lands.
   useEffect(() => {
-    if (sel ? !allPlaces.some(({ pv, p }) => p.is_main && pv.root === sel.repo && p.slug === sel.slug) : phone && restoredOnce.current) keepLane(remoteHost(), sel);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the selection's change, not the list's
+    if (sel ? sel.slug !== "(main)" : phone && restoredOnce.current) keepLane(remoteHost(), sel);
   }, [phone, sel]);
   const [wsRestore, setWsRestore] = useState<LastView | null>(null);
   useEffect(() => {

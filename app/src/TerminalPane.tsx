@@ -702,7 +702,7 @@ function useTerm(makeTransport: () => Transport, key: string, termVersion: numbe
             tx.write(Array.from(new TextEncoder().encode(touch ? touch.map(data) : data)));
           });
           // Not under a finger: focus raises the keyboard over half the pane.
-          if (!touch) term.focus();
+          if (!touch?.on) term.focus();
         } catch (e) {
           term.writeln(`\r\n\x1b[31m[worktrees] ${e}\x1b[0m\r\n`);
         }

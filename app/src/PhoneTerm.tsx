@@ -15,8 +15,10 @@ export function ctrlOf(ch: string): string | null {
 /** Arrows are ESC O x where a program asked for application cursor keys. */
 export const arrow = (dir: "A" | "B" | "C" | "D", application: boolean) => `\x1b${application ? "O" : "["}${dir}`;
 
-/** `useTerm`'s phone half: `map` sees all that is typed on its way to the pty. */
-export type TouchTerm = { map: (data: string) => string };
+/** `useTerm`'s phone half: `map` sees all that is typed on its way to the pty.
+ *  One object for the pane's life, because the terminal outlives a turn between
+ *  the phone's layout and the other (a resized iPad window). */
+export type TouchTerm = { on: boolean; map: (data: string) => string };
 
 /** A sticky Ctrl: on for the next character typed. */
 export function useTouchTerm(on: boolean) {
@@ -24,15 +26,18 @@ export function useTouchTerm(on: boolean) {
   const [ctrl, show] = useState(false);
   const setCtrl = (v: boolean) => { armed.current = v; show(v); };
   const touch = useRef<TouchTerm>({
+    on,
     map: (data) => {
-      if (!armed.current || data.length !== 1) return data;
+      if (!touch.current.on || !armed.current || data.length !== 1) return data;
       const c = ctrlOf(data);
       if (c === null) return data;
       setCtrl(false);
       return c;
     },
   });
-  return { touch: on ? touch.current : undefined, ctrl, setCtrl };
+  touch.current.on = on;
+  useEffect(() => { if (!on) setCtrl(false); }, [on]);
+  return { touch: touch.current, ctrl, setCtrl };
 }
 
 /** One finger dragged over the terminal is a wheel. xterm's own touch scroll
