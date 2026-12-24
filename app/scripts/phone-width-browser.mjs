@@ -9,6 +9,7 @@
 //   - pinned Places takes no column (the chat was 82px wide beside it); the
 //     rail icon shows and hides it, a tap in it does not make it go, and
 //     opening a lane does; the stored `nav_pinned` is not rewritten;
+//   - Home's buttons are all on screen;
 //   - an idea opened from the drawer is not left under it;
 //   - a message is typed and sent, and a permission prompt answered, by taps;
 //   - no text field on screen is under 16px (Safari zooms to it);
@@ -50,6 +51,12 @@ const toLane = async (page) => {
 {
   const page = await open("turns=tools&agentprompt=off");
   ok(!await navUp(page) && await width(page, ".space") > 300, `pinned Places leaves the page its width (${await width(page, ".space")}px)`);
+  const home = await page.locator(".home-scroll").evaluate((b) => {
+    const edge = b.getBoundingClientRect().left + b.clientWidth;
+    const all = [...b.querySelectorAll("button")].filter((e) => e.offsetParent);
+    return { n: all.length, cut: all.filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) => e.innerText), wide: b.scrollWidth - b.clientWidth };
+  });
+  ok(home.n >= 3 && home.cut.length === 0 && home.wide <= 0, `Home has no button past its edge and does not scroll sideways ${JSON.stringify(home)}`);
   await shot(page, "home");
   await page.tap("[data-testid=places-rail]");
   await page.waitForTimeout(700);

@@ -2652,7 +2652,7 @@ body.dragging .menu-catch { pointer-events: none; }
 .home-tag { color: var(--txt-dim); font-size: var(--fs-body); }
 /* Two ways in, weighted: opening a project is the primary act, importing from
    the hub is the one a machine set up an hour ago needs — present, secondary. */
-.home-actions { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s5); }
+.home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s5); }
 .home-open { margin-bottom: 0; }
 .home-import { color: var(--txt-dim); }
 .home-import:hover { color: var(--txt-hi); }
@@ -4472,6 +4472,13 @@ html[data-guides="off"] .lane-rails { display: none; }
 @media (pointer: coarse) {
   input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select,
   [contenteditable="true"] { font-size: 16px !important; }
+}
+/* Home at a phone's width: a place's name and Enter are the first line, and
+   its project, state, draft and age go under them. */
+@media (max-width: 599px) {
+  .resume-row { flex-wrap: wrap; row-gap: 0; }
+  .rr-name { flex: 1 1 40%; }
+  .rr-proj, .rr-life, .rr-draft, .rr-age { order: 1; }
 }
 /* Settings at a phone's width: the header wraps, so Advanced and Expert are
    not cut off, the keyboard hints go, and the page list sits above the page
