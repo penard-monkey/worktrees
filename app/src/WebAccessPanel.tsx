@@ -239,7 +239,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
           {st.passkeys.length === 0 && !st.passkeys_error && <div className="ra-note">None yet. A browser cannot sign in until you add one.</div>}
           {st.passkeys.map((p) => (
             <div key={p.id} className="ra-kv" data-passkey={p.id}>
-              <span>{p.name}</span>
+              <span style={{ overflowWrap: "anywhere" }}>{p.name}</span>
               <span className="ra-note">{p.last_used ? `last used ${new Date(p.last_used * 1000).toLocaleDateString()}` : "never used"}</span>
               <button className="ctrl sm ra-danger" disabled={busy} onClick={() => act("web_passkey_remove", { id: p.id })}>Remove</button>
             </div>
