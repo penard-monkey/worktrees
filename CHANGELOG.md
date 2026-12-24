@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
-- **Notifications work with David's Riverpup TestFlight app.** The host accepts its exact bundle ID, `com.riverpup.ios`, beside Worktrees and its preview. One Apple key still serves one team: a registration for the other team stays in place without retries and does not delay phones on the key's team.
+- **A second iPhone app can register for notifications.** The host now accepts the app ID `com.riverpup.ios` beside Worktrees and its preview. Notifications to it still need an Apple key from that app's team, and a host holds one team's key at a time. Not yet tried with Apple.
 
 ## [0.63.1] - 2026-12-24
 

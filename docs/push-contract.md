@@ -88,9 +88,11 @@ As the design's "Delivery rules (host)", and these details:
 - **A failed send** (429, 5xx, no connection, a timeout) is not told: what is
   still due folds into the next try, after 30 s doubling to 15 minutes. A bad
   provider token stops every device for 5 minutes doubling to 15.
-- **A topic on the other Apple team** gets Apple's `TopicDisallowed` refusal. Its
-  registration is kept, the push is not retried, and registrations on the key's
-  team are not paused. The host holds one key for one team at a time.
+- **A topic on the other Apple team.** The host holds one key for one team at a
+  time. Apple is expected to answer the other team's topic with 400
+  `TopicDisallowed`: the registration is then kept, that push is not retried, and
+  phones on the key's team are not paused. Not proved against Apple. A 403 would
+  instead count as a bad provider token, which pauses every phone and retries.
 
 ## What stops pushes
 
