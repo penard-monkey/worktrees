@@ -11,7 +11,7 @@ import { transformWithEsbuild } from "vite";
 
 const file = process.argv[2] ?? fileURLToPath(new URL("../src/webenroll.ts", import.meta.url));
 const js = (await transformWithEsbuild(fs.readFileSync(file, "utf8"), "webenroll.ts", { loader: "ts", format: "esm" })).code;
-const { enrollView, otherPort, parsePort, portTaken } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const { enrollView, otherPort, parsePort, portTaken, statusEvery } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 let bad = 0;
 const want = (label, got, exp) => {
   if (got === exp) console.log(`ok   ${label}: ${got}`);
@@ -43,4 +43,12 @@ const rs = fs.readdirSync(web).filter((f) => f.endsWith(".rs")).map((f) => fs.re
 want("serve still says it that way", /Tailscale Serve already maps HTTPS port \{/.test(rs) && /Tailscale Serve already uses HTTPS port \{/.test(rs) && /"HTTPS port \{https_port\} is public \(/.test(rs), true);
 const panel = fs.readFileSync(fileURLToPath(new URL("../src/WebAccessPanel.tsx", import.meta.url)), "utf8");
 want("the panel sends the port", /act\("web_enable", \{ login, https_port: port \}/.test(panel), true);
+
+// Each `web_status` runs the `tailscale` command on the host, so an open
+// section asks every two seconds only while an enrollment is open.
+want("off", statusEvery(false, { on: false, serving: false }), 30000);
+want("serving, nothing changing", statusEvery(false, { on: true, serving: true }), 30000);
+want("on, not serving yet", statusEvery(false, { on: true, serving: false }), 10000);
+want("an enrollment is open", statusEvery(true, { on: true, serving: true }), 2000);
+want("the panel's one interval is that", (panel.match(/setInterval\(\(\) => void read\(\), [^)]*\)/g) ?? []).join(), "setInterval(() => void read(), every)");
 process.exit(bad ? 1 : 0);

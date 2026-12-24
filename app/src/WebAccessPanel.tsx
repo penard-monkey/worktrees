@@ -16,7 +16,7 @@ import { copyToClipboard } from "./clipboard";
 import { ConfirmDialog } from "./remoteui";
 import { GrantNote } from "./GrantNote";
 import { Qr, clock } from "./PairWindow";
-import { enrollView, otherPort, parsePort, portTaken } from "./webenroll";
+import { enrollView, otherPort, parsePort, portTaken, statusEvery } from "./webenroll";
 import { api, isWebEdition } from "./webdoor";
 import "./RemoteAccess.css";
 
@@ -93,14 +93,19 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
       setReadErr(String(e));
     }
   }, []);
-  // Every two seconds while the section is open: an enrollment's browser
-  // arrives on its own, and the owner must see its code to allow it.
   useEffect(() => {
     if (notGranted("web_status")) return;
     void read();
-    const t = window.setInterval(() => void read(), 2000);
-    return () => window.clearInterval(t);
+    const back = () => void read();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
   }, [read]);
+  const every = statusEvery(enroll !== null && (left > 0 || !!st?.enrollment), st);
+  useEffect(() => {
+    if (notGranted("web_status")) return;
+    const t = window.setInterval(() => void read(), every);
+    return () => window.clearInterval(t);
+  }, [read, every]);
   useEffect(() => {
     if (!enroll) return;
     const until = Date.now() + enroll.expires_in * 1000;

@@ -52,3 +52,15 @@ export function portTaken(err: string | null): number | null {
   const m = err?.match(/^(?:Tailscale Serve already (?:maps|uses) )?HTTPS port (\d+) (?:to |for something else|is public)/);
   return m ? Number(m[1]) : null;
 }
+
+// ── how often the open section asks ─────────────────────────────────────────
+
+/** Milliseconds to the next `web_status`, each of which runs the `tailscale`
+ *  command on the host. Two seconds only while an enrollment is open, whose
+ *  browser arrives on its own and whose code the owner must see; ten while it
+ *  is on and not serving, which serve retries by itself; else thirty. An act
+ *  answers with the new state, and coming back to the window asks at once. */
+export function statusEvery(enrolling: boolean, st: { on: boolean; serving: boolean } | null): number {
+  if (enrolling) return 2_000;
+  return !st || (st.on && !st.serving) ? 10_000 : 30_000;
+}
