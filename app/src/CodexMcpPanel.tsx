@@ -6,10 +6,14 @@ import { useArmed } from "./useArmed";
 const INSTALL_URL = "https://developers.openai.com/codex/cli/";
 
 export type CodexMcpStatus = {
-  state: "installed" | "read-only" | "stale" | "foreign" | "absent" | "cli-missing";
+  state: "installed" | "read-only" | "renamed" | "stale" | "foreign" | "absent" | "cli-missing";
   codex_bin: string | null;
   worktrees_bin: string | null;
   entry: { command: string; mutations: boolean } | null;
+  /** The key `entry` is under: `riverpup`, or the old `worktrees`. */
+  key: string | null;
+  /** Ours is also under the old key while `entry` is under the new one. */
+  also_old: boolean;
   command: string | null;
   config_path: string;
 };
@@ -58,6 +62,9 @@ export function CodexMcpSection({ onReport, onStatus, offerPending = false, onSi
     <div className="hint">{status ? {
       installed: "Connected — Codex can create, inspect, and close lanes.",
       "read-only": "Connected with read-only tools.",
+      renamed: status.also_old
+        ? "Set up twice, as riverpup and under the old name worktrees. Repair to keep one."
+        : "Connected under the old name worktrees. It works; repair to rename it riverpup.",
       stale: `Configured, but ${status.entry?.command ?? "the server"} is unavailable.`,
       foreign: "Another server uses the riverpup name. Riverpup will leave it untouched.",
       absent: "Not connected to Codex.",

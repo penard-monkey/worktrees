@@ -3308,7 +3308,8 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     if !json && rc != 1 {
-        let lines = unreadable_session_lines(&crate::agent::scan_probes().unreadable);
+        let mut lines = unreadable_session_lines(&crate::agent::scan_probes().unreadable);
+        lines.extend(mcp_rename_lines(&crate::mcpsetup::status(Some(&p.main_root))));
         if !lines.is_empty() {
             ui.plain("");
             ui.header("claude");
@@ -3318,6 +3319,37 @@ pub fn cmd_doctor(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
         }
     }
     rc
+}
+
+/// Doctor's word on the MCP server's rename (`mcpsetup::State::Renamed`): a
+/// registration still under `worktrees`, and every Claude permission rule
+/// that names the old tools. Human run only, like the rest of the block; the
+/// files are Claude's and the user's, so doctor names them and changes none.
+fn mcp_rename_lines(st: &crate::mcpsetup::Status) -> Vec<String> {
+    use crate::mcpsetup::{LEGACY_SERVER_KEY, SERVER_KEY};
+    let mut lines = Vec::new();
+    if st.state == crate::mcpsetup::State::Renamed {
+        lines.push(if st.also_old {
+            format!(
+                "the MCP server is registered twice, as `{SERVER_KEY}` and as `{LEGACY_SERVER_KEY}`: every Claude \
+                 session starts both. Run `riverpup mcp --install` to keep only `{SERVER_KEY}`."
+            )
+        } else {
+            format!(
+                "the MCP server is registered under its old name, `{LEGACY_SERVER_KEY}`. It works; \
+                 `riverpup mcp --install` renames it `{SERVER_KEY}`, which renames its tools mcp__{SERVER_KEY}__*."
+            )
+        });
+    }
+    if !st.old_rules.is_empty() {
+        lines.push(format!(
+            "{} permission rule(s) name the old tools, mcp__{LEGACY_SERVER_KEY}__*; once the server is `{SERVER_KEY}` \
+             they match nothing and Claude asks again. Change each to mcp__{SERVER_KEY}__*:",
+            st.old_rules.len()
+        ));
+        lines.extend(st.old_rules.iter().map(|r| format!("  {r}")));
+    }
+    lines
 }
 
 /// Doctor's `claude` block: one warning per LIVE Claude whose session file

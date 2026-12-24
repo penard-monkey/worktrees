@@ -173,7 +173,7 @@ eq("…a document, the rules, and what this build does not know", [...["unlinked
 {
   const words = (state, bin) => { const w = W.mcpWords({ state, worktrees_bin: bin }); return w === null ? null : w.split(":")[0]; };
   eq("with a CLI to point at, every chat has its own server: nothing said, whatever Claude's config holds", ["absent", "stale", "foreign", "read-only", "installed", "cli-missing"].map((s) => words(s, "/u/bin/worktrees")), [null, null, null, null, null, null]);
-  eq("no CLI: said, unless the user's own server still runs", ["cli-missing", "stale", "foreign", "absent", "read-only", "installed", "elsewhere", "not-applicable"].map((s) => words(s, null)), ["No Riverpup tools", "No Riverpup tools", "No Riverpup tools", "No Riverpup tools", "Read-only Riverpup tools", null, null, null]);
+  eq("no CLI: said, unless the user's own server still runs", ["cli-missing", "stale", "foreign", "absent", "read-only", "installed", "renamed", "elsewhere", "not-applicable"].map((s) => words(s, null)), ["No Riverpup tools", "No Riverpup tools", "No Riverpup tools", "No Riverpup tools", "Read-only Riverpup tools", null, null, null, null]);
   eq("no status yet: nothing", [W.mcpWords(null), W.mcpWords(undefined)], [null, null]);
   eq("the words name the fix", /Settings → Updates/.test(W.mcpWords({ state: "cli-missing", worktrees_bin: null })) && /resume/.test(W.mcpWords({ state: "cli-missing", worktrees_bin: null })), true);
 }

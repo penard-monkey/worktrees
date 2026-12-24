@@ -254,14 +254,11 @@ fn protected(procs: &[Proc], live_pane_pids: &HashSet<u32>, server: Option<u32>)
     keep
 }
 
-/// `<…/>riverpup serve …`: the engine, which ends its own dock shells. A
-/// Worktrees engine's (`worktrees serve`) are protected too: they are another
-/// program's, and Riverpup never ends them.
+/// `<…/>worktrees serve …`: the engine, which ends its own dock shells.
 fn is_serve(cmd: &str) -> bool {
     let mut w = cmd.split_whitespace();
     let bin = w.next().unwrap_or("");
-    let name = Path::new(bin).file_name().and_then(|n| n.to_str()).unwrap_or("");
-    (crate::profile::is_cli_name(name) || name == crate::profile::WORKTREES_CLI_NAME) && w.next() == Some("serve")
+    Path::new(bin).file_name().and_then(|n| n.to_str()).is_some_and(crate::profile::is_cli_name) && w.next() == Some("serve")
 }
 
 /// Is `cwd` inside `root` (component-wise), and not under `except`?
@@ -550,15 +547,13 @@ mod tests {
             p(20, 1, "node dev-server.js"),
             p(21, 1, "node elsewhere.js"),
             p(22, 1, "sleep 99"),
-            p(30, 1, "/usr/local/bin/riverpup serve --port 1"),
+            p(30, 1, "/usr/local/bin/worktrees serve --port 1"),
             p(31, 30, "/bin/zsh -l"),
-            p(40, 1, "/Users/x/.local/bin/worktrees serve --port 2"),
-            p(41, 40, "/bin/zsh -l"),
         ];
         let root = Path::new("/w/r");
         let cwd = |pid: u32| -> Option<PathBuf> {
             Some(PathBuf::from(match pid {
-                10 | 11 | 12 | 20 | 31 | 41 => "/w/r/sub",
+                10 | 11 | 12 | 20 | 31 => "/w/r/sub",
                 22 => "/w/r/.worktrees/other",
                 _ => "/tmp",
             }))

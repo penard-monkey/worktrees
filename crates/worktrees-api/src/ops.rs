@@ -1380,11 +1380,8 @@ mod tests {
         let into_a = drop_token(&places, "lane", &a.to_string_lossy(), "lane", &cj).unwrap_err();
         assert!(into_a.contains(&ghost), "{into_a}");
         // With a server in user scope, the token itself.
-        std::fs::write(&cj, r#"{"mcpServers":{"riverpup":{"command":"/x/bin/riverpup","args":["mcp","--mutations"]}}}"#).unwrap();
-        assert_eq!(drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).unwrap(), "@riverpup:place://lane");
-        // Worktrees' server is another program's: no token names it.
         std::fs::write(&cj, r#"{"mcpServers":{"worktrees":{"command":"/x/bin/worktrees","args":["mcp","--mutations"]}}}"#).unwrap();
-        assert!(drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).is_err());
+        assert_eq!(drop_token(&places, "lane", &b.to_string_lossy(), "lane", &cj).unwrap(), "@worktrees:place://lane");
         let _ = std::fs::remove_dir_all(&base);
     }
 

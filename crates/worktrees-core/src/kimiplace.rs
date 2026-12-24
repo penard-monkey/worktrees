@@ -31,6 +31,8 @@
 use std::path::{Path, PathBuf};
 
 /// The server's name in `mcpServers`; kimi names its tools `mcp__riverpup__*`.
+/// The file is ours and rewritten at each launch, so a lane written under the
+/// old name, `worktrees`, takes the new one at its next kimi launch.
 pub const SERVER_KEY: &str = crate::mcpsetup::SERVER_KEY;
 /// The mark in our `mcp.json` (its `"//"` key) and the start of AGENTS.md's.
 pub const MARK: &str = "written by worktrees for this place";
@@ -563,7 +565,7 @@ mod tests {
 
     fn want_all() -> Want {
         Want {
-            mcp: Some(render_mcp("/bin/riverpup", true)),
+            mcp: Some(render_mcp("/bin/worktrees", true)),
             agents: Some(render_agents("the rule")),
             skill: Some("---\nname: worktrees\ndescription: d\n---\n".into()),
         }
@@ -646,7 +648,7 @@ mod tests {
     fn a_users_own_file_under_our_exclude_line_is_named_at_every_launch() {
         let (t, common) = repo("hidden");
         let wt = t.to_string_lossy().into_owned();
-        let only_mcp = Want { mcp: Some(render_mcp("/bin/riverpup", true)), agents: None, skill: None };
+        let only_mcp = Want { mcp: Some(render_mcp("/bin/worktrees", true)), agents: None, skill: None };
         assert!(sync(&wt, &common, &only_mcp).is_empty());
         std::fs::write(agents_path(&wt), "# my own kimi notes\n").unwrap();
         let warn = sync(&wt, &common, &only_mcp);
@@ -694,7 +696,7 @@ mod tests {
         let wt = t.to_string_lossy().into_owned();
         std::fs::create_dir_all(t.join(".kimi-code")).unwrap();
         // A committed copy of our own file: still the repo's now.
-        let committed = render_mcp("/bin/riverpup", false);
+        let committed = render_mcp("/bin/worktrees", false);
         std::fs::write(mcp_path(&wt), &committed).unwrap();
         let git = |a: &[&str]| std::process::Command::new("git").args(a).current_dir(&t).output().unwrap();
         git(&["add", "-f", ".kimi-code/mcp.json"]);
