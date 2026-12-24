@@ -268,7 +268,7 @@ function signInCard(root: HTMLElement, hasKeys: boolean): Promise<void> {
   return new Promise((done) => {
     const box = card(root, "Worktrees");
     if (!hasKeys) {
-      box.append(el("p", {}, "No passkey is enrolled for this host yet. On the host, open Settings → Web access and choose Add a passkey (or run `worktrees serve web enroll`), then open the link it gives on this device."));
+      box.append(el("p", {}, "No passkey is enrolled for this host yet. On the host, open Settings, choose Advanced, then Remote → Web access → Add a passkey (or run `worktrees serve web enroll`), then open the link it gives on this device."));
       const again = el("button", {}, "Check again");
       again.onclick = () => done();
       box.append(again);

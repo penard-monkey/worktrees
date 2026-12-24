@@ -39,6 +39,10 @@ ok(/color-scheme: light dark/.test(css), "the card follows the device's light or
 
 const panel = read("WebAccessPanel.tsx");
 const map = read("settingsMap.ts");
+// The path the "no passkey yet" card gives is the one Settings has: Web access
+// is on the Remote page, from Advanced on (Beginner hides it).
+ok(/open Settings, choose Advanced, then Remote → Web access → Add a passkey/.test(slice("function signInCard("))
+  && /id: "web-access", page: "remote", tier: "advanced", label: "Web access"/.test(map), "the no-passkey card names Settings, Advanced, Remote, Web access");
 ok(/await api\("signout"\);\s*window\.location\.reload\(\);/.test(panel), "Sign out ends this browser's session and returns to the card");
 ok(/id: "web-session", page: "remote", tier: "beginner",[^\n]*needsBrowser: true/.test(map), "This browser is on Remote in every mode, in a browser only");
 process.exit(bad ? 1 : 0);
