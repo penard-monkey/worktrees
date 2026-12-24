@@ -65,6 +65,23 @@ export function usePhonePage(on: boolean): boolean {
   return on && keyboard;
 }
 
+/** The lane this phone was last on, in its own browser: the host's "last used"
+ *  is whatever the Mac did last. */
+const LANE_KEY = "wt.phone.lane";
+type Lane = { repo: string; slug: string };
+export function lastLane(): Lane | null {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(LANE_KEY) ?? "null");
+    return typeof v?.repo === "string" && typeof v?.slug === "string" ? { repo: v.repo, slug: v.slug } : null;
+  } catch { return null; }
+}
+export function keepLane(at: Lane | null) {
+  try {
+    if (at) window.localStorage.setItem(LANE_KEY, JSON.stringify({ repo: at.repo, slug: at.slug }));
+    else window.localStorage.removeItem(LANE_KEY);
+  } catch { /* no storage: it starts on Home */ }
+}
+
 const HOLD_MS = 450;
 const HOLD_SLOP = 10;
 

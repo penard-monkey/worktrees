@@ -6,7 +6,8 @@ title: "Proposal — layouts for the web edition: iPhone, iPad, desktop browser"
 
 **Status:** findings and proposal, 2026-12-24. A first version of the iPhone
 layout follows on the same branch. The iPad and desktop layouts are not
-started. Every name in the pictures is sample data.
+started. The iPhone version follows the suggested answers to choices 1 to 3 until
+David decides; 4 and 5 are not built. Every name in the pictures is sample data.
 
 ## The short version
 

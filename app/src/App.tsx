@@ -72,7 +72,7 @@ import { canStep as canStepNav, empty as emptyHistory, goTo as goToNav, label as
 import { TitleEditor } from "./workbench/BranchControls";
 import { deviceLabel, fromDevice } from "./provenance";
 import { PhoneBar, PhoneHeader, PhoneMore, type MoreItem, type PhoneTab } from "./PhoneShell";
-import { isPhone, useLongPress, usePhone, usePhonePage } from "./phone";
+import { isPhone, keepLane, lastLane, useLongPress, usePhone, usePhonePage } from "./phone";
 import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, NAV_COLUMN_MIN, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
 import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex, predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier, mentionPlan } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
@@ -8359,8 +8359,15 @@ function App() {
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
     if (view && frameOn) { setWsRestore(view); return; }
+    // A phone goes back to the lane IT was on, not the one last used on the host.
+    if (phone) {
+      const mine = lastLane();
+      if (mine && allPlaces.some(({ pv, p }) => pv.root === mine.repo && p.slug === mine.slug)) setSel(mine);
+      return;
+    }
     if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
   }, [ws, settings.restore_last, restoreTarget, sel]);
+  useEffect(() => { if (phone && restoredOnce.current) keepLane(sel); }, [phone, sel]);
   const [wsRestore, setWsRestore] = useState<LastView | null>(null);
   useEffect(() => {
     if (!wsRestore || !wsList) return;

@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
-- **The web edition has a layout for phones.** On a phone, one thing is on screen at a time: a bar at the bottom switches between Places, the agent, Files and Terminal, and More holds Docs, Plan, Pull requests, Home and Settings. A place's name is always readable, and everything a right-click opens is behind a ⋯ button or a long press. The terminal has a row of keys a phone's keyboard lacks (esc, tab, ctrl, arrows), and a finger scrolls it. With the keyboard open, the header and the message box stay on screen. A place opens on Chat. What you open on a phone does not move the panels in the Mac app. iPad and desktop browsers are unchanged.
+- **The web edition has a layout for phones.** On a phone, one thing is on screen at a time: a bar at the bottom switches between Places, the agent, Files and Terminal, and More holds Docs, Plan, Pull requests, Home and Settings. A place's name is always readable, and everything a right-click opens is behind a ⋯ button or a long press. The terminal has a row of keys a phone's keyboard lacks (esc, tab, ctrl, arrows), and a finger scrolls it. With the keyboard open, the header and the message box stay on screen. A place opens on Chat, and the phone comes back to the place it was last on. What you open on a phone does not move the panels in the Mac app. iPad and desktop browsers are unchanged.
 
 ### Fixed
 

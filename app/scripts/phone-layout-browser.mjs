@@ -161,6 +161,8 @@ const shut = async (page) => { await page.touchscreen.tap(200, 20); await page.w
   const page = await open(390, 664, true, "turns=tools&agentprompt=off&slowlist=600", { restore_last: true, place_panels: { [`${root}|messaging`]: { dock_open: false, agent_view: "terminal" } } });
   // `slowlist`: the restore runs as the list lands after the settings, as it does off the mock.
   await page.waitForTimeout(1200);
+  const name = async () => (await page.locator(".phone-name").count()) ? page.innerText(".phone-name") : null;
+  await step("a phone's first visit opens on Home, not the Mac's last lane", async () => (await name()) === null || await name());
   await lane(page);
   await step("a lane opens on Chat, though the Mac left it on Terminal", async () => page.locator("[data-testid=chat]").isVisible());
   await step("Terminal there is not stored for the Mac", async () => {
@@ -173,6 +175,7 @@ const shut = async (page) => { await page.touchscreen.tap(200, 20); await page.w
     const v = await page.evaluate((k) => JSON.parse(sessionStorage.getItem("wt-mock-ui-state")).place_panels[k].agent_view, `${root}|messaging`);
     return chat === 0 && v === "terminal" || [chat, v];
   });
+  await step("a reload comes back to the lane this phone was on", async () => { await page.reload(); await page.waitForTimeout(2500); const n = await name(); return n === "messaging" || n; });
   await page.context().close();
 }
 {
