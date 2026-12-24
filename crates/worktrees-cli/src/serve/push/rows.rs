@@ -23,10 +23,10 @@ use super::{NOT_CONFIGURED, NOT_REGISTERED};
 
 /// An APNs token: 32 bytes today, and Apple says up to 100.
 const TOKEN_HEX: std::ops::RangeInclusive<usize> = 64..=200;
-/// The only topics this host sends to: the app and its preview build. The team's
-/// key signs for every app on the team, and a paired device must not be able to
-/// point this host at another of them.
-pub const TOPICS: &[&str] = &["com.brethash.worktrees.ios", "com.brethash.worktrees.ios.preview"];
+/// The only topics this host sends to: two teams' apps and the Worktrees preview
+/// build. A team's key signs for every app on that team, and a paired device must
+/// not be able to point this host at another of them.
+pub const TOPICS: &[&str] = &["com.brethash.worktrees.ios", "com.brethash.worktrees.ios.preview", "com.riverpup.ios"];
 const MAX_MUTED: usize = 64;
 const MAX_REPO: usize = 4096;
 
