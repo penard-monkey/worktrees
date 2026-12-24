@@ -18,7 +18,7 @@ name.
 | Way | What happens |
 |---|---|
 | **Update** in the app | The old app downloads `latest.json` and the new bundle, runs the release's `install.sh` for the CLI, puts the new bundle where the old one was, and starts it |
-| `install.sh` again | Both commands are the new version. With `--with-app`, `worktrees.app` or `worktrees.AppImage` is replaced by Riverpup's |
+| `install.sh` again | Both commands are the new version. With `--with-app`, the app is Riverpup: on macOS inside `worktrees.app`, on Linux as `Riverpup.AppImage` in place of `worktrees.AppImage` |
 | The `.deb` | Replaces the package `worktrees`. `/usr/bin/worktrees-app` still starts the app, because the old app relaunches that path |
 
 The old app decides what it needs from a release, so 1.0.0 carries it:
@@ -70,16 +70,19 @@ source checkout moves nothing in the account's real home.
   rules. New setups register `riverpup`.
 - **Variables.** `WORKTREES_*` is read beside `RIVERPUP_*` until 1.10.0.
 - **Going back** to 0.62.0 or 0.63.0 finds everything through the links.
-  After `--with-app`, an old installer puts `worktrees.app` back beside
-  `Riverpup.app`: it does not know the new name.
 
 ## 4. What is not automatic, or not kept
 
-- **The app's file name after an in-app update** stays `worktrees.app` (or
-  `worktrees.AppImage`): the old app writes the new bundle to its own path.
-  `install.sh --with-app` gives it the new name. Renaming a running app from
-  inside is not built, because its effect on the Dock, Login Items and
-  Spotlight has not been measured on a real desktop.
+- **The app's file name** stays `worktrees.app` on a Mac that had Worktrees,
+  so its Dock label, its login item and the local network prompt say
+  "worktrees"; the menu bar and the window say Riverpup, and Spotlight finds
+  it under both names. The name is kept on purpose. Measured on a macOS
+  desktop (2026-12-24): with the file renamed to `Riverpup.app`, the Dock icon
+  becomes a question mark that opens nothing and the login item loses its
+  path, and a link left at the old name mends neither. On Linux an in-app
+  update keeps `worktrees.AppImage`, and `install.sh --with-app` renames it.
+- **The Dock icon** stays the old one after an in-app update until the app has
+  been closed and opened once.
 - **macOS permissions.** Notifications are kept per bundle identifier, so
   macOS asks once more. Files, other apps' data and the local network are kept
   per signature, and releases are signed ad hoc, so macOS may ask for those

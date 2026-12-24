@@ -37,8 +37,9 @@
 # Linux: the AppImage to ~/Applications/Riverpup.AppImage plus a desktop entry
 # in ~/.local/share/applications. Neither puts anything on PATH: the CLI the app
 # carries inside it is private, and the CLI you run is the one installed above.
-# Either replaces the app as it was named before 1.0 (worktrees.app,
-# worktrees.AppImage and its entry), when it is ours.
+# Over an app from before 1.0, when it is ours: macOS keeps the name
+# worktrees.app, because the Dock and Login Items find an app by its path;
+# Linux replaces worktrees.AppImage and its entry.
 # Both use the system's tmux and git.
 #
 # Checksums: a downloaded binary is verified against the release's checksums.txt.
@@ -236,6 +237,20 @@ EOF
   fi
 }
 
+# The file name to install under, "worktrees" or "Riverpup". A Worktrees app
+# updated in place keeps its name: under another one its Dock icon turns into a
+# question mark that opens nothing and its login item loses its path, and a link
+# at the old name mends neither (measured on macOS, 2026-12-24).
+mac_app_name() {  # $1 applications folder
+  local old="$1/worktrees.app"
+  if [ -d "$old" ] && [ ! -L "$old" ] && [ ! -d "$1/Riverpup.app" ]; then
+    case "$(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist" 2>/dev/null || true)" in
+      net.casadelvalle.worktrees|com.riverpup.desktop) echo worktrees; return 0 ;;
+    esac
+  fi
+  echo Riverpup
+}
+
 install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   local version="$1" dl="$2" tmp="$3"
   local triple; triple="$(detect_triple)"
@@ -251,13 +266,16 @@ install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   # Gatekeeper would refuse it. The user explicitly opted into installing our
   # unsigned build; integrity was just checksum-verified — strip the attr.
   xattr -cr "$tmp/$name.app" 2>/dev/null || true
-  rm -rf -- "${appdir:?}/${name:?}.app"
-  ditto "$tmp/$name.app" "$appdir/$name.app"
-  echo "installed: $appdir/$name.app  (open -a $name)"
-  # The app under its name before 1.0, when its identifier is one of ours: an
-  # in-app update puts Riverpup inside worktrees.app and keeps the folder's name.
+  local as; as="$(mac_app_name "$appdir")"
+  rm -rf -- "${appdir:?}/${as:?}.app"
+  ditto "$tmp/$name.app" "$appdir/$as.app"
+  echo "installed: $appdir/$as.app  (open -a $name)"
+  if [ "$as" != "$name" ]; then
+    echo "           it is $name; the file keeps its name so your Dock icon and login item still open it"
+  fi
+  # Both names there, and the old one ours: one app is left.
   local old="${appdir:?}/worktrees.app" oldid=""
-  if [ -d "$old" ] && [ ! -L "$old" ]; then
+  if [ "$as" = "$name" ] && [ -d "$old" ] && [ ! -L "$old" ]; then
     oldid="$(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist" 2>/dev/null || true)"
     case "$oldid" in
       net.casadelvalle.worktrees|com.riverpup.desktop)
@@ -271,7 +289,7 @@ install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   # not the app.
   if pgrep -f "$name.app/Contents/MacOS/app" >/dev/null 2>&1 \
      || pgrep -f "worktrees.app/Contents/MacOS/app" >/dev/null 2>&1; then
-    echo "NOTE: the desktop app is currently running — quit + reopen $name.app to pick up the new version."
+    echo "NOTE: the desktop app is currently running — quit + reopen $as.app to pick up the new version."
   fi
 }
 
@@ -329,8 +347,9 @@ main() {
     if [ -n "$ours" ]; then rm -f -- "$oldname"; echo "removed $oldname ($BIN_NAME under its old name)"; fi
     local d
     for d in /Applications "$HOME/Applications"; do
-      if [ -d "$d/Riverpup.app" ]; then
-        echo "desktop app left in place — remove with: rm -rf \"$d/Riverpup.app\""
+      d="$d/$(mac_app_name "$d").app"
+      if [ -d "$d" ]; then
+        echo "desktop app left in place — remove with: rm -rf \"$d\""
       fi
     done
     if [ -f "$(linux_app_dir)/Riverpup.AppImage" ]; then

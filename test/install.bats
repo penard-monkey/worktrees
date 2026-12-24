@@ -187,3 +187,31 @@ EOF2
   [ "$("$DIR/worktrees" --version)" = "riverpup 1.0.0" ]
   cmp "$HOME/Applications/worktrees.AppImage" "$REL/riverpup-app-$T.AppImage"
 }
+
+# The function alone: the macOS branch writes to /Applications.
+mac_name() { eval "$(sed -n '/^mac_app_name()/,/^}/p' "$BATS_TEST_DIRNAME/../install.sh")"; mac_app_name "$A"; }
+bundle() { mkdir -p "$A/$1.app/Contents"; echo "$2" > "$A/$1.app/Contents/Info.plist"; }
+
+@test "install.sh --with-app on macOS updates our worktrees.app under its own name" {
+  A="$BATS_TEST_TMPDIR/apps"; mkdir -p "$A"
+  shim plutil 'cat "$4"'
+  [ "$(mac_name)" = Riverpup ]
+  bundle worktrees net.casadelvalle.worktrees
+  [ "$(mac_name)" = worktrees ]
+  bundle worktrees com.riverpup.desktop
+  [ "$(mac_name)" = worktrees ]
+  bundle worktrees org.example.other
+  [ "$(mac_name)" = Riverpup ]
+}
+
+@test "install.sh --with-app on macOS keeps Riverpup.app when both names are there" {
+  A="$BATS_TEST_TMPDIR/apps"; shim plutil 'cat "$4"'
+  bundle worktrees net.casadelvalle.worktrees; bundle Riverpup com.riverpup.desktop
+  [ "$(mac_name)" = Riverpup ]
+}
+
+@test "install.sh --with-app on macOS does not write through a linked worktrees.app" {
+  A="$BATS_TEST_TMPDIR/apps"; shim plutil 'cat "$4"'
+  bundle other net.casadelvalle.worktrees; ln -s other.app "$A/worktrees.app"
+  [ "$(mac_name)" = Riverpup ]
+}

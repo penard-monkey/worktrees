@@ -98,9 +98,9 @@ dev-app:
 # Build the Tauri desktop app + install it: macOS → /Applications/Riverpup.app
 # (ad-hoc signed as a complete bundle, but not quarantined); Linux → the AppImage
 # at ~/Applications/Riverpup.AppImage (install.sh --with-app also writes a
-# desktop entry; this does not). App updates = git pull + this. On macOS it
-# also removes $(APPDIR)/worktrees.app, the name before Riverpup, when that
-# bundle carries either of the app's identifiers.
+# desktop entry; this does not). App updates = git pull + this. On macOS the
+# name is install.sh's `mac_app_name`: a worktrees.app of ours is updated under
+# that name, or its Dock icon and login item would open nothing.
 # APPDIR=<dir> installs somewhere else — a scratch dir, to inspect a build
 # without replacing the app you are sitting in.
 install-app:
@@ -140,13 +140,10 @@ ifeq ($(UNAME_S),Darwin)
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'
 	app/scripts/sidecar.sh check "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" \
 	  "$$(rustc -vV | sed -n 's/^host: //p')" "$$(sed -n 's/^version = "\(.*\)"$$/\1/p' Cargo.toml)"
-	rm -rf "$(APPDIR)/Riverpup.app"
-	ditto "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" "$(APPDIR)/Riverpup.app"
-	@echo "installed: $(APPDIR)/Riverpup.app ($$(plutil -extract CFBundleShortVersionString raw "$(APPDIR)/Riverpup.app/Contents/Info.plist"))"
-	@old="$(APPDIR)/worktrees.app"; \
-	  case "$$(plutil -extract CFBundleIdentifier raw "$$old/Contents/Info.plist" 2>/dev/null)" in \
-	    net.casadelvalle.worktrees|com.riverpup.desktop) rm -rf "$$old" && echo "removed: $$old (Riverpup.app replaces it)" ;; \
-	  esac
+	@eval "$$(sed -n '/^mac_app_name()/,/^}/p' install.sh)"; \
+	  app="$(APPDIR)/$$(mac_app_name "$(APPDIR)").app"; [ "$$app" != "$(APPDIR)/.app" ] || exit 1; \
+	  rm -rf "$$app" && ditto "$(TARGET_DIR)/release/bundle/macos/Riverpup.app" "$$app" && \
+	  echo "installed: $$app ($$(plutil -extract CFBundleShortVersionString raw "$$app/Contents/Info.plist"))"
 else
 	cd app && corepack pnpm tauri build --bundles appimage \
 	  --config '{"bundle":{"createUpdaterArtifacts":false},"build":{"beforeBuildCommand":"corepack pnpm build"}}'

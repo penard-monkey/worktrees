@@ -191,7 +191,8 @@ from source with `cargo`.
 
 It also **offers the desktop app**, checksum-verified. On macOS that is
 `Riverpup.app` → /Applications (the bundle's quarantine attribute is
-removed when you opt in); on Linux, the AppImage →
+removed when you opt in; a `worktrees.app` from before 1.0 is updated under
+its old name, so its Dock icon still opens it); on Linux, the AppImage →
 `~/Applications/Riverpup.AppImage`, with a desktop entry so it shows up in
 your launcher. Releases also have a `.deb` (x86_64/arm64) for
 `sudo apt install ./riverpup-app-*.deb`, which installs the app as

@@ -26,9 +26,8 @@
 #
 # and `app` and `both` end by going back to OLD_TAG.
 #
-# RELEASE_GATE=1 is publish.yml's: the same run, but the one failure in
-# KNOWN_RED, which no release can fix, does not decide the exit status, and a
-# check that had to be skipped is a failure.
+# RELEASE_GATE=1 is publish.yml's: the same run, but a check that had to be
+# skipped is a failure.
 #
 # What stands in for the real thing: `curl` is a shim that answers from a
 # local mirror and logs every address; `claude`, `codex` and `tailscale` are
@@ -131,13 +130,8 @@ PASS=0
 FAIL=0
 SC=""
 ok() { PASS=$((PASS + 1)); printf 'ok    [%s] %s\n' "$SC" "$1"; }
-# After --with-app, OLD_TAG's own installer puts worktrees.app back beside
-# Riverpup.app, which it does not know. Its code is out; nothing here changes it.
-KNOWN_RED="[both] back: one app"
-KNOWN=0
 bad() {
   FAIL=$((FAIL + 1)); printf 'FAIL  [%s] %s\n' "$SC" "$1"
-  if [ "[$SC] $1" = "$KNOWN_RED" ]; then KNOWN=$((KNOWN + 1)); fi
 }
 check() { local what="$1"; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
 # A release is not let out on a check nobody ran.
@@ -634,6 +628,7 @@ s_both() {
   stop_serve "$OLD_SERVE"
   check "the installer runs again, --with-app" rerun --with-app
   check "one app is left, and it is $NEW_VER" eval 'one_app && app_is "$NEW_VER"'
+  check "at the path the Dock and Login Items open" [ "$(apps)" = "$APP" ]
   relaunch new-serve
   check "the new app's engine starts" wait_for 60 answers "$RP"
   everything "$RP" "$NEW_VER" "after"
@@ -716,9 +711,4 @@ echo "addresses asked for that the mirror does not have:"
 grep -v '^200' "$T/curl.log" | sort | uniq -c
 echo
 echo "passed $PASS, failed $FAIL"
-if [ -n "${RELEASE_GATE:-}" ]; then
-  echo "release gate: $((FAIL - KNOWN)) that a release must not have ($KNOWN known: $KNOWN_RED)"
-  [ "$PASS" -gt 0 ] && [ "$FAIL" -eq "$KNOWN" ]
-else
-  [ "$FAIL" -eq 0 ]
-fi
+[ "$PASS" -gt 0 ] && [ "$FAIL" -eq 0 ]
