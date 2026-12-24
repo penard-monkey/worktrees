@@ -7848,7 +7848,9 @@ Phase 3: Frontend pane and mock harness
       };
 
     case "settings_info":
-      return { dir: MOCK_APP_DIR, file: `${MOCK_APP_DIR}/ui-state.json` };
+      // `?folders`: two folders held data at the first start (dirmove.rs).
+      return { dir: MOCK_APP_DIR, file: `${MOCK_APP_DIR}/ui-state.json`,
+        ...(new URLSearchParams(location.search).has("folders") ? { notes: [`Two folders held Riverpup's data. ${MOCK_APP_DIR} is in use. ${MOCK_APP_DIR}.set-aside is not, and nothing in it was changed; it holds devices.json, ui-state.json. If something is missing, it is there.`] } : {}) };
 
     // ── local usage metrics ──────────────────────────────────────────────
     // Same contract as lib.rs, INCLUDING the refusal: an event whose key or

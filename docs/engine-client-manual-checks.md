@@ -85,7 +85,7 @@ the file anywhere.
 ### 1. The app lists the workspace and its terminals work
 
 1. Add the sandbox repo, if it is not listed: Add project, then
-   `~/.cache/riverpup/sandbox/<slug>/repo`.
+   `~/.cache/riverpup-dev/sandbox/<slug>/repo`.
 2. Make a lane, select it, and Enter ▸ it. Its terminal shows the session.
 3. Open the dock's Terminal tab and type `echo hello`, then press Return.
 

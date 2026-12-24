@@ -109,6 +109,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      # Built into the CLI and the app: only a release moves a user's folders to
+      # Riverpup's names (dirmove.rs `may_move`). Empty in a dry run.
+      RIVERPUP_RELEASE_TAG: ${{ !inputs.dry_run && needs.plan.outputs.tag || '' }}
     steps:
       - uses: actions/checkout@v7
       - name: version gate — tag matches Cargo.toml and install.sh
@@ -127,6 +130,18 @@ jobs:
         run: |
           rustup target add "${{ matrix.target }}"
           cargo build --release -p worktrees-cli --target "${{ matrix.target }}" --locked
+      - name: the CLI knows the release it is
+        run: |
+          set -euo pipefail
+          n=0
+          for f in riverpup; do
+            f="target/${{ matrix.target }}/release/$f"
+            [ -f "$f" ] || continue
+            LC_ALL=C grep -aqF "RIVERPUP_RELEASE_TAG=${RIVERPUP_RELEASE_TAG:-none}" "$f" \
+              || { echo "::error::$f does not know it is '${RIVERPUP_RELEASE_TAG:-a dry run}'"; exit 1; }
+            n=$((n + 1))
+          done
+          [ "$n" -ge 1 ] || { echo "::error::expected 1 binaries to look at, found $n"; exit 1; }
       - name: package + checksum
         run: |
           mkdir -p dist
@@ -171,6 +186,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      # Built into the CLI and the app: only a release moves a user's folders to
+      # Riverpup's names (dirmove.rs `may_move`). Empty in a dry run.
+      RIVERPUP_RELEASE_TAG: ${{ !inputs.dry_run && needs.plan.outputs.tag || '' }}
     steps:
       - uses: actions/checkout@v7
       - name: version gate — tag matches Cargo.toml workspace version
@@ -345,6 +363,19 @@ jobs:
           fi
           pnpm -C app tauri build --target "${{ matrix.target }}" \
             ${{ runner.os == 'Linux' && '--bundles deb,appimage' || '' }}
+
+      - name: the app and its CLI know the release they are
+        run: |
+          set -euo pipefail
+          n=0
+          for f in app riverpup-app riverpup; do
+            f="target/${{ matrix.target }}/release/$f"
+            [ -f "$f" ] || continue
+            LC_ALL=C grep -aqF "RIVERPUP_RELEASE_TAG=${RIVERPUP_RELEASE_TAG:-none}" "$f" \
+              || { echo "::error::$f does not know it is '${RIVERPUP_RELEASE_TAG:-a dry run}'"; exit 1; }
+            n=$((n + 1))
+          done
+          [ "$n" -ge 2 ] || { echo "::error::expected 2 binaries to look at, found $n"; exit 1; }
 
       # Same rule as the viewer below: assert the sidecar is IN what ships.
       # macOS: the .app directory is never uploaded — the updater tarball is,

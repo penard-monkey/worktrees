@@ -27,13 +27,18 @@ pub fn ui_state_file(ctx: &Ctx) -> Result<PathBuf, String> {
 pub struct SettingsInfo {
     pub dir: String,
     pub file: String,
+    /// Two folders that both held the person's data, one sentence each
+    /// (`hostenv::folder_notes`). The console's alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Config dir + the ui-state.json path — for Settings → Data (reveal the file).
 pub fn settings_info(ctx: &Ctx) -> Result<SettingsInfo, String> {
     let file = ui_state_file(ctx)?;
     let dir = ctx.config_dir.clone();
-    Ok(SettingsInfo { dir: dir.to_string_lossy().into(), file: file.to_string_lossy().into() })
+    let notes = if ctx.is_console() { crate::hostenv::folder_notes(&dir) } else { Vec::new() };
+    Ok(SettingsInfo { dir: dir.to_string_lossy().into(), file: file.to_string_lossy().into(), notes })
 }
 
 pub fn get_settings(ctx: &Ctx) -> Result<Option<serde_json::Value>, String> {

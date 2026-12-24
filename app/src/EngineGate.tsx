@@ -22,6 +22,7 @@ import { readShares, sharesHere, useShares, watchShares } from "./shares";
 import { useGroupChat } from "./betaLive";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { engineState, invoke, notGranted, onEngineState, reconnectEngine, remoteHost, type EngineState } from "./ipc";
+import { dismissFolderNotes, readFolderNotes, useFolderNotes } from "./folderNotes";
 import { dismissAlert, labelOf, openRemoteSettings, useRemote, watchRemote } from "./remoteStore";
 import { alertText, remoteNoticeWords, type RemoteStatus } from "./devices";
 import "./tokens.css";
@@ -102,13 +103,15 @@ export function RemoteLayer() {
   // Join asks and share requests both reach the corner (a request used to
   // show only in its lane's bar, unseen unless that lane was open).
   const asks = groupChat && (shares.asked.length > 0 || shares.requests.length > 0) && sharesHere();
-  const shown = onConsole && (alerts.length > 0 || asks);
+  const folders = useFolderNotes();
+  const shown = onConsole && (alerts.length > 0 || asks || folders.length > 0);
   const at = useClearCorner(shown);
   return (
     <>
       <RemoteWatch groupChat={groupChat} />
       {shown && (
         <div className="remote-corner" style={{ bottom: at.bottom, right: at.right }}>
+          {folders.length > 0 && <FolderAlert />}
           {alerts.length > 0 && <RemoteAlerts />}
           {groupChat && <ShareAlerts />}
         </div>
@@ -119,6 +122,7 @@ export function RemoteLayer() {
 
 function RemoteWatch({ groupChat }: { groupChat: boolean }) {
   useEffect(() => watchRemote(), []);
+  useEffect(() => { void readFolderNotes(); }, []);
   // Group chat (beta): shares:changed is heard only while the switch is on,
   // and unheard the moment it goes off.
   useEffect(() => (groupChat ? watchShares() : undefined), [groupChat]);
@@ -154,6 +158,23 @@ export function RemoteNotice({ st }: { st: RemoteStatus }) {
         <span className="remote-notice-txt">{remoteNoticeWords(st)}</span>
       </span>
     </button>
+  );
+}
+
+/** Two folders held the person's data when this app first started, and one of
+ *  them is in use (dirmove.rs). Settings → Data & privacy names both. */
+function FolderAlert() {
+  return (
+    <div className="ra-alerts ra" aria-live="polite">
+      <div className="ra-alert" role="status" data-alert="folders">
+        <span className="ra-dot warn" aria-hidden />
+        <span className="ra-alert-txt">Two folders held Riverpup&apos;s data, and one is in use. If a project or a setting is missing, it is in the other.</span>
+        <span className="ra-alert-acts">
+          <button className="ctrl sm" onClick={() => { dismissFolderNotes(); openRemoteSettings("data"); }}>Review</button>
+          <button className="ra-alert-x" aria-label="Dismiss" title="Dismiss" onClick={dismissFolderNotes}>×</button>
+        </span>
+      </div>
+    </div>
   );
 }
 

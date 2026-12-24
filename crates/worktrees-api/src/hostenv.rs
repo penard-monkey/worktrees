@@ -151,6 +151,9 @@ fn config_dir_base() -> PathBuf {
 /// `remote`), never by a library function a test reaches. What it did is
 /// logged once.
 ///
+/// With both dirs there, the one that holds the person's data is used, whole,
+/// and the other set aside ([`folder_notes`] says so when it held data too).
+///
 /// Everything in the dir goes with it: settings, `serve.json` and its lock,
 /// the server identity a paired device pins, `devices.json`, the passkeys, web
 /// access and Remote MCP files, the audit log with its chain,
@@ -163,11 +166,24 @@ pub fn adopt_legacy_config_dir(dir: &Path) -> PathBuf {
         return dir.to_path_buf();
     }
     let (legacy, new) = (parent.join(LEGACY_APP_IDENT), parent.join(APP_IDENT));
-    let got = worktrees_core::dirmove::adopt(&legacy, &new);
+    let got = worktrees_core::dirmove::adopt(&legacy, &new, worktrees_core::dirmove::Keep::Together);
     if let Some(line) = got.line(&legacy, &new) {
         applog(got.level(), &format!("config dir: {line}"));
     }
     worktrees_core::dirmove::pick(&legacy, &new)
+}
+
+/// What the person should know about their folders: two that both held their
+/// data, of which one is in use (`dirmove::notes`). For the app's own dir only
+/// when `dir` is it, so a sandbox says nothing about the real one.
+pub fn folder_notes(dir: &Path) -> Vec<String> {
+    let mut out = worktrees_core::userdirs::notes();
+    if let (Some(name), Some(parent)) = (dir.file_name(), dir.parent()) {
+        if name == APP_IDENT || name == LEGACY_APP_IDENT {
+            out.extend(worktrees_core::dirmove::notes(&parent.join(LEGACY_APP_IDENT), &parent.join(APP_IDENT)));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -195,6 +211,22 @@ mod tests {
         assert_eq!(std::fs::read_link(&old).unwrap(), PathBuf::from(APP_IDENT));
         assert_eq!(adopt_legacy_config_dir(&new), new);
         let _ = std::fs::remove_dir_all(&support);
+    }
+
+    #[test]
+    fn a_folder_set_aside_with_data_is_named_for_the_real_app_alone() {
+        let base = std::env::temp_dir().join(format!("wt-hostenv-notes-{}-{}", std::process::id(), worktrees_core::fsx::random_u64()));
+        for (d, text) in [(LEGACY_APP_IDENT, "{\"theme\":\"nord\"}"), (APP_IDENT, "{\"theme\":\"dark\"}")] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+            std::fs::write(base.join(d).join("ui-state.json"), text).unwrap();
+        }
+        let base = std::fs::canonicalize(&base).unwrap();
+        let ours = |d: &Path| folder_notes(d).into_iter().filter(|n| n.contains(&*base.to_string_lossy())).count();
+        let dir = adopt_legacy_config_dir(&base.join(APP_IDENT));
+        assert_eq!(dir, base.join(APP_IDENT));
+        assert_eq!(ours(&dir), 1);
+        assert_eq!(ours(&base.join(format!("{APP_IDENT}.sbx"))), 0);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The bundler names the app's config dir from tauri.conf.json; serve and

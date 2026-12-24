@@ -33,7 +33,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::dirmove::{adopt, Adopted};
+use crate::dirmove::{adopt, Adopted, Keep};
 
 /// The config and cache folders' name.
 pub const NAME: &str = "riverpup";
@@ -100,20 +100,24 @@ pub fn cache_root() -> Option<PathBuf> {
     cache_base().map(|b| pick(&b))
 }
 
-/// What `doctor` says about a folder still real under its old name at `base`:
-/// beside the new one, which is the one in use, or alone because the move has
-/// not happened. `None` once it is a link, or gone.
+/// What `doctor` says about a folder still real under its old name at `base`,
+/// because the move has not happened. `None` once it is a link, or gone.
 pub fn leftover_in(base: &Path) -> Option<String> {
     let (old, new) = (base.join(LEGACY_NAME), base.join(NAME));
     if !std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
         return None;
     }
-    let (o, n) = (old.display(), new.display());
-    Some(if new.exists() {
-        format!("{o} and {n} both exist: {n} is in use and {o} is not read. Move what you need from it, then remove it")
-    } else {
-        format!("{o} has not moved to {n}, so it is still the one in use and nothing is lost. The next command tries again; if this stays, check that its parent folder is writable")
-    })
+    let next = match crate::dirmove::may_move_here() {
+        Ok(()) => "The next command tries again; if this stays, check that its parent folder is writable",
+        Err(why) => why,
+    };
+    Some(format!("{} has not moved to {}. {} is in use and nothing is lost. {next}", old.display(), new.display(), pick(base).display()))
+}
+
+/// What the person should know about folders that both held their data
+/// ([`crate::dirmove::notes`]), for the config and cache folders.
+pub fn notes() -> Vec<String> {
+    [Some(config_base()), cache_base()].into_iter().flatten().flat_map(|b| crate::dirmove::notes(&b.join(LEGACY_NAME), &b.join(NAME))).collect()
 }
 
 /// What `doctor` says about a data or state folder under Riverpup's name: a
@@ -124,12 +128,12 @@ fn unread_in(base: &Path) -> Option<String> {
     new.is_dir().then(|| format!("{} is from a test build of Riverpup and is not read: {} is in use", new.display(), old.display()))
 }
 
-/// [`leftover_in`] for the config and cache folders, and [`unread_in`] for
-/// the data and state ones.
+/// [`leftover_in`] and [`notes`] for the config and cache folders, and
+/// [`unread_in`] for the data and state ones.
 pub fn leftovers() -> Vec<String> {
     let moving = [Some(config_base()), cache_base()].into_iter().flatten().filter_map(|b| leftover_in(&b));
     let kept = [Some(data_base()), state_base()].into_iter().flatten().filter_map(|b| unread_in(&b));
-    moving.chain(kept).collect()
+    moving.chain(notes()).chain(kept).collect()
 }
 
 /// One line for a log about a folder this process moved, or could not.
@@ -150,7 +154,7 @@ pub fn adopt_legacy() -> &'static [Moved] {
         let mut out = Vec::new();
         for (what, base) in bases.into_iter().flatten() {
             let (old, new) = (base.join(LEGACY_NAME), base.join(NAME));
-            let got: Adopted = adopt(&old, &new);
+            let got: Adopted = adopt(&old, &new, Keep::Each);
             if let Some(line) = got.line(&old, &new) {
                 out.push(Moved { level: got.level(), line: format!("{what} dir: {line}") });
             }
@@ -192,12 +196,12 @@ mod tests {
         std::fs::create_dir(&old).unwrap();
         let alone = leftover_in(&t.0).expect("not moved yet");
         assert!(alone.contains("has not moved") && alone.contains("nothing is lost"), "{alone}");
-        assert!(matches!(adopt(&old, &new), Adopted::Moved { link: true, .. }));
+        assert!(matches!(adopt(&old, &new, Keep::Each), Adopted::Moved { link: true, .. }));
         assert_eq!(leftover_in(&t.0), None, "moved and linked: nothing to say");
         std::fs::remove_file(&old).unwrap();
         std::fs::create_dir(&old).unwrap();
         let both = leftover_in(&t.0).expect("both are folders");
-        assert!(both.contains("both exist") && both.contains("is not read"), "{both}");
+        assert!(both.contains(&format!("{} is in use", old.display())), "the pick, not a guess: {both}");
     }
 
     #[test]

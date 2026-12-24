@@ -121,18 +121,31 @@ assert_moved() {
   assert_moved
 }
 
-@test "both folders in use: the new one is read, the old one left alone and named" {
+@test "a new folder with no projects in it does not hide the old one's" {
   seed_old_install
+  mkdir -p "$HOME/.config/riverpup" "$HOME/.cache/riverpup/sandbox"
+  printf '[model]\n' > "$HOME/.config/riverpup/config.toml"
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  [ "$status" -eq 0 ]
+  grep -qF '"oldname"' <<<"$output"
+  assert_moved
+  [ -d "$HOME/.cache/riverpup/sandbox" ]
+}
+
+@test "both folders in use: the one used last is read, the other kept whole and named" {
+  seed_old_install
+  touch -t 202601010000 "$HOME/.config/worktrees/"*
   mkdir -p "$HOME/.config/riverpup"
+  printf 'prefix = "newpfx"\n' > "$HOME/.config/riverpup/config.toml"
   printf '{"projects":[{"root":"%s","name":"newname"}]}\n' "$REPO" > "$HOME/.config/riverpup/projects.json"
   run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
   [ "$status" -eq 0 ]
   grep -qF '"newname"' <<<"$output"
   ! grep -qF '"oldname"' <<<"$output" || false
-  [ ! -L "$HOME/.config/worktrees" ]
-  grep -qF '"oldname"' "$HOME/.config/worktrees/projects.json"
+  assert_moved
+  grep -qF '"oldname"' "$HOME/.config/riverpup.set-aside/projects.json"
   run_wt doctor
-  grep -qF "$HOME/.config/worktrees and $HOME/.config/riverpup both exist" <<<"$output"
+  grep -qF "$HOME/.config/riverpup.set-aside is not" <<<"$output"
 }
 
 @test "an XDG_CONFIG_HOME install moves there, beside the old name" {

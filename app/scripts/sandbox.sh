@@ -47,7 +47,9 @@ SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-
 # itself and --clean's rm took every branch's sandbox.
 SLUG="${SLUG:-branch}"
 PREFIX="sbx-$SLUG"
-SBX="$HOME/.cache/riverpup/sandbox/$SLUG"
+# Not ~/.cache/riverpup: that is the app's own, and a folder made there first
+# would be waiting when an installed Worktrees becomes Riverpup.
+SBX="$HOME/.cache/riverpup-dev/sandbox/$SLUG"
 BIN="$ROOT_DIR/target/release/riverpup"
 # The sandbox's own tmux server. Short on purpose: macOS refuses a socket path
 # over 104 bytes, measured AFTER /tmp resolves to /private/tmp, and tmux adds

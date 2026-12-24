@@ -17,7 +17,7 @@
 #
 #   config dir     `serve.json`, `ui-state.json`, the rings, `shell-cwds.json`
 #                  all live in the config dir, so the stack gets its own under
-#                  ~/.cache/riverpup/sandbox/<slug>/serve-config. The TOKEN is
+#                  ~/.cache/riverpup-dev/sandbox/<slug>/serve-config. The TOKEN is
 #                  in that serve.json, mode 0600; this script never prints it.
 #   tmux prefix    RIVERPUP_PREFIX=sbx-<slug>, so places the stack opens are
 #                  `sbx-<slug>-<place>` in `tmux ls` and never attach to yours.
@@ -39,7 +39,9 @@ ROOT_DIR="$(cd "$APP_DIR/.." && pwd)"
 BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
 SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-12 | sed 's/-*$//')"
 PREFIX="sbx-${SLUG:-branch}"
-SBX="$HOME/.cache/riverpup/sandbox/$SLUG"
+# Not ~/.cache/riverpup: that is the app's own, and a folder made there first
+# would be waiting when an installed Worktrees becomes Riverpup.
+SBX="$HOME/.cache/riverpup-dev/sandbox/$SLUG"
 CFG="$SBX/serve-config"
 PIDFILE="$SBX/serve.pid"
 BIN="$ROOT_DIR/target/release/riverpup"
@@ -76,7 +78,7 @@ stop_stack() {
 # pidfile was removed by hand, or a run that died between its start and the
 # pidfile). Reads only; stopping one is `--stop` from its branch, or `kill`.
 list_stacks() {
-  local root="$HOME/.cache/riverpup/sandbox" f d pid state known=" "
+  local root="$HOME/.cache/riverpup-dev/sandbox" f d pid state known=" "
   for f in "$root"/*/serve.pid; do
     [ -f "$f" ] || continue
     d="$(dirname "$f")"; pid="$(cat "$f")"

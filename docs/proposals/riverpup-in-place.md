@@ -49,6 +49,13 @@ the two names in one system call, so the old path is never missing.
 
 - **Interrupted:** the next start finishes it.
 - **Two starts at once:** a lock lets one move; the other uses the result.
+- **Both names taken** (a config file written by hand first, a test build):
+  what is in the folders decides. The one with the person's data is used; in
+  config and cache, what it lacks is brought over; the app's folder is never
+  mixed, because a host's identity and its devices belong together. The other
+  is kept as `riverpup.set-aside`, and the app says so when both held data.
+- **A build that is not a release** moves nothing in the account's own home; it
+  reads the folders where they are.
 - **An old engine still running:** it keeps its open files, and reaches the
   rest through the link.
 - **It fails:** Riverpup uses the old folder, says so in its log and in

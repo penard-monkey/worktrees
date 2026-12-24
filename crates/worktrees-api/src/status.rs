@@ -336,18 +336,25 @@ pub fn cli_binary() -> Option<(String, String)> {
         }
     }
     for path in candidates {
-        let mut c = worktrees_core::childenv::command(&path);
-        c.arg("--version");
-        if let Ok(out) = run_deadline(c, 5) {
-            if out.status.success() {
-                let full = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                // "worktrees 0.2.0" → "0.2.0"
-                let v = full.rsplit(' ').next().unwrap_or(&full).to_string();
-                return Some((path, v));
-            }
+        if let Some(v) = cli_version(Path::new(&path)) {
+            return Some((path, v));
         }
     }
     None
+}
+
+/// What the CLI at `path` says its version is: "riverpup 1.0.0" → "1.0.0".
+fn cli_version(path: &Path) -> Option<String> {
+    let mut c = worktrees_core::childenv::command(path);
+    c.arg("--version");
+    let out = run_deadline(c, 5).ok().filter(|o| o.status.success())?;
+    let full = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Some(full.rsplit(' ').next().unwrap_or(&full).to_string())
+}
+
+/// Whether `tag` is a release from when Riverpup was Worktrees.
+pub fn before_riverpup(tag: &str) -> bool {
+    tag.starts_with("v0.")
 }
 
 /// The target of `path` when it is a symbolic link, as the link reads. The
@@ -412,6 +419,15 @@ pub fn update_cli(tag: String) -> Result<CmdResult, String> {
     let url = format!("https://raw.githubusercontent.com/{REPO_SLUG}/{tag}/install.sh");
     // replace the binary that's actually resolved, not blindly ~/.local/bin
     let install_dir = cli_binary().and_then(|(path, _)| Path::new(&path).parent().map(Path::to_path_buf));
+    // A release from before 1.0 installs `worktrees` and leaves `riverpup`,
+    // which its app never looks for: ask the one it installed.
+    let installed = || {
+        if !before_riverpup(&tag) {
+            return cli_binary().map(|(_, v)| v);
+        }
+        let dir = install_dir.clone().unwrap_or_else(|| Path::new(&std::env::var("HOME").unwrap_or_default()).join(".local/bin"));
+        cli_version(&dir.join(worktrees_core::profile::LEGACY_CLI_NAME))
+    };
     let base = installer_base(std::env::var_os("HOME"));
     let out = match run_installer(&base, &url, &tag, install_dir.as_deref())? {
         Installer::Ran(out) => out,
@@ -430,7 +446,7 @@ pub fn update_cli(tag: String) -> Result<CmdResult, String> {
     text.push_str(&String::from_utf8_lossy(&out.stderr));
 
     // the real success signal: the resolved CLI now reports the new version
-    let verified = cli_binary().map(|(_, v)| format!("v{v}") == tag).unwrap_or(false);
+    let verified = installed().is_some_and(|v| format!("v{v}") == tag);
     if !out.status.success() || !verified {
         applog("warn", &format!("update_cli {tag}: rc={} verified={verified}", out.status.code().unwrap_or(-1)));
     }
