@@ -29,7 +29,7 @@
 # lines bash has not read yet.
 set -euo pipefail
 
-LABEL_BASE="com.riverpup.app.staging"
+LABEL_BASE="com.riverpup.desktop.staging"
 # The label this agent had before Riverpup. --watch and --unwatch take the
 # branch's old agent down too, and `riverpup migrate` names any left over.
 OLD_LABEL_BASE="net.casadelvalle.worktrees.staging"

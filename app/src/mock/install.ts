@@ -100,7 +100,7 @@ const piAllowed = new Set<string>();
 // every set, the way a corrupt file does, to drive the rollback.
 /** The app's bundle identifier, as `hostenv::APP_IDENT` and tauri.conf.json
  *  name it: the mock's one copy (D1 is still open). */
-const MOCK_IDENT = "com.riverpup.app";
+const MOCK_IDENT = "com.riverpup.desktop";
 const MOCK_APP_DIR = `/Users/demo/Library/Application Support/${MOCK_IDENT}`;
 const MOCK_HOST_POLICY_KEY = "wt-mock-host-policy";
 
@@ -4197,7 +4197,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (dm === null) return null;
       return dm === "real"
         ? { version: "0.57.0", ident: MOCK_IDENT, tmux: "/tmp/tmux-501/default", allow_real: true }
-        : { version: "0.57.0", ident: "com.riverpup.app.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
+        : { version: "0.57.0", ident: "com.riverpup.desktop.sbx", tmux: "/tmp/claude-501/sbx-fix-dev-bui/tmux-501/default", allow_real: false };
     }
     // A browser tab has no menu bar, and no zoom of its own the shim kept.
     case "menu_ideas":

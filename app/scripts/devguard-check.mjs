@@ -136,7 +136,7 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
     return { body, createElement: el, getElementById: (id) => byId.get(id) ?? null };
   };
   const text = (e) => e.textContent + e.children.map(text).join("");
-  const sbx = { version: "9.9.9", ident: "com.riverpup.app.sbx", tmux: "/tmp/wt-sbx-501/x/tmux-501/default", allow_real: false };
+  const sbx = { version: "9.9.9", ident: "com.riverpup.desktop.sbx", tmux: "/tmp/wt-sbx-501/x/tmux-501/default", allow_real: false };
   {
     const doc = mkdoc();
     await mod.mountDevMarker(async () => sbx, doc);

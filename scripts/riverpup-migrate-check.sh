@@ -83,7 +83,7 @@ cd "$T" || die "cannot enter $T"
 
 if [ "$(uname)" = Darwin ]; then APPBASE="$HOME/Library/Application Support"; else APPBASE="$HOME/.config"; fi
 OLD_APP="$APPBASE/net.casadelvalle.worktrees"
-NEW_APP="$APPBASE/com.riverpup.app"
+NEW_APP="$APPBASE/com.riverpup.desktop"
 
 PASS=0
 FAIL=0

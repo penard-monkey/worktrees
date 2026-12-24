@@ -106,10 +106,10 @@ pub fn fixup_gui_locale() {
 ///
 /// The one definition on the Rust side; tauri.conf.json's `identifier` is the
 /// bundler's, and a test holds the two equal. Settled by the owner on
-/// 2026-12-23 (D1); after 1.0.0 ships, changing it costs users a migration.
-/// It ends in `.app`, so on macOS Finder draws the folders named by it (this
-/// config dir, the log dir) as applications; reads and writes are unaffected.
-pub const APP_IDENT: &str = "com.riverpup.app";
+/// 2026-12-24 (D1); after 1.0.0 ships, changing it costs users a migration.
+/// It must not end in `.app`: macOS Finder draws a folder with that ending
+/// (this config dir, the log dir) as an application.
+pub const APP_IDENT: &str = "com.riverpup.desktop";
 
 /// Worktrees' identifier: a separate app, whose config dir Riverpup never
 /// reads except in `riverpup migrate`, which copies from it

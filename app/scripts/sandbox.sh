@@ -114,7 +114,7 @@ if [ "$MODE" = app ]; then
   # shares the identifier, so it may not even be this checkout's binary.
   # With a client attached it is a sandbox someone is using: stop here. With
   # none it is a leftover: stop it, by pid, after reading its command line.
-  SBX_ID="com.riverpup.app.sbx"
+  SBX_ID="com.riverpup.desktop.sbx"
   for pid in $(pgrep -f -- "serve --config-dir .*com[.]riverpup[.]app[.]sbx" || true); do
     cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
     case "$cmd" in *" serve --config-dir "*"$SBX_ID"*) ;; *) continue ;; esac
@@ -164,7 +164,7 @@ if [ "$MODE" = app ]; then
   echo "   add the repo inside the app: $REPO" >&2
   echo >&2
   echo "   VERIFY the config dir really moved: Settings → Data & privacy should" >&2
-  echo "   show a path under 'com.riverpup.app.sbx', NOT the plain" >&2
+  echo "   show a path under 'com.riverpup.desktop.sbx', NOT the plain" >&2
   echo "   identifier. If it shows the plain one, the override did not take and" >&2
   echo "   this app shares ui-state.json with your installed one — quit your" >&2
   echo "   installed app before continuing." >&2
@@ -173,7 +173,7 @@ if [ "$MODE" = app ]; then
   # `beforeDevCommand` overridden: tauri.conf.json's is a bare `pnpm`, which
   # `nvm use` takes off PATH (AGENTS.md). `make dev-app` runs this script.
   exec ./node_modules/.bin/tauri dev --config \
-    '{"identifier":"com.riverpup.app.sbx","productName":"Riverpup (sbx '"$SLUG"')","build":{"beforeDevCommand":"corepack pnpm dev"}}'
+    '{"identifier":"com.riverpup.desktop.sbx","productName":"Riverpup (sbx '"$SLUG"')","build":{"beforeDevCommand":"corepack pnpm dev"}}'
 fi
 
 # CLI mode: emit exports for `eval`, and put the branch's binary first on PATH.

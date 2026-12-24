@@ -14,7 +14,7 @@ setup() {
 # The app's folder, as hostenv computes it.
 app_dir() {
   local id
-  case "$1" in riverpup) id=com.riverpup.app ;; *) id="net.casadelvalle.$1" ;; esac
+  case "$1" in riverpup) id=com.riverpup.desktop ;; *) id="net.casadelvalle.$1" ;; esac
   if [ "$(uname -s)" = Darwin ]; then echo "$HOME/Library/Application Support/$id"
   else echo "$HOME/.config/$id"; fi
 }

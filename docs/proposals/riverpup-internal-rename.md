@@ -9,7 +9,7 @@ title: "Riverpup's internal rename"
 > tool instead of an in-place upgrade. See
 > [Riverpup 1.0 standalone, and riverpup migrate](riverpup-standalone.md).
 > The inventory below still describes each name, except the bundle
-> identifier: since 2026-12-23 it is `com.riverpup.app` (that document's D1),
+> identifier: since 2026-12-24 it is `com.riverpup.desktop` (that document's D1),
 > and `net.casadelvalle.riverpup` below is the record of what was built first.
 
 **Plan and record, 2026-12-16. Built on `feat/riverpup-internal-rename`, on
