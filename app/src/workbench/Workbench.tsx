@@ -716,7 +716,7 @@ export function Workbench({
                   <div className="agent-grid">
                     {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => {
                       const viewKey = sel.repo + "|" + sel.slug;
-                      const chatOn = settingsReady && settings.chat_view && (linkedChat === viewKey || agentViewFor(settings, viewKey, provider) === "chat");
+                      const chatOn = settingsReady && (linkedChat === viewKey || (settings.chat_view && agentViewFor(settings, viewKey, provider) === "chat"));
                       return (
                       <div className="agent-cell" key={provider} onFocusCapture={() => setActiveProvider(provider)}>
                         <div className="agent-label">
@@ -732,7 +732,7 @@ export function Workbench({
                               </span>
                             )}
                           </span>
-                          {settingsReady && settings.chat_view && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
+                          {settingsReady && (settings.chat_view || chatOn) && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
                         </div>
                         {groupChatOn && <LaneShareBar repo={sel.repo} slug={sel.slug} harness={provider} up={!!selectedAgents?.[provider].up} />}
                         <div className="agent-row">

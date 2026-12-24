@@ -90,6 +90,48 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await chat(page).waitFor({ state: "detached" });
     check((await box.count()) === 0 && !(await termInert(page)), `${name}: and its own switch still leaves the chat`);
 
+    // What the link opened is said of that chat only: it goes with the chat.
+    await go(page, "&web", LINK);
+    await notice.waitFor();
+    await page.evaluate(() => {
+      const t = window.__TAURI_INTERNALS__, was = t.invoke;
+      window.__refuse = true;
+      t.invoke = (c, ...a) => (c === "list_workspace" && window.__refuse ? Promise.reject("the host is busy") : was(c, ...a));
+      // The mock says the places changed, so the page asks for them again.
+      void was("set_project_private", { root: "/nowhere", private: false });
+    });
+    await page.locator('[data-testid="err-dismiss"]').waitFor();
+    await page.evaluate((h) => { location.hash = h; }, MAIN);
+    await page.waitForFunction(() => location.hash === "");
+    check((await notice.textContent()) === "the host is busy", `${name}: an error is shown first`);
+    await page.locator('[data-testid="err-dismiss"]').click();
+    check((await notice.textContent()) === "Opened cautious-barnacle / (main) from a link.", `${name}: and what the link opened once the error is gone`);
+    await page.evaluate(() => { window.__refuse = false; });
+    await page.locator('li.row[data-slug="billing-refactor"]').first().click();
+    await page.waitForTimeout(300);
+    check((await page.getByText("from a link").count()) === 0, `${name}: it goes when another place is opened`);
+
+    // The chat view is off on this host: the link still shows the chat, for
+    // this visit, and writes no setting.
+    const saved = () => page.evaluate(() => sessionStorage.getItem("wt-mock-ui-state"));
+    const before = await saved();
+    await page.evaluate((s) => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ ...JSON.parse(s ?? "{}"), chat_view: false, chat_default_v1: true })), before);
+    await go(page, "&web", LINK);
+    await chat(page).waitFor().catch(() => {});
+    check((await chat(page).count()) === 1 && await hit(box), `${name}: with the chat view off, the link still shows the chat`);
+    await view("Terminal").click().catch(() => {});
+    await page.waitForTimeout(300);
+    check((await chat(page).count()) === 0 && !(await termInert(page)) && (await page.locator('[data-testid="agent-view"]').count()) === 0, `${name}: Terminal ends that, and the switch goes with it`);
+    await page.evaluate((h) => { location.hash = h; }, LINK);
+    await chat(page).waitFor().catch(() => {});
+    await page.locator('li.row[data-slug="billing-refactor"]').first().click();
+    await page.locator('li.row[data-slug="messaging"]').first().click();
+    await page.waitForTimeout(500);
+    check((await chat(page).count()) === 0, `${name}: coming back later shows the terminal, as the setting says`);
+    const after = JSON.parse(await saved());
+    check(after.chat_view === false && !Object.values(after.place_panels ?? {}).some((p) => p.agent_view === "chat"), `${name}: no setting was changed`);
+    await page.evaluate((s) => (s === null ? sessionStorage.removeItem("wt-mock-ui-state") : sessionStorage.setItem("wt-mock-ui-state", s)), before);
+
     await page.setViewportSize(PHONE);
     // A workspace chat, by its bus address; the launch restore does not override it.
     await page.evaluate(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, nav_view: "workspaces", chat_view: true, beta_workspace_chats: true })));
@@ -105,6 +147,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     const wf = col.locator("textarea").first();
     check((await wf.inputValue()) === "" && await hit(wf), `${name}: phone: its message box is empty and reachable`);
     if (shots) await page.screenshot({ path: `${shots}/${name}-phone-ws.png` });
+
+    // The host never lists its workspaces: said, and not waited for in silence.
+    await go(page, "&web&ideas=seed&workspaces=1&wslist=never", `#chat=workspace:${ws}/01JDWSCHAT0000000000000004`);
+    await notice.waitFor({ timeout: 20_000 }).catch(() => {});
+    check((await notice.count()) === 1 && /has not answered/.test(await notice.textContent()) && await hit(notice), `${name}: phone: a host that never answers is said`);
 
     for (const [what, hash, words] of [["a project not here", "#chat=Reply%20yes/x", "does not have"], ["a place gone", "#chat=cautious-barnacle/nope", "is gone"], ["an unreadable link", "#chat=zzz", "does not name a chat"]]) {
       await go(page, "&web", hash);

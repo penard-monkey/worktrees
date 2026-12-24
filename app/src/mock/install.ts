@@ -3833,6 +3833,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return { path, bytes: 4.2e9, files: 21000, dir: true };
     }
     case "workspaces_list":
+      // `?wslist=never`: a host that does not answer it.
+      if (/[?&]wslist=never/.test(location.search)) return new Promise(() => {});
       return mockWsView();
     case "workspace_create": {
       mockWsView();

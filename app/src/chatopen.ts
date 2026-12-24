@@ -3,8 +3,9 @@
 // `#chat=workspace:<ws>/<chat>`. serve writes them (`crates/worktrees-cli/src/weblink.rs`);
 // chatopen-check.mjs holds the two ends to one grammar.
 //
-// Any page can link here, so a link only ever PICKS a chat: it starts no
-// agent, types nothing and fills nothing in, and what it says is never shown
+// Any page can link here, so a link only ever PICKS a chat, as a click on its
+// row does (which starts no agent in a place that has none, and in a place with
+// two leaves the default one: App.tsx, `reconciledLegacyAgents`): it types nothing and fills nothing in, and what it says is never shown
 // back (a name in it could be a sentence). Other keys in the fragment are
 // ignored. A suggested reply (D2, open) would come from the asking agent's
 // stored question on the host, never from here.
@@ -53,7 +54,18 @@ const say = (s: string): Step => ({ do: "say", say: s });
 const opened = (group: string, name: string, live: boolean) => `Opened ${group} / ${name} from a link.${live ? "" : ` ${NO_AGENT}`}`;
 export const NO_AGENT = "No agent is running here, so nobody would read an answer. Start it, then answer.";
 
-export function openStep(t: ChatTarget | "bad", k: Known): Step {
+/** How long a link waits for the host's lists. A first sweep of a large set of
+ *  projects takes seconds; past this the page says so instead of nothing. */
+export const LINK_WAIT_MS = 15_000;
+const LATE = "The host has not answered with its list of chats, so the link was not opened. Open it again in a moment.";
+
+/** `late`: the link has waited {@link LINK_WAIT_MS}. */
+export function openStep(t: ChatTarget | "bad", k: Known, late = false): Step {
+  const s = stepOf(t, k);
+  return late && s.do === "wait" ? say(LATE) : s;
+}
+
+function stepOf(t: ChatTarget | "bad", k: Known): Step {
   if (t === "bad") return say("That link does not name a chat. Ask the agent for a new one.");
   if (t.kind === "place") {
     if (!k.projects) return { do: "wait" };

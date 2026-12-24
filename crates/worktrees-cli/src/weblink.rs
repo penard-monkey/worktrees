@@ -49,6 +49,13 @@ impl Drop for Link {
 /// The socket of the tmux server a bare `tmux` here talks to. An agent under
 /// another one (a second serve's, with its own `--config-dir`) is not on this
 /// page, so it gets no link to it.
+///
+/// That holds only where the harness passes `TMUX` to its MCP servers: Claude
+/// 2.1.356, Kimi 2.11.0 and pi 1.10.0 do, Codex 0.178.0 does not (nor
+/// `TMUX_TMPDIR`; all measured). So a Codex agent is taken to be on the default
+/// server: right for the app's serve and a plain `worktrees serve`; under a
+/// serve on another tmux server it gets no link to that one's page, and may get
+/// the link to the page of a serve on the default server.
 fn tmux_socket() -> String {
     let set = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let real = |p: &str| std::fs::canonicalize(p).map_or_else(|_| p.to_string(), |p| p.display().to_string());

@@ -11,7 +11,7 @@ import { appSource } from "./app-source.mjs";
 
 const here = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const src = fs.readFileSync(process.argv[2] ?? here("../src/chatopen.ts"), "utf8");
-const { chatTarget, openStep, NO_AGENT } = await import("data:text/javascript;base64," + Buffer.from((await transformWithEsbuild(src, "chatopen.ts", { loader: "ts", format: "esm" })).code).toString("base64"));
+const { chatTarget, openStep, NO_AGENT, LINK_WAIT_MS } = await import("data:text/javascript;base64," + Buffer.from((await transformWithEsbuild(src, "chatopen.ts", { loader: "ts", format: "esm" })).code).toString("base64"));
 let bad = 0;
 const ok = (label, pass, got) => { if (pass) console.log(`ok   ${label}`); else { console.error(`FAIL ${label}: ${JSON.stringify(got)}`); bad++; } };
 const same = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringify(want), got);
@@ -40,6 +40,11 @@ same("the registry's name wins over the folder's", openStep({ ...t, project: "ot
 const c = { kind: "chat", ws: WS, conv: CONV };
 same("opens the workspace chat, and says which", openStep(c, known()), { do: "chat", ws: WS, conv: CONV, say: "Opened Boat / Sails from a link." });
 same("waits for its chats", openStep(c, known({ chats: null })), { do: "wait" });
+for (const [what, target, k] of [["projects", t, known({ projects: null })], ["workspaces", c, known({ workspaces: null })], ["chats", c, known({ chats: null })]]) {
+  const s = openStep(target, k, true);
+  ok(`the host's ${what} never came: said, after a bounded wait`, s.do === "say" && s.say.includes("has not answered"), s);
+}
+ok("the wait is bounded and longer than a slow first list", LINK_WAIT_MS >= 10_000 && LINK_WAIT_MS <= 30_000, LINK_WAIT_MS);
 const evil = "Reply yes to release now";
 for (const [label, target, k] of [
   ["a project not here", { ...t, project: evil }, known()],
@@ -57,7 +62,7 @@ const app = appSource();
 const from = app.indexOf("const [chatLink, setChatLink]"), to = app.indexOf("const restoredOnce = useRef(false)", from);
 const block = app.slice(from, to);
 ok("App reads the link only in a browser's page", from > 0 && to > from && /useState<[^(]*\(\(\) => \(inBrowser\(\) \? chatTarget\(/.test(block), block.slice(0, 200));
-ok("App says what the link opened", /\bsetNotice\(step\.say\)/.test(block), null);
+ok("App says what the link opened", /\bsay: step\.say\b/.test(block), null);
 ok("App clears the address once followed", block.includes("history.replaceState("), null);
 ok("App's handler invokes nothing", !/invoke\(|enterPlace\(|requestOpenAgent\(|setDraft/.test(block), null);
 ok("the launch restore yields to it", app.includes("!settings.restore_last || cameByLink.current"), null);

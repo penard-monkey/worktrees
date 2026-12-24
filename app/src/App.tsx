@@ -15,7 +15,7 @@ import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
 import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, inBrowser, invoke, listen, listenShim, remoteHost } from "./ipc";
-import { chatTarget, openStep, type ChatTarget } from "./chatopen";
+import { chatTarget, LINK_WAIT_MS, openStep, type ChatTarget } from "./chatopen";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -3209,6 +3209,9 @@ function App() {
   // replaced). A red banner for a question is what this whole path exists to
   // stop, so it does not share the error register.
   const [notice, setNotice] = useState("");
+  /** What a chat link opened, said while that chat is the one shown: it goes
+   *  with the chat, or it would name an agent the person has left. */
+  const [linkSaid, setLinkSaid] = useState<{ key: string; say: string } | null>(null);
   /** Where a removed workspace's folder went. */
   const [wsMoved, setWsMoved] = useState<string | null>(null);
   const [codexInstallPrompt, setCodexInstallPrompt] = useState(false);
@@ -3327,12 +3330,15 @@ function App() {
   // writes a choice. Gate the switch on `settingsReady`: before hydration the
   // default is only a guess, and its shallow stash would replace the whole
   // `place_panels` map.
-  /** The place a chat link opened: its chat shows whatever view the place was
-   *  left in, in this window, until its own switch is used. */
+  /** The place a chat link opened: its chat shows for this visit, whatever view
+   *  the place was left in and with the chat view off, until its own switch is
+   *  used or another place is opened. */
   const [linkedChat, setLinkedChat] = useState<string | null>(null);
   const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
     setLinkedChat(null);
-    setSettings((prev) => {
+    // The chat view is off here: only the link showed a switch, and leaving the
+    // chat is no choice to keep.
+    if (settingsRef.current.chat_view) setSettings((prev) => {
       const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
       if (next !== prev && hydrated.current) saveSettings(next);
       return next;
@@ -5319,6 +5325,7 @@ function App() {
       refreshErr.current = "";
       setErr("");
       setNotice("");
+      setLinkSaid(null);
       const r = await invoke<CmdResult>(name, args);
       // Re-read state FIRST, report SECOND. A failed op is normally a PARTIAL
       // success (`cmd_new` deliberately leaves the worktree in place when tmux
@@ -8314,6 +8321,13 @@ function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  const [linkLate, setLinkLate] = useState(false);
+  useEffect(() => {
+    setLinkLate(false);
+    if (!chatLink) return;
+    const t = window.setTimeout(() => setLinkLate(true), LINK_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [chatLink]);
   useEffect(() => {
     if (!chatLink || !settingsReady) return;
     const of = chatLink !== "bad" && chatLink.kind === "chat" ? chatLink.ws : null;
@@ -8324,16 +8338,27 @@ function App() {
       chatsOn: wsChatsOn,
       workspaces: wsList && wsList.workspaces.map((w) => ({ id: w.id, name: w.name })),
       chats: chats ? chats.map((c) => ({ id: c.id, title: c.title, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
-    });
+    }, linkLate);
     if (step.do === "wait") return;
     setChatLink(null);
     history.replaceState(null, "", window.location.pathname + window.location.search);
     hideNav();
+    if (step.do === "say") { setNotice(step.say); return; }
+    // An older notice would hide it.
+    setNotice("");
     if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
     if (step.do === "chat") openChatHere(step.ws, step.conv);
-    setNotice(step.say);
+    setLinkSaid({ key: step.do === "place" ? placeKey(step.root, step.slug) : step.conv, say: step.say });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the acts are this render's
-  }, [chatLink, settingsReady, ws, wsList, wsChatsOn, wsChats]);
+  }, [chatLink, linkLate, settingsReady, ws, wsList, wsChatsOn, wsChats]);
+  // The chat on screen, and what a link said or showed goes once it is another.
+  const chatShown = sel ? placeKey(sel.repo, sel.slug) : wsShown ? wsChat[wsShown.id] ?? null : null;
+  const linkReached = useRef<string | null>(null);
+  useEffect(() => {
+    if (linkSaid && linkSaid.key === chatShown) linkReached.current = chatShown;
+    else if (linkSaid && linkReached.current === linkSaid.key) { linkReached.current = null; setLinkSaid(null); }
+    if (linkedChat !== null && linkedChat !== chatShown) setLinkedChat(null);
+  }, [chatShown, linkSaid, linkedChat]);
 
   // Restore last place on launch (opt-in). SELECTION-ONLY: this calls setSel and
   // nothing else — NO enterPlace/touch_place/open_place (those would auto-resume a
@@ -10316,7 +10341,7 @@ function App() {
       <RequestToasts rows={pendingReqs.fresh} chatName={reqName} open={openRequest} dismiss={pendingReqs.dismiss} />
       {groupChatOn && <ShareDialogHost />}
       {groupChatOn && joining && <JoinDialog groupChat={groupChatOn} onClose={() => setJoining(false)} />}
-      {(err || notice || undo || planHint || wsMoved) && (
+      {(err || notice || linkSaid || undo || planHint || wsMoved) && (
         <div className="float-stack">
           {/* A removed workspace's folder: the only word of where it is, so it
               stays until it is dismissed. */}
@@ -10348,7 +10373,13 @@ function App() {
               <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="notice-dismiss" onClick={() => setNotice("")}><Icons.X size={14} /></button>
             </div>
           )}
-          {!err && !notice && planHint && (
+          {!err && !notice && linkSaid && linkSaid.key === chatShown && (
+            <div className="err err-float notice has-dismiss" title="dismiss" onClick={() => { if (!window.getSelection()?.toString()) setLinkSaid(null); }}>
+              <span className="float-text">{linkSaid.say}</span>
+              <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="link-said-dismiss" onClick={() => setLinkSaid(null)}><Icons.X size={14} /></button>
+            </div>
+          )}
+          {!err && !notice && !linkSaid && planHint && (
             <div className="err err-float notice plan-hint" data-testid="plan-hint">
               <span>{planHint.name} uses worktrees planning — turn it on for this project?</span>
               <button className="ctrl sm" data-testid="plan-hint-on" onClick={async () => {
