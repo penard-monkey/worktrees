@@ -13,7 +13,7 @@
 //   - a message is typed and sent, and a permission prompt answered, by taps;
 //   - no text field on screen is under 16px (Safari zooms to it);
 //   - Settings' Advanced and Expert are reachable by a finger, and turning web
-//     access on past a taken port 443 needs no CLI;
+//     access on past a taken or public HTTPS port needs no CLI;
 //   - a desktop-size window keeps its pinned column.
 const { webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.PHONE_MOCK_URL ?? "http://localhost:1486";
@@ -115,18 +115,26 @@ for (const phone of [true, false]) {
     await hit(".settings-cat[data-cat=remote]");
     return page.locator("[data-testid=web-access]").first().isVisible();
   });
-  await step(`${at}: 443 taken is refused, with a way on`, async () => {
-    await hit(page.locator("[data-testid=web-access] button", { hasText: "Turn on…" }));
-    await hit(page.locator("[data-testid=web-access] button", { hasText: /^Turn on$/ }));
-    await page.waitForSelector("[data-testid=web-access] >> text=already maps HTTPS port 443");
+  const web = (hasText) => hit(page.locator("[data-testid=web-access] button", { hasText }));
+  await step(`${at}: 8443 taken, or 443 public, is refused with a port to use`, async () => {
+    await web("Turn on…");
+    if (await page.inputValue("[data-testid=web-port]") !== "8443") return false;
+    await web(/^Turn on$/);
+    await page.waitForSelector("[data-testid=web-access] >> text=already maps HTTPS port 8443");
     await page.locator("[data-testid=web-access] .ra-err").scrollIntoViewIfNeeded();
     await shot(page, `${at}-taken`);
-    return true;
+    if (!await page.locator("[data-testid=web-access] button", { hasText: "Use 8444" }).count()) return false;
+    await page.fill("[data-testid=web-port]", "443");
+    await web(/^Turn on$/);
+    await page.waitForSelector("[data-testid=web-access] >> text=HTTPS port 443 is public");
+    return await page.locator("[data-testid=web-access] button", { hasText: "Use 8443" }).count() === 1;
   });
-  await step(`${at}: Use 8443 turns it on there`, async () => {
-    await hit(page.locator("[data-testid=web-access] button", { hasText: "Use 8443" }));
-    await hit(page.locator("[data-testid=web-access] button", { hasText: /^Turn on$/ }));
-    await page.waitForSelector("[data-testid=web-access] >> text=:8443/");
+  await step(`${at}: Use 8444 turns it on there`, async () => {
+    await page.fill("[data-testid=web-port]", "8443");
+    await web(/^Turn on$/);
+    await web("Use 8444");
+    await web(/^Turn on$/);
+    await page.waitForSelector("[data-testid=web-access] >> text=:8444/");
     await shot(page, `${at}-on`);
     return true;
   });
