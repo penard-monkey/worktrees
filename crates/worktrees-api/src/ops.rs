@@ -1008,10 +1008,11 @@ pub fn open_place(
 
 pub const REPO_SLUG: &str = "penard-monkey/worktrees";
 
-/// The in-app updater's manifest, one per release. Not `latest.json`: the
-/// Worktrees app (0.62.0 and before) asks every newer release for that name and
-/// installs what it names over worktrees.app, and Riverpup is another app.
-/// release.yml writes it and tauri.conf.json's endpoint names it.
+/// The in-app updater's manifest, one per release: release.yml writes it and
+/// tauri.conf.json's endpoint names it. A release carries the same file as
+/// `latest.json`, for the Worktrees app (0.62.0 and before) to update from;
+/// Riverpup never asks for that name, because a Worktrees release has one too
+/// and this app's release list must not offer it.
 pub const UPDATER_MANIFEST: &str = "riverpup-latest.json";
 
 #[derive(Serialize)]

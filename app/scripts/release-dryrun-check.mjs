@@ -180,6 +180,22 @@ if (!src[PUBLISHER]) {
     if (releases && !has(lines, /^\s*needs:\s*\S/)) fail(`${PUBLISHER}: job ${name} creates the release without needing the build`);
   }
 }
+// ── what the Worktrees app and its installers ask a release for ──────────────
+// 0.62.0 and before update from <tag>/latest.json, and an install.sh from before
+// 1.0 fetches worktrees-*. Built by release.yml, and lost without a word if the
+// publish step's list of files forgets them.
+{
+  const shared = src[SHARED].join("\n");
+  const publish = (src[PUBLISHER] ?? []).join("\n");
+  if (!/cp dist\/riverpup-latest\.json dist\/latest\.json/.test(shared)) {
+    fail(`${SHARED}: no latest.json made from riverpup-latest.json — the Worktrees app's Update would find nothing`);
+  }
+  const made = shared.match(/legacy-assets\.sh dist/g)?.length ?? 0;
+  if (made !== 2) fail(`${SHARED}: legacy-assets.sh must run in both jobs that build assets, found ${made}`);
+  for (const f of ["dist/riverpup-*", "dist/worktrees-*", "dist/latest.json", "dist/checksums.txt"]) {
+    if (!publish.includes(` ${f} `)) fail(`${PUBLISHER}: the release is created without ${f}`);
+  }
+}
 if (dryRuns === 0) fail("no workflow runs release.yml as a dry run — the first release would be its first run");
 
 console.log(`${files.length} workflows, ${publishers} publishing call, ${dryRuns} dry-run call(s) checked`);

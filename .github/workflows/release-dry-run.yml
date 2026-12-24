@@ -18,6 +18,7 @@ on:
       - '.github/workflows/release-dry-run.yml'
       - 'app/src-tauri/tauri*.conf.json'
       - 'app/scripts/sidecar.sh'
+      - 'app/scripts/legacy-assets.sh'
       - 'app/package.json'
       - 'Makefile'
       - 'install.sh'

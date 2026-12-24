@@ -522,7 +522,7 @@ pub struct ReleaseRow {
 /// GitHub's releases list → installable rows, newest first. Drafts and
 /// prereleases are out, and so is anything without Riverpup's updater manifest
 /// (`UPDATER_MANIFEST`): the app half of the install cannot run without it, and
-/// a Worktrees release, which carries `latest.json`, is another program's.
+/// a Worktrees release, which carries only `latest.json`, is not one to offer.
 pub fn parse_releases(body: &str) -> Result<Vec<ReleaseRow>, String> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("release list: {e}"))?;
     let arr = v.as_array().ok_or("release list: not an array (rate-limited?)")?;
@@ -588,8 +588,9 @@ mod tests {
     }
 
     /// One manifest name in three places: what the app asks for, what
-    /// tauri.conf.json's endpoint names and what release.yml writes. And never
-    /// `latest.json`, the name the Worktrees app installs from.
+    /// tauri.conf.json's endpoint names and what release.yml writes. Never
+    /// `latest.json`, which Worktrees' own releases carry; a Riverpup release
+    /// has that name too, as a copy, for the Worktrees app's Update.
     #[test]
     fn the_updater_manifest_is_riverpups_own_everywhere() {
         assert_ne!(UPDATER_MANIFEST, "latest.json");
@@ -603,7 +604,7 @@ mod tests {
         }
         let release = include_str!("../../../.github/workflows/release.yml");
         assert!(release.contains(&format!("> dist/{UPDATER_MANIFEST}")), "release.yml writes the manifest");
-        assert!(!release.contains("> dist/latest.json"), "release.yml writes a latest.json");
+        assert!(release.contains("cp dist/riverpup-latest.json dist/latest.json"), "release.yml copies it for the Worktrees app");
     }
 
     /// A `make install` CLI is a link into a clone, which install.sh refuses

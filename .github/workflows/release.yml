@@ -137,6 +137,9 @@ jobs:
           if command -v sha256sum >/dev/null 2>&1; then sha256sum "$asset" > "$asset.sha256"
           else shasum -a 256 "$asset" > "$asset.sha256"; fi
           cat "$asset.sha256"
+      # The same binary as worktrees-<target>, for an install.sh from before 1.0.
+      - name: the CLI under its old name
+        run: app/scripts/legacy-assets.sh dist
       # A dry run's artifacts are only for looking at: a day, then gone.
       # 0 means the repository's default.
       - uses: actions/upload-artifact@v7
@@ -471,6 +474,20 @@ jobs:
             done
           fi
           cat dist/*.sha256
+      # What an install.sh from before 1.0 fetches: worktrees-app-<target>. On
+      # macOS the tarball is repacked, because that script takes `worktrees.app`
+      # out of it, so the repacked one is checked like the shipped one was.
+      - name: the app under its old name
+        run: |
+          set -euo pipefail
+          t="${{ matrix.target }}"
+          app/scripts/legacy-assets.sh dist
+          if [ "$RUNNER_OS" = macOS ]; then
+            old="$RUNNER_TEMP/legacy-$t"
+            rm -rf "$old" && mkdir -p "$old"
+            tar -xzf "dist/worktrees-app-$t.app.tar.gz" -C "$old"
+            app/scripts/sidecar.sh check "$old/worktrees.app" "$t" "${TAG#v}"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: riverpup-app-${{ matrix.target }}
@@ -478,7 +495,8 @@ jobs:
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
   # Everything the release will carry, in one artifact: the binaries, the
-  # bundles and their .sigs, checksums.txt, riverpup-latest.json and the notes.
+  # bundles and their .sigs, the same under Worktrees' names, checksums.txt, the
+  # two updater manifests and the notes.
   # publish.yml uploads exactly this; a dry run stops here.
   assemble:
     needs: [plan, build, app-bundle]
@@ -492,7 +510,7 @@ jobs:
       - name: assemble binaries + combined checksums
         run: |
           mkdir -p dist
-          find art -type f -name 'riverpup-*' ! -name '*.sha256' -exec cp {} dist/ \;
+          find art -type f \( -name 'riverpup-*' -o -name 'worktrees-*' \) ! -name '*.sha256' -exec cp {} dist/ \;
           cat art/*/*.sha256 > dist/checksums.txt
           echo "── checksums ──"; cat dist/checksums.txt
       # The updater looks up `<os>-<arch>-<installer>` first and `<os>-<arch>`
@@ -504,13 +522,12 @@ jobs:
       # its update; and a publishing run must still come out with all six keys.
       # Every signature is read into a variable first, so a missing .sig fails
       # here instead of shipping an empty signature.
-      # The manifest is riverpup-latest.json, never latest.json: the Worktrees
-      # app (0.62.0 and before) asks for releases/download/<latest tag>/latest.json
-      # and would install whatever it names over worktrees.app. Riverpup is
-      # its own app, so that request must find nothing (a 404, "Nothing
-      # changed"), and its release list, which keeps releases carrying a
-      # latest.json, must not show Riverpup's.
-      - name: updater manifest (riverpup-latest.json — the in-app updater's endpoint)
+      # One manifest, two names. Riverpup asks for riverpup-latest.json. The
+      # Worktrees app (0.62.0 and before) asks for
+      # releases/download/<latest tag>/latest.json, by the same platform keys and
+      # with the same public key, and that is how its Update becomes Riverpup.
+      # Every 1.x release carries both: a Worktrees user may skip any of them.
+      - name: updater manifests (riverpup-latest.json, and latest.json for the Worktrees app)
         env:
           APP_MATRIX: ${{ needs.plan.outputs.app_matrix }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -541,6 +558,7 @@ jobs:
           fi
           jq -n --arg version "${TAG#v}" --argjson platforms "$platforms" \
             '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/riverpup-latest.json
+          cp dist/riverpup-latest.json dist/latest.json
           cat dist/riverpup-latest.json
       - name: changelog notes for this tag
         run: |
@@ -553,10 +571,23 @@ jobs:
           set -euo pipefail
           ls -la dist
           [ -s dist/riverpup-latest.json ] || { echo "::error::no riverpup-latest.json"; exit 1; }
-          # Anything named latest.json is what the Worktrees app installs.
-          if [ -n "$(find dist -name latest.json)" ]; then
-            echo "::error::the release would carry a latest.json, which the Worktrees app's updater would install over worktrees.app"; exit 1
-          fi
+          cmp dist/riverpup-latest.json dist/latest.json \
+            || { echo "::error::latest.json, which the Worktrees app updates from, is not riverpup-latest.json"; exit 1; }
+          # Every asset an install.sh fetches, under both names, each with the
+          # checksum line that script greps for.
+          n=0
+          for f in dist/riverpup-*; do
+            f="${f##*/}"
+            case "$f" in *.json|*.sig|*.deb) continue ;; esac
+            for a in "$f" "worktrees-${f#riverpup-}"; do
+              [ -s "dist/$a" ] || { echo "::error::the release would lack $a"; exit 1; }
+              (cd dist && grep "  $a\$" checksums.txt | sha256sum -c -) \
+                || { echo "::error::$a does not match checksums.txt"; exit 1; }
+            done
+            n=$((n + 1))
+          done
+          [ "$n" -gt 0 ] || { echo "::error::no assets were checked"; exit 1; }
+          echo "Worktrees' names add $(du -ch dist/worktrees-* | tail -1 | cut -f1)"
       # publish.yml uploads exactly this, file for file. A dry run keeps it a
       # day, for looking at.
       - uses: actions/upload-artifact@v7

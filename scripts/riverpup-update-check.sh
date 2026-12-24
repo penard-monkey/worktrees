@@ -165,14 +165,20 @@ else
   done
 fi
 tar -czf "$M/$NEW_TAG/riverpup-app-$TRIPLE.app.tar.gz" -C "$T/bundle" "$PRODUCT.app"
-( cd "$M/$NEW_TAG" && shasum -a 256 riverpup-* > checksums.txt )
-# The manifest under the name release.yml gives it: that name is one of the
-# things that decides whether the old app can update at all.
+# What release.yml does, by its own lines: the names decide whether the old
+# app and an old installer can update at all.
+WF="$ROOT/.github/workflows/release.yml"
+if grep -q 'legacy-assets\.sh dist' "$WF"; then
+  TMPDIR="$T" "$ROOT/app/scripts/legacy-assets.sh" "$M/$NEW_TAG" > "$T/legacy.out" || die "legacy-assets.sh failed"
+  rm -f "$M/$NEW_TAG/"*.sha256
+fi
+( cd "$M/$NEW_TAG" && shasum -a 256 [rw]*-"$TRIPLE"* > checksums.txt )
 MANIFEST="$(sed -n 's/.*pub const UPDATER_MANIFEST: &str = "\([^"]*\)".*/\1/p' "$ROOT/crates/worktrees-api/src/ops.rs")"
 MANIFEST="${MANIFEST:-latest.json}"
 cat > "$M/$NEW_TAG/$MANIFEST" <<JSON
 {"version": "$NEW_VER", "platforms": {"darwin-${TRIPLE%%-*}": {"url": "https://github.com/$REPO_SLUG/releases/download/$NEW_TAG/riverpup-app-$TRIPLE.app.tar.gz", "signature": "not checked here"}}}
 JSON
+if grep -q "cp dist/$MANIFEST dist/latest.json" "$WF"; then cp "$M/$NEW_TAG/$MANIFEST" "$M/$NEW_TAG/latest.json"; fi
 fi
 
 # curl: the two GitHub hosts, from the mirror. A pattern in $T/curl.fail
