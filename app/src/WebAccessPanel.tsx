@@ -80,6 +80,8 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   const [choosing, setChoosing] = useState(false);
   const [login, setLogin] = useState<string | null>(null);
   const [portText, setPortText] = useState("8443");
+  // The ports refused since the form opened, so none is offered again.
+  const [refused, setRefused] = useState<number[]>([]);
   const [confirmOff, setConfirmOff] = useState(false);
   const [enroll, setEnroll] = useState<Enroll | null>(null);
   const [left, setLeft] = useState(0);
@@ -134,6 +136,8 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
       after?.();
     } catch (e) {
       setErr(String(e));
+      const p = portTaken(String(e));
+      if (p !== null) setRefused((r) => [...r, p]);
     } finally {
       setBusy(false);
       void read();
@@ -145,6 +149,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
     setErr(null);
     setLogin(choice.preselect);
     setPortText(String(st.https_port));
+    setRefused([]);
     setChoosing(true);
   };
   const copy = (what: string, text: string) =>
@@ -160,7 +165,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   };
   const port = parsePort(portText);
   const taken = portTaken(err);
-  const other = otherPort(taken);
+  const other = otherPort(refused);
   const h = webHeadline(st);
   const en = enroll && st.enrollment?.id === enroll.id ? st.enrollment : null;
   const view = enrollView(enroll?.id ?? null, st.enrollment);

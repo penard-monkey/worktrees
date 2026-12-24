@@ -7398,7 +7398,7 @@ Phase 3: Frontend pane and mock harness
     // Web access (`serve/web/`), over `mockWeb` below. `?web=on` starts it
     // serving; `?web=two` gives the tailnet two logins to pick from;
     // `?web=nots` has Tailscale logged out; `?web=taken` has other programs on
-    // HTTPS ports 443 (public) and 8443. An enrollment's browser arrives
+    // HTTPS ports 443 (public), 8443 and 8444. An enrollment's browser arrives
     // three seconds after `web_enroll`, with the code `482913`.
     case "web_status":
       consoleOnly("web_status");
@@ -7411,6 +7411,7 @@ Phase 3: Frontend pane and mock harness
       if (mockQuery.get("web") === "taken") {
         if (port === 443) throw "HTTPS port 443 is public (Tailscale Funnel); web access takes a port only the tailnet reaches";
         if (port === 8443) throw "Tailscale Serve already maps HTTPS port 8443 to http://127.0.0.1:9";
+        if (port === 8444) throw "HTTPS port 8444 is already in use by another program on this computer";
       }
       Object.assign(mockWeb, { on: true, login: String(args.login), https_port: port });
       return mockWebStatus();

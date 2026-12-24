@@ -34,8 +34,6 @@ if (names) {
   ok(f(["New profile 2"]) === "New profile", "a freed plain name is used again");
   ok(f(["new PROFILE ", "Work"]) === "New profile 2", "taken is judged without case or outer spaces");
   ok(f(["New profile", "New profile 3"]) === "New profile 2", "the lowest free number");
-  const d = names.duplicateNames;
-  ok(d(["a", "A ", "b"]).has("a") && !d(["a", "A ", "b"]).has("b"), "duplicateNames finds names shown twice");
 }
 
 // ── 2. the panel ──

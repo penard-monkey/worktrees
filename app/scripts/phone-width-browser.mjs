@@ -135,14 +135,18 @@ for (const phone of [true, false]) {
     await page.fill("[data-testid=web-port]", "443");
     await web(/^Turn on$/);
     await page.waitForSelector("[data-testid=web-access] >> text=HTTPS port 443 is public");
-    return await page.locator("[data-testid=web-access] button", { hasText: "Use 8443" }).count() === 1;
+    // Not 8443 again, which was refused a moment ago.
+    return await page.locator("[data-testid=web-access] button", { hasText: /^Use / }).innerText() === "Use 8444";
   });
-  await step(`${at}: Use 8444 turns it on there`, async () => {
+  await step(`${at}: 8444 taken too offers 8445, which turns it on there`, async () => {
     await page.fill("[data-testid=web-port]", "8443");
     await web(/^Turn on$/);
     await web("Use 8444");
     await web(/^Turn on$/);
-    await page.waitForSelector("[data-testid=web-access] >> text=:8444/");
+    await page.waitForSelector("[data-testid=web-access] >> text=HTTPS port 8444 is already in use");
+    await web("Use 8445");
+    await web(/^Turn on$/);
+    await page.waitForSelector("[data-testid=web-access] >> text=:8445/");
     await shot(page, `${at}-on`);
     return true;
   });

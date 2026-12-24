@@ -231,6 +231,11 @@ impl WebAccess {
         }
         match tailscale::port_use(&maps, https_port, target) {
             PortUse::Ours => {}
+            // Free of Tailscale's mappings, but maybe not of a program's own
+            // listener (never our own, which holds `target`).
+            PortUse::Free if https_port != target && tailscale::listening(https_port) => {
+                return Err(format!("HTTPS port {https_port} is already in use by another program on this computer"));
+            }
             PortUse::Free => self.tailnet.serve_on(https_port, target)?,
             PortUse::Taken(why) => {
                 // Ours from an earlier port of this serve's? Only replace a
@@ -749,7 +754,7 @@ mod tests {
             })
         }
         fn whois(&self, _: IpAddr) -> Result<Whois, String> {
-            Err("not scripted".into())
+            Ok(Whois { login: "owner@example.com".into(), node: "phone.tail0.ts.net".into(), tagged: false })
         }
         fn serve_status(&self) -> Result<Vec<tailscale::Mapping>, String> {
             Ok(self.maps.lock().unwrap().clone())
@@ -776,21 +781,125 @@ mod tests {
         t.maps.lock().unwrap().iter().find(|m| m.https_port == https_port).and_then(|m| m.proxy.clone())
     }
 
-    #[test]
-    fn a_refused_port_change_keeps_what_serves_and_off_still_unmaps_it() {
-        let dir = std::env::temp_dir().join(format!("wt-web-ports-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn owner() -> String {
+        "owner@example.com".into()
+    }
+
+    /// Web access over a scripted tailnet, in a config dir of its own.
+    fn scratch(tag: &str) -> (PathBuf, tokio::runtime::Runtime, Arc<Scripted>, Arc<WebAccess>) {
         struct Quiet;
         impl worktrees_api::Host for Quiet {
             fn emit(&self, _: &str, _: Value) {}
         }
+        let dir = std::env::temp_dir().join(format!("wt-web-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let ctx = Ctx::new(dir.clone(), Arc::new(Quiet));
         let (audit, _) = Audit::open(&dir, None, super::super::audit::Fleet::none());
         let t = Arc::new(Scripted { maps: Mutex::new(vec![]) });
         let w = WebAccess::new(dir.clone(), ctx, Arc::new(Clients::default()), audit, t.clone(), rt.handle().clone());
-        let owner = || "owner@example.com".to_string();
+        (dir, rt, t, w)
+    }
+
+    /// One request to the listener as Serve proxies it: (the stream, its head).
+    fn ask(port: u16, request: &str, headers: &str, body: &str) -> (std::net::TcpStream, String) {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(
+            s,
+            "{request} HTTP/1.1\r\nHost: host.tail0.ts.net:8475\r\nOrigin: https://host.tail0.ts.net:8475\r\nX-Forwarded-For: 100.64.0.9\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let (mut head, mut b) = (Vec::new(), [0u8; 1]);
+        while !head.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap() == 1 {
+            head.push(b[0]);
+        }
+        (s, String::from_utf8(head).unwrap())
+    }
+
+    /// A page op with this session's cookie: (status, answer).
+    fn op(port: u16, name: &str, cookie: &str) -> (u16, Value) {
+        use std::io::Read;
+        let (mut s, head) = ask(port, &format!("POST {}{name}", listener::API_PREFIX), &format!("Content-Type: application/json\r\nConnection: close\r\nCookie: {COOKIE}={cookie}\r\n"), "{}");
+        let mut body = String::new();
+        s.read_to_string(&mut body).unwrap();
+        (head.split(' ').nth(1).unwrap().parse().unwrap(), serde_json::from_str(&body).unwrap())
+    }
+
+    const UPGRADE: &str = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+
+    #[test]
+    fn sign_out_ends_the_session_on_the_host_and_its_open_socket() {
+        use super::super::tests::{hello, prove, rpc};
+        use tokio_tungstenite::tungstenite::protocol::{Role, WebSocket};
+        let (dir, rt, _t, w) = scratch("signout");
+        w.enable(owner(), Some(8475)).unwrap();
+        let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;
+        let me = w.web.lock().unwrap().sign_in("pk1", now());
+        let other = w.web.lock().unwrap().sign_in("pk1", now());
+        let socket = |cookie: &str| ask(port, &format!("GET {}", listener::WS_PATH), &format!("{UPGRADE}Cookie: {COOKIE}={cookie}\r\n"), "");
+
+        // Signed in: the session answers, and its socket is served.
+        let (code, s) = op(port, "session", &me.cookie);
+        assert_eq!((code, s["id"].as_str()), (200, Some(me.id.as_str())), "{s}");
+        let (stream, head) = socket(&me.cookie);
+        assert!(head.starts_with("HTTP/1.1 101 "), "{head}");
+        let mut ws = WebSocket::from_raw_socket(stream, Role::Client, None);
+        let (cn, sn) = hello(&mut ws);
+        prove(&mut ws, &me.token, &cn, &sn);
+        let r = rpc(&mut ws, json!(1), "get_settings", json!({}));
+        assert!(r.get("ok").is_some(), "{r}");
+
+        assert_eq!(op(port, "signout", &me.cookie).0, 200);
+
+        // The browser that kept its cookie, or its socket, has nothing left.
+        assert_eq!(op(port, "session", &me.cookie), (401, json!({ "err": ERR_SIGNED_OUT })));
+        let r = rpc(&mut ws, json!(2), "get_settings", json!({}));
+        assert_eq!(r, json!({ "id": 2, "err": ERR_SIGNED_OUT }));
+        let gate = WebSock { access: Arc::downgrade(&w), session: me.id.clone() };
+        assert!(conn::WebConn::gone(&gate).is_some(), "the socket's timer would leave it open");
+        assert!(socket(&me.cookie).1.starts_with("HTTP/1.1 401 "), "a new socket was let in");
+        assert_eq!(op(port, "session", &other.cookie).0, 200, "another browser was signed out too");
+        w.disable().unwrap();
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_port_another_program_listens_on_is_refused_and_ours_is_not() {
+        let (dir, rt, t, w) = scratch("listening");
+        // Tailscale maps nothing there, but a program has it.
+        let stranger = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let taken = stranger.local_addr().unwrap().port();
+        let e = w.enable(owner(), Some(taken)).unwrap_err();
+        assert_eq!(e, format!("HTTPS port {taken} is already in use by another program on this computer"));
+        assert_eq!(mapped(&t, taken), None);
+        assert!(!w.saved().unwrap().on, "a refusal turned it on");
+
+        // Nor does a move there drop what serves.
+        w.enable(owner(), Some(8476)).unwrap();
+        let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;
+        assert!(w.enable(owner(), Some(taken)).is_err());
+        assert_eq!(mapped(&t, 8476), Some(format!("http://127.0.0.1:{port}")));
+
+        // A mapping that is ours stands, whoever answers on its port: with
+        // Serve up, that is tailscaled.
+        t.serve_on(taken, port).unwrap();
+        w.enable(owner(), Some(taken)).unwrap();
+        // So does the port our own listener holds, on loopback alone.
+        w.enable(owner(), Some(port)).unwrap();
+        assert_eq!(mapped(&t, port), Some(format!("http://127.0.0.1:{port}")));
+        w.disable().unwrap();
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refused_port_change_keeps_what_serves_and_off_still_unmaps_it() {
+        let (dir, rt, t, w) = scratch("ports");
 
         w.enable(owner(), Some(8471)).unwrap();
         let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;

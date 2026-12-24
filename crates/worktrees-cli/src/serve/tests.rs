@@ -309,7 +309,7 @@ fn hello_with<S: Read + Write>(ws: &mut WebSocket<S>, cn: &str) -> String {
     sn
 }
 
-fn hello<S: Read + Write>(ws: &mut WebSocket<S>) -> (String, String) {
+pub(in crate::serve) fn hello<S: Read + Write>(ws: &mut WebSocket<S>) -> (String, String) {
     let cn = fresh_hex32();
     let sn = hello_with(ws, &cn);
     (cn, sn)
@@ -317,7 +317,7 @@ fn hello<S: Read + Write>(ws: &mut WebSocket<S>) -> (String, String) {
 
 /// The rest of the exchange on a socket that has said hello: the client's
 /// proof out, the server's ok in — its proof checked the way a client must.
-fn prove<S: Read + Write>(ws: &mut WebSocket<S>, token: &str, cn: &str, sn: &str) -> Value {
+pub(in crate::serve) fn prove<S: Read + Write>(ws: &mut WebSocket<S>, token: &str, cn: &str, sn: &str) -> Value {
     ws.send(Message::text(json!({ "auth": spec_proof(token, SPEC_CLIENT_LABEL, cn, sn) }).to_string())).unwrap();
     let ok = text(ws);
     assert_eq!(ok["ok"], json!(true), "{ok}");
@@ -333,7 +333,7 @@ fn client(l: &Live) -> WebSocket<TcpStream> {
     ws
 }
 
-fn rpc<S: Read + Write>(ws: &mut WebSocket<S>, id: Value, cmd: &str, args: Value) -> Value {
+pub(in crate::serve) fn rpc<S: Read + Write>(ws: &mut WebSocket<S>, id: Value, cmd: &str, args: Value) -> Value {
     ws.send(Message::text(json!({ "id": id, "cmd": cmd, "args": args }).to_string())).unwrap();
     text(ws)
 }
