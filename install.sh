@@ -5,16 +5,17 @@
 #   curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/vX.Y.Z/install.sh | bash
 # A tagged copy installs ITS OWN release (SCRIPT_VERSION below).
 #
-# Installs the LATEST RELEASE (not main) to ~/.local/bin/riverpup. The CLI is a
-# compiled binary: this fetches the prebuilt binary for your platform, or (if
-# none matches, or you set RIVERPUP_INSTALL_FROM_SOURCE=1) builds it from source
-# with cargo.
+# Installs the LATEST RELEASE (not main) to ~/.local/bin/riverpup, with
+# `worktrees`, the CLI's name before 1.0, linked to it. The CLI is a compiled
+# binary: this fetches the prebuilt binary for your platform, or (if none
+# matches, or you set RIVERPUP_INSTALL_FROM_SOURCE=1) builds it from source with
+# cargo.
 #
-# Riverpup is its own program, not a newer Worktrees: this installs it BESIDE a
-# Worktrees install and touches nothing of Worktrees' (its `worktrees` command,
-# worktrees.app, its folders). `riverpup migrate` copies a Worktrees install's
-# projects and settings into Riverpup, and lists what to delete afterwards. A
-# release before v1.0.0 is a Worktrees release, which this does not install.
+# Riverpup was Worktrees. Run over a Worktrees install, or by the Worktrees app
+# as its own update, this replaces that CLI, and with --with-app that app. A
+# `worktrees` that is not ours (another program, a clone's `make install` link)
+# is left alone. No project, setting or folder is touched. A release before
+# v1.0.0 is installed by that release's own install.sh, not by this one.
 #   RIVERPUP_INSTALL_VERSION=v0.1.0      pin a specific release
 #   RIVERPUP_INSTALL_DIR=~/bin           alternate target dir
 #   RIVERPUP_INSTALL_FROM_SOURCE=1       force a cargo build from source
@@ -22,9 +23,8 @@
 #   RIVERPUP_INSTALL_FORCE=1             replace a clone's `make install` links
 #   install.sh --with-app                same as RIVERPUP_INSTALL_APP=1
 #   install.sh --uninstall               remove the installed binary (only that)
-# Each RIVERPUP_INSTALL_* is also read as WORKTREES_INSTALL_* until 1.10.0,
-# except the version: WORKTREES_INSTALL_VERSION alone is how the Worktrees app
-# runs a release's installer as its own update, and that is refused (below).
+# Each RIVERPUP_INSTALL_* is also read as WORKTREES_INSTALL_* until 1.10.0. The
+# Worktrees app passes only the old names when it runs this as its update.
 #
 # Requirements: curl, git >= 2.23 and tmux. tmux is NOT optional — a lane is a
 # tmux session, so the installer stops if it is missing: on macOS it offers to
@@ -37,7 +37,8 @@
 # Linux: the AppImage to ~/Applications/Riverpup.AppImage plus a desktop entry
 # in ~/.local/share/applications. Neither puts anything on PATH: the CLI the app
 # carries inside it is private, and the CLI you run is the one installed above.
-# Worktrees' app (worktrees.app, worktrees.AppImage) stays where it is.
+# Either replaces the app as it was named before 1.0 (worktrees.app,
+# worktrees.AppImage and its entry), when it is ours.
 # Both use the system's tmux and git.
 #
 # Checksums: a downloaded binary is verified against the release's checksums.txt.
@@ -48,6 +49,10 @@ set -euo pipefail
 
 REPO="penard-monkey/worktrees"
 BIN_NAME="riverpup"
+# The CLI's name before 1.0, kept beside it as a link through 1.x: MCP entries,
+# hooks and scripts name it, and the Worktrees app believes its update only when
+# `worktrees --version` answers with the new version.
+OLD_NAME="worktrees"
 # The release this copy of the script belongs to. A script piped into bash
 # cannot see the URL it came from, so a tagged copy knows its tag only by
 # carrying it. Kept equal to the workspace version in Cargo.toml — test/misc.bats,
@@ -211,12 +216,20 @@ Categories=Development;
 StartupWMClass=$gui
 EOF
   echo "desktop entry: $data/applications/$id.desktop"
+  # The app under its name before 1.0, when this installer put it there: its
+  # entry runs exactly that AppImage. Left beside Riverpup it would be a second
+  # launcher, for an older build.
+  local old="${appdir:?}/worktrees.AppImage" entry="${data:?}/applications/worktrees.desktop"
+  if [ -f "$entry" ] && grep -qxF "Exec=\"$old\"" "$entry"; then
+    rm -f -- "$old" "$entry" "$hicolor/128x128/apps/worktrees.png" "$hicolor/256x256/apps/worktrees.png"
+    echo "removed: $old and its desktop entry (Riverpup replaces it)"
+  fi
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$data/applications" >/dev/null 2>&1 || true
   fi
-  # -x on the process NAME: the GUI is riverpup-app in an AppImage and a .deb
-  # alike, and the CLI it carries is not.
-  if pgrep -x riverpup-app >/dev/null 2>&1; then
+  # -x on the process NAME: the GUI is riverpup-app (worktrees-app before 1.0)
+  # in an AppImage and a .deb alike, and the CLI it carries is not.
+  if pgrep -x riverpup-app >/dev/null 2>&1 || pgrep -x worktrees-app >/dev/null 2>&1; then
     echo "NOTE: the desktop app is currently running — quit + reopen to pick up the new version."
   fi
 }
@@ -239,36 +252,43 @@ install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   rm -rf -- "${appdir:?}/${name:?}.app"
   ditto "$tmp/$name.app" "$appdir/$name.app"
   echo "installed: $appdir/$name.app  (open -a $name)"
+  # The app under its name before 1.0, when its identifier is one of ours: an
+  # in-app update puts Riverpup inside worktrees.app and keeps the folder's name.
+  local old="${appdir:?}/worktrees.app" oldid=""
+  if [ -d "$old" ] && [ ! -L "$old" ]; then
+    oldid="$(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist" 2>/dev/null || true)"
+    case "$oldid" in
+      net.casadelvalle.worktrees|com.riverpup.desktop)
+        rm -rf -- "$old"
+        echo "removed: $old ($name.app replaces it)" ;;
+      *) echo "NOTE: $old is not ours (identifier '$oldid'), so it was left in place." >&2 ;;
+    esac
+  fi
   # The GUI binary by name: the bundle also carries the CLI beside it
   # (Contents/MacOS/riverpup), and a running `riverpup serve` from there is
   # not the app.
-  if pgrep -f "$name.app/Contents/MacOS/app" >/dev/null 2>&1; then
+  if pgrep -f "$name.app/Contents/MacOS/app" >/dev/null 2>&1 \
+     || pgrep -f "worktrees.app/Contents/MacOS/app" >/dev/null 2>&1; then
     echo "NOTE: the desktop app is currently running — quit + reopen $name.app to pick up the new version."
   fi
 }
 
-# The Worktrees app (0.62.0 and before) updates itself by running a release's
-# install.sh with WORKTREES_INSTALL_VERSION set and no RIVERPUP_INSTALL_*. A
-# Riverpup release is not a Worktrees update: say so, in the words that app
-# shows, and change nothing. Riverpup's own app sets RIVERPUP_INSTALL_VERSION.
-refuse_worktrees_update() {
-  [ -n "${WORKTREES_INSTALL_VERSION:-}" ] && [ -z "${RIVERPUP_INSTALL_VERSION:-}" ] || return 0
-  cat >&2 <<EOF
-Riverpup is a new app, not an update to Worktrees, so Worktrees was left as it is.
-To move to Riverpup, install it beside Worktrees from a terminal:
-  curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | bash
-then run \`riverpup migrate\`: it shows what it would copy from Worktrees
-(projects, settings, profiles, paired devices), and \`riverpup migrate --apply\`
-copies it. Worktrees keeps working until you delete it.
-(Pinning a Riverpup release? Set RIVERPUP_INSTALL_VERSION instead.)
-EOF
-  exit 1
+# What sits at the CLI's old name, so nothing that is not ours is replaced:
+#   absent · link (our own, to riverpup) · cli (a binary of ours, from before
+#   1.0, or a copy of Riverpup's that an older install.sh put there) · other
+old_name_is() {  # $1 path
+  if [ -L "$1" ]; then
+    if [ "$(readlink "$1")" = "$BIN_NAME" ]; then echo link; else echo other; fi
+  elif [ ! -e "$1" ]; then echo absent
+  elif [ -f "$1" ] && [ -x "$1" ] \
+       && "$1" --version 2>/dev/null </dev/null | grep -E '^(worktrees|riverpup) [0-9]+\.[0-9]+\.[0-9]+' >/dev/null; then echo cli
+  else echo other
+  fi
 }
 
 main() {
-  refuse_worktrees_update
   local dir="${RIVERPUP_INSTALL_DIR:-${WORKTREES_INSTALL_DIR:-$HOME/.local/bin}}"
-  local target="$dir/$BIN_NAME"
+  local target="$dir/$BIN_NAME" oldname="$dir/$OLD_NAME"
   local force="${RIVERPUP_INSTALL_FORCE:-${WORKTREES_INSTALL_FORCE:-}}"
 
   # "" = ask when a terminal is attached · 1 = install · 0 = never
@@ -281,6 +301,9 @@ main() {
       echo "(the .worktrees data in your repos is untouched)"
     else
       echo "nothing installed at $target"
+    fi
+    if [ "$(old_name_is "$oldname")" = link ]; then
+      rm -f -- "$oldname"; echo "removed $oldname (a link to $BIN_NAME)"
     fi
     local d
     for d in /Applications "$HOME/Applications"; do
@@ -321,10 +344,20 @@ main() {
     echo "       Set RIVERPUP_INSTALL_FORCE=1 to overwrite with a copy." >&2
     exit 1
   fi
+  # The same for the old name, but only a run by the Worktrees app stops here:
+  # it reads its own CLI's version afterwards, so leaving that name alone is a
+  # failed update, and it is better failed before anything has changed.
+  local oldkind; oldkind="$(old_name_is "$oldname")"
+  if [ "$oldkind" = other ] && [ "$force" != 1 ] \
+     && [ -n "${WORKTREES_INSTALL_VERSION:-}" ] && [ -z "${RIVERPUP_INSTALL_VERSION:-}" ]; then
+    echo "ERROR: $oldname is not a CLI this installer put there, so it was left as it is and nothing was installed." >&2
+    echo "       A clone's link is upgraded with 'git pull' + 'make install' there." >&2
+    exit 1
+  fi
 
   # ── resolve version ────────────────────────────────────────────────────────
   # RIVERPUP_INSTALL_VERSION, else this script's own release, else latest.
-  local version="${RIVERPUP_INSTALL_VERSION:-}"
+  local version="${RIVERPUP_INSTALL_VERSION:-${WORKTREES_INSTALL_VERSION:-}}"
   if [ -z "$version" ] \
      && curl -fsSLI -o /dev/null "https://github.com/$REPO/releases/tag/$SCRIPT_VERSION" 2>/dev/null; then
     version="$SCRIPT_VERSION"
@@ -340,7 +373,8 @@ main() {
   case "$version" in
     v0.*)
       echo "ERROR: $version is a Worktrees release, not Riverpup's (Riverpup starts at v1.0.0)." >&2
-      echo "       Worktrees installs with that release's own install.sh, as \`worktrees\`." >&2
+      echo "       Install it with its own installer:" >&2
+      echo "         curl -fsSL https://raw.githubusercontent.com/$REPO/$version/install.sh | bash" >&2
       exit 1 ;;
   esac
 
@@ -350,7 +384,8 @@ main() {
   trap 'rm -rf "${TMP_DIR:-}"' EXIT
   local tmp="$TMP_DIR"
   local old=""
-  if [ -x "$target" ]; then old="$("$target" --version 2>/dev/null || true)"; fi
+  if [ -x "$target" ]; then old="$("$target" --version 2>/dev/null || true)"
+  elif [ "$oldkind" = cli ]; then old="$("$oldname" --version 2>/dev/null || true)"; fi
   mkdir -p "$dir"
 
   local triple; triple="$(detect_triple)"
@@ -391,7 +426,18 @@ main() {
     installed_via="source build"
   fi
 
+  # The old name, as a link: made beside it and renamed over it, so there is no
+  # moment without a `worktrees` for a hook or an MCP launch to find.
+  local linked=""
+  if [ "$oldkind" != other ] || { [ "$force" = 1 ] && [ ! -d "$oldname" ]; }; then
+    ln -sfn "$BIN_NAME" "$dir/.$OLD_NAME.new"
+    mv -f "$dir/.$OLD_NAME.new" "$oldname"
+    linked=1
+  fi
+
   echo "installed: $target ($("$target" --version)) [$installed_via]"
+  if [ -n "$linked" ]; then echo "linked:    $oldname -> $BIN_NAME (the CLI's name before 1.0)"
+  else echo "NOTE: $oldname is not a CLI this installer put there, so it was left as it is." >&2; fi
   [ -n "$old" ] && echo "upgraded from: $old"
 
   # ── PATH + shadowing checks ────────────────────────────────────────────────
@@ -404,19 +450,22 @@ main() {
       echo "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/$rc"
       ;;
   esac
-  # An earlier PATH hit (e.g. an old ~/bin/riverpup symlink to a repo script) silently wins.
-  local first
-  first="$(command -v "$BIN_NAME" 2>/dev/null || true)"
-  if [ -n "$first" ] && [ "$first" != "$target" ]; then
-    echo "WARNING: '$BIN_NAME' currently resolves to $first (earlier on PATH than $target)." >&2
-    echo "         Remove/rename it or reorder PATH, or you'll keep running the old one." >&2
-  fi
-  # A Worktrees install here: Riverpup does not use it, and can copy it.
-  if command -v worktrees >/dev/null 2>&1 || [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/worktrees" ]; then
+  # An earlier PATH hit (e.g. an old ~/bin/worktrees symlink to a repo script) silently wins.
+  local first n
+  for n in "$BIN_NAME" "$OLD_NAME"; do
+    if [ "$n" = "$OLD_NAME" ] && [ -z "$linked" ]; then continue; fi
+    first="$(command -v "$n" 2>/dev/null || true)"
+    if [ -n "$first" ] && [ "$first" != "$dir/$n" ]; then
+      echo "WARNING: '$n' currently resolves to $first (earlier on PATH than $dir/$n)." >&2
+      echo "         Remove/rename it or reorder PATH, or you'll keep running the old one." >&2
+    fi
+  done
+  # A Worktrees install's data is still in its own folders.
+  if [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/worktrees" ]; then
     echo ""
-    echo "A Worktrees install is here too. Riverpup does not use it: run \`riverpup migrate\`"
-    echo "to see what it would copy into Riverpup (projects, settings, profiles, paired"
-    echo "devices), then \`riverpup migrate --apply\`. Worktrees keeps working until you delete it."
+    echo "Your Worktrees projects and settings are where they were. \`riverpup migrate\` shows"
+    echo "what it would copy into Riverpup (projects, settings, profiles, paired devices),"
+    echo "and \`riverpup migrate --apply\` copies it."
   fi
 
   # ── desktop app (macOS, Linux) ─────────────────────────────────────────────

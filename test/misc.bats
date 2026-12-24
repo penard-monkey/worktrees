@@ -45,17 +45,7 @@ write_config() {
   done
 }
 
-# install.sh's refusals run before it touches the network or the install dir.
-@test "install.sh refuses to be the Worktrees app's update, and changes nothing" {
-  local dir="$BATS_TEST_TMPDIR/bin"
-  run env WORKTREES_INSTALL_VERSION=v1.0.0 WORKTREES_INSTALL_APP=0 WORKTREES_INSTALL_DIR="$dir" \
-    bash "$BATS_TEST_DIRNAME/../install.sh"
-  [ "$status" -eq 1 ]
-  grep -qF 'Riverpup is a new app, not an update to Worktrees' <<<"$output"
-  grep -qF 'riverpup migrate' <<<"$output"
-  [ ! -e "$dir" ]
-}
-
+# test/install.bats runs the installer itself; this refusal comes before any of it.
 @test "install.sh installs no Worktrees release" {
   local dir="$BATS_TEST_TMPDIR/bin"
   run env RIVERPUP_INSTALL_VERSION=v0.62.0 RIVERPUP_INSTALL_APP=0 RIVERPUP_INSTALL_DIR="$dir" \
