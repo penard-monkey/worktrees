@@ -62,7 +62,7 @@ assert_moved() {
   grep -qx 'prefix = "newpfx"' "$HOME/.config/riverpup/config.toml"
   # Ideas and skills stay where they were, and are found.
   mcp_main "$IDEAS_LS"
-  grep -qF 'Old idea' <<<"$output"
+  grep -qF 'old-idea.md' <<<"$output"
   mcp_main "$IDEA_NEW"
   grep -qF '"isError":false' <<<"$output"
   # Run again: nothing more to do, and doctor has nothing to say about it.
