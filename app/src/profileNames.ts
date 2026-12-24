@@ -15,12 +15,3 @@ export function freshProfileName(taken: string[]): string {
     if (!have.has(key(name))) return name;
   }
 }
-
-/** The names more than one profile carries, as `key`s: a renamed profile can
- *  still collide, and those rows need their identifier to be told apart. */
-export function duplicateNames(names: string[]): Set<string> {
-  const seen = new Set<string>();
-  const dup = new Set<string>();
-  for (const n of names.map(key)) (seen.has(n) ? dup : seen).add(n);
-  return dup;
-}
