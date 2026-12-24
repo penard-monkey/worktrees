@@ -130,18 +130,14 @@ jobs:
         run: |
           rustup target add "${{ matrix.target }}"
           cargo build --release -p worktrees-cli --target "${{ matrix.target }}" --locked
+      # What it must carry comes from Cargo.toml, not from the variable that
+      # built it: empty there would otherwise read as "none" and pass.
       - name: the CLI knows the release it is
         run: |
           set -euo pipefail
-          n=0
-          for f in riverpup; do
-            f="target/${{ matrix.target }}/release/$f"
-            [ -f "$f" ] || continue
-            LC_ALL=C grep -aqF "RIVERPUP_RELEASE_TAG=${RIVERPUP_RELEASE_TAG:-none}" "$f" \
-              || { echo "::error::$f does not know it is '${RIVERPUP_RELEASE_TAG:-a dry run}'"; exit 1; }
-            n=$((n + 1))
-          done
-          [ "$n" -ge 1 ] || { echo "::error::expected 1 binaries to look at, found $n"; exit 1; }
+          want="${{ inputs.dry_run && 'none' || 'release' }}"
+          [ "$want" = none ] || want="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          app/scripts/sidecar.sh tag "target/${{ matrix.target }}/release/riverpup" "$want"
       - name: package + checksum
         run: |
           mkdir -p dist
@@ -364,19 +360,6 @@ jobs:
           pnpm -C app tauri build --target "${{ matrix.target }}" \
             ${{ runner.os == 'Linux' && '--bundles deb,appimage' || '' }}
 
-      - name: the app and its CLI know the release they are
-        run: |
-          set -euo pipefail
-          n=0
-          for f in app riverpup-app riverpup; do
-            f="target/${{ matrix.target }}/release/$f"
-            [ -f "$f" ] || continue
-            LC_ALL=C grep -aqF "RIVERPUP_RELEASE_TAG=${RIVERPUP_RELEASE_TAG:-none}" "$f" \
-              || { echo "::error::$f does not know it is '${RIVERPUP_RELEASE_TAG:-a dry run}'"; exit 1; }
-            n=$((n + 1))
-          done
-          [ "$n" -ge 2 ] || { echo "::error::expected 2 binaries to look at, found $n"; exit 1; }
-
       # Same rule as the viewer below: assert the sidecar is IN what ships.
       # macOS: the .app directory is never uploaded — the updater tarball is,
       # and both install.sh and the in-app updater fetch it — so the check runs
@@ -397,15 +380,19 @@ jobs:
           t="${{ matrix.target }}"
           v="${TAG#v}"
           b="target/$t/release/bundle"
+          # The release both binaries must say they are, from Cargo.toml and
+          # not from the variable that built them (see the build job).
+          want="${{ inputs.dry_run && 'none' || 'release' }}"
+          [ "$want" = none ] || want="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
           if [ "$RUNNER_OS" = macOS ]; then
-            app/scripts/sidecar.sh check "$b/macos/Riverpup.app" "$t" "$v"
+            app/scripts/sidecar.sh check "$b/macos/Riverpup.app" "$t" "$v" "$want"
             shipped="$RUNNER_TEMP/shipped-$t"
             rm -rf "$shipped" && mkdir -p "$shipped"
             tar -xzf "$b/macos/Riverpup.app.tar.gz" -C "$shipped"
-            app/scripts/sidecar.sh check "$shipped/Riverpup.app" "$t" "$v"
+            app/scripts/sidecar.sh check "$shipped/Riverpup.app" "$t" "$v" "$want"
           else
             for pkg in "$b"/appimage/*.AppImage "$b"/deb/*.deb; do
-              app/scripts/sidecar.sh check "$pkg" "$t" "$v"
+              app/scripts/sidecar.sh check "$pkg" "$t" "$v" "$want"
             done
           fi
       # Rule 10's other half: assert the bundle is IN the thing that ships, not

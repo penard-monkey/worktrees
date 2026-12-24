@@ -62,4 +62,8 @@ jobs:
           esac
       - run: cargo build --release -p worktrees-cli --locked
       - name: a Worktrees install updates to this commit and keeps everything
-        run: RELEASE_GATE=1 make update-check
+        # No RELEASE_GATE: the paired-device part needs a private LAN address.
+        # The runners have had one (release.yml's remote access gate needs it),
+        # and on one without, the log says what was not checked. publish.yml
+        # refuses to publish in that case.
+        run: make update-check

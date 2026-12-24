@@ -125,6 +125,19 @@ marker_version() {
     | sed 's/^WORKTREES_CLI_VERSION=//' | sort -u
 }
 
+# The release a binary was built as, read as data: dirmove.rs's
+# `\0RIVERPUP_RELEASE_TAG=<tag or none>\0`. One built without its tag never
+# moves a user's folders to Riverpup's names, and says nothing about it. Whole
+# segments only, so v1.0.0 is not found in v1.0.01.
+release_tag() {   # $1 file  $2 its path as shown  $3 the tag it must carry
+  local got
+  got="$(LC_ALL=C tr '\n\0' '\001\n' < "$1" \
+    | { LC_ALL=C grep -a -x -E 'RIVERPUP_RELEASE_TAG=(none|v[0-9][0-9A-Za-z.+-]*)' || true; } \
+    | sed 's/^RIVERPUP_RELEASE_TAG=//' | sort -u)"
+  [ "$got" = "$3" ] || die "$2 was built as release '$(printf '%s' "$got" | tr '\n' ' ')', expected '$3'"
+  echo "release tag ok: $2, $got"
+}
+
 perms_of() { stat -c '%A' "$1" 2>/dev/null || stat -f '%Sp' "$1"; }
 
 # Where an AppImage's squashfs begins: the end of its runtime, an ELF file
@@ -170,8 +183,8 @@ stage() {
 }
 
 # Everything after "where is it": the same assertions for every format.
-verify() {   # $1 sidecar  $2 its path as shown  $3 GUI binary  $4 macos|linux  $5 arch  $6 triple  $7 version
-  local sc="$1" shown="$2" main="$3" os="$4" arch="$5" triple="$6" want="$7"
+verify() {   # $1 sidecar  $2 its path as shown  $3 GUI binary  $4 macos|linux  $5 arch  $6 triple  $7 version  $8 release tag, or empty
+  local sc="$1" shown="$2" main="$3" os="$4" arch="$5" triple="$6" want="$7" tag="$8"
   local got gui marks host out dir
   dir="$(dirname "$sc")"
   [ ! -L "$sc" ] || die "$shown is a symlink, not the binary ($(readlink "$sc"))"
@@ -190,6 +203,11 @@ verify() {   # $1 sidecar  $2 its path as shown  $3 GUI binary  $4 macos|linux  
   marks="$(marker_version "$sc")"
   [ "$marks" = "$want" ] \
     || die "$shown's version marker says '$(printf '%s' "$marks" | tr '\n' ' ')', expected $want"
+
+  if [ -n "$tag" ]; then
+    release_tag "$sc" "$shown" "$tag"
+    release_tag "$main" "the app binary beside $shown" "$tag"
+  fi
 
   # Run it only on its own architecture. Never the GUI binary: on macOS that
   # launches a second instance instead of answering.
@@ -227,14 +245,15 @@ unpack() {
 }
 
 check() {
-  [ $# -eq 3 ] || die "usage: sidecar.sh check <Riverpup.app|.AppImage|.deb> <target-triple> <version>"
-  local bundle="$1" triple="$2" want="$3" arch root work
+  case $# in 3|4) ;; *) die "usage: sidecar.sh check <Riverpup.app|.AppImage|.deb> <target-triple> <version> [<release tag>]" ;; esac
+  local bundle="$1" triple="$2" want="$3" tag="${4:-}" arch root work
+  [ $# -eq 3 ] || [ -n "$tag" ] || die "check was given an empty release tag"
   arch="$(arch_of "$triple")" || die "no desktop app bundle is built for '$triple'"
   case "$triple" in
     *-apple-darwin)
       [ -d "$bundle/Contents/MacOS" ] || die "no app bundle at $bundle"
       verify "$bundle/Contents/MacOS/$NAME" "Contents/MacOS/$NAME" \
-        "$bundle/Contents/MacOS/app" macos "$arch" "$triple" "$want"
+        "$bundle/Contents/MacOS/app" macos "$arch" "$triple" "$want" "$tag"
       # A linker-signed GUI executable is not a signed .app: without the
       # bundle's CodeResources seal, Gatekeeper can call a browser download
       # damaged. Check both the build output and the shipped updater tarball.
@@ -259,7 +278,7 @@ check() {
       # tauri's resource_dir on Linux is <exe dir>/../lib/<productName>, the
       # one place engine.rs looks.
       verify "$root/usr/lib/$PRODUCT/$NAME" "usr/lib/$PRODUCT/$NAME in ${bundle##*/}" \
-        "$root/usr/bin/$GUI" linux "$arch" "$triple" "$want"
+        "$root/usr/bin/$GUI" linux "$arch" "$triple" "$want" "$tag"
       case "$bundle" in
         *.deb)
           local compat="$root/usr/bin/worktrees-app"
@@ -277,5 +296,9 @@ case "${1:-}" in
   stage)  shift; stage "$@" ;;
   check)  shift; check "$@" ;;
   unpack) shift; unpack "$@" ;;
-  *) die "usage: sidecar.sh stage [<target-triple>] | check <Riverpup.app|.AppImage|.deb> <target-triple> <version> | unpack <.AppImage|.deb> <dir>" ;;
+  tag)
+    shift
+    if [ $# -ne 2 ] || [ -z "$2" ]; then die "usage: sidecar.sh tag <binary> <release tag>"; fi
+    release_tag "$1" "$1" "$2" ;;
+  *) die "usage: sidecar.sh stage [<target-triple>] | check <Riverpup.app|.AppImage|.deb> <target-triple> <version> [<release tag>] | tag <binary> <release tag> | unpack <.AppImage|.deb> <dir>" ;;
 esac

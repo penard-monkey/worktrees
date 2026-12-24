@@ -186,10 +186,11 @@ release, including an older one, from Settings → Updates, where one Update
 brings the app and the CLI to the same release.
 
 **Going back** to a release from before 1.0, when Riverpup was Worktrees, works
-the same way on macOS and with the AppImage, and your projects and settings are
-there. The CLI `riverpup` stays installed beside the older `worktrees`. With the
-.deb the app does not offer it, because the two packages exclude each other;
-download the older `.deb` from its release and let apt swap them:
+the same way on macOS, and your projects and settings are there. The app offers
+it with the AppImage too, but that has not been tested. The CLI `riverpup` stays
+installed beside the older `worktrees`. With the .deb the app does not offer it,
+because the two packages exclude each other; download the older `.deb` from its
+release and let apt swap them:
 
 ```sh
 sudo apt install ./worktrees-app-*.deb

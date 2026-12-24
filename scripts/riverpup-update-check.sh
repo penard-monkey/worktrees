@@ -28,7 +28,8 @@
 # version, the same order), `both` by OLD_TAG's own installer.
 #
 # RELEASE_GATE=1 is publish.yml's: the same run, but a check that had to be
-# skipped is a failure.
+# skipped is a failure. Without it (a packaging pull request's run) the run
+# passes and its last lines name what was not checked.
 #
 # What stands in for the real thing: `curl` is a shim that answers from a
 # local mirror and logs every address; `claude`, `codex` and `tailscale` are
@@ -129,6 +130,7 @@ export http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 all_proxy=ht
 
 PASS=0
 FAIL=0
+SKIPPED=0
 SC=""
 ok() { PASS=$((PASS + 1)); printf 'ok    [%s] %s\n' "$SC" "$1"; }
 bad() {
@@ -136,7 +138,7 @@ bad() {
 }
 check() { local what="$1"; shift; if "$@"; then ok "$what"; else bad "$what"; fi; }
 # A release is not let out on a check nobody ran.
-skip() { if [ -n "${RELEASE_GATE:-}" ]; then bad "$1 (not checked)"; else printf 'skip  [%s] %s\n' "$SC" "$1"; fi; }
+skip() { if [ -n "${RELEASE_GATE:-}" ]; then bad "$1 (not checked)"; else SKIPPED=$((SKIPPED + 1)); printf 'skip  [%s] %s\n' "$SC" "$1"; fi; }
 has() { grep -qF -- "$1" "$2" 2>/dev/null; }
 wait_for() {
   local n="$1" i=0; shift
@@ -726,5 +728,9 @@ check "both apps verify updates with one public key" [ "$(python3 -I -c 'import 
 echo "addresses asked for that the mirror does not have:"
 grep -v '^200' "$T/curl.log" | sort | uniq -c
 echo
-echo "passed $PASS, failed $FAIL"
+echo "passed $PASS, failed $FAIL${SKIPPED:+, not checked $SKIPPED}"
+if [ -z "$LAN" ]; then
+  # Said as a warning on GitHub, where a log nobody opens says nothing.
+  echo "${GITHUB_ACTIONS:+::warning::}NOT CHECKED: a device paired with the old install reaching the new one. This machine has no private LAN address to pair on; it runs on one that has (make update-check)."
+fi
 [ "$PASS" -gt 0 ] && [ "$FAIL" -eq 0 ]
