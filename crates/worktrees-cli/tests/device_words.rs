@@ -1,20 +1,23 @@
-//! What the host says to a paired device is part of the protocol.
+//! What the iPhone app reads by its words is part of the protocol.
 //!
-//! A phone is updated on its own time, and it reads some refusals by their
-//! words: `ChatImage.tsx` draws "only on <host>" for an answer that starts
+//! A phone is updated on its own time, and it matches some of the host's
+//! phrases: `ChatImage.tsx` draws "only on <host>" for an answer that starts
 //! `outside this place`, `modelSwitch.ts` and `newPlace.ts` do the same with
-//! theirs. A reword here breaks a phone nobody can update from here, so each
-//! refusal a device can receive keeps the words Worktrees 0.63 sent, "place"
-//! included. Riverpup's own window says "lane" by rewording them where they
-//! arrive (`app/src/hostwords.ts`; `hostwords-check.mjs` holds the two
-//! together).
+//! theirs. A reword there breaks a phone nobody can update from here, so those
+//! keep the words Worktrees 0.63 sent, "place" included, and so do the other
+//! model-switch, stop and send refusals and the ones about naming a place.
+//! Riverpup's own window says "lane" by rewording them where they arrive
+//! (`app/src/hostwords.ts`; `hostwords-check.mjs` holds the two together).
+//!
+//! This is not every refusal. Others (plans, project requests, shares, the
+//! viewer, files, some of a launch's output) are only shown as text, and may
+//! say "lane".
 //!
 //! Read from the source, not provoked one by one: the rule is about the words.
 
 use std::path::Path;
 
-/// (file under `crates/`, words it must hold): the refusals of rows a device
-/// may call, as 0.63 sent them.
+/// (file under `crates/`, words it must hold), as 0.63 sent them.
 const SAID: &[(&str, &str)] = &[
     // The iOS app matches these (its `src/model.ts`, `src/modelSwitch.ts`,
     // `src/newPlace.ts`, `src/screens/ChatImage.tsx`, `src/session.ts`).
@@ -63,7 +66,7 @@ const SAID: &[(&str, &str)] = &[
 ];
 
 /// How a reword of the ones above reads: none may come back beside the kept
-/// words in a file a device hears from.
+/// words in these files.
 const REWORDED: &[(&str, &str)] = &[
     ("worktrees-core/src/safepath.rs", "outside this lane"),
     ("worktrees-core/src/safepath.rs", "in lane {}'s tree"),
@@ -85,9 +88,9 @@ fn shipped(file: &str) -> String {
 }
 
 #[test]
-fn a_refusal_a_device_can_receive_keeps_the_words_it_was_shipped_with() {
+fn the_words_an_installed_phone_matches_are_kept() {
     let lost: Vec<String> = SAID.iter().filter(|(f, w)| !shipped(f).contains(w)).map(|(f, w)| format!("{f}: {w}")).collect();
-    assert!(lost.is_empty(), "reworded or gone; an installed phone still reads these:\n  {}", lost.join("\n  "));
+    assert!(lost.is_empty(), "reworded or gone; an installed phone may match these:\n  {}", lost.join("\n  "));
     let back: Vec<String> = REWORDED.iter().filter(|(f, w)| shipped(f).contains(w)).map(|(f, w)| format!("{f}: {w}")).collect();
     assert!(back.is_empty(), "say it as 0.63 did, and reword it in app/src/hostwords.ts:\n  {}", back.join("\n  "));
 }
