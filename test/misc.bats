@@ -59,7 +59,7 @@ write_config() {
   local dir="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$dir"
   printf '#!/bin/sh\n' > "$dir/riverpup"
-  printf '#!/bin/sh\n' > "$dir/worktrees"
+  printf '#!/bin/sh\n# Worktrees\n' > "$dir/worktrees"
   run env RIVERPUP_INSTALL_DIR="$dir" bash "$BATS_TEST_DIRNAME/../install.sh" --uninstall
   [ "$status" -eq 0 ]
   [ ! -e "$dir/riverpup" ]
