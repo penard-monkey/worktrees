@@ -25,18 +25,21 @@ DESIGN.md (app), MIGRATION.md (bash→Rust history).
   `<prefix>-<slug>` with `.` → `-`.
 - One version source: workspace `Cargo.toml`. The app crate + tauri.conf
   inherit it; `test/misc.bats` asserts the binary against it.
-- **Riverpup (1.0) is a separate app from Worktrees**
-  (`docs/proposals/riverpup-standalone.md`). The CLI is `riverpup` and there
-  is no `worktrees` command; the help never names one. Riverpup never reads,
-  moves or links a Worktrees folder: only `riverpup migrate`
-  (`worktrees_core::wtmigrate`) reads them, and it copies. Find a folder
-  through `userdirs::config_root`/`cache_root`/`data_root`/`state_root`,
-  never by joining a name. Read a variable through `worktrees_core::envname`
-  (`RIVERPUP_X`, then `WORKTREES_X` until 1.10.0), never `std::env::var`.
-  Riverpup's serve refuses to start beside a Worktrees serve of the same
-  account on the same tmux server. The updater manifest is
-  `riverpup-latest.json` (`ops::UPDATER_MANIFEST`): a release that carried
-  `latest.json` would be installed by Worktrees 0.62.0 over `worktrees.app`.
+- **Riverpup (1.0) is Worktrees updated in place** (ADR 0005,
+  `docs/proposals/riverpup-in-place.md`): an update leaves NO step to the
+  user, and nothing may add one. The CLI is `riverpup`, and `worktrees` stays
+  beside it as a HARD link (0.62.0's own update refuses a symlink there). The
+  first start renames the config, cache and app folders and leaves a link at
+  each old path (`worktrees_core::dirmove`); the data and state folders keep
+  the name `worktrees`, because Claude keys logins and conversations by
+  absolute path. Find a folder through
+  `userdirs::config_root`/`cache_root`/`data_root`/`state_root`, never by
+  joining a name. Read a variable through `worktrees_core::envname`
+  (`RIVERPUP_X`, then `WORKTREES_X` until 1.10.0), never `std::env::var`. An
+  MCP server registered as `worktrees` is ours too. A release carries
+  `latest.json` and the old asset names (`legacy-assets.sh`): without them an
+  installed Worktrees cannot update. `make update-check` runs the whole
+  update from a real old release; run it after touching any of this.
   Wire and crypto names (`EXPORTER-worktrees-*`, `_worktrees._tcp`,
   `worktrees-pair:v1`) and the rules markers never change.
 - **Agents (since #183): project → lane = a WORKSTREAM → agent = a claude
