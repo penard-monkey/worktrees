@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Fixed
 
 - **Web access can be turned on when another program has its HTTPS port, and works on a phone.** Settings → Remote → Web access now has an HTTPS port field (8443 unless you change it), and offers another port when that one is taken or public. At a phone's width the Places list opens over the page and closes when you pick something, instead of squeezing the chat to a strip; Settings' Advanced and Expert are reachable; and Safari no longer zooms when you tap a field. The sign-in and passkey page follows light or dark, and says what to do when the host does not answer or this device already has a passkey. A browser can sign itself out in Settings → Remote → This browser.
+- **Two smaller web access fixes.** A long passkey name with accents, emoji or a non-Latin script is shortened to fit, instead of being refused when you choose Allow. And an open Settings → Remote no longer runs the `tailscale` command every two seconds when nothing is changing.
 
 ## [0.63.0] - 2026-12-24
 
