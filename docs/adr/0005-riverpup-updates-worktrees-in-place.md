@@ -33,10 +33,13 @@ quit-the-other-app first does not meet this decision.
   engine left running from before is replaced, as in every update.
 - Going back to an older Worktrees finds everything.
 
+- The bundle identifier changes, from `net.casadelvalle.worktrees` to
+  `com.riverpup.desktop`, so macOS treats Riverpup as a new app when it asks
+  for permissions.
+
 ## What does not change
 
-The bundle identifier stays `com.riverpup.desktop`, so macOS treats Riverpup
-as a new app when it asks for permissions. Wire names, the rules markers and
+Wire names, the rules markers and
 the names in a repository (`.worktrees/`, `.worktrees.toml`) stay as they are.
 
 ## For later readers

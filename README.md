@@ -181,9 +181,20 @@ curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v0.29.0/ins
 ```
 
 For tags after v0.29.0 the tagged script installs its own release on its own,
-so `…/vX.Y.Z/install.sh | bash` is enough. The app can also install any
+so `…/vX.Y.Z/install.sh | bash` is enough. The app can also install another
 release, including an older one, from Settings → Updates, where one Update
 brings the app and the CLI to the same release.
+
+**Going back** to a release from before 1.0, when Riverpup was Worktrees, works
+the same way on macOS and with the AppImage, and your projects and settings are
+there. The CLI `riverpup` stays installed beside the older `worktrees`. With the
+.deb the app does not offer it, because the two packages exclude each other;
+download the older `.deb` from its release and let apt swap them:
+
+```sh
+sudo apt install ./worktrees-app-*.deb
+curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/v0.63.1/install.sh | WORKTREES_INSTALL_VERSION=v0.63.1 WORKTREES_INSTALL_APP=0 bash
+```
 
 The installer fetches the prebuilt binary for your platform (macOS/Linux,
 x86_64/arm64); with no match, or `WORKTREES_INSTALL_FROM_SOURCE=1`, it builds
