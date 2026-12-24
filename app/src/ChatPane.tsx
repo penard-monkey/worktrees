@@ -45,6 +45,7 @@ import { attachedKind, splitAttached } from "./attached";
 import { MarkupContext, type MarkupAsk } from "./markup/context";
 import { MarkupHost } from "./markup/MarkupHost";
 import { sourceName } from "./markup/model";
+import { isPhone } from "./phone";
 import type { MarkupSource } from "./markup/MarkupEditor";
 import "./ChatPane.css";
 
@@ -239,7 +240,7 @@ export function ChatPane(props: ChatPaneProps) {
       tookFocus.current = false;
       tookAt.current = null;
       const a = focused();
-      if ((!a || a === document.body) && escapeDepth() === 0) fieldRef.current?.focus({ preventScroll: true });
+      if ((!a || a === document.body) && escapeDepth() === 0 && !isPhone()) fieldRef.current?.focus({ preventScroll: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per prompt
   }, [fp]);
@@ -1388,7 +1389,7 @@ function Composer(props: {
   // just given the keyboard up (App's `setChatView`). Never over a prompt card
   // that has taken it (ChatPane): StrictMode runs this twice.
   useEffect(() => {
-    if (!document.activeElement?.closest(".chat-prompt")) field.current?.focus({ preventScroll: true });
+    if (!isPhone() && !document.activeElement?.closest(".chat-prompt")) field.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (props.followUp) field.current?.focus({ preventScroll: true }); }, [props.followUp]);
@@ -1517,7 +1518,7 @@ function Composer(props: {
   else {
     // A desk chat takes no slash commands: no hint of them.
     const cmds = isDesk(target) ? "" : " · / for commands";
-    line = rules.lineBreaks ? `Enter sends · Shift+Enter adds a line${cmds}` : `${agent} takes one line here · Enter sends${cmds}`;
+    line = isPhone() ? "" : rules.lineBreaks ? `Enter sends · Shift+Enter adds a line${cmds}` : `${agent} takes one line here · Enter sends${cmds}`;
   }
 
   return (

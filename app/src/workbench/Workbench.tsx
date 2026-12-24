@@ -66,6 +66,8 @@ export type WorkbenchProps = {
   selected: Place | null;
   sel: { repo: string; slug: string; } | null;
   navButtons: React.JSX.Element;
+  /** The phone layout's header (PhoneShell.tsx), drawn instead of ours. */
+  phoneHeader?: React.ReactNode;
   /** A pane window's own controls (Main window, Dock to main), at the right
    *  end of the place's top bar, after ⋯. Main passes none. */
   paneEnd?: React.ReactNode;
@@ -214,6 +216,7 @@ export function Workbench({
   selected,
   sel,
   navButtons,
+  phoneHeader,
   paneEnd,
   placeWsAll,
   placeWs,
@@ -389,7 +392,8 @@ export function Workbench({
             resize, and they are as they were when the share closes. */}
         {groupChatOn && guestOpen && <div className="guest-overlay"><GuestSpace /></div>}
 
-        {selected && sel && (
+        {phoneHeader}
+        {selected && sel && !phoneHeader && (
           <>
             <header className="topbar place-topbar">
               {navButtons}

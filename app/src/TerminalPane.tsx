@@ -12,6 +12,8 @@ import { copyToClipboard } from "./clipboard";
 import { relPath } from "./filekind";
 import { hostOnly, revealOnHost } from "./onhost";
 import "@xterm/xterm/css/xterm.css";
+import { usePhone } from "./phone";
+import { TermKeys, useTouchScroll, useTouchTerm, type TouchTerm } from "./PhoneTerm";
 
 // Two kinds of embedded terminal, one renderer.
 //
@@ -473,7 +475,7 @@ function termLinkProvider(term: Terminal, linksRef: { current: TermLinks | null 
 }
 
 /** The xterm instance + wiring. `key` re-creates everything when it changes. */
-function useTerm(makeTransport: () => Transport, key: string, termVersion: number, focusToken: number, focusEnabled: boolean, links?: TermLinks) {
+function useTerm(makeTransport: () => Transport, key: string, termVersion: number, focusToken: number, focusEnabled: boolean, links?: TermLinks, touch?: TouchTerm) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // Read through a ref by the link provider, which lives as long as the xterm:
   // `onOpen` is a new closure every render and the root can change under a
@@ -697,9 +699,10 @@ function useTerm(makeTransport: () => Transport, key: string, termVersion: numbe
           applySize();
           term.onData((data) => {
             if (parsingReplay) return; // a reply to the recording, not to a program
-            tx.write(Array.from(new TextEncoder().encode(data)));
+            tx.write(Array.from(new TextEncoder().encode(touch ? touch.map(data) : data)));
           });
-          term.focus();
+          // Not under a finger: focus raises the keyboard over half the pane.
+          if (!touch) term.focus();
         } catch (e) {
           term.writeln(`\r\n\x1b[31m[worktrees] ${e}\x1b[0m\r\n`);
         }
@@ -821,11 +824,14 @@ function TermSurface({ makeTransport, tkey, termVersion, focusToken, focusEnable
   // the app's shared `CtxMenu` (clamping, Escape through `useEscape`, and an
   // outside click that lands on its own `.menu-catch`, never on the menu).
   const [menu, setMenu] = useState<LinkMenu | null>(null);
+  const phone = usePhone();
+  const { touch, ctrl, setCtrl } = useTouchTerm(phone);
   const withMenu = links ? { ...links, onMenu: setMenu } : undefined;
-  const { hostRef, termRef, searchRef, epoch } = useTerm(makeTransport, tkey, termVersion, focusToken, focusEnabled, withMenu);
+  const { hostRef, termRef, searchRef, epoch } = useTerm(makeTransport, tkey, termVersion, focusToken, focusEnabled && !phone, withMenu, touch);
+  useTouchScroll(phone, hostRef, epoch);
   // Closing hands the keyboard back to the terminal: the menu took it, and a
   // pane you have to click again before typing is a pane that ate a keystroke.
-  const closeMenu = useCallback(() => { setMenu(null); termRef.current?.focus(); }, [termRef]);
+  const closeMenu = useCallback(() => { setMenu(null); if (!phone) termRef.current?.focus(); }, [termRef, phone]);
   // Every verb closes FIRST and reports through `onError`: an opener invoke
   // that a missing permission rejects does so silently (AGENTS.md).
   const act = (f: () => Promise<unknown> | void) => {
@@ -912,6 +918,7 @@ function TermSurface({ makeTransport, tkey, termVersion, focusToken, focusEnable
   return (
     <div className="term-wrap" data-drop={drop} data-drop-provider={dropProvider}>
       <div ref={hostRef} className="term-host" />
+      {phone && <TermKeys term={termRef} ctrl={ctrl} onCtrl={setCtrl} />}
       {findOpen && (
         <FindBar
           query={query} onQuery={setQuery}

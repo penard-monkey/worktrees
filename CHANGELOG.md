@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **The web edition has a layout for phones.** On a phone, one thing is on screen at a time: a bar at the bottom switches between Places, the agent, Files and Terminal, and More holds Docs, Plan, Pull requests, Home and Settings. A place's name is always readable, and everything a right-click opens is behind a ⋯ button or a long press. The terminal has a row of keys a phone's keyboard lacks (esc, tab, ctrl, arrows), and a finger scrolls it. With the keyboard open, the header and the message box stay on screen. What you open on a phone does not move the panels in the Mac app. iPad and desktop browsers are unchanged.
+
 ### Fixed
 
 - **Web access can be turned on when another program has its HTTPS port, and works on a phone.** Settings → Remote → Web access now has an HTTPS port field (8443 unless you change it), and offers another port when that one is taken or public. At a phone's width the Places list opens over the page and closes when you pick something, instead of squeezing the chat to a strip; Home's buttons are all on screen; Settings' Advanced and Expert are reachable; and Safari no longer zooms when you tap a field. The sign-in and passkey page follows light or dark, and says what to do when the host does not answer or this device already has a passkey. A browser can sign itself out in Settings → Remote → This browser.
