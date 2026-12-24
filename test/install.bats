@@ -44,7 +44,7 @@ install_sh() { run env "$@" bash "$BATS_TEST_DIRNAME/../install.sh"; }
 rerun() { install_sh RIVERPUP_INSTALL_VERSION=v1.0.0 RIVERPUP_INSTALL_APP=0; }
 # What 0.62.0's update_cli sets, and nothing else.
 app_update() { install_sh WORKTREES_INSTALL_VERSION=v1.0.0 WORKTREES_INSTALL_APP=0 WORKTREES_INSTALL_DIR="$DIR"; }
-linked() { [ "$(readlink "$DIR/worktrees")" = riverpup ] && [ "$("$DIR/worktrees" --version)" = "riverpup 1.0.0" ]; }
+linked() { [ ! -L "$DIR/worktrees" ] && [ "$DIR/worktrees" -ef "$DIR/riverpup" ] && [ "$("$DIR/worktrees" --version)" = "riverpup 1.0.0" ]; }
 old_appimage() {
   mkdir -p "$HOME/Applications" "$HOME/.local/share/applications"
   echo old > "$HOME/Applications/worktrees.AppImage"
@@ -127,7 +127,19 @@ EOF2
   run bash "$BATS_TEST_DIRNAME/../install.sh" --uninstall
   [ "$status" -eq 0 ]
   [ ! -e "$DIR/riverpup" ]
-  [ ! -L "$DIR/worktrees" ]
+  [ ! -e "$DIR/worktrees" ]
+}
+
+@test "after an update, 0.62.0's own install.sh can put 0.62.0 back" {
+  put worktrees worktrees 0.62.0
+  app_update; linked
+  # The release it asks for, with a CLI that is not Riverpup's.
+  cli worktrees 0.62.0 > "$REL/worktrees-$T"
+  ( cd "$REL" && shasum -a 256 "worktrees-$T" > checksums.txt )
+  run env WORKTREES_INSTALL_VERSION=v1.0.0 WORKTREES_INSTALL_APP=0 bash "$BATS_TEST_DIRNAME/fixtures/install-0.62.0.sh"
+  [ "$status" -eq 0 ]
+  [ "$("$DIR/worktrees" --version)" = "worktrees 0.62.0" ]
+  [ "$("$DIR/riverpup" --version)" = "riverpup 1.0.0" ]
 }
 
 @test "install.sh as the app's update makes the AppImage's entry match the new window" {

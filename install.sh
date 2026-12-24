@@ -51,7 +51,9 @@ REPO="penard-monkey/worktrees"
 BIN_NAME="riverpup"
 # The CLI's name before 1.0, kept beside it as a link through 1.x: MCP entries,
 # hooks and scripts name it, and the Worktrees app believes its update only when
-# `worktrees --version` answers with the new version.
+# `worktrees --version` answers with the new version. A HARD link: an install.sh
+# from before 1.0 takes a symbolic one for a clone's `make install` and refuses
+# to run, which would leave no way back to an older release.
 OLD_NAME="worktrees"
 # The release this copy of the script belongs to. A script piped into bash
 # cannot see the URL it came from, so a tagged copy knows its tag only by
@@ -293,8 +295,8 @@ mend_worktrees_entry() {
 }
 
 # What sits at the CLI's old name, so nothing that is not ours is replaced:
-#   absent · link (our own, to riverpup) · cli (a binary of ours, from before
-#   1.0, or a copy of Riverpup's that an older install.sh put there) · other
+#   absent · link (a symbolic one to riverpup) · cli (a binary of ours: from
+#   before 1.0, or Riverpup's under this name) · other
 old_name_is() {  # $1 path
   if [ -L "$1" ]; then
     if [ "$(readlink "$1")" = "$BIN_NAME" ]; then echo link; else echo other; fi
@@ -315,15 +317,16 @@ main() {
   if [ "${1:-}" = "--with-app" ]; then with_app=1; fi
 
   if [ "${1:-}" = "--uninstall" ]; then
+    # The old name goes too when it is this same binary; a real Worktrees stays.
+    local ours=""
+    if [ "$(old_name_is "$oldname")" = link ] || cmp -s "$target" "$oldname"; then ours=1; fi
     if [ -e "$target" ] || [ -L "$target" ]; then
       rm -f -- "$target"; echo "removed $target"
       echo "(the .worktrees data in your repos is untouched)"
     else
       echo "nothing installed at $target"
     fi
-    if [ "$(old_name_is "$oldname")" = link ]; then
-      rm -f -- "$oldname"; echo "removed $oldname (a link to $BIN_NAME)"
-    fi
+    if [ -n "$ours" ]; then rm -f -- "$oldname"; echo "removed $oldname ($BIN_NAME under its old name)"; fi
     local d
     for d in /Applications "$HOME/Applications"; do
       if [ -d "$d/Riverpup.app" ]; then
@@ -449,13 +452,14 @@ main() {
   # moment without a `worktrees` for a hook or an MCP launch to find.
   local linked=""
   if [ "$oldkind" != other ] || { [ "$force" = 1 ] && [ ! -d "$oldname" ]; }; then
-    ln -sfn "$BIN_NAME" "$dir/.$OLD_NAME.new"
+    rm -f -- "$dir/.$OLD_NAME.new"
+    ln "$target" "$dir/.$OLD_NAME.new" 2>/dev/null || cp -p "$target" "$dir/.$OLD_NAME.new"
     mv -f "$dir/.$OLD_NAME.new" "$oldname"
     linked=1
   fi
 
   echo "installed: $target ($("$target" --version)) [$installed_via]"
-  if [ -n "$linked" ]; then echo "linked:    $oldname -> $BIN_NAME (the CLI's name before 1.0)"
+  if [ -n "$linked" ]; then echo "linked:    $oldname, the CLI's name before 1.0, to $BIN_NAME"
   else echo "NOTE: $oldname is not a CLI this installer put there, so it was left as it is." >&2; fi
   [ -n "$old" ] && echo "upgraded from: $old"
 
