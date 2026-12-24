@@ -278,9 +278,46 @@ pub fn port_use(maps: &[Mapping], https_port: u16, target_port: u16) -> PortUse 
     }
 }
 
+/// Does a program on this computer listen on `port` itself? `port_use` sees
+/// only Tailscale's own mappings, and Serve maps a port over a program that
+/// listens on every address, taking the tailnet traffic it had.
+///
+/// Asked by CONNECTING to loopback, which answers alike on macOS and Linux
+/// where a bind does not. tailscaled listens for its mappings on the tailnet
+/// addresses only, so it is never taken for a stranger here. A program bound
+/// to loopback alone counts too, though Serve would take nothing from it; one
+/// bound to a tailnet address alone is not seen.
+pub fn listening(port: u16) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+    [IpAddr::from(Ipv4Addr::LOCALHOST), IpAddr::from(Ipv6Addr::LOCALHOST)].into_iter().any(|ip| {
+        match TcpStream::connect_timeout(&SocketAddr::new(ip, port), LISTENING_WAIT) {
+            Ok(_) => true,
+            // Loopback refuses a free port at once: silence is a listener
+            // whose queue is full.
+            Err(e) => e.kind() == std::io::ErrorKind::TimedOut,
+        }
+    })
+}
+
+const LISTENING_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_on_the_port_is_seen_however_it_is_bound() {
+        for addr in ["127.0.0.1:0", "0.0.0.0:0", "[::1]:0", "[::]:0"] {
+            let Ok(l) = std::net::TcpListener::bind(addr) else {
+                assert!(addr.starts_with('['), "{addr}: only IPv6 may be missing here");
+                continue;
+            };
+            let port = l.local_addr().unwrap().port();
+            assert!(listening(port), "{addr}");
+        }
+        // Not one just closed: a parallel test may have been given it.
+        assert!(!listening(8477), "nothing listens there");
+    }
 
     /// `tailscale status --json`, 1.106.5, trimmed to what is read.
     pub const STATUS: &str = r#"{

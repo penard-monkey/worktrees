@@ -69,7 +69,7 @@ import { fileInfo } from "./filekind";
 
 import { handoffLine, indentOf, laneTree, siblingSlot, subtreeOf as laneSubtree, type LaneItem } from "./lanetree";
 import { canStep as canStepNav, empty as emptyHistory, goTo as goToNav, label as labelNav, locKey, prune as pruneNav, reachable as reachableNav, record as recordNav, whereKey, WS_TAB_LABEL, type History as NavHistory, type Loc, type WsTab } from "./navHistory";
-import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
+import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, NAV_COLUMN_MIN, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
 import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex, predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier, mentionPlan } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
 import { VIEW_LABEL, WS_COLORS, addableTo, arrivedRoot, idsMoved, idsStepped, projectDrop, projectsAddable, rootsMoved, rootsStepped, rootsWith, rootsWithout, springsTo, wsColorOf, wsProjectKey, type NavView, type WsColor, type WsDef, type WsHit, type WsList, EVERYTHING_ELSE_ID, everythingElse } from "./workspaces";
@@ -7738,8 +7738,10 @@ function App() {
   // Everything below is deliberately built out of REFS and stable callbacks:
   // the window keydown listener registers once, and a chord that re-registered
   // the listener on every settings change would drop keystrokes mid-gesture.
-  const navState = useRef({ pinned: DEFAULTS.nav_pinned, revealed: false, hover: DEFAULTS.nav_hover_reveal, initAsk: false });
-  navState.current = { pinned: settings.nav_pinned, revealed: navRevealed, hover: settings.nav_hover_reveal, initAsk: !!initAsk };
+  const navState = useRef({ pinned: DEFAULTS.nav_pinned, revealed: false, hover: DEFAULTS.nav_hover_reveal, initAsk: false, narrow: false });
+  // `pinned` is the column on screen, not the setting: a phone-wide window has none.
+  const narrowWin = vw < NAV_COLUMN_MIN;
+  navState.current = { pinned: fit.navShown, revealed: navRevealed, hover: settings.nav_hover_reveal, initAsk: !!initAsk, narrow: narrowWin };
   /** Pointer presence, per element. The rail and the sidebar are separate boxes
    *  with a seam between them, so this is two flags and one timer rather than a
    *  single "is the pointer in the region" boolean that a diagonal exit breaks. */
@@ -7834,9 +7836,10 @@ function App() {
   const navChord = useCallback(() => {
     const st = navState.current;
     if (st.pinned) setNavPinned(false);
+    else if (st.revealed && st.narrow) hideNav();
     else if (st.revealed) setNavPinned(true);
     else revealNav(true);
-  }, [revealNav, setNavPinned]);
+  }, [hideNav, revealNav, setNavPinned]);
 
   useEffect(() => {
     if (!navFocusPending.current || !navRevealed) return;
@@ -7845,7 +7848,17 @@ function App() {
   }, [navRevealed]);
   // Pinning from anywhere (the Settings segmented control included) retires the
   // overlay — there is nothing to overlay once the panel owns a column.
-  useEffect(() => { if (settings.nav_pinned) { clearNavHide(); setNavRevealed(false); } }, [settings.nav_pinned, clearNavHide]);
+  useEffect(() => { if (fit.navShown) { clearNavHide(); setNavRevealed(false); } }, [fit.navShown, clearNavHide]);
+  // A phone-wide window: the overlay covers most of the page and a finger has
+  // no "leave", so it goes when something is opened from it or tapped beside it. The
+  // Ideas drawer covers the same place and goes the same way.
+  useEffect(() => { if (navState.current.narrow) { hideNav(); setIdeasDrawer(null); } }, [sel, wsOpen, ideaOpen, diskOpen, hideNav]);
+  useEffect(() => {
+    if (!narrowWin || !navRevealed) return;
+    const away = (e: PointerEvent) => { if (e.target instanceof Element && e.target.closest(".space")) hideNav(); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [narrowWin, navRevealed, hideNav]);
   useEffect(() => clearNavHide, [clearNavHide]);
 
   /** `pointerenter`/`pointerleave` on the two elements — NOT `mouseout`
@@ -7915,7 +7928,7 @@ function App() {
     popped: selPopped,
     lowerUp: lowerOn, lowerSet: !wsDock && lowerSet,
     // ⌘J's "no room" notice.
-    dockOpen: eff.dock_open, dockEligible, dockFits, navPinned: settings.nav_pinned,
+    dockOpen: eff.dock_open, dockEligible, dockFits, navPinned: fit.navShown,
   };
   const newWorktreeRef = useRef<() => void>(() => {});
   newWorktreeRef.current = () => {
@@ -9726,25 +9739,29 @@ function App() {
         // the whole rail and cannot tell which part the pointer is on; the
         // guard keeps it to transitions, so moving between buttons re-arms
         // nothing.
+        // A finger is not a hover: its "leave" is the lift, which hid the
+        // sidebar 300ms after every tap in it.
         onPointerOver={(e) => {
+          if (e.pointerType === "touch") return;
           const inside = !(e.target instanceof Element && e.target.closest(".rail-group"));
           if (navOver.current.rail !== inside) navPointer("rail", inside);
         }}
-        onPointerLeave={() => navPointer("rail", false)}
+        onPointerLeave={(e) => { if (e.pointerType !== "touch") navPointer("rail", false); }}
       >
         {/* `active` while the sidebar is on screen either way, `remembered`
             when it is not — Places is the rail's one destination, so it is
             never fully dark. Which of the two on-screen states you are in is
             told by the sidebar itself (a column, or a shadowed overlay). */}
         <button
-          className={"rail-icon" + (settings.nav_pinned || navRevealed ? " active" : " remembered")}
+          className={"rail-icon" + (fit.navShown || navRevealed ? " active" : " remembered")}
           title={
-            settings.nav_pinned ? "Places — pinned; click to unpin (⌘B)"
+            narrowWin ? (navRevealed ? "Hide Places" : "Show Places")
+              : settings.nav_pinned ? "Places — pinned; click to unpin (⌘B)"
               : navRevealed ? "Places — showing; click to pin (⌘B)"
                 : "Places — hidden; click to pin (⌘B)"
           }
           data-testid="places-rail"
-          onClick={() => setNavPinned(!settings.nav_pinned)}
+          onClick={() => { if (!narrowWin) setNavPinned(!settings.nav_pinned); else if (navRevealed) hideNav(); else revealNav(false); }}
         >
           <Icons.ListTree size={17} />
         </button>
@@ -9803,8 +9820,8 @@ function App() {
         // is out of flow anyway — the order simply stops mattering until it is
         // pinned again.
         style={{ order: ord.nav, ...(fit.navShown || !navRevealed ? null : { width: navOverlayW }) }}
-        onPointerEnter={() => navPointer("nav", true)}
-        onPointerLeave={() => navPointer("nav", false)}
+        onPointerEnter={(e) => { if (e.pointerType !== "touch") navPointer("nav", true); }}
+        onPointerLeave={(e) => { if (e.pointerType !== "touch") navPointer("nav", false); }}
       >
         <div className="nav-home">
           <button {...gripProps("places")} className="grip quiet-tool"><Icons.GripVertical size={13} /></button>

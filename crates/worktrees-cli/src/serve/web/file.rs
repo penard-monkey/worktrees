@@ -172,6 +172,26 @@ pub struct PasskeysFile {
 /// The longest name a passkey may carry, in bytes.
 pub const NAME_MAX: usize = 64;
 
+/// The name a browser sent, as the file takes it: no control characters, cut
+/// to [`NAME_MAX`] bytes between characters, never empty. The page counts 64
+/// CHARACTERS; cut to that here, a longer name passed and was then refused by
+/// `check` at the console's Allow, with the browser's passkey already made.
+/// The file keeps its byte limit, because an older build refuses the whole
+/// file over one longer name.
+pub fn passkey_name(sent: &str) -> String {
+    let mut name = String::new();
+    for c in sent.trim().chars().filter(|c| !c.is_control()) {
+        if name.len() + c.len_utf8() > NAME_MAX {
+            break;
+        }
+        name.push(c);
+    }
+    match name.trim() {
+        "" => "Passkey".into(),
+        n => n.into(),
+    }
+}
+
 /// The most passkeys serve keeps: a few devices' worth.
 pub const PASSKEYS_MAX: usize = 32;
 
@@ -391,6 +411,25 @@ mod tests {
         }
         for bad in ["", "a b", "a\"b", "a/b", "a\nb", "<a>", "é@x"] {
             assert!(login_ok(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// Every name the page can send is one the file takes, so Allow never
+    /// refuses a passkey the browser has already made.
+    #[test]
+    fn a_name_the_page_allows_is_one_the_file_takes() {
+        for (sent, kept) in [
+            ("é".repeat(64), "é".repeat(32)),
+            ("字".repeat(64), "字".repeat(21)),
+            ("📱".repeat(32), "📱".repeat(16)),
+            ("a".repeat(64), "a".repeat(64)),
+            (" iPhone\n".into(), "iPhone".into()),
+            ("\u{7}".into(), "Passkey".into()),
+        ] {
+            let name = passkey_name(&sent);
+            assert_eq!(name, kept);
+            let f = PasskeysFile { version: VERSION, passkeys: vec![Passkey { name, ..key("a") }] };
+            f.check().unwrap_or_else(|e| panic!("{sent:?}: {e}"));
         }
     }
 }

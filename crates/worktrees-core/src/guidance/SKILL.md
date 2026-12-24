@@ -32,7 +32,7 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   --no-attach` (`worktrees open <slug> --ai … --no-attach` for a place that
   exists). Always pass `--no-attach`: the lane is the other agent's, and
   attaching would take over your own terminal. `provider` picks
-  the agent (claude, codex, pi) and `model` its model; pi's is
+  the agent (claude, codex, pi, kimi) and `model` its model; pi's is
   `<host>/<id>`, for example `lm-studio/qwen3-coder-next`. The lane opens as
   one pane, the agent's, which is what an agent needs.
 - A `brief` is written to `.planning/brief.md` in the new place and the agent

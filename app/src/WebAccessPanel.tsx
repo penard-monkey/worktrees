@@ -16,7 +16,8 @@ import { copyToClipboard } from "./clipboard";
 import { ConfirmDialog } from "./remoteui";
 import { GrantNote } from "./GrantNote";
 import { Qr, clock } from "./PairWindow";
-import { enrollView } from "./webenroll";
+import { enrollView, otherPort, parsePort, portTaken, statusEvery } from "./webenroll";
+import { api, isWebEdition } from "./webdoor";
 import "./RemoteAccess.css";
 
 export type WebStatus = {
@@ -78,6 +79,9 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   const [err, setErr] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [login, setLogin] = useState<string | null>(null);
+  const [portText, setPortText] = useState("8443");
+  // The ports refused since the form opened, so none is offered again.
+  const [refused, setRefused] = useState<number[]>([]);
   const [confirmOff, setConfirmOff] = useState(false);
   const [enroll, setEnroll] = useState<Enroll | null>(null);
   const [left, setLeft] = useState(0);
@@ -91,14 +95,19 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
       setReadErr(String(e));
     }
   }, []);
-  // Every two seconds while the section is open: an enrollment's browser
-  // arrives on its own, and the owner must see its code to allow it.
   useEffect(() => {
     if (notGranted("web_status")) return;
     void read();
-    const t = window.setInterval(() => void read(), 2000);
-    return () => window.clearInterval(t);
+    const back = () => void read();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
   }, [read]);
+  const every = statusEvery(enroll !== null && (left > 0 || !!st?.enrollment), st);
+  useEffect(() => {
+    if (notGranted("web_status")) return;
+    const t = window.setInterval(() => void read(), every);
+    return () => window.clearInterval(t);
+  }, [read, every]);
   useEffect(() => {
     if (!enroll) return;
     const until = Date.now() + enroll.expires_in * 1000;
@@ -127,6 +136,8 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
       after?.();
     } catch (e) {
       setErr(String(e));
+      const p = portTaken(String(e));
+      if (p !== null) setRefused((r) => [...r, p]);
     } finally {
       setBusy(false);
       void read();
@@ -137,6 +148,8 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   const startChoosing = () => {
     setErr(null);
     setLogin(choice.preselect);
+    setPortText(String(st.https_port));
+    setRefused([]);
     setChoosing(true);
   };
   const copy = (what: string, text: string) =>
@@ -150,6 +163,9 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
       setErr(String(e));
     }
   };
+  const port = parsePort(portText);
+  const taken = portTaken(err);
+  const other = otherPort(refused);
   const h = webHeadline(st);
   const en = enroll && st.enrollment?.id === enroll.id ? st.enrollment : null;
   const view = enrollView(enroll?.id ?? null, st.enrollment);
@@ -181,7 +197,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
         {!choosing && (
           <div className="ver-actions">
             {!st.on && <button className="ctrl sm" disabled={!canTurnOn} onClick={startChoosing}>Turn on…</button>}
-            {st.on && logins.length > 1 && <button className="ctrl sm" onClick={startChoosing}>Change the login…</button>}
+            {st.on && logins.length > 0 && <button className="ctrl sm" onClick={startChoosing}>{logins.length > 1 ? "Change the login or port…" : "Change the port…"}</button>}
             {(st.on || st.file_error) && <button className="ctrl sm ra-danger" onClick={() => { setErr(null); setConfirmOff(true); }}>Turn off</button>}
           </div>
         )}
@@ -198,12 +214,23 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
             ) : (
               <div className="ra-line" data-testid="web-login-one">{choice.preselect}, the one login on this tailnet with a device.</div>
             )}
+            <label className="ra-field-l" htmlFor="web-port">HTTPS port</label>
+            <input id="web-port" className="ra-input" data-testid="web-port" inputMode="numeric" maxLength={5} style={{ width: "6em" }}
+              value={portText} aria-invalid={port === null} onChange={(e) => setPortText(e.currentTarget.value)} />
+            {taken !== null ? (
+              <>
+                <div className="ra-note">Something else on this computer uses port {taken}. It was left as it is. Pick another port here.</div>
+                {port !== other && <div className="ver-actions"><button className="ctrl sm" onClick={() => { setErr(null); setPortText(String(other)); }}>Use {other}</button></div>}
+              </>
+            ) : (
+              <div className="ra-note">{port === null ? "A port is a number from 1 to 65535." : "Part of the address. Leave 443 free if you want Remote MCP, below: Claude’s apps need it there."}</div>
+            )}
             <div className="ra-note">
               Only devices of this login reach the page, through Tailscale Serve, and each browser still signs in with a passkey you add here.
             </div>
             <div className="ver-actions">
-              <button className="enter-btn sm" disabled={busy || !login}
-                onClick={() => login && act("web_enable", { login }, () => setChoosing(false))}>{busy ? "Turning on…" : st.on ? "Use this login" : "Turn on"}</button>
+              <button className="enter-btn sm" disabled={busy || !login || port === null}
+                onClick={() => login && port !== null && act("web_enable", { login, https_port: port }, () => setChoosing(false))}>{busy ? (st.on ? "Changing…" : "Turning on…") : st.on ? "Save" : "Turn on"}</button>
               <button className="ctrl sm" disabled={busy} onClick={() => setChoosing(false)}>Cancel</button>
             </div>
           </div>
@@ -217,7 +244,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
           {st.passkeys.length === 0 && !st.passkeys_error && <div className="ra-note">None yet. A browser cannot sign in until you add one.</div>}
           {st.passkeys.map((p) => (
             <div key={p.id} className="ra-kv" data-passkey={p.id}>
-              <span>{p.name}</span>
+              <span style={{ overflowWrap: "anywhere" }}>{p.name}</span>
               <span className="ra-note">{p.last_used ? `last used ${new Date(p.last_used * 1000).toLocaleDateString()}` : "never used"}</span>
               <button className="ctrl sm ra-danger" disabled={busy} onClick={() => act("web_passkey_remove", { id: p.id })}>Remove</button>
             </div>
@@ -270,5 +297,29 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
         </ConfirmDialog>
       )}
     </>
+  );
+}
+
+/** "This browser", drawn only in the web edition: end this browser's own
+ *  session. Turning web access off or signing everyone out is the host's. */
+export function WebSessionSection({ onReport }: { onReport: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!isWebEdition()) return null;
+  const out = async () => {
+    setBusy(true);
+    try {
+      await api("signout");
+      window.location.reload();
+    } catch (e) {
+      setBusy(false);
+      onReport(`Could not sign out: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  return (
+    <section className="setting ra" data-testid="web-session">
+      <label>This browser</label>
+      <div className="ra-line">Signed in with a passkey to {window.location.host}. It is signed out after 12 hours, or one hour unused.</div>
+      <div className="ver-actions"><button className="ctrl sm" disabled={busy} data-testid="web-signout" onClick={() => void out()}>Sign out</button></div>
+    </section>
   );
 }

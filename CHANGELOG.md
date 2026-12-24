@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **Web access has an HTTPS port field.** Settings → Remote → Web access uses 8443 unless you change it, and offers another port when that one is taken or public. A port that another program on this computer already listens on now counts as taken too, where only Tailscale's own mappings did before.
+- **A browser can sign itself out.** In the browser, Settings → Remote → This browser → Sign out ends its session on the computer it is connected to.
+
+### Fixed
+
+- **Web access works on a phone.** At a phone's width the Places list opens over the page and closes when you pick something, instead of squeezing the chat to a strip; Home's buttons are all on screen; Settings' Advanced and Expert are reachable; and Safari no longer zooms when you tap a field. The sign-in and passkey page follows light or dark, and says what to do when the host does not answer or this device already has a passkey. The app window gets the same narrow layout when it is narrow and zoomed in, from 175% at its smallest width.
+- **Two smaller web access fixes.** A long passkey name with accents, emoji or a non-Latin script is shortened to fit, instead of being refused when you choose Allow. And an open Settings → Remote no longer runs the `tailscale` command every two seconds when nothing is changing.
+- **A profile can be deleted from the list in Settings → Profiles.** Delete was only at the very bottom of a profile's editor, below everything else on the page, so the list looked as if it had no way to remove an entry. Each row now has its own Delete (two clicks, as before). A second new profile is named `New profile 2` instead of taking the first one's name, each row shows the profile's identifier so two with one name can be told apart, a line under the list says which profile is the default or that none is, and a profile nobody has launched yet says `signs in on first launch` in a neutral colour instead of an orange `needs sign-in`.
+- **Settings in Beginner mode shows the Profiles page when you have profiles.** A setting you have changed is meant to stay visible in every mode, but the question Settings asked about profiles always failed, so the page was hidden in Beginner mode even with profiles made, and they could be neither edited nor deleted there.
+- **Messages from Settings are no longer drawn under it.** What a page reports while Settings is open, such as what deleting a profile leaves behind (its conversation history and its saved sign-in), was drawn beneath the Settings sheet and could not be read. Notices and errors now sit above every sheet and dialog.
+- **The worktrees rules name Kimi where they list the agents.** The block `worktrees rules apply` writes said `send` types into a Codex or pi pane, and the skill listed claude, codex and pi as the agents a lane can run; both now include Kimi. A repository that has the block shows it as out of date until `worktrees rules apply` runs again.
+
 ## [0.63.0] - 2026-12-24
 
 ### Added

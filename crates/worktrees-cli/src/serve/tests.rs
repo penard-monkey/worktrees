@@ -309,7 +309,7 @@ fn hello_with<S: Read + Write>(ws: &mut WebSocket<S>, cn: &str) -> String {
     sn
 }
 
-fn hello<S: Read + Write>(ws: &mut WebSocket<S>) -> (String, String) {
+pub(in crate::serve) fn hello<S: Read + Write>(ws: &mut WebSocket<S>) -> (String, String) {
     let cn = fresh_hex32();
     let sn = hello_with(ws, &cn);
     (cn, sn)
@@ -317,7 +317,7 @@ fn hello<S: Read + Write>(ws: &mut WebSocket<S>) -> (String, String) {
 
 /// The rest of the exchange on a socket that has said hello: the client's
 /// proof out, the server's ok in — its proof checked the way a client must.
-fn prove<S: Read + Write>(ws: &mut WebSocket<S>, token: &str, cn: &str, sn: &str) -> Value {
+pub(in crate::serve) fn prove<S: Read + Write>(ws: &mut WebSocket<S>, token: &str, cn: &str, sn: &str) -> Value {
     ws.send(Message::text(json!({ "auth": spec_proof(token, SPEC_CLIENT_LABEL, cn, sn) }).to_string())).unwrap();
     let ok = text(ws);
     assert_eq!(ok["ok"], json!(true), "{ok}");
@@ -333,7 +333,7 @@ fn client(l: &Live) -> WebSocket<TcpStream> {
     ws
 }
 
-fn rpc<S: Read + Write>(ws: &mut WebSocket<S>, id: Value, cmd: &str, args: Value) -> Value {
+pub(in crate::serve) fn rpc<S: Read + Write>(ws: &mut WebSocket<S>, id: Value, cmd: &str, args: Value) -> Value {
     ws.send(Message::text(json!({ "id": id, "cmd": cmd, "args": args }).to_string())).unwrap();
     text(ws)
 }
@@ -4845,4 +4845,21 @@ fn set_place_under_moves_where_a_lane_is_drawn_and_back() {
     let r = rpc(&mut ws, json!(3), "set_place_under", json!({ "repo": root, "slug": "b", "under": null }));
     assert!(r["ok"].as_str().is_some_and(|s| s.contains("b is drawn under a now")), "{r}");
     assert!(worktrees_core::store::read_lenient(&root).places["b"].under.is_none());
+}
+
+/// Settings asks `profiles_info` with `repo: null` when it opens (its
+/// snapshot has no project to name). The row declares the project optional,
+/// so the body must take it absent: until 2026-12-23 it took a `String`, the
+/// call failed with "invalid args `repo`", the snapshot never learnt that
+/// profiles exist, and the Profiles page stayed out of Beginner mode for a
+/// user who had some, who then could neither edit nor delete them.
+#[test]
+fn profiles_info_answers_with_no_project_named() {
+    let l = live("profiles-info-null");
+    let mut ws = client(&l);
+    for (id, args) in [(1, json!({ "repo": null })), (2, json!({})), (3, json!({ "repo": "" }))] {
+        let r = rpc(&mut ws, json!(id), "profiles_info", args.clone());
+        assert!(r["ok"]["profiles"].is_array(), "profiles_info {args} answered {r}");
+        assert!(r["ok"]["assigned_id"].is_null(), "no project, so none assigned: {r}");
+    }
 }

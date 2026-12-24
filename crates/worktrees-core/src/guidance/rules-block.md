@@ -17,9 +17,9 @@ it). Without worktrees installed, ignore this section.
   type an agent command into a pane.
 - **Which tool:** `list_places` (every place) · `place_status` (one place: is
   its agent busy, what is its plan) · `report` / `messages` / `wait` (talk
-  between places, wait for an agent to go idle) · `send` (type into a Codex or
-  pi pane; check it is not mid-input first) · `show_doc` (open a file for the
-  user) · `set_note` / `set_lifecycle` · `remove_worktree` (needs `confirm`).
+  between places, wait for an agent to go idle) · `send` (type into a Codex,
+  pi or kimi pane; check it is not mid-input first) · `show_doc` (open a file
+  for the user) · `set_note` / `set_lifecycle` · `remove_worktree` (needs `confirm`).
   Claude sessions can also `SendMessage` the place's tmux session name.
 - **A place with a running agent belongs to that agent.** Do not edit its
   tree; message it.
