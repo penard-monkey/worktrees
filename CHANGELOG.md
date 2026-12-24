@@ -8,13 +8,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Added
 
 - **The web edition has a layout for phones.** On a phone, one thing is on screen at a time: a bar at the bottom switches between Places, the agent, Files and Terminal, and More holds Docs, Plan, Pull requests, Home and Settings. A place's name is always readable, and everything a right-click opens is behind a ⋯ button or a long press. The terminal has a row of keys a phone's keyboard lacks (esc, tab, ctrl, arrows), and a finger scrolls it. With the keyboard open, the header and the message box stay on screen. A place opens on Chat, and with "Restore last place on launch" on, the phone comes back to the place it was last on. What you open on a phone does not move the panels in the Mac app. iPad and desktop browsers are unchanged.
-- **Web access has an HTTPS port field.** Settings → Remote → Web access uses 8443 unless you change it, and offers another port when that one is taken or public. A port that another program on this computer already listens on now counts as taken too, where only Tailscale's own mappings did before.
-- **A browser can sign itself out.** In the browser, Settings → Remote → This browser → Sign out ends its session on the computer it is connected to.
 
 ### Fixed
 
 - **The Mac app and a browser no longer undo each other's settings.** Each saved its whole copy of the settings, so a window open since morning put back what a phone had changed since. A save now changes only what you changed in that window. If two change the same setting, the last one wins, and an open window shows another's change after a reload. A window still on an older version saves its whole copy as before, until it is updated.
 - **What you open on a phone no longer decides where the Mac app starts.** "Restore last place on launch" went to the place last used from any device. With that setting on (it is unless you turned it off), each window now goes back to the place it was last on itself.
+
+## [0.63.1] - 2026-12-24
+
+### Added
+
+- **Web access has an HTTPS port field.** Settings → Remote → Web access uses 8443 unless you change it, and offers another port when that one is taken or public. A port that another program on this computer already listens on now counts as taken too, where only Tailscale's own mappings did before.
+- **A browser can sign itself out.** In the browser, Settings → Remote → This browser → Sign out ends its session on the computer it is connected to.
+
+### Fixed
+
 - **Web access works on a phone.** At a phone's width the Places list opens over the page and closes when you pick something, instead of squeezing the chat to a strip; Home's buttons are all on screen; Settings' Advanced and Expert are reachable; and Safari no longer zooms when you tap a field. The sign-in and passkey page follows light or dark, and says what to do when the host does not answer or this device already has a passkey. The app window gets the same narrow layout when it is narrow and zoomed in, from 175% at its smallest width.
 - **Two smaller web access fixes.** A long passkey name with accents, emoji or a non-Latin script is shortened to fit, instead of being refused when you choose Allow. And an open Settings → Remote no longer runs the `tailscale` command every two seconds when nothing is changing.
 - **A profile can be deleted from the list in Settings → Profiles.** Delete was only at the very bottom of a profile's editor, below everything else on the page, so the list looked as if it had no way to remove an entry. Each row now has its own Delete (two clicks, as before). A second new profile is named `New profile 2` instead of taking the first one's name, each row shows the profile's identifier so two with one name can be told apart, a line under the list says which profile is the default or that none is, and a profile nobody has launched yet says `signs in on first launch` in a neutral colour instead of an orange `needs sign-in`.
