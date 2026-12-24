@@ -130,6 +130,25 @@ EOF2
   [ ! -L "$DIR/worktrees" ]
 }
 
+@test "install.sh as the app's update makes the AppImage's entry match the new window" {
+  put worktrees worktrees 0.62.0
+  old_appimage
+  app_update
+  [ "$status" -eq 0 ]
+  grep -qxF "Name=Riverpup" "$ENTRY"
+  grep -qxF "StartupWMClass=riverpup-app" "$ENTRY"
+  grep -qxF "Exec=\"$HOME/Applications/worktrees.AppImage\"" "$ENTRY"
+  [ "$(cat "$HOME/Applications/worktrees.AppImage")" = old ]
+  # Not an entry of ours, and not a plain re-run, which updates no app.
+  old_appimage
+  sed 's|^Exec=.*|Exec=/opt/other|' "$ENTRY" > "$ENTRY.x" && mv "$ENTRY.x" "$ENTRY"
+  app_update
+  grep -qxF "StartupWMClass=worktrees-app" "$ENTRY"
+  old_appimage
+  rerun
+  grep -qxF "StartupWMClass=worktrees-app" "$ENTRY"
+}
+
 @test "install.sh --with-app leaves one AppImage and one desktop entry" {
   put worktrees worktrees 0.62.0
   old_appimage

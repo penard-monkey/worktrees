@@ -425,14 +425,15 @@ jobs:
                 *) echo "::error::${deb##*/} does not depend on $d"; exit 1 ;;
               esac
             done
-            # Worktrees' `worktrees` package is another program: installing
-            # Riverpup must never remove it (the user does, after `riverpup
-            # migrate`), so this one neither conflicts with nor replaces it.
-            for f in Conflicts Replaces Breaks; do
-              v="$(dpkg-deb -f "$deb" "$f" || true)"
-              echo "${deb##*/} $f: ${v:-none}"
+            # The package was `worktrees` before 1.0. dpkg removes it in this
+            # one's favour only when this one both conflicts with it and
+            # replaces it, which is what a Worktrees .deb's in-app update needs.
+            for f in Conflicts Replaces; do
+              v="$(dpkg-deb -f "$deb" "$f")"
+              echo "${deb##*/} $f: $v"
               case ", $v," in
-                *", worktrees,"*|*", worktrees ("*) echo "::error::${deb##*/} declares $f: worktrees"; exit 1 ;;
+                *", worktrees,"*) ;;
+                *) echo "::error::${deb##*/} does not declare $f: worktrees"; exit 1 ;;
               esac
             done
           done

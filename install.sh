@@ -273,6 +273,25 @@ install_app_macos() {  # $1 version  $2 release download url  $3 tmp dir
   fi
 }
 
+# The Worktrees app, installed as an AppImage, updates by rewriting that file and
+# runs this script just before. Its desktop entry stays, and would name a window
+# class (worktrees-app) the new window does not have, so a dock would show the
+# window apart from its launcher. Only an entry this installer wrote is changed:
+# one that runs exactly that AppImage. The path in it is still right.
+mend_worktrees_entry() {
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  local entry="$data/applications/worktrees.desktop"
+  [ "$(uname -s)" = Linux ] && [ -f "$entry" ] && [ ! -L "$entry" ] || return 0
+  grep -qxF "Exec=\"$(linux_app_dir)/worktrees.AppImage\"" "$entry" || return 0
+  sed -e 's/^Name=worktrees$/Name=Riverpup/' \
+      -e 's/^Comment=.*/Comment=Riverpup — a lane for every work stream (desktop app)/' \
+      -e 's/^StartupWMClass=worktrees-app$/StartupWMClass=riverpup-app/' "$entry" > "$entry.new" \
+    && mv -f "$entry.new" "$entry" && echo "updated: $entry (the app is Riverpup now)"
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$data/applications" >/dev/null 2>&1 || true
+  fi
+}
+
 # What sits at the CLI's old name, so nothing that is not ours is replaced:
 #   absent · link (our own, to riverpup) · cli (a binary of ours, from before
 #   1.0, or a copy of Riverpup's that an older install.sh put there) · other
@@ -347,9 +366,9 @@ main() {
   # The same for the old name, but only a run by the Worktrees app stops here:
   # it reads its own CLI's version afterwards, so leaving that name alone is a
   # failed update, and it is better failed before anything has changed.
-  local oldkind; oldkind="$(old_name_is "$oldname")"
-  if [ "$oldkind" = other ] && [ "$force" != 1 ] \
-     && [ -n "${WORKTREES_INSTALL_VERSION:-}" ] && [ -z "${RIVERPUP_INSTALL_VERSION:-}" ]; then
+  local oldkind by_worktrees=""; oldkind="$(old_name_is "$oldname")"
+  if [ -n "${WORKTREES_INSTALL_VERSION:-}" ] && [ -z "${RIVERPUP_INSTALL_VERSION:-}" ]; then by_worktrees=1; fi
+  if [ "$oldkind" = other ] && [ "$force" != 1 ] && [ -n "$by_worktrees" ]; then
     echo "ERROR: $oldname is not a CLI this installer put there, so it was left as it is and nothing was installed." >&2
     echo "       A clone's link is upgraded with 'git pull' + 'make install' there." >&2
     exit 1
@@ -439,6 +458,8 @@ main() {
   if [ -n "$linked" ]; then echo "linked:    $oldname -> $BIN_NAME (the CLI's name before 1.0)"
   else echo "NOTE: $oldname is not a CLI this installer put there, so it was left as it is." >&2; fi
   [ -n "$old" ] && echo "upgraded from: $old"
+
+  if [ -n "$by_worktrees" ] && [ "$with_app" = 0 ]; then mend_worktrees_entry; fi
 
   # ── PATH + shadowing checks ────────────────────────────────────────────────
   case ":$PATH:" in
