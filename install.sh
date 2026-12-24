@@ -485,13 +485,6 @@ main() {
       echo "         Remove/rename it or reorder PATH, or you'll keep running the old one." >&2
     fi
   done
-  # A Worktrees install's data is still in its own folders.
-  if [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/worktrees" ]; then
-    echo ""
-    echo "Your Worktrees projects and settings are where they were. \`riverpup migrate\` shows"
-    echo "what it would copy into Riverpup (projects, settings, profiles, paired devices),"
-    echo "and \`riverpup migrate --apply\` copies it."
-  fi
 
   # ── desktop app (macOS, Linux) ─────────────────────────────────────────────
   local os; os="$(uname -s)"

@@ -17,6 +17,7 @@ mod workspaces;
 
 const USAGE: &str = "\
 riverpup — a lane is a git worktree with its own tmux session. A worker runs one brief in a lane.
+`worktrees` is the same program under its old name, and still works.
 
   riverpup new <branch> [base]          create a lane (one AI pane)
                                         (--spare: + a shell pane, which runs the detected install)

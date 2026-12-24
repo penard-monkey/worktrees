@@ -8,6 +8,7 @@ set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 IDENT=com.riverpup.desktop   # hostenv::APP_IDENT
 D="$HOME/Library/Application Support/$IDENT"
+OLD="$HOME/Library/Application Support/net.casadelvalle.worktrees"
 
 # Either build may be running: Riverpup, or worktrees before it.
 osascript -e "tell application id \"$IDENT\" to quit" >/dev/null 2>&1
@@ -22,8 +23,11 @@ rm -rf /Applications/Riverpup.app /Applications/worktrees.app
 cp -R "$HOME/vmlab-build/Riverpup.app" /Applications/Riverpup.app
 mkdir -p "$HOME/.local/bin"
 cp /Applications/Riverpup.app/Contents/MacOS/riverpup "$HOME/.local/bin/riverpup"
+ln -f "$HOME/.local/bin/riverpup" "$HOME/.local/bin/worktrees"
 
-# The betas are written where the app will read them.
+# The app moves a worktrees config dir to its own name at its first start;
+# the betas are written where it will read them.
+[ -d "$D" ] || { [ -d "$OLD" ] && [ ! -L "$OLD" ] && D="$OLD"; }
 mkdir -p "$D"
 python3 - "$D/ui-state.json" "$@" <<'PY'
 import json, os, sys

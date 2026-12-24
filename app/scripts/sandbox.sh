@@ -100,10 +100,11 @@ export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" RIVERPUP_PREFIX="
 mkdir -p "$TMUX_DIR" && chmod 700 "$(dirname "$TMUX_DIR")" "$TMUX_DIR"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
-# The CLI first on PATH, so a `riverpup` typed in the sandbox runs this build
-# and never the installed one PATH would otherwise find.
+# The CLI under both its names, so either typed in the sandbox runs this
+# build and never the installed one PATH would otherwise find.
 mkdir -p "$SBX/bin"
 ln -sfn "$BIN" "$SBX/bin/riverpup"
+ln -sfn "$BIN" "$SBX/bin/worktrees"
 
 if [ "$MODE" = app ]; then
   # A serve already running on the sandbox identifier's config dir is one the
