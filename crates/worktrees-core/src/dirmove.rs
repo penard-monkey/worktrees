@@ -35,10 +35,8 @@
 //! and never by a library function a test could reach with the user's own
 //! `HOME`.
 
-use std::ffi::CString;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -170,8 +168,9 @@ fn is_link(p: &Path) -> bool {
 }
 
 /// Exchange what two names lead to, in one step.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn exchange(a: &Path, b: &Path) -> io::Result<()> {
-    let c = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput));
+    let c = |p: &Path| std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str())).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput));
     let (a, b) = (c(a)?, c(b)?);
     // SAFETY: two NUL-terminated paths that outlive the call.
     #[cfg(target_os = "macos")]
@@ -183,16 +182,17 @@ fn exchange(a: &Path, b: &Path) -> io::Result<()> {
         // SAFETY: as above.
         unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), RENAME_EXCHANGE) as i64 }
     };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let rc = {
-        let _ = (&a, &b);
-        return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
-    };
     if rc == 0 {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// The iPhone app builds this crate too, and has nothing to exchange.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn exchange(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(libc::ENOTSUP))
 }
 
 /// Whether the error means "this filesystem or kernel has no exchange", as
@@ -281,7 +281,7 @@ fn account_home() -> Option<PathBuf> {
                 return None;
             }
             let dir = std::ffi::CStr::from_ptr((*p).pw_dir).to_bytes();
-            Some(PathBuf::from(std::ffi::OsStr::from_bytes(dir))).filter(|d| d.is_absolute() && d.components().count() > 1)
+            Some(PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(dir))).filter(|d| d.is_absolute() && d.components().count() > 1)
         }
     })
     .clone()
