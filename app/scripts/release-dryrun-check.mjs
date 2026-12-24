@@ -189,8 +189,8 @@ if (!src[PUBLISHER]) {
 {
   const shared = src[SHARED].join("\n");
   const publish = (src[PUBLISHER] ?? []).join("\n");
-  if (!/cp dist\/riverpup-latest\.json dist\/latest\.json/.test(shared)) {
-    fail(`${SHARED}: no latest.json made from riverpup-latest.json — the Worktrees app's Update would find nothing`);
+  if (!/> dist\/latest\.json/.test(shared)) {
+    fail(`${SHARED}: writes no dist/latest.json — no installed app's Update, Worktrees' or Riverpup's, would find anything`);
   }
   const made = shared.match(/legacy-assets\.sh dist/g)?.length ?? 0;
   if (made !== 2) fail(`${SHARED}: legacy-assets.sh must run in both jobs that build assets, found ${made}`);

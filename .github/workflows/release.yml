@@ -496,8 +496,8 @@ jobs:
           retention-days: ${{ inputs.dry_run && 1 || 0 }}
 
   # Everything the release will carry, in one artifact: the binaries, the
-  # bundles and their .sigs, the same under Worktrees' names, checksums.txt, the
-  # two updater manifests and the notes.
+  # bundles and their .sigs, the same under Worktrees' names, checksums.txt,
+  # latest.json and the notes.
   # publish.yml uploads exactly this; a dry run stops here.
   assemble:
     needs: [plan, build, app-bundle]
@@ -523,12 +523,9 @@ jobs:
       # its update; and a publishing run must still come out with all six keys.
       # Every signature is read into a variable first, so a missing .sig fails
       # here instead of shipping an empty signature.
-      # One manifest, two names. Riverpup asks for riverpup-latest.json. The
-      # Worktrees app (0.62.0 and before) asks for
-      # releases/download/<latest tag>/latest.json, by the same platform keys and
-      # with the same public key, and that is how its Update becomes Riverpup.
-      # Every 1.x release carries both: a Worktrees user may skip any of them.
-      - name: updater manifests (riverpup-latest.json, and latest.json for the Worktrees app)
+      # The Worktrees app (0.63.0 and before) asks for the same file, by the same
+      # platform keys and with the same public key: its Update installs Riverpup.
+      - name: updater manifest (latest.json — the in-app updater's endpoint)
         env:
           APP_MATRIX: ${{ needs.plan.outputs.app_matrix }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -555,12 +552,11 @@ jobs:
           want="darwin-aarch64 darwin-x86_64 linux-aarch64 linux-aarch64-deb linux-x86_64 linux-x86_64-deb"
           have="$(jq -r 'keys | join(" ")' <<<"$platforms")"
           if [ "$DRY_RUN" != true ] && [ "$have" != "$want" ]; then
-            echo "::error::riverpup-latest.json would carry [$have]; a release needs [$want]"; exit 1
+            echo "::error::latest.json would carry [$have]; a release needs [$want]"; exit 1
           fi
           jq -n --arg version "${TAG#v}" --argjson platforms "$platforms" \
-            '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/riverpup-latest.json
-          cp dist/riverpup-latest.json dist/latest.json
-          cat dist/riverpup-latest.json
+            '{version: $version, pub_date: (now | todate), platforms: $platforms}' > dist/latest.json
+          cat dist/latest.json
       - name: changelog notes for this tag
         run: |
           v="${TAG#v}"
@@ -571,9 +567,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -la dist
-          [ -s dist/riverpup-latest.json ] || { echo "::error::no riverpup-latest.json"; exit 1; }
-          cmp dist/riverpup-latest.json dist/latest.json \
-            || { echo "::error::latest.json, which the Worktrees app updates from, is not riverpup-latest.json"; exit 1; }
+          [ -s dist/latest.json ] || { echo "::error::no latest.json"; exit 1; }
           # Every asset an install.sh fetches, under both names, each with the
           # checksum line that script greps for.
           n=0

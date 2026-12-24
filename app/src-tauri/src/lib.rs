@@ -206,8 +206,7 @@ async fn install_app_version(app: AppHandle, tag: String, step: Option<String>) 
     {
         return Err(format!("{tag} is not a published release"));
     }
-    let manifest = worktrees_api::ops::UPDATER_MANIFEST;
-    let url = tauri::Url::parse(&format!("https://github.com/{REPO_SLUG}/releases/download/{tag}/{manifest}"))
+    let url = tauri::Url::parse(&format!("https://github.com/{REPO_SLUG}/releases/download/{tag}/latest.json"))
         .map_err(|e| e.to_string())?;
     let cmp = want.clone();
     let updater = app
