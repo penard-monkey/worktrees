@@ -16,7 +16,7 @@ import { copyToClipboard } from "./clipboard";
 import { ConfirmDialog } from "./remoteui";
 import { GrantNote } from "./GrantNote";
 import { Qr, clock } from "./PairWindow";
-import { enrollView } from "./webenroll";
+import { enrollView, otherPort, parsePort, portTaken } from "./webenroll";
 import "./RemoteAccess.css";
 
 export type WebStatus = {
@@ -78,6 +78,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   const [err, setErr] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [login, setLogin] = useState<string | null>(null);
+  const [portText, setPortText] = useState("8443");
   const [confirmOff, setConfirmOff] = useState(false);
   const [enroll, setEnroll] = useState<Enroll | null>(null);
   const [left, setLeft] = useState(0);
@@ -137,6 +138,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   const startChoosing = () => {
     setErr(null);
     setLogin(choice.preselect);
+    setPortText(String(st.https_port));
     setChoosing(true);
   };
   const copy = (what: string, text: string) =>
@@ -150,6 +152,9 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
       setErr(String(e));
     }
   };
+  const port = parsePort(portText);
+  const taken = portTaken(err);
+  const other = otherPort(taken);
   const h = webHeadline(st);
   const en = enroll && st.enrollment?.id === enroll.id ? st.enrollment : null;
   const view = enrollView(enroll?.id ?? null, st.enrollment);
@@ -181,7 +186,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
         {!choosing && (
           <div className="ver-actions">
             {!st.on && <button className="ctrl sm" disabled={!canTurnOn} onClick={startChoosing}>Turn on…</button>}
-            {st.on && logins.length > 1 && <button className="ctrl sm" onClick={startChoosing}>Change the login…</button>}
+            {st.on && logins.length > 0 && <button className="ctrl sm" onClick={startChoosing}>{logins.length > 1 ? "Change the login or port…" : "Change the port…"}</button>}
             {(st.on || st.file_error) && <button className="ctrl sm ra-danger" onClick={() => { setErr(null); setConfirmOff(true); }}>Turn off</button>}
           </div>
         )}
@@ -198,12 +203,23 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
             ) : (
               <div className="ra-line" data-testid="web-login-one">{choice.preselect}, the one login on this tailnet with a device.</div>
             )}
+            <label className="ra-field-l" htmlFor="web-port">HTTPS port</label>
+            <input id="web-port" className="ra-input" data-testid="web-port" inputMode="numeric" maxLength={5} style={{ width: "6em" }}
+              value={portText} aria-invalid={port === null} onChange={(e) => setPortText(e.currentTarget.value)} />
+            {taken !== null ? (
+              <>
+                <div className="ra-note">Something else on this computer uses port {taken}. It was left as it is. Pick another port here.</div>
+                {port !== other && <div className="ver-actions"><button className="ctrl sm" onClick={() => { setErr(null); setPortText(String(other)); }}>Use {other}</button></div>}
+              </>
+            ) : (
+              <div className="ra-note">{port === null ? "A port is a number from 1 to 65535." : "Part of the address. Leave 443 free if you want Remote MCP, below: Claude’s apps need it there."}</div>
+            )}
             <div className="ra-note">
               Only devices of this login reach the page, through Tailscale Serve, and each browser still signs in with a passkey you add here.
             </div>
             <div className="ver-actions">
-              <button className="enter-btn sm" disabled={busy || !login}
-                onClick={() => login && act("web_enable", { login }, () => setChoosing(false))}>{busy ? "Turning on…" : st.on ? "Use this login" : "Turn on"}</button>
+              <button className="enter-btn sm" disabled={busy || !login || port === null}
+                onClick={() => login && port !== null && act("web_enable", { login, https_port: port }, () => setChoosing(false))}>{busy ? (st.on ? "Changing…" : "Turning on…") : st.on ? "Save" : "Turn on"}</button>
               <button className="ctrl sm" disabled={busy} onClick={() => setChoosing(false)}>Cancel</button>
             </div>
           </div>

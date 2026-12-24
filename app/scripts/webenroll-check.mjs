@@ -11,7 +11,7 @@ import { transformWithEsbuild } from "vite";
 
 const file = process.argv[2] ?? fileURLToPath(new URL("../src/webenroll.ts", import.meta.url));
 const js = (await transformWithEsbuild(fs.readFileSync(file, "utf8"), "webenroll.ts", { loader: "ts", format: "esm" })).code;
-const { enrollView } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+const { enrollView, otherPort, parsePort, portTaken } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 let bad = 0;
 const want = (label, got, exp) => {
   if (got === exp) console.log(`ok   ${label}: ${got}`);
@@ -24,4 +24,23 @@ want("a browser opened the link", enrollView("e1", { id: "e1", stage: "claimed" 
 want("its passkey waits for Allow", enrollView("e1", { id: "e1", stage: "pending" }), "ask");
 for (const s of ["allowed", "denied", "expired"]) want(`decided: ${s}`, enrollView("e1", { id: "e1", stage: s }), "none");
 want("another console replaced it", enrollView("e1", { id: "e2", stage: "pending" }), "qr");
+
+// The HTTPS port in "Turn on…". Without it a host whose 8443 another program
+// holds could turn web access on only from the CLI. The three refusals are
+// serve's own (`tailscale.rs` / `web/mod.rs`): read from the source, so a
+// reworded one fails here instead of quietly losing the "Use …" button.
+for (const [t, n] of [["443", 443], [" 8443 ", 8443], ["65535", 65535], ["0", null], ["65536", null], ["", null], ["84e2", null], ["-1", null], ["8443.5", null]])
+  want(`port typed as ${JSON.stringify(t)}`, parsePort(t), n);
+want("offered for a taken 443", otherPort(443), 8443);
+want("offered for a taken 8443", otherPort(8443), 8444);
+want("no refusal", portTaken(null), null);
+want("443 maps to another program", portTaken("Tailscale Serve already maps HTTPS port 443 to http://127.0.0.1:9"), 443);
+want("443 used otherwise", portTaken("Tailscale Serve already uses HTTPS port 443 for something else"), 443);
+want("443 is on the internet", portTaken("HTTPS port 443 is public (Tailscale Funnel); web access takes a port only the tailnet reaches"), 443);
+want("another refusal", portTaken("Tailscale is not connected here (state NeedsLogin)"), null);
+const web = fileURLToPath(new URL("../../crates/worktrees-cli/src/serve/web/", import.meta.url));
+const rs = fs.readdirSync(web).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(web + f, "utf8")).join("\n");
+want("serve still says it that way", /Tailscale Serve already maps HTTPS port \{/.test(rs) && /Tailscale Serve already uses HTTPS port \{/.test(rs) && /"HTTPS port \{https_port\} is public \(/.test(rs), true);
+const panel = fs.readFileSync(fileURLToPath(new URL("../src/WebAccessPanel.tsx", import.meta.url)), "utf8");
+want("the panel sends the port", /act\("web_enable", \{ login, https_port: port \}/.test(panel), true);
 process.exit(bad ? 1 : 0);

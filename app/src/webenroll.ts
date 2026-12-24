@@ -27,3 +27,28 @@ export function enrollView(issuedId: string | null, reported: EnrollStatus | nul
       return "none";
   }
 }
+
+// ── the HTTPS port (Settings → Web access → Turn on…) ───────────────────────
+
+/** The port offered when `taken` is refused: serve's default, or the one after
+ *  it. Never 443, which Remote MCP needs for Claude's apps, nor 10000, the
+ *  other port Tailscale Funnel could publish. */
+export function otherPort(taken: number | null): number {
+  return taken === 8443 ? 8444 : 8443;
+}
+
+/** A port as typed, or null: `web_enable` takes 1 to 65535. */
+export function parsePort(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d{1,5}$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= 65535 ? n : null;
+}
+
+/** The HTTPS port a refusal says is someone else's (`tailscale::port_use`) or
+ *  on the internet (`web/mod.rs`), or null: only these are answered by another
+ *  port. */
+export function portTaken(err: string | null): number | null {
+  const m = err?.match(/^(?:Tailscale Serve already (?:maps|uses) )?HTTPS port (\d+) (?:to |for something else|is public)/);
+  return m ? Number(m[1]) : null;
+}

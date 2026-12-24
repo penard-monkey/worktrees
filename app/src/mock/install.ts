@@ -7397,7 +7397,8 @@ Phase 3: Frontend pane and mock harness
     // (`console-only`).
     // Web access (`serve/web/`), over `mockWeb` below. `?web=on` starts it
     // serving; `?web=two` gives the tailnet two logins to pick from;
-    // `?web=nots` has Tailscale logged out. An enrollment's browser arrives
+    // `?web=nots` has Tailscale logged out; `?web=taken` has other programs on
+    // HTTPS ports 443 (public) and 8443. An enrollment's browser arrives
     // three seconds after `web_enroll`, with the code `482913`.
     case "web_status":
       consoleOnly("web_status");
@@ -7406,7 +7407,12 @@ Phase 3: Frontend pane and mock harness
       consoleOnly("web_enable");
       const st = mockWebStatus();
       if (!st.tailscale.logins.includes(String(args.login))) throw `${args.login} owns no device on this tailnet that could open the page`;
-      Object.assign(mockWeb, { on: true, login: String(args.login) });
+      const port = Number(args.https_port ?? mockWeb.https_port);
+      if (mockQuery.get("web") === "taken") {
+        if (port === 443) throw "HTTPS port 443 is public (Tailscale Funnel); web access takes a port only the tailnet reaches";
+        if (port === 8443) throw "Tailscale Serve already maps HTTPS port 8443 to http://127.0.0.1:9";
+      }
+      Object.assign(mockWeb, { on: true, login: String(args.login), https_port: port });
       return mockWebStatus();
     }
     case "web_disable":
@@ -8124,7 +8130,9 @@ const mockWeb: {
   passkeys: { id: string; name: string; created_at: number; last_used: number | null }[];
   enrollment: { id: string; stage: string; code: string; name: string | null } | null;
   sessions: number;
+  https_port: number;
 } = {
+  https_port: 8443,
   on: mockQuery.get("web") === "on",
   login: mockQuery.get("web") === "on" ? "owner@example.com" : null,
   passkeys: mockQuery.get("web") === "on" ? [{ id: "pk1", name: "MacBook", created_at: 1797800000, last_used: 1797870000 }] : [],
@@ -8172,9 +8180,9 @@ function mockWebStatus() {
   return {
     on: mockWeb.on,
     serving,
-    url: serving ? "https://demo-macbook-pro.tail1234.ts.net:8443/" : null,
+    url: serving ? `https://demo-macbook-pro.tail1234.ts.net${mockWeb.https_port === 443 ? "" : `:${mockWeb.https_port}`}/` : null,
     port: serving ? 52811 : null,
-    https_port: 8443,
+    https_port: mockWeb.https_port,
     login: mockWeb.login,
     file_error: null,
     error: mockWeb.on && nots ? "Tailscale is not connected here (state NeedsLogin)" : null,
