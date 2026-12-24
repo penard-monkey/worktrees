@@ -19,7 +19,7 @@ BATS   := ./test/lib/bats-core/bin/bats
 RELEASE_BIN := $(CURDIR)/target/release/riverpup
 
 .PHONY: build build-debug install install-copy install-app dev-app uninstall lint \
-        test test-real-tmux test-mcp test-frontend check release migrate-check update-check
+        test test-real-tmux test-mcp test-frontend check release update-check
 
 build:
 	cargo build --release -p worktrees-cli
@@ -167,7 +167,7 @@ uninstall:
 	@echo "removed: $(BINDIR)/riverpup and $(BINDIR)/worktrees"
 
 lint:
-	shellcheck -x bin/riverpup install.sh scripts/riverpup-migrate-check.sh scripts/riverpup-update-check.sh app/scripts/sidecar.sh app/scripts/legacy-assets.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
+	shellcheck -x bin/riverpup install.sh scripts/riverpup-update-check.sh app/scripts/sidecar.sh app/scripts/legacy-assets.sh app/scripts/staging.sh scripts/vmlab/vm-install.sh scripts/vmlab/vm-install-release.sh scripts/vmlab/lin-session.sh scripts/vmlab/lin-launch-app.sh test/helpers/*.bash
 	bash -n bin/riverpup && bash -n install.sh && bash -n app/scripts/sidecar.sh && bash -n app/scripts/legacy-assets.sh && bash -n app/scripts/staging.sh
 	@# bash-4-ism gate on the shim, the installer, the sidecar script, which
 	@# `make install-app` runs, and staging.sh, which launchd runs with
@@ -196,14 +196,6 @@ test-mcp: build
 # are a dozen of them and until now not one ran anywhere but by hand, so a
 # regression they were written to catch would have been found by a person.
 # Pure and fast — no browser, no harness, no network.
-# `riverpup migrate` against a real Worktrees install: a Worktrees build makes
-# the install in a throwaway HOME, Riverpup copies it, and the check proves
-# Riverpup works on the copy while every Worktrees file is unchanged and
-# Worktrees still runs (scripts/riverpup-migrate-check.sh says what and how).
-# OLD_BIN names that build; by default the `worktrees` on PATH, if it is one.
-migrate-check: build
-	bash scripts/riverpup-migrate-check.sh
-
 # A Worktrees user updates, from the app or with install.sh, and everything
 # they had still works (scripts/riverpup-update-check.sh says what and how).
 # NEW_BIN (and NEW_APP) must be a build whose version says 1.0.0 or later.

@@ -2024,10 +2024,9 @@ mod tests {
             "init", "provision", "relink", "sync", "place", "mcp", "projects", "clone", "du", "slots", "serve", "remote", "workspaces",
             "skills", "rules apply", "rules land", "rules abandon", "rules diff", "rules review", "rules status",
         ];
-        const ABOUT_WORKTREES: &[&str] = &["wtmigrate.rs", "leftovers.rs", "cli/src/migrate.rs"];
+        const ABOUT_WORKTREES: &[&str] = &["leftovers.rs"];
         // (file, what its line holds, why it stays)
         const KEPT: &[(&str, &str, &str)] = &[
-            ("serve/mod.rs", "stop that `", "Worktrees' own serve"),
             ("serve/identity.rs", "const SUBJECT", "the subject of certificates already pinned"),
             ("core/src/store.rs", "app state (moved by `", "a header matched in files already written"),
             ("mcphttp/oauth.rs", " mcp approval v1\", random_hex", "the label inside what a passkey signs, shown to nobody"),

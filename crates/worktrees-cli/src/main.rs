@@ -9,7 +9,6 @@ use worktrees_core::render::error_line;
 use worktrees_core::{CliUi, Project};
 
 mod mcp;
-mod migrate;
 mod remote;
 mod serve;
 mod stale;
@@ -95,8 +94,6 @@ riverpup — a lane is a git worktree with its own tmux session. A worker runs o
   riverpup mcp --status [--json] [--ai codex|pi|kimi]   check Claude, Codex, pi or kimi MCP setup (no repo needed)
   riverpup mcp --migrate --ai codex [--json] [--apply <name>…] copy Claude user servers
   riverpup mcp --install [--read-only] [--ai codex|pi|kimi] connect tools to Claude, Codex, pi or kimi (--uninstall removes)
-  riverpup migrate [--apply]            copy a Worktrees install (projects, settings, profiles, paired
-                                        devices) into Riverpup; a dry run without --apply (--json, --overwrite)
   riverpup -V | --version               print version   (also: help / -h)
   riverpup                              (no args) -> ls";
 
@@ -176,7 +173,6 @@ fn run() -> i32 {
         }
         // A Worktrees install on this account, copied into Riverpup's folders:
         // no repository needed.
-        Some("migrate") => return migrate::cmd_migrate(args.get(1..).unwrap_or(&[])),
         // Every registered project, like `projects`: no repository needed.
         Some("digest") => return cmd_digest(args.get(1..).unwrap_or(&[])),
         // The project registry is user-global too (`~/.config/riverpup`).

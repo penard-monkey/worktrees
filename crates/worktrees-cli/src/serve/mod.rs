@@ -522,23 +522,6 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         return 1;
     }
 
-    // Nor beside a Worktrees serve of this account on the same tmux server:
-    // Worktrees is another program, but its serve acts on the same sessions
-    // (wakes, auto-clean, typing into an agent's pane), and two engines would
-    // both act. One on ANOTHER tmux server or HOME (a sandbox, a test) shares
-    // nothing.
-    if let Some((pid, socket)) = worktrees_core::wtmigrate::worktrees_serve_beside() {
-        let msg = format!(
-            "a Worktrees serve (pid {pid}) is running on the same tmux server ({}). Quit the Worktrees app, or \
-             stop that `worktrees serve`, then start Riverpup again: the two would both act on the same sessions. \
-             `riverpup migrate` copies Worktrees' projects and settings into Riverpup",
-            socket.display()
-        );
-        worktrees_api::log::error(&format!("serve: {msg}"));
-        eprintln!("{}", error_line(&msg));
-        return 1;
-    }
-
     // Host policy (Codex permissions, pi project trust, the auto-fetch
     // cadence, the two dock-shell switches) is the ENGINE's to read, and this
     // process is the engine: `hostpolicy::boot` migrates and loads
