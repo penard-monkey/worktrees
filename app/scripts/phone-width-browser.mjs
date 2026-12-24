@@ -84,6 +84,23 @@ const toLane = async (page) => {
   await shot(page, "short");
   await page.context().close();
 }
+for (const wait of [0, 800]) {
+  const ctx = await browser.newContext({ viewport: { width: 500, height: 800 } });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/?agentprompt=off`);
+  await page.waitForSelector("[data-track=places], .rail", { state: "attached" });
+  await page.waitForTimeout(900);
+  const places = page.getByRole("button", { name: /(Show|Hide) Places/ }).first();
+  await step(`a mouse in a narrow window: a click on Places ${wait} ms after reaching it shows the list, a second hides it`, async () => {
+    if (await navUp(page)) return false;
+    await places.hover(); await page.waitForTimeout(wait);
+    await places.click(); await page.waitForTimeout(500);
+    const up = await navUp(page);
+    await places.click(); await page.waitForTimeout(500);
+    return up && !await navUp(page);
+  });
+  await ctx.close();
+}
 {
   const page = await open("agentprompt=permission");
   await step("a permission prompt is answered by taps", async () => {

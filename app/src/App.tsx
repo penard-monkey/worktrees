@@ -7906,7 +7906,9 @@ function App() {
     navOver.current[which] = inside;
     if (inside) {
       clearNavHide();
-      if (which === "rail" && !navState.current.pinned && navState.current.hover) revealNav(false);
+      // Not in a narrow window: there the button's click shows and hides the list,
+      // and one the pointer had just opened would be hidden by the click.
+      if (which === "rail" && !navState.current.pinned && navState.current.hover && !navState.current.narrow) revealNav(false);
     } else if (!navOver.current.rail && !navOver.current.nav && navState.current.revealed) {
       armNavHide();
     }

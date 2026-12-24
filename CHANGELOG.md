@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **The Mac app and a browser no longer undo each other's settings.** Each saved its whole copy of the settings, so a window open since morning put back what a phone had changed since. A save now changes only what you changed in that window. If two change the same setting, the last one wins, and an open window shows another's change after a reload. A window still on an older version saves its whole copy as before, until it is updated.
 - **What you open on a phone no longer decides where the Mac app starts.** "Restore last place on launch" went to the place last used from any device. With that setting on (it is unless you turned it off), each window now goes back to the place it was last on itself.
+- **A click on Places works with a mouse in a narrow browser window.** Reaching the button opened the list, and the click then closed it.
 
 ## [0.63.1] - 2026-12-24
 
