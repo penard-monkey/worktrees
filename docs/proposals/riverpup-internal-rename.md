@@ -4,10 +4,10 @@ title: "Riverpup's internal rename"
 
 # Riverpup's internal rename
 
-> **Superseded in part, 2026-12-17.** The owner decided that Riverpup is a
-> separate app (D4): no folder moves, no `worktrees` link, and a migration
-> tool instead of an in-place upgrade. See
-> [Riverpup 1.0 standalone, and riverpup migrate](riverpup-standalone.md).
+> **Read with [Riverpup in place](riverpup-in-place.md), 2026-12-24.** That
+> document says how an install moves to Riverpup now. Between the two, a
+> separate app was built and dropped
+> ([the record](riverpup-standalone.md)).
 > The inventory below still describes each name, except the bundle
 > identifier: since 2026-12-24 it is `com.riverpup.desktop` (that document's D1),
 > and `net.casadelvalle.riverpup` below is the record of what was built first.

@@ -4,6 +4,12 @@ title: "Riverpup 1.0 standalone, and riverpup migrate"
 
 # Riverpup 1.0 standalone, and `riverpup migrate`
 
+> **Superseded, 2026-12-24.** Riverpup updates Worktrees in place
+> ([ADR 0005](../adr/0005-riverpup-updates-worktrees-in-place.html),
+> [the design](riverpup-in-place.html)). There is no `riverpup migrate` and no
+> `riverpup-latest.json`. Still in force: the names in D1, D2, D7, D9, D14 and
+> D20, and §7 on the crates. The rest is the record of what was built first.
+
 **Plan and record, 2026-12-17. Built on `feat/riverpup-standalone`, on
 `feat/riverpup-internal-rename` (917ef8dd), for 1.0.0.** This replaces the
 in-place upgrade that [Riverpup's internal rename](riverpup-internal-rename.md)
