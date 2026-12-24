@@ -244,7 +244,8 @@ impl WsMode {
                  that project's log, which its agent reads with messages or wait) or another chat of this \
                  workspace (workspace:<ws>/<chat>). It arrives from this chat's address, which is filled in for \
                  you. To answer a message, pass its id as `reply_to`; with no `to`, the answer goes to its \
-                 sender. Plain text, up to 8 KB. For a Claude place, Claude's own SendMessage with the session \
+                 sender. `your_chat_link`, while the user's web access is on, opens THIS chat: give it to the user \
+                 when you wait for their answer. Plain text, up to 8 KB. For a Claude place, Claude's own SendMessage with the session \
                  `place_status` names also works.",
                 obj(
                     json!({
@@ -814,7 +815,7 @@ impl WsMode {
         // engine's rule answers it, so the note cannot drift from it.
         let wake = if Address::claims(&to) { super::chat_wake(&m.from) } else { None };
         let (recipient, said) = super::recipient_report(&act, &shown, wake);
-        Ok(json!({
+        let mut v = json!({
             "id": m.id,
             "from": m.from,
             "to": shown,
@@ -822,7 +823,9 @@ impl WsMode {
             "reply_to": m.reply_to,
             "note": format!("Filed; it replies to this chat's address. {said}"),
             "recipient": recipient,
-        }))
+        });
+        add_link(&mut v, "your_chat_link", &self.address());
+        Ok(v)
     }
 
     fn messages(&self, a: &Value) -> Result<Value, String> {
@@ -1335,11 +1338,16 @@ pub(super) fn chat_status(addr: &Address, w: &Workspace, c: &Chat) -> Value {
         "note": "A workspace chat: an agent with the workspace's memory and no checkout. Report to its address; \
                  a Claude can also SendMessage its session. read_chat shows what it said.",
     });
+    add_link(&mut v, "chat_link", addr);
+    v
+}
+
+/// The link to a workspace chat; absent while web access is off.
+fn add_link(v: &mut Value, key: &str, addr: &Address) {
     if let Some(base) = super::web_base() {
-        v["chat_link"] = json!(crate::weblink::chat(&base, addr));
+        v[key] = json!(crate::weblink::chat(&base, addr));
         v["chat_link_note"] = json!(super::CHAT_LINK_NOTE);
     }
-    v
 }
 
 /// `read_chat` for a place's server: the chat `addr` names, reached from the

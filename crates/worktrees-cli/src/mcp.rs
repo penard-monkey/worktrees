@@ -168,7 +168,8 @@ thread_local! {
 
 /// Beside every `chat_link`: what it is for, and that it is the user's own.
 const CHAT_LINK_NOTE: &str = "Opens this agent's own chat in the user's browser, where they type the answer \
-themselves. It names the user's private network: give it to the user, never to a repository or anyone else.";
+themselves. It names the user's private network: give it to the user, or to the agent that will pass it on in a \
+`report`; never commit it or post it in public.";
 
 /// The link to a place's own chat (remote-approvals §4.2); absent while web
 /// access is off.
@@ -1222,11 +1223,10 @@ impl Server {
                 ),
                 Some(p) => format!(
                     "{GUIDANCE_HEAD} {} list_places shows every place; agents in different \
-                     places talk through report / messages / wait. {} {} {}{} {}{}",
+                     places talk through report / messages / wait. {} {}{} {}{}",
                     role_line(&self.role(p), &p.main_root),
                     worktrees_core::guidance::HEAVY,
                     worktrees_core::guidance::LANES,
-                    worktrees_core::guidance::OWN_YES,
                     // (main) is who starts a plan's item; a lane is told by the
                     // refusal, if it ever tries.
                     if matches!(self.role(p), Role::Main) {
@@ -1396,7 +1396,7 @@ impl Server {
                  another place), and for a Codex, pi or kimi recipient `wait`, the background \
                  command that waits for its answer. If the agent is idle and it matters, do what \
                  `notify` says. `your_chat_link`, while the user's web access is on, opens YOUR chat: \
-                 give it to the user when you wait for their own yes. \
+                 give it to the user when you wait for their answer. \
                  Plain text, up to 8 KB.",
                 serde_json::json!({
                     "type": "object",
@@ -7008,7 +7008,6 @@ mod tests {
         let at = text.find("worktrees run --slot gate --").expect(&text);
         assert!(at > 247, "must not push the place rule out of Codex's cut: {text}");
         let lanes = text.find(worktrees_core::guidance::LANES).expect(&text);
-        assert!(text.contains(worktrees_core::guidance::OWN_YES), "which acts need the user's own yes: {text}");
         assert!(lanes > at && lanes > 247, "the lane rule rides after the slot rule: {text}");
     }
 
@@ -7933,7 +7932,7 @@ mod tests {
         with_web(|| {
             let v = body(&call(&mut s, "place_status", serde_json::json!({ "slug": "(main)" })));
             assert_eq!(v["chat_link"], link("alpha/%28main%29"), "{v}");
-            assert!(v["chat_link_note"].as_str().unwrap().contains("never to a repository"), "{v}");
+            assert!(v["chat_link_note"].as_str().unwrap().contains("never commit it"), "{v}");
             let v = body(&call(&mut s, "place_status", serde_json::json!({ "slug": "beta:lane" })));
             assert_eq!(v["chat_link"], link("beta/lane"), "{v}");
             let v = body(&call(&mut s, "report", serde_json::json!({ "to": "lane", "text": "hi" })));
@@ -8422,6 +8421,9 @@ mod tests {
         let r = call(&mut chat, "report", serde_json::json!({ "to": "proj:(main)", "text": "Can you look at the docs?" }));
         assert_eq!(r["isError"], serde_json::json!(false), "{}", says(&r));
         assert_eq!(body(&r)["from"], serde_json::json!(me));
+        assert!(body(&r).get("your_chat_link").is_none(), "web access is off: {}", says(&r));
+        let r = with_web(|| body(&call(&mut chat, "report", serde_json::json!({ "to": "proj:(main)", "text": "Second" }))));
+        assert_eq!(r["your_chat_link"], format!("https://h.example.ts.net:8443/#chat={me}"), "{r}");
         let mut lane = lane_server(&f, &f.sc.root, false);
         let got = body(&call(&mut lane, "messages", serde_json::json!({})));
         let m = &got["messages"][0];

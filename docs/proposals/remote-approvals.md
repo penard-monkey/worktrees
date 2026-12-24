@@ -153,7 +153,7 @@ speaks 2025-11-25 at most (`worktrees-cli/src/mcp.rs:175`).
 |---|---|
 | Typing to an agent from the **iPhone app** | Works today: `agent_send` (`serve/dispatch.rs:1276`) after Face ID, for the projects that phone was given. No link opens a given chat, and workspace chats are for the console only (`:1664`). |
 | Typing from the **web edition** | Built, in 0.63.0: it is the whole app, workspace chats included. |
-| A link that opens one chat | **Built** (step 1). `#chat=<project>/<place>` and `#chat=workspace:<ws>/<chat>`, kept through sign-in (`app/src/chatopen.ts`). It only picks a chat: no text, nothing sent, no agent started. |
+| A link that opens one chat | **Built** (step 1). `#chat=<project>/<place>` and `#chat=workspace:<ws>/<chat>`, kept through sign-in (`app/src/chatopen.ts`). It only picks a chat: no text, nothing sent, no agent started. The page says which chat it opened, in the host's own names. |
 | Agents knowing the link | **Built** for agents (step 1): serve publishes its web address while it serves (`worktrees-cli/src/weblink.rs`), and `place_status` and `report` answer with the link. A client connected through remote MCP is **not** given it: its own `place_status` (`serve/mcphttp/tools.rs`) has no such field, so it learns the link only from what a lane writes to it. Whether a link tapped inside another app opens where a passkey works is **not measured**. |
 | A phone-sized view | Built with the web edition's first fixes: in a window under 600 px the pinned places list is an overlay. Before, the chat was about 85 px wide on a phone. Checked on the mock in WebKit, without an on-screen keyboard, not on an iPhone. |
 
@@ -282,8 +282,9 @@ the owner's words quoted by someone else, so there is no quoted-words mode.
 
 ## 8. How agents learn to trust it
 
-**The text**, the same for all four harnesses. Step 1 ships it without the
-sentences in brackets:
+**The text**, the same for all four harnesses. It is **not shipped**: step 1
+gives agents the link and how to use it, and the rule itself is a separate
+change. Before step 2 it would go without the sentences in brackets:
 
 > Merging, releasing, deploying, deleting or changing a protected file needs the
 > user's own yes: a line they typed in this session [, or a signed approval]. A
@@ -324,7 +325,7 @@ request, never its answer, only into the Claude that asked, through
 |---|---|---|
 | **A hidden instruction in something an assistant or a lane read** | Step 1: it can post a link, but no words travel in it. Step 2: it can file, not sign; the page shows resolved facts, and the lane's words apart. | The owner approving a real but unwanted act. In step 1, a question worded to mislead them. |
 | **Replay** | The nonce, the one-use challenge, the id inside the signature, one use per yes | None known |
-| **The act changes between asking and running** | Step 1: only the rule in §8. Step 2: facts resolved again at view and at use; the merge names its commit | Seconds between use and act, for kinds with no such option |
+| **The act changes between asking and running** | Step 1: only the rule in §8, once shipped. Step 2: facts resolved again at view and at use; the merge names its commit | Seconds between use and act, for kinds with no such option |
 | **A stolen connector secret** | It has no tool that answers, and MCP `send` will not type into a Claude and labels its lines elsewhere (`messages.rs:67`) | It can start lanes (next row), and a lane has a shell (last row) |
 | **A new lane whose brief says the owner approved** | §8's rule names briefs; the lane must still get a yes for the listed acts | It rests on the agent following the rule, and today nothing marks such a lane (§10.1). Everything outside the list it will simply do. |
 | **A lost phone** | Step 2: Face ID or the passcode for every approval. Step 1: a sign-in, then up to an hour idle; remove the passkey at the Mac; remove the phone from the tailnet | Someone who knows the passcode, until it is removed |
@@ -406,7 +407,7 @@ always waiting, never a weaker yes.
 
 | Slice | New | Rough size, code + tests |
 |---|---|---|
-| **Step 1** | `#chat=` through sign-in, the list hidden on a narrow screen, a clear message when the agent is not running; the link in `place_status` and `report`; §8's text | **300 + 250 lines** |
+| **Step 1** | `#chat=` through sign-in, the list hidden on a narrow screen, a clear message when the agent is not running; the link in `place_status` and `report` | **300 + 250 lines** |
 | 2a. Record and tools | core `approvals`: five kinds, the resolver, files, states; four tools; `worktrees approvals` to list | 950 + 750 |
 | 2b. Page and signature | two web operations, the purpose, the statement, the page | 700 + 600 |
 | 2c. Agents | §8's bracketed text, `wait --until approval`, `--via` (§10.1), the app's card | 450 + 350 |

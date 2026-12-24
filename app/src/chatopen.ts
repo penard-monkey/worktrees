@@ -35,37 +35,42 @@ export type Known = {
   projects: readonly { root: string; name?: string | null; ok: boolean; places: readonly { slug: string; agent: boolean }[] }[] | null;
   /** Workspace chats are on here. */
   chatsOn: boolean;
-  workspaces: readonly string[] | null;
+  workspaces: readonly { id: string; name: string }[] | null;
   /** The named workspace's chats, or why they could not be read. */
-  chats: readonly { id: string; live: boolean }[] | { error: string } | null;
+  chats: readonly { id: string; title: string; live: boolean }[] | { error: string } | null;
 };
 
 export type Step =
   | { do: "wait" }
   | { do: "say"; say: string }
-  | { do: "place"; root: string; slug: string; say?: string }
-  | { do: "chat"; ws: string; conv: string; say?: string };
+  | { do: "place"; root: string; slug: string; say: string }
+  | { do: "chat"; ws: string; conv: string; say: string };
 
+const nameOf = (p: { root: string; name?: string | null }) => p.name ?? p.root.split("/").pop() ?? "";
 const say = (s: string): Step => ({ do: "say", say: s });
+/** Said for every chat a link opens, in the host's names: a link to the wrong
+ *  agent looks like the right one, and the answer typed there is a yes. */
+const opened = (group: string, name: string, live: boolean) => `Opened ${group} / ${name} from a link.${live ? "" : ` ${NO_AGENT}`}`;
 export const NO_AGENT = "No agent is running here, so nobody would read an answer. Start it, then answer.";
 
 export function openStep(t: ChatTarget | "bad", k: Known): Step {
   if (t === "bad") return say("That link does not name a chat. Ask the agent for a new one.");
   if (t.kind === "place") {
     if (!k.projects) return { do: "wait" };
-    const p = k.projects.find((x) => (x.name ?? x.root.split("/").pop()) === t.project);
+    const p = k.projects.find((x) => nameOf(x) === t.project);
     if (!p) return say("That link names a project this host does not have.");
     if (!p.ok) return say("The project that link names could not be read on the host just now.");
     const pl = p.places.find((x) => x.slug === t.slug);
     if (!pl) return say("The place that link names is gone: it was probably cleaned up.");
-    return { do: "place", root: p.root, slug: pl.slug, ...(pl.agent ? {} : { say: NO_AGENT }) };
+    return { do: "place", root: p.root, slug: pl.slug, say: opened(nameOf(p), pl.slug, pl.agent) };
   }
   if (!k.chatsOn) return say("That link names a workspace chat, and workspace chats are off on this host.");
   if (!k.workspaces) return { do: "wait" };
-  if (!k.workspaces.includes(t.ws)) return say("The workspace that link names is gone.");
+  const w = k.workspaces.find((x) => x.id === t.ws);
+  if (!w) return say("The workspace that link names is gone.");
   if (!k.chats) return { do: "wait" };
   if ("error" in k.chats) return say("The workspace's chats could not be read on the host just now.");
   const c = k.chats.find((x) => x.id === t.conv);
   if (!c) return say("The chat that link names is gone.");
-  return { do: "chat", ws: t.ws, conv: t.conv, ...(c.live ? {} : { say: NO_AGENT }) };
+  return { do: "chat", ws: t.ws, conv: c.id, say: opened(w.name, c.title, c.live) };
 }

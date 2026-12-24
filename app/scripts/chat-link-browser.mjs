@@ -18,6 +18,8 @@ const hit = (l) => l.evaluate((b) => { const r = b.getBoundingClientRect(); cons
 const nav = (page) => page.locator("aside.nav");
 const navSeen = (page) => nav(page).evaluate((e) => getComputedStyle(e).display !== "none");
 const chat = (page) => page.locator('[data-testid="chat-list"]');
+// The terminal stays mounted under the chat, inert.
+const termInert = (page) => page.locator(".agent-term").first().evaluate((e) => e.inert);
 const go = async (page, query, hash) => { await page.goto("about:blank"); await page.goto(`${base}/?agentprompt=off${query}${hash}`); };
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -42,6 +44,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await chat(page).waitFor();
     check(!(await navSeen(page)), `${name}: phone: the chat is open and the places list is not over it`);
     check((await page.evaluate(() => location.hash)) === "", `${name}: the address is clean once the link was followed`);
+    const notice = page.locator(".float-text");
+    check((await notice.textContent()) === "Opened cautious-barnacle / messaging from a link.", `${name}: phone: it says which chat the link opened`);
+    check(await hit(notice), `${name}: phone: and that is on screen`);
     const box = page.locator('[data-testid="chat-field"]');
     check((await box.inputValue()) === "", `${name}: the link filled nothing in`);
     check(await hit(box), `${name}: phone: the message box is reachable`);
@@ -80,10 +85,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await chat(page).waitFor({ state: "detached" });
     await page.evaluate((h) => { location.hash = h; }, LINK);
     await chat(page).waitFor();
-    check(true, `${name}: a place left on Terminal opens on its chat`);
+    check(await hit(box) && await termInert(page), `${name}: a place left on Terminal opens on its chat`);
     await view("Terminal").click();
     await chat(page).waitFor({ state: "detached" });
-    check(true, `${name}: and its own switch still leaves the chat`);
+    check((await box.count()) === 0 && !(await termInert(page)), `${name}: and its own switch still leaves the chat`);
 
     await page.setViewportSize(PHONE);
     // A workspace chat, by its bus address; the launch restore does not override it.
@@ -96,6 +101,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await col.waitFor();
     await page.waitForFunction(() => location.hash === "");
     check((await col.textContent()).includes("Which ships first?"), `${name}: phone: a workspace chat's link opens that chat`);
+    check(/^Opened Everything \/ .+ from a link\./.test(await notice.textContent()), `${name}: phone: and says which chat that is`);
     const wf = col.locator("textarea").first();
     check((await wf.inputValue()) === "" && await hit(wf), `${name}: phone: its message box is empty and reachable`);
     if (shots) await page.screenshot({ path: `${shots}/${name}-phone-ws.png` });

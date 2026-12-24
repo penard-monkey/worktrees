@@ -8322,8 +8322,8 @@ function App() {
     const step = openStep(chatLink, {
       projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug, agent: liveAgent(p) !== null })) })),
       chatsOn: wsChatsOn,
-      workspaces: wsList && wsList.workspaces.map((w) => w.id),
-      chats: chats ? chats.map((c) => ({ id: c.id, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
+      workspaces: wsList && wsList.workspaces.map((w) => ({ id: w.id, name: w.name })),
+      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
     });
     if (step.do === "wait") return;
     setChatLink(null);
@@ -8331,7 +8331,7 @@ function App() {
     hideNav();
     if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
     if (step.do === "chat") openChatHere(step.ws, step.conv);
-    if (step.say) setNotice(step.say);
+    setNotice(step.say);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the acts are this render's
   }, [chatLink, settingsReady, ws, wsList, wsChatsOn, wsChats]);
 

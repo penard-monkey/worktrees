@@ -3,16 +3,20 @@
 //! for a place, `#chat=workspace:<ws>/<chat>` for a workspace chat.
 //!
 //! serve is the one that knows its web address, and only while it serves it.
-//! It leaves the address in `serve-web-link.json` (`0600`, with its pid) for
-//! the agents' server, which puts the link in `place_status` and `report`. The
+//! It leaves the address in `serve-web-link.json` (`0600`) for the agents'
+//! server, which puts the link in `place_status` and `report`, and holds a lock
+//! on that file while it lives: the kernel lets go of it however serve dies, so
+//! a crash leaves no address behind, whoever gets its pid. The
 //! file holds no secret, unlike `serve.json`, so that server never reads the
 //! token to learn an address, and this module is not one of serve's: the
 //! agents' server names nothing of serve's (provenance.rs). The page that
 //! reads the link is `app/src/chatopen.ts`; `chatopen-check.mjs` holds the two
 //! to one grammar.
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -22,31 +26,66 @@ pub const FILE: &str = "serve-web-link.json";
 struct Published {
     /// `https://<name>[:<port>]/`.
     url: String,
-    /// The serve that answers there: a crash leaves the file behind.
-    pid: u32,
+    /// The tmux server whose agents that page shows ([`tmux_socket`]).
+    tmux: String,
 }
 
-/// Say where the web edition answers.
-pub fn publish(dir: &Path, url: &str) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(&Published { url: url.to_string(), pid: std::process::id() }).map_err(|e| e.to_string())? + "\n";
-    let p = dir.join(FILE);
-    worktrees_core::fsx::write_atomic(&p, json.as_bytes(), Some(std::fs::Permissions::from_mode(0o600))).map_err(|e| format!("{}: {e}", p.display()))
+/// The address said, until this is dropped.
+pub struct Link {
+    path: PathBuf,
+    file: File,
 }
 
 /// It answers there no longer. Only this serve's own word is taken back.
-pub fn withdraw(dir: &Path) {
-    if read(dir).is_some_and(|p| p.pid == std::process::id()) {
-        let _ = std::fs::remove_file(dir.join(FILE));
+impl Drop for Link {
+    fn drop(&mut self) {
+        let id = |m: std::io::Result<std::fs::Metadata>| m.ok().map(|m| (m.dev(), m.ino()));
+        if id(self.file.metadata()) == id(std::fs::symlink_metadata(&self.path)) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
-fn read(dir: &Path) -> Option<Published> {
-    serde_json::from_slice(&std::fs::read(dir.join(FILE)).ok()?).ok()
+/// The socket of the tmux server a bare `tmux` here talks to. An agent under
+/// another one (a second serve's, with its own `--config-dir`) is not on this
+/// page, so it gets no link to it.
+fn tmux_socket() -> String {
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let real = |p: &str| std::fs::canonicalize(p).map_or_else(|_| p.to_string(), |p| p.display().to_string());
+    match set("TMUX") {
+        // <socket>,<pid>,<session>
+        Some(t) => real(t.rsplitn(3, ',').last().unwrap_or(&t)),
+        // SAFETY: getuid cannot fail and touches nothing.
+        None => format!("{}/tmux-{}/default", real(&set("TMUX_TMPDIR").unwrap_or_else(|| "/tmp".into())), unsafe { libc::getuid() }),
+    }
+}
+
+/// Say where the web edition answers.
+pub fn publish(dir: &Path, url: &str) -> Result<Link, String> {
+    let json = serde_json::to_string_pretty(&Published { url: url.to_string(), tmux: tmux_socket() }).map_err(|e| e.to_string())? + "\n";
+    let path = dir.join(FILE);
+    let said = |e: std::io::Error| format!("{}: {e}", path.display());
+    worktrees_core::fsx::write_atomic(&path, json.as_bytes(), Some(std::fs::Permissions::from_mode(0o600))).map_err(said)?;
+    let file = File::open(&path).map_err(said)?;
+    // Waits only for a reader's own moment on it.
+    // SAFETY: flock on a descriptor `file` owns.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        return Err(said(std::io::Error::last_os_error()));
+    }
+    Ok(Link { path, file })
 }
 
 /// The web edition's address while a running serve answers on it.
 pub fn base(dir: &Path) -> Option<String> {
-    read(dir).filter(|p| i32::try_from(p.pid).is_ok_and(worktrees_core::agent::pid_alive) && p.url.starts_with("https://") && p.url.ends_with('/')).map(|p| p.url)
+    let f = File::open(dir.join(FILE)).ok()?;
+    // SAFETY: flock on a descriptor `f` owns. Taken: nobody holds it, so the
+    // serve that wrote it is gone.
+    let free = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0;
+    if free || std::io::Error::last_os_error().raw_os_error() != Some(libc::EWOULDBLOCK) {
+        return None;
+    }
+    let p: Published = serde_json::from_reader(&f).ok()?;
+    (p.tmux == tmux_socket() && p.url.starts_with("https://") && p.url.ends_with('/')).then_some(p.url)
 }
 
 /// Everything but letters, digits and `-_.~` percent-encoded. Parentheses too:
@@ -90,19 +129,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(base(&d), None);
-        publish(&d, "https://h.ts.net/").unwrap();
+        let link = publish(&d, "https://h.ts.net/").unwrap();
         assert_eq!(base(&d).as_deref(), Some("https://h.ts.net/"));
         assert_eq!(std::fs::metadata(d.join(FILE)).unwrap().permissions().mode() & 0o777, 0o600);
 
-        // A crash left it: no process has this pid.
-        std::fs::write(d.join(FILE), r#"{"url":"https://h.ts.net/","pid":2000000000}"#).unwrap();
+        // A crash: the file as it was, and nobody holding it.
+        let left = std::fs::read(d.join(FILE)).unwrap();
+        drop(link);
+        assert!(!d.join(FILE).exists(), "turned off, the address stayed");
+        std::fs::write(d.join(FILE), &left).unwrap();
         assert_eq!(base(&d), None, "a dead serve's address was handed out");
-        withdraw(&d);
-        assert!(d.join(FILE).exists(), "another serve's file was removed");
 
-        publish(&d, "https://h.ts.net/").unwrap();
-        withdraw(&d);
-        assert_eq!((base(&d), d.join(FILE).exists()), (None, false));
+        // The next serve says its own; the one before takes back only its own.
+        let old = publish(&d, "https://old.ts.net/").unwrap();
+        let new = publish(&d, "https://h.ts.net:8444/").unwrap();
+        drop(old);
+        assert_eq!(base(&d).as_deref(), Some("https://h.ts.net:8444/"), "another's address was removed");
+        drop(new);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

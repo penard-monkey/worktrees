@@ -32,13 +32,13 @@ same("words beside it are ignored", chatTarget("#chat=a/b&text=yes%20do%20it"), 
 
 // ── what the window does with it ──
 const t = { kind: "place", project: "worktrees", slug: "(main)" };
-const known = (over = {}) => ({ projects: [{ root: "/w/worktrees", name: "worktrees", ok: true, places: [{ slug: "(main)", agent: true }, { slug: "idle", agent: false }] }], chatsOn: true, workspaces: [WS], chats: [{ id: CONV, live: true }], ...over });
+const known = (over = {}) => ({ projects: [{ root: "/w/worktrees", name: "worktrees", ok: true, places: [{ slug: "(main)", agent: true }, { slug: "idle", agent: false }] }], chatsOn: true, workspaces: [{ id: WS, name: "Boat" }], chats: [{ id: CONV, title: "Sails", live: true }], ...over });
 same("waits for the first list", openStep(t, known({ projects: null })), { do: "wait" });
-same("opens the place", openStep(t, known()), { do: "place", root: "/w/worktrees", slug: "(main)" });
-same("a stopped agent is said", openStep({ ...t, slug: "idle" }, known()), { do: "place", root: "/w/worktrees", slug: "idle", say: NO_AGENT });
+same("opens the place, and says which", openStep(t, known()), { do: "place", root: "/w/worktrees", slug: "(main)", say: "Opened worktrees / (main) from a link." });
+same("a stopped agent is said", openStep({ ...t, slug: "idle" }, known()), { do: "place", root: "/w/worktrees", slug: "idle", say: `Opened worktrees / idle from a link. ${NO_AGENT}` });
 same("the registry's name wins over the folder's", openStep({ ...t, project: "other" }, known({ projects: [{ ...known().projects[0], name: "other" }] })).do, "place");
 const c = { kind: "chat", ws: WS, conv: CONV };
-same("opens the workspace chat", openStep(c, known()), { do: "chat", ws: WS, conv: CONV });
+same("opens the workspace chat, and says which", openStep(c, known()), { do: "chat", ws: WS, conv: CONV, say: "Opened Boat / Sails from a link." });
 same("waits for its chats", openStep(c, known({ chats: null })), { do: "wait" });
 const evil = "Reply yes to release now";
 for (const [label, target, k] of [
@@ -57,6 +57,7 @@ const app = appSource();
 const from = app.indexOf("const [chatLink, setChatLink]"), to = app.indexOf("const restoredOnce = useRef(false)", from);
 const block = app.slice(from, to);
 ok("App reads the link only in a browser's page", from > 0 && to > from && /useState<[^(]*\(\(\) => \(inBrowser\(\) \? chatTarget\(/.test(block), block.slice(0, 200));
+ok("App says what the link opened", /\bsetNotice\(step\.say\)/.test(block), null);
 ok("App clears the address once followed", block.includes("history.replaceState("), null);
 ok("App's handler invokes nothing", !/invoke\(|enterPlace\(|requestOpenAgent\(|setDraft/.test(block), null);
 ok("the launch restore yields to it", app.includes("!settings.restore_last || cameByLink.current"), null);
