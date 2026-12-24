@@ -68,6 +68,16 @@ fn ident() -> &'static str {
     IDENT.get().map(String::as_str).unwrap_or(APP_IDENT)
 }
 
+/// The app's config dir. Tauri names it by the identifier alone; the real
+/// app's may still be under the one before Riverpup's, when the move failed
+/// (`hostenv::default_config_dir`), and serve is told whichever this answers.
+pub(crate) fn config_dir<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    if ident() == APP_IDENT {
+        return Ok(worktrees_api::hostenv::default_config_dir());
+    }
+    app.path().app_config_dir().map_err(|e| e.to_string())
+}
+
 fn log_dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
     if cfg!(target_os = "macos") {
@@ -383,7 +393,7 @@ async fn raise_window(app: AppHandle) -> Result<(), String> {
 /// (companion.rs). Main's button and chord call it.
 #[tauri::command]
 async fn open_companion(app: AppHandle) -> Result<(), String> {
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let dir = config_dir(&app)?;
     companion::open(&app, &dir, "asked")
 }
 
@@ -649,6 +659,18 @@ pub fn run() {
             return;
         }
     }
+    // The first start of a release under Riverpup's identifier gives the old
+    // one's config dir its new name and links the old path to it, so settings,
+    // paired devices and a running serve's `serve.json` carry over; a sandbox's
+    // identifier names another dir and is left alone. The user's config and
+    // cache folders too, as the CLI does at start (`worktrees_core::userdirs`):
+    // the app reads them before its serve runs.
+    if ident() == APP_IDENT {
+        worktrees_api::hostenv::adopt_legacy_config_dir(&worktrees_api::hostenv::default_config_dir());
+        for m in worktrees_core::userdirs::adopt_legacy() {
+            applog(m.level, &m.line);
+        }
+    }
     // The menu bar: tauri's default plus Window → Cycle Through Windows
     // (winmenu.rs). macOS only.
     winmenu::install(tauri::Builder::default())
@@ -697,7 +719,7 @@ pub fn run() {
             // The config dir serve is told to serve: the app's own, so a
             // sandbox identifier gets a sandbox engine. A failure is logged and
             // falls back to the current directory rather than aborting startup.
-            let config_dir = app.path().app_config_dir().unwrap_or_else(|e| {
+            let config_dir = config_dir(app.handle()).unwrap_or_else(|e| {
                 applog("error", &format!("app_config_dir: {e}"));
                 PathBuf::from(".")
             });

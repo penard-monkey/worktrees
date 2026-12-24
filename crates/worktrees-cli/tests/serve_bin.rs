@@ -1917,7 +1917,7 @@ fn a_spawned_serves_workspace_memory_end_to_end() {
     let mem = folder.join(&id).join("memory");
     let git = folder.join(".engine").join(&id).join("memory.git");
     assert!(git.is_dir() && !mem.join(".git").exists(), "the engine's half holds the history");
-    assert!(!sb.root.join("home/.local/share/riverpup/workspaces").exists(), "not under HOME");
+    assert!(!sb.root.join("home/.local/share/worktrees/workspaces").exists(), "not under HOME");
     // What the next event of `name` that answers says.
     let until = |ws: &mut WebSocket<TcpStream>, name: &str, want: &dyn Fn(&Value) -> Option<Value>| -> Value {
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -2027,7 +2027,7 @@ fn a_spawned_serves_ideas_live_where_the_override_says_and_an_outside_edit_is_an
     let id = d["id"].as_str().unwrap_or_else(|| panic!("{d}")).to_string();
     let file = folder.join("from-the-test.md");
     assert!(file.is_file(), "under the override");
-    assert!(!sb.root.join("home/.local/share/riverpup/ideas").exists(), "and not under HOME");
+    assert!(!sb.root.join("home/.local/share/worktrees/ideas").exists(), "and not under HOME");
     let saved = rpc(&mut ws, 3, "idea_write", json!({ "id": id, "content": format!("{}\nmine\n", d["content"].as_str().unwrap()), "expectedMtime": d["mtime_ms"] }))["ok"]["mtime_ms"]
         .as_u64()
         .unwrap();

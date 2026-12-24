@@ -104,7 +104,7 @@ pub fn cmd_remote(args: &[String]) -> i32 {
         println!("{USAGE}");
         return 0;
     }
-    let o = match parse(rest) {
+    let mut o = match parse(rest) {
         Ok(o) => o,
         Err(e) if e.is_empty() => {
             println!("{USAGE}");
@@ -115,6 +115,7 @@ pub fn cmd_remote(args: &[String]) -> i32 {
             return 2;
         }
     };
+    o.dir = crate::serve::adopt_config_dir(&o.dir);
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {

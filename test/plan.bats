@@ -285,8 +285,8 @@ put() { mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "${3:-# plan}" > "$1/$2"; }
   WORKTREES_AI_CMD=claude run_wt new feat-p
   [ "$status" -eq 0 ]
   cmd="$(tmux_pane0_cmd repo-feat-p)"
-  [[ "$cmd" == *"claude --plugin-dir "*"$HOME/.local/share/riverpup/agent/"*"/claude-plan"*" --name "* ]]
-  hooks="$(ls -d "$HOME"/.local/share/riverpup/agent/*/claude-plan)/hooks/hooks.json"
+  [[ "$cmd" == *"claude --plugin-dir "*"$HOME/.local/share/worktrees/agent/"*"/claude-plan"*" --name "* ]]
+  hooks="$(ls -d "$HOME"/.local/share/worktrees/agent/*/claude-plan)/hooks/hooks.json"
   grep -q "plan hook session" "$hooks"
   grep -q "plan hook prompt" "$hooks"
   grep -q '"SessionStart"' "$hooks"

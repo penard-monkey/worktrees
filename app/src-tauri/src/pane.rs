@@ -487,7 +487,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str, title: Option<&str>) -> R
     // Its own frame and full screen, else the last of its kind (§4.10), when
     // Restore window is on; with nothing to restore, beside main, cascaded past
     // the ones already open.
-    let placed = match app.path().app_config_dir() {
+    let placed = match crate::config_dir(app) {
         Ok(dir) => {
             let held: Vec<Frame> = windows().keys().filter(|l| **l != label).filter_map(|l| app.get_webview_window(l)).filter_map(|o| winstate::frame_of(&o)).collect();
             winstate::attach_pane(&w, &dir, winstate::enabled_in(&dir), MIN, &slot_of(key), &last_of(key), &held)

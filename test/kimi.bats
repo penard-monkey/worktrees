@@ -52,7 +52,7 @@ EOF
   has "kimi-opener --pane \"\$TMUX_PANE\" --dir '$REPO/.worktrees/feat-x' --since " "$c"
   [ -f "$REPO/.worktrees/feat-x/.planning/brief.md" ]
   # The lane counts as about to work until the helper has typed it.
-  [ -n "$(ls "$XDG_STATE_HOME/riverpup/kimi-opener/")" ]
+  [ -n "$(ls "$XDG_STATE_HOME/worktrees/kimi-opener/")" ]
 }
 
 @test "without a brief there is no opener helper; kimi's own default model is left to kimi" {

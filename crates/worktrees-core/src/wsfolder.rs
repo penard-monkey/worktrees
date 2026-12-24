@@ -1,7 +1,7 @@
 //! Where the workspaces' own folders are, two halves of each:
 //!
 //! ```text
-//! ~/.local/share/riverpup/workspaces/
+//! ~/.local/share/worktrees/workspaces/
 //!   <workspace id>/            what a chat may read and write: its cwd
 //!   .engine/<workspace id>/    the engine's own state, never in a chat's cwd
 //!   .removed/                  what a removed workspace had
@@ -28,7 +28,7 @@ pub fn root() -> PathBuf {
     }
 }
 
-/// `$XDG_DATA_HOME/riverpup/workspaces` (`~/.local/share/riverpup/workspaces`).
+/// `$XDG_DATA_HOME/worktrees/workspaces` (`~/.local/share/worktrees/workspaces`).
 pub fn default_root() -> PathBuf {
     crate::userdirs::data_root().join("workspaces")
 }

@@ -1,8 +1,8 @@
 //! Ideas: one markdown document per idea, in a folder of plain files
 //! (`docs/proposals/idea-board-phases.md` §2.1, §5, phase 1).
 //!
-//! The folder is `$XDG_DATA_HOME/riverpup/ideas/` (default
-//! `~/.local/share/riverpup/ideas/`), or whatever `RIVERPUP_IDEAS_DIR`
+//! The folder is `$XDG_DATA_HOME/worktrees/ideas/` (default
+//! `~/.local/share/worktrees/ideas/`), or whatever `RIVERPUP_IDEAS_DIR`
 //! names ([`OVERRIDE_ENV`]). That variable moves THIS folder only: a test or a
 //! sandbox must never move `XDG_DATA_HOME` to isolate it, because a scratch
 //! Claude given its own `XDG_DATA_HOME` reinstalls itself there and relinks
@@ -95,7 +95,7 @@ pub fn dir() -> PathBuf {
     }
 }
 
-/// `$XDG_DATA_HOME/riverpup/ideas`, or `~/.local/share/riverpup/ideas`:
+/// `$XDG_DATA_HOME/worktrees/ideas`, or `~/.local/share/worktrees/ideas`:
 /// the user's real folder, which the test guard protects whatever the
 /// override says.
 pub fn default_dir() -> PathBuf {
@@ -2873,7 +2873,7 @@ mod tests {
 
     #[test]
     fn a_forbidden_process_cannot_write_the_real_ideas_folder() {
-        let real = Path::new("/home/u/.local/share/riverpup/ideas");
+        let real = Path::new("/home/u/.local/share/worktrees/ideas");
         let e = refuse_real_in(real, real, true).unwrap_err();
         assert!(e.contains("real ideas folder") && e.contains(OVERRIDE_ENV), "{e}");
         assert!(refuse_real_in(real, real, false).is_ok());

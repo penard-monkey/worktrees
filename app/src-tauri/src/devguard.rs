@@ -239,10 +239,10 @@ pub fn decide(f: &Facts, real_ident: &str, version: &str) -> Verdict {
     let mut why = Vec::new();
     if f.ident == real_ident {
         why.push(format!("it uses the real app's identifier, {real_ident} (its settings, its log, its engine)"));
-    } else if f.ident == worktrees_api::hostenv::WORKTREES_APP_IDENT {
-        // Worktrees' identifier names the installed Worktrees app's dir: its
-        // settings, its paired devices and its engine's serve.json.
-        why.push(format!("it uses the Worktrees app's identifier, {} (its settings, its log, its engine)", f.ident));
+    } else if f.ident == worktrees_api::hostenv::LEGACY_APP_IDENT {
+        // The identifier before Riverpup's names the real dir, or a link to it
+        // once a release has moved it (`hostenv::adopt_legacy_config_dir`).
+        why.push(format!("it uses the real app's earlier identifier, {} (its settings, its log, its engine)", f.ident));
     }
     let socket = f.tmux_socket();
     if let Some(t) = &f.tmux {
@@ -478,8 +478,8 @@ mod tests {
         // The real identifier on a private server: the real settings and engine.
         let f = facts("/repo/target/debug/app", REAL, Some(PRIVATE));
         assert!(matches!(decide(&f, REAL, "1"), Verdict::Refuse(w) if w.len() == 1 && w[0].contains(REAL)));
-        // So is the Worktrees app's, which names that app's real dir.
-        let old = worktrees_api::hostenv::WORKTREES_APP_IDENT;
+        // So is the identifier before Riverpup's, which leads to the same dir.
+        let old = worktrees_api::hostenv::LEGACY_APP_IDENT;
         let f = facts("/repo/target/debug/app", old, Some(PRIVATE));
         assert!(matches!(decide(&f, REAL, "1"), Verdict::Refuse(w) if w.len() == 1 && w[0].contains(old)));
     }

@@ -460,7 +460,7 @@ enum Installer {
 /// [`run_installer`] makes is what holds.
 fn installer_base(home: Option<std::ffi::OsString>) -> std::path::PathBuf {
     match home.filter(|h| !h.is_empty()) {
-        Some(h) => Path::new(&h).join(".cache").join(worktrees_core::userdirs::NAME),
+        Some(h) => worktrees_core::userdirs::pick(&Path::new(&h).join(".cache")),
         None => std::env::temp_dir(),
     }
 }

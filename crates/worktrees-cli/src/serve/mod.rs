@@ -137,6 +137,18 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
     Ok(Some(o))
 }
 
+/// The config dir to use for `dir`, after moving the one named by the
+/// identifier before Riverpup's (`hostenv::adopt_legacy_config_dir`), so a
+/// serve or a console client started from a terminal finds what the app kept
+/// there. Never in this crate's unit tests, which may name the default dir
+/// under the user's own `HOME`; the binary tests run it under a throwaway one.
+pub(crate) fn adopt_config_dir(dir: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(not(test))]
+    return worktrees_api::hostenv::adopt_legacy_config_dir(dir);
+    #[cfg(test)]
+    dir.to_path_buf()
+}
+
 // ── the log ──────────────────────────────────────────────────────────────────
 
 /// `~/.cache/riverpup/serve.log` — the CLI's cache location (inbox,
@@ -476,17 +488,12 @@ pub async fn idle_watch(clients: Arc<conn::Clients>, grace: Duration, tick: Dura
 }
 
 /// `worktrees serve …`. Runs until a signal; the exit code is the usual.
-/// The pid of a live serve on `config_dir` other than this process, if any.
-pub fn live_serve(config_dir: &std::path::Path) -> Option<u32> {
-    servefile::live_other(config_dir, std::process::id()).map(|s| s.pid)
-}
-
 pub fn cmd_serve(args: &[String]) -> i32 {
     // `serve call|remote|pair`: console clients of a serve that is running.
     if let Some(code) = client::dispatch(args) {
         return code;
     }
-    let opts = match parse_args(args) {
+    let mut opts = match parse_args(args) {
         Ok(Some(o)) => o,
         Ok(None) => {
             println!("{USAGE}");
@@ -501,6 +508,16 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     // The preamble every engine process shares: log sink, panic hook, PATH,
     // locale, core's log, the startup line.
     host::boot(Arc::new(ServeLog));
+    // main moved the user's config and cache folders before anything read
+    // them; this is the log it could not be written to then.
+    for m in worktrees_core::userdirs::adopt_legacy() {
+        match m.level {
+            "info" => worktrees_api::log::info(&m.line),
+            "error" => worktrees_api::log::error(&m.line),
+            _ => worktrees_api::log::warn(&m.line),
+        }
+    }
+    opts.config_dir = adopt_config_dir(&opts.config_dir);
     let me = std::process::id();
     worktrees_api::log::info(&format!(
         "serve: pid={me} config_dir={} owner={}",

@@ -173,11 +173,6 @@ fn run(pi: &str, args: &[String]) -> Result<(bool, String), String> {
     Ok((out.status.success(), text))
 }
 
-/// [`run`] for `riverpup migrate`.
-pub(crate) fn run_pi(pi: &str, args: &[&str]) -> Result<(bool, String), String> {
-    run(pi, &args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-}
-
 /// Refusals shared by install and uninstall: neither touches a file it cannot
 /// read or an entry that is not ours.
 fn guard(s: &Status) -> Result<(), String> {

@@ -2,9 +2,9 @@
 
 **A lane for every work stream.** Riverpup is a desktop app and CLI for working
 on several branches at once. Use Claude Code, Codex, pi, Kimi Code, or a plain
-shell. The command is `riverpup`. Coming from Worktrees? Riverpup is a
-separate app: `riverpup migrate` copies your Worktrees projects and settings
-into it ([Moving from Worktrees](#moving-from-worktrees)).
+shell. The command is `riverpup`. Coming from Worktrees? It is the same
+app with a new name, and an update carries everything over ([Coming from
+Worktrees](#coming-from-worktrees)).
 
 A **lane** is a git worktree with its own tmux session. Its session, state,
 and plan stay with it while it sits idle and when you switch branches.
@@ -266,32 +266,21 @@ tmux; worktree-only CLI use is available with `new --no-tmux`. Prebuilt binaries
 for macOS + Linux (x86_64/arm64); building from source needs a Rust toolchain.
 Install and sign in to your chosen agent CLI separately.
 
-## Moving from Worktrees
+## Coming from Worktrees
 
-Riverpup is a separate app from Worktrees: it keeps its own folders
-(`~/.config/riverpup`, `~/.cache/riverpup`, `~/.local/share/riverpup`,
-`~/.local/state/riverpup` and the app's `com.riverpup.desktop`), its own
-MCP server (`riverpup`), and it never changes a Worktrees file. To bring a
-Worktrees install over:
+Riverpup is Worktrees with a new name. Update from the app (Settings →
+Version) or with `install.sh`, and there is nothing else to do: projects,
+settings, profiles and their logins, workspaces, ideas, paired devices,
+passkeys and web access are all there.
 
-```sh
-riverpup migrate           # a dry run: what it would copy and change
-riverpup migrate --apply   # quit the Worktrees app first
-```
-
-`--apply` copies your projects, settings, profiles, skills, ideas,
-workspaces, paired devices and the app's server identity, so a paired phone
-keeps working. It replaces Worktrees' MCP server with Riverpup's in Claude,
-Codex and pi through their own `mcp` commands, and leaves alone an entry you
-extended by hand, saying so. It names, and does not edit, the Claude
-permission rules that name `mcp__worktrees__*` tools and any `WORKTREES_*`
-variable in your shell profiles, by file and line: Riverpup reads those as
-their `RIVERPUP_*` names until 1.10.0. Your repositories are not touched.
-Running it again copies only what changed. It ends with the list of what to
-delete once you no longer need Worktrees; it deletes nothing itself.
-
-Each Claude profile signs in again in Riverpup, and workspace chats and idea
-conversations start fresh: Claude keeps those by folder.
+- **Folders.** The first start renames `~/.config/worktrees`,
+  `~/.cache/worktrees` and the app's own folder, and leaves a link at each old
+  path, so an older version opens the same files. `~/.local/share/worktrees`
+  and `~/.local/state/worktrees` keep their names.
+- **The command.** `worktrees` still runs, as the same program as `riverpup`.
+- **MCP.** The server you registered as `worktrees` keeps working, and so do
+  permission rules that name `mcp__worktrees__*`. Settings can rename it.
+- **Variables.** `WORKTREES_*` is read as `RIVERPUP_*` until 1.10.0.
 
 ## Commands
 

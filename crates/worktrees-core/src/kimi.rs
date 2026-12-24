@@ -781,7 +781,7 @@ fn fnv1a(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
 
-/// `$XDG_STATE_HOME/riverpup/kimi-opener/<hash of the place path>`: written
+/// `$XDG_STATE_HOME/worktrees/kimi-opener/<hash of the place path>`: written
 /// by the launch that starts a helper, removed by the helper when it is done.
 pub fn opener_pending_path(wt: &str) -> Option<PathBuf> {
     Some(crate::init::state_dir()?.join("kimi-opener").join(format!("{:016x}", fnv1a(wt.trim_end_matches('/')))))

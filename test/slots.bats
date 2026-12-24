@@ -210,7 +210,7 @@ assert h["place"] == "repo:(main)" and h["cmd"] == "sleep 30" and h["slots"] == 
   # Review of #485, B1: a waiter killed while waiting leaves wait/<pid>.json,
   # and the pid can be reused. Plant one naming THIS shell (alive, older,
   # holding no lock): a free slot must still be taken at once.
-  local d="$HOME/.local/state/riverpup/slots/z/wait"
+  local d="$HOME/.local/state/worktrees/slots/z/wait"
   mkdir -p "$d"
   printf '{"pid":%s,"place":"ghost","cmd":"old gate","since_ms":1,"slots":1}' "$$" > "$d/$$.json"
   run_wt run --slot z --slots 1 --timeout 2 -- echo RAN

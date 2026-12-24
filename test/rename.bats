@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
-# Riverpup's own folders (`worktrees_core::userdirs`). Riverpup is a separate
-# program from Worktrees: it never reads, moves or links Worktrees' folders.
-# Only `riverpup migrate` (test/migrate.bats) reads them, and it copies.
+# Riverpup is Worktrees updated in place (`worktrees_core::userdirs`): the
+# first command gives the config and cache folders their new names and leaves
+# a link at the old ones, which an older build still reads. The data and state
+# folders keep Worktrees' name.
 
 load 'helpers/common'
 
@@ -29,54 +30,125 @@ mcp_main() {
 IDEA_NEW='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"idea_create","arguments":{"title":"A Riverpup idea","text":"New."}}}'
 IDEAS_LS='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ideas_list","arguments":{}}}'
 
-# Worktrees' four folders, as HOME-relative paths.
-OLD_DIRS=(.config/worktrees .cache/worktrees .local/share/worktrees .local/state/worktrees)
+# The folders that move, and the ones that keep Worktrees' name.
+MOVED=(.config .cache)
+KEPT=(.local/share/worktrees .local/state/worktrees)
 
-# Every path and byte under Worktrees' folders, to compare before and after.
-old_tree() {
-  (cd "$HOME" && find "${OLD_DIRS[@]}" -print0 | sort -z | xargs -0 ls -ld | awk '{print $1, $NF}'
-   find "${OLD_DIRS[@]}" -type f -print0 | sort -z | xargs -0 cksum)
-}
-
-@test "a Worktrees install's folders are never read, moved or linked" {
-  seed_old_install
-  local before; before=$(old_tree)
-  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
-  [ "$status" -eq 0 ]
-  ! grep -qF '"oldname"' <<<"$output" || false
-  run_wt -C "$BATS_TEST_TMPDIR" projects add "$REPO"
-  [ "$status" -eq 0 ]
-  run_wt doctor
-  run_wt ls
-  # Writes the data and state folders: an idea, a place (its init hint, the
-  # launch lock), the skill store's listing.
-  mcp_main "$IDEA_NEW"
-  grep -qF '"isError":false' <<<"$output"
-  mcp_main "$IDEAS_LS"
-  grep -qF 'A Riverpup idea' <<<"$output"
-  ! grep -qF 'Old idea' <<<"$output" || false
-  run_wt new feat-x --no-tmux
-  [ "$status" -eq 0 ]
+# Each moved folder is real under the new name, and the old one leads to it.
+assert_moved() {
   local d
-  for d in "${OLD_DIRS[@]}"; do
+  for d in "${MOVED[@]}"; do
+    [ -d "$HOME/$d/riverpup" ]
+    [ ! -L "$HOME/$d/riverpup" ]
+    [ "$(readlink "$HOME/$d/worktrees")" = riverpup ]
+  done
+  for d in "${KEPT[@]}"; do
     [ -d "$HOME/$d" ]
     [ ! -L "$HOME/$d" ]
+    [ ! -e "$HOME/$(dirname "$d")/riverpup" ]
   done
-  [ -f "$HOME/.config/riverpup/projects.json" ]
-  [ ! -L "$HOME/.config/riverpup" ]
-  [ -d "$HOME/.local/share/riverpup/ideas" ]
-  [ ! -L "$HOME/.local/share/riverpup" ]
-  [ "$(old_tree)" = "$before" ]
 }
 
-@test "doctor says a Worktrees install is here and how to migrate it" {
+@test "the first command carries a Worktrees install over, and the old names still reach it" {
   seed_old_install
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  [ "$status" -eq 0 ]
+  grep -qF '"oldname"' <<<"$output"
+  assert_moved
+  grep -qx 'old log line' "$HOME/.cache/riverpup/serve.log"
+  # What an older build opens is the same file, and what it writes is read.
+  grep -qF '"oldname"' "$HOME/.config/worktrees/projects.json"
+  printf 'prefix = "newpfx"\n' > "$HOME/.config/worktrees/config.toml"
+  grep -qx 'prefix = "newpfx"' "$HOME/.config/riverpup/config.toml"
+  # Ideas and skills stay where they were, and are found.
+  mcp_main "$IDEAS_LS"
+  grep -qF 'Old idea' <<<"$output"
+  mcp_main "$IDEA_NEW"
+  grep -qF '"isError":false' <<<"$output"
+  # Run again: nothing more to do, and doctor has nothing to say about it.
   run_wt doctor
-  grep -qF "a Worktrees install is here ($HOME/.config/worktrees)" <<<"$output"
-  grep -qF "riverpup migrate" <<<"$output"
-  rm -rf "${HOME:?}/.config/worktrees"
+  ! grep -qE 'both exist|has not moved|migrate' <<<"$output" || false
+  assert_moved
+}
+
+@test "--version and --help move nothing" {
+  seed_old_install
+  run_wt --version
+  [ "$status" -eq 0 ]
+  run_wt --help
+  [ "$status" -eq 0 ]
+  local d
+  for d in "${MOVED[@]}"; do
+    [ -d "$HOME/$d/worktrees" ]
+    [ ! -L "$HOME/$d/worktrees" ]
+    [ ! -e "$HOME/$d/riverpup" ]
+  done
+}
+
+@test "a move cut off half way is finished by the next command" {
+  seed_old_install
+  ln -s riverpup "$HOME/.config/riverpup"
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  [ "$status" -eq 0 ]
+  grep -qF '"oldname"' <<<"$output"
+  assert_moved
+}
+
+@test "many commands at once make one move" {
+  seed_old_install
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    (cd "$BATS_TEST_TMPDIR" && "$WT_BIN" projects ls --json > "out.$i" 2>&1) &
+  done
+  wait
+  for i in 1 2 3 4 5 6 7 8; do
+    grep -qF '"oldname"' "$BATS_TEST_TMPDIR/out.$i"
+  done
+  assert_moved
+}
+
+@test "a move that fails keeps the old folder in use, and the next command moves it" {
+  seed_old_install
+  chmod 555 "$HOME/.config"
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  chmod 755 "$HOME/.config"
+  [ "$status" -eq 0 ]
+  grep -qF '"oldname"' <<<"$output"
+  [ ! -L "$HOME/.config/worktrees" ]
+  [ ! -e "$HOME/.config/riverpup" ]
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  grep -qF '"oldname"' <<<"$output"
+  assert_moved
+}
+
+@test "both folders in use: the new one is read, the old one left alone and named" {
+  seed_old_install
+  mkdir -p "$HOME/.config/riverpup"
+  printf '{"projects":[{"root":"%s","name":"newname"}]}\n' "$REPO" > "$HOME/.config/riverpup/projects.json"
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  [ "$status" -eq 0 ]
+  grep -qF '"newname"' <<<"$output"
+  ! grep -qF '"oldname"' <<<"$output" || false
+  [ ! -L "$HOME/.config/worktrees" ]
+  grep -qF '"oldname"' "$HOME/.config/worktrees/projects.json"
   run_wt doctor
-  ! grep -qF "Worktrees install" <<<"$output" || false
+  grep -qF "$HOME/.config/worktrees and $HOME/.config/riverpup both exist" <<<"$output"
+}
+
+@test "an XDG_CONFIG_HOME install moves there, beside the old name" {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
+  mkdir -p "$XDG_CONFIG_HOME/worktrees"
+  printf '{"projects":[{"root":"%s","name":"xdgname"}]}\n' "$REPO" > "$XDG_CONFIG_HOME/worktrees/projects.json"
+  run_wt -C "$BATS_TEST_TMPDIR" projects ls --json
+  [ "$status" -eq 0 ]
+  grep -qF '"xdgname"' <<<"$output"
+  [ "$(readlink "$XDG_CONFIG_HOME/worktrees")" = riverpup ]
+  [ ! -e "$HOME/.config/riverpup" ]
+}
+
+@test "there is no migrate command to run" {
+  run_wt --help
+  ! grep -qE '^ *riverpup migrate' <<<"$output" || false
 }
 
 @test "a fresh install writes only the new names" {
@@ -88,9 +160,9 @@ old_tree() {
   [ "$status" -eq 0 ]
   [ -f "$HOME/.config/riverpup/projects.json" ]
   local d
-  for d in "${OLD_DIRS[@]}"; do
-    [ ! -e "$HOME/$d" ]
-    [ ! -L "$HOME/$d" ]
+  for d in "${MOVED[@]}"; do
+    [ ! -e "$HOME/$d/worktrees" ]
+    [ ! -L "$HOME/$d/worktrees" ]
   done
 }
 

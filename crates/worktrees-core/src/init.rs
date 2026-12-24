@@ -1019,7 +1019,7 @@ pub fn write_config(main_root: &Path, text: &str) -> std::io::Result<PathBuf> {
 // §9 flags that "once" has no single home and says to decide explicitly. The
 // decision, for the CLI:
 //
-//   $XDG_STATE_HOME/riverpup/init-hints/<hash of canonical repo path>
+//   $XDG_STATE_HOME/worktrees/init-hints/<hash of canonical repo path>
 //
 // Three properties, each of which rules out the alternatives:
 //
@@ -1040,7 +1040,7 @@ pub fn write_config(main_root: &Path, text: &str) -> std::io::Result<PathBuf> {
 // in-process shares THIS marker, because it shares this code; only the app's own
 // banner needs the second store.
 
-/// `$XDG_STATE_HOME/riverpup` (or `~/.local/state/riverpup`). State, not config:
+/// `$XDG_STATE_HOME/worktrees` (or `~/.local/state/worktrees`). State, not config:
 /// this is machine-generated and safely deletable, unlike `~/.config/riverpup`.
 pub(crate) fn state_dir() -> Option<PathBuf> {
     crate::userdirs::state_root()

@@ -6,29 +6,40 @@
 //! - cache: `~/.cache/riverpup`: serve's log, the inbox, the usage probes'
 //!   working folders, the plan hook, installer staging and auto-clean's kept
 //!   plans;
-//! - data: `$XDG_DATA_HOME/riverpup` (or `~/.local/share/riverpup`): each
+//! - data: `$XDG_DATA_HOME/worktrees` (or `~/.local/share/worktrees`): each
 //!   profile's Claude config folder, the skill store, ideas, workspaces and
 //!   the agent guidance files;
-//! - state: `$XDG_STATE_HOME/riverpup` (or `~/.local/state/riverpup`): init
+//! - state: `$XDG_STATE_HOME/worktrees` (or `~/.local/state/worktrees`): init
 //!   hints, pending prompts, lane finishes, slots and the launch lock.
 //!
 //! The app's own folder (`~/Library/Application Support/<identifier>`) is
 //! the api crate's (`hostenv`).
 //!
-//! Riverpup is a program of its own, not a newer Worktrees: it starts in
-//! these folders and never reads, moves or links Worktrees' (`…/worktrees`).
-//! Only `riverpup migrate` reads those, and it copies
-//! ([`worktrees_install`] names where they are;
-//! proposals/riverpup-standalone.md).
+//! Riverpup is Worktrees updated in place (the owner, 2026-12-24), so config
+//! and cache are what `…/worktrees` was. [`adopt_legacy`] gives each its new
+//! name and leaves a link at the old one ([`crate::dirmove`]), once per
+//! process, from the entry points: the CLI's `main` (every command but
+//! `--help` and `--version`, probes an older app and the build scripts run
+//! under the user's own `HOME`) and the app. Every reader goes through
+//! [`config_root`] and [`cache_root`], which decide by what is on disk and
+//! change nothing, so a process whose move failed still reads the one folder
+//! there is.
+//!
+//! **Data and state keep Worktrees' name for good.** A profile's
+//! `CLAUDE_CONFIG_DIR` is a path under the data folder, and Claude keys that
+//! profile's login on the path: under another name every profile would be
+//! signed out.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-/// The folders' name.
+use crate::dirmove::{adopt, Adopted};
+
+/// The config and cache folders' name.
 pub const NAME: &str = "riverpup";
 
-/// Worktrees' name for the same folders. Read only by `riverpup migrate`;
-/// `doctor` only asks whether one is there.
-pub const WORKTREES_NAME: &str = "worktrees";
+/// Their name before Riverpup, and still the data and state folders'.
+pub const LEGACY_NAME: &str = "worktrees";
 
 /// `$XDG_CONFIG_HOME`, or `~/.config`.
 pub fn config_base() -> PathBuf {
@@ -64,52 +75,87 @@ pub fn state_base() -> Option<PathBuf> {
 
 /// The user's data folder.
 pub fn data_root() -> PathBuf {
-    data_base().join(NAME)
+    data_base().join(LEGACY_NAME)
 }
 
 /// The user's state folder. `None` when neither `$XDG_STATE_HOME` nor
 /// `$HOME` is set.
 pub fn state_root() -> Option<PathBuf> {
-    state_base().map(|b| b.join(NAME))
+    state_base().map(|b| b.join(LEGACY_NAME))
+}
+
+/// `base/riverpup`, or `base/worktrees` while that is the one there is
+/// ([`crate::dirmove::pick`]).
+pub fn pick(base: &Path) -> PathBuf {
+    crate::dirmove::pick(&base.join(LEGACY_NAME), &base.join(NAME))
 }
 
 /// The user's config folder.
 pub fn config_root() -> PathBuf {
-    config_base().join(NAME)
+    pick(&config_base())
 }
 
 /// The user's cache folder. `None` when `$HOME` is unset or not absolute.
 pub fn cache_root() -> Option<PathBuf> {
-    cache_base().map(|b| b.join(NAME))
+    cache_base().map(|b| pick(&b))
 }
 
-/// Worktrees' config folder, when there is one: a Worktrees install on this
-/// account. Asked by `doctor` (whether it is there) and read by `riverpup
-/// migrate`; nothing else looks.
-pub fn worktrees_install() -> Option<PathBuf> {
-    let dir = config_base().join(WORKTREES_NAME);
-    std::fs::symlink_metadata(&dir).is_ok().then_some(dir)
-}
-
-/// The record `riverpup migrate --apply` keeps in the config folder: what it
-/// copied, with each file's hash, so a second run can tell Worktrees' newer
-/// copy from a change made in Riverpup since.
-pub const MIGRATION_RECORD: &str = "migrated-from-worktrees.json";
-
-/// Whether `riverpup migrate --apply` has run on this account.
-pub fn migrated() -> bool {
-    config_root().join(MIGRATION_RECORD).is_file()
-}
-
-/// What `doctor` says about a Worktrees install on this account, or `None`.
-/// `migrated` is whether `riverpup migrate --apply` has run here.
-pub fn worktrees_install_line(migrated: bool) -> Option<String> {
-    let dir = worktrees_install()?;
-    let d = dir.display();
-    Some(if migrated {
-        format!("a Worktrees install is still here ({d}). Riverpup does not use it. `riverpup migrate` lists what to delete once you no longer need Worktrees")
+/// What `doctor` says about a folder still real under its old name at `base`:
+/// beside the new one, which is the one in use, or alone because the move has
+/// not happened. `None` once it is a link, or gone.
+pub fn leftover_in(base: &Path) -> Option<String> {
+    let (old, new) = (base.join(LEGACY_NAME), base.join(NAME));
+    if !std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
+        return None;
+    }
+    let (o, n) = (old.display(), new.display());
+    Some(if new.exists() {
+        format!("{o} and {n} both exist: {n} is in use and {o} is not read. Move what you need from it, then remove it")
     } else {
-        format!("a Worktrees install is here ({d}). Riverpup does not use it: `riverpup migrate` shows what it would copy into Riverpup, and `riverpup migrate --apply` copies it")
+        format!("{o} has not moved to {n}, so it is still the one in use and nothing is lost. The next command tries again; if this stays, check that its parent folder is writable")
+    })
+}
+
+/// What `doctor` says about a data or state folder under Riverpup's name: a
+/// test build of 1.0, for a while a program of its own, wrote there and
+/// nothing reads it.
+fn unread_in(base: &Path) -> Option<String> {
+    let (old, new) = (base.join(LEGACY_NAME), base.join(NAME));
+    new.is_dir().then(|| format!("{} is from a test build of Riverpup and is not read: {} is in use", new.display(), old.display()))
+}
+
+/// [`leftover_in`] for the config and cache folders, and [`unread_in`] for
+/// the data and state ones.
+pub fn leftovers() -> Vec<String> {
+    let moving = [Some(config_base()), cache_base()].into_iter().flatten().filter_map(|b| leftover_in(&b));
+    let kept = [Some(data_base()), state_base()].into_iter().flatten().filter_map(|b| unread_in(&b));
+    moving.chain(kept).collect()
+}
+
+/// One line for a log about a folder this process moved, or could not.
+pub struct Moved {
+    /// `info` for a clean move, `error` for a failed one, `warn` otherwise.
+    pub level: &'static str,
+    pub line: String,
+}
+
+static ADOPTED: OnceLock<Vec<Moved>> = OnceLock::new();
+
+/// Give the config and cache folders their new names, leaving links at the
+/// old ones, once per process; later calls return the first call's lines, so
+/// an entry point can log them once its log is up.
+pub fn adopt_legacy() -> &'static [Moved] {
+    ADOPTED.get_or_init(|| {
+        let bases = [Some(("config", config_base())), cache_base().map(|b| ("cache", b))];
+        let mut out = Vec::new();
+        for (what, base) in bases.into_iter().flatten() {
+            let (old, new) = (base.join(LEGACY_NAME), base.join(NAME));
+            let got: Adopted = adopt(&old, &new);
+            if let Some(line) = got.line(&old, &new) {
+                out.push(Moved { level: got.level(), line: format!("{what} dir: {line}") });
+            }
+        }
+        out
     })
 }
 
@@ -117,12 +163,49 @@ pub fn worktrees_install_line(migrated: bool) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_folders_are_riverpups_and_worktrees_is_only_named() {
-        assert_eq!(config_root().file_name().unwrap(), NAME);
-        if let Some(c) = cache_root() {
-            assert_eq!(c.file_name().unwrap(), NAME);
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
         }
-        assert_ne!(NAME, WORKTREES_NAME);
+    }
+    fn tmp() -> Tmp {
+        let d = std::env::temp_dir().join(format!("wt-userdirs-{}-{}", std::process::id(), crate::fsx::random_u64()));
+        std::fs::create_dir_all(&d).unwrap();
+        Tmp(std::fs::canonicalize(&d).unwrap())
+    }
+
+    /// Claude keys a profile's login on this path (the module doc).
+    #[test]
+    fn data_and_state_keep_the_name_logins_are_kept_under() {
+        assert_eq!(data_root().file_name().unwrap(), "worktrees");
+        if let Some(s) = state_root() {
+            assert_eq!(s.file_name().unwrap(), "worktrees");
+        }
+    }
+
+    #[test]
+    fn doctor_names_an_old_folder_only_while_it_is_a_real_one() {
+        let t = tmp();
+        let (old, new) = (t.0.join(LEGACY_NAME), t.0.join(NAME));
+        assert_eq!(leftover_in(&t.0), None, "a fresh install");
+        std::fs::create_dir(&old).unwrap();
+        let alone = leftover_in(&t.0).expect("not moved yet");
+        assert!(alone.contains("has not moved") && alone.contains("nothing is lost"), "{alone}");
+        assert!(matches!(adopt(&old, &new), Adopted::Moved { link: true, .. }));
+        assert_eq!(leftover_in(&t.0), None, "moved and linked: nothing to say");
+        std::fs::remove_file(&old).unwrap();
+        std::fs::create_dir(&old).unwrap();
+        let both = leftover_in(&t.0).expect("both are folders");
+        assert!(both.contains("both exist") && both.contains("is not read"), "{both}");
+    }
+
+    #[test]
+    fn a_test_builds_data_folder_is_named_as_unread() {
+        let t = tmp();
+        std::fs::create_dir(t.0.join(LEGACY_NAME)).unwrap();
+        assert_eq!(unread_in(&t.0), None);
+        std::fs::create_dir(t.0.join(NAME)).unwrap();
+        assert!(unread_in(&t.0).unwrap().contains("is not read"));
     }
 }

@@ -3,7 +3,7 @@
 //! Skills a user installs here can be enabled per AI profile; the materializer
 //! symlinks them into `<profile dir>/skills/`. Same config/data split as
 //! profiles: the MANIFEST is `~/.config/riverpup/skills.json`, the CONTENT is
-//! `$XDG_DATA_HOME/riverpup/skills/<name>/`.
+//! `$XDG_DATA_HOME/worktrees/skills/<name>/`.
 //!
 //! ⚠ A SKILL IS INSTRUCTIONS THE MODEL READS, NOT INERT DATA.
 //!
@@ -50,7 +50,7 @@ const MAX_DEPTH: usize = 16;
 pub struct StorePaths {
     /// `~/.config/riverpup/skills.json` — declarations.
     pub manifest: PathBuf,
-    /// `$XDG_DATA_HOME/riverpup/skills` — content.
+    /// `$XDG_DATA_HOME/worktrees/skills` — content.
     pub root: PathBuf,
 }
 
@@ -78,7 +78,7 @@ pub fn manifest_path() -> PathBuf {
     StorePaths::real().manifest
 }
 
-/// `$XDG_DATA_HOME/riverpup/skills` — the content.
+/// `$XDG_DATA_HOME/worktrees/skills` — the content.
 pub fn store_root() -> PathBuf {
     StorePaths::real().root
 }

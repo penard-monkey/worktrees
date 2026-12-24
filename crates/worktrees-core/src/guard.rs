@@ -640,7 +640,7 @@ pub fn with_limit(text: &str, key: &LimitKey, n: Option<u32>) -> Result<String, 
 }
 
 /// The machine-wide launch lock: an exclusive flock on
-/// `$XDG_STATE_HOME/riverpup/launch.lock`, held by the caller from the count
+/// `$XDG_STATE_HOME/worktrees/launch.lock`, held by the caller from the count
 /// that decides until its session exists — never across a network probe.
 /// `on_wait` is told when another launch holds it, so a stuck holder is not
 /// a silent stall for every launch on the machine. `None` when there is no

@@ -111,32 +111,63 @@ pub fn fixup_gui_locale() {
 /// (this config dir, the log dir) as an application.
 pub const APP_IDENT: &str = "com.riverpup.desktop";
 
-/// Worktrees' identifier: a separate app, whose config dir Riverpup never
-/// reads except in `riverpup migrate`, which copies from it
-/// ([`worktrees_config_dir`]).
-pub const WORKTREES_APP_IDENT: &str = "net.casadelvalle.worktrees";
+/// The identifier every release before Riverpup's carried. Its config dir is
+/// moved to [`APP_IDENT`]'s and linked to it on the first start
+/// ([`adopt_legacy_config_dir`]); a build still running as it (one gone back
+/// to, or an old serve) reaches the moved files through that link.
+pub const LEGACY_APP_IDENT: &str = "net.casadelvalle.worktrees";
 
 /// Where the desktop app keeps `ui-state.json`, `projects.json` and now
 /// `serve.json`: what Tauri's `app_config_dir()` answers, computed without
 /// Tauri. Tauri is `dirs::config_dir().join(identifier)`, which is
 /// `~/Library/Application Support/<id>` on macOS and `$XDG_CONFIG_HOME/<id>`
 /// (falling back to `~/.config/<id>`) on Linux; an empty or relative
-/// `XDG_CONFIG_HOME` is ignored the way `dirs` ignores it.
+/// `XDG_CONFIG_HOME` is ignored the way `dirs` ignores it. The dir of the
+/// identifier before Riverpup's is the answer while that is the one there is:
+/// nothing has moved it yet, or the move failed.
 pub fn default_config_dir() -> PathBuf {
+    let base = config_dir_base();
+    worktrees_core::dirmove::pick(&base.join(LEGACY_APP_IDENT), &base.join(APP_IDENT))
+}
+
+/// Where app config dirs live: what `dirs::config_dir()` answers.
+fn config_dir_base() -> PathBuf {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support").join(APP_IDENT);
+        return home.join("Library/Application Support");
     }
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
-    xdg.unwrap_or_else(|| home.join(".config")).join(APP_IDENT)
+    xdg.unwrap_or_else(|| home.join(".config"))
 }
 
-/// Worktrees' app config dir: [`default_config_dir`]'s rule with
-/// [`WORKTREES_APP_IDENT`]. Read only by `riverpup migrate`.
-pub fn worktrees_config_dir() -> PathBuf {
-    default_config_dir().with_file_name(WORKTREES_APP_IDENT)
+/// Move the config dir of the identifier before Riverpup's to [`APP_IDENT`]'s
+/// and link the old path to it (`dirmove`), when `dir` is the real app's under
+/// either name. A sandbox's or a test's config dir has another name and is
+/// never touched. Returns the dir to use, which is `dir` unless the real app's
+/// has just moved or could not. Called by each entry point that owns the dir
+/// before its first read (the app shim, `serve`, its console clients,
+/// `remote`), never by a library function a test reaches. What it did is
+/// logged once.
+///
+/// Everything in the dir goes with it: settings, `serve.json` and its lock,
+/// the server identity a paired device pins, `devices.json`, the passkeys, web
+/// access and Remote MCP files, the audit log with its chain,
+/// `remote-hosts.json` and its keys, the dock's scrollback.
+pub fn adopt_legacy_config_dir(dir: &Path) -> PathBuf {
+    let (Some(name), Some(parent)) = (dir.file_name(), dir.parent()) else {
+        return dir.to_path_buf();
+    };
+    if name != APP_IDENT && name != LEGACY_APP_IDENT {
+        return dir.to_path_buf();
+    }
+    let (legacy, new) = (parent.join(LEGACY_APP_IDENT), parent.join(APP_IDENT));
+    let got = worktrees_core::dirmove::adopt(&legacy, &new);
+    if let Some(line) = got.line(&legacy, &new) {
+        applog(got.level(), &format!("config dir: {line}"));
+    }
+    worktrees_core::dirmove::pick(&legacy, &new)
 }
 
 #[cfg(test)]
@@ -144,11 +175,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn worktrees_app_dir_sits_beside_riverpups() {
-        let (ours, theirs) = (default_config_dir(), worktrees_config_dir());
-        assert_eq!(ours.parent(), theirs.parent());
-        assert_eq!(theirs.file_name().unwrap(), WORKTREES_APP_IDENT);
-        assert_ne!(APP_IDENT, WORKTREES_APP_IDENT);
+    fn only_the_real_apps_config_dir_takes_over_the_old_one() {
+        let base = std::env::temp_dir().join(format!("wt-hostenv-adopt-{}-{}", std::process::id(), worktrees_core::fsx::random_u64()));
+        std::fs::create_dir_all(&base).unwrap();
+        let support = std::fs::canonicalize(&base).unwrap();
+        let (old, new) = (support.join(LEGACY_APP_IDENT), support.join(APP_IDENT));
+        std::fs::create_dir_all(old.join("term-history")).unwrap();
+        std::fs::write(old.join("devices.json"), "{\"devices\":[]}").unwrap();
+        // A sandbox's dir is another name: nothing moves, even beside an old one.
+        let sbx = support.join(format!("{APP_IDENT}.sbx"));
+        std::fs::create_dir_all(support.join(format!("{LEGACY_APP_IDENT}.sbx"))).unwrap();
+        assert_eq!(adopt_legacy_config_dir(&sbx), sbx);
+        assert!(support.join(format!("{LEGACY_APP_IDENT}.sbx")).is_dir() && !sbx.exists());
+        // The real app's takes the old one, named either way, and the old name
+        // leads to it.
+        assert_eq!(adopt_legacy_config_dir(&old), new);
+        assert_eq!(std::fs::read_to_string(new.join("devices.json")).unwrap(), "{\"devices\":[]}");
+        assert!(new.join("term-history").is_dir());
+        assert_eq!(std::fs::read_link(&old).unwrap(), PathBuf::from(APP_IDENT));
+        assert_eq!(adopt_legacy_config_dir(&new), new);
+        let _ = std::fs::remove_dir_all(&support);
     }
 
     /// The bundler names the app's config dir from tauri.conf.json; serve and

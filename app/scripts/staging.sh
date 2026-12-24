@@ -31,7 +31,7 @@ set -euo pipefail
 
 LABEL_BASE="com.riverpup.desktop.staging"
 # The label this agent had before Riverpup. --watch and --unwatch take the
-# branch's old agent down too, and `riverpup migrate` names any left over.
+# branch's old agent down too.
 OLD_LABEL_BASE="net.casadelvalle.worktrees.staging"
 # Lock, log and build marker. RIVERPUP_STAGING_CACHE (or WORKTREES_STAGING_CACHE, until 1.10.0) moves them (a test
 # must not write into the real one); the agent is handed the same value.
