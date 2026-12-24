@@ -17,6 +17,7 @@ import { ConfirmDialog } from "./remoteui";
 import { GrantNote } from "./GrantNote";
 import { Qr, clock } from "./PairWindow";
 import { enrollView, otherPort, parsePort, portTaken } from "./webenroll";
+import { api, isWebEdition } from "./webdoor";
 import "./RemoteAccess.css";
 
 export type WebStatus = {
@@ -286,5 +287,29 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
         </ConfirmDialog>
       )}
     </>
+  );
+}
+
+/** "This browser", drawn only in the web edition: end this browser's own
+ *  session. Turning web access off or signing everyone out is the host's. */
+export function WebSessionSection({ onReport }: { onReport: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!isWebEdition()) return null;
+  const out = async () => {
+    setBusy(true);
+    try {
+      await api("signout");
+      window.location.reload();
+    } catch (e) {
+      setBusy(false);
+      onReport(`Could not sign out: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  return (
+    <section className="setting ra" data-testid="web-session">
+      <label>This browser</label>
+      <div className="ra-line">Signed in with a passkey to {window.location.host}. It is signed out after 12 hours, or one hour unused.</div>
+      <div className="ver-actions"><button className="ctrl sm" disabled={busy} data-testid="web-signout" onClick={() => void out()}>Sign out</button></div>
+    </section>
   );
 }

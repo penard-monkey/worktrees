@@ -206,6 +206,8 @@ export type SectionDef = {
   /** It asks the app's own process (the shim), so a browser never draws it
    *  (`VisCtx.shim`). */
   needsShim?: true;
+  /** Only a browser window has it (the web edition's own session). */
+  needsBrowser?: true;
 };
 
 export const SECTIONS: readonly SectionDef[] = [
@@ -303,6 +305,7 @@ export const SECTIONS: readonly SectionDef[] = [
   // ── Projects
   { id: "planning", page: "projects", tier: "beginner", label: "Planning", keywords: ["plan files", "planning with files", "task plan", "planning profile"], host: ["planning_default"], write: "set_planning_default" },
   // ── Remote
+  { id: "web-session", page: "remote", tier: "beginner", label: "This browser", keywords: ["sign out", "log out", "passkey", "session"], scope: "window", needsBrowser: true },
   // The guest's paste (group chat start design S4, F5): out of "This window
   // drives", whose words are about driving another engine. Drawn in every
   // mode and with the beta off too, so a guest who follows the host's words
@@ -445,7 +448,7 @@ export function sectionChanged(sec: SectionDef, ctx: Pick<VisCtx, "settings" | "
 /** Whether `sec` applies here at all (a remote window, the theme). A section
  *  that does not apply is neither drawn nor counted as hidden. */
 export const sectionApplies = (sec: SectionDef, ctx: Pick<VisCtx, "settings" | "onHost" | "groupChat" | "shim">) =>
-  !(sec.localOnly && !ctx.onHost) && !(sec.needsShim && ctx.shim === false) && !(sec.applies && !sec.applies(ctx.settings, ctx));
+  !(sec.localOnly && !ctx.onHost) && !(sec.needsShim && ctx.shim === false) && !(sec.needsBrowser && ctx.shim !== false) && !(sec.applies && !sec.applies(ctx.settings, ctx));
 
 export function sectionWhy(sec: SectionDef, ctx: VisCtx): Why | null {
   if (!sectionApplies(sec, ctx)) return null;

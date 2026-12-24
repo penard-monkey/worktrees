@@ -1,5 +1,5 @@
 // The web edition's own page (webdoor.ts: sign in, make a passkey), which is
-// drawn before the app and its stylesheet load.
+// drawn before the app and its stylesheet load, and the browser's sign out.
 //
 //   node app/scripts/webdoor-check.mjs        # non-zero on failure
 //
@@ -37,4 +37,8 @@ const css = /const CARD_CSS = `([^`]*)`/.exec(src)?.[1] ?? "";
 ok(/\.web-card \{[^}]*font: 16px/.test(css) && /\.web-card input, \.web-card button \{[^}]*min-height: 44px[^}]*font: inherit/.test(css), "the card's fields and buttons are 16px and 44px high");
 ok(/color-scheme: light dark/.test(css), "the card follows the device's light or dark");
 
+const panel = read("WebAccessPanel.tsx");
+const map = read("settingsMap.ts");
+ok(/await api\("signout"\);\s*window\.location\.reload\(\);/.test(panel), "Sign out ends this browser's session and returns to the card");
+ok(/id: "web-session", page: "remote", tier: "beginner",[^\n]*needsBrowser: true/.test(map), "This browser is on Remote in every mode, in a browser only");
 process.exit(bad ? 1 : 0);
