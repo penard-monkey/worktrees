@@ -236,7 +236,8 @@ html[data-places-side="right"] .rail-group .rail-icon.active::before { left: aut
 /* app-level error toast — the nav can be hidden, errors can't be */
 .err-float {
   position: fixed; left: 50%; top: var(--float-top); transform: translateX(-50%);
-  z-index: 80; max-width: min(440px, calc(100vw - 2 * var(--s3))); margin: 0; cursor: pointer;
+  /* above every scrim (100, stacked 110): a sheet's own report is said here */
+  z-index: 120; max-width: min(440px, calc(100vw - 2 * var(--s3))); margin: 0; cursor: pointer;
   background: color-mix(in srgb, var(--danger) 14%, var(--bg-panel));
   box-shadow: var(--shadow-float);
   animation: pop var(--dur-slow) var(--ease);
@@ -1434,7 +1435,7 @@ body.dragging .menu-catch { pointer-events: none; }
    holds it. */
 .float-stack {
   position: fixed; left: 50%; top: var(--float-top); transform: translateX(-50%);
-  z-index: 80; display: flex; flex-direction: column; gap: var(--s2);
+  z-index: 120; display: flex; flex-direction: column; gap: var(--s2);
   align-items: center; max-width: calc(100vw - 2 * var(--s3));
 }
 .float-stack .err-float { position: static; transform: none; }
@@ -2651,7 +2652,7 @@ body.dragging .menu-catch { pointer-events: none; }
 .home-tag { color: var(--txt-dim); font-size: var(--fs-body); }
 /* Two ways in, weighted: opening a project is the primary act, importing from
    the hub is the one a machine set up an hour ago needs — present, secondary. */
-.home-actions { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s5); }
+.home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s5); }
 .home-open { margin-bottom: 0; }
 .home-import { color: var(--txt-dim); }
 .home-import:hover { color: var(--txt-hi); }
@@ -3153,6 +3154,15 @@ body.dragging .menu-catch { pointer-events: none; }
    session started before the profile was last edited — restarting applies it.
    Scoped to rules/model/MCP: skills are symlinked, so they already reached it. */
 .profile-badge { color: var(--txt-dim); }
+/* Settings → Profiles' list: name, identifier, tags, and the row's own Delete
+   at the right edge. The name is the only part that shrinks. */
+.profile-row { display: flex; align-items: center; gap: var(--s2); padding: 1px 0; }
+.profile-row .settings-cat { width: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-row .upd-tag { margin-left: 0; flex: none; }
+/* "signs in on first launch" is a fact, not a state to act on: no accent, no warning. */
+.profile-row .upd-tag.quiet { color: var(--txt-dim); background: color-mix(in srgb, var(--txt-dim) 14%, transparent); }
+.profile-id { flex: none; color: var(--txt-dim); font-size: var(--fs-meta); }
+.profile-row-del { flex: none; margin-left: auto; }
 .profile-badge.stale { color: var(--warn); }
 /* Provenance (Server Edition Phase 2, §7.3, §7.5). Words in a text token, hue
    in the dot only: --warn as text on a tint fails contrast in the light
@@ -4453,3 +4463,34 @@ html[data-guides="off"] .lane-rails { display: none; }
 .row-popped { color: var(--txt-dim); }
 /* The card main shows while its selection is out. */
 .popped-acts { display: flex; gap: var(--s2); justify-content: center; margin-top: var(--s3); }
+
+/* ── a phone's browser (the web edition) ──
+   Safari zooms the page to a focused field under 16px, and leaves it zoomed.
+   `!important` because every field sets its own size; `pointer: coarse` is a
+   finger, so no desktop window changes. xterm's hidden textarea is one of
+   them: tapping the terminal focuses it. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select,
+  [contenteditable="true"] { font-size: 16px !important; }
+}
+/* Home at a phone's width: a place's name and Enter are the first line, and
+   its project, state, draft and age go under them. */
+@media (max-width: 599px) {
+  .resume-row { flex-wrap: wrap; row-gap: 0; }
+  .rr-name { flex: 1 1 40%; }
+  .rr-proj, .rr-life, .rr-draft, .rr-age { order: 1; }
+}
+/* Settings at a phone's width: the header wraps, so Advanced and Expert are
+   not cut off, the keyboard hints go, and the page list sits above the page
+   instead of taking half its width. */
+@media (max-width: 599px) {
+  .settings-modal .settings-h { flex-wrap: wrap; row-gap: var(--s3); padding: var(--s3); }
+  .settings-modal .settings-h .kbd { display: none; }
+  .settings-modal .settings-mode { order: 1; margin-right: 0; }
+  .settings-modal .settings-split { flex-direction: column; }
+  .settings-modal .settings-cats { flex: 0 0 auto; max-height: 30%; border-right: 0; border-bottom: 1px solid var(--line); }
+  /* A profile's identifier and tags take a second line, so its name is
+     readable and its Delete is on screen. */
+  .settings-modal .profile-row { flex-wrap: wrap; }
+  .settings-modal .settings-body .seg button { padding-inline: var(--s2); }
+}

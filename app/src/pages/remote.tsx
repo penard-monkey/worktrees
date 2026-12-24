@@ -8,7 +8,7 @@ import { HostsPanel } from "../HostsPanel";
 import { JoinHostSection } from "../JoinHost";
 import { groupChatBeta } from "../beta";
 import { RemoteAccessSection } from "../RemoteAccessPanel";
-import { WebAccessSection } from "../WebAccessPanel";
+import { WebAccessSection, WebSessionSection } from "../WebAccessPanel";
 import { RemoteMcpSection } from "../RemoteMcpPanel";
 import { DevicesSection } from "../DevicesPanel";
 import { GuestsSection } from "../GuestsPanel";
@@ -21,6 +21,9 @@ export function RemotePage() {
   const listenerProblem = r.status?.state === "unreadable" || r.status?.state === "error" || r.status?.state === "paused"
     || r.alerts.some((a) => a.cat === "remote");
   return <Page page="remote">
+    <Sec id="web-session">
+      <WebSessionSection onReport={onReport} />
+    </Sec>
     <Sec id="join-host">
       <JoinHostSection groupChat={groupChatBeta(settings)} onReport={onReport} onOpenBeta={() => goto("general", "beta")} />
     </Sec>

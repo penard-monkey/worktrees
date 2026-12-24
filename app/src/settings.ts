@@ -896,11 +896,17 @@ export type Fit = { navShown: boolean; navW: number; dockShown: boolean; dockW: 
  * alone does not have. */
 export const MAIN_TIGHT = 560;
 
+/** Under this window width a pinned sidebar is drawn as the overlay instead of
+ * a column: beside it a phone's page left the chat 82px. Below any width the
+ * desktop window can take (900px minimum) short of 150% zoom. `nav_pinned` is
+ * intent and is not rewritten, so the host's own window keeps its column. */
+export const NAV_COLUMN_MIN = 600;
+
 export function fitLayout(s: Settings, dockEligible: boolean, w = viewport()): Fit {
   const railsW = railsWidth(s);
   // Only a PINNED sidebar is a column. Unpinned it is an overlay App draws
   // over the terminal, so it owns no track and takes no width from anything.
-  const navShown = s.nav_pinned;
+  const navShown = s.nav_pinned && w >= NAV_COLUMN_MIN;
   let dockShown = s.dock_open && dockEligible;
   // reserve the dock's floor while sizing the nav, so the two can't both win
   let navW = navShown ? clampNav(s.nav_width, dockShown ? DOCK_MIN : 0, w, railsW) : 0;

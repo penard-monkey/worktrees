@@ -43,9 +43,9 @@ tmux. The repository's own AGENTS.md / CLAUDE.md wins on repo-specific rules
   --no-attach` (`riverpup open <slug> --ai … --no-attach` for a lane that
   exists). Always pass `--no-attach`: the lane belongs to the other agent, and
   attaching would take over your own terminal. `provider` picks
-  the agent (claude, codex, pi) and `model` its model; pi's is
-  `<host>/<id>`, for example `lm-studio/qwen3-coder-next`. The worker starts in a single
-  tmux pane.
+  the agent (claude, codex, pi, kimi) and `model` its model; pi's is
+  `<host>/<id>`, for example `lm-studio/qwen3-coder-next`. The worker opens as
+  one pane, the agent's, which is what an agent needs.
 - A `brief` is written to `.planning/brief.md` in the new lane and the agent
   is started on it. The brief is the whole handover: goal, deliverable, rules,
   and when to stop. It is never passed on a command line.

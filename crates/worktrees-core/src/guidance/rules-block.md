@@ -17,9 +17,9 @@ it). Without Riverpup installed, ignore this section.
   type an agent command into a pane.
 - **Which tool:** `list_places` (every lane) · `place_status` (one lane: is
   its agent busy, what is its plan) · `report` / `messages` / `wait` (talk
-  between lanes, wait for an agent to go idle) · `send` (type into a Codex or
-  pi pane; check it is not mid-input first) · `show_doc` (open a file for the
-  user) · `set_note` / `set_lifecycle` · `remove_worktree` (needs `confirm`).
+  between lanes, wait for an agent to go idle) · `send` (type into a Codex,
+  pi or kimi pane; check it is not mid-input first) · `show_doc` (open a file
+  for the user) · `set_note` / `set_lifecycle` · `remove_worktree` (needs `confirm`).
   Claude sessions can also `SendMessage` the lane's tmux session name.
 - **A lane with a running agent belongs to that agent.** Do not edit its
   tree; message it.

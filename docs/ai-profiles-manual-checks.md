@@ -96,7 +96,7 @@ stay separate regardless, which is the part that would actually have hurt.)
       reply MARKER-7734").
 - [ ] Open a lane in the app. First launch shows `Not logged in · Run /login`
       — **this is expected**, and the UI should have tagged the profile
-      "needs sign-in" beforehand. Sign in once.
+      "signs in on first launch" beforehand. Sign in once.
 - [ ] Ask for the marker. It comes back → `--append-system-prompt-file` applied.
 - [ ] `/context` → the rules are in the system prompt, not the message history.
 - [ ] `/clear`, ask again → still applied.

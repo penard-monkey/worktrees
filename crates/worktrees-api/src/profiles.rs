@@ -12,7 +12,11 @@
 
 use std::path::Path;
 
-pub fn profiles_info(repo: String) -> Result<serde_json::Value, String> {
+/// `repo` is optional, as its serve row declares: Settings asks with none
+/// when it opens, and a `String` here failed that call ("invalid args
+/// `repo`"), so the sheet never learnt that profiles exist.
+pub fn profiles_info(repo: Option<String>) -> Result<serde_json::Value, String> {
+    let repo = repo.unwrap_or_default();
     // Filesystem probes per profile (`ever_launched`) live here rather than in
     // `snapshot`, because this is called on sheet-open and that is on the 3s poll.
     serde_json::to_value(worktrees_core::profile::info_for(&repo)).map_err(|e| e.to_string())
