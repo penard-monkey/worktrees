@@ -536,7 +536,7 @@ fn diff_texts_env(old: &str, new: &str, inherited: &[(&str, &Path)], unified: &s
     match out.status.code() {
         Some(0) => Ok(String::new()),
         Some(1) => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
-        _ => Err(format!("git diff: {}", String::from_utf8_lossy(&out.stderr).trim())),
+        _ => Err(format!("git diff: {}", crate::git::why(&out))),
     }
 }
 
@@ -564,7 +564,7 @@ fn merge_texts_env(yours: &str, base: &str, new: &str, inherited: &[(&str, &Path
     // above that, or a signal, is git failing.
     match out.status.code() {
         Some(n @ 0..=127) => Ok(Merged { text: String::from_utf8_lossy(&out.stdout).into_owned(), conflicts: n as u32 }),
-        _ => Err(format!("git merge-file: {}", String::from_utf8_lossy(&out.stderr).trim())),
+        _ => Err(format!("git merge-file: {}", crate::git::why(&out))),
     }
 }
 

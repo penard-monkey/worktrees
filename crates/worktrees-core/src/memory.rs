@@ -723,12 +723,44 @@ fn neutralized(keys: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// The git command `args` run: its first word that is no option.
+fn cmd_of<'a>(args: &[&'a str]) -> &'a str {
+    args.iter().find(|a| !a.starts_with('-')).copied().unwrap_or("")
+}
+
+/// Only reads, as this module calls it: safe to ask twice. A command that is
+/// not named here is taken to write.
+fn reads(args: &[&str]) -> bool {
+    match cmd_of(args) {
+        "cat-file" | "diff" | "diff-index" | "for-each-ref" | "fsck" | "log" | "ls-files" | "ls-tree" | "merge-base" | "rev-parse" => true,
+        "config" => args.contains(&"--list"),
+        _ => false,
+    }
+}
+
+/// It ended by a crash or a kill, with nothing written. On macOS that is also
+/// a child that never became git: a call with a `pre_exec` forks, the system's
+/// own work in the child can abort it, and a child that dies before its exec
+/// looks to std like one that started. A signal that asks a program to stop is
+/// not one of these.
+fn died_mute(o: &Output) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    let crash = [libc::SIGABRT, libc::SIGTRAP, libc::SIGILL, libc::SIGBUS, libc::SIGSEGV, libc::SIGKILL];
+    o.stdout.is_empty() && o.stderr.is_empty() && o.status.signal().is_some_and(|s| crash.contains(&s))
+}
+
 fn answered(args: &[&str], o: Output) -> Result<Vec<u8>, String> {
     if !o.status.success() {
-        let cmd = args.iter().find(|a| !a.starts_with('-')).unwrap_or(&"");
-        return Err(format!("git {cmd} failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+        let cmd = cmd_of(args);
+        return Err(format!("git {cmd} failed: {}", crate::git::why(&o)));
     }
     Ok(o.stdout)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The git this thread's test runs in place of the real one.
+    static TEST_GIT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// One memory's repository, opened: what its config would run is known and off.
@@ -746,7 +778,10 @@ impl Repo {
     }
 
     fn command(&self) -> std::process::Command {
+        #[cfg(not(test))]
         let mut c = crate::childenv::command("git");
+        #[cfg(test)]
+        let mut c = crate::childenv::command(TEST_GIT.with(|t| t.borrow().clone()).unwrap_or_else(|| "git".into()));
         for (k, v) in env_edits(std::env::vars_os().filter_map(|(k, _)| k.into_string().ok())) {
             match v {
                 Some(v) => c.env(k, v),
@@ -754,6 +789,7 @@ impl Repo {
             };
         }
         let mem = self.place.mem.fd();
+        crate::proc::before_fork();
         // Into the folder that was opened, whatever its path names by now.
         // SAFETY: fchdir is async-signal-safe, and the handle outlives the
         // child's start: `self` holds it.
@@ -769,8 +805,21 @@ impl Repo {
         c
     }
 
+    /// What git answers. A git that only reads and died without a word
+    /// ([`died_mute`]) is asked once more, and then it is an error, never an
+    /// answer: its status would read as "no". One that writes is asked once,
+    /// and its end is the caller's to read: it may have written.
     fn run(&self, args: &[&str]) -> Result<Output, String> {
-        self.command().args(args).output().map_err(|e| format!("git: {e}"))
+        let ask = || self.command().args(args).output().map_err(|e| format!("git: {e}"));
+        let o = ask()?;
+        if !reads(args) || !died_mute(&o) {
+            return Ok(o);
+        }
+        let o = ask()?;
+        if died_mute(&o) {
+            return Err(answered(args, o).unwrap_err());
+        }
+        Ok(o)
     }
 
     /// With `input` for its stdin and, when given, an index of its own.
@@ -939,7 +988,7 @@ fn finish_migration(root: &Path, id: &str, mem: &Dir, half: &Dir) -> Result<(), 
     adopt(&at)?;
     let place = Place { mem: mem.under("").map_err(|e| e.to_string())?, git: at.clone() };
     let repo = Repo { place, off: Vec::new() };
-    if repo.text(&["fsck", "--connectivity-only", "--no-dangling"]).is_err() {
+    if !repo.run(&["fsck", "--connectivity-only", "--no-dangling"])?.status.success() {
         return Err("the memory's history is not whole, and is left where it is".into());
     }
     // A HEAD that names no commit, over a history that has some.
@@ -1833,7 +1882,7 @@ pub fn revert_at(root: &Path, id: &str, commit: &str) -> Result<Reverted, String
         } else if began || String::from_utf8_lossy(&o.stdout).contains("nothing to commit") {
             "there is nothing left of that change to undo".into()
         } else {
-            format!("git revert failed: {}", err.trim())
+            format!("git revert failed: {}", crate::git::why(&o))
         });
     }
     // Our own words over git's, keeping its sentence: the one [`undone`] reads,
@@ -2812,6 +2861,53 @@ mod tests {
         let mut v: Vec<String> = fs::read_dir(s.git_dir()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
         v.sort();
         v
+    }
+
+    /// `f` with a git that, asked for `cmd`, dies without a word the first
+    /// `times`, and is the real one otherwise; and how often it was asked.
+    fn dying<T>(s: &Scratch, cmd: &str, times: usize, signal: &str, f: impl FnOnce() -> T) -> (T, usize) {
+        let (sh, asked) = (s.base.join("dying-git"), s.base.join("asked"));
+        let _ = fs::remove_file(&asked);
+        crate::fsx::exec_fixture(&sh, &format!(
+            "#!/bin/sh\nfor a; do if [ \"$a\" = {cmd} ]; then echo x >> '{0}'; [ \"$(wc -l < '{0}')\" -gt {times} ] || kill -{signal} $$; fi; done\nexec git \"$@\"\n",
+            asked.display()
+        ));
+        TEST_GIT.with(|t| *t.borrow_mut() = Some(sh));
+        let out = f();
+        TEST_GIT.with(|t| *t.borrow_mut() = None);
+        (out, fs::read_to_string(&asked).map_or(0, |a| a.lines().count()))
+    }
+
+    /// A git that died before it could say anything gave no answer. What only
+    /// reads is asked once more; what writes never is, since it may have
+    /// written; and the error says how it ended.
+    #[test]
+    fn a_git_that_dies_without_a_word_is_no_answer() {
+        let s = Scratch::made("dying");
+        s.put("topics/t.md", "one\n");
+        let c = s.commit("fold: A");
+        for signal in ["ABRT", "TRAP", "KILL"] {
+            let (log, n) = dying(&s, "log", 1, signal, || log_at(&s.root, &s.id, None, None, Some(1)));
+            assert_eq!((log.unwrap().changes[0].commit.as_str(), n >= 2), (c.commit.as_str(), true), "{signal}: asked again");
+        }
+        let (e, n) = dying(&s, "log", 9, "ABRT", || log_at(&s.root, &s.id, None, None, Some(1)).unwrap_err());
+        assert!(e.starts_with("git log failed: ") && e.contains("SIGABRT") && n == 2, "once more, and no further: {n} {e}");
+        // Its exit status is the answer: dead, it did not say "no".
+        let (e, n) = dying(&s, "merge-base", 9, "ABRT", || show_at(&s.root, &s.id, &c.commit, None).unwrap_err());
+        assert!(e.contains("SIGABRT") && !e.contains("no such change") && n == 2, "{n} {e}");
+        // Told to stop, it is not started again.
+        let (e, n) = dying(&s, "log", 9, "TERM", || log_at(&s.root, &s.id, None, None, Some(1)).unwrap_err());
+        assert!(e.contains("SIGTERM") && n == 1, "{n} {e}");
+
+        s.put("topics/t.md", "two\n");
+        let (e, n) = dying(&s, "commit", 1, "ABRT", || commit_if_dirty_at(&s.root, &s.id, Some("fold: B")).unwrap_err());
+        assert!(e.starts_with("git commit failed: ") && e.contains("SIGABRT") && n == 1, "never twice: {n} {e}");
+        assert_eq!(s.commit("fold: B").subject, "fold: B");
+        let (e, n) = dying(&s, "revert", 1, "ABRT", || s.revert(&s.log()[0].clone()).unwrap_err());
+        assert!(e.contains("SIGABRT") && n == 1, "never twice: {n} {e}");
+        // An exit code with no words is said too.
+        let o = crate::childenv::command("/bin/sh").args(["-c", "exit 3"]).output().unwrap();
+        assert_eq!(answered(&["log"], o).unwrap_err(), "git log failed: no reason given (exit status: 3)");
     }
 
     /// Whatever is asked first moves it: the commits come, and nothing else

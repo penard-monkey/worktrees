@@ -98,6 +98,8 @@ worktrees — one git worktree per branch, one active agent per worktree.
   worktrees                             (no args) -> ls";
 
 fn main() {
+    // While this is the only thread: serve's ptys and lanes fork from many.
+    worktrees_core::proc::before_fork();
     std::process::exit(run());
 }
 
