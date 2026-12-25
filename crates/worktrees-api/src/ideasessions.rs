@@ -214,19 +214,19 @@ pub fn idea_tool_call(ctx: &Ctx, id: String, conv: String, call_id: String) -> R
 }
 
 pub fn idea_prompt(ctx: &Ctx, id: String, conv: String) -> Result<Value, String> {
-    agents::prompt_at(ctx, &locus(ctx, &id, &conv)?)
+    agents::prompt_at(ctx, &locus(ctx, &id, &conv)?, None)
 }
 
 pub fn idea_answer(ctx: &Ctx, id: String, conv: String, choice: u32, fingerprint: String) -> Result<Value, String> {
-    agents::answer_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint)
+    agents::answer_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint, None)
 }
 
 pub fn idea_answer_text(ctx: &Ctx, id: String, conv: String, choice: u32, fingerprint: String, text: String) -> Result<Value, String> {
-    agents::answer_text_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint, text)
+    agents::answer_text_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint, text, None)
 }
 
 pub fn idea_answer_many(ctx: &Ctx, id: String, conv: String, choices: Vec<u32>, fingerprint: String) -> Result<Value, String> {
-    agents::answer_many_at(ctx, &locus(ctx, &id, &conv)?, choices, fingerprint)
+    agents::answer_many_at(ctx, &locus(ctx, &id, &conv)?, choices, fingerprint, None)
 }
 
 /// Store a file in a conversation and answer with its path from Claude's cwd.
@@ -245,7 +245,7 @@ pub fn idea_send(ctx: &Ctx, id: String, conv: String, text: String) -> Result<Va
 }
 
 pub fn idea_interrupt(ctx: &Ctx, id: String, conv: String) -> Result<Value, String> {
-    agents::interrupt_at(ctx, &locus(ctx, &id, &conv)?)
+    agents::interrupt_at(ctx, &locus(ctx, &id, &conv)?, None)
 }
 
 /// `idea_term_open`: attach a terminal to the conversation's own session, as

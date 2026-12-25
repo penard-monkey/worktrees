@@ -412,23 +412,23 @@ pub fn workspace_tool_call(ctx: &Ctx, id: String, conv: String, call_id: String)
 }
 
 pub fn workspace_prompt(ctx: &Ctx, id: String, conv: String) -> Result<Value, String> {
-    agents::prompt_at(ctx, &locus(ctx, &id, &conv)?)
+    agents::prompt_at(ctx, &locus(ctx, &id, &conv)?, None)
 }
 
 pub fn workspace_answer(ctx: &Ctx, id: String, conv: String, choice: u32, fingerprint: String) -> Result<Value, String> {
-    let v = agents::answer_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint)?;
+    let v = agents::answer_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint, None)?;
     touched(ctx, &id, &conv);
     Ok(v)
 }
 
 pub fn workspace_answer_text(ctx: &Ctx, id: String, conv: String, choice: u32, fingerprint: String, text: String) -> Result<Value, String> {
-    let v = agents::answer_text_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint, text)?;
+    let v = agents::answer_text_at(ctx, &locus(ctx, &id, &conv)?, choice, fingerprint, text, None)?;
     touched(ctx, &id, &conv);
     Ok(v)
 }
 
 pub fn workspace_answer_many(ctx: &Ctx, id: String, conv: String, choices: Vec<u32>, fingerprint: String) -> Result<Value, String> {
-    let v = agents::answer_many_at(ctx, &locus(ctx, &id, &conv)?, choices, fingerprint)?;
+    let v = agents::answer_many_at(ctx, &locus(ctx, &id, &conv)?, choices, fingerprint, None)?;
     touched(ctx, &id, &conv);
     Ok(v)
 }
@@ -461,7 +461,7 @@ pub(crate) fn workspace_wake(ctx: &Ctx, id: &str, conv: &str, line: String) -> R
 }
 
 pub fn workspace_interrupt(ctx: &Ctx, id: String, conv: String) -> Result<Value, String> {
-    agents::interrupt_at(ctx, &locus(ctx, &id, &conv)?)
+    agents::interrupt_at(ctx, &locus(ctx, &id, &conv)?, None)
 }
 
 /// `workspace_term_open`: attach a terminal to the chat's own session, as

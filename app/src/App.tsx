@@ -10,12 +10,12 @@ import { UsageMeter } from "./workbench/Usage";
 import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
 
 import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
-import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
+import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, harnessName, isHarness, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
 import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, inBrowser, invoke, listen, listenShim, remoteHost } from "./ipc";
-import { chatTarget, openStep, type ChatTarget } from "./chatopen";
+import { chatTarget, LINK_WAIT_MS, NOT_LEFT, openedSay, openStep, type ChatTarget } from "./chatopen";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -3213,6 +3213,14 @@ function App() {
   // replaced). A red banner for a question is what this whole path exists to
   // stop, so it does not share the error register.
   const [notice, setNotice] = useState("");
+  /** What a chat link opened, set as that chat is shown and said while it is:
+   *  it goes with the chat, or it would name an agent the person has left. */
+  const [linkSaid, setLinkSaid] = useState<{ key: string; name: string } | null>(null);
+  /** The very selection the person made, by a click on a place. One a link, the
+   *  launch restore, a host event or Back made is another object. */
+  const [pickedSel, setPickedSel] = useState<typeof sel>(null);
+  /** Of two agents live in one place, the one the person asked to see. */
+  const [shownAgent, setShownAgent] = useState<{ at: string; h: Harness } | null>(null);
   /** Where a removed workspace's folder went. */
   const [wsMoved, setWsMoved] = useState<string | null>(null);
   const [codexInstallPrompt, setCodexInstallPrompt] = useState(false);
@@ -3335,13 +3343,16 @@ function App() {
   // default (Chat, for all but pi), whatever the Mac last showed, and Terminal
   // there does not turn the Mac's chat into a terminal.
   const [phoneViews, setPhoneViews] = useState<Settings["place_panels"]>({});
-  /** The place a chat link opened: its chat shows whatever view the place was
-   *  left in, in this window, until its own switch is used. */
+  /** The place a chat link opened: its chat shows for this visit, whatever view
+   *  the place was left in and with the chat view off, until its own switch is
+   *  used or another place is opened. */
   const [linkedChat, setLinkedChat] = useState<string | null>(null);
   const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
     setLinkedChat(null);
     if (isPhone()) setPhoneViews((prev) => withAgentView({ ...DEFAULTS, place_panels: prev }, key, on ? "chat" : "terminal", provider).place_panels);
-    else setSettings((prev) => {
+    // The chat view is off here: only the link showed a switch, and leaving the
+    // chat is no choice to keep.
+    else if (settingsRef.current.chat_view) setSettings((prev) => {
       const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
       if (next !== prev && hydrated.current) saveSettings(next);
       return next;
@@ -5001,25 +5012,29 @@ function App() {
   /** Main's own selection is out in a pane window: main shows a card. */
   const selPopped = !!sel && poppedKeys.has(placePaneKey(sel.repo, sel.slug));
   const liveHere = liveAgents(selectedAgents);
-  const reconciledLegacyAgents = useRef(new Set<string>());
+  /** Earlier builds let two agents run in one place. The person's own pick of
+   *  such a place keeps the default agent, where it is one of them, and closes
+   *  the others: once per pick, as the place stood then. A poll or a new
+   *  default agent later closes nothing. */
+  const settledPick = useRef<typeof sel>(null);
   useEffect(() => {
-    if (!sel || liveHere.length < 2) return;
-    const key = `${sel.repo}|${sel.slug}|${settings.default_provider}`;
-    if (reconciledLegacyAgents.current.has(key)) return;
-    reconciledLegacyAgents.current.add(key);
-    // Earlier builds allowed both providers to run. Re-enter the preferred
-    // provider through the same locked launch path; it closes the other one.
-    // A failed reconciliation stays visible as an error, not a retry loop on
-    // every workspace poll.
-    invoke<CmdResult>("open_place", { repo: sel.repo, slug: sel.slug, fresh: false, provider: settings.default_provider })
+    if (!sel || sel !== pickedSel || !selected || !settingsReady || settledPick.current === sel) return;
+    settledPick.current = sel;
+    const keep = settings.default_provider;
+    // With the default not among them the person chooses (`OtherAgents`).
+    if (liveHere.length < 2 || !liveHere.includes(keep)) return;
+    invoke<CmdResult>("keep_agent", { repo: sel.repo, slug: sel.slug, provider: keep, closes: liveHere.filter((h) => h !== keep) })
       .then((result) => {
         if (!result.ok) setErr(result.output || "Could not close the other agent session.");
-        else { setActiveProvider(settings.default_provider); void refresh(); }
+        else setActiveProvider(keep);
+        void refresh();
       })
-      .catch(fail);
-  }, [sel?.repo, sel?.slug, liveHere.join(","), settings.default_provider, refresh]);
+      // An older host has no such row: both go on, and the place says so.
+      .catch((e) => { if (!String(e).startsWith("unknown command: ")) fail(e); });
+  }, [sel, pickedSel, selected, settingsReady, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
-  const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
+  const askedAgent = sel && shownAgent?.at === placeKey(sel.repo, sel.slug) && liveHere.includes(shownAgent.h) ? shownAgent.h : null;
+  const planProvider: Harness = askedAgent ?? liveHarness(selectedAgents) ?? activeProvider;
   // The Plan tab's "Ask (main)": the orchestrator of the selected place's OWN
   // project, and the agent live in it. A snapshot from before
   // `agent_sessions` existed is the default harness on `tmux_session`, as
@@ -5351,7 +5366,9 @@ function App() {
   // the invoke itself threw. On a non-ok result the error banner is set here —
   // and it OUTLIVES this call: nothing clears it until the user dismisses it or
   // the next command starts.
-  const runCmd = async (name: string, args: Record<string, unknown>): Promise<CmdResult | null> => {
+  /** `feature`: what to call it where the host is too old to have it; `""`: say
+   *  nothing then. */
+  const runCmd = async (name: string, args: Record<string, unknown>, feature?: string): Promise<CmdResult | null> => {
     try {
       // A command takes ownership of both banners for its whole run — including
       // refresh's claim on the error one, so a stale message cannot be retracted
@@ -5359,6 +5376,7 @@ function App() {
       refreshErr.current = "";
       setErr("");
       setNotice("");
+      setLinkSaid(null);
       const r = await invoke<CmdResult>(name, args);
       // Re-read state FIRST, report SECOND. A failed op is normally a PARTIAL
       // success (`cmd_new` deliberately leaves the worktree in place when tmux
@@ -5383,7 +5401,9 @@ function App() {
       else if (r.warnings?.length) setNotice(r.warnings.join(" · "));
       return r;
     } catch (e) {
-      fail(e);
+      const { unsupportedFeature } = await import("./ipcws");
+      const old = feature === undefined ? undefined : unsupportedFeature(e, feature);
+      if (old === undefined || feature) fail(old ?? e);
       return null;
     }
   };
@@ -5556,7 +5576,7 @@ function App() {
       const pv = done.workspace.projects.find((p) => p.root === done.root);
       const main = pv?.snapshot?.places.find((p) => p.is_main);
       // Cloned for a project request: stay on its overview, where the next step is.
-      if (main && !seed) selectSlug(done.root, main.slug);
+      if (main && !seed) selectHere(done.root, main.slug, false);
       if (done.has_submodules)
         setNotice(`${done.dir} has submodules, which were not fetched — run \`git submodule update --init --recursive\` there if you need them.`);
     } catch (e) {
@@ -5953,13 +5973,14 @@ function App() {
   /** Show a workspace's tab. Changing tab leaves the open document, and leaving
    *  saves it: while its text cannot be saved the tab does not change, and its
    *  banner says why. Another workspace, like a place, is never refused: the
-   *  document waits where it is (and is gone to when the tab needs the pane). */
+   *  document waits where it is (and is gone to when the tab needs the pane).
+   *  `stuck` hears that refusal; a newer click that won is only `false`. */
   const wsGoSeq = useRef(0);
   const ideaOpenRef = useRef(ideaOpen);
   ideaOpenRef.current = ideaOpen;
   const wsOpenRef = useRef(wsOpen);
   wsOpenRef.current = wsOpen;
-  const showWs = async (id: string, tab: WsTab, o: { doc?: string; startIn?: "edit" | "title"; here?: boolean; chat?: string | null; dock?: "keep" | "panel" | "terminal" } = {}): Promise<boolean> => {
+  const showWs = async (id: string, tab: WsTab, o: { doc?: string; startIn?: "edit" | "title"; here?: boolean; chat?: string | null; dock?: "keep" | "panel" | "terminal"; stuck?: () => void } = {}): Promise<boolean> => {
     if (!viewOn || id === EVERYTHING_ELSE_ID) return false;
     const n = ++wsGoSeq.current;
     const to = tabOr(tab, tabsOf(id));
@@ -5979,6 +6000,7 @@ function App() {
         setSel(null);
         setWsOpen(id);
         setWsTab("ideas");
+        o.stuck?.();
         return false;
       }
       if (!ok && (cur.ws === id || want)) {
@@ -5987,6 +6009,7 @@ function App() {
         setWsOpen(cur.ws);
         if (cur.tab !== "idea") setWsTab(cur.tab);
         else setIdeaOpen(cur.name);
+        o.stuck?.();
         return false;
       }
     }
@@ -6021,18 +6044,18 @@ function App() {
   /** A workspace's name: its Overview, in the whole room. */
   const openWsOverview = (id: string) => { void showWsRef.current(id, "overview", { chat: null }); };
   /** A chat, in the middle. The documents keep their tab. */
-  const openChatHere = (id: string, conv: string) => {
+  const openChatHere = (id: string, conv: string, stuck?: () => void) => {
     setPhonePanel(null); // on a phone a panel is the whole page: it would cover the chat asked for
-    void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+    return showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv, stuck });
   };
   /** The same, unless the chat is out in a pane window: then its window comes
    *  forward and main is left as it was (§4.3 rule 2). */
   const openChat = (id: string, conv: string): undefined => {
     const key = wsChatPaneKey(id, conv);
-    if (!poppedRef.current.has(key)) { openChatHere(id, conv); return; }
+    if (!poppedRef.current.has(key)) { void openChatHere(id, conv); return; }
     invoke<boolean>("pane_focus", { key }).then((ok) => {
       // The map was stale: nothing holds it, so it opens in main after all.
-      if (!ok) { poppedRef.current.delete(key); openChatHere(id, conv); }
+      if (!ok) { poppedRef.current.delete(key); void openChatHere(id, conv); }
     }).catch(fail);
   };
   /** The two for the shim's listeners, which are wired once at mount and
@@ -6453,11 +6476,14 @@ function App() {
     if (focusPopped(repo, slug)) { setMenu(null); closeCtx(); return; }
     selectHere(repo, slug);
   };
-  /** Select in main whatever the pane map says: Dock to main's own path. */
-  const selectHere = (repo: string, slug: string) => {
+  /** Select in main whatever the pane map says: Dock to main's own path.
+   *  `picked`: by the person, not by a link. */
+  const selectHere = (repo: string, slug: string, picked = true) => {
+    const made = { repo, slug };
     closeShare();
     setPhonePanel(null);
-    setSel({ repo, slug });
+    setSel(made);
+    if (picked) setPickedSel(made);
     setMenu(null);
     closeCtx();
   };
@@ -6478,7 +6504,7 @@ function App() {
   /** A recap entry that is not a place: its chat or its idea conversation,
    *  opened as their own rows open them. Never takes the keyboard. */
   const openRecap = (entry: RecapEntry) => {
-    if (entry.kind === "chat" && entry.workspace && entry.conv) openChatHere(entry.workspace, entry.conv);
+    if (entry.kind === "chat" && entry.workspace && entry.conv) void openChatHere(entry.workspace, entry.conv);
     else if (entry.kind === "idea" && entry.idea && entry.conv) void showIdea(entry.idea, undefined, entry.conv);
   };
   // What the person is in, for the visit log the recap reads (beta only).
@@ -6577,6 +6603,15 @@ function App() {
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
     if (focusPopped(repo, p.slug)) { setMenu(null); closeCtx(); return; }
     const live = liveAgents(p.agent_sessions);
+    // Two run here and the default is neither: opening it would close both.
+    // Show the place; the person chooses there which one to keep.
+    if (live.length > 1 && !live.includes(settings.default_provider)) {
+      selectHere(repo, p.slug);
+      setTermFocus((v) => v + 1);
+      invoke("touch_place", { repo, slug: p.slug }).catch(() => {});
+      if (unseenWork(p)) ack(repo, p);
+      return;
+    }
     const provider = live.length === 1 ? live[0] : settings.default_provider;
     closeShare();
     setPhonePanel(null);
@@ -6597,7 +6632,15 @@ function App() {
       // The harness's default model rides along; core ignores it on a resume
       // (a resumed session keeps its own model).
       const model = settings.default_models[provider] ?? "";
-      const r = await runCmd("open_place", { repo, slug: p.slug, fresh, provider, model: model || null });
+      // Two run: this one goes on and the other closes, and none is started. An
+      // older host has no such row, so both go on.
+      if (live.length > 1) {
+        await runCmd("keep_agent", { repo, slug: p.slug, provider, closes: live.filter((h) => h !== provider) }, "");
+        return;
+      }
+      // `closes`: an agent started since the last poll is not closed by a click
+      // that did not show it. An older host ignores it, and closes it as before.
+      const r = await runCmd("open_place", { repo, slug: p.slug, fresh, provider, model: model || null, closes: [] });
       noteRefusal(r, repo, p.slug, provider, model);
     })();
   };
@@ -6623,6 +6666,19 @@ function App() {
       });
       noteRefusal(r, repo, slug, provider, model);
     })();
+  };
+  /** Show `h`, one of the agents live in the place on screen. */
+  const showAgent = (h: Harness) => {
+    if (!sel) return;
+    setShownAgent({ at: placeKey(sel.repo, sel.slug), h });
+    setActiveProvider(h);
+  };
+  /** Keep `h` and close `closes`, the ones the person was shown. The host
+   *  checks both again under its lock, and never starts one (`keep_agent`). */
+  const keepAgent = (h: Harness, closes: readonly Harness[]) => {
+    if (!sel) return;
+    showAgent(h);
+    void runCmd("keep_agent", { repo: sel.repo, slug: sel.slug, provider: h, closes }, "closing one of two agents");
   };
   /** The sheet, opened on `to` — with what is live now, so it can say what
    *  switching closes. */
@@ -8394,17 +8450,26 @@ function App() {
     return () => { window.removeEventListener("hashchange", on); window.removeEventListener("popstate", back); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and stable callbacks
   }, []);
+  // The link that has waited long enough, by name, so the next one never starts
+  // late. Each has its own wait, and it starts again when the page is seen again.
+  const [lateLink, setLateLink] = useState<ChatTarget | "bad" | null>(null);
+  const linkLate = chatLink !== null && lateLink === chatLink;
+  useEffect(() => {
+    if (!chatLink || !pageVisible) return;
+    const t = window.setTimeout(() => setLateLink(chatLink), LINK_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [chatLink, pageVisible]);
   useEffect(() => {
     if (!chatLink || !settingsReady) return;
     const of = chatLink !== "bad" && chatLink.kind === "chat" ? chatLink.ws : null;
     const chats = of === null ? undefined : wsChats.of(of)?.chats;
     const why = of === null ? null : wsChats.error(of);
     const step = openStep(chatLink, {
-      projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug, agent: liveAgent(p) !== null })) })),
+      projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug })) })),
       chatsOn: wsChatsOn,
       workspaces: wsList && wsList.workspaces.map((w) => ({ id: w.id, name: w.name })),
-      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
-    });
+      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title })) : why ? { error: why } : null,
+    }, linkLate);
     if (step.do === "wait") return;
     setChatLink(null);
     let entry = window.history.state;
@@ -8419,11 +8484,39 @@ function App() {
     window.history.replaceState(entry, "", window.location.pathname + window.location.search);
     hideNav();
     setPhoneMore(false);
-    if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
-    if (step.do === "chat") openChatHere(step.ws, step.conv);
-    setNotice(step.say);
+    if (step.do === "say") { setNotice(step.say); return; }
+    // Said once the chat is on screen, and never of one that did not open. An
+    // older notice would hide it.
+    const opened = (key: string) => { setNotice(""); setLinkSaid({ key, name: step.name }); };
+    if (step.do === "place") {
+      const key = placeKey(step.root, step.slug);
+      selectHere(step.root, step.slug, false);
+      setLinkedChat(key);
+      opened(key);
+    } else {
+      void openChatHere(step.ws, step.conv, () => setNotice(NOT_LEFT)).then((ok) => { if (ok) opened(step.conv); });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the acts are this render's
-  }, [chatLink, settingsReady, ws, wsList, wsChatsOn, wsChats]);
+  }, [chatLink, linkLate, settingsReady, ws, wsList, wsChatsOn, wsChats]);
+  // The chat on screen, and what a link said or showed goes once it is another.
+  const chatShown = sel ? placeKey(sel.repo, sel.slug) : wsShown ? wsChat[wsShown.id] ?? null : null;
+  // Who runs there now, the one shown (`planProvider`) first.
+  const linkSay = linkSaid && linkSaid.key === chatShown
+    ? openedSay(linkSaid.name, sel ? [...liveHere].sort((a, b) => Number(b === planProvider) - Number(a === planProvider)).map((h) => HARNESS_LABEL[h])
+      : wsShown ? wsChats.rows(wsShown.id).filter((r) => r.chat.id === linkSaid.key && r.live).map((r) => harnessName(r.chat.harness)) : [])
+    : null;
+  /** In the chat's own column, not a float: that covered the Chat | Terminal
+   *  switch on a phone. */
+  const linkNote = linkSay && (
+    <div className="link-note" role="status" data-testid="link-said">
+      <span>{linkSay}</span>
+      <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="link-said-dismiss" onClick={() => setLinkSaid(null)}><Icons.X size={14} /></button>
+    </div>
+  );
+  useEffect(() => {
+    if (linkSaid && linkSaid.key !== chatShown) setLinkSaid(null);
+    if (linkedChat !== null && linkedChat !== chatShown) setLinkedChat(null);
+  }, [chatShown, linkSaid, linkedChat]);
 
   // Restore last place on launch (opt-in). SELECTION-ONLY: this calls setSel and
   // nothing else — NO enterPlace/touch_place/open_place (those would auto-resume a
@@ -8924,6 +9017,7 @@ function App() {
           memoryChanged={() => void wsMem.refresh(wsShown.id)}
           openTerminalApp={(session) => { invoke("open_terminal", { cmd: settings.terminal_cmd, session }).catch((e) => fail(e)); }}
           mcp={(() => { const words = mcpWords(mcpStatus); return words ? { words, setUp: () => openSettings({ cat: "updates" }) } : null; })()}
+          linkNote={linkNote}
           requests={<ProjectRequestsCard here rows={pendingReqs.rows.filter((r) => r.ws === wsShown.id && r.chat === wsConv)} wsName={wsShown.name}
             chatName={(c) => chatNavName(wsShown.id, c) ?? "This chat"} busy={reqBusy}
             approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} />}
@@ -10139,10 +10233,13 @@ function App() {
         selectedAgents={selectedAgents}
         settingsReady={settingsReady}
         setActiveProvider={setActiveProvider}
+        showAgent={showAgent}
+        keepAgent={keepAgent}
         dockShown={dockShown}
         gripProps={gripProps}
         setChatView={setChatView}
         linkedChat={linkedChat}
+        linkNote={linkNote}
         engineGen={engineGen}
         termVersion={termVersion}
         termFocus={termFocus}
@@ -10480,7 +10577,7 @@ function App() {
       <RequestToasts rows={pendingReqs.fresh} chatName={reqName} open={openRequest} dismiss={pendingReqs.dismiss} />
       {groupChatOn && <ShareDialogHost />}
       {groupChatOn && joining && <JoinDialog groupChat={groupChatOn} onClose={() => setJoining(false)} />}
-      {(err || notice || undo || planHint || wsMoved) && (
+      {(err || notice || undo || (planHint && !linkSay) || wsMoved) && (
         <div className="float-stack">
           {/* A removed workspace's folder: the only word of where it is, so it
               stays until it is dismissed. */}
@@ -10512,7 +10609,7 @@ function App() {
               <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="notice-dismiss" onClick={() => setNotice("")}><Icons.X size={14} /></button>
             </div>
           )}
-          {!err && !notice && planHint && (
+          {!err && !notice && !linkSay && planHint && (
             <div className="err err-float notice plan-hint" data-testid="plan-hint">
               <span>{planHint.name} uses worktrees planning — turn it on for this project?</span>
               <button className="ctrl sm" data-testid="plan-hint-on" onClick={async () => {

@@ -35,6 +35,8 @@ const history = async (page) => { if (await page.$("[data-testid=main-doc] [data
 const histRows = (page) => page.evaluate(() => [...document.querySelectorAll("[data-testid=memory-log-row]")].map((r) => r.dataset.kind).join());
 
 async function boot(page, betas = ["beta_workspace_chats"], query = "") {
+  // `fetched` reads this list, which holds 250 entries by default: the page has more.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(5000));
   await page.addInitScript((s) => {
     if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(s));
   }, { places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, nav_view: "workspaces", ...Object.fromEntries(betas.map((b) => [b, true])) });

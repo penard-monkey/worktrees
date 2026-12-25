@@ -49,7 +49,7 @@ fn drive_one_step() {
     let ctx = Ctx::new(dir.clone(), Arc::new(Quiet));
     let words: Vec<&str> = step.splitn(3, ' ').collect();
     let fingerprint = || {
-        let p = agents::agent_prompt(&ctx, repo.clone(), slug.clone()).expect("agent_prompt");
+        let p = agents::agent_prompt(&ctx, repo.clone(), slug.clone(), None).expect("agent_prompt");
         p["fingerprint"].as_str().map(str::to_string).unwrap_or_else(|| panic!("no readable prompt: {p}"))
     };
     let session = || {
@@ -57,7 +57,7 @@ fn drive_one_step() {
         c["session"].as_str().unwrap_or_default().to_string()
     };
     let out = match words[..] {
-        ["prompt"] => agents::agent_prompt(&ctx, repo.clone(), slug.clone()),
+        ["prompt"] => agents::agent_prompt(&ctx, repo.clone(), slug.clone(), None),
         ["commands"] => agents::agent_commands(&ctx, repo.clone(), slug.clone(), None).map(|mut v| {
             let n = v["commands"].as_array().map_or(0, Vec::len);
             let own: Vec<serde_json::Value> = v["commands"].as_array().into_iter().flatten().filter(|c| c["source"] != "built-in").cloned().collect();
@@ -74,11 +74,11 @@ fn drive_one_step() {
             std::env::var("WT_E2E_TEXT").expect("WT_E2E_TEXT"),
         ),
         ["turns", n] => agents::agent_turns(&ctx, repo.clone(), slug.clone(), None, Some(n.parse().unwrap())),
-        ["answer", n] => agents::agent_answer(&ctx, repo.clone(), slug.clone(), n.parse().unwrap(), fingerprint()),
-        ["text", n, text] => agents::agent_answer_text(&ctx, repo.clone(), slug.clone(), n.parse().unwrap(), fingerprint(), text.into()),
+        ["answer", n] => agents::agent_answer(&ctx, repo.clone(), slug.clone(), n.parse().unwrap(), fingerprint(), None),
+        ["text", n, text] => agents::agent_answer_text(&ctx, repo.clone(), slug.clone(), n.parse().unwrap(), fingerprint(), text.into(), None),
         ["many", ns] => {
             let ns = ns.split(',').map(|n| n.trim().parse().unwrap()).collect();
-            agents::agent_answer_many(&ctx, repo.clone(), slug.clone(), ns, fingerprint())
+            agents::agent_answer_many(&ctx, repo.clone(), slug.clone(), ns, fingerprint(), None)
         }
         _ => panic!("unknown step {step:?}"),
     };

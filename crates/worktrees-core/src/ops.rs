@@ -391,6 +391,63 @@ pub fn stamp_launch(main_root: &str, slug: &str, by: Option<&crate::store::Launc
     crate::store::edit(main_root, slug, |d| d.launched_by = by.cloned())
 }
 
+fn label_of(id: &str) -> &str {
+    crate::provider::PROVIDERS.iter().find(|p| p.id == id).map_or(id, |p| p.label)
+}
+
+/// An agent the caller did not know of would have been closed.
+fn unasked(provider: &str) -> String {
+    format!("{} is running here now, which was not on screen. Nothing was closed or started: look at the place again, then choose.", label_of(provider))
+}
+
+/// The sessions [`keep_agent`] closes, or why it closes none. `here`: the
+/// agents live in the place; `ours`: a session name worktrees gives the place.
+fn keep_plan(here: &[(String, &'static str)], keep: &str, closes: &[String], ours: impl Fn(&str) -> bool) -> Result<Vec<String>, String> {
+    if !here.iter().any(|(_, p)| *p == keep) {
+        return Err(format!("{} is not running here any more. Nothing was closed or started.", label_of(keep)));
+    }
+    let mut out = Vec::new();
+    for (name, provider) in here.iter().filter(|(_, p)| *p != keep) {
+        if !closes.iter().any(|c| c == provider) {
+            return Err(unasked(provider));
+        }
+        if !ours(name) {
+            return Err(format!("{} runs in tmux session '{name}', which worktrees did not start: close it there. Nothing was closed.", label_of(provider)));
+        }
+        out.push(name.clone());
+    }
+    Ok(out)
+}
+
+/// Keep `keep`, which must be running, and close the agents in `closes`: the
+/// person's choice where two run in one place. It never starts one, and an
+/// agent that appeared since they chose stops it. Under the launch's own lock,
+/// so no `open` changes the agents between the look and the close.
+pub fn keep_agent(p: &Project, ui: &mut dyn Ui, slug: &str, keep: &str, closes: &[String]) -> i32 {
+    let _lock = match lock_agent_switch(&p.main_root) {
+        Ok(f) => f,
+        Err(e) => { ui.error(&e); return 1; }
+    };
+    let canonical = p.session_name(slug);
+    let managed: Vec<String> = crate::provider::PROVIDERS.iter().map(|p| p.sidecar_name(&canonical)).collect();
+    let here = tmux::PaneList::fetch()
+        .map(|panes| p.place_panes(slug, &panes).agents_in(&p.place_dir(slug), (slug == "(main)").then_some(p.wt_root.as_str())))
+        .unwrap_or_default();
+    let close = match keep_plan(&here, keep, closes, |n| n == canonical || managed.iter().any(|m| m == n)) {
+        Ok(c) => c,
+        Err(why) => { ui.error(&why); return 1; }
+    };
+    for name in close {
+        tmux::kill_session(&name);
+        if tmux::session_exists(&name) {
+            ui.error(&format!("could not close the other agent session '{name}'"));
+            return 1;
+        }
+        ui.info(&format!("closed the other agent session '{name}'; {} goes on", label_of(keep)));
+    }
+    0
+}
+
 /// Serialize provider changes across CLI, MCP and app processes. Without this,
 /// two simultaneous opens can both see an empty place and create one session
 /// each. The lock lives in Git's private directory, never in tracked files.
@@ -605,7 +662,12 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         let managed: Vec<String> = crate::provider::PROVIDERS.iter().map(|p| p.sidecar_name(&canonical)).collect();
         let exclude = if wt == p.main_root { Some(p.wt_root.as_str()) } else { None };
         if let Some(panes) = tmux::PaneList::fetch() {
+            let may_close = ui.may_close();
             for (name, provider) in panes.agents_in(wt, exclude) {
+                if provider != selected.id && may_close.as_ref().is_some_and(|known| !known.iter().any(|k| k == provider)) {
+                    ui.error(&unasked(provider));
+                    return 1;
+                }
                 if provider != selected.id && name != canonical && !managed.contains(&name) {
                     ui.error(&format!(
                         "{provider} is running in adopted tmux session '{name}'; close that session explicitly before switching to {ai_word}"
@@ -4958,6 +5020,26 @@ mod tests {
     }
 
     use super::*;
+
+    /// "Keep only X" acts on what runs NOW: X gone, or an agent nobody was
+    /// shown, closes nothing.
+    #[test]
+    fn keep_plan_closes_only_what_the_person_was_shown() {
+        let here = |r: &[(&str, &'static str)]| r.iter().map(|(n, p)| (n.to_string(), *p)).collect::<Vec<_>>();
+        let two = here(&[("r-lane", "claude"), ("r-lane~agent~codex", "codex")]);
+        let plan = |h: &[(String, &'static str)], keep: &str, closes: &[&str]| {
+            keep_plan(h, keep, &closes.iter().map(|c| c.to_string()).collect::<Vec<_>>(), |n| n.starts_with("r-lane"))
+        };
+        assert_eq!(plan(&two, "claude", &["codex"]), Ok(vec!["r-lane~agent~codex".to_string()]));
+        assert_eq!(plan(&two, "codex", &["claude"]), Ok(vec!["r-lane".to_string()]));
+        assert!(plan(&two[1..], "claude", &["codex"]).unwrap_err().starts_with("Claude is not running here any more"));
+        let mut three = two.clone();
+        three.push(("r-lane~agent~pi".into(), "pi"));
+        assert!(plan(&three, "claude", &["codex"]).unwrap_err().contains("which was not on screen"));
+        assert!(plan(&here(&[("r-lane", "claude"), ("mine", "codex")]), "claude", &["codex"]).unwrap_err().contains("'mine'"));
+        assert_eq!(plan(&two[..1], "claude", &["codex"]), Ok(vec![]), "the other is gone already");
+    }
+
     use std::process::Command;
 
     /// Agent guidance is for worktrees-managed repos only (decision,

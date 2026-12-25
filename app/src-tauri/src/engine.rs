@@ -672,6 +672,8 @@ impl Engine {
         // Its own session: a serve outlives this app on a crash by design, and
         // must not take a SIGINT or SIGHUP meant for the terminal `tauri dev`
         // runs in.
+        // It makes the spawn a fork; `run` has done this already, a test has not.
+        worktrees_core::proc::before_fork();
         // SAFETY: setsid is async-signal-safe and touches nothing of the parent.
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {

@@ -11,6 +11,26 @@
 
 use std::time::Duration;
 
+/// To be called before a fork: a spawn with a `pre_exec`, or a pty's.
+///
+/// On macOS the system's own work in a forked child waits for one set-up of
+/// the process, libnotify's. The first local time asked for does that set-up,
+/// and a fork made meanwhile by another thread leaves the child waiting for a
+/// thread it does not have: the system kills it, before its exec and without a
+/// word. `tzset` does the set-up or waits for it, so it is over on return. A
+/// plain spawn (`posix_spawn`) does not run that work.
+pub fn before_fork() {
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn tzset();
+        }
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // SAFETY: tzset takes and returns nothing, and locks for itself.
+        ONCE.call_once(|| unsafe { tzset() });
+    }
+}
+
 /// Run `cmd` with piped output and a hard deadline; kill past it.
 ///
 /// ⚠ It kills its DIRECT child and only that — one pid, no process group. A

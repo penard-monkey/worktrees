@@ -43,14 +43,14 @@ const read = (p) => fs.readFileSync(p, "utf8");
 
 // What each row must be: `[capability, objects…]` exactly as the table writes it.
 const ROWS = {
-  agent_prompt: "read, place(repo, slug)",
-  agent_answer: "answer, place(repo, slug)",
+  agent_prompt: "read, place(repo, slug), opt(session_of(session, repo, slug))",
+  agent_answer: "answer, place(repo, slug), opt(session_of(session, repo, slug))",
   // Free text is `instruct` (§9.2), never `answer`; boxes are choices.
-  agent_answer_text: "instruct, place(repo, slug)",
-  agent_answer_many: "answer, place(repo, slug)",
+  agent_answer_text: "instruct, place(repo, slug), opt(session_of(session, repo, slug))",
+  agent_answer_many: "answer, place(repo, slug), opt(session_of(session, repo, slug))",
   agent_send: "instruct, place(repo, slug), session_of(session, repo, slug)",
   // A stop is one key, Esc, but it drives the agent: `instruct`, like a line.
-  agent_interrupt: "instruct, place(repo, slug)",
+  agent_interrupt: "instruct, place(repo, slug), opt(session_of(session, repo, slug))",
   // A Codex lane's model or effort, queued until the running turn ends
   // (owner, 2026-12-06): it changes what the agent runs, so `instruct`.
   agent_model_switch: "instruct, place(repo, slug), opt(session_of(session, repo, slug))",

@@ -433,7 +433,7 @@ fn dial(url: &str, env: &[(&str, String)]) -> Result<String, String> {
     }
     let out = crate::proc::run_deadline(cmd, 10).map_err(|e| format!("git failed to start: {e}"))?;
     if !out.status.success() {
-        return Err(format!("git cannot read that URL: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!("git cannot read that URL: {}", crate::git::why(&out)));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches(['\n', '\r']).to_string())
 }

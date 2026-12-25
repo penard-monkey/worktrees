@@ -279,11 +279,11 @@ eq("with neither a place nor a workspace, no record is made", none.state.place_p
 // ── 5. App.tsx reads it in one place and writes it in one place ────────────
 const chatOn = [...app.matchAll(/const chatOn = ([^;\n]+);/g)];
 eq("one `const chatOn =` in App.tsx", chatOn.length, 1);
-ok("chatOn waits for hydration, then reads chat_view, then a followed chat link or the place's own view",
-  chatOn.length === 1 && /^settingsReady && settings\.chat_view && \(linkedChat === viewKey \|\| agentViewFor\(phoneViews \? \{ \.\.\.settings, place_panels: phoneViews \} : settings, viewKey, provider\) === "chat"\)$/.test(chatOn[0][1]),
+ok("chatOn waits for hydration, then a followed chat link, else chat_view and the place's own view",
+  chatOn.length === 1 && /^settingsReady && \(linkedChat === viewKey \|\| \(settings\.chat_view && agentViewFor\(phoneViews \? \{ \.\.\.settings, place_panels: phoneViews \} : settings, viewKey, provider\) === "chat"\)\)$/.test(chatOn[0][1]),
   `found: ${chatOn[0]?.[1]}`);
-ok("the switch waits for settings hydration",
-  app.includes('{settingsReady && settings.chat_view && <AgentViewSwitch chat={chatOn}'));
+ok("the switch waits for settings hydration, and shows with chat_view off only on a chat a link opened",
+  app.includes('{settingsReady && (settings.chat_view || chatOn) && <AgentViewSwitch chat={chatOn}'));
 const sv = lines.findIndex((l) => l.includes("const setChatView = useCallback("));
 const svEnd = lines.findIndex((l, i) => i > sv && /^\s*\}, \[\]\);\s*$/.test(l));
 ok("App.tsx still declares `const setChatView = useCallback(`", sv >= 0 && svEnd > sv);
