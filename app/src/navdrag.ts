@@ -91,7 +91,7 @@ export function useNavDrag<T, I extends { kind: string } = DragItem>(opts: {
   // The whole gesture, outside React: a drag is a stream of frames and setState
   // per frame is for RENDERING it, not for deciding it.
   const g = useRef<{
-    item: I; x0: number; y0: number; live: boolean;
+    item: I; row: Element; x0: number; y0: number; live: boolean;
     x: number; y: number; target: T | null; zone: HTMLElement | null;
     raf: number; scroll: number; hadSel: boolean;
   } | null>(null);
@@ -186,8 +186,12 @@ export function useNavDrag<T, I extends { kind: string } = DragItem>(opts: {
     // A press on a row's text begins a selection, and the newest WebKit (2413)
     // carries it into a text box the drag crosses: the box takes focus, and its
     // cursor, where a dropped reference goes in, jumps to the end. No
-    // `user-select` rule stops that.
-    const select = (e: Event) => { if (g.current) e.preventDefault(); };
+    // `user-select` rule stops that. Only the press's own selection: its release
+    // may never arrive, and the composer still selects meanwhile.
+    const select = (e: Event) => {
+      const s = g.current;
+      if (s && (s.live || s.row.contains(e.target as Node))) e.preventDefault();
+    };
     document.addEventListener("selectstart", select);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -211,7 +215,7 @@ export function useNavDrag<T, I extends { kind: string } = DragItem>(opts: {
     const ctl = (e.target as HTMLElement).closest("button,input,textarea,select,a");
     if (ctl && !ctl.hasAttribute("data-drag-handle")) return;
     g.current = {
-      item, x0: e.clientX, y0: e.clientY, live: false,
+      item, row: e.currentTarget, x0: e.clientX, y0: e.clientY, live: false,
       x: e.clientX, y: e.clientY, target: null, zone: null, raf: 0, scroll: 0,
       hadSel: window.getSelection?.()?.type === "Range",
     };
