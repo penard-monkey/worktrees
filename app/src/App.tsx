@@ -8411,7 +8411,9 @@ function App() {
   // a reload later is not sent back. A tab that is open already hears a second
   // link as `hashchange`. It selects, as a click on the row does, and no more.
   const [chatLink, setChatLink] = useState<ChatTarget | "bad" | null>(() => (inBrowser() ? chatTarget(window.location.hash) : null));
-  const cameByLink = useRef(chatLink !== null);
+  /** Something was picked, a link followed or Back pressed: the launch restore,
+   *  which may still wait for the settings or the workspaces, is not wanted. */
+  const wentSomewhere = useRef(false);
   /** Links followed in a page that was open already. Each leaves the browser an
    *  entry with the same address as the one before it, so its Back and Forward
    *  would do nothing: `history.state` says how many links in it is, what the
@@ -8431,6 +8433,7 @@ function App() {
       if (to > was) { linkFrom.current = st.from; setChatLink(chatTarget(st.to)); return; }
       const from = linkFrom.current[to + 1];
       if (to === was || !from || !navAlive(from.loc)) return;
+      wentSomewhere.current = true;
       hideNav();
       setPhoneMore(false);
       setPhonePanel(from.panel);
@@ -8523,8 +8526,9 @@ function App() {
   // worked, main excluded) — NOT the top of the Resume list, which ranks by
   // activity and would hand this a place that only has a commit.
   // Fires exactly once, and only after BOTH settings hydration and the
-  // first workspace load have landed, only if restore_last is on, and only if the
-  // user hasn't already selected something.
+  // first workspace load have landed, in either order, only if restore_last is
+  // on, and only if the user went nowhere meanwhile: a place picked and left for
+  // Home again is Home, and a link still waiting for its chat is on its way.
   //
   // "Last used" is the HOST's, moved by every device that enters a lane, so it is
   // asked only when this window has no lane of its own yet (a first launch, or the
@@ -8535,20 +8539,23 @@ function App() {
     else if (!phone && restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
   };
   const restoredOnce = useRef(false);
+  /** The workspace view on its way back, already in the commit that chose it. */
+  const wsRestoring = useRef(false);
+  useEffect(() => {
+    if (sel || wsOpen || ideaOpen || diskOpen || chatLink) wentSomewhere.current = true;
+  }, [sel, wsOpen, ideaOpen, diskOpen, chatLink]);
   useEffect(() => {
     if (restoredOnce.current) return;
     if (!hydrated.current || !ws) return; // wait for both hydration + first ws load
     restoredOnce.current = true; // launch moment passed — one-shot even with the
     // toggle off, so enabling it later can't yank the selection mid-session
-    if (!settings.restore_last || cameByLink.current) return;
-    // A workspace or idea picked before the first snapshot is also a choice.
-    if (sel || wsOpenRef.current || ideaOpenRef.current) return;
+    if (!settings.restore_last || wentSomewhere.current) return;
     // The workspace view it was quit on, once the workspaces are here.
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
-    if (view && frameOn) { setWsRestore(view); return; }
+    if (view && frameOn) { wsRestoring.current = true; setWsRestore(view); return; }
     restoreLane();
-  }, [ws, settings.restore_last, restoreTarget, sel]);
+  }, [ws, settingsReady, settings.restore_last, restoreTarget, sel]);
   // A phone left on Home comes back to Home; elsewhere the last lane stays the
   // answer, and (main) is no lane, as in `restoreTarget`: told by its slug, since
   // it can be picked before the first list lands.
@@ -8558,8 +8565,9 @@ function App() {
   const [wsRestore, setWsRestore] = useState<LastView | null>(null);
   useEffect(() => {
     if (!wsRestore || !wsList) return;
+    wsRestoring.current = false;
     setWsRestore(null);
-    if (sel || wsOpen || ideaOpenRef.current) return; // something was clicked meanwhile
+    if (wentSomewhere.current) return;
     navAmend.current = true;
     if (wsById(wsRestore.id)) void showWsRef.current(wsRestore.id, wsRestore.tab, { doc: wsRestore.doc, chat: wsRestore.chat ?? null });
     else restoreLane();
@@ -8696,13 +8704,13 @@ function App() {
   // What a relaunch restores: the workspace view when that is what is shown. A
   // place, or Home, leaves it to the place's own rule.
   useEffect(() => {
-    if (!restoredOnce.current || !navLoc || wsRestore) return;
+    if (!restoredOnce.current || !navLoc || wsRestoring.current) return;
     try {
       if (navLoc.ws) window.localStorage.setItem(LAST_VIEW_KEY, JSON.stringify(navLoc.ws));
       else window.localStorage.removeItem(LAST_VIEW_KEY);
     } catch { /* nothing is restored */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navKey, !!ws, wsRestore]);
+  }, [navKey, !!ws, settingsReady, wsRestore]);
   useEffect(() => {
     if (!restoredOnce.current || !navLoc) return;
     const ap = navApplying.current;
@@ -8718,7 +8726,7 @@ function App() {
     navAmend.current = false;
     commitHist((h) => recordNav(h, navLoc, Date.now(), mode));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navKey, !!ws]);
+  }, [navKey, !!ws, settingsReady]);
   useEffect(() => {
     const take = () => endApplying();
     window.addEventListener("pointerdown", take, true);
