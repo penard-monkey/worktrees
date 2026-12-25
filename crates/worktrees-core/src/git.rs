@@ -12,6 +12,15 @@ fn git_cmd() -> Command {
     crate::childenv::command("git")
 }
 
+/// Why a git that did not succeed did not: its own words or, when it had none,
+/// how it ended. One that crashed or was killed says nothing.
+pub fn why(out: &Output) -> String {
+    match String::from_utf8_lossy(&out.stderr).trim() {
+        "" => format!("no reason given ({})", out.status),
+        said => said.to_string(),
+    }
+}
+
 pub fn git(cwd: &str, args: &[&str]) -> std::io::Result<Output> {
     git_cmd().arg("-C").arg(cwd).args(args).output()
 }
@@ -113,7 +122,7 @@ pub fn git_status(cwd: &str, args: &[&str]) -> bool {
 ///    newlines — so the CLI is byte-identical to the inherited-stdio path and
 ///    bats stays green. Returns `Ok(())`.
 ///  - FAILURE: nothing is passed through; returns `Err(stderr)` (trimmed; a
-///    spawn error or empty stderr yields a short synthetic reason) so the
+///    spawn error says itself, and an empty stderr how git ended: [`why`]) so the
 ///    caller can route git's real message through `ui.error`.
 pub fn git_status_captured(cwd: &str, args: &[&str]) -> std::result::Result<(), String> {
     use std::io::Write;
@@ -134,11 +143,6 @@ pub fn git_status_captured(cwd: &str, args: &[&str]) -> std::result::Result<(), 
         let _ = std::io::stderr().flush();
         Ok(())
     } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() {
-            format!("git exited {}", out.status.code().unwrap_or(-1))
-        } else {
-            err
-        })
+        Err(why(&out))
     }
 }

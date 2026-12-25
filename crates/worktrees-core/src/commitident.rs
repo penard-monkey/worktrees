@@ -122,7 +122,7 @@ fn run(dir: Option<&Path>, args: &[&str], env: &GitEnv, unset: &[&str]) -> Resul
     if out.status.success() {
         Ok(out.stdout)
     } else {
-        Err((out.status.code(), String::from_utf8_lossy(&out.stderr).trim().to_string()))
+        Err((out.status.code(), crate::git::why(&out)))
     }
 }
 

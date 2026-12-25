@@ -1135,9 +1135,9 @@ pub fn fetch_origin_root(main_root: &str) -> Result<(), String> {
             Ok(())
         }
         Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stderr = worktrees_core::git::why(&out);
             applog("warn", &format!("fetch rc={} repo={main_root}: {stderr}", out.status.code().unwrap_or(-1)));
-            Err(if stderr.is_empty() { format!("git fetch exited {}", out.status.code().unwrap_or(-1)) } else { stderr })
+            Err(stderr)
         }
         Err(e) => {
             applog("warn", &format!("fetch failed repo={main_root}: {e}"));

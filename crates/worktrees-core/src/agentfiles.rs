@@ -249,7 +249,7 @@ pub(crate) fn git_env(root: &str, index: Option<&Path>, args: &[&str], input: Op
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string())
     } else {
-        Err(format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!("git {} failed: {}", args.join(" "), crate::git::why(&out)))
     }
 }
 
@@ -282,7 +282,7 @@ pub(crate) fn run_net(mut c: Command, what: &str) -> Result<String, String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(format!("{what} failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!("{what} failed: {}", crate::git::why(&out)))
     }
 }
 

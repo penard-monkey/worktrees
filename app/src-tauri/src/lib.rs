@@ -614,6 +614,8 @@ fn refuse(mut context: tauri::Context<tauri::Wry>, text: String) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // While this is the only thread: serve is started by a fork (engine.rs).
+    worktrees_core::proc::before_fork();
     // The live config, read before anything else so the identifier is known
     // to the log from its first line (the startup line used to land under the
     // default identifier whatever `--config` said).
