@@ -19,6 +19,7 @@ import { type Grip } from "../arrange";
 import { TerminalPane } from "../TerminalPane";
 
 import { AgentViewSwitch, ChatPane } from "../ChatPane";
+import { OtherAgents } from "../OtherAgents";
 import { LaneShareBar, LaneThread, openShareDialog } from "../LaneShare";
 
 import { DocsPane } from "../DocsPane";
@@ -117,6 +118,10 @@ export type WorkbenchProps = {
   selectedAgents: Record<Harness, AgentSession> | null;
   settingsReady: boolean;
   setActiveProvider: React.Dispatch<React.SetStateAction<Harness>>;
+  /** Show another of the agents live in this place. */
+  showAgent: (h: Harness) => void;
+  /** Keep this one and close the others (the app's own window only). */
+  keepAgent?: (h: Harness) => void;
   dockShown: boolean;
   gripProps: (g: Grip) => { className: string; "data-grip": Grip; title: string; "aria-label": string; onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerUp: () => void; onPointerCancel: () => void; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; };
   setChatView: (key: string, provider: Harness, on: boolean) => void;
@@ -267,6 +272,8 @@ export function Workbench({
   selectedAgents,
   settingsReady,
   setActiveProvider,
+  showAgent,
+  keepAgent,
   dockShown,
   gripProps,
   setChatView,
@@ -738,6 +745,8 @@ export function Workbench({
                           </span>
                           {settingsReady && (settings.chat_view || chatOn) && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
                         </div>
+                        <OtherAgents shown={provider} live={liveHere} onShow={showAgent} onKeep={keepAgent}
+                          waits={(h) => !!waitingBy?.[h]?.has(selected.path)} />
                         {groupChatOn && <LaneShareBar repo={sel.repo} slug={sel.slug} harness={provider} up={!!selectedAgents?.[provider].up} />}
                         <div className="agent-row">
                         {/* The terminal stays mounted under the chat — hidden and

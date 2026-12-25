@@ -3215,6 +3215,8 @@ function App() {
   /** The very selection a chat link made. The person's own pick, of the same
    *  row too, makes another. */
   const [linkSel, setLinkSel] = useState<typeof sel>(null);
+  /** Of two agents live in one place, the one the person asked to see. */
+  const [shownAgent, setShownAgent] = useState<{ at: string; h: Harness } | null>(null);
   /** Where a removed workspace's folder went. */
   const [wsMoved, setWsMoved] = useState<string | null>(null);
   const [codexInstallPrompt, setCodexInstallPrompt] = useState(false);
@@ -4976,8 +4978,10 @@ function App() {
   const liveHere = liveAgents(selectedAgents);
   const reconciledLegacyAgents = useRef(new Set<string>());
   useEffect(() => {
-    // A link closes and starts nothing: this waits for the person's own pick.
-    if (!sel || sel === linkSel || liveHere.length < 2) return;
+    // Never on a link, and only to keep one that runs: with the
+    // default agent not among them this would close both and start a third, so
+    // the person chooses (`OtherAgents`).
+    if (!sel || sel === linkSel || liveHere.length < 2 || !liveHere.includes(settings.default_provider)) return;
     const key = `${sel.repo}|${sel.slug}|${settings.default_provider}`;
     if (reconciledLegacyAgents.current.has(key)) return;
     reconciledLegacyAgents.current.add(key);
@@ -4993,7 +4997,8 @@ function App() {
       .catch(fail);
   }, [sel?.repo, sel?.slug, sel === linkSel, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
-  const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
+  const askedAgent = sel && shownAgent?.at === placeKey(sel.repo, sel.slug) && liveHere.includes(shownAgent.h) ? shownAgent.h : null;
+  const planProvider: Harness = askedAgent ?? liveHarness(selectedAgents) ?? activeProvider;
   // The Plan tab's "Ask (main)": the orchestrator of the selected place's OWN
   // project, and the agent live in it. A snapshot from before
   // `agent_sessions` existed is the default harness on `tmux_session`, as
@@ -6424,14 +6429,14 @@ function App() {
     selectHere(repo, slug);
   };
   /** Select in main whatever the pane map says: Dock to main's own path.
-   *  Answers the selection it made. */
-  const selectHere = (repo: string, slug: string) => {
+   *  `picked`: by the person, not by a link. */
+  const selectHere = (repo: string, slug: string, picked = true) => {
     const made = { repo, slug };
     closeShare();
     setSel(made);
+    if (!picked) setLinkSel(made);
     setMenu(null);
     closeCtx();
-    return made;
   };
 
   const [leftOffAnchor, setLeftOffAnchor] = useState<HTMLButtonElement | null>(null);
@@ -6549,6 +6554,15 @@ function App() {
   const enterPlace = (repo: string, p: Place, opts?: { fresh?: boolean }) => {
     if (focusPopped(repo, p.slug)) { setMenu(null); closeCtx(); return; }
     const live = liveAgents(p.agent_sessions);
+    // Two run here and the default is neither: opening it would close both.
+    // Show the place; the person chooses there which one to keep.
+    if (live.length > 1 && !live.includes(settings.default_provider)) {
+      selectHere(repo, p.slug);
+      setTermFocus((v) => v + 1);
+      invoke("touch_place", { repo, slug: p.slug }).catch(() => {});
+      if (unseenWork(p)) ack(repo, p);
+      return;
+    }
     const provider = live.length === 1 ? live[0] : settings.default_provider;
     closeShare();
     setSel({ repo, slug: p.slug });
@@ -6594,6 +6608,19 @@ function App() {
       });
       noteRefusal(r, repo, slug, provider, model);
     })();
+  };
+  /** Show `h`, one of the agents live in the place on screen. */
+  const showAgent = (h: Harness) => {
+    if (!sel) return;
+    setShownAgent({ at: placeKey(sel.repo, sel.slug), h });
+    setActiveProvider(h);
+  };
+  /** Keep `h` and close every other agent live here: `open_place` on a live one
+   *  reuses its session and closes the rest. Never starts one: `h` must run. */
+  const keepAgent = (h: Harness) => {
+    if (!sel || !liveHere.includes(h)) return;
+    showAgent(h);
+    void runCmd("open_place", { repo: sel.repo, slug: sel.slug, fresh: false, provider: h });
   };
   /** The sheet, opened on `to` — with what is live now, so it can say what
    *  switching closes. */
@@ -8361,7 +8388,7 @@ function App() {
     const opened = (key: string) => { setNotice(""); setLinkSaid({ key, name: step.name }); };
     if (step.do === "place") {
       const key = placeKey(step.root, step.slug);
-      setLinkSel(selectHere(step.root, step.slug));
+      selectHere(step.root, step.slug, false);
       setLinkedChat(key);
       opened(key);
     } else {
@@ -8371,10 +8398,10 @@ function App() {
   }, [chatLink, linkLate, settingsReady, ws, wsList, wsChatsOn, wsChats]);
   // The chat on screen, and what a link said or showed goes once it is another.
   const chatShown = sel ? placeKey(sel.repo, sel.slug) : wsShown ? wsChat[wsShown.id] ?? null : null;
-  // Who runs there now, the one shown first (`planProvider` is the first live).
+  // Who runs there now, the one shown (`planProvider`) first.
   const linkSay = linkSaid && linkSaid.key === chatShown
-    ? openedSay(linkSaid.name, sel ? liveHere.map((h) => HARNESS_LABEL[h])
-      : wsShown && wsChats.rows(wsShown.id).some((r) => r.chat.id === linkSaid.key && r.live) ? ["Claude"] : [])
+    ? openedSay(linkSaid.name, sel ? [...liveHere].sort((a, b) => Number(b === planProvider) - Number(a === planProvider)).map((h) => HARNESS_LABEL[h])
+      : wsShown ? wsChats.rows(wsShown.id).filter((r) => r.chat.id === linkSaid.key && r.live).map(() => "Claude") : [])
     : null;
   /** In the chat's own column, not a float: that covered the Chat | Terminal
    *  switch on a phone. */
@@ -10030,6 +10057,8 @@ function App() {
         selectedAgents={selectedAgents}
         settingsReady={settingsReady}
         setActiveProvider={setActiveProvider}
+        showAgent={showAgent}
+        keepAgent={keepAgent}
         dockShown={dockShown}
         gripProps={gripProps}
         setChatView={setChatView}

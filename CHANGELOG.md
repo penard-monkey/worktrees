@@ -9,6 +9,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 - **A link that opens an agent's own chat in the browser.** While web access is on, an agent can read the link to its own chat (`chat_link` in MCP `place_status`, `your_chat_link` in the answer to `report`) and give it to you when it needs your answer. Opening it on your phone or another computer signs you in as usual and shows that agent's chat, where you type the answer yourself. The page says which chat the link opened, so an answer does not go to the wrong agent. The link only picks the chat: it starts and closes no agent, fills in no text and sends nothing. If two agents are still running in one place, as older versions allowed, the page says it cannot tell which one asked and whose chat it is showing. The chat shows even with Settings → Agents → Chat view off, until you leave it. The page says so when the place is gone, no agent is running there, a document you have open could not be saved, or the computer does not answer.
 
+### Fixed
+
+- **Opening a place no longer closes agents that are working.** In a place where two agents run, picking it while your default agent was neither of them closed both and started a third. Now nothing is closed or started: a line says who else runs there, shows the other one, and lets you keep only one. A link, a restart or Back never closes an agent either.
+- **An answer or Stop goes to the agent whose chat you are in.** Where two agents run in one place, one agent's question could appear in the other's chat, and Stop could reach the other one. Each chat now shows, answers and stops only its own agent, and says when the other is waiting for you.
+
 ## [0.63.1] - 2026-12-24
 
 ### Added

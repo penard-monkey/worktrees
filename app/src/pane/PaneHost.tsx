@@ -299,7 +299,8 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
   const selectedAgents = selected ? agentsOf(selected) : null;
   const liveHere = HARNESSES.filter((h) => selectedAgents?.[h]?.up);
   const [activeProvider, setActiveProvider] = useState<Harness>(HARNESSES[0]);
-  const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
+  const [shownAgent, setShownAgent] = useState<Harness | null>(null);
+  const planProvider: Harness = (shownAgent && liveHere.includes(shownAgent) ? shownAgent : liveHarness(selectedAgents)) ?? activeProvider;
   const mainOfSel = selected && !selected.is_main ? places.find((p) => p.is_main) ?? null : null;
   const mainHarness: Harness | null = mainOfSel ? (mainOfSel.agent_sessions ? liveHarness(mainOfSel.agent_sessions) : mainOfSel.tmux_session.up ? HARNESSES[0] : null) : null;
   const mainSession = mainOfSel && mainHarness ? mainOfSel.agent_sessions?.[mainHarness].name ?? mainOfSel.tmux_session.name : null;
@@ -469,7 +470,7 @@ function PlaceWindow({ repo, slug }: { repo: string; slug: string }) {
           workspaceLabel={null} wsShown={null} ideaShown={false} diskOpen={null} wsMenuAt={NOOP}
           wsChatsOn={false} wsStart={null} startChat={async () => {}} chatMore={() => <></>}
           spaceRef={spaceRef} requestOpenAgent={(h) => dockWith(`open:${h}`)} planProvider={planProvider}
-          selectedAgents={selectedAgents} settingsReady={settingsReady} setActiveProvider={setActiveProvider}
+          selectedAgents={selectedAgents} settingsReady={settingsReady} setActiveProvider={setActiveProvider} showAgent={(h) => { setShownAgent(h); setActiveProvider(h); }}
           dockShown={dockShown} gripProps={inertGrip} setChatView={setChatView}
           engineGen={0} termVersion={termVersion} termFocus={termFocus} openPathFromTerm={openPathFromTerm}
           findOn={findOn} findToken={findToken} closeFind={() => setFindOn(null)}
