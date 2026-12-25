@@ -48,6 +48,14 @@ const mockMigration: MigrationRow[] = [
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const now = () => Math.floor(Date.now() / 1000);
 
+/** `ops::keep_commits`'s refusal, in its words. */
+function looseRefusal(slug: string, pl: { path: string; ahead: number | null }): string {
+  const n = pl.ahead ?? 0;
+  return `'${slug}': the place has no branch, and ${n} commit${n === 1 ? "" : "s"} would be lost with it.\n` +
+    `To keep them: git -C '${pl.path}' branch <name>\n` +
+    `Refusing to remove. Put them on a branch, or pass --force to lose them.`;
+}
+
 function findProject(root: string) {
   return ws.projects.find((p) => p.root === root);
 }
@@ -4629,9 +4637,15 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
           output:
             `Worktree '${args.slug}' has uncommitted changes:\n` +
             `  M …\n` +
-            `Refusing to remove. Commit/stash, or pass --force.`,
+            `Refusing to remove. Commit/stash, or pass --force.` + (pl.detached && pl.ahead ? `\n${looseRefusal(args.slug, pl)}` : ""),
         };
       }
+      // `ops::keep_commits`. The mock has no branches to ask, so every commit
+      // past the base counts as the place's own.
+      if (pl?.detached && pl.ahead && !args.force) return { ok: false, code: 1, output: looseRefusal(args.slug, pl) };
+      const lost = pl?.detached && pl.ahead
+        ? [`'${args.slug}' had commits that nothing else has. Until git deletes them, get them back with: git branch <name> ${"3f9c1e7a".repeat(5)}`]
+        : [];
       // delBranch is state-invisible here (no branch objects modeled) — the
       // place is removed either way; the flag is logged above.
       // Lane children §7 (`ops::apply_handoff`): every lane that hangs from
@@ -4647,7 +4661,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         if (lanes.length) moved = `\nmoved up to ${to}: ${lanes.join(", ")}`;
         pv.snapshot.places = pv.snapshot.places.filter((p) => p.slug !== args.slug);
       }
-      return { ok: true, code: 0, output: `Removed ${args.slug}${moved}` };
+      return { ok: true, code: 0, output: `Removed ${args.slug}${moved}`, warnings: lost };
     }
 
     // serve's `privacy_denial` row (`worktrees_api::macprivacy`): null for

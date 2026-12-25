@@ -69,6 +69,36 @@ pub fn has_commits(cwd: &str) -> bool {
     git_ok(cwd, &["rev-parse", "--verify", "--quiet", "HEAD"])
 }
 
+/// How many commits the worktree `dir` stands on that no branch, tag or
+/// remote-tracking ref has: only a detached HEAD can have any, and they go
+/// with its folder. `None`: git could not say. A `dir` with no `.git` of its
+/// own is one of those, since git would answer for the repository around it.
+/// The one count every removal asks, with [`would_lose`].
+pub fn unheld(dir: &str) -> Option<u64> {
+    own_git(dir)?;
+    git_out(dir, &["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])?.trim().parse().ok()
+}
+
+/// The full id of the commit the worktree `dir` stands on.
+pub fn head_id(dir: &str) -> Option<String> {
+    own_git(dir)?;
+    git_out(dir, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+}
+
+fn own_git(dir: &str) -> Option<()> {
+    std::path::Path::new(dir).join(".git").exists().then_some(())
+}
+
+/// Why a removal without force refuses at this count of [`unheld`] commits;
+/// `None` where nothing would be lost.
+pub fn would_lose(unheld: Option<u64>) -> Option<String> {
+    match unheld {
+        Some(0) => None,
+        Some(n) => Some(format!("the place has no branch, and {n} commit{} would be lost with it", if n == 1 { "" } else { "s" })),
+        None => Some("git could not say whether commits would be lost with the place".into()),
+    }
+}
+
 pub fn have_git() -> bool {
     // A YES is remembered for the process: `Project::discover` asks every
     // time — once per registered project on a cross-project listing (#407

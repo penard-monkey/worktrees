@@ -143,7 +143,7 @@ fn state_of(h: &Host, s: &Session, what: &What) -> Result<Value, String> {
             let dir = at.dir();
             json!({
                 "kind": "place", "name": at.address, "branch": at.branch(), "tip": autoclean::tip_of(dir), "born": birth(&at),
-                "uncommitted": autoclean::dirty_files(dir), "unheld": tools::unheld(dir), "ignored": tools::ignored(dir), "agent": at.agent(),
+                "uncommitted": autoclean::dirty_files(dir), "unheld": worktrees_core::git::unheld(dir), "ignored": tools::ignored(dir), "agent": at.agent(),
             })
         }
         What::Idea(id) => {

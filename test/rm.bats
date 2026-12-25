@@ -183,3 +183,22 @@ mk_wt() {
   # the branch itself is untouched
   git -C "$REPO" show-ref --verify --quiet refs/heads/feat-x
 }
+
+@test "rm: a place with no branch and commits nothing else has is refused, and nothing is ended" {
+  mk_wt feat-x
+  wt="$REPO/.worktrees/feat-x"
+  ( cd "$wt" && git switch -q --detach && git commit -q --allow-empty -m work )
+  id="$(git -C "$wt" rev-parse HEAD)"
+
+  run_wt rm -y feat-x
+  [ "$status" -eq 1 ]
+  grep -qF "1 commit would be lost" <<<"$output"
+  grep -qF "branch <name>" <<<"$output"
+  [ -d "$wt" ]
+  tmux_session_exists repo-feat-x
+
+  run_wt rm -y --force feat-x
+  [ "$status" -eq 0 ]
+  grep -qF "$id" <<<"$output"
+  [ ! -e "$wt" ]
+}

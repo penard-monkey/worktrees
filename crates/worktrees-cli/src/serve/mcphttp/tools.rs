@@ -1122,26 +1122,18 @@ pub(super) fn ignored(path: &str) -> Option<String> {
     Some(if more > 0 { format!("{named} and {more} more") } else { named })
 }
 
-/// How many commits `dir` stands on that no branch, tag or remote has, which
-/// is only so where no branch is checked out: its folder is what keeps them.
-/// `None`: git could not say.
-pub(super) fn unheld(dir: &str) -> Option<u64> {
-    worktrees_core::git::git_out(dir, &["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])?.trim().parse().ok()
-}
-
-/// Refused where commits would be lost with the folder: `remove_place` looks
-/// at files alone, for a branch keeps the rest.
+/// Refused where commits would be lost with the folder, by the rule
+/// `remove_place` has too: asked here first, before anything waits for the
+/// owner or is copied.
 pub(super) fn all_held(dir: &str) -> Result<(), String> {
-    may_lose(unheld(dir))
+    may_lose(worktrees_core::git::unheld(dir))
 }
 
 /// [`all_held`], of a count already read.
 pub(super) fn may_lose(unheld: Option<u64>) -> Result<(), String> {
-    match unheld {
-        Some(0) => Ok(()),
-        Some(n) => Err(format!("nothing was removed: the place has no branch, and {n} commit{} would be lost with it. Its agent can put them on a branch", if n == 1 { "" } else { "s" })),
-        None => Err("nothing was removed: git could not say whether commits would be lost with the place".into()),
-    }
+    let Some(why) = worktrees_core::git::would_lose(unheld) else { return Ok(()) };
+    let then = if unheld.is_some() { ". Its agent can put them on a branch" } else { "" };
+    Err(format!("nothing was removed: {why}{then}"))
 }
 
 /// The place gone, as the owner said ([`super::removals`]). Never forced, and

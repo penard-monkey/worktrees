@@ -703,6 +703,13 @@ impl Project {
         self.registrations().contains(dir)
     }
 
+    /// Whether the worktree at `dir` is registered with no branch checked out.
+    /// Read from the registration, which a place with a broken `.git` file
+    /// still has.
+    pub fn is_detached(&self, dir: &str) -> bool {
+        self.worktree_list().iter().any(|(p, b)| p == dir && b.is_none())
+    }
+
     /// Branch names a place could switch to: every local head, plus every
     /// `origin/*` that has no local counterpart (switching to one of those makes
     /// git track it — see `do_switch`). Sorted, deduped, remotes stripped of the

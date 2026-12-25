@@ -2588,10 +2588,15 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // Lane-children §7: the lanes that hang from this place move up one
     // level when it goes. Said before the prompt, written after the removal.
     let handoff = handoff_plan(p, &slug);
-    if !dirty.is_empty() && !force {
+    // Both are said at once: one `--force` lets both go.
+    let files = !dirty.is_empty() && !force;
+    if files {
         ui.warn(&format!("Worktree '{slug}' has uncommitted changes:"));
         ui.plain(&indent(&dirty));
         ui.error("Refusing to remove. Commit/stash, or pass --force.");
+    }
+    keep_commits(p, ui, &slug, &path, force)?;
+    if files {
         return Err(1);
     }
 
@@ -2659,13 +2664,44 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     Ok(())
 }
 
+/// Refuse to remove a place whose commits would go with it: a detached one
+/// standing on commits nothing else has (`git::unheld`). With `force` it goes,
+/// and the commit it stood on is named, so it can be put back until git
+/// deletes it. Before any prompt, and before anything is ended.
+fn keep_commits(p: &Project, ui: &mut dyn Ui, slug: &str, path: &str, force: bool) -> Result<(), i32> {
+    if !p.is_detached(path) {
+        return Ok(());
+    }
+    let unheld = git::unheld(path);
+    let Some(why) = git::would_lose(unheld) else { return Ok(()) };
+    if force {
+        // The app shows this line after the removal (`isLostWarning`, App.tsx).
+        ui.warn(&match git::head_id(path) {
+            Some(id) => format!("'{slug}' had commits that nothing else has. Until git deletes them, get them back with: git branch <name> {id}"),
+            None => format!("'{slug}' may have had commits that nothing else has, and git could not read which."),
+        });
+        return Ok(());
+    }
+    ui.warn(&format!("'{slug}': {why}."));
+    if unheld.is_some() {
+        // `branch`, not `switch -c`: git refuses to switch during a rebase.
+        ui.plain(&format!("To keep them: git -C {} branch <name>", crate::profile::shell_quote(path)));
+        ui.error("Refusing to remove. Put them on a branch, or pass --force to lose them.");
+    } else {
+        ui.error("Refusing to remove. Look at the place first, or pass --force to remove it anyway.");
+    }
+    Err(1)
+}
+
 /// Remove the place at `wt` WITHOUT ending its sessions, and return the
 /// sessions that belong to it — for a caller that runs inside one of them
 /// (`review::retire`) and must finish its git steps before its own session
 /// dies. `remove_one` kills first; that ordering would cut such a caller off
-/// halfway. No prompt and no dirty check: the caller has both.
+/// halfway. No prompt and no dirty check: the caller has both. Commits that
+/// only the place has are refused here too, never forced.
 pub(crate) fn remove_tree(p: &Project, ui: &mut dyn Ui, wt: &str) -> Result<Vec<String>, i32> {
     let slug = basename(wt);
+    keep_commits(p, ui, &slug, wt, false)?;
     let handoff = handoff_plan(p, &slug);
     let canonical = p.session_name(&slug);
     let mut sessions: Vec<String> = Vec::new();
@@ -5536,6 +5572,111 @@ mod tests {
         let out = Command::new("git").arg("-C").arg(&base).args(["status", "--porcelain"]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), "", "the default branch shows an untracked file");
         assert!(ui.lines.join("\n").contains("`.planning/` holds tracked files"), "{:?}", ui.lines);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A detached place `.worktrees/loose` with two commits of its own, and
+    /// the id of the last.
+    fn loose_place(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, Project, String) {
+        let base = scratch_repo(tag);
+        let wt = base.join(".worktrees/loose");
+        git_in(&base, &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()]);
+        git_in(&wt, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        git_in(&wt, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        let head = git::git_out(wt.to_str().unwrap(), &["rev-parse", "HEAD"]).unwrap();
+        let p = Project::discover(&base).unwrap();
+        (base, wt, p, head)
+    }
+
+    #[test]
+    fn rm_refuses_a_detached_place_whose_commits_nothing_else_has() {
+        let (base, wt, p, _) = loose_place("rm-loose");
+        // Without `-y`: this Ui answers no, so a refusal after the prompt
+        // would say "Skipped" and succeed.
+        for args in [&["loose"][..], &["-y", "loose"], &["-y", "--branch", "loose"]] {
+            let (rc, out) = run_cmd(&p, cmd_rm, args);
+            assert_eq!(rc, 1, "{args:?}: {out}");
+            assert!(out.contains("2 commits would be lost"), "{out}");
+            assert!(out.contains("--force"), "{out}");
+            assert!(!out.contains("Proceed?") && !out.contains("Skipped") && !out.contains("killed tmux"), "{out}");
+            assert!(wt.is_dir(), "{args:?} removed it: {out}");
+        }
+        // With changed files as well, both are said: one `--force` takes both.
+        std::fs::write(wt.join("f"), "x").unwrap();
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 1 && out.contains("uncommitted changes") && out.contains("2 commits would be lost"), "{out}");
+        std::fs::remove_file(wt.join("f")).unwrap();
+        // One refusal does not stop the next name.
+        git_in(&base, &["worktree", "add", "-q", "-b", "other", base.join(".worktrees/other").to_str().unwrap()]);
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose", "other"]);
+        assert_eq!(rc, 1, "{out}");
+        assert!(wt.is_dir() && !base.join(".worktrees/other").exists(), "{out}");
+        // The way out it names, run as written, works, and `rm` then goes on.
+        let (_, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        let line = out.lines().find_map(|l| l.split_once("git -C ")).unwrap_or_else(|| panic!("no way out: {out}")).1;
+        let st = Command::new("sh").arg("-c").arg(format!("git -C {}", line.replace("<name>", "kept"))).status().unwrap();
+        assert!(st.success(), "{line}");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 0 && !wt.exists(), "{out}");
+        assert!(!out.contains("lost"), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rm_force_takes_a_detached_place_and_names_the_commit_that_goes() {
+        let (base, wt, p, head) = loose_place("rm-loose-force");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "--force", "loose"]);
+        assert_eq!(rc, 0, "{out}");
+        assert!(!wt.exists(), "{out}");
+        assert!(out.contains(&head), "the full id: {out}");
+        // It is still there to be put back.
+        git_in(&base, &["branch", "back", &head]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rm_takes_a_detached_place_whose_commits_a_ref_has() {
+        for at in ["refs/heads/kept", "refs/tags/kept", "refs/remotes/origin/kept"] {
+            let (base, wt, p, head) = loose_place("rm-loose-held");
+            git_in(&base, &["update-ref", at, &head]);
+            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+            assert!(rc == 0 && !wt.exists(), "{at}: {out}");
+            assert!(!out.contains("lost") && !out.contains(&head), "{at}: {out}");
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+
+    /// Where git cannot count them, that is said and nothing goes. With its
+    /// `.git` file gone, a git run in the place would answer for the project
+    /// around it, whose HEAD a branch has.
+    #[test]
+    fn rm_refuses_a_detached_place_it_cannot_check() {
+        for broken in ["no .git file", "no such commit"] {
+            let (base, wt, p, _) = loose_place("rm-loose-broken");
+            if broken == "no .git file" {
+                std::fs::remove_file(wt.join(".git")).unwrap();
+            } else {
+                std::fs::write(base.join(".git/worktrees/loose/HEAD"), format!("{}\n", "1".repeat(40))).unwrap();
+            }
+            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+            assert_eq!(rc, 1, "{broken}: {out}");
+            assert!(out.contains("could not say whether commits would be lost") && out.contains("--force"), "{broken}: {out}");
+            assert!(wt.is_dir() && base.join(".git/worktrees/loose").is_dir(), "{broken}: {out}");
+            let main = git::git_out(base.to_str().unwrap(), &["rev-parse", "HEAD"]).unwrap();
+            let (_, out) = run_cmd(&p, cmd_rm, &["-y", "--force", "loose"]);
+            assert!(!out.contains(&main), "{broken}: the project's own commit is not the one that goes: {out}");
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+
+    /// The removal behind the review place (`review::retire`), which asks
+    /// nothing itself.
+    #[test]
+    fn remove_tree_refuses_commits_nothing_else_has() {
+        let (base, wt, p, _) = loose_place("tree-loose");
+        let mut ui = crate::ui::CaptureUi::default();
+        assert!(remove_tree(&p, &mut ui, wt.to_str().unwrap()).is_err());
+        assert!(wt.is_dir() && ui.lines.join("\n").contains("2 commits would be lost"), "{:?}", ui.lines);
         let _ = std::fs::remove_dir_all(&base);
     }
 
