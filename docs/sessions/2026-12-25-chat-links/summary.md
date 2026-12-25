@@ -87,7 +87,12 @@ Older builds let two agents run in one place, and some places still have two.
 
 ## Verification
 
-@@GATES@@
+- The follow-up with main merged in (#841 included), on a Mac: core, CLI and
+  API tests 3165 passed and the app's own tests with them, bats 646, the MCP
+  test with real tmux, lint, the type check, the web build and all 129 frontend
+  checks.
+- `two-agents-browser.mjs`: 74 checks in Chromium and WebKit (Playwright
+  1.66.1).
 - `keep_agent` was driven through the real serve with real panes on a private
   tmux server.
 - #825 only, on a macOS test VM and before that branch was rebuilt on 0.63.0:
