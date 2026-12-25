@@ -5,6 +5,18 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **Remote MCP: what nobody has tried yet (#822, #831, #832).** It was driven
+  with the official MCP client on loopback, a stand-in for Tailscale and a
+  software passkey. Still to do, with the owner:
+  - Connect a real Claude app through the real address, with a real passkey,
+    and see how it behaves while it waits for its code.
+  - The same with two different Claude accounts.
+  - The Settings cards and notices in the desktop app.
+  _From: [2026-12-24 remote-mcp](docs/sessions/2026-12-24-remote-mcp/summary.md)_
+- **One check for commits only a worktree holds.** Remote MCP refuses to remove
+  such a worktree (`mcphttp/tools.rs`, `all_held`), and `fix/rm-detached-commits`
+  adds the check to the ordinary Remove. Once both are on main, keep one.
+  _From: [2026-12-24 remote-mcp](docs/sessions/2026-12-24-remote-mcp/summary.md)_
 - **The web edition on an iPad, then in a desktop browser.** Proposed in
   `docs/proposals/web-edition-layouts.md`, not started. Waits for the owner's
   comments and the five choices there. iPad: Places slides over the page when
