@@ -1170,6 +1170,9 @@ function liveAgent(p: Place): Harness | null {
   return liveHarness(p.agent_sessions);
 }
 
+/** `keep_agent`, in words, for a host too old to have it. */
+const KEEP_ONE = "closing one of two agents";
+
 /** Every harness live in `a`, in registry order. */
 function liveAgents(a: Place["agent_sessions"] | null | undefined): Harness[] {
   return HARNESSES.filter((h) => a?.[h]?.up);
@@ -5366,8 +5369,7 @@ function App() {
   // the invoke itself threw. On a non-ok result the error banner is set here —
   // and it OUTLIVES this call: nothing clears it until the user dismisses it or
   // the next command starts.
-  /** `feature`: what to call it where the host is too old to have it; `""`: say
-   *  nothing then. */
+  /** `feature`: what to call it where the host is too old to have it. */
   const runCmd = async (name: string, args: Record<string, unknown>, feature?: string): Promise<CmdResult | null> => {
     try {
       // A command takes ownership of both banners for its whole run — including
@@ -5402,8 +5404,7 @@ function App() {
       return r;
     } catch (e) {
       const { unsupportedFeature } = await import("./ipcws");
-      const old = feature === undefined ? undefined : unsupportedFeature(e, feature);
-      if (old === undefined || feature) fail(old ?? e);
+      fail((feature && unsupportedFeature(e, feature)) ?? e);
       return null;
     }
   };
@@ -6633,9 +6634,9 @@ function App() {
       // (a resumed session keeps its own model).
       const model = settings.default_models[provider] ?? "";
       // Two run: this one goes on and the other closes, and none is started. An
-      // older host has no such row, so both go on.
+      // older host has no such row, so both go on, and it says so.
       if (live.length > 1) {
-        await runCmd("keep_agent", { repo, slug: p.slug, provider, closes: live.filter((h) => h !== provider) }, "");
+        await runCmd("keep_agent", { repo, slug: p.slug, provider, closes: live.filter((h) => h !== provider) }, KEEP_ONE);
         return;
       }
       // `closes`: an agent started since the last poll is not closed by a click
@@ -6678,7 +6679,7 @@ function App() {
   const keepAgent = (h: Harness, closes: readonly Harness[]) => {
     if (!sel) return;
     showAgent(h);
-    void runCmd("keep_agent", { repo: sel.repo, slug: sel.slug, provider: h, closes }, "closing one of two agents");
+    void runCmd("keep_agent", { repo: sel.repo, slug: sel.slug, provider: h, closes }, KEEP_ONE);
   };
   /** The sheet, opened on `to` — with what is live now, so it can say what
    *  switching closes. */

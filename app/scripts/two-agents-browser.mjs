@@ -252,6 +252,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.context().close();
     }
 
+    {
+      // A host from before `keep_agent`: Enter closes neither, and says why.
+      const page = await fresh({ default_provider: "codex", restore_last: false });
+      await page.addInitScript(() => {
+        const d = Object.getOwnPropertyDescriptor(window, "__TAURI_INTERNALS__");
+        Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, get: d.get, set: (v) => { const was = v.invoke; v.invoke = (c, ...r) => (c === "keep_agent" ? Promise.reject("unknown command: keep_agent") : was(c, ...r)); d.set(v); } });
+      });
+      await page.goto(`${base}/?agentprompt=off&live=messaging:claude+codex`);
+      await row(page, "messaging").click();
+      await page.waitForTimeout(500);
+      const quiet = !/support closing/.test(await said(page));
+      await row(page, "messaging").dblclick();
+      await page.waitForTimeout(700);
+      const n = (await said(page)).split("This host doesn't support closing one of two agents yet").length - 1;
+      check(quiet && n === 1 && (await at(page, "other-agents").count()) === 1, `${name}: an older host: Enter closes neither agent and says so once (${quiet}, ${n})`);
+      await page.context().close();
+    }
+
     // ── the link's line does not move what is read ──
     {
       const page = await open("&agentprompt=off&turns=long");

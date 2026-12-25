@@ -2184,6 +2184,12 @@ impl ConnAudit {
                     detail.insert("tool".into(), json!(ident(tool)));
                 }
             }
+            // Which agent went on; the end adds the ones that were closed.
+            "keep_agent" => {
+                if let Some(Value::String(h)) = arg(args, "provider") {
+                    detail.insert("keep".into(), json!(ident(h)));
+                }
+            }
             // The tool and whether busy agents were interrupted too; the end
             // adds how many were restarted, skipped and failed. Never which
             // sessions or projects, nor a conversation id.
@@ -2425,6 +2431,12 @@ impl ConnAudit {
         if let (true, Outcome::Ok(v)) = (p.cmd == "update_harness", &outcome) {
             if let Some(code) = v.get("code").and_then(Value::as_i64) {
                 detail.insert("exit_code".into(), json!(code));
+            }
+        }
+        // Harness ids, from the body, so at most one of each (`RESERVE_SLACK`).
+        if let (true, Outcome::Ok(v)) = (p.cmd == "keep_agent", &outcome) {
+            if let Some(c) = v.get("closed").and_then(Value::as_array) {
+                detail.insert("closed".into(), json!(c));
             }
         }
         if let (true, Outcome::Ok(v)) = (p.cmd == "restart_harness_sessions", &outcome) {

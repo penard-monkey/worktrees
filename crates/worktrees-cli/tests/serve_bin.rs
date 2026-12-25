@@ -1709,12 +1709,25 @@ fn keep_agent_closes_only_the_agents_it_was_told_of_and_starts_none() {
     tmux.run(&["kill-session", "-t", &format!("={p}")]);
     let r = row("keep_agent", "claude", &["codex"]);
     assert_eq!((&r["ok"], live()), (&json!(true), vec![c.to_string()]), "{r}");
+    // An agent in a session of the person's own is on no screen of ours, so
+    // "look again" would send them nowhere: it is named, to be closed there.
+    start("mine-codex");
+    for name in ["keep_agent", "open_place"] {
+        let r = row(name, "claude", &[]);
+        assert!(r["ok"] == json!(false) && r["output"].as_str().unwrap().contains("'mine-codex'"), "{name}: {r}");
+    }
+    tmux.run(&["kill-session", "-t", "=mine-codex"]);
     // The kept one exited meanwhile: Codex, still working, is left alone.
     start(x);
     tmux.run(&["kill-session", "-t", &format!("={c}")]);
     let r = row("keep_agent", "claude", &["codex"]);
     assert!(r["ok"] == json!(false) && r["output"].as_str().unwrap().contains("not running here any more"), "{r}");
     assert_eq!(live(), [x]);
+    // The audit log says which agent each one kept and which it closed.
+    let log = std::fs::read_to_string(sb.cfg().join("audit.jsonl")).unwrap();
+    let kept: Vec<Value> = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|r| r["cmd"] == json!("keep_agent")).map(|r| r["detail"].clone()).collect();
+    let none = json!({ "keep": "claude", "closed": [] });
+    assert_eq!(kept, [none.clone(), json!({ "keep": "claude", "closed": ["codex"] }), none.clone(), none]);
 }
 
 /// The reported bug, end to end through the binary. A project's folder is
