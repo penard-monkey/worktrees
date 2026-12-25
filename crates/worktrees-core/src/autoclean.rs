@@ -465,7 +465,7 @@ pub fn module_repos(root: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result
 fn only_here(gitdir: &Path) -> Result<Option<String>, String> {
     let out = git::git(&gitdir.to_string_lossy(), &["--git-dir=.", "rev-list", "-n", "1", "--all", "--not", "--remotes", "--tags"]).map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(git::why(&out));
     }
     Ok(String::from_utf8_lossy(&out.stdout).split_whitespace().next().map(String::from))
 }
@@ -808,18 +808,10 @@ fn close_and_remove(p: &Project, f: &Facts, head: &str) -> Result<(Vec<String>, 
     let found = crate::leftovers::find(&before, Path::new(&f.path), None);
     crate::leftovers::report(&mut cap, &format!("'{}'", f.slug), &found, false);
     // Plain first: git refuses a tree with changes or untracked files itself.
-    let refused = |out: &std::process::Output| {
-        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if why.is_empty() {
-            "worktree remove failed".to_string()
-        } else {
-            why
-        }
-    };
     let out = git::git(&p.main_root, &["worktree", "remove", "--", &f.path]).map_err(|e| Refusal::Remove(e.to_string()))?;
     let mut forced = false;
     if !out.status.success() {
-        let why = refused(&out);
+        let why = git::why(&out);
         // The one refusal past which `--force` goes: checked-out submodules,
         // and only with everything a single `--force` skips proved now.
         if let Err(no) = may_force(&f.path, head) {
@@ -827,7 +819,7 @@ fn close_and_remove(p: &Project, f: &Facts, head: &str) -> Result<(Vec<String>, 
         }
         let out = git::git(&p.main_root, &["worktree", "remove", "--force", "--", &f.path]).map_err(|e| Refusal::Remove(e.to_string()))?;
         if !out.status.success() {
-            return Err(Refusal::Remove(format!("git: {}; the session is closed and the tree kept", refused(&out))));
+            return Err(Refusal::Remove(format!("git: {}; the session is closed and the tree kept", git::why(&out))));
         }
         forced = true;
     }

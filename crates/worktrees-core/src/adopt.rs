@@ -252,8 +252,7 @@ pub fn git_repair(main_root: &str, dirs: &[String]) -> Result<(), String> {
     if o.status.success() {
         Ok(())
     } else {
-        let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-        Err(if err.is_empty() { format!("git worktree repair exited {}", o.status.code().unwrap_or(-1)) } else { err })
+        Err(crate::git::why(&o))
     }
 }
 

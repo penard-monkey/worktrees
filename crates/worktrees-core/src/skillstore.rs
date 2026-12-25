@@ -566,7 +566,7 @@ pub fn fetch_git_with(
     if !out.status.success() {
         return Err(format!(
             "git clone failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            crate::git::why(&out)
         ));
     }
     let sha = crate::git::git_out(&tmp.to_string_lossy(), &["rev-parse", "HEAD"])

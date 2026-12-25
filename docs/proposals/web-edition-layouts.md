@@ -4,9 +4,9 @@ title: "Proposal — layouts for the web edition: iPhone, iPad, desktop browser"
 
 # The web edition on an iPhone, an iPad and a desktop browser
 
-**Status:** findings and proposal, 2026-12-24. A first version of the iPhone
-layout follows on the same branch. The iPad and desktop layouts are not
-started. The iPhone version follows the suggested answers to choices 1 to 3 until
+**Status:** findings and proposal, 2026-12-24. The first iPhone layout is on
+main (#828), so the iPhone findings below describe the page before it. The iPad
+and desktop layouts are not started. The iPhone version follows the suggested answers to choices 1 to 3 until
 David decides; 4 and 5 are not built. Every name in the pictures is sample data.
 
 ## The short version
@@ -22,7 +22,7 @@ David decides; 4 and 5 are not built. Every name in the pictures is sample data.
   page: Back, links and bookmarks.
 - **One thing affects all three:** a browser and the Mac app save the same
   settings file, whole. Whichever saves last wins.
-  *(Fixed on this branch: a save now changes only what that window changed.)*
+  *(Fixed in #828: a save now changes only what that window changed.)*
 
 ## How this was checked
 
@@ -173,7 +173,7 @@ unchanged.
 
 ## Order
 
-1. iPhone, first version (this branch).
+1. iPhone, first version (done, #828).
 2. David tries it on a real iPhone.
 3. iPad, which reuses most of it.
 4. Desktop browser: addresses first.
