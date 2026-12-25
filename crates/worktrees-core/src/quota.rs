@@ -459,11 +459,14 @@ pub enum Probe {
 }
 
 pub fn probe() -> Probe {
-    match crate::envname::var(PROBE_ENV) {
-        Err(_) => Probe::Live,
-        Ok(v) if v.is_empty() => Probe::Live,
-        Ok(v) if v == "off" => Probe::Off,
-        Ok(v) => Probe::Fixture(PathBuf::from(v)),
+    probe_from(crate::envname::var(PROBE_ENV).ok().as_deref())
+}
+
+fn probe_from(set: Option<&str>) -> Probe {
+    match set {
+        None | Some("") => Probe::Live,
+        Some("off") => Probe::Off,
+        Some(v) => Probe::Fixture(PathBuf::from(v)),
     }
 }
 
@@ -474,7 +477,11 @@ pub fn probe() -> Probe {
 /// what lets the bats suite and the unit tests exercise this without touching
 /// the network, the keychain, or the developer's own credentials.
 pub fn seam(provider_id: &str, live: impl FnOnce() -> Vec<Window>) -> Option<Vec<Window>> {
-    match probe() {
+    seam_in(probe(), provider_id, live)
+}
+
+fn seam_in(probe: Probe, provider_id: &str, live: impl FnOnce() -> Vec<Window>) -> Option<Vec<Window>> {
+    match probe {
         Probe::Off => None,
         Probe::Fixture(path) => Some(fixture(&path, provider_id)),
         Probe::Live => Some(live()),
@@ -747,7 +754,11 @@ mod tests {
         // `Probe::Off` must not call `live` at all: under bats the live probe
         // is a keychain read and a network GET.
         let never = || -> Vec<Window> { panic!("the live probe must not run when the seam is off") };
-        temp_env(PROBE_ENV, Some("off"), || assert_eq!(seam("codex", never), None));
+        assert_eq!(seam_in(probe_from(Some("off")), "codex", never), None);
+        // Unset or empty is the live one.
+        for set in [None, Some("")] {
+            assert_eq!(seam_in(probe_from(set), "codex", Vec::new), Some(vec![]), "{set:?}");
+        }
     }
 
     #[test]
@@ -762,25 +773,23 @@ mod tests {
         )
         .unwrap();
         let never = || -> Vec<Window> { panic!("a fixture must not fall through to the live probe") };
-        temp_env(PROBE_ENV, Some(f.to_str().unwrap()), || {
-            let codex = seam("codex", never).unwrap();
-            assert_eq!(codex.len(), 1);
-            assert!(worst_window(&codex, None, 0, &D).is_some(), "85% warning must refuse");
-            let claude = seam("claude", never).unwrap();
-            assert!(worst_window(&claude, None, 0, &D).is_none(), "40% normal must allow");
-            // A provider the fixture does not mention has no windows, which is
-            // allow — not a parse failure and not a refusal.
-            assert_eq!(seam("pi", never).unwrap().len(), 0);
-        });
+        let set = || probe_from(Some(f.to_str().unwrap()));
+        let codex = seam_in(set(), "codex", never).unwrap();
+        assert_eq!(codex.len(), 1);
+        assert!(worst_window(&codex, None, 0, &D).is_some(), "85% warning must refuse");
+        let claude = seam_in(set(), "claude", never).unwrap();
+        assert!(worst_window(&claude, None, 0, &D).is_none(), "40% normal must allow");
+        // A provider the fixture does not mention has no windows, which is
+        // allow — not a parse failure and not a refusal.
+        assert_eq!(seam_in(set(), "pi", never).unwrap().len(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_unreadable_fixture_allows_rather_than_refusing() {
         let never = || -> Vec<Window> { panic!("must not fall through to the live probe") };
-        temp_env(PROBE_ENV, Some("/nonexistent/usage.json"), || {
-            assert_eq!(seam("codex", never).unwrap().len(), 0);
-        });
+        let set = || probe_from(Some("/nonexistent/usage.json"));
+        assert_eq!(seam_in(set(), "codex", never).unwrap().len(), 0);
     }
 
     // ── the user's [quota] policy ───────────────────────────────────────────
@@ -892,11 +901,10 @@ mod tests {
         )
         .unwrap();
         let never = || -> Vec<Window> { panic!("fixture only") };
-        temp_env(PROBE_ENV, Some(f.to_str().unwrap()), || {
-            let ws = seam("claude", never).unwrap();
-            assert!(ws[0].weekly);
-            assert!(!ws[1].weekly, "absent means not weekly");
-        });
+        let set = || probe_from(Some(f.to_str().unwrap()));
+        let ws = seam_in(set(), "claude", never).unwrap();
+        assert!(ws[0].weekly);
+        assert!(!ws[1].weekly, "absent means not weekly");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1031,26 +1039,5 @@ mod tests {
         assert!(after.starts_with("[quota.sub]\ngate = true\n"), "{after}");
         assert!(after.ends_with("[quota]\ngate = false\n"), "{after}");
         assert_eq!(policy_from(&after).policy, OFF);
-    }
-
-    /// Set an env var for the duration of `f`. Tests that use this are run
-    /// single-threaded by the `_env_serial` guard below — `std::env::set_var`
-    /// is process-global and Rust runs tests in parallel by default.
-    fn temp_env(key: &str, val: Option<&str>, f: impl FnOnce()) {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let prev = std::env::var(key).ok();
-        match val {
-            Some(v) => std::env::set_var(key, v),
-            None => std::env::remove_var(key),
-        }
-        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-        match prev {
-            Some(p) => std::env::set_var(key, p),
-            None => std::env::remove_var(key),
-        }
-        if let Err(e) = out {
-            std::panic::resume_unwind(e);
-        }
     }
 }

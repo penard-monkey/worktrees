@@ -175,6 +175,21 @@ pub(crate) fn with_web<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// This thread's inbox for `show_doc`, in place of the user's.
+    static TEST_INBOX: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Where `show_doc` leaves its request. A test names its own: the user's is
+/// read by their running app, which would open the document.
+fn inbox_dir() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    return Some(TEST_INBOX.with(|t| t.borrow().clone()).expect("a test that shows a document sets TEST_INBOX"));
+    #[cfg(not(test))]
+    worktrees_core::inbox::dir()
+}
+
 /// Beside every `chat_link`: what it is for, and that it is the user's own.
 const CHAT_LINK_NOTE: &str = "Opens this agent's own chat in the user's browser, where they type the answer \
 themselves. It names the user's private network: give it to the user, or to the agent that will pass it on in a \
@@ -2205,7 +2220,7 @@ impl Server {
                 if !canon.starts_with(&root_c) && !elsewhere() {
                     return Ok(text_err(&format!("{} is outside this repository", canon.display())));
                 }
-                match worktrees_core::inbox::request(&canon, at, worktrees_core::sysclock::now_epoch()) {
+                match worktrees_core::inbox::request_at(inbox_dir().as_deref(), &canon, at, worktrees_core::sysclock::now_epoch()) {
                     // Says what it DID, not what it hopes happened: this process
                     // cannot see whether the app is running, and a model told
                     // "opened" would report that to the user as fact.
@@ -5883,9 +5898,6 @@ mod tests {
     #[test]
     fn show_doc_is_gated_and_cannot_leave_the_repository() {
         use serde_json::json;
-        // On `scratch()` for its ENV_LOCK: this sets HOME and drains the
-        // process-global inbox, and so does the line test below — unlocked,
-        // the two could each read (or empty) the other's request.
         let sc = scratch("showdoc");
         let base = sc.base.clone();
         let root = sc.root.clone();
@@ -5893,9 +5905,8 @@ mod tests {
         let outside = base.join("elsewhere.md");
         std::fs::write(&outside, "# not ours").unwrap();
         // An inbox of its own, so the test neither reads nor writes the real one.
-        let home = base.join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        std::env::set_var("HOME", &home);
+        let inbox = base.join("inbox");
+        TEST_INBOX.with(|t| *t.borrow_mut() = Some(inbox.clone()));
 
         let names = |m: bool| -> Vec<String> {
             let p = Project::discover(&root).expect("a git repo");
@@ -5914,7 +5925,7 @@ mod tests {
         // Relative resolves against the repo root, not the process cwd.
         let r = server.call(&json!({ "name": "show_doc", "arguments": { "path": "CLAUDE.md" } })).unwrap();
         assert_eq!(r["isError"], json!(false), "{}", r["content"][0]["text"]);
-        let got = worktrees_core::inbox::drain(worktrees_core::sysclock::now_epoch());
+        let got = worktrees_core::inbox::drain_at(&inbox, worktrees_core::sysclock::now_epoch());
         assert_eq!(got.len(), 1, "the ask must reach the inbox");
         assert!(got[0].path.ends_with("CLAUDE.md"), "got {}", got[0].path);
 
@@ -5923,7 +5934,7 @@ mod tests {
             .call(&json!({ "name": "show_doc", "arguments": { "path": outside.to_string_lossy() } }))
             .unwrap();
         assert_eq!(r["isError"], json!(true), "a path outside the repo must be refused");
-        assert!(worktrees_core::inbox::drain(worktrees_core::sysclock::now_epoch()).is_empty());
+        assert!(worktrees_core::inbox::drain_at(&inbox, worktrees_core::sysclock::now_epoch()).is_empty());
 
         // And a traversal that RESOLVES outside is the same refusal — the check
         // is on the canonicalised path, not on the spelling.
@@ -6169,12 +6180,11 @@ mod tests {
         use serde_json::json;
         let sc = scratch("showdoc-line");
         let wt = repo_with_worktree(&sc);
-        let home = sc.base.join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        std::env::set_var("HOME", &home);
+        let inbox = sc.base.join("inbox");
+        TEST_INBOX.with(|t| *t.borrow_mut() = Some(inbox.clone()));
         std::fs::write(sc.root.join("only-in-main.md"), "# main").unwrap();
         let mut server = server_in(&sc.root, &wt, true);
-        let drain = || worktrees_core::inbox::drain(worktrees_core::sysclock::now_epoch());
+        let drain = || worktrees_core::inbox::drain_at(&inbox, worktrees_core::sysclock::now_epoch());
 
         let r = server
             .call(&json!({ "name": "show_doc", "arguments": { "path": "README.md", "line": 3, "col": 2 } }))

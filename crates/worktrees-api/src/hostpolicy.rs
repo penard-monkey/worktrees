@@ -431,8 +431,10 @@ mod tests {
         codex::set_permissions_override(None);
         trust::set_pi_trust_override(None);
         kimi::set_permissions_override(None);
+        std::env::remove_var("RIVERPUP_KIMI_PERMISSIONS");
+        std::env::remove_var("RIVERPUP_CODEX_PERMISSIONS");
+        std::env::remove_var("RIVERPUP_PI_PROJECT_TRUST");
         for name in ["RIVERPUP_KIMI_PERMISSIONS", "RIVERPUP_CODEX_PERMISSIONS", "RIVERPUP_PI_PROJECT_TRUST"] {
-            std::env::remove_var(name);
             std::env::remove_var(worktrees_core::envname::legacy(name));
         }
     }

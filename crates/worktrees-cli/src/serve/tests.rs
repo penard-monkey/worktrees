@@ -563,9 +563,12 @@ fn the_token_never_appears_in_any_byte_the_server_writes() {
     let mut ws = WebSocket::from_raw_socket(Tap { s, seen: seen.clone() }, Role::Client, None);
     let (cn, sn) = hello(&mut ws);
     prove(&mut ws, &t, &cn, &sn);
-    for (i, cmd) in ["settings_info", "list_workspace", "get_settings", "get_changelog"].into_iter().enumerate() {
-        let r = rpc(&mut ws, json!(i), cmd, json!({}));
-        assert!(r.get("ok").is_some() || r.get("err").is_some(), "{cmd}: {r}");
+    // One project's places, not `list_workspace`: that one sweeps every project
+    // the user has registered, for longer than this socket waits.
+    let repo = scratch_repo("leak");
+    for (i, (cmd, a)) in [("settings_info", json!({})), ("list_places", json!({ "repo": repo })), ("get_settings", json!({})), ("get_changelog", json!({}))].into_iter().enumerate() {
+        let r = rpc(&mut ws, json!(i), cmd, a);
+        assert!(r.get("ok").is_some(), "{cmd}: {r}");
     }
     let seen = seen.lock().unwrap();
     assert!(seen.len() > 200, "the tap saw the session: {} bytes", seen.len());

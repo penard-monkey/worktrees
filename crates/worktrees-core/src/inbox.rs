@@ -132,13 +132,18 @@ pub fn dir() -> Option<PathBuf> {
 /// document that is not there is a failure the session can report, rather than
 /// a silence the user has to interpret. Returns the file written, for the log.
 pub fn request(path: &Path, at: At, now: i64) -> Result<PathBuf, String> {
+    request_at(dir().as_deref(), path, at, now)
+}
+
+/// [`request`], in the inbox at `dir`: a test's own, never `$HOME`'s.
+pub fn request_at(dir: Option<&Path>, path: &Path, at: At, now: i64) -> Result<PathBuf, String> {
     let at = at.check()?;
     let canon = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !canon.is_file() {
         return Err(format!("not a file: {}", canon.display()));
     }
-    let dir = dir().ok_or_else(|| "HOME is not set".to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let dir = dir.ok_or_else(|| "HOME is not set".to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let pid = std::process::id();
     let req = Request { path: canon.to_string_lossy().to_string(), epoch: now, pid, line: at.line, col: at.col };
     let body = serde_json::to_string(&req).map_err(|e| e.to_string())?;
@@ -159,8 +164,13 @@ pub fn request(path: &Path, at: At, now: i64) -> Result<PathBuf, String> {
 /// Never errors: a missing directory is an empty inbox, which is the normal
 /// state.
 pub fn drain(now: i64) -> Vec<Request> {
+    dir().map_or_else(Vec::new, |d| drain_at(&d, now))
+}
+
+/// [`drain`], of the inbox at `dir`.
+pub fn drain_at(dir: &Path, now: i64) -> Vec<Request> {
     let mut out = Vec::new();
-    for p in entries() {
+    for p in entries(dir) {
         let body = std::fs::read_to_string(&p).ok();
         let _ = std::fs::remove_file(&p);
         if let Some(req) = body.and_then(|b| serde_json::from_str::<Request>(&b).ok()).filter(|r| fresh(r, now)) {
@@ -177,8 +187,13 @@ pub fn drain(now: i64) -> Vec<Request> {
 /// either, or a fresh ask would sort behind a backlog `drain` takes
 /// `MAX_DRAIN` at a time and expire in the queue.
 pub fn sweep(now: i64) -> usize {
+    dir().map_or(0, |d| sweep_at(&d, now))
+}
+
+/// [`sweep`], of the inbox at `dir`.
+pub fn sweep_at(dir: &Path, now: i64) -> usize {
     let mut waiting = 0;
-    for p in entries() {
+    for p in entries(dir) {
         match std::fs::read_to_string(&p).ok().and_then(|b| serde_json::from_str::<Request>(&b).ok()) {
             Some(req) if fresh(&req, now) => waiting += 1,
             _ => {
@@ -190,9 +205,8 @@ pub fn sweep(now: i64) -> usize {
 }
 
 /// The requests waiting, oldest first, at most `MAX_DRAIN` of them.
-fn entries() -> Vec<PathBuf> {
-    let Some(dir) = dir() else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(&dir) else { return Vec::new() };
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
@@ -303,58 +317,65 @@ fn parse_show_args(args: &[String]) -> Result<(Option<String>, At), String> {
 mod tests {
     use super::*;
 
-    /// Each test gets its own `$HOME`, since `dir()` reads it. Serialised by the
-    /// lock below: `set_var` is process-global, so two of these in parallel
-    /// would each drain the other's inbox.
-    struct Home(PathBuf);
-    impl Drop for Home {
+    /// A folder of the test's own: the files it asks to show, and its inbox.
+    struct Own(PathBuf);
+    impl Drop for Own {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    impl Own {
+        fn inbox(&self) -> PathBuf {
+            self.0.join("inbox")
+        }
+        fn doc(&self, name: &str) -> PathBuf {
+            let p = self.0.join(name);
+            std::fs::write(&p, "# hi").unwrap();
+            p
+        }
+        fn request(&self, path: &Path, at: At, now: i64) -> Result<PathBuf, String> {
+            request_at(Some(&self.inbox()), path, at, now)
+        }
+        fn drain(&self, now: i64) -> Vec<Request> {
+            drain_at(&self.inbox(), now)
+        }
+        fn left(&self) -> usize {
+            std::fs::read_dir(self.inbox()).unwrap().count()
+        }
+    }
 
-    fn home(tag: &str) -> Home {
+    fn own(tag: &str) -> Own {
         let d = std::env::temp_dir().join(format!("wtinbox-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        std::env::set_var("HOME", &d);
-        Home(d)
-    }
-
-    fn doc(h: &Home, name: &str) -> PathBuf {
-        let p = h.0.join(name);
-        std::fs::write(&p, "# hi").unwrap();
-        p
+        Own(d)
     }
 
     #[test]
     fn a_request_round_trips_and_the_inbox_is_left_empty() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("roundtrip");
-        let f = doc(&h, "CLAUDE.md");
-        request(&f, At::default(), 1000).unwrap();
-        let got = drain(1005);
+        let h = own("roundtrip");
+        let f = h.doc("CLAUDE.md");
+        h.request(&f, At::default(), 1000).unwrap();
+        let got = h.drain(1005);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].path, std::fs::canonicalize(&f).unwrap().to_string_lossy());
         assert_eq!(got[0].pid, std::process::id());
         // Consumed, not re-served: a second drain must be empty, or every tick
         // would re-open the same document forever.
-        assert!(drain(1005).is_empty(), "drain must consume");
-        assert!(std::fs::read_dir(dir().unwrap()).unwrap().next().is_none(), "no files left behind");
+        assert!(h.drain(1005).is_empty(), "drain must consume");
+        assert!(h.left() == 0, "no files left behind");
     }
 
     /// The difference between "show me this" and a queue. Open the app an hour
     /// after the ask and nothing should appear.
     #[test]
     fn a_stale_request_is_dropped_and_deleted() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("stale");
-        let f = doc(&h, "old.md");
-        request(&f, At::default(), 1000).unwrap();
-        assert!(drain(1000 + MAX_AGE_SECS + 1).is_empty(), "expired request must not be served");
+        let h = own("stale");
+        let f = h.doc("old.md");
+        h.request(&f, At::default(), 1000).unwrap();
+        assert!(h.drain(1000 + MAX_AGE_SECS + 1).is_empty(), "expired request must not be served");
         assert!(
-            std::fs::read_dir(dir().unwrap()).unwrap().next().is_none(),
+            h.left() == 0,
             "an expired request must still be deleted, or it is re-read every tick forever"
         );
     }
@@ -364,28 +385,26 @@ mod tests {
     /// same, so a long wait with nobody there leaves no backlog.
     #[test]
     fn a_sweep_keeps_what_is_fresh_and_deletes_what_has_expired() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("sweep");
-        request(&doc(&h, "old.md"), At::default(), 1000).unwrap();
-        request(&doc(&h, "new.md"), At::default(), 1000 + MAX_AGE_SECS).unwrap();
+        let h = own("sweep");
+        h.request(&h.doc("old.md"), At::default(), 1000).unwrap();
+        h.request(&h.doc("new.md"), At::default(), 1000 + MAX_AGE_SECS).unwrap();
         let now = 1000 + MAX_AGE_SECS + 1;
-        assert_eq!(sweep(now), 1, "one request is still worth showing");
-        assert_eq!(std::fs::read_dir(dir().unwrap()).unwrap().count(), 1, "the expired one must be deleted");
-        assert_eq!(sweep(now), 1, "a sweep consumes nothing fresh");
-        let got = drain(now);
+        assert_eq!(sweep_at(&h.inbox(), now), 1, "one request is still worth showing");
+        assert_eq!(h.left(), 1, "the expired one must be deleted");
+        assert_eq!(sweep_at(&h.inbox(), now), 1, "a sweep consumes nothing fresh");
+        let got = h.drain(now);
         assert_eq!(got.len(), 1);
         assert!(got[0].path.ends_with("new.md"), "got {}", got[0].path);
     }
 
     #[test]
     fn two_requests_both_arrive_oldest_first() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("two");
-        let a = doc(&h, "a.md");
-        let b = doc(&h, "b.md");
-        request(&a, At::default(), 1000).unwrap();
-        request(&b, At::default(), 1001).unwrap();
-        let got = drain(1002);
+        let h = own("two");
+        let a = h.doc("a.md");
+        let b = h.doc("b.md");
+        h.request(&a, At::default(), 1000).unwrap();
+        h.request(&b, At::default(), 1001).unwrap();
+        let got = h.drain(1002);
         assert_eq!(got.len(), 2, "a drop directory must not make two asks collide");
         assert!(got[0].path.ends_with("a.md"), "oldest first, got {:?}", got[0].path);
     }
@@ -394,11 +413,10 @@ mod tests {
     /// line rather than at the top of a 3000-line file.
     #[test]
     fn a_line_and_column_round_trip() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("line");
-        let f = doc(&h, "ops.rs");
-        request(&f, At { line: Some(1022), col: Some(7) }, 1000).unwrap();
-        let got = drain(1001);
+        let h = own("line");
+        let f = h.doc("ops.rs");
+        h.request(&f, At { line: Some(1022), col: Some(7) }, 1000).unwrap();
+        let got = h.drain(1001);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].line, got[0].col), (Some(1022), Some(7)));
     }
@@ -417,12 +435,11 @@ mod tests {
 
     #[test]
     fn a_zero_line_is_refused() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("zero");
-        let f = doc(&h, "a.rs");
-        let e = request(&f, At { line: Some(0), col: None }, 1000).expect_err("lines are 1-based");
+        let h = own("zero");
+        let f = h.doc("a.rs");
+        let e = h.request(&f, At { line: Some(0), col: None }, 1000).expect_err("lines are 1-based");
         assert!(e.contains("line"), "{e}");
-        let e = request(&f, At { line: None, col: Some(3) }, 1000).expect_err("a column needs a line");
+        let e = h.request(&f, At { line: None, col: Some(3) }, 1000).expect_err("a column needs a line");
         assert!(e.contains("col"), "{e}");
     }
 
@@ -431,13 +448,12 @@ mod tests {
     /// literal name does not exist (a file CAN be called `x:2`).
     #[test]
     fn a_path_line_suffix_is_split_only_when_the_literal_path_is_missing() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("suffix");
-        let f = doc(&h, "foo.ts");
+        let h = own("suffix");
+        let f = h.doc("foo.ts");
         let s = f.to_string_lossy().to_string();
         assert_eq!(split_suffix(&format!("{s}:42")), (PathBuf::from(&s), At { line: Some(42), col: None }));
         assert_eq!(split_suffix(&format!("{s}:42:7")), (PathBuf::from(&s), At { line: Some(42), col: Some(7) }));
-        let odd = doc(&h, "x:2");
+        let odd = h.doc("x:2");
         let o = odd.to_string_lossy().to_string();
         assert_eq!(split_suffix(&o), (odd.clone(), At::default()), "an existing file named x:2 is that file");
         assert_eq!(split_suffix(&s), (f.clone(), At::default()));
@@ -456,9 +472,8 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_refused_at_the_asking_end() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let h = home("missing");
-        let e = request(&h.0.join("nope.md"), At::default(), 1000).expect_err("a file that is not there cannot be shown");
+        let h = own("missing");
+        let e = h.request(&h.0.join("nope.md"), At::default(), 1000).expect_err("a file that is not there cannot be shown");
         assert!(e.contains("nope.md"), "the error must name the path: {e}");
     }
 
@@ -466,12 +481,11 @@ mod tests {
     /// deleted anyway, or it is re-read every 3 s for as long as the app runs.
     #[test]
     fn an_unparseable_entry_is_swallowed_and_removed() {
-        let _g = HOME_LOCK.lock().unwrap();
-        let _h = home("junk");
-        let d = dir().unwrap();
+        let h = own("junk");
+        let d = h.inbox();
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("1000-1.json"), "{ not json").unwrap();
-        assert!(drain(1000).is_empty());
-        assert!(std::fs::read_dir(&d).unwrap().next().is_none(), "junk must be consumed too");
+        assert!(h.drain(1000).is_empty());
+        assert!(h.left() == 0, "junk must be consumed too");
     }
 }
