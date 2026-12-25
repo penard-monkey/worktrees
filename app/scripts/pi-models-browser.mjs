@@ -57,8 +57,8 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   ok(await page.locator(inHost("pi", "lm-studio", "[data-testid=pi-declare]")).count() === 0, `[${name}] …with no Declare on pi's own host`);
   ok(JSON.stringify(lms?.unusable) === JSON.stringify([["qwen3-coder-next@q4_k_m", false]]), `[${name}] a served id pi's ids cannot carry is listed with no button`);
   ok((await host(page, "pi", "lm-dead"))?.bad === true, `[${name}] a dead host's dot is the bad one`);
-  ok(await page.locator("[data-testid=pi-models] .hint", { hasText: "exist only for pi started by worktrees" }).count() === 1,
-    `[${name}] the page says the hosts are worktrees' only, and the resume trap`);
+  ok(await page.locator("[data-testid=pi-models] .hint", { hasText: "exist only for pi started by Riverpup" }).count() === 1,
+    `[${name}] the page says the hosts are Riverpup's only, and the resume trap`);
 
   // Add a host.
   await page.fill("[aria-label='host name']", "box");
@@ -66,14 +66,14 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   await page.click("[data-testid=pi-host-add]");
   await page.waitForSelector(inHost("worktrees", "box", ".pi-host-tag"));
   const box = await host(page, "worktrees", "box");
-  ok(box?.tag === "worktrees" && box.models.length === 0, `[${name}] an added host is worktrees', with no models yet`);
+  ok(box?.tag === "Riverpup" && box.models.length === 0, `[${name}] an added host is Riverpup's, with no models yet`);
 
   // Override pi's lm-studio, declare a served model, and the picker follows.
   await page.click(inHost("pi", "lm-studio", "[data-testid=pi-host-override]"));
   await page.waitForSelector(inHost("worktrees", "lm-studio", "[data-testid=pi-declare]"));
   lms = await host(page, "worktrees", "lm-studio");
-  ok(lms?.tag === "overridden in worktrees" && lms.models.join() === "qwen3.6-27b", `[${name}] an override starts as a copy of pi's models`);
-  ok((await host(page, "pi", "lm-studio"))?.tag === "pi's config · replaced by worktrees", `[${name}] …and pi's own row says it is replaced`);
+  ok(lms?.tag === "overridden in Riverpup" && lms.models.join() === "qwen3.6-27b", `[${name}] an override starts as a copy of pi's models`);
+  ok((await host(page, "pi", "lm-studio"))?.tag === "pi's config · replaced by Riverpup", `[${name}] …and pi's own row says it is replaced`);
   await page.click(inHost("worktrees", "lm-studio", "[data-testid=pi-served-undeclared]:has(code:text-is('qwen3-coder-next')) [data-testid=pi-declare]"));
   await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=pi-default-model] option")].some((o) => o.value === "lm-studio/qwen3-coder-next"), null, { timeout: 3000 }).catch(() => {});
   lms = await host(page, "worktrees", "lm-studio");
