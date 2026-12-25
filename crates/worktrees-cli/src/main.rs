@@ -98,6 +98,8 @@ riverpup — a lane is a git worktree with its own tmux session. A worker runs o
   riverpup                              (no args) -> ls";
 
 fn main() {
+    // While this is the only thread: serve's ptys and lanes fork from many.
+    worktrees_core::proc::before_fork();
     std::process::exit(run());
 }
 

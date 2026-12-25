@@ -10,7 +10,7 @@ import type { MigrationRow, MigrationOutcome } from "../CodexMcpPanel";
 import { GUEST_HOST, guestHelpers, guestInvoke } from "./guest";
 import { agentSessions, initialWorkspace, laneTreeRepo, sessionName, type Place, type Workspace } from "./fixtures";
 import type { Lineage } from "../lineage";
-import { isHarness, type Harness } from "../harness";
+import { HARNESS_LABEL, HARNESSES, isHarness, type Harness } from "../harness";
 import { cloneSource, type CloneErrorKind, type CloneProgress } from "../clone";
 import { memoryMock } from "./memory";
 import { mockProjectPrs } from "./prs";
@@ -26,6 +26,12 @@ const mockLanes = new URLSearchParams(location.search).has("lanes");
 let ws: Workspace = (() => {
   const w = initialWorkspace();
   if (mockLanes) w.projects.splice(w.projects.length - 1, 0, laneTreeRepo());
+  // `?live=messaging:claude+codex`: those agents all run in that place, as
+  // builds before one agent per place allowed.
+  const [slug, up] = (new URLSearchParams(location.search).get("live") ?? "").split(":");
+  if (up) for (const p of w.projects.flatMap((v) => v.snapshot?.places ?? [])) {
+    if (p.slug === slug) for (const [h, a] of Object.entries(p.agent_sessions ?? {})) a.up = up.split(/[+ ]/).includes(h);
+  }
   return w;
 })();
 
@@ -1447,12 +1453,39 @@ function mockPromptOpts() {
   const words = (new URLSearchParams(location.search).get("agentprompt") ?? "").split(",").filter(Boolean);
   return { off: words.includes("off"), waiting: words.includes("waiting"), variant: words.find((w) => w !== "off" && w !== "waiting") ?? "permission" };
 }
+// `?live=<slug>:claude+codex&waits=codex`: of the two agents there, Codex holds
+// the scripted prompt and is the one waiting. Without `waits` it is the first.
+const mockWaits = new URLSearchParams(location.search).get("waits");
+const mockLiveSlug = (new URLSearchParams(location.search).get("live") ?? "").split(":")[0];
+const mockLiveIn = (repo: string, slug: string) => {
+  const a = findProject(repo)?.snapshot?.places.find((p) => p.slug === slug)?.agent_sessions;
+  return HARNESSES.filter((h) => a?.[h]?.up).map((h) => ({ harness: h, session: a![h].name }));
+};
+/** core's refusal of an agent the caller did not name (`Ui::may_close`). */
+const mockUnseen = (repo: string, slug: string, keep: Harness, closes?: Harness[] | null) => {
+  const other = closes && mockLiveIn(repo, slug).find((l) => l.harness !== keep && !closes.includes(l.harness));
+  return other ? `${HARNESS_LABEL[other.harness]} is running here now, which was not on screen. Nothing was closed or started: look at the lane again, then choose.` : null;
+};
+/** The agent whose prompt or turn a place's rows act on. */
+function mockHolder(repo: string, slug: string): { harness: Harness; session: string } {
+  const live = mockLiveIn(repo, slug);
+  const h = mockHarnessAt(mockPlacePath(repo, slug));
+  return (slug === mockLiveSlug ? live.find((l) => l.harness === mockWaits) : undefined)
+    ?? live.find((l) => l.harness === h) ?? live[0] ?? { harness: h, session: mockAgentSession(slug) };
+}
+/** `agents::lanes_in`: a named session narrows the row to that agent, and one
+ *  that is not live here is refused. True when the holder is not the one named. */
+function mockOther(args: Args): boolean {
+  if (args.session == null) return false;
+  if (!mockLiveIn(args.repo, args.slug).some((l) => l.session === args.session)) throw `no agent this place launched is running in ${args.session}`;
+  return mockHolder(args.repo, args.slug).session !== args.session;
+}
 function mockPromptState(repo: string, slug: string) {
   const key = `${repo}|${slug}`;
   let st = mockPromptAt.get(key);
   if (!st) {
     const o = mockPromptOpts();
-    st = { screen: o.off ? null : mockScreen(o.variant, mockHarnessAt(mockPlacePath(repo, slug)), mockPlacePath(repo, slug)), gen: 1 };
+    st = { screen: o.off ? null : mockScreen(o.variant, mockHolder(repo, slug).harness, mockPlacePath(repo, slug)), gen: 1 };
     mockPromptAt.set(key, st);
   }
   return st;
@@ -3850,6 +3883,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       return { path, bytes: 4.2e9, files: 21000, dir: true };
     }
     case "workspaces_list":
+      // `?wslist=never`: a host that does not answer it.
+      if (/[?&]wslist=never/.test(location.search)) return new Promise(() => {});
       return mockWsView();
     case "workspace_create": {
       mockWsView();
@@ -4004,6 +4039,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (provider === "pi" && String(args.model ?? "").includes("dead") && !args.force) {
         return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: riverpup open ${args.slug} --force` };
       }
+      const unseen = mockUnseen(args.repo, args.slug, provider, args.closes);
+      if (unseen) return { ok: false, code: 1, output: unseen };
       editPlace(args.repo, args.slug, (p) => {
         const canonical = sessionName(findProject(args.repo)?.snapshot?.prefix ?? "repo", args.slug as string);
         // One agent per place: opening one closes whichever other was live (ops::launch).
@@ -4017,6 +4054,15 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       mockSetHarness(mockPlacePath(args.repo, args.slug), provider);
       mockTurns.delete(`${args.repo}|${args.slug}`);
       return { ok: true, code: 0, output: `Opened ${args.slug}` };
+    }
+    case "keep_agent": {
+      const keep = args.provider as Harness;
+      if (!mockLiveIn(args.repo, args.slug).some((l) => l.harness === keep)) return { ok: false, code: 1, output: `${HARNESS_LABEL[keep]} is not running here any more. Nothing was closed or started.` };
+      const unseen = mockUnseen(args.repo, args.slug, keep, args.closes);
+      if (unseen) return { ok: false, code: 1, output: unseen };
+      editPlace(args.repo, args.slug, (p) => { for (const h of HARNESSES) if (h !== keep && p.agent_sessions?.[h]) p.agent_sessions[h].up = false; });
+      mockSetHarness(mockPlacePath(args.repo, args.slug), keep);
+      return { ok: true, code: 0, output: "" };
     }
     case "close_place": {
       const pv = findProject(args.repo);
@@ -6932,19 +6978,19 @@ Phase 3: Frontend pane and mock harness
     // strings are agents.rs's; agent-rows-check.mjs holds these cases to the
     // table.
     case "agent_prompt": {
-      const harness = mockHarnessAt(mockPlacePath(args.repo, args.slug));
-      if (!mockPromptUp(args.repo, args.slug)) return { waiting: false };
+      const { harness, session } = mockHolder(args.repo, args.slug);
+      if (mockOther(args) || !mockPromptUp(args.repo, args.slug)) return { waiting: false };
       const st = mockPromptState(args.repo, args.slug);
       const sc = st.screen!;
       if ("unreadable" in sc) {
         return {
-          waiting: true, readable: false, harness, session: mockAgentSession(args.slug),
+          waiting: true, readable: false, harness, session,
           reason: "the agent is waiting on a prompt this host cannot read whole (taller than its pane, or one it does not know) — answer it at the host",
           lines: clone(sc.unreadable), note: MOCK_UNREAD_NOTE,
         };
       }
       return {
-        waiting: true, readable: true, harness, session: mockAgentSession(args.slug), kind: sc.kind,
+        waiting: true, readable: true, harness, session, kind: sc.kind,
         fingerprint: mockPromptFp(st), lines: clone(sc.lines), choices: clone(sc.choices),
         note: sc.detail ? MOCK_PROMPT_NOTE + MOCK_DETAIL_NOTE : sc.picker ? MOCK_PROMPT_NOTE + MOCK_PICKER_NOTE : MOCK_PROMPT_NOTE,
         ...(sc.multi ? { multi: true } : {}), ...(sc.detail ? { detail: clone(sc.detail) } : {}),
@@ -6955,7 +7001,7 @@ Phase 3: Frontend pane and mock harness
     case "agent_answer": {
       const st = mockPromptState(args.repo, args.slug);
       const sc = st.screen;
-      if (!mockPromptUp(args.repo, args.slug) || !sc || "unreadable" in sc || args.fingerprint !== mockPromptFp(st)) throw "the prompt changed";
+      if (mockOther(args) || !mockPromptUp(args.repo, args.slug) || !sc || "unreadable" in sc || args.fingerprint !== mockPromptFp(st)) throw "the prompt changed";
       const c = sc.choices.find((c) => c.n === args.choice);
       if (!c) throw "no such choice";
       if (c.checked !== undefined) throw "a multi-select: tick its boxes with agent_answer_many";
@@ -6968,7 +7014,7 @@ Phase 3: Frontend pane and mock harness
       if (sc.picker === "model" && mockHarnessAt(mockPlacePath(args.repo, args.slug)) === "claude") mockCommandNotice(args.repo, args.slug, "model", "", `Set model to \`${c.label.replace(/ ✔$/, "")}\` for this session only`);
       st.screen = sc.review ? sc.review([c.label]) : null;
       st.gen++;
-      return { answered: true, confirmed: true, harness: mockHarnessAt(mockPlacePath(args.repo, args.slug)), session: mockAgentSession(args.slug), choice: c.n, label: c.label };
+      return { answered: true, confirmed: true, ...mockHolder(args.repo, args.slug), choice: c.n, label: c.label };
     }
     // `?agentsend=` scripts a refusal: `mid` (someone's draft in the pane),
     // `nocomposer` (not at its prompt), `gone` (the named agent exited),
@@ -7144,7 +7190,7 @@ Phase 3: Frontend pane and mock harness
       if (/\p{Cc}/u.test(text)) throw "text contains a control character (newline, tab, escape…); only ONE line is typed";
       const st = mockPromptState(args.repo, args.slug);
       const sc = st.screen;
-      if (!mockPromptUp(args.repo, args.slug) || !sc || "unreadable" in sc || args.fingerprint !== mockPromptFp(st)) throw "the prompt changed";
+      if (mockOther(args) || !mockPromptUp(args.repo, args.slug) || !sc || "unreadable" in sc || args.fingerprint !== mockPromptFp(st)) throw "the prompt changed";
       const c = sc.choices.find((c) => c.n === args.choice);
       if (!c) throw "no such choice";
       if (!c.text) throw `choice ${c.n} takes no text: answer it with agent_answer`;
@@ -7153,23 +7199,23 @@ Phase 3: Frontend pane and mock harness
       if (new URLSearchParams(location.search).get("agentanswer") === "unseen") {
         throw `the text was typed into choice ${c.n}'s field but could not be seen there; nothing was confirmed — look at the host`;
       }
-      const harness = mockHarnessAt(mockPlacePath(args.repo, args.slug));
+      const { harness, session } = mockHolder(args.repo, args.slug);
       if (sc.multi) {
         Object.assign(c, { label: text, checked: true });
         delete c.host_only;
         st.gen++;
-        return { answered: false, harness, session: mockAgentSession(args.slug), choice: c.n, note: "Filled and ticked; nothing is sent until agent_answer_many sends the boxes." };
+        return { answered: false, harness, session, choice: c.n, note: "Filled and ticked; nothing is sent until agent_answer_many sends the boxes." };
       }
       // A preview question's note rides with the option (`annotations.notes`).
       mockRecordAnswer(args.repo, args.slug, sc, sc.notes ? { label: c.label, note: text } : { label: c.label, typed: text });
       st.screen = null;
       st.gen++;
-      return { answered: true, confirmed: true, harness, session: mockAgentSession(args.slug), choice: c.n, label: c.label };
+      return { answered: true, confirmed: true, harness, session, choice: c.n, label: c.label };
     }
     case "agent_answer_many": {
       const st = mockPromptState(args.repo, args.slug);
       const sc = st.screen;
-      if (!mockPromptUp(args.repo, args.slug) || !sc || "unreadable" in sc || args.fingerprint !== mockPromptFp(st)) throw "the prompt changed";
+      if (mockOther(args) || !mockPromptUp(args.repo, args.slug) || !sc || "unreadable" in sc || args.fingerprint !== mockPromptFp(st)) throw "the prompt changed";
       if (!sc.multi) throw "not a multi-select: answer it with agent_answer";
       const want = [...new Set((args.choices ?? []) as number[])].sort((a, b) => a - b);
       if (!want.length) throw "name at least one box to tick";
@@ -7183,7 +7229,7 @@ Phase 3: Frontend pane and mock harness
       mockRecordAnswer(args.repo, args.slug, sc, { label: labels.join(", ") }, labels);
       st.screen = sc.review ? sc.review(labels) : null;
       st.gen++;
-      return { answered: true, confirmed: true, harness: mockHarnessAt(mockPlacePath(args.repo, args.slug)), session: mockAgentSession(args.slug), choices: want, labels };
+      return { answered: true, confirmed: true, ...mockHolder(args.repo, args.slug), choices: want, labels };
     }
     // A stop (`agents::agent_interrupt`): ONE Esc into a place the activity
     // push shows busy, refused as the host refuses. `?agentinterrupt=` forces
@@ -7216,17 +7262,16 @@ Phase 3: Frontend pane and mock harness
     case "agent_interrupt": {
       mockInterrupts.push(String(args.slug));
       const path = mockPlacePath(args.repo, args.slug);
-      const harness = mockHarnessAt(path);
+      const { harness, session } = mockHolder(args.repo, args.slug);
       const mode = new URLSearchParams(location.search).get("agentinterrupt");
       if (mode === "gone") throw "no agent is running in this place";
       if (mode === "unsupported" || (!mode && harness === "pi")) {
         throw `agent_interrupt stops Claude's, Codex's and Kimi's turns; ${harness}'s cannot be stopped from here yet`;
       }
-      if (mode === "prompt" || (!mode && mockPromptUp(args.repo, args.slug))) throw "the agent is waiting on a prompt: answer it with agent_answer";
+      if (mode === "prompt" || (!mode && !mockOther(args) && mockPromptUp(args.repo, args.slug))) throw "the agent is waiting on a prompt: answer it with agent_answer";
       if (mode === "draft") throw "the agent's prompt has unsent text in it (someone is typing there), which hides whether a turn is running: stop it at the host";
       const busy = ACTIVITY_CYCLE[actIdx].busy;
-      if (mode === "notbusy" || (!mode && !busy.includes(path))) throw "the agent is not working on a turn: there is nothing to stop";
-      const session = mockAgentSession(args.slug);
+      if (mode === "notbusy" || mockOther(args) || (!mode && !busy.includes(path))) throw "the agent is not working on a turn: there is nothing to stop";
       if (mode === "unconfirmed") {
         return { interrupted: false, unconfirmed: true, harness, session, note: "Esc was pressed once, but the turn could not be seen to stop: look at the agent before stopping it again." };
       }
@@ -7255,7 +7300,8 @@ Phase 3: Frontend pane and mock harness
       return { interrupted: true, harness, session, note: "Stopped: the turn was interrupted." };
     }
     case "agent_turns": {
-      const harness = mockTurnHarnessAt(mockPlacePath(args.repo, args.slug));
+      const named = args.slug === mockLiveSlug ? mockLiveIn(args.repo, args.slug).find((l) => l.session === args.session)?.harness : undefined;
+      const harness = named ?? mockTurnHarnessAt(mockPlacePath(args.repo, args.slug));
       if (harness === "pi") throw `agent_turns reads Claude's, Codex's and Kimi's transcripts; ${harness}'s is not read yet`;
       // Claude on its resume picker has no session yet, and writes one about
       // half a second after a pick (measured on 2.1.316).
@@ -8552,15 +8598,13 @@ function mockSetHarness(path: string, provider: Harness) {
 }
 // `waiting_by` (lib.rs `ClaudeActivity`): the waiting set split by the harness
 // that is waiting, which is what the nav drag's refusal keys on.
-const withWaitingBy = (a: { busy: string[]; waiting: string[] }) => ({
-  ...a,
-  waiting_by: {
-    claude: a.waiting.filter((p) => !CODEX_PLACES.has(p) && !PI_PLACES.has(p) && !KIMI_PLACES.has(p)),
-    codex: a.waiting.filter((p) => CODEX_PLACES.has(p)),
-    pi: a.waiting.filter((p) => PI_PLACES.has(p)),
-    kimi: a.waiting.filter((p) => KIMI_PLACES.has(p)),
-  },
-});
+const withWaitingBy = (a: { busy: string[]; waiting: string[] }) => {
+  // `?waits=` (above): that agent waits, whatever the cycle says of its place.
+  const at = mockWaits ? ws.projects.filter((v) => v.snapshot?.places.some((p) => p.slug === mockLiveSlug)).map((v) => mockPlacePath(v.root, mockLiveSlug)) : [];
+  const busy = a.busy.filter((p) => !at.includes(p)), waiting = [...a.waiting.filter((p) => !at.includes(p)), ...at];
+  const by = (p: string) => (at.includes(p) ? mockWaits : mockHarnessAt(p));
+  return { ...a, busy, waiting, waiting_by: Object.fromEntries(HARNESSES.map((h) => [h, waiting.filter((p) => by(p) === h)])) };
+};
 // `?activity=<n>` holds ACTIVITY_CYCLE[n] and never moves (screenshots).
 const actHold = new URLSearchParams(location.search).get("activity");
 let actIdx = actHold !== null && ACTIVITY_CYCLE[Number(actHold)] ? Number(actHold) : 0;
@@ -9039,6 +9083,14 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
       reconcile(p);
     });
     emitEvent("places:changed", {});
+  },
+  /** The agents running in a place change on the host; `tell`: and the page
+   *  hears of it, or its last poll is stale. */
+  setAgents(slug: string, up: Harness[], tell = false) {
+    for (const p of ws.projects.flatMap((v) => v.snapshot?.places ?? [])) {
+      if (p.slug === slug) for (const h of HARNESSES) if (p.agent_sessions?.[h]) p.agent_sessions[h].up = up.includes(h);
+    }
+    if (tell) emitEvent("places:changed", {});
   },
   agentReply(path: string, ...texts: string[]) {
     return mockAgentReply(path, texts);

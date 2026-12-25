@@ -27,6 +27,18 @@
   position: absolute; inset: 0; display: flex; flex-direction: column;
   background: var(--bg-abyss); color: var(--txt); container-type: inline-size;
 }
+.link-note {
+  flex: none; display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--txt-hi); font-size: var(--fs-meta);
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-panel)); border-bottom: 1px solid var(--line);
+}
+.link-note > span { flex: 1 1 auto; min-width: 0; user-select: text; cursor: text; }
+/* Another agent live in the same place (OtherAgents.tsx). */
+.other-agents {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); color: var(--txt-hi); font-size: var(--fs-meta);
+  background: var(--bg-panel); border-bottom: 1px solid var(--line);
+}
+.other-agents.waiting { background: color-mix(in srgb, var(--warn) 14%, var(--bg-panel)); }
+.other-agents > span { flex: 1 1 auto; min-width: 0; }
 .chat-scrollwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* No native scroll anchoring: stickToBottom.ts holds the rows in view itself,
    and is the one thing that moves this view (each engine anchors on a node of

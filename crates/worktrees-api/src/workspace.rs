@@ -672,7 +672,7 @@ pub(crate) fn bootstrap(dir: &Path, new: bool, given: Option<commitident::Ident>
         if out.status.success() {
             Ok(())
         } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+            Err(worktrees_core::git::why(&out))
         }
     };
     if new || git_in(&["rev-parse", "--is-inside-work-tree"]).is_err() {

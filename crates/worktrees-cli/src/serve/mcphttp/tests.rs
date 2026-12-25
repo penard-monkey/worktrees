@@ -552,6 +552,58 @@ fn a_client_sees_who_runs_a_lane_and_takes_one_over() {
     assert_eq!(audit.lines().filter(|l| l.contains("\"kind\":\"take-over\"")).count(), 1);
 }
 
+/// Two agents in one place: a client's act reaches the one it read, or none.
+#[test]
+fn a_client_never_acts_on_the_agent_it_did_not_read() {
+    use crate::serve::tests::{ScriptedAgent, CLAUDE_BUSY, CLAUDE_EMPTY, CLAUDE_TRUST};
+    // It reads the first, which is idle. The second is working.
+    let agent = ScriptedAgent::new("alpha-lane", CLAUDE_EMPTY, CLAUDE_EMPTY);
+    *agent.also.lock().unwrap() = Some(("alpha-lane~agent~codex".into(), CLAUDE_BUSY));
+    let g = rig_with("two", Some(agent.clone()));
+    let (_, t) = g.approve(&[R, Instruct, Answer], Projects::All);
+    let go = |tool: &str, more: Value| {
+        let mut a = json!({ "place": "alpha:lane" });
+        a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        g.tool(&t, tool, a)
+    };
+    assert_eq!(go("read_agent", json!({})).unwrap()["session"], json!("alpha-lane"));
+    assert_eq!(go("read_agent", json!({ "session": "alpha-lane~agent~codex" })).unwrap()["session"], json!("alpha-lane~agent~codex"));
+    let no = go("stop_agent", json!({})).unwrap_err();
+    assert!(no.contains("alpha-lane") && no.contains("alpha-lane~agent~codex"), "{no}");
+    assert!(go("stop_agent", json!({ "session": "alpha-lane" })).is_err(), "idle: nothing to stop, and not the other");
+    assert!(go("message_agent", json!({ "session": "alpha-gone", "text": "hello" })).is_err());
+    let no = go("message_agent", json!({ "text": "hello" })).unwrap_err();
+    assert!(no.contains("alpha-lane") && no.contains("alpha-lane~agent~codex"), "{no}");
+    assert!(agent.untouched());
+
+    // Older turns are the named agent's own too.
+    {
+        use crate::serve::shares::{place_dir, TEST_LIVE};
+        use worktrees_api::agents::LiveSession;
+        let mut live = TEST_LIVE.lock().unwrap();
+        for (session, who) in [("", "first"), ("alpha-lane", "first"), ("alpha-lane~agent~codex", "second")] {
+            let file = g.dir.join(format!("{who}.jsonl"));
+            let all: String = (0..3).map(|i| format!("{}\n", json!({ "type": "user", "uuid": format!("q-{i}"), "timestamp": "2026-11-01T10:00:00Z", "message": { "role": "user", "content": format!("{who} {i}") } }))).collect();
+            std::fs::write(&file, all).unwrap();
+            let at = place_dir(&g.alpha, "lane");
+            live.insert(if session.is_empty() { at } else { at.join(session) }, LiveSession::Running { harness: "claude", id: "s".into(), transcript: file });
+        }
+    }
+    let second = "alpha-lane~agent~codex";
+    let v = go("read_agent", json!({ "session": second, "before": "q-2" })).unwrap();
+    assert_eq!((&v["turns"][0]["asked"], &v["session"]), (&json!("second 0"), &json!(second)), "{v}");
+    let v = go("read_agent", json!({ "session": second, "turn": "q-1" })).unwrap();
+    assert_eq!(v["turn"]["asked"], json!("second 1"), "{v}");
+
+    // The second waits: its answer is not the first's.
+    *agent.also.lock().unwrap() = Some(("alpha-lane~agent~codex".into(), CLAUDE_TRUST));
+    let p = go("agent_prompt", json!({})).unwrap();
+    assert_eq!((&p["waiting"], &p["session"]), (&json!(true), &json!("alpha-lane~agent~codex")), "{p}");
+    assert_eq!(go("agent_prompt", json!({ "session": "alpha-lane" })).unwrap()["waiting"], json!(false));
+    assert!(go("answer_agent", json!({ "session": "alpha-lane", "fingerprint": p["fingerprint"], "choice": 1 })).is_err());
+    assert!(agent.untouched());
+}
+
 /// The phone's own rows stop a turn and answer a prompt, for a client too.
 #[test]
 fn a_client_stops_and_answers_an_agent() {
@@ -560,7 +612,9 @@ fn a_client_stops_and_answers_an_agent() {
     let agent = ScriptedAgent::new("alpha-lane", CLAUDE_BUSY, CLAUDE_STOPPED);
     let g = rig_with("answer", Some(agent.clone()));
     let (id, t) = g.approve(&[R, Instruct, Answer], Projects::All);
-    let v = g.tool(&t, "stop_agent", json!({ "place": "alpha:lane" })).unwrap();
+    // A client may name which agent; one that is not there is no other's stop.
+    assert!(g.tool(&t, "stop_agent", json!({ "place": "alpha:lane", "session": "alpha-other" })).is_err() && agent.untouched());
+    let v = g.tool(&t, "stop_agent", json!({ "place": "alpha:lane", "session": "alpha-lane" })).unwrap();
     assert_eq!((&v["interrupted"], agent.keys.lock().unwrap().as_slice()), (&json!(true), &[Key::Escape][..]), "{v}");
 
     let agent = ScriptedAgent::new("alpha-lane", CLAUDE_TRUST, CLAUDE_EMPTY);
@@ -572,6 +626,7 @@ fn a_client_stops_and_answers_an_agent() {
         v
     };
     let p = g2.tool(&t2, "agent_prompt", at(json!({}))).unwrap();
+    assert_eq!(p["session"], json!("alpha-lane"));
     assert!(p["waiting"] == json!(true) && p["choices"].as_array().is_some_and(|c| !c.is_empty()), "{p}");
     let print = p["fingerprint"].clone();
     // One answer, and one way of giving it; another prompt's is refused.
@@ -581,6 +636,7 @@ fn a_client_stops_and_answers_an_agent() {
         assert!(g2.tool(&t2, "answer_agent", bad).unwrap_err().contains("give `choice`"));
     }
     assert!(g2.tool(&t2, "answer_agent", at(json!({ "fingerprint": "other", "choice": 1 }))).is_err());
+    assert!(g2.tool(&t2, "answer_agent", at(json!({ "fingerprint": print, "choice": 1, "session": "alpha-other" }))).is_err());
     assert!(agent.untouched());
     let v = g2.tool(&t2, "answer_agent", at(json!({ "fingerprint": print, "choice": 1 }))).unwrap();
     assert_eq!((&v["answered"], &v["choice"]), (&json!(true), &json!(1)), "{v}");

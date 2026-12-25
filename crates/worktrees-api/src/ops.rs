@@ -987,6 +987,7 @@ pub fn open_place(
     provider: Option<String>,
     model: Option<String>,
     force: Option<bool>,
+    closes: Option<Vec<String>>,
 ) -> Result<CmdResult, String> {
     let slug = match argv::safe_arg(&slug, "slug") {
         Ok(s) => s,
@@ -1001,6 +1002,7 @@ pub fn open_place(
     }
     let force = force.unwrap_or(false);
     run_launch(ctx, &format!("open {slug} fresh={}", fresh.unwrap_or(false)), &repo, move |p, ui| {
+        ui.may_close = closes;
         // Auto-resume only a conversation belonging to this place, as the
         // selected harness defines it. Codex resolves an exact session UUID
         // before launch; its repository-wide --last selector is never used.
@@ -1049,10 +1051,25 @@ pub fn open_place(
     })
 }
 
+/// `keep_agent`: one of the agents running in a place goes on and the ones
+/// named in `closes` are closed. A row of its own, not an argument of
+/// `open_place`: a host without it answers `unknown command` and does nothing,
+/// where one that ignored an argument would start or close an agent.
+pub fn keep_agent(repo: String, slug: String, provider: String, closes: Vec<String>) -> Result<CmdResult, String> {
+    let slug = match argv::safe_arg(&slug, "slug") {
+        Ok(s) => s,
+        Err(msg) => return Ok(refused("keep", &repo, msg)),
+    };
+    for h in closes.iter().chain([&provider]) {
+        known_harness(h)?;
+    }
+    run_op(&format!("keep {slug} {provider}, close {}", closes.join(",")), &repo, |p, ui| ops::keep_agent(p, ui, &slug, &provider, &closes))
+}
+
 /// [`open_place`], with a brief: `open --brief`'s own path in core, which
 /// refuses a place whose agent runs. Without one it is `open_place`.
 pub fn open_place_with(ctx: &Ctx, repo: String, slug: String, provider: Option<String>, model: Option<String>, force: Option<bool>, brief: Option<String>) -> Result<CmdResult, String> {
-    let Some(brief) = brief else { return open_place(ctx, repo, slug, None, provider, model, force) };
+    let Some(brief) = brief else { return open_place(ctx, repo, slug, None, provider, model, force, None) };
     let slug = match argv::safe_arg(&slug, "slug") {
         Ok(s) if s == "(main)" => return Ok(refused("open", &repo, "(main) takes no brief: send its agent a message".into())),
         Ok(s) => s,
@@ -1140,9 +1157,9 @@ pub fn fetch_origin_root(main_root: &str) -> Result<(), String> {
             Ok(())
         }
         Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stderr = worktrees_core::git::why(&out);
             applog("warn", &format!("fetch rc={} repo={main_root}: {stderr}", out.status.code().unwrap_or(-1)));
-            Err(if stderr.is_empty() { format!("git fetch exited {}", out.status.code().unwrap_or(-1)) } else { stderr })
+            Err(stderr)
         }
         Err(e) => {
             applog("warn", &format!("fetch failed repo={main_root}: {e}"));

@@ -38,6 +38,9 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
   const before = run.slice(run.indexOf("{") + 1, decide)
     .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("//"));
   const allowed = [
+    // One macOS set-up of this process (`tzset`), which must be over before
+    // there is a second thread. It reaches no tmux and no engine.
+    /^worktrees_core::proc::before_fork\(\);$/,
     /^let context = tauri::generate_context!\(\);$/,
     /^let _ = IDENT\.set\(context\.config\(\)\.identifier\.clone\(\)\);$/,
     /^worktrees_api::host::boot\(std::sync::Arc::new\(AppLog\)\);$/,
@@ -46,6 +49,7 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
   ];
   const extra = before.filter((l) => !allowed.some((re) => re.test(l)));
   check(before.length >= 4 && extra.length === 0, `run() does nothing before the decision but read its config, boot the log and gather the facts${extra.length ? ` (also: ${extra.join(" | ")})` : ""}`);
+  check(before[0] === "worktrees_core::proc::before_fork();", "run() does its set-up for a fork first, while it is the only thread");
   // ...and host::boot itself reaches no tmux and no engine.
   const host = fs.readFileSync(new URL("../../crates/worktrees-api/src/host.rs", import.meta.url), "utf8");
   const boot = host.slice(host.indexOf("pub fn boot("), host.indexOf("\n}\n", host.indexOf("pub fn boot(")));

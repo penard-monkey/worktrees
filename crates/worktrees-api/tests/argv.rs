@@ -109,7 +109,7 @@ fn switch_place_refuses_a_flag_shaped_slug_branch_or_base() {
 fn open_place_refuses_a_flag_shaped_slug() {
     let dir = repo("open", true);
     let ctx = Ctx::new(std::env::temp_dir(), Arc::new(NoWindow));
-    refused(&worktrees_api::ops::open_place(&ctx, s(&dir), "--force".into(), None, None, None, None).unwrap(), "slug");
+    refused(&worktrees_api::ops::open_place(&ctx, s(&dir), "--force".into(), None, None, None, None, None).unwrap(), "slug");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

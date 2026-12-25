@@ -1023,7 +1023,10 @@ commands! { cx, a;
     list_branches: Engine [read, place(repo, slug)] => ops::list_branches(a.get("repo")?, a.get("slug")?),
     open_place: Engine [write, place(repo, slug)] => ops::open_place(
         &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("fresh")?, a.get("provider")?, a.get("model")?, a.get("force")?,
+        a.get("closes")?,
     ),
+    // Closes agents and never starts one, as `close_place`.
+    keep_agent: Engine [write, place(repo, slug)] => ops::keep_agent(a.get("repo")?, a.get("slug")?, a.get("provider")?, a.get("closes")?),
     // Host policy (`worktrees_api::hostpolicy`): `admin`, not console-only like Codex's, as it widens no agent (decision 6).
     set_fetch_interval: Engine [admin, all] => ops::set_fetch_interval(&cx.ctx, a.get("mins")?),
     get_fetch_interval: Engine [read, global] => ops::get_fetch_interval(),
@@ -1261,20 +1264,23 @@ commands! { cx, a;
     // iOS MVP §2.4 S6–S9. The prompt is the modal alone; an answer is the
     // compare-and-swap of Phase 2 §9.2, one of the prompt's own choices; a
     // line is typed only at an empty prompt. `answer` and `instruct` are
-    // drive-class, so step-up and the audit's DRIVE budget gate both.
-    agent_prompt: Engine [read, place(repo, slug)] => agents::agent_prompt(&cx.ctx, a.get("repo")?, a.get("slug")?),
-    agent_answer: Engine [answer, place(repo, slug)] => agents::agent_answer(
-        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?,
+    // drive-class, so step-up and the audit's DRIVE budget gate both. Where two
+    // agents run in one place, `session` names the one a client shows, and only
+    // that one is read, answered or stopped; an older host ignores it, so the
+    // chat also checks whose prompt came back.
+    agent_prompt: Engine [read, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_prompt(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?),
+    agent_answer: Engine [answer, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_answer(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?, a.get("session")?,
     ),
     // Free text into a field the prompt opened is `instruct` (§9.2), like a
     // line — and the body requires `answer` too, because the text rides on
     // one of the prompt's choices; ticking a multi-select's boxes is `answer`. Their own rows, never
     // new arguments on `agent_answer`, which an older host would ignore.
-    agent_answer_text: Engine [instruct, place(repo, slug)] => agents::agent_answer_text(
-        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?,
+    agent_answer_text: Engine [instruct, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_answer_text(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?, a.get("session")?,
     ),
-    agent_answer_many: Engine [answer, place(repo, slug)] => agents::agent_answer_many(
-        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choices")?, a.get("fingerprint")?,
+    agent_answer_many: Engine [answer, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_answer_many(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choices")?, a.get("fingerprint")?, a.get("session")?,
     ),
     agent_send: Engine [instruct, place(repo, slug), session_of(session, repo, slug)] => agents::agent_send(
         &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?, a.get("text")?,
@@ -1288,7 +1294,7 @@ commands! { cx, a;
     ),
     // Stopping a running turn is one KEY, Esc, never text: `instruct`
     // (drive-class, like a line), pressed only on a turn seen running.
-    agent_interrupt: Engine [instruct, place(repo, slug)] => agents::agent_interrupt(&cx.ctx, a.get("repo")?, a.get("slug")?),
+    agent_interrupt: Engine [instruct, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_interrupt(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?),
     // A Codex lane's model or effort, queued until its running turn ends
     // (owner, 2026-12-06): `instruct`, like a line — it changes what the
     // agent runs — and never a config write.
@@ -1786,7 +1792,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 359, "the table has 359 commands");
+        assert_eq!(TABLE.len(), 360, "the table has 360 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2238,7 +2244,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 170), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 26), ("admin", 42), ("console", 170), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

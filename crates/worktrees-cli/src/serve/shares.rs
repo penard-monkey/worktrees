@@ -733,11 +733,17 @@ pub static TEST_LIVE: std::sync::Mutex<std::collections::BTreeMap<PathBuf, workt
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 pub(super) fn live_session(root: &str, slug: &str) -> worktrees_api::agents::LiveSession {
+    live_session_in(root, slug, None)
+}
+
+/// [`live_session`], of the agent in `named` alone. A test lists that one
+/// under the place's directory joined with the session's name.
+pub(super) fn live_session_in(root: &str, slug: &str, named: Option<&str>) -> worktrees_api::agents::LiveSession {
     #[cfg(test)]
-    if let Some(l) = TEST_LIVE.lock().unwrap().get(&place_dir(root, slug)) {
+    if let Some(l) = TEST_LIVE.lock().unwrap().get(&named.map_or_else(|| place_dir(root, slug), |n| place_dir(root, slug).join(n))) {
         return l.clone();
     }
-    worktrees_api::agents::place_live_session(root, slug)
+    worktrees_api::agents::place_live_session_in(root, slug, named)
 }
 
 /// The session `share` or `share_again` binds: the place's live Claude or

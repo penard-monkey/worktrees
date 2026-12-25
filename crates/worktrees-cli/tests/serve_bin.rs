@@ -1650,6 +1650,73 @@ fn fake_claude_cmd(claude: &Path, err: &Path) -> String {
     format!("exec {} -c 'read -t 600 _' 2>>{}", claude.display(), err.display())
 }
 
+/// `keep_agent` on real panes, through serve: it closes the agent the person
+/// was shown beside the kept one, and closes and starts nothing where the kept
+/// one has exited or another has started since. `open_place` with `closes`
+/// refuses the same unseen agent.
+#[test]
+fn keep_agent_closes_only_the_agents_it_was_told_of_and_starts_none() {
+    if !PrivateTmux::available() {
+        eprintln!("skipped: no tmux on PATH");
+        return;
+    }
+    let mut sb = Sandbox::new("keep");
+    let tmux = PrivateTmux::new("keep");
+    let repo = sb.root.join("alpha");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    git_in(&repo, &["worktree", "add", "-q", ".worktrees/lane", "-b", "lane"]);
+    let root = std::fs::canonicalize(&repo).unwrap().to_string_lossy().into_owned();
+    let lane = format!("{root}/.worktrees/lane");
+    let claude = fake_claude(&sb.root.join("fake"));
+    let named = |program: &str| {
+        let bin = claude.with_file_name(program);
+        assert!(Command::new("cp").arg("-p").arg(&claude).arg(&bin).status().unwrap().success());
+        bin
+    };
+    let (codex, pi) = (named("codex"), named("pi"));
+    let start = |name: &str| {
+        let bin = if name.ends_with("codex") { &codex } else if name.ends_with("pi") { &pi } else { &claude };
+        let made = tmux.run(&["new-session", "-d", "-s", name, "-c", &lane, "-x", "80", "-y", "24", &fake_claude_cmd(bin, &tmux.err_file())]);
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        tmux.wait_for_cwd(&format!("={name}:"), &lane);
+    };
+    let live = || {
+        let o = tmux.run(&["list-sessions", "-F", "#{session_name}"]);
+        let mut v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect();
+        v.sort();
+        v
+    };
+    let (c, x, p) = ("alpha-lane", "alpha-lane~agent~codex", "alpha-lane~agent~pi");
+    start(c);
+    start(x);
+    sb.register(&root, "alpha");
+    let sf = sb.launch_env(&["--allow-origin", "http://localhost:1420"], &[("TMUX", &tmux.env())]);
+    let mut ws = connect(&sf, "http://localhost:1420");
+    let mut id = 0;
+    let mut row = |name: &str, provider: &str, closes: &[&str]| {
+        id += 1;
+        rpc(&mut ws, id, name, json!({ "repo": root, "slug": "lane", "provider": provider, "closes": closes }))["ok"].clone()
+    };
+    // Pi was never on screen.
+    start(p);
+    for name in ["keep_agent", "open_place"] {
+        let r = row(name, "claude", &["codex"]);
+        assert!(r["ok"] == json!(false) && r["output"].as_str().unwrap().contains("which was not on screen"), "{name}: {r}");
+        assert_eq!(live(), [c, x, p], "{name}");
+    }
+    tmux.run(&["kill-session", "-t", &format!("={p}")]);
+    let r = row("keep_agent", "claude", &["codex"]);
+    assert_eq!((&r["ok"], live()), (&json!(true), vec![c.to_string()]), "{r}");
+    // The kept one exited meanwhile: Codex, still working, is left alone.
+    start(x);
+    tmux.run(&["kill-session", "-t", &format!("={c}")]);
+    let r = row("keep_agent", "claude", &["codex"]);
+    assert!(r["ok"] == json!(false) && r["output"].as_str().unwrap().contains("not running here any more"), "{r}");
+    assert_eq!(live(), [x]);
+}
+
 /// The reported bug, end to end through the binary. A project's folder is
 /// renamed with Claude running in its (main) and in a lane; the user removes
 /// the old root and adds the new one. `agent_turns` must read the live

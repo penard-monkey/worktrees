@@ -41,6 +41,8 @@ pub(super) struct ScriptedAgent {
     /// The screen once something is pasted (`agent_answer_text`); `None`
     /// keeps the one showing.
     pub typed: Mutex<Option<&'static str>>,
+    /// A second agent in the same place: its session and its screen.
+    pub also: Mutex<Option<(String, &'static str)>>,
 }
 
 /// Real Claude 2.1.309 screens (`worktrees-core/tests/fixtures/claude-screen`).
@@ -67,6 +69,7 @@ impl ScriptedAgent {
             sent: Default::default(),
             outcome: Default::default(),
             typed: Default::default(),
+            also: Default::default(),
         })
     }
 
@@ -80,12 +83,19 @@ impl worktrees_api::agents::AgentIo for ScriptedAgent {
     /// A desk conversation's lane is in its own session.
     fn lanes(&self, at: &worktrees_api::agents::Locus) -> Vec<worktrees_api::agents::Lane> {
         let session = at.desk().map_or(self.session.clone(), |d| d.session.to_string());
-        vec![worktrees_api::agents::Lane { harness: "claude", session, pane: "%1".into() }]
+        let mut all = vec![worktrees_api::agents::Lane { harness: "claude", session, pane: "%1".into() }];
+        if let (None, Some((session, _))) = (at.desk(), &*self.also.lock().unwrap()) {
+            all.push(worktrees_api::agents::Lane { harness: "claude", session: session.clone(), pane: "%2".into() });
+        }
+        all
     }
     fn activity(&self, _: &worktrees_api::agents::Locus) -> worktrees_core::activity::Activity {
         worktrees_core::activity::Activity::none()
     }
-    fn capture(&self, _: &worktrees_api::agents::Lane) -> Option<String> {
+    fn capture(&self, lane: &worktrees_api::agents::Lane) -> Option<String> {
+        if let Some((_, screen)) = self.also.lock().unwrap().as_ref().filter(|(s, _)| *s == lane.session) {
+            return Some(screen.to_string());
+        }
         Some(self.screen.lock().unwrap().to_string())
     }
     fn press(&self, _: &worktrees_api::agents::Lane, key: worktrees_core::tmux::Key) -> Result<(), String> {

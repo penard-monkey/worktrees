@@ -155,6 +155,7 @@ fn spawn_term(
     on_bytes: Arc<dyn ByteSink>,
     terms: &Terminals,
 ) -> Result<u32, String> {
+    worktrees_core::proc::before_fork();
     let pair = native_pty_system().openpty(size).map_err(|e| e.to_string())?;
     let child = pair.slave.spawn_command(cmd).map_err(|e| {
         applog("error", &format!("term_open {session}: tmux attach spawn failed: {e}"));
@@ -699,6 +700,7 @@ pub fn shell_open(
     }
 
     let size = PtySize { rows, cols, pixel_width: 0, pixel_height: 0 };
+    worktrees_core::proc::before_fork();
     let pair = native_pty_system().openpty(size).map_err(|e| e.to_string())?;
 
     // A LOGIN shell, like Terminal.app: it sources the user's profile, so the

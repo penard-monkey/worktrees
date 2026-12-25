@@ -29,7 +29,7 @@ const COVERAGE: &[(How, &[&str])] = &[
     (Tool("add_project"), &["add_project"]),
     (Tool("create_worktree"), &["new_place", "new_place_briefed"]),
     (Tool("open_place"), &["open_place", "open_place_briefed"]),
-    (Tool("close_session"), &["close_place", "workspace_chat_close", "idea_conversation_close"]),
+    (Tool("close_session"), &["close_place", "keep_agent", "workspace_chat_close", "idea_conversation_close"]),
     (Tool("remove_worktree"), &["remove_place"]),
     (Tool("adopt_place"), &["set_place_under"]),
     (Tool("set_note"), &["set_note"]),

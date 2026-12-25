@@ -15,7 +15,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
-  blockedWords, dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
+  blockedWords, dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, showSession, startingUp, waitingOnUnreadScreen,
   isContinue, promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
   putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat, whyUnsaid,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
@@ -114,6 +114,8 @@ export type ChatPaneProps = {
   idea?: IdeaConv;
   /** A workspace's chat: the same, on the `workspace_*` rows (`wsChatKey`). */
   ws?: IdeaConv;
+  /** What a chat link opened (App): a line of its own over the transcript. */
+  linkNote?: ReactNode;
   /** What stands over the transcript: what this chat is. */
   intro?: ReactNode;
   /** Whom a message is for, when it is not the agent by name. */
@@ -165,6 +167,8 @@ export function ChatPane(props: ChatPaneProps) {
   const busy = activity === "busy" && !v.stopped;
   const working = busy && !prompt;
 
+  // Before the paint: the other agent's turns and prompt are never drawn as this one's.
+  useLayoutEffect(() => { if (!desk) showSession(path, session); }, [desk, path, session]);
   // Live: on open, and on every change of this place's state or its finish.
   const liveKey = `${session}|${activity}|${props.doneAt}`;
   useEffect(() => {
@@ -334,6 +338,7 @@ export function ChatPane(props: ChatPaneProps) {
     <MarkupContext.Provider value={markupAsk}>
     <div className="chat" data-testid="chat" data-drop="mention" data-drop-provider={provider} data-drop-into="chat" onKeyDown={onKeyDown}>
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="chat-announce"><span key={said.n}>{said.text}</span></div>
+      {props.linkNote}
       <div className="chat-scrollwrap">
       {/* Focusable by a click (not by Tab): a click in the transcript keeps
           the keyboard in the chat, so Esc still stops a turn after it. */}

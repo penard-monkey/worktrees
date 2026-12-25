@@ -21,6 +21,8 @@ export const HARNESS_LABEL: Record<Harness, string> = { claude: "Claude", codex:
 export const NEEDS_MODEL: Record<Harness, boolean> = { claude: false, codex: false, pi: true, kimi: false };
 
 export const isHarness = (v: unknown): v is Harness => HARNESSES.includes(v as Harness);
+/** The name to show for a record's harness: one this build does not know as it is written. */
+export const harnessName = (h: string): string => (isHarness(h) ? HARNESS_LABEL[h] : h);
 
 /** The provider whose agent is running in a host snapshot. `up` is the
  * agent's pane, not the existence of its tmux session: a session can fall back
