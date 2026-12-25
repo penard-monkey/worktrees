@@ -62,6 +62,27 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       check((await acts(page)).join() === "open_place:messaging:codex", `${name}: the default agent is one of them: the person's own pick keeps it, as before (${await acts(page)})`);
       await page.context().close();
     }
+
+    // ── an automatic selection closes nothing ──
+    {
+      const page = await fresh({ default_provider: "codex", restore_last: true });
+      // `slowlist`: the launch restore needs the settings before the places.
+      // `search-index` is the harness's most recently used place.
+      const slug = "search-index";
+      await page.goto(`${base}/?agentprompt=off&slowlist=400&live=${slug}:claude+codex`);
+      await at(page, "other-agents").waitFor().catch(() => {});
+      await page.waitForTimeout(700);
+      check((await at(page, "other-agents").count()) === 1 && (await acts(page)).length === 0, `${name}: the launch restore of ${slug} closes nothing (${await acts(page)})`);
+      await page.goto(`${base}/?web&agentprompt=off&live=messaging:claude+codex${LINK}`);
+      await at(page, "link-said").waitFor();
+      await page.reload();
+      await page.waitForTimeout(1500);
+      check((await acts(page)).length === 0, `${name}: a link and then a reload close nothing (${await acts(page)})`);
+      await row(page, "messaging").click();
+      await page.waitForTimeout(700);
+      check((await acts(page)).join() === "open_place:messaging:codex", `${name}: the person's own click still does`);
+      await page.context().close();
+    }
   } catch (e) { check(false, `${name}: the drive ended early: ${String(e).slice(0, 500)}`); } finally { await browser.close(); }
 }
 console.log(failures ? `\ntwo-agents-browser: ${failures} failure(s)` : "\ntwo-agents-browser: all good");

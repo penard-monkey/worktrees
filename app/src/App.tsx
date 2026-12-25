@@ -3212,9 +3212,9 @@ function App() {
   /** What a chat link opened, set as that chat is shown and said while it is:
    *  it goes with the chat, or it would name an agent the person has left. */
   const [linkSaid, setLinkSaid] = useState<{ key: string; name: string } | null>(null);
-  /** The very selection a chat link made. The person's own pick, of the same
-   *  row too, makes another. */
-  const [linkSel, setLinkSel] = useState<typeof sel>(null);
+  /** The very selection the person made, by a click on a place. One a link, the
+   *  launch restore, a host event or Back made is another object. */
+  const [pickedSel, setPickedSel] = useState<typeof sel>(null);
   /** Of two agents live in one place, the one the person asked to see. */
   const [shownAgent, setShownAgent] = useState<{ at: string; h: Harness } | null>(null);
   /** Where a removed workspace's folder went. */
@@ -4978,10 +4978,10 @@ function App() {
   const liveHere = liveAgents(selectedAgents);
   const reconciledLegacyAgents = useRef(new Set<string>());
   useEffect(() => {
-    // Never on a link, and only to keep one that runs: with the
+    // Only on the person's own pick, and only to keep one that runs: with the
     // default agent not among them this would close both and start a third, so
     // the person chooses (`OtherAgents`).
-    if (!sel || sel === linkSel || liveHere.length < 2 || !liveHere.includes(settings.default_provider)) return;
+    if (!sel || sel !== pickedSel || liveHere.length < 2 || !liveHere.includes(settings.default_provider)) return;
     const key = `${sel.repo}|${sel.slug}|${settings.default_provider}`;
     if (reconciledLegacyAgents.current.has(key)) return;
     reconciledLegacyAgents.current.add(key);
@@ -4995,7 +4995,7 @@ function App() {
         else { setActiveProvider(settings.default_provider); void refresh(); }
       })
       .catch(fail);
-  }, [sel?.repo, sel?.slug, sel === linkSel, liveHere.join(","), settings.default_provider, refresh]);
+  }, [sel?.repo, sel?.slug, sel === pickedSel, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
   const askedAgent = sel && shownAgent?.at === placeKey(sel.repo, sel.slug) && liveHere.includes(shownAgent.h) ? shownAgent.h : null;
   const planProvider: Harness = askedAgent ?? liveHarness(selectedAgents) ?? activeProvider;
@@ -5532,7 +5532,7 @@ function App() {
       const pv = done.workspace.projects.find((p) => p.root === done.root);
       const main = pv?.snapshot?.places.find((p) => p.is_main);
       // Cloned for a project request: stay on its overview, where the next step is.
-      if (main && !seed) selectSlug(done.root, main.slug);
+      if (main && !seed) selectHere(done.root, main.slug, false);
       if (done.has_submodules)
         setNotice(`${done.dir} has submodules, which were not fetched — run \`git submodule update --init --recursive\` there if you need them.`);
     } catch (e) {
@@ -6434,7 +6434,7 @@ function App() {
     const made = { repo, slug };
     closeShare();
     setSel(made);
-    if (!picked) setLinkSel(made);
+    if (picked) setPickedSel(made);
     setMenu(null);
     closeCtx();
   };
