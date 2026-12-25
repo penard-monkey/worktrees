@@ -2121,6 +2121,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         };
@@ -2202,6 +2203,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         };
@@ -2307,6 +2309,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         });
@@ -2371,6 +2374,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         };
@@ -2411,6 +2415,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         });
@@ -2475,6 +2480,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         };
@@ -3681,6 +3687,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         };
@@ -3818,6 +3825,7 @@ mod devices {
             remote: None,
             web: None,
             mcp: None,
+            gate: None,
             push: None,
             client: false,
         });

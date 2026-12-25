@@ -319,7 +319,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "web-access", page: "remote", tier: "advanced", label: "Web access", keywords: ["web", "browser", "tailscale", "tailnet", "serve", "passkey", "https", "cloud", "vm"], scope: "computer", read: "web_status" },
   // The address Claude's apps connect to (docs/proposals/remote-mcp.md). Not
   // under Agents' MCP servers: those are what agents here use.
-  { id: "remote-mcp", page: "remote", tier: "advanced", label: "Remote MCP", keywords: ["claude", "connector", "assistant", "tailscale", "funnel", "public", "internet", "oauth", "passkey"], scope: "computer", read: "remote_mcp_status" },
+  { id: "remote-mcp", page: "remote", tier: "advanced", label: "Remote MCP", keywords: ["claude", "connector", "assistant", "tailscale", "funnel", "public", "internet", "oauth", "passkey", "code", "removal"], scope: "computer", read: "remote_mcp_status" },
   { id: "devices", page: "remote", tier: "advanced", label: "Paired devices", keywords: ["phone", "iphone", "ipad", "pair", "pairing", "revoke"], host: ["devices"], scope: "computer" },
   // Group chat's beta: beta.ts's `groupChatBeta`, handed in (`VisCtx.groupChat`),
   // since this file imports no value; not handed in, the section is off.

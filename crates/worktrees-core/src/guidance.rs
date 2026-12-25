@@ -2029,7 +2029,7 @@ mod tests {
         const KEPT: &[(&str, &str, &str)] = &[
             ("serve/identity.rs", "const SUBJECT", "the subject of certificates already pinned"),
             ("core/src/store.rs", "app state (moved by `", "a header matched in files already written"),
-            ("mcphttp/oauth.rs", " mcp approval v1\", random_hex", "the label inside what a passkey signs, shown to nobody"),
+            ("mcphttp/oauth.rs", " mcp approval v1\", ask", "the label inside what a passkey signs, shown to nobody"),
         ];
         fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {

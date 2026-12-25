@@ -350,7 +350,9 @@ pub fn start_with(config_dir: PathBuf, port: u16, allow_origin: Vec<String>, lim
     let names = book.clone();
     devices.name_clients(Box::new(move |id| names.list().into_iter().find(|r| &r.id == id).map(|r| r.name)));
     let host = mcphttp::Host::new(running.ctx.clone(), running.clients.clone(), running.listener.audit(), book, w.keys(), worktrees_core::registry::path());
-    let m = mcphttp::access::McpAccess::new(dir, Arc::new(host), tailnet, tokio::runtime::Handle::current());
+    let host = Arc::new(host);
+    w.set_approvals(host.clone());
+    let m = mcphttp::access::McpAccess::new(dir, host, tailnet, tokio::runtime::Handle::current());
     running.clients.set_mcp(&m);
     running.mcp = Some(m);
     running.devices = Some(devices);

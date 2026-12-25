@@ -86,6 +86,15 @@ pub const ERR_STEPUP: &str = "web-step-up";
 /// The session behind the socket ended.
 pub const ERR_SIGNED_OUT: &str = "web-signed-out";
 
+/// What a passkey approved elsewhere (the MCP endpoint's clients), which goes
+/// when the passkey does.
+pub trait Approvals: Send + Sync {
+    /// The names of what `passkey` approved and is still good.
+    fn by(&self, passkey: &str) -> Vec<String>;
+    /// End it all, or say why not. The names of what ended.
+    fn end(&self, passkey: &str) -> Result<Vec<String>, String>;
+}
+
 /// What is serving right now.
 struct Live {
     bound: Bound,
@@ -93,6 +102,8 @@ struct Live {
     https_port: u16,
     login: String,
     own_ips: Vec<IpAddr>,
+    /// Held for the agents' link to their own chat ([`crate::weblink`]).
+    link: Option<crate::weblink::Link>,
 }
 
 pub struct WebAccess {
@@ -109,6 +120,7 @@ pub struct WebAccess {
     error: Mutex<Option<String>>,
     web: Mutex<Web>,
     keys: Arc<file::Passkeys>,
+    approvals: std::sync::OnceLock<Arc<dyn Approvals>>,
     whois: Mutex<HashMap<IpAddr, (Instant, Result<Whois, String>)>>,
 }
 
@@ -126,6 +138,7 @@ impl WebAccess {
     pub fn new(dir: PathBuf, ctx: Ctx, clients: Arc<Clients>, audit: Arc<Audit>, tailnet: Arc<dyn Tailnet>, rt: tokio::runtime::Handle) -> Arc<WebAccess> {
         Arc::new(WebAccess {
             keys: Arc::new(file::Passkeys::new(dir.clone())),
+            approvals: Default::default(),
             dir,
             ctx,
             clients,
@@ -144,6 +157,10 @@ impl WebAccess {
     /// The enrolled passkeys, which the MCP endpoint's approvals use too.
     pub fn keys(&self) -> Arc<file::Passkeys> {
         self.keys.clone()
+    }
+
+    pub fn set_approvals(&self, a: Arc<dyn Approvals>) {
+        let _ = self.approvals.set(a);
     }
 
     pub fn web_root(&self) -> Option<PathBuf> {
@@ -205,6 +222,19 @@ impl WebAccess {
             return Err(format!("{login} owns no device on this tailnet that could open the page"));
         }
         let mut saved = self.saved()?;
+        let maps = self.tailnet.serve_status()?;
+        // The app is never put on the internet, whoever published the port.
+        if maps.iter().any(|m| m.https_port == https_port && m.public) {
+            return Err(format!("HTTPS port {https_port} is public (Tailscale Funnel); web access takes a port only the tailnet reaches"));
+        }
+        // Free of Tailscale's mappings, but maybe not of a listener: a
+        // program's own (never ours), or Tailscale's, for a mapping that has
+        // just gone. Asked before `live` is taken, since it may wait and the
+        // status needs `live`; `act` keeps every other change out.
+        let own = self.live.lock().unwrap().as_ref().map(|l| l.bound.port);
+        if tailscale::port_use(&maps, https_port, 0) == PortUse::Free && own != Some(https_port) && tailscale::listening(https_port) {
+            return Err(tailscale::in_use(https_port));
+        }
         let mut live = self.live.lock().unwrap();
         // What serves now is left alone until the new mapping is in place. A
         // refused change (a port Serve gives to something else) used to drop
@@ -224,18 +254,8 @@ impl WebAccess {
             })?),
         };
         let target = kept.or(fresh.as_ref().map(|b| b.port)).unwrap_or_default();
-        let maps = self.tailnet.serve_status()?;
-        // The app is never put on the internet, whoever published the port.
-        if maps.iter().any(|m| m.https_port == https_port && m.public) {
-            return Err(format!("HTTPS port {https_port} is public (Tailscale Funnel); web access takes a port only the tailnet reaches"));
-        }
         match tailscale::port_use(&maps, https_port, target) {
             PortUse::Ours => {}
-            // Free of Tailscale's mappings, but maybe not of a program's own
-            // listener (never our own, which holds `target`).
-            PortUse::Free if https_port != target && tailscale::listening(https_port) => {
-                return Err(format!("HTTPS port {https_port} is already in use by another program on this computer"));
-            }
             PortUse::Free => self.tailnet.serve_on(https_port, target)?,
             PortUse::Taken(why) => {
                 // Ours from an earlier port of this serve's? Only replace a
@@ -269,7 +289,11 @@ impl WebAccess {
             Some(b) => b,
             None => live.take().expect("a kept listener").bound,
         };
-        *live = Some(Live { bound, name, https_port, login: login.to_string(), own_ips: st.ips.clone() });
+        // Where the agents' link to their own chat points, while this serves.
+        let link = crate::weblink::publish(&self.dir, &format!("https://{name}{}/", port_suffix(https_port)))
+            .map_err(|e| warn(&format!("serve: web access: agents get no chat link: {e}")))
+            .ok();
+        *live = Some(Live { bound, name, https_port, login: login.to_string(), own_ips: st.ips.clone(), link });
         *self.error.lock().unwrap() = None;
         Ok(())
     }
@@ -300,6 +324,7 @@ impl WebAccess {
     /// is ours.
     fn stop_locked(&self, persist: bool) -> Result<(), String> {
         if let Some(l) = self.live.lock().unwrap().take() {
+            drop(l.link);
             l.bound.stop();
             if let Ok(maps) = self.tailnet.serve_status() {
                 if tailscale::port_use(&maps, l.https_port, l.bound.port) == PortUse::Ours {
@@ -364,7 +389,7 @@ impl WebAccess {
                 Err(e) => json!({"installed": e != tailscale::ERR_NO_CLI, "running": false, "error": e}),
             },
             "passkeys": match &passkeys {
-                Ok(f) => json!(f.passkeys.iter().map(|p| json!({"id": p.id, "name": p.name, "created_at": p.created_at, "last_used": p.last_used})).collect::<Vec<_>>()),
+                Ok(f) => json!(f.passkeys.iter().map(|p| json!({"id": p.id, "name": p.name, "created_at": p.created_at, "last_used": p.last_used, "approved": self.approvals.get().map(|a| a.by(&p.id)).unwrap_or_default()})).collect::<Vec<_>>()),
                 Err(_) => json!([]),
             },
             "passkeys_error": passkeys.err(),
@@ -429,20 +454,31 @@ impl WebAccess {
     }
 
     pub fn passkey_remove(&self, id: String) -> Result<Value, String> {
-        {
-            self.keys.update(|f| {
-                let before = f.passkeys.len();
-                f.passkeys.retain(|p| p.id != id);
-                if f.passkeys.len() == before {
-                    return Err(format!("no passkey {id}"));
-                }
-                Ok(())
-            })?;
+        if !self.keys.ids()?.contains(&id) {
+            return Err(format!("no passkey {id}"));
         }
+        // First what it approved: if that cannot be ended the passkey stays,
+        // and the owner is told, instead of its clients staying unseen.
+        let mut apps = match self.approvals.get() {
+            Some(a) => a.end(&id).map_err(|e| format!("nothing was removed: the apps this passkey approved could not be signed out: {e}"))?,
+            None => Vec::new(),
+        };
+        self.keys.update(|f| {
+            f.passkeys.retain(|p| p.id != id);
+            Ok(())
+        })?;
+        // One it let in between the two.
+        let late = self.approvals.get().map_or(Ok(Vec::new()), |a| a.end(&id));
+        let left = late.map(|more| apps.extend(more)).err();
         let ended = self.web.lock().unwrap().end_sessions(Some(&id));
-        info(&format!("serve: web access: passkey {id} removed, {ended} session(s) ended"));
-        self.audit.web("passkey_removed", json!({ "passkey": id, "sessions_ended": ended }));
-        Ok(self.status_value())
+        info(&format!("serve: web access: passkey {id} removed, {ended} session(s) and {} app(s) ended", apps.len()));
+        self.audit.web("passkey_removed", json!({ "passkey": id, "sessions_ended": ended, "apps_ended": apps.len() }));
+        if let Some(e) = left {
+            return Err(format!("the passkey was removed, but an app it approved may still be signed in: turn Remote MCP off until this is mended: {e}"));
+        }
+        let mut st = self.status_value();
+        st["signed_out"] = json!(apps);
+        Ok(st)
     }
 
     pub fn sign_out_all(&self) -> Value {
@@ -673,6 +709,10 @@ impl conn::WebConn for WebSock {
         }
         Ok(())
     }
+    fn fresh(&self) -> bool {
+        let t = now();
+        self.access.upgrade().is_some_and(|a| a.web.lock().unwrap().peek_id(&self.session, t).is_some_and(|s| s.stepped_up(t)))
+    }
     fn gone(&self) -> Option<&'static str> {
         let a = self.access.upgrade()?;
         if a.live.lock().unwrap().is_none() {
@@ -842,6 +882,12 @@ mod tests {
         let other = w.web.lock().unwrap().sign_in("pk1", now());
         let socket = |cookie: &str| ask(port, &format!("GET {}", listener::WS_PATH), &format!("{UPGRADE}Cookie: {COOKIE}={cookie}\r\n"), "");
 
+        // Its passkey opens it for a while, and no other session.
+        let fresh = |s: &session::SignedIn| conn::WebConn::fresh(&WebSock { access: Arc::downgrade(&w), session: s.id.clone() });
+        assert!(!fresh(&me));
+        w.web.lock().unwrap().step_up(&session::key_of(&me.cookie).unwrap(), now()).unwrap();
+        assert!(fresh(&me) && !fresh(&other));
+
         // Signed in: the session answers, and its socket is served.
         let (code, s) = op(port, "session", &me.cookie);
         assert_eq!((code, s["id"].as_str()), (200, Some(me.id.as_str())), "{s}");
@@ -860,6 +906,7 @@ mod tests {
         let r = rpc(&mut ws, json!(2), "get_settings", json!({}));
         assert_eq!(r, json!({ "id": 2, "err": ERR_SIGNED_OUT }));
         let gate = WebSock { access: Arc::downgrade(&w), session: me.id.clone() };
+        assert!(!conn::WebConn::fresh(&gate));
         assert!(conn::WebConn::gone(&gate).is_some(), "the socket's timer would leave it open");
         assert!(socket(&me.cookie).1.starts_with("HTTP/1.1 401 "), "a new socket was let in");
         assert_eq!(op(port, "session", &other.cookie).0, 200, "another browser was signed out too");
@@ -875,9 +922,18 @@ mod tests {
         let stranger = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
         let taken = stranger.local_addr().unwrap().port();
         let e = w.enable(owner(), Some(taken)).unwrap_err();
-        assert_eq!(e, format!("HTTPS port {taken} is already in use by another program on this computer"));
+        assert_eq!(e, tailscale::in_use(taken));
+        assert!(e.contains("Tailscale itself") && e.contains("choose another port"), "{e}");
         assert_eq!(mapped(&t, taken), None);
         assert!(!w.saved().unwrap().on, "a refusal turned it on");
+
+        // Nor is the status kept waiting while the port is asked about.
+        let other = w.clone();
+        let asking = std::thread::spawn(move || other.enable(owner(), Some(taken)).is_err());
+        std::thread::sleep(Duration::from_millis(300));
+        w.status_value();
+        assert!(!asking.is_finished(), "the status waited for it");
+        assert!(asking.join().unwrap());
 
         // Nor does a move there drop what serves.
         w.enable(owner(), Some(8476)).unwrap();
@@ -932,7 +988,10 @@ mod tests {
         let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;
         assert_eq!(mapped(&t, 8473), Some(format!("http://127.0.0.1:{port}")));
         assert_eq!(mapped(&t, 8471), None, "the old port's mapping stayed");
+        // The agents' chat link follows it, and goes when web access does.
+        assert_eq!(crate::weblink::base(&dir).as_deref(), Some("https://host.tail0.ts.net:8473/"));
         w.disable().unwrap();
+        assert_eq!(crate::weblink::base(&dir), None, "a link to a page nobody serves");
         drop(rt);
         let _ = std::fs::remove_dir_all(&dir);
     }

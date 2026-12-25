@@ -41,10 +41,10 @@
         authenticator_data: text(c.response.authenticatorData),
         signature: text(c.response.signature),
       });
-      said.textContent = "Approved. Going back to your client…";
+      said.textContent = "Approved. Going back to Claude…";
       location.replace(done.to);
     } catch (e) {
-      said.textContent = e && e.name === "NotAllowedError" ? "No passkey was used. Try again when you are ready." : String((e && e.message) || e);
+      said.textContent = e && e.name === "NotAllowedError" ? "No passkey was used. A security key that cannot store passkeys does not work here: use a passkey kept in this phone, this browser or your password manager. Add one in Riverpup, in Settings → Remote → Web access." : String((e && e.message) || e);
       go.disabled = false;
     }
   });

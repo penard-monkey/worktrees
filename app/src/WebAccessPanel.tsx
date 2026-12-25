@@ -40,7 +40,7 @@ export type WebStatus = {
     logins?: string[];
     error?: string;
   };
-  passkeys: { id: string; name: string; created_at: number; last_used: number | null }[];
+  passkeys: { id: string; name: string; created_at: number; last_used: number | null; approved: string[] }[];
   passkeys_error: string | null;
   enrollment: { id: string; stage: string; code: string; name: string | null } | null;
   sessions: { id: string; passkey: string; ends_in: number; stepped_up: boolean }[];
@@ -83,6 +83,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   // The ports refused since the form opened, so none is offered again.
   const [refused, setRefused] = useState<number[]>([]);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [enroll, setEnroll] = useState<Enroll | null>(null);
   const [left, setLeft] = useState(0);
   const [copied, setCopied] = useState("");
@@ -167,6 +168,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
   const taken = portTaken(err);
   const other = otherPort(refused);
   const h = webHeadline(st);
+  const gone = st.passkeys.find((p) => p.id === removing) ?? null;
   const en = enroll && st.enrollment?.id === enroll.id ? st.enrollment : null;
   const view = enrollView(enroll?.id ?? null, st.enrollment);
   const canTurnOn = st.tailscale.running && st.tailscale.https === true && logins.length > 0;
@@ -246,7 +248,7 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
             <div key={p.id} className="ra-kv" data-passkey={p.id}>
               <span style={{ overflowWrap: "anywhere" }}>{p.name}</span>
               <span className="ra-note">{p.last_used ? `last used ${new Date(p.last_used * 1000).toLocaleDateString()}` : "never used"}</span>
-              <button className="ctrl sm ra-danger" disabled={busy} onClick={() => act("web_passkey_remove", { id: p.id })}>Remove</button>
+              <button className="ctrl sm ra-danger" disabled={busy} onClick={() => { setErr(null); setRemoving(p.id); }}>Remove</button>
             </div>
           ))}
           {!enroll && <div className="ver-actions"><button className="ctrl sm" onClick={startEnroll}>Add a passkey</button></div>}
@@ -290,6 +292,17 @@ export function WebAccessSection({ onReport }: { onReport: (msg: string) => void
         </section>
       )}
 
+      {gone && (
+        <ConfirmDialog title={`Remove the passkey ${gone.name}?`} confirm="Remove" danger busy={busy} error={err}
+          onConfirm={() => act("web_passkey_remove", { id: gone.id }, () => setRemoving(null))} onClose={() => setRemoving(null)}>
+          <div className="ra-line">Browsers signed in with it are signed out now.</div>
+          {gone.approved.length > 0 && (
+            <div className="ra-line" data-testid="passkey-apps">
+              So {gone.approved.length === 1 ? "is the Claude app" : `are the ${gone.approved.length} Claude apps`} it approved: {gone.approved.join(", ")}. To use {gone.approved.length === 1 ? "it" : "them"} again, connect again in Remote MCP and approve with another passkey.
+            </div>
+          )}
+        </ConfirmDialog>
+      )}
       {confirmOff && (
         <ConfirmDialog title="Turn off web access?" confirm="Turn off" danger busy={busy} error={err}
           onConfirm={() => act("web_disable", {}, () => setConfirmOff(false))} onClose={() => setConfirmOff(false)}>

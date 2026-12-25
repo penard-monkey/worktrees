@@ -359,6 +359,10 @@ mod tests {
         assert_eq!(get("/nope.js").status(), StatusCode::NOT_FOUND);
         assert_eq!(get("/../secret.txt").status(), StatusCode::FORBIDDEN);
         assert!(get("/").headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
+        // A page that opened this one (a chat link) keeps no handle on it.
+        for p in ["/", "/place/x", "/nope.js", "/leak.txt"] {
+            assert_eq!(get(p).headers()["cross-origin-opener-policy"], "same-origin", "{p}");
+        }
         assert_eq!(static_file(None, "/").status(), StatusCode::SERVICE_UNAVAILABLE);
         let _ = std::fs::remove_dir_all(&d);
     }

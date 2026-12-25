@@ -7,7 +7,7 @@
 //
 // What it holds:
 //   - pinned lanes takes no column (the chat was 82px wide beside it); the
-//     rail icon shows and hides it, a tap in it does not make it go, and
+//     bar's Lanes shows and hides it, a tap in it does not make it go, and
 //     opening a lane does; the stored `nav_pinned` is not rewritten;
 //   - Home's buttons are all on screen;
 //   - an idea opened from the drawer is not left under it;
@@ -29,7 +29,7 @@ const open = async (query, phone = true) => {
   page.setDefaultTimeout(5000);
   await page.addInitScript(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, restore_last: false, nav_pinned: true, nav_view: "projects", beta_ideas: true })));
   await page.goto(`${BASE}/?${query}`);
-  await page.waitForSelector("[data-testid=places-rail]");
+  await page.waitForSelector(phone ? "[data-testid=phone-bar]" : "[data-testid=places-rail]");
   await page.waitForTimeout(800);
   return page;
 };
@@ -39,9 +39,10 @@ const navUp = (page) => page.locator(".nav").evaluate((e) => getComputedStyle(e)
 const small = (page) => page.evaluate(() => [...document.querySelectorAll("input, textarea, select, [contenteditable=true]")]
   .filter((e) => e.offsetParent && !["checkbox", "radio", "range"].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16)
   .map((e) => `${e.tagName}.${e.className}`));
+const more = async (page, key) => { await page.tap("[data-testid=phone-tab-more]"); await page.tap(`[data-testid=phone-more-${key}]`); };
 const LANE = 'li.row[data-slug="messaging"]';
 const toLane = async (page) => {
-  await page.tap("[data-testid=places-rail]");
+  await page.tap("[data-testid=phone-tab-places]");
   await page.tap(LANE);
   await page.waitForTimeout(900);
   if (!await page.locator("[data-testid=chat]").count()) await page.locator("button", { hasText: /^Chat$/ }).first().tap();
@@ -58,11 +59,11 @@ const toLane = async (page) => {
   });
   ok(home.n >= 3 && home.cut.length === 0 && home.wide <= 0, `Home has no button past its edge and does not scroll sideways ${JSON.stringify(home)}`);
   await shot(page, "home");
-  await page.tap("[data-testid=places-rail]");
+  await page.tap("[data-testid=phone-tab-places]");
   await page.waitForTimeout(700);
-  ok(await navUp(page), "a tap on the rail icon shows the lanes, and it stays");
+  ok(await navUp(page), "a tap on Lanes in the bar shows them, and it stays");
   await shot(page, "places");
-  await page.tap("[data-testid=places-rail]");
+  await page.tap("[data-testid=phone-tab-places]");
   await page.waitForTimeout(300);
   ok(!await navUp(page), "a second tap hides it");
   await step("a lane opens and the list goes", async () => { await toLane(page); return !await navUp(page) && await width(page, "[data-testid=chat]") > 300; });
@@ -83,6 +84,23 @@ const toLane = async (page) => {
   await shot(page, "short");
   await page.context().close();
 }
+for (const wait of [0, 800]) {
+  const ctx = await browser.newContext({ viewport: { width: 500, height: 800 } });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/?agentprompt=off`);
+  await page.waitForSelector("[data-track=places], .rail", { state: "attached" });
+  await page.waitForTimeout(900);
+  const places = page.getByRole("button", { name: /(Show|Hide) lanes/ }).first();
+  await step(`a mouse in a narrow window: a click on Lanes ${wait} ms after reaching it shows the list, a second hides it`, async () => {
+    if (await navUp(page)) return false;
+    await places.hover(); await page.waitForTimeout(wait);
+    await places.click(); await page.waitForTimeout(500);
+    const up = await navUp(page);
+    await places.click(); await page.waitForTimeout(500);
+    return up && !await navUp(page);
+  });
+  await ctx.close();
+}
 {
   const page = await open("agentprompt=permission");
   await step("a permission prompt is answered by taps", async () => {
@@ -100,7 +118,7 @@ const toLane = async (page) => {
 {
   const page = await open("ideas=seed");
   await step("an idea opens, the Ideas drawer goes, and it can be typed in", async () => {
-    await page.tap("[data-testid=ideas-rail]");
+    await more(page, "ideas-list");
     await page.tap("[data-testid=drawer-idea]");
     await page.waitForSelector(".cm-content");
     await page.waitForTimeout(500);
@@ -117,7 +135,7 @@ for (const phone of [true, false]) {
   const page = await open("web=taken", phone);
   const hit = (s) => { const l = typeof s === "string" ? page.locator(s) : s; return phone ? l.first().tap() : l.first().click(); };
   await step(`${at}: Settings → Advanced → Remote`, async () => {
-    await hit("[data-track=settings]");
+    if (phone) await more(page, "settings"); else await hit("[data-track=settings]");
     await hit("[data-mode=advanced]");
     await shot(page, `${at}-settings`);
     await hit(".settings-cat[data-cat=remote]");
@@ -157,7 +175,7 @@ for (const phone of [true, false]) {
   const page = await open("");
   const past = () => page.locator(".settings-body").evaluate((b) => [...b.querySelectorAll("button, input, select")]
     .filter((e) => e.offsetParent && e.getBoundingClientRect().right > b.getBoundingClientRect().right + 1).map((e) => e.innerText || e.className));
-  await page.tap("[data-track=settings]");
+  await more(page, "settings");
   await page.tap("[data-mode=advanced]");
   const cats = await page.locator(".settings-cats .settings-cat[data-cat]").evaluateAll((e) => e.map((x) => x.dataset.cat));
   const cut = [];

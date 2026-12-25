@@ -14,7 +14,7 @@
 //!   the owner to approve again or remove.
 //! - A file that cannot be read lets nobody in and is not rewritten.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -77,6 +77,13 @@ struct Saved {
     /// Those it used, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     spent: Vec<String>,
+    /// It came in with no code, and the owner has not said they saw it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unseen: bool,
+    /// The workspaces it gave another name, by id: the name before it did, and
+    /// the one it gave last.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    renamed: BTreeMap<String, (String, String)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -123,6 +130,8 @@ pub struct Approved {
     pub removes: bool,
     pub passkey: String,
     pub client_id: String,
+    /// It needed no code, so the owner is told that it is in.
+    pub unseen: bool,
 }
 
 /// A new pair, said once.
@@ -130,6 +139,14 @@ pub struct Approved {
 pub struct Tokens {
     pub access: String,
     pub refresh: String,
+}
+
+/// What is kept of a pair: its hashes, and when it was made.
+#[derive(Clone)]
+pub struct Pair {
+    pub access: String,
+    refresh: String,
+    made: i64,
 }
 
 /// Why a refresh was refused. The client is told `invalid_grant` for each.
@@ -158,7 +175,7 @@ pub struct Book {
     generation: AtomicU64,
 }
 
-fn hash(token: &str) -> String {
+pub(super) fn hash(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -253,21 +270,25 @@ impl Book {
         worktrees_core::fsx::write_atomic(p, json.as_bytes(), Some(std::fs::Permissions::from_mode(0o600))).map_err(|e| format!("{}: {e}", p.display()))
     }
 
-    /// Let in a client the owner approved, at `address`, and make its tokens.
-    /// `id` is a new one, or the client's it signs in again as: that one's
-    /// earlier tokens end.
-    pub fn sign_in(&self, id: &DeviceId, address: ClientAddress, a: Approved) -> Result<Tokens, String> {
-        self.sign_in_at(id, address, a, now())
+    #[cfg(test)]
+    fn sign_in_at(&self, id: &DeviceId, address: ClientAddress, a: Approved, now: i64) -> Result<Tokens, String> {
+        let (t, pair) = fresh(now);
+        self.sign_in(id, address, a, &pair)?;
+        Ok(t)
     }
 
-    fn sign_in_at(&self, id: &DeviceId, address: ClientAddress, a: Approved, now: i64) -> Result<Tokens, String> {
-        let t = fresh();
+    /// Let in a client the owner approved, at `address`, with the pair that
+    /// was made for it. `id` is a new one, or the client's it signs in again
+    /// as: that one's earlier tokens end.
+    pub fn sign_in(&self, id: &DeviceId, address: ClientAddress, a: Approved, pair: &Pair) -> Result<(), String> {
+        let now = pair.made;
         self.change(|all| {
             let at = all.iter().position(|c| &c.saved.id == id);
             if at.is_none() && all.len() >= CLIENTS_MAX {
                 return Err(format!("at most {CLIENTS_MAX} clients; remove one first"));
             }
             let created_at = at.map_or(now, |i| all[i].saved.created_at);
+            let renamed = at.map_or_else(BTreeMap::new, |i| all[i].saved.renamed.clone());
             let grant = Grant { capabilities: a.grant.capabilities.intersect(Caps::of(APPROVED)), projects: a.grant.projects };
             let saved = Saved {
                 id: id.clone(),
@@ -280,13 +301,15 @@ impl Book {
                 created_at,
                 approved_at: now,
                 last_used: now,
-                refresh: Some(hash(&t.refresh)),
+                refresh: Some(pair.refresh.clone()),
                 spent: Vec::new(),
+                unseen: a.unseen,
+                renamed,
             };
             let c = Client {
                 address,
                 approval: Approval::Passkey { removes: a.removes },
-                access: vec![Access { hash: hash(&t.access), until: now + ACCESS_FOR }],
+                access: vec![Access { hash: pair.access.clone(), until: now + ACCESS_FOR }],
                 unproved: false,
                 saved,
             };
@@ -295,8 +318,7 @@ impl Book {
                 None => all.push(c),
             }
             Ok(())
-        })?;
-        Ok(t)
+        })
     }
 
     /// A new pair for a refresh token.
@@ -306,7 +328,7 @@ impl Book {
 
     fn refresh_at(&self, token: &str, client_id: &str, now: i64) -> Result<Tokens, (Refused, Option<DeviceId>)> {
         let h = hash(token);
-        let t = fresh();
+        let (t, _) = fresh(now);
         let mut why = (Refused::Disk, None);
         let done = self.change(|all| {
             let Some(c) = all.iter_mut().find(|c| c.saved.client_id == client_id && (c.saved.refresh.as_ref() == Some(&h) || c.saved.spent.contains(&h))) else {
@@ -375,6 +397,70 @@ impl Book {
         self.state.lock().unwrap().clients.iter().any(|c| c.saved.client_id == client_id)
     }
 
+    /// End the tokens of every client `which` picks, by the passkey that
+    /// approved it, and keep their records. Who was signed out.
+    pub fn sign_out_by(&self, which: impl Fn(&str) -> bool) -> Result<Vec<(DeviceId, String)>, String> {
+        let gone = |c: &Client| c.approval != Approval::Token && c.saved.refresh.is_some() && which(&c.saved.passkey);
+        if !self.state.lock().unwrap().clients.iter().any(gone) {
+            return Ok(Vec::new());
+        }
+        self.change(|all| {
+            Ok(all.iter_mut().filter(|c| gone(c)).map(|c| {
+                c.sign_out();
+                (c.saved.id.clone(), c.saved.name.clone())
+            }).collect())
+        })
+    }
+
+    /// Take from a client whatever `grant` and `removes` leave out. It never
+    /// gives: what they have more is for the owner's passkey to approve.
+    /// Whether anything went.
+    pub fn narrow(&self, id: &DeviceId, grant: &Grant, removes: bool) -> Result<bool, String> {
+        let less = |s: &Saved| (s.grant.intersect(grant), s.removes && removes);
+        let Some(went) = self.find(id, |c| less(&c.saved) != (c.saved.grant.clone(), c.saved.removes)) else { return Err("no such client".into()) };
+        if !went {
+            return Ok(false);
+        }
+        self.change(|all| {
+            let c = all.iter_mut().find(|c| &c.saved.id == id).ok_or("no such client")?;
+            (c.saved.grant, c.saved.removes) = less(&c.saved);
+            if let Approval::Passkey { removes } = &mut c.approval {
+                *removes = c.saved.removes;
+            }
+            Ok(true)
+        })
+    }
+
+    /// The owner saw that it is in.
+    pub fn seen(&self, id: &DeviceId) -> Result<(), String> {
+        self.change(|all| {
+            all.iter_mut().find(|c| &c.saved.id == id).ok_or("no such client")?.saved.unseen = false;
+            Ok(())
+        })
+    }
+
+    /// `id` gave workspace `ws`, named `from`, the name `to`.
+    pub fn renamed(&self, id: &DeviceId, ws: &str, from: &str, to: &str) -> Result<(), String> {
+        let first = self.renamed_from(ws, from).unwrap_or_else(|| from.to_string());
+        self.change(|all| {
+            for c in all.iter_mut() {
+                c.saved.renamed.remove(ws);
+            }
+            if first != to {
+                let c = all.iter_mut().find(|c| &c.saved.id == id).ok_or("no such client")?;
+                c.saved.renamed.insert(ws.into(), (first, to.into()));
+            }
+            Ok(())
+        })
+    }
+
+    /// The name workspace `ws` had before a client gave it `now`, the one it
+    /// has. `None` for a name the owner gave.
+    pub fn renamed_from(&self, ws: &str, now: &str) -> Option<String> {
+        let st = self.state.lock().unwrap();
+        st.clients.iter().filter_map(|c| c.saved.renamed.get(ws)).find(|(_, to)| to == now).map(|(from, _)| from.clone())
+    }
+
     /// End its tokens and keep its record.
     pub fn sign_out(&self, id: &DeviceId) -> Result<(), String> {
         self.change(|all| {
@@ -388,6 +474,11 @@ impl Book {
     /// Forget one. Its address is given back, for `Host::disconnect` to close.
     pub fn revoke(&self, id: &DeviceId) -> Result<Option<ClientAddress>, String> {
         self.change(|all| Ok(all.iter().position(|c| &c.saved.id == id).map(|at| all.remove(at).address)))
+    }
+
+    /// Forget every one, or none of them. Their addresses are given back.
+    pub fn revoke_all(&self) -> Result<Vec<(DeviceId, ClientAddress)>, String> {
+        self.change(|all| Ok(all.drain(..).map(|c| (c.saved.id, c.address)).collect()))
     }
 
     pub fn address(&self, id: &DeviceId) -> Option<ClientAddress> {
@@ -429,9 +520,11 @@ impl Book {
                 address: c.address.clone(),
                 grant: c.saved.grant.clone(),
                 removes: c.saved.removes,
+                passkey: c.saved.passkey.clone(),
                 approved_at: c.saved.approved_at,
                 last_used: c.saved.last_used,
                 signed_in: c.signed_in(now),
+                unseen: c.saved.unseen,
             })
             .collect()
     }
@@ -455,6 +548,8 @@ impl Book {
             last_used: now(),
             refresh: Some(hash(&random_hex::<32>())),
             spent: Vec::new(),
+            unseen: false,
+            renamed: BTreeMap::new(),
         };
         let access = vec![Access { hash: hash(&token), until: i64::MAX }];
         self.state.lock().unwrap().clients.push(Client { address, approval, access, unproved: false, saved });
@@ -463,8 +558,10 @@ impl Book {
     }
 }
 
-fn fresh() -> Tokens {
-    Tokens { access: format!("wtmcp_{}", random_hex::<32>()), refresh: format!("wtmcr_{}", random_hex::<32>()) }
+pub(super) fn fresh(now: i64) -> (Tokens, Pair) {
+    let t = Tokens { access: format!("wtmcp_{}", random_hex::<32>()), refresh: format!("wtmcr_{}", random_hex::<32>()) };
+    let p = Pair { access: hash(&t.access), refresh: hash(&t.refresh), made: now };
+    (t, p)
 }
 
 /// One client in the owner's list.
@@ -475,9 +572,13 @@ pub struct Row {
     pub address: ClientAddress,
     pub grant: Grant,
     pub removes: bool,
+    /// The passkey that approved it.
+    pub passkey: String,
     pub approved_at: i64,
     pub last_used: i64,
     pub signed_in: bool,
+    /// It came in with no code, and the owner has not said they saw it.
+    pub unseen: bool,
 }
 
 impl Registry for Book {
@@ -529,6 +630,7 @@ mod tests {
             removes: true,
             passkey: "pk1".into(),
             client_id: "https://claude.ai/c".into(),
+            unseen: false,
         }
     }
     fn addr() -> ClientAddress {

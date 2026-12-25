@@ -661,8 +661,8 @@ fn a_write_racing_a_stop_leaves_the_right_entry() {
     assert!(!held().contains(r.id.as_str()), "a no-op creates no entry: {}", held());
 }
 
-/// The topic is one of the app's own: the team's key signs for every app on the
-/// team, and a paired device cannot point this host at another.
+/// The topic is one of the two teams' apps: a team's key signs for every app on
+/// that team, and a paired device cannot point this host at another.
 #[test]
 fn only_the_apps_own_topics_are_taken() {
     let w = world();
@@ -673,11 +673,60 @@ fn only_the_apps_own_topics_are_taken() {
         a["topic"] = json!(t);
         dispatch::call(&phone, "push_register", &args(a)).unwrap();
     }
-    for t in ["com.brethash.other", "com.brethash.worktrees.ios.voip", "com.brethash.worktrees.ios.", "COM.BRETHASH.WORKTREES.IOS", ""] {
+    for t in [
+        "com.brethash.other",
+        "com.brethash.worktrees.ios.voip",
+        "com.brethash.worktrees.ios.",
+        "COM.BRETHASH.WORKTREES.IOS",
+        "com.riverpup.ios.notify",
+        "com.riverpup.ios.preview",
+        "com.riverpup",
+        "com.riverpup.desktop",
+        "COM.RIVERPUP.IOS",
+        "Com.Riverpup.Ios",
+        "",
+    ] {
         let mut a = reg_args();
         a["topic"] = json!(t);
         assert_eq!(dispatch::call(&phone, "push_register", &args(a)), Err(json!("bad-args: topic")), "{t}");
     }
+}
+
+#[test]
+fn riverpups_exact_topic_is_taken() {
+    let w = world();
+    let d = enroll(&w.reg, 1, &[Capability::Read], Projects::All);
+    let phone = w.call(caller(&d));
+    let mut a = reg_args();
+    a["topic"] = json!("com.riverpup.ios");
+    dispatch::call(&phone, "push_register", &args(a)).unwrap();
+    assert_eq!(w.push.store.record(&d.id).unwrap().reg.unwrap().topic, "com.riverpup.ios");
+}
+
+/// One key signs for one team. Apple's refusal for a topic on the other team is
+/// permanent for that registration: keep it, do not retry it, and do not pause
+/// the phones whose topics the key can sign for.
+#[test]
+fn a_topic_on_the_other_team_does_not_drop_retry_or_pause() {
+    assert_eq!(apns::classify(400, br#"{"reason":"TopicDisallowed"}"#), Delivery::Rejected("bad-topic"));
+    let w = world();
+    let riverpup = enroll(&w.reg, 1, &[Capability::Read], Projects::All);
+    let phone = w.call(caller(&riverpup));
+    let mut a = reg_args();
+    a["topic"] = json!("com.riverpup.ios");
+    dispatch::call(&phone, "push_register", &args(a)).unwrap();
+    *w.wire.answer.lock().unwrap() = Some(Delivery::Rejected("bad-topic"));
+    w.wait(&[path("/r/a", "ui")]);
+    w.run(0, 100);
+    assert_eq!(w.kinds(), ["input"], "the refused push is not retried");
+    assert!(w.push.store.record(&riverpup.id).unwrap().reg.is_some(), "the registration stays");
+
+    let worktrees = w.phone("Worktrees", 2, Projects::All);
+    *w.wire.answer.lock().unwrap() = None;
+    w.at(101);
+    assert_eq!(w.kinds(), ["input", "input"], "the other team's phone is not paused");
+    assert_eq!(w.wire.sent.lock().unwrap()[1].topic, "com.brethash.worktrees.ios");
+    assert!(w.push.store.record(&worktrees.id).unwrap().reg.is_some());
 }
 
 /// `push_test` has no exception to "remote off means nothing leaves": refused

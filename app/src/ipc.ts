@@ -499,6 +499,19 @@ export function setAway(why: string | null): void {
   away = why;
 }
 
+/** This window is a page in a browser: the web edition. Its size is the
+ *  browser's (a phone's), and its address can carry a chat link. */
+let browser = false;
+
+export function inBrowser(): boolean {
+  return browser;
+}
+
+/** Set by `main.tsx` before anything renders; the harness's `?web`. */
+export function markBrowser(): void {
+  browser = true;
+}
+
 /** The paired host this window drives, or null for this machine's own engine. */
 let remoteName: string | null = null;
 
@@ -906,7 +919,7 @@ export const CONSOLE_ROWS: readonly string[] = [
   "pair_cancel", "pair_status", "identity_rotate", "set_slot_capacity", "remote_enable", "remote_disable",
   "remote_status", "remote_advertise", "remote_candidates", "device_rename",
   "web_status", "web_enable", "web_disable", "web_enroll", "web_enroll_decide", "web_enroll_cancel", "web_passkey_remove", "web_sign_out_all",
-  "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove",
+  "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove", "remote_mcp_clients_remove_all", "remote_mcp_removal_decide", "remote_mcp_removal_unkeep", "remote_mcp_codes", "remote_mcp_client_seen",
   // who a new project's first commit could be by: other projects' identities
   // and the global one are the host's personal data
   "commit_identities",

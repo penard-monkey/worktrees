@@ -60,7 +60,11 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       await p.waitForSelector(panel);
       assert.deepEqual(await selection(p), before, 'opening preserves selection');
       assert(await p.evaluate(() => document.activeElement === window.__lopFocus), 'opening preserves terminal focus');
-      assert.equal(await p.locator(panel+' .lop-row').count(),5);
+      // Since #795 the first view is the recap: two places, one workspace
+      // chat and one idea conversation. What else reveals the ranked rows.
+      assert.deepEqual(await p.locator(panel+' .lop-row').evaluateAll(rows => rows.map(row => row.getAttribute('data-kind'))), ['place','place','chat','idea']);
+      await p.locator(panel).getByRole('button',{name:'What else',exact:true}).click();
+      await p.waitForFunction(sel=>document.querySelectorAll(sel+' .lop-row').length===5,panel);
       const g = await geometry(p);
       assert(g.contained && !g.overflow && !g.documentOverflow && g.kept && g.controls.every(c=>c.hit),JSON.stringify(g));
       console.log(engine,width,'terminal focus and selection preserved; hit test / overflow',JSON.stringify(g));
@@ -92,7 +96,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
       await p.getByRole('button',{name:'Shrink where you left off',exact:true}).click();
       await p.locator('.home-item').click();
       await p.waitForSelector('[data-testid=left-off-home]');
-      assert.equal(await p.locator('[data-testid=left-off-home] .lop-row').count(),5);
+      assert.deepEqual(await p.locator('[data-testid=left-off-home] .lop-row').evaluateAll(rows => rows.map(row => row.getAttribute('data-kind'))), ['place','place','chat','idea']);
       console.log(engine,width,'next / paging / wrap / Escape / fresh reopen / Home passed');
       // Reopen for all-theme text contrast against composited backgrounds.
       await p.locator('[data-testid=left-off-rail]').click(); await p.waitForSelector(panel);
@@ -161,7 +165,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
     // and a later Escape from the terminal shrank it (review of 0ff42cc6). The
     // click is dispatched so it moves no focus, as a click in WKWebView does not.
     {
-      const fp = await boot(browser, 1280);
+      const fp = await boot(browser, 1280, { query: 'recap=0' });
       await fp.waitForSelector(panel);
       await fp.locator('li.row[data-slug="(main)"]').first().click();
       await fp.locator('.xterm-helper-textarea').first().waitFor({state:'attached'});

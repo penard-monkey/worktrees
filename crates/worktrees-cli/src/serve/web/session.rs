@@ -78,7 +78,7 @@ fn unhex32(s: &str) -> Option<[u8; 32]> {
 }
 
 /// The key a secret is kept under.
-fn key_of(secret: &str) -> Option<[u8; 32]> {
+pub(super) fn key_of(secret: &str) -> Option<[u8; 32]> {
     unhex32(secret).map(|b| sha256(&b))
 }
 

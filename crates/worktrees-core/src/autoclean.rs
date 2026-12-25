@@ -639,6 +639,8 @@ pub struct Cleaned {
     pub message: Result<String, String>,
     /// Removed with one `--force`, past checked-out submodules ([`may_force`]).
     pub forced: bool,
+    /// The connected app that asked for it; `None` for the poll's own.
+    pub asked_by: Option<String>,
 }
 
 /// `~/.cache/riverpup`: the scratch cache the close-out ritual keeps a
@@ -734,7 +736,10 @@ pub fn keep_planning(p: &Project, slug: &str, path: &str, cache: &Path, now: i64
 /// remove the worktree (one `--force` only past checked-out submodules,
 /// [`may_force`]), keep the branch, and post the report to `(main)`'s log. A refusal from here on left the tree where it was
 /// (`Planning`), or closed the session but kept the tree (`Remove`).
-pub fn act(p: &Project, ui: &mut dyn Ui, f: &Facts, cache: &Path, now: i64) -> Result<Cleaned, Refusal> {
+///
+/// `asked_by`: the connected app that asked for it, when auto-clean did not
+/// find the place itself.
+pub fn act(p: &Project, ui: &mut dyn Ui, f: &Facts, cache: &Path, now: i64, asked_by: Option<&str>) -> Result<Cleaned, Refusal> {
     decide(f)?;
     let (Some(branch), Some(m)) = (f.branch.clone(), f.merged.clone()) else { return Err(Refusal::NotMerged) };
     let head = m.head.clone().unwrap_or_default();
@@ -767,6 +772,7 @@ pub fn act(p: &Project, ui: &mut dyn Ui, f: &Facts, cache: &Path, now: i64) -> R
         warnings: cap.lines.clone(),
         message: Err(String::new()),
         forced,
+        asked_by: asked_by.map(str::to_string),
     };
     let dir = messages::dir(Path::new(&p.git_common));
     c.message = messages::post(&dir, SENDER, lineage::MAIN, &message_text(&c), None, None, now.saturating_mul(1000)).map(|m| m.id);
@@ -843,10 +849,13 @@ pub fn message_text(c: &Cleaned) -> String {
     } else {
         ""
     };
+    let who = match &c.asked_by {
+        Some(app) => format!("The connected app {app:?} asked to remove lane {}, whose work is finished", c.slug),
+        None => format!("Auto-clean (beta) cleaned up lane {}", c.slug),
+    };
     format!(
-        "Auto-clean (beta) cleaned up lane {slug}: PR #{pr} merged{merge}, and the branch {branch}'s tip was the PR's merged head ({head}). \
+        "{who}: PR #{pr} merged{merge}, and the branch {branch}'s tip was the PR's merged head ({head}). \
          Its session is closed and its worktree removed{how}. The branch {branch} was KEPT (a squash-merged branch needs `git branch -D {branch}` to delete). {kept}",
-        slug = c.slug,
         pr = c.pr,
         branch = c.branch,
         head = short(&c.head),
@@ -1086,6 +1095,7 @@ mod tests {
             warnings: vec![],
             message: Ok("id".into()),
             forced: false,
+            asked_by: None,
         };
         let t = message_text(&c);
         for want in ["feat-x", "feat/x", "PR #12", "222222222222", "111111111111", "/h/.cache/riverpup/r/feat-x/planning-20261211-153000", "KEPT"] {
@@ -1096,6 +1106,8 @@ mod tests {
         assert!(none.contains("no .planning/") && !none.contains(" as "), "{none}");
         assert!(message_text(&Cleaned { kept: Kept::Link, ..c.clone() }).contains("was a link"));
         assert!(!t.contains("--force"));
+        let asked = message_text(&Cleaned { asked_by: Some("Phone".into()), ..c.clone() });
+        assert!(asked.starts_with("The connected app \"Phone\" asked to remove lane feat-x") && !asked.contains("beta"), "{asked}");
         assert!(message_text(&Cleaned { forced: true, ..c }).contains("with --force, because git removes no worktree with a checked-out submodule"));
     }
 

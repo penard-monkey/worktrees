@@ -166,6 +166,13 @@ impl Sandbox {
         std::fs::write(&reg, serde_json::to_vec(&v).unwrap()).unwrap();
     }
 
+    /// SIGKILL: it cleans nothing up.
+    fn kill(&mut self) {
+        let mut child = self.child.take().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
     /// SIGTERM, then the exit status, within a bound.
     fn terminate(&mut self) -> std::process::ExitStatus {
         let pid = self.pid() as libc::pid_t;
@@ -2260,7 +2267,7 @@ fn fake_tailscale(dir: &Path) {
     let d = dir.display();
     let body = format!(
         "#!/bin/sh\ncase \"$*\" in\n\
-         'status --json') echo '{{\"BackendState\":\"Running\",\"CertDomains\":[\"fake.tail0.ts.net\"],\"Self\":{{\"DNSName\":\"fake.tail0.ts.net.\",\"TailscaleIPs\":[]}}}}';;\n\
+         'status --json') echo '{{\"BackendState\":\"Running\",\"CertDomains\":[\"fake.tail0.ts.net\"],\"Self\":{{\"DNSName\":\"fake.tail0.ts.net.\",\"TailscaleIPs\":[]}},\"Peer\":{{\"k\":{{\"UserID\":1}}}},\"User\":{{\"1\":{{\"LoginName\":\"owner@example.com\"}}}}}}';;\n\
          'serve status --json') cat '{d}/map' 2>/dev/null || echo '{{}}';;\n\
          *' off') rm -f '{d}/map';;\n\
          'serve --bg --https='*) p=${{3#--https=}}; printf '{{\"Web\":{{\"fake.tail0.ts.net:%s\":{{\"Handlers\":{{\"/\":{{\"Proxy\":\"%s\"}}}}}}}}}}' \"$p\" \"$4\" > '{d}/map';;\n\
@@ -2269,6 +2276,74 @@ fn fake_tailscale(dir: &Path) {
     let mut c = Command::new("sh").arg("-c").arg("cat > \"$1\" && chmod 755 \"$1\"").arg("sh").arg(dir.join("tailscale")).stdin(Stdio::piped()).spawn().unwrap();
     c.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
     assert!(c.wait().unwrap().success());
+}
+
+/// The link to an agent's own chat, from the serve that knows the address to
+/// the agents' server that hands it out, each finding the other as it does for
+/// a user: neither is told where the other's files are.
+#[test]
+fn the_agents_server_hands_out_the_address_serve_answers_on() {
+    let mut sb = Sandbox::new("chatlink");
+    let fake = sb.root.join("fake");
+    fake_tailscale(&fake);
+    std::fs::write(sb.root.join("home/.profile"), format!("PATH=\"{}:$PATH\"; export PATH\n", fake.display())).unwrap();
+    let repo = sb.root.join("proj");
+    std::fs::create_dir_all(&repo).unwrap();
+    assert!(Command::new("git").arg("-C").arg(&repo).args(["init", "-q", "-b", "main"]).status().unwrap().success());
+    let c = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"];
+    assert!(Command::new("git").arg("-C").arg(&repo).args(c).status().unwrap().success());
+    let sockets = sb.root.join("tmux");
+    let run = |args: &[&str], tmux: &Path| {
+        let mut c = Command::new(bin());
+        c.args(args).current_dir(&repo).env("HOME", sb.root.join("home")).env("XDG_CONFIG_HOME", sb.root.join("xdg"));
+        c.env("SHELL", "/bin/sh").env_remove("TMUX").env("TMUX_TMPDIR", tmux).stdin(Stdio::null());
+        c
+    };
+    std::fs::create_dir_all(&sockets).unwrap();
+    let cli = |args: &[&str]| {
+        let o = run(args, &sockets).output().unwrap();
+        format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    };
+    // What an agent's server under the tmux server at `tmux` says of (main).
+    let link = |tmux: &Path| {
+        let mut m = run(&["mcp"], tmux).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "place_status", "arguments": { "slug": "(main)" } } });
+        m.stdin.take().unwrap().write_all(format!("{ask}\n").as_bytes()).unwrap();
+        let out = String::from_utf8(m.wait_with_output().unwrap().stdout).unwrap();
+        let r = out.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["id"] == 1).unwrap_or_else(|| panic!("no answer: {out}"));
+        let st: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(st["branch"] == "main", "{st}");
+        st.get("chat_link").map(|l| l.as_str().unwrap().to_string())
+    };
+    assert!(cli(&["projects", "add", repo.to_str().unwrap()]).contains("proj"));
+    // The default config dir, as the app's serve and the user's own have it.
+    let start = || run(&["serve"], &sockets).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let up = || {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let st = cli(&["serve", "web", "status"]);
+            if st.contains("fake.tail0.ts.net") {
+                return st;
+            }
+            assert!(Instant::now() < end, "serve is not up, or found another tailscale: {st}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    sb.child = Some(start());
+    up();
+    assert_eq!(link(&sockets), None, "web access is off");
+    let on = cli(&["serve", "web", "on", "--login", "owner@example.com", "--https-port", "8473"]);
+    let want = Some("https://fake.tail0.ts.net:8473/#chat=proj/%28main%29".to_string());
+    assert_eq!(link(&sockets), want, "{on}");
+    // An agent of another serve's tmux server is not on this page.
+    let other = sb.root.join("tmux2");
+    std::fs::create_dir_all(&other).unwrap();
+    assert_eq!(link(&other), None, "another serve's agent was given this one's link");
+    // A crash takes nothing back; the address must not outlive the serve.
+    let mut c = sb.child.take().unwrap();
+    c.kill().unwrap();
+    c.wait().unwrap();
+    assert_eq!(link(&sockets), None, "a dead serve's address was handed out");
 }
 
 /// Remote MCP through the binary: `riverpup serve mcp` turns it on in the
@@ -2291,23 +2366,27 @@ fn remote_mcp_is_turned_on_by_the_cli_and_comes_back_with_serve() {
     // fake is the one that answers.
     let (_, st) = cli(&["web", "status"]);
     assert!(st.contains("fake.tail0.ts.net"), "serve found another tailscale: {st}");
+    // Whether this machine's 443 is free is not the question here.
+    let https = (21000..21100).find(|p| TcpStream::connect(("127.0.0.1", *p)).is_err() && TcpStream::connect(("::1", *p)).is_err()).unwrap().to_string();
+    let name = format!("fake.tail0.ts.net:{https}");
     let map = || std::fs::read_to_string(fake.join("map")).unwrap_or_default();
 
     assert!(cli(&["mcp"]).1.contains("remote MCP: off") && map().is_empty());
     assert!(!cli(&["mcp", "on"]).0, "how far it reaches must be said");
     assert!(cli(&["mcp", "connect", "Duet"]).1.contains("not on"));
-    let (ok, out) = cli(&["mcp", "on", "--tailnet"]);
-    assert!(ok && out.contains("https://fake.tail0.ts.net/mcp (this tailnet only)"), "{out}");
+    let (ok, out) = cli(&["mcp", "on", "--tailnet", "--https-port", &https]);
+    assert!(ok && out.contains(&format!("https://{name}/mcp (this tailnet only)")), "{out}");
     let on = map();
     let port: u16 = on.split("127.0.0.1:").nth(1).and_then(|s| s.split('"').next()).unwrap().parse().unwrap();
+    assert!((18800..=18899).contains(&port), "{port}: not one the OS gives to anybody");
     let get = |path: &str| {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: fake.tail0.ts.net\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
         let mut b = String::new();
         s.read_to_string(&mut b).unwrap();
         b
     };
-    assert!(get("/.well-known/oauth-protected-resource/mcp").contains("\"resource\":\"https://fake.tail0.ts.net/mcp\""));
+    assert!(get("/.well-known/oauth-protected-resource/mcp").contains(&format!("\"resource\":\"https://{name}/mcp\"")));
     assert!(get("/").starts_with("HTTP/1.1 404"), "nothing of the app is there");
     let (ok, out) = cli(&["mcp", "connect", "Duet"]);
     assert!(!ok && out.contains("passkey"), "{out}");
@@ -2321,4 +2400,34 @@ fn remote_mcp_is_turned_on_by_the_cli_and_comes_back_with_serve() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(cli(&["mcp", "off"]).1.contains("remote MCP: off") && map().is_empty());
+
+    // Killed while it was on, and off by the time it is started again: what
+    // it left mapped is taken down, and another program's never is.
+    assert!(cli(&["mcp", "on", "--tailnet", "--https-port", &https]).0);
+    let left = map();
+    assert!(!left.is_empty());
+    let switch = cfg.join("serve-mcp.json");
+    let off = std::fs::read_to_string(&switch).unwrap().replace("\"on\": true", "\"on\": false");
+    sb.kill();
+    std::fs::write(&switch, &off).unwrap();
+    assert_eq!(map(), left, "a killed serve cannot clean up");
+    let theirs = left.replace(&format!("127.0.0.1:{port}"), "127.0.0.1:18791");
+    assert_ne!(left, theirs);
+    let gone = |what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while std::fs::read_to_string(cfg.join("serve-mcp-mapping.json")).unwrap().contains("https_port") {
+            assert!(Instant::now() < deadline, "{what}: never looked at");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let record = std::fs::read(cfg.join("serve-mcp-mapping.json")).unwrap();
+    sb.launch(&[]);
+    gone("ours");
+    assert!(map().is_empty(), "left: {}", map());
+    sb.kill();
+    std::fs::write(cfg.join("serve-mcp-mapping.json"), record).unwrap();
+    std::fs::write(fake.join("map"), &theirs).unwrap();
+    sb.launch(&[]);
+    gone("theirs");
+    assert_eq!(map(), theirs);
 }

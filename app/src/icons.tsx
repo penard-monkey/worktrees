@@ -277,6 +277,9 @@ export const GripVertical = (p: IconProps) => (
     <circle cx="15" cy="19" r="1" />
   </Svg>
 );
+export const Keyboard = (p: IconProps) => (
+  <Svg {...p}><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M18 12h.01M10 12h.01M14 12h.01M7 16h10" /></Svg>
+);
 export const Ellipsis = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="1" />

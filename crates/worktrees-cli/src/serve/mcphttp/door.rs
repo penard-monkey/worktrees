@@ -109,13 +109,13 @@ pub fn words(o: &Offer) -> Vec<String> {
         out.push("Organize them: notes, labels, workspaces, ideas and plans".into());
     }
     if has(Capability::Instruct) {
-        out.push("Start lanes and chats, and write to agents. An agent runs commands on your computer, so this is close to giving it a shell".into());
+        out.push("Start lanes and chats, and write to agents. An agent runs commands on your computer, so this is close to giving it a shell, and an agent can remove things without asking you here".into());
     }
     if has(Capability::Answer) {
         out.push("Answer agents' questions and permission prompts for you".into());
     }
     if o.removes {
-        out.push("Remove lanes, ideas and workspaces".into());
+        out.push("Ask to remove lanes, ideas and workspaces. You say yes in Riverpup each time, except for a lane whose pull request merged".into());
     }
     out.push(match &o.grant.projects {
         worktrees_core::authz::Projects::All => "In every project, and those you add later".into(),
@@ -125,20 +125,19 @@ pub fn words(o: &Offer) -> Vec<String> {
     out
 }
 
-fn approve_page(o: &Offer, p: &Value) -> String {
-    let lines: String = words(o).iter().map(|l| format!("<li>{}</li>", esc(l))).collect();
-    let said = p["said"].as_str().filter(|s| !s.is_empty()).map(|s| format!("It calls itself “{}”. ", esc(s))).unwrap_or_default();
-    let whither = if p["local"] == true {
-        "<p class=\"warn\">The answer goes to a program on the device you are using now, not to claude.ai. Go on only if you just started this from Claude Code on this device.</p>"
+/// Anyone who finds the address while the door is open may read this page, so
+/// it names neither the app nor what it may do: Settings does.
+fn approve_page(ask: &str, local: bool) -> String {
+    let whither = if local {
+        "<p class=\"warn\">The answer goes to a program on the device you are using now, not to claude.ai. Go on only if you just started this from Claude Code on this device. Never paste the address you land on anywhere.</p>"
     } else {
-        "<p class=\"dim\">The answer goes to claude.ai.</p>"
+        "<p>Then Claude asks you for a six-digit code. Riverpup shows it on your computer, in the same place. Until you give it to Claude, the app can do nothing.</p>"
     };
     format!(
-        "<h1>Let “{}” into this computer?</h1><p>{said}It will be able to:</p><ul>{lines}</ul>{whither}\
+        "<h1>Approve an app for this computer</h1><p>Its name and what it may do are in Riverpup on your computer: Settings → Remote → Remote MCP. Read them there first.</p>{whither}\
          <p class=\"dim\">Go on only if you started this yourself, in your own Claude account. A link somebody sent you would let them in instead.</p>\
          <button id=\"go\" type=\"button\" data-ask=\"{}\">Approve with a passkey</button><p id=\"said\" role=\"status\"></p><script src=\"/oauth/approve.js\"></script>",
-        esc(&o.name),
-        esc(p["ask"].as_str().unwrap_or("")),
+        esc(ask),
     )
 }
 
@@ -149,7 +148,7 @@ fn token_err(error: &str) -> Answer {
 /// One request to a sign-in path; its method, origin and content type are
 /// checked already (`http::route`). Blocks on the passkey file.
 pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> Answer {
-    let (base, now) = (front.base(), std::time::Instant::now());
+    let (base, now) = (front.base(), super::clock::Moment::now());
     let object = || serde_json::from_slice::<Value>(body).ok().filter(Value::is_object);
     let ok = |v: Value| respond(StatusCode::OK, v.to_string());
     match r {
@@ -169,13 +168,9 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
         }
         Route::Authorize => {
             let Some(q) = form(query) else { return page(StatusCode::BAD_REQUEST, "<h1>That link is damaged</h1><p>Start again in Claude.</p>") };
-            // The page shows the offer the ask was made of: read after it, and
             // `Desk::open` drops the ask if the offer changes.
             match h.desk.ask(&q, &base, |id| h.book.signed_in_as(id), now) {
-                Ok((_, p)) => match h.desk.door(now) {
-                    Some((o, _)) => page(StatusCode::OK, &approve_page(&o, &p)),
-                    None => page(StatusCode::FORBIDDEN, &format!("<h1>Not now</h1><p>{}</p>", esc(&sentence(oauth::ERR_SHUT)))),
-                },
+                Ok((ask, local)) => page(StatusCode::OK, &approve_page(&ask, local)),
                 Err(No::Page(why)) => page(StatusCode::FORBIDDEN, &format!("<h1>Not now</h1><p>{}</p>", esc(&sentence(why)))),
                 Err(No::Back(to)) => {
                     let mut r = file(StatusCode::FOUND, "text/plain; charset=utf-8", String::new());
@@ -189,13 +184,10 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
         }
         Route::Begin => {
             let Some(v) = object() else { return refuse(StatusCode::BAD_REQUEST, "refused") };
-            let allow = match h.keys.credentials(&front.name) {
-                Ok(k) if k.is_empty() => return refuse(StatusCode::CONFLICT, "no passkey is enrolled for this address yet: add one in Settings → Web access"),
-                Ok(k) => k,
-                Err(_) => return refuse(StatusCode::SERVICE_UNAVAILABLE, "this computer cannot read its passkeys: see Settings → Web access"),
-            };
+            // Which passkeys there are, and whether there are any, is not for
+            // a stranger to ask: the browser offers the ones it holds.
             match h.desk.begin(v["ask"].as_str().unwrap_or(""), now) {
-                Ok(d) => ok(json!({ "challenge": b64url(&d), "rp_id": front.name, "allow": allow, "timeout_ms": 120_000 })),
+                Ok(d) => ok(json!({ "challenge": b64url(&d), "rp_id": front.name, "allow": [], "timeout_ms": 120_000 })),
                 Err(e) => refuse(StatusCode::GONE, e),
             }
         }
@@ -204,9 +196,12 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
             let b = |k: &str| v[k].as_str().and_then(|s| unb64url(s).ok()).unwrap_or_default();
             let given = super::super::web::file::Assertion { credential: b("credential"), client_data: b("client_data_json"), auth_data: b("authenticator_data"), signature: b("signature") };
             let mut asked = false;
-            let r = h.desk.finish(v["ask"].as_str().unwrap_or(""), &base, now, |digest| {
+            // The browser says which challenge it signed; `finish` whether it
+            // is ours, and `check` whether it is what was signed.
+            let challenge = serde_json::from_slice::<Value>(&given.client_data).ok().and_then(|c| unb64url(c["challenge"].as_str()?).ok()).unwrap_or_default();
+            let r = h.desk.finish(v["ask"].as_str().unwrap_or(""), &challenge, &base, now, || {
                 asked = true;
-                h.keys.check(&given, digest, &base, &front.name)
+                h.keys.check(&given, &challenge, &base, &front.name)
             });
             match r {
                 Ok(to) => {
@@ -215,7 +210,9 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
                 }
                 Err(e) if asked => {
                     // Why goes to the log: a stranger learns nothing of keys.
-                    h.audit.mcp("approve_refused", json!({ "why": e }));
+                    if h.desk.refused(now) {
+                        h.audit.mcp("approve_refused", json!({ "why": e }));
+                    }
                     refuse(StatusCode::UNAUTHORIZED, "that passkey was not accepted")
                 }
                 Err(e) => refuse(StatusCode::GONE, &e),

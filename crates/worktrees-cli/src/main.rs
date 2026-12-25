@@ -12,6 +12,7 @@ mod mcp;
 mod remote;
 mod serve;
 mod stale;
+mod weblink;
 mod workspaces;
 
 const USAGE: &str = "\

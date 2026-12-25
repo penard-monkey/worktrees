@@ -383,27 +383,27 @@ if (S.SETTINGS_REV < 4) fail(`SETTINGS_REV is ${S.SETTINGS_REV} — the dock_sid
   // the shells are never in both hosts, the slot is on screen only where it
   // fits and has shells, and wherever it is not, the Terminal is a TAB again.
   {
-    const a = app.indexOf("  const lowerSet = settings.dock_lower");
+    const a = app.indexOf("  const lowerSet = !phone && settings.dock_lower");
     const b = app.indexOf("\n", app.indexOf("  const shownTab = upperTab(", a));
     if (a < 0 || b < 0) fail("App.tsx: `const lowerSet = …` … `const shownTab = …` is gone — this check evaluates it");
     else {
       const block = app.slice(a, b).replace(/<[A-Za-z|"\[\] ]+>/g, "").replace(/: Settings\["dock_lower"\]/g, "").replace(/\(el: HTMLElement \| null\)/g, "(el)");
-      const js = (await transformWithEsbuild(`export function build(env) { const { settings, dockShown, selected, dockTabHere, lowerFits, upperTab, useState, useRef, useCallback, ResizeObserver } = env;\n${block}\n return { lowerOn, shownTab, dockLower }; }`, "derive.ts", { loader: "ts", format: "esm" })).code;
+      const js = (await transformWithEsbuild(`export function build(env) { const { phone, settings, dockShown, selected, dockTabHere, lowerFits, upperTab, useState, useRef, useCallback, ResizeObserver } = env;\n${block}\n return { lowerOn, shownTab, dockLower }; }`, "derive.ts", { loader: "ts", format: "esm" })).code;
       const { build } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
       const wrong = [];
-      for (const lowerSet of [false, true]) for (const dockShown of [false, true]) for (const fits of [false, true]) for (const up of [false, true]) {
+      for (const phone of [false, true]) for (const lowerSet of [false, true]) for (const dockShown of [false, true]) for (const fits of [false, true]) for (const up of [false, true]) {
         const h = fits ? 490 : 250;
         const r = build({
-          settings: { dock_lower: lowerSet ? "terminal" : null }, dockShown, selected: { tmux_session: { up } }, dockTabHere: "terminal",
+          phone, settings: { dock_lower: lowerSet ? "terminal" : null }, dockShown, selected: { tmux_session: { up } }, dockTabHere: "terminal",
           lowerFits: S.lowerFits, upperTab: S.upperTab, useState: () => [h, () => {}], useRef: () => ({ current: null }), useCallback: (f) => f, ResizeObserver: class {},
         });
-        const tag = `set=${lowerSet} shown=${dockShown} fits=${fits} up=${up}`;
+        const tag = `phone=${phone} set=${lowerSet} shown=${dockShown} fits=${fits} up=${up}`;
         if (r.lowerOn && r.shownTab === "terminal") wrong.push(`${tag}: shells in BOTH hosts`);
-        if (r.lowerOn !== (lowerSet && dockShown && fits && up)) wrong.push(`${tag}: lowerOn=${r.lowerOn}`);
+        if (r.lowerOn !== (!phone && lowerSet && dockShown && fits && up)) wrong.push(`${tag}: lowerOn=${r.lowerOn}`);
         if (dockShown && !r.lowerOn && r.shownTab !== "terminal") wrong.push(`${tag}: the Terminal is in neither host (upper shows ${r.shownTab})`);
       }
       if (wrong.length) fail(`the lower-slot derivation: ${wrong.join("; ")}`);
-      else ok("the lower-slot derivation (evaluated, 16 states): one host at a time, and the Terminal is never lost");
+      else ok("the lower-slot derivation (evaluated, 32 states, a phone never splits): one host at a time, and the Terminal is never lost");
     }
   }
   // Only the stored-value bookkeeping may read `eff.dock_tab`; everything that

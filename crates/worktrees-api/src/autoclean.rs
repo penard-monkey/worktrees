@@ -167,10 +167,10 @@ pub fn tick_with(ctx: &Ctx, s: &mut AutoClean, now_ms: i64, r: &dyn Reader, cach
                 say_refusal(seen, &at, "no-home", "there is no HOME to keep its .planning/ under");
                 continue;
             };
-            match attempt(ctx, r, &p, &root, &pl, Merged::of(m), cache, now_ms) {
+            match attempt(ctx, r, &p, &root, &pl, Merged::of(m), cache, now_ms, None) {
                 Ok(Some(c)) => {
                     seen.said = None;
-                    out.push(announce(ctx, &root, &c));
+                    out.push(announce(ctx, &root, &c, None));
                 }
                 Ok(None) => {}
                 Err(refusal) => refused(seen, &at, &refusal),
@@ -207,8 +207,9 @@ fn say_refusal(seen: &mut Seen, at: &str, key: &'static str, why: &str) {
 
 /// One candidate: proved without the lock, then again under it, then
 /// cleaned. `Ok(None)`: the beta went off or the place went away meanwhile.
+/// `asked_by`: a connected app asked ([`finish`]), which the beta is not about.
 #[allow(clippy::too_many_arguments)]
-fn attempt(ctx: &Ctx, r: &dyn Reader, p: &Project, root: &str, pl: &PlaceRef, merged: Merged, cache: &Path, now_ms: i64) -> Result<Option<Cleaned>, Refusal> {
+fn attempt(ctx: &Ctx, r: &dyn Reader, p: &Project, root: &str, pl: &PlaceRef, merged: Merged, cache: &Path, now_ms: i64, asked_by: Option<&str>) -> Result<Option<Cleaned>, Refusal> {
     // Cheap first: git and the store, no tmux, no lock. Most standing
     // refusals (the tip moved on, a pinned place) stop here.
     core::decide(&core::gather(p, pl, Some(merged), None))?;
@@ -216,7 +217,7 @@ fn attempt(ctx: &Ctx, r: &dyn Reader, p: &Project, root: &str, pl: &PlaceRef, me
     let lock = ctx.agents.place_lock(&path);
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     // Everything again, now, under the lock.
-    if !beta_on(&ctx.config_dir) {
+    if asked_by.is_none() && !beta_on(&ctx.config_dir) {
         return Ok(None);
     }
     let Some(pl) = p.place_index().into_iter().find(|x| x.slug == pl.slug) else { return Ok(None) };
@@ -231,7 +232,7 @@ fn attempt(ctx: &Ctx, r: &dyn Reader, p: &Project, root: &str, pl: &PlaceRef, me
     // Resolved while the tree exists: `canonicalize` needs it.
     let viewer_root = std::fs::canonicalize(&pl.path).ok();
     let mut ui = worktrees_core::ui::CaptureUi::default();
-    let c = core::act(p, &mut ui, &f, cache, now_ms.div_euclid(1000))?;
+    let c = core::act(p, &mut ui, &f, cache, now_ms.div_euclid(1000), asked_by)?;
     // What `prefs::remove_place` does after a removal.
     crate::term::kill_place_shells(&ctx.shells, root, &pl.slug);
     if let Some(vr) = viewer_root {
@@ -244,8 +245,25 @@ fn attempt(ctx: &Ctx, r: &dyn Reader, p: &Project, root: &str, pl: &PlaceRef, me
     Ok(Some(c))
 }
 
+/// The one lane `slug`, which the connected app `asked_by` asked to remove, if
+/// its work is proved finished: the poll's own rule and act, with the beta on
+/// or off. Or why it is not, in words. `ignored`: the files git ignores that go
+/// with it, for the window to say.
+pub fn finish(ctx: &Ctx, r: &dyn Reader, root: &str, slug: &str, asked_by: &str, ignored: Option<&str>, cache: &Path, now_ms: i64) -> Result<CleanNote, String> {
+    const GONE: &str = "the lane went away";
+    let p = Project::discover(Path::new(root)).map_err(|e| e.to_string())?;
+    let pl = p.place_index().into_iter().find(|x| x.slug == slug).ok_or(GONE)?;
+    let (owner, snap) = r.prs(&p.main_root, root).ok_or("its pull requests are not known here")?;
+    let merged = pl.branch.as_deref().and_then(|b| github::merged_for(b, &owner, &snap)).map(Merged::of).ok_or_else(|| Refusal::NotMerged.why())?;
+    match attempt(ctx, r, &p, root, &pl, merged, cache, now_ms, Some(asked_by)) {
+        Ok(Some(c)) => Ok(announce(ctx, root, &c, ignored)),
+        Ok(None) => Err(GONE.into()),
+        Err(e) => Err(e.why()),
+    }
+}
+
 /// Log, emit and answer one cleanup.
-fn announce(ctx: &Ctx, root: &str, c: &Cleaned) -> CleanNote {
+fn announce(ctx: &Ctx, root: &str, c: &Cleaned, ignored: Option<&str>) -> CleanNote {
     let kept = match &c.kept {
         Kept::At(d) => Some(d.to_string_lossy().into_owned()),
         Kept::Nothing | Kept::Link => None,
@@ -257,8 +275,9 @@ fn announce(ctx: &Ctx, root: &str, c: &Cleaned) -> CleanNote {
     };
     let warnings = if c.warnings.is_empty() { String::new() } else { format!("; {}", c.warnings.join(" · ")) };
     log::info(&format!(
-        "auto-clean: cleaned {root}:{slug} (branch {branch}, PR #{pr} merged{merge}): sessions closed [{sessions}], worktree removed{forced}, branch kept, .planning/ {kept}; {reported}{warnings}",
+        "auto-clean{by}: cleaned {root}:{slug} (branch {branch}, PR #{pr} merged{merge}): sessions closed [{sessions}], worktree removed{forced}, branch kept, .planning/ {kept}; {reported}{warnings}",
         forced = if c.forced { " with --force past its checked-out submodules (each proved clean, at its recorded commit, with no commit of its own)" } else { "" },
+        by = c.asked_by.as_deref().map_or_else(String::new, |a| format!(" (the connected app {a:?} asked)")),
         slug = c.slug,
         branch = c.branch,
         pr = c.pr,
@@ -277,6 +296,8 @@ fn announce(ctx: &Ctx, root: &str, c: &Cleaned) -> CleanNote {
             "kept": kept,
             "reported": c.message.is_ok(),
             "forced": c.forced,
+            "asked_by": c.asked_by,
+            "ignored": ignored,
         }),
     );
     ctx.emit("places:changed", serde_json::Value::Null);

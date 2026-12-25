@@ -162,6 +162,8 @@ pub struct Call {
     /// Notifications (`serve::push`). `None` in a serve built without them
     /// (the in-process tests that hand in their own registry).
     pub push: Option<Arc<super::push::Push>>,
+    /// The web session behind the socket; `None` on loopback.
+    pub(super) gate: Option<Arc<dyn super::conn::WebConn>>,
     /// A client of the MCP endpoint is asking (`mcphttp`): set there alone,
     /// and what opens [`CLIENT_ROWS`] to it.
     pub client: bool,
@@ -250,6 +252,7 @@ impl Call {
             web: self.web.clone(),
             mcp: self.mcp.clone(),
             push: self.push.clone(),
+            gate: self.gate.clone(),
             client: self.client,
         }
     }
@@ -972,7 +975,7 @@ commands! { cx, a;
     // ── settings, planning, and the mutating verbs (ops) ─────────────────
     settings_info: Engine [read, global] => ops::settings_info(&cx.ctx),
     get_settings: Engine [read, global] => ops::get_settings(&cx.ctx),
-    set_settings: Engine [write, global] => ops::set_settings(&cx.ctx, a.get("settings")?),
+    set_settings: Engine [write, global] => ops::set_settings(&cx.ctx, a.get("settings")?, a.get("was")?),
     set_lifecycle: Engine [write, place(repo, slug)] => ops::set_lifecycle(a.get("repo")?, a.get("slug")?, a.get("label")?),
     set_pin: Engine [write, place(repo, slug)] => ops::set_pin(a.get("repo")?, a.get("slug")?, a.get("on")?),
     set_note: Engine [write, place(repo, slug)] => ops::set_note(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("note")?),
@@ -1578,12 +1581,19 @@ commands! { cx, a;
     // ── the MCP endpoint (`docs/proposals/remote-mcp.md` §7): the host's own
     // acts. No client of the endpoint reaches them (`CLIENT_ROWS`), so none
     // lets another in or widens itself. ──
-    remote_mcp_status: HostConsole => ok(mcp(cx)?.status_value()),
+    // A code is for whoever sits at this computer: a browser is told that one
+    // waits, and reads it with its passkey (`remote_mcp_codes`, stepped up).
+    remote_mcp_status: HostConsole => ok(if cx.gate.as_ref().is_none_or(|g| g.fresh()) { mcp(cx)?.status_value() } else { mcp(cx)?.status_without_codes() }),
+    remote_mcp_codes: HostConsole => ok(mcp(cx)?.status_value()),
     remote_mcp_enable: HostConsole => mcp(cx)?.enable(a.get("reach")?, a.get("https_port")?),
     remote_mcp_disable: HostConsole => mcp(cx)?.disable(),
     remote_mcp_connect: HostConsole => mcp(cx)?.connect(a.get("name")?, a.get("client")?, a.get("can")?, a.get("projects")?, a.get("removes")?),
     remote_mcp_connect_cancel: HostConsole => ok(mcp(cx)?.connect_cancel()),
     remote_mcp_client_remove: HostConsole => mcp(cx)?.client_remove(a.get("id")?),
+    remote_mcp_client_seen: HostConsole => mcp(cx)?.client_seen(a.get("id")?),
+    remote_mcp_clients_remove_all: HostConsole => mcp(cx)?.clients_remove_all(),
+    remote_mcp_removal_decide: HostConsole => mcp(cx)?.removal_decide(a.get("id")?, a.get("seen")?, a.get("yes")?),
+    remote_mcp_removal_unkeep: HostConsole => mcp(cx)?.removal_unkeep(a.get("id")?),
     // ── named workspaces (idea board phase 2, `workspaces.json`) ──
     // Lists of references to registered projects. Console, by the owner's
     // decision of 2026-11-08: nothing a paired device or an agent reaches —
@@ -1721,6 +1731,7 @@ mod tests {
             web: None,
             mcp: None,
             push: None,
+            gate: None,
             client: false,
         };
         (call, dir, rx)
@@ -1775,7 +1786,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 354, "the table has 354 commands");
+        assert_eq!(TABLE.len(), 359, "the table has 359 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2127,6 +2138,9 @@ mod tests {
         ("web_enroll_decide", "id", "a passkey ENROLLMENT's id, issued by `web_enroll` and held in serve's memory (a console act)"),
         ("web_passkey_remove", "id", "an enrolled PASSKEY's id in `web-passkeys.json` (a console act)"),
         ("remote_mcp_client_remove", "id", "a client's id in `mcp-clients.json` (a console act)"),
+        ("remote_mcp_client_seen", "id", "a client's id in `mcp-clients.json` (a console act)"),
+        ("remote_mcp_removal_unkeep", "id", "a REQUEST's id, as `remote_mcp_removal_decide`'s (a console act)"),
+        ("remote_mcp_removal_decide", "id", "a REQUEST's id, made by the MCP endpoint and held in serve's memory (a console act)"),
         ("shared_image", "path", "a path the shared SESSION shows: the body refuses one its turn does not draw, then resolves it under the share's own place (`share(share)`) by the same `safepath::place_image`; a guest names no repo or slug"),
     ];
 
@@ -2207,7 +2221,7 @@ mod tests {
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
     /// two `guest` rows (`thread_read`, `thread_post`) and PR C's two
-    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data); and web access's eight (console: `web_status`, `web_enable`, `web_disable`, `web_enroll`, `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`, `web_sign_out_all`); and the MCP endpoint's six (console: `remote_mcp_*`). A row that moves group
+    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data); and web access's eight (console: `web_status`, `web_enable`, `web_disable`, `web_enroll`, `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`, `web_sign_out_all`); and the MCP endpoint's eleven (console: `remote_mcp_*`). A row that moves group
     /// fails here until the count (and the proposal's table) move with it.
     #[test]
     fn every_row_has_one_base_group_and_the_counts_are_section_3_4s() {
@@ -2224,7 +2238,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 165), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 170), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();
