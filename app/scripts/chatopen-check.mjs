@@ -60,7 +60,7 @@ ok("App reads the link only in a browser's page", from > 0 && to > from && /useS
 ok("App says what the link opened", /\bsetNotice\(step\.say\)/.test(block), null);
 ok("App clears the address once followed", block.includes("history.replaceState("), null);
 ok("App's handler invokes nothing", !/invoke\(|enterPlace\(|requestOpenAgent\(|setDraft/.test(block), null);
-ok("the launch restore yields to it", app.includes("!settings.restore_last || cameByLink.current"), null);
+ok("the launch restore yields to it", app.includes("!settings.restore_last || wentSomewhere.current") && /if \([^)]*\bchatLink\) wentSomewhere\.current = true/.test(app), null);
 
 // ── the sign-in card: a link on it is still in the address afterwards ──
 {

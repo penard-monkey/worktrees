@@ -183,11 +183,18 @@ export function useNavDrag<T, I extends { kind: string } = DragItem>(opts: {
       e.stopImmediatePropagation();
       end(false, true);
     };
+    // A press on a row's text begins a selection, and the newest WebKit (2413)
+    // carries it into a text box the drag crosses: the box takes focus, and its
+    // cursor, where a dropped reference goes in, jumps to the end. No
+    // `user-select` rule stops that.
+    const select = (e: Event) => { if (g.current) e.preventDefault(); };
+    document.addEventListener("selectstart", select);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key, true);
     return () => {
+      document.removeEventListener("selectstart", select);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
