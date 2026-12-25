@@ -181,12 +181,12 @@ thread_local! {
     static TEST_INBOX: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Where `show_doc` leaves its request.
+/// Where `show_doc` leaves its request. A test names its own: the user's is
+/// read by their running app, which would open the document.
 fn inbox_dir() -> Option<std::path::PathBuf> {
     #[cfg(test)]
-    if let Some(d) = TEST_INBOX.with(|t| t.borrow().clone()) {
-        return Some(d);
-    }
+    return Some(TEST_INBOX.with(|t| t.borrow().clone()).expect("a test that shows a document sets TEST_INBOX"));
+    #[cfg(not(test))]
     worktrees_core::inbox::dir()
 }
 

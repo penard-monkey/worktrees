@@ -1341,13 +1341,25 @@ pub fn live_model(
     session: &str,
     cwd: &str,
 ) -> Option<String> {
+    live_model_in(w, id, probes, session, cwd, &worktrees_core::pi::agent_dir())
+}
+
+/// [`live_model`], with pi's config dir given: a test's own.
+fn live_model_in(
+    w: &Watch,
+    id: &str,
+    probes: &[worktrees_core::agent::ClaudeProbe],
+    session: &str,
+    cwd: &str,
+    pi_agent: &Path,
+) -> Option<String> {
     match id {
         "claude" => claude_model(w, probes, session),
         "codex" => codex_model(cwd),
         // By the place's DIR, as codex and the tick read it — never through
         // the session name, which a pi in the canonical session does not carry
         // the sidecar suffix of (a mismatch there re-listed every 3s).
-        "pi" => worktrees_core::pi::running_model(session, cwd),
+        "pi" => worktrees_core::pi::running_model_in(pi_agent, cwd),
         // By the place's dir too: kimi's sessions are keyed by it.
         "kimi" => worktrees_core::kimi::running_model(cwd),
         _ => None,
@@ -2018,13 +2030,9 @@ mod tests {
         std::fs::write(dir.join("2026-09-30T00-51-41-893Z_lane-abc123-g1.jsonl"), PI_G1.replace(PI_LANE, &cwd).replace("2026-09-30T", "2099-09-30T")).unwrap();
         // Dated after the place dir was made, or `current_session` rightly
         // treats it as a removed place's leftover.
-        // Process-global, and read by nothing else in this crate's tests
-        // except for paths that do not exist.
-        std::env::set_var("PI_CODING_AGENT_DIR", &agent);
         let w = Watch::default();
-        let canonical = live_model(&w, "pi", &[], "repo-place", &cwd);
-        let sidecar = live_model(&w, "pi", &[], "repo-place~agent~pi", &cwd);
-        std::env::remove_var("PI_CODING_AGENT_DIR");
+        let canonical = live_model_in(&w, "pi", &[], "repo-place", &cwd, &agent);
+        let sidecar = live_model_in(&w, "pi", &[], "repo-place~agent~pi", &cwd, &agent);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(sidecar.as_deref(), Some("lm-studio/qwen/qwen3-coder-480b"));
         assert_eq!(canonical, sidecar, "a pi in the canonical session names the same model");

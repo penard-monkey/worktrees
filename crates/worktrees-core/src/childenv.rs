@@ -368,7 +368,6 @@ mod tests {
         ("worktrees-api/src/hostenv.rs", "\"PATH\"", "not a test: the engine's repair of a GUI's PATH, at boot"),
         ("worktrees-api/src/hostenv.rs", "\"LANG\"", "not a test: the engine's locale, at boot"),
         ("worktrees-api/src/hostpolicy.rs", "\"WORKTREES_", "these tests are about env's rank under the host's value, whose override is process-wide too; SERIAL holds them apart, and no other test asserts a permission mode"),
-        ("worktrees-api/src/watch.rs", "\"PI_CODING_AGENT_DIR\"", "one test; the others read it only for places that do not exist"),
         ("worktrees-api/tests/autoclean.rs", "", "a test binary of its own: set once, under the lock every test in it takes"),
         ("worktrees-api/tests/classes.rs", "", "a test binary of its own, with one test"),
         ("worktrees-api/tests/fetch.rs", "", "a test binary of its own, with one test"),
