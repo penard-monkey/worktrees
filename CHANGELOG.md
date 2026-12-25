@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-25
+
 Update to this version before you turn Remote MCP on.
 
 ### Added
