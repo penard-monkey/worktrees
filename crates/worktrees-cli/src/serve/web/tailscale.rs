@@ -103,6 +103,10 @@ pub trait Tailnet: Send + Sync {
     /// `serve_on`, answering to the internet as well (Tailscale Funnel).
     fn funnel_on(&self, https_port: u16, target_port: u16) -> Result<(), String>;
     fn funnel_off(&self, https_port: u16) -> Result<(), String>;
+    /// [`listening`], for a test to script the well-known ports with.
+    fn listening(&self, port: u16) -> bool {
+        listening(port)
+    }
 }
 
 /// The `tailscale` CLI.
@@ -278,19 +282,51 @@ pub fn port_use(maps: &[Mapping], https_port: u16, target_port: u16) -> PortUse 
     }
 }
 
-/// Does a program on this computer listen on `port` itself? `port_use` sees
+/// Is `port` listened on by something `port_use` does not see? That sees
 /// only Tailscale's own mappings, and Serve maps a port over a program that
 /// listens on every address, taking the tailnet traffic it had.
 ///
 /// Asked by CONNECTING to loopback, which answers alike on macOS and Linux
-/// where a bind does not. tailscaled listens for its mappings on the tailnet
-/// addresses only, so it is never taken for a stranger here. A program bound
-/// to loopback alone counts too, though Serve would take nothing from it; one
-/// bound to a tailnet address alone is not seen.
+/// where a bind does not. A program bound to loopback alone counts too,
+/// though Serve would take nothing from it; one bound to a tailnet address
+/// alone is not seen.
+///
+/// Who it is cannot be told: Tailscale may be the one. For a tailnet-only
+/// mapping it listens on the tailnet addresses, but on 443 with Funnel on it
+/// listens on every address (macOS, 1.106, seen 2026-12-24). How soon that
+/// ends with the mapping is not measured, so a port just unmapped is asked
+/// again for [`LET_GO`] before it counts as taken ([`in_use`]).
 pub fn listening(port: u16) -> bool {
+    let from = std::time::Instant::now();
+    still_listening(|left| answers(port, left), || from.elapsed(), std::thread::sleep)
+}
+
+/// How long whoever has the port is given to let go of it.
+const LET_GO: std::time::Duration = std::time::Duration::from_secs(2);
+const ASK_AGAIN: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Whether `answers`, told how long it may take, is still so after
+/// [`LET_GO`] by the clock `elapsed`: however slow each answer, no longer.
+fn still_listening(mut answers: impl FnMut(std::time::Duration) -> bool, elapsed: impl Fn() -> std::time::Duration, sleep: impl Fn(std::time::Duration)) -> bool {
+    while answers(LET_GO.saturating_sub(elapsed())) {
+        let left = LET_GO.saturating_sub(elapsed());
+        if left.is_zero() {
+            return true;
+        }
+        sleep(ASK_AGAIN.min(left));
+    }
+    false
+}
+
+/// The refusal of a port that is [`listening`].
+pub fn in_use(https_port: u16) -> String {
+    format!("HTTPS port {https_port} is already in use by another program on this computer or by Tailscale itself: wait a moment and try again, or choose another port")
+}
+
+fn answers(port: u16, left: std::time::Duration) -> bool {
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
     [IpAddr::from(Ipv4Addr::LOCALHOST), IpAddr::from(Ipv6Addr::LOCALHOST)].into_iter().any(|ip| {
-        match TcpStream::connect_timeout(&SocketAddr::new(ip, port), LISTENING_WAIT) {
+        match TcpStream::connect_timeout(&SocketAddr::new(ip, port), left.clamp(LISTENING_LEAST, LISTENING_WAIT)) {
             Ok(_) => true,
             // Loopback refuses a free port at once: silence is a listener
             // whose queue is full.
@@ -300,10 +336,32 @@ pub fn listening(port: u16) -> bool {
 }
 
 const LISTENING_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+/// A free port has said so by then, on a busy computer too.
+const LISTENING_LEAST: std::time::Duration = std::time::Duration::from_millis(50);
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    /// A listener that closes late is waited for, and one that does not is
+    /// still there at the end. On a clock of its own.
+    #[test]
+    fn a_port_is_given_a_moment_to_be_let_go_of() {
+        use std::{cell::Cell, time::Duration};
+        let closes = |at: Option<Duration>| {
+            let t = Cell::new(Duration::ZERO);
+            let r = still_listening(|_| at.is_none_or(|at| t.get() < at), || t.get(), |d| t.set(t.get() + d));
+            (r, t.get())
+        };
+        assert_eq!(closes(Some(Duration::ZERO)), (false, Duration::ZERO), "a free port costs no wait");
+        assert!(!closes(Some(Duration::from_millis(1500))).0);
+        let (held, waited) = closes(None);
+        assert!(held && waited == LET_GO, "{waited:?}");
+        // One that never accepts takes all the time it is given.
+        let t = Cell::new(Duration::ZERO);
+        assert!(still_listening(|left| { t.set(t.get() + left.clamp(LISTENING_LEAST, LISTENING_WAIT)); true }, || t.get(), |d| t.set(t.get() + d)));
+        assert!(t.get() >= LET_GO && t.get() <= LET_GO + LISTENING_LEAST, "{:?}", t.get());
+    }
 
     #[test]
     fn a_program_on_the_port_is_seen_however_it_is_bound() {
@@ -313,10 +371,10 @@ pub mod tests {
                 continue;
             };
             let port = l.local_addr().unwrap().port();
-            assert!(listening(port), "{addr}");
+            assert!(answers(port, LET_GO), "{addr}");
         }
         // Not one just closed: a parallel test may have been given it.
-        assert!(!listening(8477), "nothing listens there");
+        assert!(!answers(8477, LET_GO), "nothing listens there");
     }
 
     /// `tailscale status --json`, 1.106.5, trimmed to what is read.

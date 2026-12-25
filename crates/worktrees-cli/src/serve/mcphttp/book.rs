@@ -375,6 +375,40 @@ impl Book {
         self.state.lock().unwrap().clients.iter().any(|c| c.saved.client_id == client_id)
     }
 
+    /// End the tokens of every client `which` picks, by the passkey that
+    /// approved it, and keep their records. Who was signed out.
+    pub fn sign_out_by(&self, which: impl Fn(&str) -> bool) -> Result<Vec<(DeviceId, String)>, String> {
+        let gone = |c: &Client| c.approval != Approval::Token && c.saved.refresh.is_some() && which(&c.saved.passkey);
+        if !self.state.lock().unwrap().clients.iter().any(gone) {
+            return Ok(Vec::new());
+        }
+        self.change(|all| {
+            Ok(all.iter_mut().filter(|c| gone(c)).map(|c| {
+                c.sign_out();
+                (c.saved.id.clone(), c.saved.name.clone())
+            }).collect())
+        })
+    }
+
+    /// Take from a client whatever `grant` and `removes` leave out. It never
+    /// gives: what they have more is for the owner's passkey to approve.
+    /// Whether anything went.
+    pub fn narrow(&self, id: &DeviceId, grant: &Grant, removes: bool) -> Result<bool, String> {
+        let less = |s: &Saved| (s.grant.intersect(grant), s.removes && removes);
+        let Some(went) = self.find(id, |c| less(&c.saved) != (c.saved.grant.clone(), c.saved.removes)) else { return Err("no such client".into()) };
+        if !went {
+            return Ok(false);
+        }
+        self.change(|all| {
+            let c = all.iter_mut().find(|c| &c.saved.id == id).ok_or("no such client")?;
+            (c.saved.grant, c.saved.removes) = less(&c.saved);
+            if let Approval::Passkey { removes } = &mut c.approval {
+                *removes = c.saved.removes;
+            }
+            Ok(true)
+        })
+    }
+
     /// End its tokens and keep its record.
     pub fn sign_out(&self, id: &DeviceId) -> Result<(), String> {
         self.change(|all| {
@@ -388,6 +422,11 @@ impl Book {
     /// Forget one. Its address is given back, for `Host::disconnect` to close.
     pub fn revoke(&self, id: &DeviceId) -> Result<Option<ClientAddress>, String> {
         self.change(|all| Ok(all.iter().position(|c| &c.saved.id == id).map(|at| all.remove(at).address)))
+    }
+
+    /// Forget every one, or none of them. Their addresses are given back.
+    pub fn revoke_all(&self) -> Result<Vec<(DeviceId, ClientAddress)>, String> {
+        self.change(|all| Ok(all.drain(..).map(|c| (c.saved.id, c.address)).collect()))
     }
 
     pub fn address(&self, id: &DeviceId) -> Option<ClientAddress> {
@@ -429,6 +468,7 @@ impl Book {
                 address: c.address.clone(),
                 grant: c.saved.grant.clone(),
                 removes: c.saved.removes,
+                passkey: c.saved.passkey.clone(),
                 approved_at: c.saved.approved_at,
                 last_used: c.saved.last_used,
                 signed_in: c.signed_in(now),
@@ -475,6 +515,8 @@ pub struct Row {
     pub address: ClientAddress,
     pub grant: Grant,
     pub removes: bool,
+    /// The passkey that approved it.
+    pub passkey: String,
     pub approved_at: i64,
     pub last_used: i64,
     pub signed_in: bool,

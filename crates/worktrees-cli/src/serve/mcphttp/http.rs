@@ -3,17 +3,20 @@
 //! the path, the method, the token. The body is not read before the token is
 //! known, and what a stranger is told does not depend on what exists.
 
+use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::future::{select, Either};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{self, HeaderName, HeaderValue, AUTHORIZATION, HOST, ORIGIN};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
+use tokio::sync::{Notify, Semaphore};
 
 use super::super::conn;
 use super::door::{self, Front};
@@ -28,15 +31,70 @@ const SIGN_IN_BODY_MAX: usize = 16 * 1024;
 const HEADER_DEADLINE: Duration = Duration::from_secs(10);
 const BODY_DEADLINE: Duration = Duration::from_secs(10);
 /// Connections at once, a waiting call's included. Apart from the app's own.
-const CONNECTIONS_MAX: usize = 32;
+/// Well past what strangers can hold (below), so what is left is the clients'.
+pub(super) const CONNECTIONS_MAX: usize = 128;
+/// Sign-in requests that are still sending or wait for their turn. They need
+/// no token, so anyone can make them: past this the one that has waited
+/// longest is given up. Counted by the request, because Tailscale's proxy
+/// carries a stranger's and a client's over one connection.
+const STRANGERS_MAX: usize = 16;
+/// Sign-in requests answered at once.
+const SIGN_INS_MAX: usize = 4;
+
+struct Strangers {
+    waiting: Mutex<VecDeque<Arc<Notify>>>,
+    turns: Arc<Semaphore>,
+}
+
+impl Strangers {
+    /// `f`, or `None` when a newer request needed the room.
+    async fn wait<T>(&self, f: impl std::future::Future<Output = T>) -> Option<T> {
+        struct Place<'a>(&'a Strangers, Arc<Notify>);
+        impl Drop for Place<'_> {
+            fn drop(&mut self) {
+                self.0.waiting.lock().unwrap().retain(|n| !Arc::ptr_eq(n, &self.1));
+            }
+        }
+        let mine = Arc::new(Notify::new());
+        {
+            let mut q = self.waiting.lock().unwrap();
+            if q.len() >= STRANGERS_MAX {
+                if let Some(oldest) = q.pop_front() {
+                    oldest.notify_one();
+                }
+            }
+            q.push_back(mine.clone());
+        }
+        let _place = Place(self, mine.clone());
+        let (f, given_up) = (std::pin::pin!(f), std::pin::pin!(mine.notified()));
+        match select(f, given_up).await {
+            Either::Left((r, _)) => Some(r),
+            Either::Right(_) => None,
+        }
+    }
+}
 
 /// A bound listener, closed when dropped, and its connections with it.
 pub struct Bound {
     pub port: u16,
+    refusing: Arc<Refusing>,
     task: tokio::task::JoinHandle<()>,
 }
 
+#[derive(Default)]
+struct Refusing {
+    on: AtomicBool,
+    told: Notify,
+}
+
 impl Bound {
+    /// Answer nobody from here on, and end every connection there is, but
+    /// keep the port.
+    pub fn refuse(&self) {
+        self.refusing.on.store(true, Ordering::SeqCst);
+        self.refusing.told.notify_one();
+    }
+
     /// Close it, and come back once the port is free. Not from async code.
     pub fn close(self) {
         self.task.abort();
@@ -63,32 +121,54 @@ impl Drop for Open {
     }
 }
 
-/// Bind `127.0.0.1:port` (0: the OS picks) and answer until dropped.
-pub fn bind(host: Arc<Host>, port: u16, rt: &tokio::runtime::Handle) -> Result<Bound, String> {
-    let l = StdListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).map_err(|e| format!("could not bind 127.0.0.1:{port}: {e}"))?;
+/// Bind `127.0.0.1:port` (0: the OS picks) and answer until dropped. `ours`:
+/// one we just closed, which a child that was forked with it may hold a
+/// moment longer, until its exec.
+pub fn bind(host: Arc<Host>, port: u16, ours: bool, rt: &tokio::runtime::Handle) -> Result<Bound, String> {
+    let mut tries = 0;
+    let l = loop {
+        match StdListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))) {
+            Err(e) if ours && e.kind() == std::io::ErrorKind::AddrInUse && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            r => break r,
+        }
+    }
+    .map_err(|e| format!("could not bind 127.0.0.1:{port}: {e}"))?;
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
     l.set_nonblocking(true).map_err(|e| e.to_string())?;
     let _in = rt.enter();
     let listener = tokio::net::TcpListener::from_std(l).map_err(|e| e.to_string())?;
     let open = Arc::new(AtomicUsize::new(0));
+    let strangers = Arc::new(Strangers { waiting: Mutex::default(), turns: Arc::new(Semaphore::new(SIGN_INS_MAX)) });
+    let refusing = Arc::new(Refusing::default());
+    let no = refusing.clone();
     let task = rt.spawn(async move {
         let mut held = tokio::task::JoinSet::new();
         loop {
             while held.try_join_next().is_some() {}
-            let Ok((stream, peer)) = listener.accept().await else {
+            let next = match select(std::pin::pin!(listener.accept()), std::pin::pin!(no.told.notified())).await {
+                Either::Left((next, _)) => next,
+                Either::Right(_) => {
+                    held.abort_all();
+                    continue;
+                }
+            };
+            let Ok((stream, peer)) = next else {
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
-            if !peer.ip().is_loopback() || open.load(Ordering::SeqCst) >= CONNECTIONS_MAX {
+            if no.on.load(Ordering::SeqCst) || !peer.ip().is_loopback() || open.load(Ordering::SeqCst) >= CONNECTIONS_MAX {
                 continue;
             }
             open.fetch_add(1, Ordering::SeqCst);
-            let (host, counted) = (host.clone(), Open(open.clone()));
+            let (host, strangers, counted) = (host.clone(), strangers.clone(), Open(open.clone()));
             held.spawn(async move {
                 let _counted = counted;
                 let svc = hyper::service::service_fn(move |req: Request<Incoming>| {
-                    let host = host.clone();
-                    async move { Ok::<_, std::convert::Infallible>(route(req, host, port).await) }
+                    let (host, strangers) = (host.clone(), strangers.clone());
+                    async move { Ok::<_, std::convert::Infallible>(route(req, host, strangers, port).await) }
                 });
                 let mut http = hyper::server::conn::http1::Builder::new();
                 http.max_buf_size(conn::MAX_HTTP_BUF).timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(HEADER_DEADLINE);
@@ -96,7 +176,7 @@ pub fn bind(host: Arc<Host>, port: u16, rt: &tokio::runtime::Handle) -> Result<B
             });
         }
     });
-    Ok(Bound { port, task })
+    Ok(Bound { port, refusing, task })
 }
 
 pub type Answer = Response<Full<Bytes>>;
@@ -138,7 +218,7 @@ async fn body_of(req: Request<Incoming>, max: usize) -> Result<Bytes, Box<Answer
 
 /// A sign-in path (`door`), whose origin is checked: it needs no token, so
 /// its body is smaller.
-async fn sign_in(req: Request<Incoming>, host: Arc<Host>, f: Front, r: door::Route, ctype: Option<String>) -> Answer {
+async fn sign_in(req: Request<Incoming>, host: Arc<Host>, strangers: &Strangers, f: Front, r: door::Route, ctype: Option<String>) -> Answer {
     let want = if r.posts() { Method::POST } else { Method::GET };
     if req.method() != want {
         let mut a = refuse(StatusCode::METHOD_NOT_ALLOWED, "another method");
@@ -149,14 +229,24 @@ async fn sign_in(req: Request<Incoming>, host: Arc<Host>, f: Front, r: door::Rou
         return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, r.content_type());
     }
     let query = req.uri().query().unwrap_or("").to_string();
-    let body = match body_of(req, SIGN_IN_BODY_MAX).await {
-        Ok(b) => b,
-        Err(r) => return *r,
+    let turn = strangers
+        .wait(async {
+            let body = body_of(req, SIGN_IN_BODY_MAX).await?;
+            Ok::<_, Box<Answer>>((body, strangers.turns.clone().acquire_owned().await))
+        })
+        .await;
+    let (body, turn) = match turn {
+        Some(Ok(b)) => b,
+        Some(Err(r)) => return *r,
+        None => return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy: try again"),
     };
-    tokio::task::spawn_blocking(move || door::answer(&host, &f, r, &query, &body)).await.unwrap_or_else(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"))
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        door::answer(&host, &f, r, &query, &body)
+    }).await.unwrap_or_else(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"))
 }
 
-async fn route(req: Request<Incoming>, host: Arc<Host>, port: u16) -> Answer {
+async fn route(req: Request<Incoming>, host: Arc<Host>, strangers: Arc<Strangers>, port: u16) -> Answer {
     let h = req.headers();
     let one = |n: HeaderName| conn::one_header(h, n);
     let (Ok(name), Ok(origin), Ok(auth), Ok(version), Ok(ctype)) =
@@ -174,7 +264,7 @@ async fn route(req: Request<Incoming>, host: Arc<Host>, port: u16) -> Answer {
             return refuse(StatusCode::FORBIDDEN, "refused");
         }
         let f = f.clone();
-        return sign_in(req, host, f, r, ctype).await;
+        return sign_in(req, host, &strangers, f, r, ctype).await;
     }
     if (public.is_none() && !ours.contains(&name)) || origin.is_some() {
         return refuse(StatusCode::FORBIDDEN, "refused");
