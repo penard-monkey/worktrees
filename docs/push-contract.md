@@ -27,7 +27,7 @@ names a device.
 
 | Row | Arguments | Answer |
 |---|---|---|
-| `push_register` | `token` (lowercase hex, 32 to 100 bytes), `env` (`development` or `production`), `topic` (exactly `com.brethash.worktrees.ios` or `com.brethash.worktrees.ios.preview`), `key` (32 bytes), `key_id` (8 bytes), the last two standard padded base64 | `{registered: true}` |
+| `push_register` | `token` (lowercase hex, 32 to 100 bytes), `env` (`development` or `production`), `topic` (exactly `com.brethash.worktrees.ios`, `com.brethash.worktrees.ios.preview` or `com.riverpup.ios`), `key` (32 bytes), `key_id` (8 bytes), the last two standard padded base64 | `{registered: true}` |
 | `push_unregister` | none | `{registered: false}`, however often |
 | `push_prefs` | none reads; each of `input`, `reminder`, `security`, `muted` given is set | `{registered, input, reminder, security, muted: [{repo, slug?}]}` |
 | `push_test` | none | `{sent: true}` once Apple took it |
@@ -88,6 +88,11 @@ As the design's "Delivery rules (host)", and these details:
 - **A failed send** (429, 5xx, no connection, a timeout) is not told: what is
   still due folds into the next try, after 30 s doubling to 15 minutes. A bad
   provider token stops every device for 5 minutes doubling to 15.
+- **A topic on the other Apple team.** The host holds one key for one team at a
+  time. Apple is expected to answer the other team's topic with 400
+  `TopicDisallowed`: the registration is then kept, that push is not retried, and
+  phones on the key's team are not paused. Not proved against Apple. A 403 would
+  instead count as a bad provider token, which pauses every phone and retries.
 
 ## What stops pushes
 
@@ -137,4 +142,4 @@ the TCP connection, but SNI and the embedded roots pin the name); 10 s to connec
 chain to the embedded roots, and nothing is sent until a release updates them.
 
 **Not yet proved against Apple.** No test here reaches it, and no real `.p8` has
-been imported. The first real check is the first delivery with Bret's key.
+been imported. The first real check is the first delivery with a real key.

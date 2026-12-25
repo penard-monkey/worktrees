@@ -16,8 +16,8 @@ const LINK = "#chat=cautious-barnacle/messaging";
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch({ headless: true });
   try {
-    const fresh = async (settings) => {
-      const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    const fresh = async (settings, ctx = {}) => {
+      const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, ...ctx })).newPage();
       page.setDefaultTimeout(8000);
       await page.addInitScript((s) => {
         if (!sessionStorage.getItem("wt-mock-ui-state")) sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(s));
@@ -81,6 +81,29 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await row(page, "messaging").click();
       await page.waitForTimeout(700);
       check((await acts(page)).join() === "open_place:messaging:codex", `${name}: the person's own click still does`);
+      await page.context().close();
+    }
+
+    // A link in a page that is open, then the browser's Back and Forward, at a
+    // desktop's width and a phone's: each selects a place with two agents.
+    for (const [w, h] of [[1280, 800], [390, 844]]) {
+      const page = await fresh({ default_provider: "codex", restore_last: false }, { viewport: { width: w, height: h }, screen: { width: w, height: h }, hasTouch: w < 500 });
+      const until = (page, fn) => page.waitForFunction(fn, null, { timeout: 4000 }).then(() => true, () => false);
+      await page.goto(`${base}/?web&agentprompt=off&live=messaging:claude+codex${LINK}`);
+      const slug = () => page.evaluate(() => document.querySelector("li.row.sel")?.dataset.slug ?? null);
+      await at(page, "link-said").waitFor();
+      await page.evaluate(() => { window.__calls.length = 0; });
+      await page.evaluate((h) => { location.hash = h; }, LINK.replace("messaging", "billing-refactor"));
+      await until(page, () => document.querySelector("li.row.sel")?.dataset.slug === "billing-refactor");
+      const there = await slug();
+      await page.goBack();
+      const back = await until(page, () => document.querySelector("li.row.sel")?.dataset.slug === "messaging");
+      await page.waitForTimeout(500);
+      const alone = await at(page, "other-agents").count();
+      await page.goForward();
+      const forth = await until(page, () => document.querySelector("li.row.sel")?.dataset.slug === "billing-refactor");
+      await page.waitForTimeout(500);
+      check(there === "billing-refactor" && back && alone === 1 && forth && (await acts(page)).length === 0, `${name}: ${w}px: a second link, Back and Forward close and start nothing (${there}, ${back}, ${alone}, ${forth}, ${await acts(page)})`);
       await page.context().close();
     }
 

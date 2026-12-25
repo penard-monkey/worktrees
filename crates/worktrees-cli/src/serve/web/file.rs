@@ -285,6 +285,11 @@ impl Passkeys {
         Ok(read_passkeys(&self.dir)?.passkeys.into_iter().filter(|k| k.rp_id == rp_id).map(|k| k.credential).collect())
     }
 
+    /// The ids of every passkey enrolled now.
+    pub fn ids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        Ok(read_passkeys(&self.dir)?.passkeys.into_iter().map(|k| k.id).collect())
+    }
+
     /// Which passkey signed `challenge` on `origin`, its counter moved on.
     pub fn check(&self, a: &Assertion, challenge: &[u8], origin: &str, rp_id: &str) -> Result<String, String> {
         use super::webauthn;

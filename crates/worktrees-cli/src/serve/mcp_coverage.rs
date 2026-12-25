@@ -133,7 +133,7 @@ const COVERAGE: &[(How, &[&str])] = &[
     (Out("the memory's own upkeep; remember and forget are its tools"), &["workspace_memory_make", "workspace_memory_put", "workspace_memory_revert"]),
     (Out("opens or removes the rules' review lane for a person at the app; an agent with apply_rules is the reviewer"), &["rules_review", "rules_lane_remove"]),
     (Out("host upkeep, shown in Settings"), &["disk_usage", "disk_place_tree", "diagnostics", "tmux_check", "remote_url", "project_config_read", "ai_status_report"]),
-    // ── left out: host administration (§5.4: never a tool, whatever the scope) ─
+    // ── left out: host administration (§5.5: never a tool, whatever the scope) ─
     (
         Out("host policy: it decides what agents may do, so no agent's tool may set it"),
         &[
@@ -176,7 +176,8 @@ const COVERAGE: &[(How, &[&str])] = &[
             "identity_rotate", "push_allow_security", "push_key_import", "push_key_remove", "push_status", "push_dry_run", "push_register", "push_unregister",
             "push_prefs", "push_test", "remote_enable", "remote_disable", "remote_status", "remote_candidates", "remote_advertise", "web_status", "web_enable",
             "web_disable", "web_enroll", "web_enroll_decide", "web_enroll_cancel", "web_passkey_remove", "web_sign_out_all",
-            "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove",
+            "remote_mcp_status", "remote_mcp_enable", "remote_mcp_disable", "remote_mcp_connect", "remote_mcp_connect_cancel", "remote_mcp_client_remove", "remote_mcp_clients_remove_all",
+            "remote_mcp_removal_decide", "remote_mcp_removal_unkeep", "remote_mcp_codes", "remote_mcp_client_seen",
         ],
     ),
     (

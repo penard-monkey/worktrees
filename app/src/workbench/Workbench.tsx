@@ -67,6 +67,10 @@ export type WorkbenchProps = {
   selected: Place | null;
   sel: { repo: string; slug: string; } | null;
   navButtons: React.JSX.Element;
+  /** The phone layout's header (PhoneShell.tsx), drawn instead of ours. */
+  phoneHeader?: React.ReactNode;
+  /** On a phone, the agent views chosen there, in place of the stored ones. */
+  phoneViews?: Settings["place_panels"];
   /** A pane window's own controls (Main window, Dock to main), at the right
    *  end of the place's top bar, after ⋯. Main passes none. */
   paneEnd?: React.ReactNode;
@@ -223,6 +227,8 @@ export function Workbench({
   selected,
   sel,
   navButtons,
+  phoneHeader,
+  phoneViews,
   paneEnd,
   placeWsAll,
   placeWs,
@@ -402,7 +408,8 @@ export function Workbench({
             resize, and they are as they were when the share closes. */}
         {groupChatOn && guestOpen && <div className="guest-overlay"><GuestSpace /></div>}
 
-        {selected && sel && (
+        {phoneHeader}
+        {selected && sel && !phoneHeader && (
           <>
             <header className="topbar place-topbar">
               {navButtons}
@@ -727,7 +734,7 @@ export function Workbench({
                   <div className="agent-grid">
                     {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => {
                       const viewKey = sel.repo + "|" + sel.slug;
-                      const chatOn = settingsReady && (linkedChat === viewKey || (settings.chat_view && agentViewFor(settings, viewKey, provider) === "chat"));
+                      const chatOn = settingsReady && (linkedChat === viewKey || (settings.chat_view && agentViewFor(phoneViews ? { ...settings, place_panels: phoneViews } : settings, viewKey, provider) === "chat"));
                       return (
                       <div className="agent-cell" key={provider} onFocusCapture={() => setActiveProvider(provider)}>
                         <div className="agent-label">

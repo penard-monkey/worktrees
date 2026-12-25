@@ -345,6 +345,9 @@ fn web(args: &mut Vec<String>) -> Result<i32, String> {
     };
     match c.call(cmd, a) {
         Ok(st) => {
+            for app in st["signed_out"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                println!("signed out: {app}, a Claude app this passkey approved");
+            }
             print_web_status(&st);
             Ok(0)
         }
@@ -363,7 +366,7 @@ fn mcp(args: &mut Vec<String>) -> Result<i32, String> {
     let (client, can, projects) = (take(args, "--as")?, take(args, "--can")?, take(args, "--projects")?);
     let list = |s: String| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let usage = "usage: worktrees serve mcp on (--tailnet | --public) [--https-port N] | connect <name> [--as <client-id>] [--can see,organize,talk,answer] [--removes] [--projects NAME,…] | off | status | cancel | remove <client-id>";
+    let usage = "usage: worktrees serve mcp on (--tailnet | --public) [--https-port N] | connect <name> [--as <client-id>] [--can see,organize,talk,answer] [--removes] [--projects NAME,…] | off | status | cancel | remove <client-id> | remove-all";
     let (cmd, a) = match words.as_slice() {
         ["on"] if tailnet != public => {
             if public && !ask_yes("This puts the MCP address on the internet. Only clients you approve with a passkey can use it. Go on? [y/N] ", worktrees_core::sysclock::now_epoch() + 300) {
@@ -379,6 +382,7 @@ fn mcp(args: &mut Vec<String>) -> Result<i32, String> {
         ["off"] => ("remote_mcp_disable", json!({})),
         ["cancel"] => ("remote_mcp_connect_cancel", json!({})),
         ["remove", id] => ("remote_mcp_client_remove", json!({ "id": id })),
+        ["remove-all"] => ("remote_mcp_clients_remove_all", json!({})),
         ["status"] | [] => ("remote_mcp_status", json!({})),
         _ => return Err(usage.into()),
     };
@@ -406,6 +410,13 @@ fn print_mcp_status(st: &Value) {
         let d = &st["door"];
         println!("  letting in {} for {} s more: add the address above in Claude, then approve with your passkey", d["name"].as_str().unwrap_or("?"), d["ends_in"]);
         lines(d);
+    }
+    // Not the code itself: an agent may be reading this.
+    for w in st["waiting"].as_array().into_iter().flatten() {
+        println!("  {} waits for its code: it is in the app, Settings → Remote → Remote MCP", w["name"].as_str().unwrap_or("?"));
+    }
+    if let Some(n) = st["removals"].as_array().map(Vec::len).filter(|n| *n > 0) {
+        println!("  {n} removal{} asked for by a Claude app wait{} for you in the app, Settings → Remote → Remote MCP", if n == 1 { "" } else { "s" }, if n == 1 { "s" } else { "" });
     }
     for c in st["clients"].as_array().into_iter().flatten() {
         let (s, out) = (|k: &str| c[k].as_str().unwrap_or("?"), if c["signed_in"] == json!(true) { "" } else { " — signed out; connect it again with --as" });

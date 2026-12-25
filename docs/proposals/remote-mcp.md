@@ -43,6 +43,9 @@ that day, on macOS. What nobody has measured is listed in §9.
   approved with a passkey, off by default. **D2 follows:** the web UI's default
   port is 8443, for the tailnet only. Turning the public address on for real is
   the owner's own act.
+- **2026-12-24:** an app connected through claude.ai says a six-digit code
+  before it is let in (§5.2). `confirm: true` is replaced by your own press on
+  each removal, but for a lane whose work is proved merged (§5.4).
 - **D9** as recommended: a call names its scope (§3.4).
 - **A client may start a merge or a release,** as the owner would in `(main)`,
   by the project's own steps and checks. A deploy or a change to a protected
@@ -87,7 +90,7 @@ needs one list (§3.1).
 
 - **Host administration:** host policy, trust, limits, installs and updates,
   profiles and skills, pairing, devices, remote and web access, sharing,
-  sync. No scope grants these (§5.4).
+  sync. No scope grants these (§5.5).
 - **Terminals and raw shells,** slash commands, and `!` lines.
 - **Writing a file.** A place's agent does that; brief one.
 - **Approving an agent's own request.** The asker would approve itself.
@@ -173,15 +176,18 @@ What a client is offered, 42 tools with every permission. The first draft had
 
 Starting a lane needs **Talk**: a brief is an instruction to an agent.
 
-Two agents can run in one place. `agent_prompt` answers with the first that
-waits, its `harness` and its `session`; given that `session`, `agent_prompt`,
-`stop_agent` and `answer_agent` look at that agent alone, and one that is not
-running there is refused.
+Two agents can run in one place. `read_agent` answers with the `session` it
+read, and `agent_prompt` with that of the first that waits. Given a `session`,
+`read_agent`, `agent_prompt`, `message_agent`, `stop_agent` and `answer_agent`
+look at that agent alone, and one that is not running there is refused.
+`stop_agent` without one is refused where two run, naming both; an answer is
+held to its prompt's fingerprint, which covers the session.
 
 **What a removal or a new brief leaves behind.** `remove_worktree` first copies
 the place's `.planning/` to `~/.cache/worktrees/<project>/<place>/` and says
-where. Other files git ignores (`.env`, build output) are deleted for good; a
-call without `confirm` names them. A replaced brief is kept in the place's
+where. Other files git ignores (`.env`, build output) are deleted for good;
+Settings lists them before you press Remove, and the app's answer lists those of a
+finished lane, which goes without a press (§5.4). A replaced brief is kept in the place's
 `.planning/old-briefs/`, the newest ten. An idea comes back with `idea_write
 restore`. A removed workspace does not: its memory and chats are kept in
 `.removed/<id>/`, but its name, projects and linked ideas are not, and no
@@ -275,6 +281,23 @@ becomes public with it. So:
    the exact-origin check needs the new port.
 3. The check runs again at boot and every 30 s. If the public mapping points
    anywhere but the MCP listener, serve turns remote MCP off and says so.
+4. The listener is on a loopback port the OS hands to nobody by default. An
+   HTTPS port that is in use is refused, as for web access, after two seconds
+   in which it may come free: Tailscale itself may hold it just after a mapping
+   is gone. That is asked before anything is stopped, so what serves goes on. A
+   change that is refused later, such as a Funnel the tailnet's policy forbids,
+   has stopped it: the old address is started again, after a short break.
+5. `serve-mcp-mapping.json` names the mapping before it is made. Until
+   Tailscale is seen without it, serve holds the loopback port and answers
+   nobody there; "removed" is believed once the mapping is no longer listed.
+   After a crash the address stays public until worktrees starts again: that
+   start removes the mapping, on or off, only if it is still the one worktrees
+   made. By hand: `tailscale funnel --https=443 off`, with its port, or
+   `tailscale serve --https=443 off` for an address of the tailnet only.
+
+A foreground `tailscale funnel` was considered, since its mapping ends with
+the command. The command is a process of its own: it outlives a killed serve
+unless something else watches for that, so it would not cover a crash either.
 
 Nothing here is switched on until the owner does it.
 
@@ -316,16 +339,47 @@ address, and the phone may not be on the tailnet at that moment.
    `/oauth/register` refuse everyone. This closes the page to strangers, and
    stops the main trick: someone starts a connection from *their* Claude account
    and sends you the link to approve.
-2. **The page shows that choice** and where the answer goes. It offers none:
-   a page that let you pick projects would show their names to whoever opens it.
+2. **The page says only that an app asks to be let in**, and where the answer
+   goes. The app's name and what it may do are in Settings, not on a public
+   page.
 3. **You approve with your web edition passkey.** The page is on the same host
    name, so the browser can offer it there. The passkey signs this one request
    (client, permissions, projects, return address). It opens no web session,
-   and the public listener never sets the web UI's cookie. Five refused passkeys
-   shut the door.
+   and the public listener never sets the web UI's cookie.
+4. **Strangers are limited.** Many sign-in requests at once can still push one
+   out, yours included: it is told "busy: try again", and trying again works
+   once there is room. While the door is open anyone can ask and register, so
+   serve keeps no list of either: an ask, a registration and a
+   challenge are sealed with the door's key, handed out and read back. A refused
+   passkey does not shut the door, and the audit log hears of five per door.
+   The page is never told which passkeys are enrolled, or whether any is; the
+   browser offers the ones it holds, so a security key that cannot store a
+   passkey can sign in to the web edition and not approve here.
 
-There is no code to type in place of the passkey: talking to agents, answering
-and removing are only for a grant a passkey approved. A passkey is added on the
+5. **A code ties the approval to your own Claude.** A passkey proves who
+   approved, not whose Claude account asked. So when the answer goes to
+   claude.ai, the app is let in only once it says a six-digit code that shows in
+   Settings, beside its name and what it may do. You type it in the Claude chat.
+   Until then the app can list its tools and call `confirm_connection`, nothing
+   else.
+   - The code belongs to that one sign-in, lasts ten minutes and allows five
+     wrong tries. They are counted on that sign-in alone, so nobody can use up
+     another's. What is not six digits is no try.
+   - It is asked at every sign-in through the page, so again when an app
+     connects again. A token refresh is no sign-in.
+   - It is held in memory: a restart drops it, and the app signs in again. It is
+     in no log, not in the audit log, not on the public page, and the CLI says
+     only that one waits.
+   - An app whose answer goes to a loopback address on the computer where the
+     browser is, as Claude Code's does, needs none. The host reads that off the
+     address; the name an app gives itself decides nothing. Settings shows each
+     of these sign-ins until you say it was you, with a notice in the window, and
+     **Remove** beside it.
+   - Settings says to keep the code to your own Claude chat. The web edition says
+     only that an app waits, and shows the code after your passkey.
+
+The code is never in place of the passkey: talking to agents, answering and
+removing are only for a grant a passkey approved. A passkey is added on the
 tailnet, before the client connects.
 
 A static token in a header is not offered: it does not
@@ -336,6 +390,12 @@ expire, and it says nothing about who holds it.
 A client is a new kind of device to `authz`: a grant of capabilities and
 projects, read on every request, so narrowing or revoking applies to the next
 call. §3.2's groups are its scopes.
+
+- **What you take away goes at once**, without a passkey, and an approval not
+  used yet does not bring it back. What you add waits for one.
+- **Removing a passkey signs out the clients it approved**, before the passkey
+  goes. If they cannot be signed out, the passkey stays and the error says so.
+  They keep their record and address, and need another passkey to come back.
 
 - A lane it starts is stamped with the client, shows that in the UI, and
   reaches no more projects than the client does.
@@ -356,7 +416,54 @@ call. §3.2's groups are its scopes.
   lane asks to do. An answer goes into the prompt's own field, so it carries no
   label; the audit log and the place name the client.
 
-### 5.4 Never, whatever the permission
+### 5.4 Removing waits for you
+
+An app's word that you agreed decides nothing. `remove_worktree`,
+`idea_remove` and `workspace_remove` file a request; Settings shows it, a notice
+in the window leads there, and you press **Remove** or **Keep**.
+
+- **A lane whose work is proved merged goes without asking**, by auto-clean's
+  own rule and act: the branch's tip is the merged pull request's head, the tree
+  is clean, and its agent is not busy, waiting or holding a draft. It works with
+  auto-clean's beta off, and does not turn it on. Files git ignores (`.env`,
+  build output) do not hold it back, as they do not for auto-clean: they are
+  deleted with it, and the window's notice and the app's answer list them. `(main)` gets auto-clean's
+  message, naming the app. Anything short of that rule waits, and the request
+  says why.
+- **Refused at once:** `(main)`, a place with uncommitted work, and one with no
+  branch whose commits no branch, tag or remote has: they would be lost with it.
+  Commits only a checked-out submodule has are not looked for. If it gets such
+  commits while it waits, the press refuses, and Settings then says why and
+  offers only **Keep**.
+- **Kept is kept.** For 24 hours the same app asking for the same thing is told
+  that you kept it, with no new notice. Its own writing to an idea or a workspace
+  does not change that; for a worktree a new commit or changed files do. Settings
+  lists what is kept, and **Let it ask again** ends it.
+- **What it is called:** a workspace an app renamed is shown with the name it had
+  before, too.
+- **It covers the app's own removal tools.** An app that may write to agents can
+  ask one to remove something, and an agent may do what its own harness lets it.
+  The permission says so where you give it.
+- **The request is tied to what you were shown:** a place's folder, branch,
+  commit, agent and ignored files; an idea's last change; a workspace's record.
+  They are read again when you press. If anything moved, nothing goes, and you
+  see the new state and press again. A file git ignores that is written in the
+  instant between that read and the removal goes with the place. A removal that
+  breaks partway ends, and says that it may be gone or still there.
+- **The app** hears "waiting for the user" and looks later with
+  `removal_status`: waiting, removed, kept, or no longer waiting.
+- **It ends** after 24 hours, when serve restarts, when remote MCP is turned
+  off, or when the app loses the right. Nothing is removed then. An app asking
+  after a restart is told the request no longer waits, and whether what it was
+  about is still there.
+- **Who can press:** the app on this computer, or the web edition after its
+  passkey, which is also what shows it a code (§5.2). No MCP tool, no CLI command, no paired phone and no connected app. As
+  for every act of the console, a program running as you that can read
+  `serve.json` can speak as the console; this does not change that.
+- **The audit log** has each request asked, approved, refused and ended, and
+  each finished lane that went, with the app and the target.
+
+### 5.5 Never, whatever the permission
 
 Everything in §2.2's first point. `provenance.rs` already fails when an MCP
 source file names pairing, devices, scopes or audit; the remote adapter joins
@@ -368,10 +475,11 @@ that test.
 
 | Threat | What stops it | What is left |
 |---|---|---|
-| **A leaked token** | 1-hour life, bound to one address, hashed at rest; refresh reuse revokes; rate limits; revoke in one click; every call audited | Up to an hour of that client's permissions. With **Run lanes** that is close to a shell: an agent it briefs runs code on the Mac as you. |
-| **Text in a repository, chat or idea that instructs Claude** | Such text is labelled as data; host administration has no tool; answering and removal are permissions of their own, off unless ticked, and removal asks for a confirmation each time | Labels do not bind a model. A client that can read everything and also browse the web could be led to send what it read elsewhere. Granting fewer projects is the real limit. |
+| **A leaked token** | 1-hour life, bound to one address, hashed at rest; refresh reuse revokes; revoke in one click; every call audited | Up to an hour of that client's permissions. With **Run lanes** that is close to a shell: an agent it briefs runs code on the Mac as you. |
+| **Text in a repository, chat or idea that instructs Claude** | Such text is labelled as data; host administration has no tool; answering and removal are permissions of their own, off unless ticked, and a removal waits for your own press (§5.4) | Labels do not bind a model. A client that can read everything and also browse the web could be led to send what it read elsewhere. Granting fewer projects is the real limit. |
+| **You approve a connection that somebody else's Claude account started** | The door is open for ten minutes and one app; the app must say a code only your Settings shows | Reading that code out to whoever asks for it |
 | **A client starts agents all day** | The device start budget per hour and the lane cap, with the client's own numbers | It can spend quota up to them |
-| **A stranger finds the address** | No answer without a token; sign-in closed unless you opened it; small bodies, short timeouts, a connection cap apart from the app's | They learn that an MCP server is there; Funnel's bandwidth limits are Tailscale's |
+| **A stranger finds the address** | No answer without a token; sign-in closed unless you opened it; small bodies, short timeouts, a connection cap apart from the app's; at most 16 sign-in requests waiting, the oldest given up first, and 4 answered at once | They learn that an MCP server is there; Funnel's bandwidth limits are Tailscale's |
 | **The web UI gets published by mistake** | A listener with no route to it, plus §4.2's checks | Someone running `tailscale funnel` by hand on the web port |
 | **Revoked too late** | Calls stop at once | Lanes already started keep running; revoking offers to list and close them |
 
@@ -380,10 +488,10 @@ that test.
 ## 7. The setting
 
 Settings → Remote → **Remote MCP**, beside Web access, off by default, console
-only, and `worktrees serve mcp on|off|status|connect|cancel|remove`. Turning it
+only, and `worktrees serve mcp on|off|status|connect|cancel|remove|remove-all`. Turning it
 on says who can reach the address: this tailnet, or the internet. It shows the
 address to paste into Claude, and each client with its permissions, projects,
-last use, **Change** and **Remove**. Turning it off closes the listener, removes
+last use, **Change** and **Remove**, and **Remove all**. Turning it off closes the listener, removes
 the mapping it made, and keeps the clients for the next time. State is in
 `serve-mcp.json` and `mcp-clients.json`, 0600.
 

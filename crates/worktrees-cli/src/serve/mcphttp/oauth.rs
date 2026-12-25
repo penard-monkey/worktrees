@@ -10,6 +10,16 @@
 //!    What the passkey signs is a digest of this ask and of all that is given.
 //! 4. **The client trades its code** ([`Desk::redeem`]) for tokens, once, with
 //!    the verifier only it has. The tokens are `book`'s.
+//! 5. **Claude says a six-digit code** the owner reads in Settings
+//!    (`confirm`), when the answer went to claude.ai: until then the tokens do
+//!    nothing else.
+//!
+//! **Nothing a stranger sends is kept.** With the door open anyone on the
+//! internet can ask and register, so an ask, a registration and a challenge
+//! are each handed out sealed ([`seal`]) and read back, and there is no list
+//! to fill or to push the owner's own ask out of. A refused passkey does not
+//! shut the door either: a stranger would do that to the owner. The keys are
+//! the door's and go with it.
 //!
 //! A client is named by a metadata document's address (CIMD) or by a
 //! registration (DCR). A document is not fetched: only Claude's own hosts are
@@ -17,25 +27,25 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use hmac::{Hmac, KeyInit, Mac};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use worktrees_core::authz::{DeviceId, Grant};
 
-use super::super::web::webauthn::b64url;
+use super::super::web::webauthn::{b64url, unb64url};
 use super::book::random_hex;
+use super::clock::Moment;
 
 pub const DOOR_FOR: Duration = Duration::from_secs(600);
-const ASK_FOR: Duration = Duration::from_secs(600);
 const CHALLENGE_FOR: Duration = Duration::from_secs(120);
 const CODE_FOR: Duration = Duration::from_secs(60);
 /// How long a used code is remembered, to see it come back.
 const USED_FOR: Duration = Duration::from_secs(3600);
-const ASKS_MAX: usize = 16;
-const REGISTRATIONS_MAX: usize = 16;
-/// Refused passkeys before the door shuts.
-const FAILS_MAX: usize = 5;
+/// Refused passkeys the audit log hears of, per door.
+const REFUSALS_SAID: usize = 5;
 const FIELD_MAX: usize = 2048;
 
 /// Where claude.ai, its desktop and its phone apps take an answer.
@@ -44,6 +54,8 @@ const CLAUDE_HOSTS: [&str; 2] = ["https://claude.ai/", "https://claude.com/"];
 const REGISTERED: &str = "wtreg_";
 
 pub const ERR_SHUT: &str = "nobody is being let in now: on the computer, open Settings → Remote MCP → Connect a client, then try again";
+
+const ERR_OVER: &str = "this request ended: start again in Claude";
 
 /// Who the owner is letting in, said on the console.
 #[derive(Clone, Debug)]
@@ -55,20 +67,23 @@ pub struct Offer {
     pub removes: bool,
 }
 
+type Key = [u8; 32];
+
 struct Door {
     offer: Offer,
-    until: Instant,
-    fails: usize,
+    opened: Moment,
+    /// Seals the asks of this offer and their challenges.
+    key: Key,
+    refused: usize,
 }
 
+/// What a client asked, sealed into the page.
+#[derive(Clone, Serialize, Deserialize)]
 struct Ask {
     client_id: String,
     redirect: String,
     state: Option<String>,
     pkce: String,
-    until: Instant,
-    /// The digest a passkey was asked to sign, and until when.
-    challenge: Option<([u8; 32], Instant)>,
 }
 
 /// What a code is good for: everything the owner approved.
@@ -77,23 +92,43 @@ pub struct Yes {
     pub offer: Offer,
     pub passkey: String,
     pub client_id: String,
+    /// Its answer goes to a program on the device that approved: judged by
+    /// the address alone, whatever the client calls itself.
+    pub local: bool,
 }
 
 struct Code {
     yes: Yes,
     redirect: String,
     pkce: String,
-    until: Instant,
-    /// Traded already, and for which client once that is known.
-    used: Option<Option<DeviceId>>,
+    until: Moment,
+    used: Used,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Used {
+    No,
+    /// Traded, and its client is on the way in ([`Desk::stands`]).
+    Trading,
+    /// Traded for this client, which is signed out if the code comes back.
+    By(DeviceId),
+    /// It came back, and its client was named for it once.
+    Twice,
+}
+
+impl Code {
+    /// Its client is in: what is done to it is done to the client.
+    fn done(&self) -> bool {
+        matches!(self.used, Used::By(_) | Used::Twice)
+    }
 }
 
 #[derive(Default)]
 struct State {
     door: Option<Door>,
-    /// Registered client ids and the names they gave.
-    registered: Vec<(String, String)>,
-    asks: HashMap<String, Ask>,
+    /// Seals the ids of those who register while a door is open, one after
+    /// another's too: Claude registers once and may be let in at the next.
+    registrar: Option<Key>,
     /// By the code's SHA-256.
     codes: HashMap<[u8; 32], Code>,
 }
@@ -123,6 +158,59 @@ fn denied(error: &'static str) -> Denied {
 
 fn sha(b: &[u8]) -> [u8; 32] {
     Sha256::digest(b).into()
+}
+
+fn random<const N: usize>() -> [u8; N] {
+    let mut b = [0; N];
+    getrandom::fill(&mut b).expect("the OS refused entropy");
+    b
+}
+
+// ── what is handed out and read back ─────────────────────────────────────────
+
+fn mac(key: &Key, what: &str, body: &[u8]) -> Hmac<Sha256> {
+    let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC takes any key length");
+    m.update(what.as_bytes());
+    m.update(&[0]);
+    m.update(body);
+    m
+}
+
+fn seal(key: &Key, what: &str, v: &impl Serialize) -> String {
+    let body = serde_json::to_vec(v).expect("plain values");
+    format!("{}.{}", b64url(&body), b64url(&mac(key, what, &body).finalize().into_bytes()))
+}
+
+fn unseal<T: DeserializeOwned>(key: &Key, what: &str, s: &str) -> Option<T> {
+    let (body, tag) = s.split_once('.')?;
+    let (body, tag) = (unb64url(body).ok()?, unb64url(tag).ok()?);
+    mac(key, what, &body).verify_slice(&tag).ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+impl Door {
+    /// What the challenge stands for: this ask, and all that is given.
+    fn meant(&self, ask: &str) -> Vec<u8> {
+        let o = &self.offer;
+        json!(["worktrees mcp approval v1", ask, o.name, o.id.as_ref().map(DeviceId::as_str), o.grant, o.removes]).to_string().into_bytes()
+    }
+
+    /// A nonce, the time, and a MAC over both and what is meant.
+    fn challenge(&self, ask: &str, now: Moment) -> Vec<u8> {
+        let mut c = random::<16>().to_vec();
+        c.extend((now.saturating_duration_since(self.opened).as_millis() as u64).to_be_bytes());
+        let tag = mac(&self.key, "challenge", &[&c[..], &self.meant(ask)].concat()).finalize().into_bytes();
+        c.extend(tag);
+        c
+    }
+
+    /// Whether `c` is one of ours for this ask: not, or not any more.
+    fn issued(&self, ask: &str, c: &[u8], now: Moment) -> Result<(), &'static str> {
+        let (head, tag) = c.split_at_checked(24).ok_or(ERR_OVER)?;
+        mac(&self.key, "challenge", &[head, &self.meant(ask)].concat()).verify_slice(tag).map_err(|_| ERR_OVER)?;
+        let at = self.opened + Duration::from_millis(u64::from_be_bytes(head[16..].try_into().expect("eight bytes")));
+        if now >= at + CHALLENGE_FOR { Err("that took too long: try again") } else { Ok(()) }
+    }
 }
 
 // ── forms and addresses ──────────────────────────────────────────────────────
@@ -216,76 +304,75 @@ pub fn server_doc(base: &str) -> Value {
 // ── the desk ─────────────────────────────────────────────────────────────────
 
 impl Desk {
-    fn state(&self, now: Instant) -> std::sync::MutexGuard<'_, State> {
+    fn state(&self, now: Moment) -> std::sync::MutexGuard<'_, State> {
         let mut st = self.0.lock().unwrap();
-        if st.door.as_ref().is_some_and(|d| now >= d.until) {
+        if st.door.as_ref().is_some_and(|d| now >= d.opened + DOOR_FOR) {
             st.door = None;
         }
         if st.door.is_none() {
-            st.asks.clear();
-            st.registered.clear();
+            st.registrar = None;
         }
-        st.asks.retain(|_, a| now < a.until);
-        st.codes.retain(|_, c| now < if c.used.is_some() { c.until + USED_FOR } else { c.until });
+        st.codes.retain(|_, c| now < if c.used == Used::No { c.until } else { c.until + USED_FOR });
         st
     }
 
     /// Let one client in for the next ten minutes. What was asked before is
-    /// dropped: it was asked of another offer.
-    pub fn open(&self, offer: Offer, now: Instant) {
+    /// void: it was asked of another offer.
+    pub fn open(&self, offer: Offer, now: Moment) {
         let mut st = self.state(now);
-        st.asks.clear();
-        st.door = Some(Door { offer, until: now + DOOR_FOR, fails: 0 });
+        st.registrar.get_or_insert_with(random);
+        st.door = Some(Door { offer, opened: now, key: random(), refused: 0 });
     }
 
     pub fn shut(&self) {
         let mut st = self.0.lock().unwrap();
         st.door = None;
-        st.asks.clear();
-        st.registered.clear();
-        st.codes.retain(|_, c| c.used.is_some());
+        st.codes.retain(|_, c| c.done());
+    }
+
+    /// Drop what would let `id` in as it was: the door that is open for it,
+    /// and a code whose client is not in yet.
+    pub fn forget(&self, id: &DeviceId) {
+        let its = |o: &Offer| o.id.as_ref() == Some(id);
+        let mut st = self.0.lock().unwrap();
+        st.codes.retain(|_, c| c.done() || !its(&c.yes.offer));
+        if st.door.as_ref().is_some_and(|d| its(&d.offer)) {
+            st.door = None;
+        }
     }
 
     /// Who is being let in, and for how many seconds more.
-    pub fn door(&self, now: Instant) -> Option<(Offer, u64)> {
-        self.state(now).door.as_ref().map(|d| (d.offer.clone(), d.until.saturating_duration_since(now).as_secs()))
+    pub fn door(&self, now: Moment) -> Option<(Offer, u64)> {
+        self.state(now).door.as_ref().map(|d| (d.offer.clone(), (d.opened + DOOR_FOR).saturating_duration_since(now).as_secs()))
     }
 
     /// Dynamic registration (RFC 7591), for a client with no document.
-    pub fn register(&self, body: &Value, now: Instant) -> Result<Value, (&'static str, &'static str)> {
-        let mut st = self.state(now);
-        if st.door.is_none() {
-            return Err(("access_denied", ERR_SHUT));
-        }
+    pub fn register(&self, body: &Value, now: Moment) -> Result<Value, (&'static str, &'static str)> {
+        let Some(key) = self.state(now).registrar else { return Err(("access_denied", ERR_SHUT)) };
         let uris: Vec<&str> = body["redirect_uris"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         if uris.is_empty() || uris.len() > 8 || !uris.iter().all(|u| redirect_ok(u)) {
             return Err(("invalid_redirect_uri", "answers go to Claude's own address or to localhost only"));
         }
-        if st.registered.len() >= REGISTRATIONS_MAX {
-            st.registered.remove(0);
-        }
-        let id = format!("{REGISTERED}{}", random_hex::<16>());
         let name = clean(body["client_name"].as_str().unwrap_or(""));
-        st.registered.push((id.clone(), name.clone()));
+        let id = format!("{REGISTERED}{}", seal(&key, "client", &(random_hex::<16>(), &name)));
         Ok(json!({
             "client_id": id, "client_name": name, "redirect_uris": uris, "token_endpoint_auth_method": "none",
             "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
         }))
     }
 
-    /// `GET /oauth/authorize`: the ask's id, and what the page says of it.
+    /// `GET /oauth/authorize`: the ask, sealed, and whether its answer stays on
+    /// the device that opens the page.
     /// `known`: whether a client that is in the book signed in as this id.
-    pub fn ask(&self, q: &Form, base: &str, known: impl Fn(&str) -> bool, now: Instant) -> Result<(String, Value), No> {
-        let mut st = self.state(now);
+    pub fn ask(&self, q: &Form, base: &str, known: impl Fn(&str) -> bool, now: Moment) -> Result<(String, bool), No> {
+        let st = self.state(now);
         let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
-        let Some(offer) = st.door.as_ref().map(|d| d.offer.clone()) else { return Err(No::Page(ERR_SHUT)) };
+        let Some(door) = &st.door else { return Err(No::Page(ERR_SHUT)) };
         let (client_id, redirect) = (get("client_id").to_string(), get("redirect_uri").to_string());
-        let said = match st.registered.iter().find(|(id, _)| *id == client_id) {
-            Some((_, name)) => name.clone(),
-            None if is_claudes(&client_id) => "Claude".into(),
-            None if client_id.starts_with(REGISTERED) && known(&client_id) => String::new(),
-            None => return Err(No::Page("this computer does not know that client: remove the connector in Claude and add it again")),
-        };
+        let registered = client_id.strip_prefix(REGISTERED).zip(st.registrar.as_ref()).and_then(|(id, key)| unseal::<(String, String)>(key, "client", id));
+        if registered.is_none() && !is_claudes(&client_id) && !(client_id.starts_with(REGISTERED) && known(&client_id)) {
+            return Err(No::Page("this computer does not know that client: remove the connector in Claude and add it again"));
+        }
         if !redirect_ok(&redirect) {
             return Err(No::Page("that client wants its answer sent somewhere this computer does not send one"));
         }
@@ -301,79 +388,66 @@ impl Desk {
         if !resource_ok(q, base) {
             return Err(back("invalid_target"));
         }
-        if st.asks.len() >= ASKS_MAX {
-            if let Some(k) = st.asks.iter().min_by_key(|(_, a)| a.until).map(|(k, _)| k.clone()) {
-                st.asks.remove(&k);
-            }
-        }
-        let id = random_hex::<16>();
-        let page = json!({ "ask": id, "said": said, "local": is_loopback(&redirect), "name": offer.name });
-        st.asks.insert(id.clone(), Ask { client_id, redirect, state, pkce, until: now + ASK_FOR, challenge: None });
-        Ok((id, page))
+        let local = is_loopback(&redirect);
+        let id = seal(&door.key, "ask", &Ask { client_id, redirect, state, pkce });
+        Ok((id, local))
     }
 
     /// What the passkey must sign for this ask: new each time.
-    pub fn begin(&self, ask: &str, now: Instant) -> Result<[u8; 32], &'static str> {
-        let mut st = self.state(now);
-        let st = &mut *st;
+    pub fn begin(&self, ask: &str, now: Moment) -> Result<Vec<u8>, &'static str> {
+        let st = self.state(now);
         let door = st.door.as_ref().ok_or(ERR_SHUT)?;
-        let a = st.asks.get_mut(ask).ok_or("this request ended: start again in Claude")?;
-        let o = &door.offer;
-        let what = json!([
-            "worktrees mcp approval v1", random_hex::<32>(), ask, a.client_id, a.redirect, a.pkce, o.name,
-            o.id.as_ref().map(DeviceId::as_str), o.grant, o.removes,
-        ]);
-        let digest = sha(what.to_string().as_bytes());
-        a.challenge = Some((digest, now + CHALLENGE_FOR));
-        Ok(digest)
+        unseal::<Ask>(&door.key, "ask", ask).ok_or(ERR_OVER)?;
+        Ok(door.challenge(ask, now))
     }
 
-    /// The passkey's answer for this ask. `verify` checks it against the
-    /// digest and says which passkey it was. The address to send the browser
-    /// to, with the code; the door shuts behind it.
-    pub fn finish(&self, ask: &str, base: &str, now: Instant, verify: impl FnOnce(&[u8; 32]) -> Result<String, String>) -> Result<String, String> {
-        // Taken first, so no digest is ever checked twice. The door's offer
-        // is read again below: `open` drops every ask, so it is the same one.
-        let digest = {
-            let mut st = self.state(now);
-            let a = st.asks.get_mut(ask).ok_or("this request ended: start again in Claude")?;
-            a.challenge.take().filter(|(_, until)| now < *until).ok_or("that took too long: try again")?.0
+    /// The passkey's answer for this ask, over `challenge` as the browser
+    /// says it. `verify` checks that the passkey signed it, and says which
+    /// passkey it was. The address to send the browser to, with the code; the
+    /// door shuts behind it.
+    pub fn finish(&self, ask: &str, challenge: &[u8], base: &str, now: Moment, verify: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+        let (key, a) = {
+            let st = self.state(now);
+            let door = st.door.as_ref().ok_or(ERR_SHUT)?;
+            let a = unseal::<Ask>(&door.key, "ask", ask).ok_or(ERR_OVER)?;
+            door.issued(ask, challenge, now)?;
+            (door.key, a)
         };
-        let passkey = verify(&digest);
+        let passkey = verify()?;
         let mut st = self.state(now);
-        let passkey = match passkey {
-            Ok(p) => p,
-            Err(e) => {
-                let shut = st.door.as_mut().is_some_and(|d| {
-                    d.fails += 1;
-                    d.fails >= FAILS_MAX
-                });
-                if shut {
-                    st.door = None;
-                    st.asks.clear();
-                }
-                return Err(e);
-            }
-        };
-        let a = st.asks.remove(ask).ok_or("this request ended: start again in Claude")?;
-        let door = st.door.take().ok_or(ERR_SHUT)?;
-        st.asks.clear();
-        st.registered.clear();
+        // The offer that was signed, and not one opened since.
+        let door = st.door.take_if(|d| d.key == key).ok_or(ERR_OVER)?;
         let code = random_hex::<32>();
         let to = answer(&a.redirect, &[("code", &code)], a.state.as_deref(), base);
-        let yes = Yes { offer: door.offer, passkey, client_id: a.client_id };
-        st.codes.insert(sha(code.as_bytes()), Code { yes, redirect: a.redirect, pkce: a.pkce, until: now + CODE_FOR, used: None });
+        let yes = Yes { offer: door.offer, passkey, client_id: a.client_id, local: is_loopback(&a.redirect) };
+        st.codes.insert(sha(code.as_bytes()), Code { yes, redirect: a.redirect, pkce: a.pkce, until: now + CODE_FOR, used: Used::No });
         Ok(to)
     }
 
+    /// Whether the log hears of one more refused passkey at this door.
+    pub fn refused(&self, now: Moment) -> bool {
+        self.state(now).door.as_mut().is_some_and(|d| {
+            d.refused += 1;
+            d.refused <= REFUSALS_SAID
+        })
+    }
+
     /// The code, for what was approved. [`Desk::redeemed`] says who it became.
-    pub fn redeem(&self, f: &Form, base: &str, now: Instant) -> Result<Yes, Denied> {
+    pub fn redeem(&self, f: &Form, base: &str, now: Moment) -> Result<Yes, Denied> {
         let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
         let mut st = self.state(now);
         let Some(c) = st.codes.get_mut(&sha(get("code").as_bytes())) else { return Err(denied("invalid_grant")) };
-        if let Some(who) = &c.used {
-            // Two hold it (RFC 6749 §4.1.2).
-            return Err(Denied { error: "invalid_grant", sign_out: who.clone() });
+        if c.used != Used::No {
+            // Two hold it (RFC 6749 §4.1.2). Its client is named once: one
+            // that signed in again since is not this code's any more.
+            let sign_out = match &c.used {
+                Used::By(id) => Some(id.clone()),
+                _ => None,
+            };
+            if sign_out.is_some() {
+                c.used = Used::Twice;
+            }
+            return Err(Denied { error: "invalid_grant", sign_out });
         }
         let verifier = get("code_verifier");
         let proves = (43..=128).contains(&verifier.len()) && b64url(&sha(verifier.as_bytes())) == c.pkce;
@@ -383,14 +457,21 @@ impl Desk {
         if !resource_ok(f, base) {
             return Err(denied("invalid_target"));
         }
-        c.used = Some(None);
+        c.used = Used::Trading;
         Ok(c.yes.clone())
+    }
+
+    /// Whether a code being traded still lets its client in: nothing it was
+    /// approved for was taken back since.
+    pub fn stands(&self, f: &Form) -> bool {
+        let st = self.0.lock().unwrap();
+        f.get("code").and_then(|c| st.codes.get(&sha(c.as_bytes()))).is_some_and(|c| c.used == Used::Trading)
     }
 
     pub fn redeemed(&self, f: &Form, id: &DeviceId) {
         let mut st = self.0.lock().unwrap();
         if let Some(c) = f.get("code").and_then(|c| st.codes.get_mut(&sha(c.as_bytes()))) {
-            c.used = Some(Some(id.clone()));
+            c.used = Used::By(id.clone());
         }
     }
 }
@@ -443,24 +524,27 @@ mod tests {
     fn code_of(url: &str) -> String {
         form(url.split_once('?').unwrap().1).unwrap()["code"].clone()
     }
-    fn approved(d: &Desk, now: Instant) -> String {
+    fn yes() -> Result<String, String> {
+        Ok("pk".into())
+    }
+    fn approved(d: &Desk, now: Moment) -> String {
         d.open(offer(), now);
         let (ask, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        let want = d.begin(&ask, now).unwrap();
-        code_of(&d.finish(&ask, BASE, now, |got| if *got == want { Ok("pk".into()) } else { Err("digest".into()) }).unwrap())
+        let ch = d.begin(&ask, now).unwrap();
+        code_of(&d.finish(&ask, &ch, BASE, now, yes).unwrap())
     }
 
     #[test]
     fn a_client_signs_in_once_through_an_open_door() {
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         assert_eq!(d.ask(&q(&[]), BASE, |_| false, now).unwrap_err(), No::Page(ERR_SHUT));
         let reg = json!({"redirect_uris": [CLAUDE_CALLBACK]});
         assert_eq!(d.register(&reg, now).unwrap_err().0, "access_denied");
         d.open(offer(), now);
         let (ask, page) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        assert_eq!((&page["name"], &page["local"]), (&json!("Claude Duet"), &json!(false)));
-        d.begin(&ask, now).unwrap();
-        let to = d.finish(&ask, BASE, now, |_| Ok("pk".into())).unwrap();
+        assert!(!page, "claude.ai's answer leaves the device");
+        let ch = d.begin(&ask, now).unwrap();
+        let to = d.finish(&ask, &ch, BASE, now, yes).unwrap();
         assert!(to.starts_with(&format!("{CLAUDE_CALLBACK}?code=")));
         assert!(to.ends_with("&state=a%20b%26c&iss=https%3A%2F%2Fhost.tail0.ts.net"), "{to}");
         assert!(d.door(now).is_none(), "one client per opening");
@@ -480,20 +564,20 @@ mod tests {
             "http://localhost:99999/callback", "http://localhost:1/callback#x", "https://localhost:1/callback", "",
         ] {
             assert!(!redirect_ok(bad), "{bad}");
-            let (d, now) = (Desk::default(), Instant::now());
+            let (d, now) = (Desk::default(), Moment::now());
             d.open(offer(), now);
             assert!(matches!(d.ask(&q(&[("redirect_uri", bad)]), BASE, |_| false, now), Err(No::Page(_))), "{bad} was answered");
             assert_eq!(d.register(&json!({"redirect_uris": [CLAUDE_CALLBACK, bad]}), now).unwrap_err().0, "invalid_redirect_uri");
         }
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         let (_, p) = d.ask(&q(&[("redirect_uri", "http://localhost:3118/callback")]), BASE, |_| false, now).unwrap();
-        assert_eq!(p["local"], true, "the page warns");
+        assert!(p, "the page warns");
     }
 
     #[test]
     fn a_client_is_claudes_or_one_that_registered() {
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         for bad in ["", "https://evil.example/c", "https://claude.ai", "https://claude.ai/", "https://claude.ai.evil.example/c", "https://claude.ai/../c", "https://claude.ai/a?b", "wtreg_00"] {
             assert!(matches!(d.ask(&q(&[("client_id", bad)]), BASE, |_| false, now), Err(No::Page(_))), "{bad}");
@@ -501,7 +585,9 @@ mod tests {
         assert!(d.ask(&q(&[("client_id", "wtreg_00")]), BASE, |id| id == "wtreg_00", now).is_ok(), "one in the book signs in again");
         let r = d.register(&json!({"redirect_uris": [CLAUDE_CALLBACK], "client_name": "Cla\u{202e}ude\n"}), now).unwrap();
         let id = r["client_id"].as_str().unwrap();
-        assert_eq!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).unwrap().1["said"], "Claude");
+        assert!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).is_ok());
+        d.open(offer(), now);
+        assert!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).is_ok(), "one offer after another");
         d.shut();
         d.open(offer(), now);
         assert!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).is_err(), "a registration ends with its door");
@@ -509,7 +595,7 @@ mod tests {
 
     #[test]
     fn pkce_and_the_endpoint_are_required_and_the_refusal_goes_back() {
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         for (over, e) in [
             (("response_type", "token"), "unsupported_response_type"),
@@ -525,7 +611,7 @@ mod tests {
 
     #[test]
     fn a_code_is_the_clients_that_asked_and_lasts_a_minute() {
-        let now = Instant::now();
+        let now = Moment::now();
         for (over, e) in [
             (("code_verifier", "0123456789012345678901234567890123456789abd"), "invalid_grant"),
             (("client_id", "https://claude.ai/other"), "invalid_grant"),
@@ -545,7 +631,7 @@ mod tests {
 
     #[test]
     fn a_code_that_comes_back_names_the_client_to_sign_out() {
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         let c = approved(&d, now);
         d.redeem(&trade(&c, &[]), BASE, now).unwrap();
         // Before the first is let in there is nobody to name, and no second.
@@ -553,58 +639,79 @@ mod tests {
         let id = DeviceId::new("mcp-1".to_string());
         d.redeemed(&trade(&c, &[]), &id);
         assert_eq!(d.redeem(&trade(&c, &[]), BASE, now + CODE_FOR * 2).unwrap_err(), Denied { error: "invalid_grant", sign_out: Some(id) });
+        assert_eq!(d.redeem(&trade(&c, &[]), BASE, now + CODE_FOR * 2).unwrap_err(), denied("invalid_grant"), "once");
     }
 
     #[test]
-    fn a_passkey_signs_one_ask_of_one_offer_once() {
-        let (d, now) = (Desk::default(), Instant::now());
+    fn a_passkey_signs_one_ask_of_one_offer() {
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         let (a, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        let (b, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        assert_ne!(d.begin(&a, now).unwrap(), d.begin(&b, now).unwrap());
-        assert!(d.finish(&a, BASE, now + CHALLENGE_FOR, |_| Ok("pk".into())).is_err(), "too late");
-        d.begin(&a, now).unwrap();
-        assert!(d.finish(&a, BASE, now, |_| Err("no".into())).is_err());
-        assert!(d.finish(&a, BASE, now, |_| Ok("pk".into())).is_err(), "a digest is checked once");
-        // Another offer: what was asked of the last one is gone.
-        d.begin(&a, now).unwrap();
-        d.open(Offer { removes: true, ..offer() }, now);
-        assert!(d.finish(&a, BASE, now, |_| Ok("pk".into())).is_err());
+        let (b, _) = d.ask(&q(&[("state", "other")]), BASE, |_| false, now).unwrap();
+        let (of_a, of_b) = (d.begin(&a, now).unwrap(), d.begin(&b, now).unwrap());
+        assert_ne!(d.begin(&a, now).unwrap(), of_a);
+        let never = || -> Result<String, String> { panic!("a passkey was looked up for it") };
+        let mut bent = of_a.clone();
+        bent[20] ^= 1;
+        for not in [&of_b[..], &bent, &[7; 32], &[7; 56], b""] {
+            assert_eq!(d.finish(&a, not, BASE, now, never).unwrap_err(), ERR_OVER);
+        }
+        assert!(d.finish(&a, &of_a, BASE, now + CHALLENGE_FOR, never).unwrap_err().contains("too long"));
+        for not in ["", ".", "x", &a[1..], &format!("{a}A"), &format!("{}.{}", a.split_once('.').unwrap().0, b.split_once('.').unwrap().1)] {
+            assert!(d.begin(not, now).is_err(), "{not}");
+        }
+        // Another offer, the same words or not: what was asked of the last
+        // one is void.
+        d.open(offer(), now);
+        assert!(d.begin(&a, now).is_err() && d.finish(&a, &of_a, BASE, now, never).is_err());
+        // And one that signed in is the one the door was for.
+        let (a, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
+        let ch = d.begin(&a, now).unwrap();
+        d.finish(&a, &ch, BASE, now, yes).unwrap();
+        assert_eq!(d.finish(&a, &ch, BASE, now, never).unwrap_err(), ERR_SHUT);
     }
 
     #[test]
     fn an_offer_changed_while_the_passkey_was_checked_is_not_what_was_signed() {
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         let (a, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        d.begin(&a, now).unwrap();
-        let r = d.finish(&a, BASE, now, |_| {
+        let ch = d.begin(&a, now).unwrap();
+        let r = d.finish(&a, &ch, BASE, now, || {
             d.open(Offer { removes: true, ..offer() }, now);
-            Ok("pk".into())
+            yes()
         });
-        assert!(r.is_err());
+        assert!(r.is_err() && d.door(now).is_some());
     }
 
+    /// Anyone can reach an open door: none of it is the owner's loss.
     #[test]
-    fn five_refused_passkeys_shut_the_door() {
-        let (d, now) = (Desk::default(), Instant::now());
+    fn a_stranger_neither_crowds_the_owner_out_nor_shuts_the_door() {
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
-        let (a, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        for n in 1..=FAILS_MAX {
-            assert!(d.door(now).is_some(), "{n}");
+        let reg = |name: &str| d.register(&json!({"redirect_uris": [CLAUDE_CALLBACK], "client_name": name}), now).unwrap()["client_id"].as_str().unwrap().to_string();
+        let mine = reg("Claude");
+        let (a, _) = d.ask(&q(&[("client_id", &mine)]), BASE, |_| false, now).unwrap();
+        let ch = d.begin(&a, now).unwrap();
+        for _ in 0..100 {
+            let id = reg("Other");
+            let (x, _) = d.ask(&q(&[("client_id", &id)]), BASE, |_| false, now).unwrap();
+            let c = d.begin(&x, now).unwrap();
+            assert!(d.finish(&x, &c, BASE, now, || Err("an unknown passkey".into())).is_err());
             d.begin(&a, now).unwrap();
-            assert!(d.finish(&a, BASE, now, |_| Err("no".into())).is_err());
         }
-        assert!(d.door(now).is_none());
+        assert_eq!((0..100).filter(|_| d.refused(now)).count(), REFUSALS_SAID, "nor fills the log");
+        assert!(d.ask(&q(&[("client_id", &mine)]), BASE, |_| false, now).is_ok());
+        assert!(d.finish(&a, &ch, BASE, now, yes).is_ok());
     }
 
     #[test]
     fn a_door_shuts_by_itself() {
-        let (d, now) = (Desk::default(), Instant::now());
+        let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         let (a, _) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        d.begin(&a, now + DOOR_FOR - Duration::from_secs(1)).unwrap();
-        assert!(d.finish(&a, BASE, now + DOOR_FOR, |_| Ok("pk".into())).is_err());
+        let ch = d.begin(&a, now + (DOOR_FOR - Duration::from_secs(1))).unwrap();
+        assert!(d.finish(&a, &ch, BASE, now + DOOR_FOR, yes).is_err());
         assert!(d.door(now + DOOR_FOR).is_none());
     }
 

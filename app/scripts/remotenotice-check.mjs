@@ -94,7 +94,7 @@ eq("RemoteNotice still opens Settings → Remote access", /onClick=\{\(\) => ope
 // ── 3. App.tsx: the host rule, evaluated ───────────────────────────────────
 const app = appSource();
 eq("remoteNotice is useRemoteNotice()'s", /const remoteNotice = useRemoteNotice\(\);/.test(app), true);
-const SCOPE = ["settings", "usage", "selected", "claudeStatus", "statusOnTile", "statusChipHost", "remoteNotice", "remoteNoticeHost", "engineBusy"];
+const SCOPE = ["settings", "usage", "selected", "claudeStatus", "statusOnTile", "statusChipHost", "remoteNotice", "remoteNoticeHost", "engineBusy", "phone"];
 /** An expression from App.tsx, as a function of SCOPE; `fallback` if absent.
  *  The text is this repository's own source — the code the app runs — read
  *  from disk by a dev-only check, never input from anywhere else. */

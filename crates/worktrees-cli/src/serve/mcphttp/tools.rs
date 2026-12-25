@@ -46,8 +46,7 @@ fn schema(props: Value, required: &[&str]) -> Value {
 fn all() -> Vec<(Capability, Value)> {
     let place = || json!({ "type": "string", "description": "<project>:<slug>" });
     let agent = || json!({ "type": "string", "description": "<project>:<slug>, or a chat's address from list_workspaces" });
-    let session = || json!({ "type": "string", "description": "Which agent, where two run in one place: `session` from agent_prompt." });
-    let sure = |what: &str| json!({ "type": "boolean", "description": format!("true once the user said yes to removing this {what}.") });
+    let session = || json!({ "type": "string", "description": "Which agent, where two run in one place: its `session` in read_agent or agent_prompt." });
     let strings = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
     let one = |what: &str| json!({ "type": "string", "description": what });
     let workspace = || json!({ "type": "string", "description": "A workspace's name: only its projects. * for every project." });
@@ -97,6 +96,7 @@ fn all() -> Vec<(Capability, Value)> {
             "The last turns of a place's agent: what it was asked and what it answered, newest last.",
             schema(json!({
                 "place": agent(),
+                "session": session(),
                 "n": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Default 3." },
                 "max_chars": { "type": "integer", "minimum": 100, "maximum": 20_000, "description": "Cut each text to this. Default 2000." },
                 "before": { "type": "string", "description": "A turn's id: the turns before it, to read further back." },
@@ -157,7 +157,7 @@ fn all() -> Vec<(Capability, Value)> {
         (Capability::Instruct, tool(
             "message_agent",
             "Type a message to an agent and start it working, or add to what it is doing. It is marked as yours, not the user's. Work for a project goes to its (main) agent, which directs the lanes: write to a lane yourself only when the user asks.",
-            schema(json!({ "place": agent(), "text": { "type": "string", "description": "Up to about 4,000 characters." } }), &["place", "text"]),
+            schema(json!({ "place": agent(), "session": session(), "text": { "type": "string", "description": "Up to about 4,000 characters." } }), &["place", "text"]),
             false,
             false,
         )),
@@ -295,25 +295,26 @@ fn all() -> Vec<(Capability, Value)> {
         }), &["plan", "item", "place"])),
         (Capability::Write, tool(
             "idea_remove",
-            "Remove an idea or a plan and end its chats. Its text stays in its history. Ask the user first, for this one.",
-            schema(json!({ "idea": one("Its id."), "confirm": sure("idea") }), &["idea", "confirm"]),
+            "Ask to remove an idea or a plan and end its chats; its text stays in its history. The user answers in Worktrees.",
+            schema(json!({ "idea": one("Its id.") }), &["idea"]),
             false,
             true,
         )),
         (Capability::Write, tool(
             "workspace_remove",
-            "Remove a workspace: its chats end and its memory is set aside. Its projects and ideas stay. Ask the user first, for this one.",
-            schema(json!({ "workspace": one("Its name or id."), "confirm": sure("workspace") }), &["workspace", "confirm"]),
+            "Ask to remove a workspace: its chats end and its memory is set aside; its projects and ideas stay. The user answers in Worktrees.",
+            schema(json!({ "workspace": one("Its name or id.") }), &["workspace"]),
             false,
             true,
         )),
         (Capability::Write, tool(
             "remove_worktree",
-            "Remove a place: its folder, its session and its agent, even one at work. The branch stays, and its plan and brief are copied aside. Refused while it has uncommitted work. Files git ignores, such as .env, are deleted for good: call it with confirm: false first, which names them, and ask the user about this place.",
-            schema(json!({ "place": place(), "confirm": { "type": "boolean", "description": "true once the user said yes to removing this place." } }), &["place", "confirm"]),
+            "Ask to remove a place: its folder, its session and its agent. The branch stays, and its plan and brief are copied aside. Files git ignores are deleted with it. A lane whose pull request merged goes at once, and the answer lists them. Any other waits for the user: look with removal_status. Refused with uncommitted work.",
+            schema(json!({ "place": place() }), &["place"]),
             false,
             true,
         )),
+        (Capability::Write, tool("removal_status", "What became of a removal you asked for: waiting for the user, removed, or kept.", schema(json!({ "request": one("From the ask.") }), &["request"]), true, false)),
         write("set_note", "Set a place's note. Empty clears it.", schema(json!({ "place": place(), "note": { "type": "string" } }), &["place", "note"])),
         write("set_title", "Set the name a place is shown under. Empty clears it.", schema(json!({ "place": place(), "title": { "type": "string", "description": "One line, up to 120 characters." } }), &["place", "title"])),
         write("set_pin", "Pin a place to the top of the list, or unpin it.", schema(json!({ "place": place(), "pinned": { "type": "boolean" } }), &["place", "pinned"])),
@@ -331,7 +332,7 @@ pub fn offered(grant: &Grant, removes: bool) -> Vec<Value> {
 }
 
 /// Offered only to a client the owner let remove things.
-pub(super) const REMOVALS: &[&str] = &["remove_worktree", "idea_remove", "workspace_remove"];
+pub(super) const REMOVALS: &[&str] = &["remove_worktree", "idea_remove", "workspace_remove", "removal_status"];
 
 /// Every tool: what `serve/mcp_coverage.rs` counts.
 #[cfg(test)]
@@ -351,7 +352,15 @@ pub struct Reach {
 
 impl Reach {
     pub fn of(h: &Host, s: &Session) -> Reach {
-        Reach { grant: h.book.grant(&s.id), reg: registry::read_lenient_at(&h.registry_file) }
+        Reach::by(h, &s.id)
+    }
+
+    pub(super) fn by(h: &Host, id: &worktrees_core::authz::DeviceId) -> Reach {
+        Reach { grant: h.book.grant(id), reg: registry::read_lenient_at(&h.registry_file) }
+    }
+
+    pub(super) fn has_project(&self, name: &str) -> bool {
+        self.entries().any(|e| e.name == name)
     }
 
     fn entries(&self) -> impl Iterator<Item = &registry::Entry> {
@@ -476,6 +485,27 @@ pub(super) struct At {
 }
 
 impl At {
+    pub(super) fn dir(&self) -> &str {
+        &self.place.path
+    }
+
+    pub(super) fn is_main(&self) -> bool {
+        self.place.is_main
+    }
+
+    pub(super) fn branch(&self) -> Option<&str> {
+        self.place.branch.as_deref()
+    }
+
+    /// The project's root and the slug, as a row names a place.
+    pub(super) fn names(&self) -> (&str, &str) {
+        (&self.project.main_root, &self.place.slug)
+    }
+
+    pub(super) fn agent(&self) -> worktrees_core::activity::State {
+        worktrees_core::activity::place_activity(&self.project, &self.place.slug, &self.place.path).state
+    }
+
     /// `rel` under the place's root. The string rule only: the row's resolver
     /// follows the links and judges where the path ends.
     fn path(&self, rel: &str) -> Result<String, String> {
@@ -601,7 +631,8 @@ pub fn call(h: &Host, s: &Session, name: &str, a: &Value) -> Value {
         "close_session" => close(h, s, a),
         "take_over_lane" => take_over(h, s, a),
         "switch_branch" => switch(h, s, a),
-        "remove_worktree" => remove(h, s, a),
+        "remove_worktree" | "idea_remove" | "workspace_remove" => h.ask_removal(s, name, a),
+        "removal_status" => h.removal_status(s, a),
         "list_workspaces" => desks::list(h, s, a),
         "create_workspace" | "edit_workspace" => desks::edit(h, s, name, a),
         "start_chat" => desks::start_chat(h, s, a),
@@ -611,7 +642,6 @@ pub fn call(h: &Host, s: &Session, name: &str, a: &Value) -> Value {
         "idea_create" => desks::create_idea(h, s, a),
         "idea_write" => desks::write_idea(h, s, a),
         "plan_start_work" | "plan_link_work" => desks::plan_work(h, s, name, a),
-        "idea_remove" | "workspace_remove" => desks::remove(h, s, name, a),
         "list_prs" => prs(h, s, a),
         "list_files" => files(h, s, a),
         "list_models" => models(h, s, a),
@@ -896,6 +926,7 @@ fn report(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     if answers.is_some_and(|id| !mail(h, s, &r).iter().any(|(m, _)| m.msg.id == id)) {
         return Err("reply_to names no message of yours".into());
     }
+    h.recorded().map_err(|e| said(&e))?;
     let log = messages::dir(Path::new(&at.project.git_common));
     let own = worktrees_core::clientinbox::inbox_path(h.ctx.workspaces_dir());
     let m = messages::post_into(&log, &own, &me.text(), &at.place.slug, body, answers, None, messages::now_ms())
@@ -921,7 +952,7 @@ fn about(at: &Who, v: &Value, keys: &[&str]) -> Value {
 }
 
 /// `args` for the agent a client named: where two run in one place, `session`
-/// (from agent_prompt) picks one. A chat has one agent, which its address is.
+/// (from read_agent or agent_prompt) picks one. A chat has one agent, which its address is.
 fn named(at: &Who, a: &Value, mut args: Value) -> Result<Value, String> {
     if let (Who::Lane(_), Some(session)) = (at, opt_text(a, "session")?) {
         args["session"] = json!(session);
@@ -946,7 +977,8 @@ fn message(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let me = h.book.address(&s.id).ok_or("this client is no longer connected")?;
     let mut args = json!({ "text": messages::client_label(&me, body) });
     if let Who::Lane(at) = &at {
-        args["session"] = json!(worktrees_api::agents::agent_session(&h.ctx, &at.project.main_root, &at.place.slug).ok_or("no agent is running in this place")?);
+        let first = || worktrees_api::agents::agent_session(&h.ctx, &at.project.main_root, &at.place.slug);
+        args["session"] = json!(opt_text(a, "session")?.map(str::to_string).or_else(first).ok_or("no agent is running in this place")?);
     }
     let v = at.run(h, s, "send", args)?;
     if let Who::Lane(at) = &at {
@@ -971,9 +1003,7 @@ fn sent(me: &worktrees_core::clientinbox::ClientAddress, at: &At, body: &str) {
 fn take_over(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).place(text(a, "place")?)?;
     let me = h.book.address(&s.id).ok_or("this client is no longer connected")?;
-    if !h.audit.healthy() {
-        return Err("the audit log cannot be written, so nothing is changed for a client now".into());
-    }
+    h.recorded().map_err(|e| said(&e))?;
     worktrees_core::ops::take_over(&at.project, &at.place.slug, &me)?;
     s.au.took_over(&at.project.main_root, &at.place.slug);
     Ok(json!({ "place": at.address, "started_by": "you", "note": "Its reports with no `to` come to you now. An agent told earlier to report elsewhere still does: tell it with message_agent." }))
@@ -1068,8 +1098,8 @@ fn switch(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
 }
 
 /// What git ignores in the place at `path`, which goes with it: `.planning/`
-/// is kept apart ([`remove`]) and left out. In words, for a person to read.
-fn ignored(path: &str) -> Option<String> {
+/// is kept apart ([`remove`]) and left out. In words, for the owner to read.
+pub(super) fn ignored(path: &str) -> Option<String> {
     let Some(out) = worktrees_core::git::git_out(path, &["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]) else {
         return Some("files git ignores (they could not be listed)".into());
     };
@@ -1082,22 +1112,38 @@ fn ignored(path: &str) -> Option<String> {
     Some(if more > 0 { format!("{named} and {more} more") } else { named })
 }
 
-/// Never forced, and the branch is left: what is committed is not lost here.
-/// `.planning/` is copied to the cache first, as auto-clean does; the rest of
-/// what git ignores goes, and is named before the yes and after it.
-fn remove(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
-    let at = Reach::of(h, s).place(text(a, "place")?)?;
-    if at.place.is_main {
-        return Err("(main) is the project itself, not a place to remove".into());
+/// How many commits `dir` stands on that no branch, tag or remote has, which
+/// is only so where no branch is checked out: its folder is what keeps them.
+/// `None`: git could not say.
+pub(super) fn unheld(dir: &str) -> Option<u64> {
+    worktrees_core::git::git_out(dir, &["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])?.trim().parse().ok()
+}
+
+/// Refused where commits would be lost with the folder: `remove_place` looks
+/// at files alone, for a branch keeps the rest.
+pub(super) fn all_held(dir: &str) -> Result<(), String> {
+    may_lose(unheld(dir))
+}
+
+/// [`all_held`], of a count already read.
+pub(super) fn may_lose(unheld: Option<u64>) -> Result<(), String> {
+    match unheld {
+        Some(0) => Ok(()),
+        Some(n) => Err(format!("nothing was removed: the place has no branch, and {n} commit{} would be lost with it. Its agent can put them on a branch", if n == 1 { "" } else { "s" })),
+        None => Err("nothing was removed: git could not say whether commits would be lost with the place".into()),
     }
-    if !flag(a, "confirm")? {
-        let goes = ignored(&at.place.path).map_or_else(String::new, |f| format!(" These files, which git ignores, would be deleted for good: {f}. Name them to the user."));
-        return Err(format!("nothing was removed: ask the user about this place, then pass confirm: true.{goes} Its plan and brief (.planning/) would be copied aside first, and its branch stays."));
-    }
+}
+
+/// The place gone, as the owner said ([`super::removals`]). Never forced, and
+/// the branch is left: what is committed is not lost here. `.planning/` is
+/// copied to the cache first, as auto-clean does; the rest of what git ignores
+/// goes, and was named to the owner.
+pub(super) fn remove(h: &Host, s: &Session, at: &At) -> Result<Value, String> {
+    all_held(at.dir())?;
     let gone = ignored(&at.place.path);
     let cache = autoclean::cache_root().ok_or("nothing was removed: there is no home folder to keep its .planning/ under")?;
     let kept = autoclean::keep_planning(&at.project, &at.place.slug, &at.place.path, &cache, sysclock::now_epoch()).map_err(|e| format!("nothing was removed: .planning/ could not be kept: {e}"))?;
-    let done = at_row(h, s, &at, "remove_place", at.args(json!({ "del_branch": false, "force": false }))).and_then(|v| op(v, &at.address));
+    let done = at_row(h, s, at, "remove_place", at.args(json!({ "del_branch": false, "force": false }))).and_then(|v| op(v, &at.address));
     let mut v = match done {
         Ok(v) => v,
         Err(e) => {
@@ -1122,6 +1168,15 @@ fn remove(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
 
 fn stop(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
+    // The row stops whichever runs. A client that named none may have read the
+    // other one, so where there are two it says which.
+    if let (Who::Lane(l), None) = (&at, opt_text(a, "session")?) {
+        let here = worktrees_api::agents::place_agents(&h.ctx, &l.project.main_root, &l.place.slug);
+        if here.len() > 1 {
+            let who: Vec<String> = here.iter().map(|l| format!("{} (session {})", l.harness, l.session)).collect();
+            return Err(format!("{} agents run in this place: say which to stop with `session`. {}", here.len(), who.join(", ")));
+        }
+    }
     let v = at.run(h, s, "interrupt", named(&at, a, json!({}))?)?;
     Ok(about(&at, &v, &["interrupted", "unconfirmed", "restored", "cleared", "harness", "note"]))
 }
@@ -1168,13 +1223,15 @@ fn read_agent(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
             }
         };
     }
+    let mut session = Value::Null;
     let (agent, mut turns, more, reason) = match opt_text(a, "before")? {
         Some(id) => {
             let (harness, turns, more) = older(h, s, &at, id, n as usize, false)?;
             (json!(harness), turns, more, None)
         }
         None => {
-            let v = at.run(h, s, "turns", json!({ "n": n }))?;
+            let v = at.run(h, s, "turns", named(&at, a, json!({ "n": n }))?)?;
+            session = v["session"].clone();
             let turns: Vec<Value> = v["turns"].as_array().into_iter().flatten().rev().cloned().collect();
             (v["harness"].clone(), turns, v["more"] == true, v["reason"].as_str().map(str::to_string))
         }
@@ -1195,6 +1252,9 @@ fn read_agent(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let left_out = rows.len() < all;
     rows.reverse();
     let mut out = json!({ "place": at.address(), "agent": agent, "turns": rows, "older": left_out || more });
+    if let (Who::Lane(_), false) = (&at, session.is_null()) {
+        out["session"] = session;
+    }
     if let Some(why) = reason {
         out["reason"] = json!(why);
     }

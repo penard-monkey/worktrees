@@ -2364,6 +2364,11 @@ pub fn agent_session(ctx: &Ctx, repo: &str, slug: &str) -> Option<String> {
     ctx.agents.io.lanes(&at).into_iter().next().map(|l| l.session)
 }
 
+/// Every agent running in a place: a caller that would act on one asks which.
+pub fn place_agents(ctx: &Ctx, repo: &str, slug: &str) -> Vec<Lane> {
+    Locus::place(repo, slug.to_string()).map(|at| ctx.agents.io.lanes(&at)).unwrap_or_default()
+}
+
 pub fn agent_turns(ctx: &Ctx, repo: String, slug: String, session: Option<String>, n: Option<u32>) -> Result<Value, String> {
     turns_at(ctx, &Locus::place(&repo, slug)?, session, n, &[])
 }

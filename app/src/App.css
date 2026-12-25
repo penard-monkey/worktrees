@@ -4494,3 +4494,93 @@ html[data-guides="off"] .lane-rails { display: none; }
   .settings-modal .profile-row { flex-wrap: wrap; }
   .settings-modal .settings-body .seg button { padding-inline: var(--s2); }
 }
+
+/* ── the phone layout (phone.ts, PhoneShell.tsx) ──
+   One thing on screen at a time. `data-phone` is a finger on a small screen,
+   never a desktop window; `--phone-h` is what the keyboard leaves. Every
+   control a finger aims at is 44px high. */
+html[data-phone] .appwrap { height: var(--phone-h, 100%); }
+html[data-phone] .nav.overlay { left: 0; right: 0; border: 0; box-shadow: none; }
+html[data-phone] .dock { position: absolute; inset: 0; z-index: 5; border: 0; }
+html[data-phone] :is(.nav-resizer, .dock-resizer, .grip, .navhist) { display: none; }
+
+.phone-bar {
+  flex: none; display: flex; background: var(--bg-panel); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+.phone-tab {
+  flex: 1 1 0; min-width: 0; height: 50px; padding: 0; background: transparent; border: 0;
+  color: var(--txt-dim); font: inherit; font-size: 11px; text-align: center;
+}
+.phone-tab-in { position: relative; display: block; height: 22px; line-height: 0; }
+.phone-tab-in svg { display: inline-block; width: 20px; height: 20px; vertical-align: top; }
+.phone-tab-label { display: block; }
+.phone-tab.on { color: var(--accent); }
+.phone-tab.on .phone-tab-label { color: var(--txt-hi); }
+.phone-tab:disabled { opacity: 0.4; }
+.phone-tab-mark { position: absolute; top: -2px; margin-left: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+.phone-top { gap: var(--s1); padding: 4px var(--s1); min-height: 52px; }
+.phone-top > .status-dot { flex: none; }
+.phone-top .enter-btn { flex: none; min-height: 36px; margin: 0; }
+.phone-ic { flex: none; width: 44px; height: 44px; padding: 0; background: transparent; border: 0; color: var(--txt-dim); line-height: 0; }
+.phone-id { flex: 1; min-width: 0; }
+.phone-id .title-input { width: 100%; max-width: none; box-sizing: border-box; min-height: 40px; }
+.phone-name, .phone-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-name { color: var(--txt-hi); font-size: 17px; }
+.phone-sub { color: var(--txt-dim); font-size: 13px; }
+
+/* menus: a sheet from the bottom, whatever point they were opened at */
+html[data-phone] .menu-catch { background: rgb(0 0 0 / 0.45); }
+html[data-phone] .ctxmenu {
+  inset: auto 0 0 0 !important; max-width: none; max-height: 75vh;
+  padding: var(--s2) var(--s2) calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+  border-width: 1px 0 0; border-radius: 16px 16px 0 0;
+}
+html[data-phone] .pop-item { min-height: 44px; font-size: 16px; }
+html[data-phone] .ctx-life { display: flex; }
+html[data-phone] .ctx-life button { flex: 1; min-height: 44px; }
+
+/* Places */
+html[data-phone] .home-item { min-height: 44px; }
+html[data-phone] .nav :is(.row, .project-h, .group-h) { min-height: 44px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html[data-phone] .nav .group-h { display: flex; align-items: center; }
+html[data-phone] .nav .row-name { font-size: 16px; }
+html[data-phone] .row-more, html[data-phone] .nav .mini:is(.pnew, .pmore) {
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0;
+  background: transparent; border: 0; color: var(--txt-dim); opacity: 1; visibility: visible;
+}
+html[data-phone] .row .row-more { grid-area: auto; }
+html[data-phone] .row-slot { display: flex; align-items: center; }
+html[data-phone] .row .row-slot .row-age { visibility: visible; }
+html[data-phone] .row-enter, html[data-phone] .project-extras .mini:not(.pnew, .pmore) { display: none; }
+html[data-phone] .dock-tree { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* the agent, the panels and Home */
+html[data-phone] .agent-label { min-height: 44px; font-size: 13px; }
+html[data-phone] .agent-view-b { min-height: 36px; padding: 0 var(--s3); font-size: 14px; }
+html[data-phone] .dock-tabs { min-height: 48px; }
+html[data-phone] .dock-tabs .ctrl { min-width: 40px; min-height: 40px; }
+html[data-phone] .tree-row { min-height: 44px; }
+html[data-phone] .chat-call { flex-wrap: wrap; }
+html[data-phone] .chat-call-failed { flex: 0 1 auto; }
+html[data-phone] :is(.chat-attach, .chat-send, .chat-stop) { width: 44px; height: 44px; }
+html[data-phone] .chat-composer { padding-inline: var(--s2); }
+html[data-phone] .resume-row { min-height: 44px; }
+html[data-phone] .resume-row .enter-btn { min-height: 40px; }
+
+.term-keys { flex: none; display: flex; gap: 4px; padding: 4px; background: var(--bg-panel); border-top: 1px solid var(--line); }
+.term-key {
+  flex: 1 1 0; min-width: 0; height: 44px; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: var(--bg-elev); color: var(--txt-hi); font: inherit; font-size: 14px; line-height: 1;
+}
+.term-key.on { background: var(--accent); color: var(--accent-ink); }
+html[data-phone] .term-wrap { flex-direction: column; }
+html[data-phone] .term-host { touch-action: none; border-radius: 0; }
+
+/* sideways, every row of furniture is a row of the page */
+@media (max-height: 430px) and (orientation: landscape) {
+  .phone-tab { height: 44px; }
+  .phone-tab-label { display: none; }
+  .phone-top { min-height: 44px; padding-block: 0; }
+}
