@@ -7,7 +7,8 @@ title: A phone layout for the web edition — 2026-12-24
 - **Date:** 2026-12-24
 - **Place:** `feat-web-edition-layouts`
 - **Branch:** `feat/web-edition-layouts`
-- **PR:** [#828](https://github.com/penard-monkey/worktrees/pull/828), squash-merged as `214f5977`
+- **PR:** [#828](https://github.com/penard-monkey/worktrees/pull/828), squash-merged as `214f5977`;
+  then [#837](https://github.com/penard-monkey/worktrees/pull/837), `cbf3c993` (below)
 - **Release:** none yet
 - **Planning files:** `planning.tar.gz`
 - **Findings and proposals:** [Layouts for the web edition](../../proposals/web-edition-layouts.html)
@@ -102,6 +103,37 @@ the iPhone layout built. **iPad and the desktop browser are the next step.**
 - **Not tried:** a real iPhone, sign-in on a phone, a real agent's terminal in
   iOS Safari, the Mac app itself with the settings change, Android.
 
+## Afterwards: the launch restore and the drop (#837)
+
+Two bugs that were on main, found by browser scripts that no gate runs.
+Branch `fix/restore-before-settings`, squash-merged as `cbf3c993`.
+
+- **"Restore last place on launch" did nothing when the places loaded before
+  the settings**, and Back stayed off. The effect in `App.tsx` read "settings
+  are here" from a ref, and a ref runs nothing again. `settingsReady` is now a
+  dependency of the restore, of saving the last view, and of the history.
+- **That dependency alone does harm.** Tested by itself, it took the person off
+  a link just followed, undid the browser's Back, reopened a view after they
+  had gone Home, and forgot the saved workspace while its list was loading. One
+  ref, `wentSomewhere`, now stops the restore after any pick, link or Back.
+- **A place dropped on the message box landed at the end of the text** in
+  WebKit 2413 (Playwright 1.66.1), not in the three older builds tried. The
+  press on the nav row begins a text selection, and the drag carries it into
+  the box. No `user-select` rule tried stops it; `navdrag.ts` refuses
+  `selectstart`.
+- **Refusing it for the whole press was too wide** (found in review): with a row
+  still pressed, ⌘A in the message box did nothing. Only the pressed row's own
+  selection is refused, or any during a live drag.
+- **A test that says "before the settings land" must check it.** The first cases
+  waited for a visible row, and the nav shows its rows only once the settings
+  pin it, so they acted too late and passed on nothing.
+- **"Fails 4 of 4" and "passes 3 of 3" were both true:** the two sides ran
+  different Playwright versions. Compare the versions first.
+
+Checked on the merged branch: tsc, the web build, all 129 `*-check.mjs`, and
+seven browser scripts in Chromium and WebKit on Playwright 1.65.1 and 1.66.1.
+**Not tried:** the Mac app itself.
+
 ## Follow-ups
 
 **Next: iPad, then the desktop browser.** Neither is started; both wait for
@@ -117,9 +149,8 @@ David's comments on the [proposals](../../proposals/web-edition-layouts.html).
 - **David's answers** to the five choices in that document. The phone follows
   the suggested answers to 1 to 3; 4 and 5 are not built.
 
-The phone's own gaps are in ROADMAP. At the time of writing, the "Opened … from
-a link" note still covers part of the Chat/Terminal switch on a phone;
-`feat/chat-link-followup` moves it.
+The phone's own gaps are in ROADMAP. The "Opened … from a link" note no longer
+covers the Chat/Terminal switch on a phone (#835).
 
 ### Proposed wording for AGENTS.md (waits for David's yes; not applied)
 
