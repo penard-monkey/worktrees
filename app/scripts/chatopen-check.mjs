@@ -36,6 +36,7 @@ const known = (over = {}) => ({ projects: [{ root: "/w/worktrees", name: "worktr
 same("waits for the first list", openStep(t, known({ projects: null })), { do: "wait" });
 same("opens the place, and says which", openStep(t, known()), { do: "place", root: "/w/worktrees", slug: "(main)", name: "worktrees / (main)" });
 same("one agent: only what was opened", openedSay("a / b", ["Codex"]), "Opened a / b from a link.");
+ok("three agents are not \"both\"", /Claude, Codex and Pi are all running there/.test(openedSay("a / b", ["Claude", "Codex", "Pi"])), null);
 same("a stopped agent is said", openedSay("a / b", []), `Opened a / b from a link. ${NO_AGENT}`);
 for (const two of [["Claude", "Codex"], ["Claude", "Codex", "Kimi"]]) {
   const s = openedSay("a / b", two);

@@ -5012,26 +5012,26 @@ function App() {
   /** Main's own selection is out in a pane window: main shows a card. */
   const selPopped = !!sel && poppedKeys.has(placePaneKey(sel.repo, sel.slug));
   const liveHere = liveAgents(selectedAgents);
-  const reconciledLegacyAgents = useRef(new Set<string>());
+  /** Earlier builds let two agents run in one place. The person's own pick of
+   *  such a place keeps the default agent, where it is one of them, and closes
+   *  the others: once per pick, as the place stood then. A poll or a new
+   *  default agent later closes nothing. */
+  const settledPick = useRef<typeof sel>(null);
   useEffect(() => {
-    // Only on the person's own pick, and only to keep one that runs: with the
-    // default agent not among them this would close both and start a third, so
-    // the person chooses (`OtherAgents`).
-    if (!sel || sel !== pickedSel || liveHere.length < 2 || !liveHere.includes(settings.default_provider)) return;
-    const key = `${sel.repo}|${sel.slug}|${settings.default_provider}`;
-    if (reconciledLegacyAgents.current.has(key)) return;
-    reconciledLegacyAgents.current.add(key);
-    // Earlier builds allowed both providers to run. Re-enter the preferred
-    // provider through the same locked launch path; it closes the other one.
-    // A failed reconciliation stays visible as an error, not a retry loop on
-    // every workspace poll.
-    invoke<CmdResult>("open_place", { repo: sel.repo, slug: sel.slug, fresh: false, provider: settings.default_provider })
+    if (!sel || sel !== pickedSel || !selected || !settingsReady || settledPick.current === sel) return;
+    settledPick.current = sel;
+    const keep = settings.default_provider;
+    // With the default not among them the person chooses (`OtherAgents`).
+    if (liveHere.length < 2 || !liveHere.includes(keep)) return;
+    invoke<CmdResult>("keep_agent", { repo: sel.repo, slug: sel.slug, provider: keep, closes: liveHere.filter((h) => h !== keep) })
       .then((result) => {
         if (!result.ok) setErr(result.output || "Could not close the other agent session.");
-        else { setActiveProvider(settings.default_provider); void refresh(); }
+        else setActiveProvider(keep);
+        void refresh();
       })
-      .catch(fail);
-  }, [sel?.repo, sel?.slug, sel === pickedSel, liveHere.join(","), settings.default_provider, refresh]);
+      // An older host has no such row: both go on, and the place says so.
+      .catch((e) => { if (!String(e).startsWith("unknown command: ")) fail(e); });
+  }, [sel, pickedSel, selected, settingsReady, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
   const askedAgent = sel && shownAgent?.at === placeKey(sel.repo, sel.slug) && liveHere.includes(shownAgent.h) ? shownAgent.h : null;
   const planProvider: Harness = askedAgent ?? liveHarness(selectedAgents) ?? activeProvider;
@@ -5366,7 +5366,9 @@ function App() {
   // the invoke itself threw. On a non-ok result the error banner is set here —
   // and it OUTLIVES this call: nothing clears it until the user dismisses it or
   // the next command starts.
-  const runCmd = async (name: string, args: Record<string, unknown>): Promise<CmdResult | null> => {
+  /** `feature`: what to call it where the host is too old to have it; `""`: say
+   *  nothing then. */
+  const runCmd = async (name: string, args: Record<string, unknown>, feature?: string): Promise<CmdResult | null> => {
     try {
       // A command takes ownership of both banners for its whole run — including
       // refresh's claim on the error one, so a stale message cannot be retracted
@@ -5399,7 +5401,9 @@ function App() {
       else if (r.warnings?.length) setNotice(r.warnings.join(" · "));
       return r;
     } catch (e) {
-      fail(e);
+      const { unsupportedFeature } = await import("./ipcws");
+      const old = feature === undefined ? undefined : unsupportedFeature(e, feature);
+      if (old === undefined || feature) fail(old ?? e);
       return null;
     }
   };
@@ -6628,7 +6632,15 @@ function App() {
       // The harness's default model rides along; core ignores it on a resume
       // (a resumed session keeps its own model).
       const model = settings.default_models[provider] ?? "";
-      const r = await runCmd("open_place", { repo, slug: p.slug, fresh, provider, model: model || null });
+      // Two run: this one goes on and the other closes, and none is started. An
+      // older host has no such row, so both go on.
+      if (live.length > 1) {
+        await runCmd("keep_agent", { repo, slug: p.slug, provider, closes: live.filter((h) => h !== provider) }, "");
+        return;
+      }
+      // `closes`: an agent started since the last poll is not closed by a click
+      // that did not show it. An older host ignores it, and closes it as before.
+      const r = await runCmd("open_place", { repo, slug: p.slug, fresh, provider, model: model || null, closes: [] });
       noteRefusal(r, repo, p.slug, provider, model);
     })();
   };
@@ -6661,12 +6673,12 @@ function App() {
     setShownAgent({ at: placeKey(sel.repo, sel.slug), h });
     setActiveProvider(h);
   };
-  /** Keep `h` and close every other agent live here: `open_place` on a live one
-   *  reuses its session and closes the rest. Never starts one: `h` must run. */
-  const keepAgent = (h: Harness) => {
-    if (!sel || !liveHere.includes(h)) return;
+  /** Keep `h` and close `closes`, the ones the person was shown. The host
+   *  checks both again under its lock, and never starts one (`keep_agent`). */
+  const keepAgent = (h: Harness, closes: readonly Harness[]) => {
+    if (!sel) return;
     showAgent(h);
-    void runCmd("open_place", { repo: sel.repo, slug: sel.slug, fresh: false, provider: h });
+    void runCmd("keep_agent", { repo: sel.repo, slug: sel.slug, provider: h, closes }, "closing one of two agents");
   };
   /** The sheet, opened on `to` — with what is live now, so it can say what
    *  switching closes. */

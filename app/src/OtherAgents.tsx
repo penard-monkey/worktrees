@@ -4,20 +4,25 @@
 import { useEffect, useState } from "react";
 import { HARNESS_LABEL, type Harness } from "./harness";
 
-export function OtherAgents({ shown, live, waits, onShow, onKeep }: {
+export function OtherAgents({ place, shown, live, waits, onShow, onKeep }: {
+  /** Which place this is: the line stays mounted as the selection moves. */
+  place: string;
   shown: Harness;
   live: readonly Harness[];
   /** This agent waits on an answer of the person's. */
   waits: (h: Harness) => boolean;
   onShow: (h: Harness) => void;
-  /** Keep `shown` and close the others. Absent where it cannot be asked. */
-  onKeep?: (h: Harness) => void;
+  /** Keep `shown` and close `others`, the ones named here. Absent where it
+   *  cannot be asked. */
+  onKeep?: (h: Harness, others: readonly Harness[]) => void;
 }) {
   const others = live.filter((h) => h !== shown);
   const who = others.join();
-  // The second click closes exactly the agents the first one named.
+  // The second click closes exactly the agents the first one named, in the
+  // place it named them in.
   const [armed, setArmed] = useState<string | null>(null);
-  const key = `${shown}>${who}`;
+  const key = `${place}|${shown}>${who}`;
+  useEffect(() => setArmed(null), [key]);
   useEffect(() => {
     if (armed === null) return;
     const t = setTimeout(() => setArmed(null), 4000);
@@ -37,7 +42,7 @@ export function OtherAgents({ shown, live, waits, onShow, onKeep }: {
       ))}
       {onKeep && (armed === key
         ? <button type="button" className="ctrl sm danger" data-testid="keep-agent" data-track="place.agent.keep"
-            onClick={() => { setArmed(null); onKeep(shown); }}>Close {names(others)}?</button>
+            onClick={() => { setArmed(null); onKeep(shown, others); }}>Close {names(others)}?</button>
         : <button type="button" className="ctrl sm" data-testid="keep-agent" data-track="place.agent.keep"
             title={`Closes ${names(others)}. The worktree and its files stay.`} onClick={() => setArmed(key)}>Keep only {HARNESS_LABEL[shown]}</button>)}
     </div>

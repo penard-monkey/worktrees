@@ -125,7 +125,7 @@ export type WorkbenchProps = {
   /** Show another of the agents live in this place. */
   showAgent: (h: Harness) => void;
   /** Keep this one and close the others (the app's own window only). */
-  keepAgent?: (h: Harness) => void;
+  keepAgent?: (h: Harness, others: readonly Harness[]) => void;
   dockShown: boolean;
   gripProps: (g: Grip) => { className: string; "data-grip": Grip; title: string; "aria-label": string; onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerUp: () => void; onPointerCancel: () => void; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; };
   setChatView: (key: string, provider: Harness, on: boolean) => void;
@@ -752,7 +752,7 @@ export function Workbench({
                           </span>
                           {settingsReady && (settings.chat_view || chatOn) && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
                         </div>
-                        <OtherAgents shown={provider} live={liveHere} onShow={showAgent} onKeep={keepAgent}
+                        <OtherAgents place={`${sel.repo}|${sel.slug}`} shown={provider} live={liveHere} onShow={showAgent} onKeep={keepAgent}
                           waits={(h) => !!waitingBy?.[h]?.has(selected.path)} />
                         {groupChatOn && <LaneShareBar repo={sel.repo} slug={sel.slug} harness={provider} up={!!selectedAgents?.[provider].up} />}
                         <div className="agent-row">

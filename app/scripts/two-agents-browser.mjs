@@ -28,7 +28,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       return page;
     };
     const calls = (page, re) => page.evaluate((re) => window.__calls.filter(([c]) => new RegExp(re).test(c)), re.source);
-    const acts = async (page) => (await calls(page, /^(open_place|close_)/)).map(([c, a]) => `${c}:${a.slug}:${a.provider}`);
+    const acts = async (page) => (await calls(page, /^(open_place|close_|keep_)/)).map(([c, a]) => `${c}:${a.slug}:${a.provider}`);
     const row = (page, slug) => page.locator(`li.row[data-slug="${slug}"]`).first();
     const at = (page, id) => page.locator(`[data-testid="${id}"]`);
     const shows = (page) => page.locator(".agent-label .agent-name").first().textContent();
@@ -49,7 +49,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         check((await acts(page)).length === 0 && /Close Claude\?/.test(await at(page, "keep-agent").textContent()), `${name}: Keep only Codex asks first, naming what closes`);
         await at(page, "keep-agent").click();
         await page.waitForTimeout(500);
-        check((await acts(page)).join() === "open_place:messaging:codex", `${name}: …and then keeps Codex, which was running (${await acts(page)})`);
+        check((await acts(page)).join() === "keep_agent:messaging:codex", `${name}: …and then keeps Codex, which was running (${await acts(page)})`);
         check((await at(page, "other-agents").count()) === 0, `${name}: …and the line goes with the other agent`);
       }
       await page.context().close();
@@ -59,8 +59,80 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.goto(`${base}/?agentprompt=off&live=messaging:claude+codex`);
       await row(page, "messaging").click();
       await page.waitForTimeout(700);
-      check((await acts(page)).join() === "open_place:messaging:codex", `${name}: the default agent is one of them: the person's own pick keeps it, as before (${await acts(page)})`);
+      check((await acts(page)).join() === "keep_agent:messaging:codex", `${name}: the default agent is one of them: the person's own pick keeps it, as before (${await acts(page)})`);
       await page.context().close();
+    }
+
+    // ── what the click showed is what it closes ──
+    const said = (page) => page.locator("body").innerText();
+    {
+      const page = await fresh({ default_provider: "kimi", restore_last: false });
+      await page.goto(`${base}/?agentprompt=off&live=messaging:claude+codex`);
+      await row(page, "messaging").waitFor();
+      await page.evaluate(() => window.__mock.setAgents("billing-refactor", ["claude", "codex"], true));
+      await row(page, "messaging").click();
+      await at(page, "keep-agent").click();
+      await row(page, "billing-refactor").click();
+      await page.waitForTimeout(300);
+      const label = await at(page, "keep-agent").textContent();
+      await at(page, "keep-agent").click();
+      await page.waitForTimeout(300);
+      check(/Keep only/.test(label) && (await acts(page)).length === 0, `${name}: a question asked in one place is not answered in the next (${label}, ${await acts(page)})`);
+      await page.context().close();
+      const again = await fresh({ default_provider: "kimi", restore_last: false });
+      await again.goto(`${base}/?agentprompt=off&live=billing-refactor:claude+codex`);
+      await row(again, "billing-refactor").click();
+      // Armed for {Codex}; the set changes and comes back.
+      await at(again, "keep-agent").click();
+      for (const up of [["claude", "codex", "pi"], ["claude", "codex"]]) { await again.evaluate((u) => window.__mock.setAgents("billing-refactor", u, true), up); await again.waitForTimeout(500); }
+      check(/Keep only/.test(await at(again, "keep-agent").textContent()), `${name}: …nor once the agents there changed`);
+      await again.context().close();
+    }
+    for (const [what, up, words] of [["the kept agent has exited", ["claude"], /Codex is not running here any more/], ["another has started", ["claude", "codex", "pi"], /which was not on screen/]]) {
+      const page = await fresh({ default_provider: "kimi", restore_last: false });
+      await page.goto(`${base}/?agentprompt=off&live=messaging:claude+codex`);
+      await row(page, "messaging").click();
+      await at(page, "show-agent-codex").click();
+      await at(page, "keep-agent").click();
+      await page.evaluate((u) => window.__mock.setAgents("messaging", u), up);
+      await at(page, "keep-agent").click();
+      await page.waitForTimeout(600);
+      check((await acts(page)).every((c) => c.startsWith("keep_agent")) && words.test(await said(page)), `${name}: Keep only Codex, but ${what}: nothing starts or closes, and it says so (${await acts(page)})`);
+      await page.context().close();
+    }
+    {
+      const page = await fresh({ default_provider: "claude", restore_last: false });
+      await page.goto(`${base}/?agentprompt=off&live=messaging:claude`);
+      await row(page, "messaging").waitFor();
+      await page.evaluate(() => window.__mock.setAgents("messaging", ["codex"]));
+      await row(page, "messaging").dblclick();
+      await page.waitForTimeout(700);
+      const open = (await calls(page, /^open_place$/)).map(([, a]) => JSON.stringify(a.closes));
+      check(open.join() === "[]" && /which was not on screen/.test(await said(page)), `${name}: Enter does not close an agent that started since the last look (${open})`);
+      await page.context().close();
+    }
+    {
+      // The place stays on screen: neither a poll nor a new default is a pick.
+      const page = await fresh({ default_provider: "codex", restore_last: false });
+      await page.goto(`${base}/?agentprompt=off&live=messaging:claude`);
+      await row(page, "messaging").click();
+      await page.waitForTimeout(500);
+      await page.evaluate(() => window.__mock.setAgents("messaging", ["claude", "codex"], true));
+      await at(page, "other-agents").waitFor();
+      await page.waitForTimeout(500);
+      check((await acts(page)).length === 0, `${name}: a second agent that a poll shows closes nothing (${await acts(page)})`);
+      await page.context().close();
+      const two = await fresh({ default_provider: "kimi", restore_last: false });
+      await two.goto(`${base}/?agentprompt=off&live=messaging:claude+codex`);
+      await row(two, "messaging").click();
+      await two.waitForTimeout(400);
+      await two.keyboard.press("Meta+,");
+      await two.locator(".settings-cat[data-cat=agents]").click();
+      await two.locator('.settings-body .seg button:text-is("Codex")').first().click();
+      await two.waitForTimeout(500);
+      const set = await two.evaluate(() => window.__calls.filter(([c]) => c === "set_settings").some(([, a]) => /"default_provider":"codex"/.test(JSON.stringify(a))));
+      check(set && (await acts(two)).length === 0, `${name}: nor does a new default agent in Settings (${set}, ${await acts(two)})`);
+      await two.context().close();
     }
 
     // ── an automatic selection closes nothing ──
@@ -80,7 +152,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       check((await acts(page)).length === 0, `${name}: a link and then a reload close nothing (${await acts(page)})`);
       await row(page, "messaging").click();
       await page.waitForTimeout(700);
-      check((await acts(page)).join() === "open_place:messaging:codex", `${name}: the person's own click still does`);
+      check((await acts(page)).join() === "keep_agent:messaging:codex", `${name}: the person's own click still does`);
       await page.context().close();
     }
 

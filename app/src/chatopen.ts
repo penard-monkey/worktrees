@@ -60,7 +60,7 @@ export function openedSay(name: string, agents: readonly string[]): string {
   if (agents.length === 1) return said;
   // A link names the place, and builds before one agent per place let two run.
   const all = `${agents.slice(0, -1).join(", ")} and ${agents[agents.length - 1]}`;
-  return `${said} ${all} are both running there, and the link does not say which one asked. This is ${agents[0]}'s chat: if another one asked, do not answer here.`;
+  return `${said} ${all} are ${agents.length === 2 ? "both" : "all"} running there, and the link does not say which one asked. This is ${agents[0]}'s chat: if another one asked, do not answer here.`;
 }
 export const NO_AGENT = "No agent is running here, so nobody would read an answer. Start it, then answer.";
 

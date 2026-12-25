@@ -10,7 +10,7 @@ import type { MigrationRow, MigrationOutcome } from "../CodexMcpPanel";
 import { GUEST_HOST, guestHelpers, guestInvoke } from "./guest";
 import { agentSessions, initialWorkspace, laneTreeRepo, sessionName, type Place, type Workspace } from "./fixtures";
 import type { Lineage } from "../lineage";
-import { HARNESSES, isHarness, type Harness } from "../harness";
+import { HARNESS_LABEL, HARNESSES, isHarness, type Harness } from "../harness";
 import { cloneSource, type CloneErrorKind, type CloneProgress } from "../clone";
 import { memoryMock } from "./memory";
 import { mockProjectPrs } from "./prs";
@@ -1443,6 +1443,11 @@ const mockLiveSlug = (new URLSearchParams(location.search).get("live") ?? "").sp
 const mockLiveIn = (repo: string, slug: string) => {
   const a = findProject(repo)?.snapshot?.places.find((p) => p.slug === slug)?.agent_sessions;
   return HARNESSES.filter((h) => a?.[h]?.up).map((h) => ({ harness: h, session: a![h].name }));
+};
+/** core's refusal of an agent the caller did not name (`Ui::may_close`). */
+const mockUnseen = (repo: string, slug: string, keep: Harness, closes?: Harness[] | null) => {
+  const other = closes && mockLiveIn(repo, slug).find((l) => l.harness !== keep && !closes.includes(l.harness));
+  return other ? `${HARNESS_LABEL[other.harness]} is running here now, which was not on screen. Nothing was closed or started: look at the place again, then choose.` : null;
 };
 /** The agent whose prompt or turn a place's rows act on. */
 function mockHolder(repo: string, slug: string): { harness: Harness; session: string } {
@@ -4017,6 +4022,8 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       if (provider === "pi" && String(args.model ?? "").includes("dead") && !args.force) {
         return { ok: false, code: 5, output: `lm-dead's host http://10.0.0.9:1234/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: worktrees open ${args.slug} --force` };
       }
+      const unseen = mockUnseen(args.repo, args.slug, provider, args.closes);
+      if (unseen) return { ok: false, code: 1, output: unseen };
       editPlace(args.repo, args.slug, (p) => {
         const canonical = sessionName(findProject(args.repo)?.snapshot?.prefix ?? "repo", args.slug as string);
         // One agent per place: opening one closes whichever other was live (ops::launch).
@@ -4030,6 +4037,15 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       mockSetHarness(mockPlacePath(args.repo, args.slug), provider);
       mockTurns.delete(`${args.repo}|${args.slug}`);
       return { ok: true, code: 0, output: `Opened ${args.slug}` };
+    }
+    case "keep_agent": {
+      const keep = args.provider as Harness;
+      if (!mockLiveIn(args.repo, args.slug).some((l) => l.harness === keep)) return { ok: false, code: 1, output: `${HARNESS_LABEL[keep]} is not running here any more. Nothing was closed or started.` };
+      const unseen = mockUnseen(args.repo, args.slug, keep, args.closes);
+      if (unseen) return { ok: false, code: 1, output: unseen };
+      editPlace(args.repo, args.slug, (p) => { for (const h of HARNESSES) if (h !== keep && p.agent_sessions?.[h]) p.agent_sessions[h].up = false; });
+      mockSetHarness(mockPlacePath(args.repo, args.slug), keep);
+      return { ok: true, code: 0, output: "" };
     }
     case "close_place": {
       const pv = findProject(args.repo);
@@ -9045,6 +9061,14 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
       reconcile(p);
     });
     emitEvent("places:changed", {});
+  },
+  /** The agents running in a place change on the host; `tell`: and the page
+   *  hears of it, or its last poll is stale. */
+  setAgents(slug: string, up: Harness[], tell = false) {
+    for (const p of ws.projects.flatMap((v) => v.snapshot?.places ?? [])) {
+      if (p.slug === slug) for (const h of HARNESSES) if (p.agent_sessions?.[h]) p.agent_sessions[h].up = up.includes(h);
+    }
+    if (tell) emitEvent("places:changed", {});
   },
   agentReply(path: string, ...texts: string[]) {
     return mockAgentReply(path, texts);
