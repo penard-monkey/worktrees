@@ -8,7 +8,9 @@
 //
 // The rules, each from a way a hover menu goes wrong:
 //  - It opens after OPEN_MS on the row, so a pointer passing over it on the way
-//    to another row does not flash it open.
+//    to another row does not flash it open. Only a pointer that MOVED on it: a
+//    menu opened with a key can land under a pointer at rest, the engine sends
+//    `pointerenter` for that, and the list took the arrow keys from the menu.
 //  - Resting on ANOTHER row of the parent menu closes it after CLOSE_MS, and
 //    reaching the list first cancels that: a diagonal move from the row to the
 //    list crosses a neighbour for a moment and must not lose the list.
@@ -48,11 +50,14 @@ export function SubMenu({ label, testId, track, disabled, children }: {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
+  /** What the timer is about to do; null when none runs. */
+  const due = useRef<boolean | null>(null);
+  const hold = () => { window.clearTimeout(timer.current); due.current = null; };
   const later = (next: boolean, ms: number) => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setOpen(next), ms);
+    hold();
+    due.current = next;
+    timer.current = window.setTimeout(() => { due.current = null; setOpen(next); }, ms);
   };
-  const hold = () => window.clearTimeout(timer.current);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   // Resting on another row of the PARENT menu closes the list. A native
@@ -116,7 +121,7 @@ export function SubMenu({ label, testId, track, disabled, children }: {
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        onPointerEnter={() => later(true, OPEN_MS)}
+        onPointerMove={() => { if (open) hold(); else if (due.current !== true) later(true, OPEN_MS); }}
         onClick={(e) => { hold(); if (e.detail === 0) focusFirst.current = true; setOpen(true); }}
       >
         <span className="sub-label">{label}</span>
