@@ -11,7 +11,7 @@ import { appSource } from "./app-source.mjs";
 
 const here = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const src = fs.readFileSync(process.argv[2] ?? here("../src/chatopen.ts"), "utf8");
-const { chatTarget, openStep, NO_AGENT, LINK_WAIT_MS } = await import("data:text/javascript;base64," + Buffer.from((await transformWithEsbuild(src, "chatopen.ts", { loader: "ts", format: "esm" })).code).toString("base64"));
+const { chatTarget, openStep, openedSay, NO_AGENT, LINK_WAIT_MS } = await import("data:text/javascript;base64," + Buffer.from((await transformWithEsbuild(src, "chatopen.ts", { loader: "ts", format: "esm" })).code).toString("base64"));
 let bad = 0;
 const ok = (label, pass, got) => { if (pass) console.log(`ok   ${label}`); else { console.error(`FAIL ${label}: ${JSON.stringify(got)}`); bad++; } };
 const same = (label, got, want) => ok(label, JSON.stringify(got) === JSON.stringify(want), got);
@@ -32,13 +32,18 @@ same("words beside it are ignored", chatTarget("#chat=a/b&text=yes%20do%20it"), 
 
 // ── what the window does with it ──
 const t = { kind: "place", project: "worktrees", slug: "(main)" };
-const known = (over = {}) => ({ projects: [{ root: "/w/worktrees", name: "worktrees", ok: true, places: [{ slug: "(main)", agent: true }, { slug: "idle", agent: false }] }], chatsOn: true, workspaces: [{ id: WS, name: "Boat" }], chats: [{ id: CONV, title: "Sails", live: true }], ...over });
+const known = (over = {}) => ({ projects: [{ root: "/w/worktrees", name: "worktrees", ok: true, places: [{ slug: "(main)" }] }], chatsOn: true, workspaces: [{ id: WS, name: "Boat" }], chats: [{ id: CONV, title: "Sails" }], ...over });
 same("waits for the first list", openStep(t, known({ projects: null })), { do: "wait" });
-same("opens the place, and says which", openStep(t, known()), { do: "place", root: "/w/worktrees", slug: "(main)", say: "Opened worktrees / (main) from a link." });
-same("a stopped agent is said", openStep({ ...t, slug: "idle" }, known()), { do: "place", root: "/w/worktrees", slug: "idle", say: `Opened worktrees / idle from a link. ${NO_AGENT}` });
+same("opens the place, and says which", openStep(t, known()), { do: "place", root: "/w/worktrees", slug: "(main)", name: "worktrees / (main)" });
+same("one agent: only what was opened", openedSay("a / b", ["Codex"]), "Opened a / b from a link.");
+same("a stopped agent is said", openedSay("a / b", []), `Opened a / b from a link. ${NO_AGENT}`);
+for (const two of [["Claude", "Codex"], ["Claude", "Codex", "Kimi"]]) {
+  const s = openedSay("a / b", two);
+  ok(`${two.length} agents: each named, and whose chat this is`, two.every((n) => s.includes(n)) && s.includes("does not say which one asked") && s.includes("This is Claude's chat"), s);
+}
 same("the registry's name wins over the folder's", openStep({ ...t, project: "other" }, known({ projects: [{ ...known().projects[0], name: "other" }] })).do, "place");
 const c = { kind: "chat", ws: WS, conv: CONV };
-same("opens the workspace chat, and says which", openStep(c, known()), { do: "chat", ws: WS, conv: CONV, say: "Opened Boat / Sails from a link." });
+same("opens the workspace chat, and says which", openStep(c, known()), { do: "chat", ws: WS, conv: CONV, name: "Boat / Sails" });
 same("waits for its chats", openStep(c, known({ chats: null })), { do: "wait" });
 for (const [what, target, k] of [["projects", t, known({ projects: null })], ["workspaces", c, known({ workspaces: null })], ["chats", c, known({ chats: null })]]) {
   const s = openStep(target, k, true);
@@ -62,7 +67,7 @@ const app = appSource();
 const from = app.indexOf("const [chatLink, setChatLink]"), to = app.indexOf("const restoredOnce = useRef(false)", from);
 const block = app.slice(from, to);
 ok("App reads the link only in a browser's page", from > 0 && to > from && /useState<[^(]*\(\(\) => \(inBrowser\(\) \? chatTarget\(/.test(block), block.slice(0, 200));
-ok("App says what the link opened", /\bsay: step\.say\b/.test(block), null);
+ok("App says what the link opened", block.includes("openedSay(linkSaid.name"), null);
 ok("App clears the address once followed", block.includes("history.replaceState("), null);
 ok("App's handler invokes nothing", !/invoke\(|enterPlace\(|requestOpenAgent\(|setDraft/.test(block), null);
 ok("the launch restore yields to it", app.includes("!settings.restore_last || cameByLink.current"), null);

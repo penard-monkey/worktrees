@@ -122,6 +122,8 @@ export type WorkbenchProps = {
   setChatView: (key: string, provider: Harness, on: boolean) => void;
   /** The place a chat link opened: its chat shows, whatever its own view. */
   linkedChat?: string | null;
+  /** What that link opened: at the top of the chat, or of a place with none. */
+  linkNote?: React.ReactNode;
   engineGen: number;
   termVersion: number;
   termFocus: number;
@@ -269,6 +271,7 @@ export function Workbench({
   gripProps,
   setChatView,
   linkedChat,
+  linkNote,
   engineGen,
   termVersion,
   termFocus,
@@ -703,6 +706,7 @@ export function Workbench({
               diskView
             ) : selected && sel ? (
               <>
+                {liveHere.length === 0 && linkNote}
                 {liveHere.length === 0 && !selected.tmux_session.up && (
                   <div className="agent-actions" aria-label="Agents in this place">
                     {HARNESSES.map((provider) => (
@@ -747,7 +751,7 @@ export function Workbench({
                               findOpen={findOn === "main" && !chatOn} findToken={findToken} onFindClose={closeFind} />
                           </div>
                           {chatOn && (
-                            <ChatPane key={viewKey} repo={sel.repo} slug={sel.slug} path={selected.path}
+                            <ChatPane key={viewKey} linkNote={linkNote} repo={sel.repo} slug={sel.slug} path={selected.path}
                               provider={provider} session={selectedAgents![provider].name}
                               activity={busyPaths.has(selected.path) ? "busy"
                                 : (waitingBy ? !!waitingBy[provider]?.has(selected.path) : waitingPaths.has(selected.path)) ? "waiting" : ""}

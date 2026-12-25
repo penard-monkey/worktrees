@@ -15,7 +15,7 @@ import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
 import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, inBrowser, invoke, listen, listenShim, remoteHost } from "./ipc";
-import { chatTarget, LINK_WAIT_MS, openStep, type ChatTarget } from "./chatopen";
+import { chatTarget, LINK_WAIT_MS, NOT_LEFT, openedSay, openStep, type ChatTarget } from "./chatopen";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -3209,9 +3209,12 @@ function App() {
   // replaced). A red banner for a question is what this whole path exists to
   // stop, so it does not share the error register.
   const [notice, setNotice] = useState("");
-  /** What a chat link opened, said while that chat is the one shown: it goes
-   *  with the chat, or it would name an agent the person has left. */
-  const [linkSaid, setLinkSaid] = useState<{ key: string; say: string } | null>(null);
+  /** What a chat link opened, set as that chat is shown and said while it is:
+   *  it goes with the chat, or it would name an agent the person has left. */
+  const [linkSaid, setLinkSaid] = useState<{ key: string; name: string } | null>(null);
+  /** The very selection a chat link made. The person's own pick, of the same
+   *  row too, makes another. */
+  const [linkSel, setLinkSel] = useState<typeof sel>(null);
   /** Where a removed workspace's folder went. */
   const [wsMoved, setWsMoved] = useState<string | null>(null);
   const [codexInstallPrompt, setCodexInstallPrompt] = useState(false);
@@ -4973,7 +4976,8 @@ function App() {
   const liveHere = liveAgents(selectedAgents);
   const reconciledLegacyAgents = useRef(new Set<string>());
   useEffect(() => {
-    if (!sel || liveHere.length < 2) return;
+    // A link closes and starts nothing: this waits for the person's own pick.
+    if (!sel || sel === linkSel || liveHere.length < 2) return;
     const key = `${sel.repo}|${sel.slug}|${settings.default_provider}`;
     if (reconciledLegacyAgents.current.has(key)) return;
     reconciledLegacyAgents.current.add(key);
@@ -4987,7 +4991,7 @@ function App() {
         else { setActiveProvider(settings.default_provider); void refresh(); }
       })
       .catch(fail);
-  }, [sel?.repo, sel?.slug, liveHere.join(","), settings.default_provider, refresh]);
+  }, [sel?.repo, sel?.slug, sel === linkSel, liveHere.join(","), settings.default_provider, refresh]);
   // With nothing live, `agentSession` is null and this names nobody.
   const planProvider: Harness = liveHarness(selectedAgents) ?? activeProvider;
   // The Plan tab's "Ask (main)": the orchestrator of the selected place's OWN
@@ -5920,13 +5924,14 @@ function App() {
   /** Show a workspace's tab. Changing tab leaves the open document, and leaving
    *  saves it: while its text cannot be saved the tab does not change, and its
    *  banner says why. Another workspace, like a place, is never refused: the
-   *  document waits where it is (and is gone to when the tab needs the pane). */
+   *  document waits where it is (and is gone to when the tab needs the pane).
+   *  `stuck` hears that refusal; a newer click that won is only `false`. */
   const wsGoSeq = useRef(0);
   const ideaOpenRef = useRef(ideaOpen);
   ideaOpenRef.current = ideaOpen;
   const wsOpenRef = useRef(wsOpen);
   wsOpenRef.current = wsOpen;
-  const showWs = async (id: string, tab: WsTab, o: { doc?: string; startIn?: "edit" | "title"; here?: boolean; chat?: string | null; dock?: "keep" | "panel" | "terminal" } = {}): Promise<boolean> => {
+  const showWs = async (id: string, tab: WsTab, o: { doc?: string; startIn?: "edit" | "title"; here?: boolean; chat?: string | null; dock?: "keep" | "panel" | "terminal"; stuck?: () => void } = {}): Promise<boolean> => {
     if (!viewOn || id === EVERYTHING_ELSE_ID) return false;
     const n = ++wsGoSeq.current;
     const to = tabOr(tab, tabsOf(id));
@@ -5946,6 +5951,7 @@ function App() {
         setSel(null);
         setWsOpen(id);
         setWsTab("ideas");
+        o.stuck?.();
         return false;
       }
       if (!ok && (cur.ws === id || want)) {
@@ -5954,6 +5960,7 @@ function App() {
         setWsOpen(cur.ws);
         if (cur.tab !== "idea") setWsTab(cur.tab);
         else setIdeaOpen(cur.name);
+        o.stuck?.();
         return false;
       }
     }
@@ -5988,15 +5995,15 @@ function App() {
   /** A workspace's name: its Overview, in the whole room. */
   const openWsOverview = (id: string) => { void showWsRef.current(id, "overview", { chat: null }); };
   /** A chat, in the middle. The documents keep their tab. */
-  const openChatHere = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  const openChatHere = (id: string, conv: string, stuck?: () => void) => showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv, stuck });
   /** The same, unless the chat is out in a pane window: then its window comes
    *  forward and main is left as it was (§4.3 rule 2). */
   const openChat = (id: string, conv: string): undefined => {
     const key = wsChatPaneKey(id, conv);
-    if (!poppedRef.current.has(key)) { openChatHere(id, conv); return; }
+    if (!poppedRef.current.has(key)) { void openChatHere(id, conv); return; }
     invoke<boolean>("pane_focus", { key }).then((ok) => {
       // The map was stale: nothing holds it, so it opens in main after all.
-      if (!ok) { poppedRef.current.delete(key); openChatHere(id, conv); }
+      if (!ok) { poppedRef.current.delete(key); void openChatHere(id, conv); }
     }).catch(fail);
   };
   /** The two for the shim's listeners, which are wired once at mount and
@@ -6416,12 +6423,15 @@ function App() {
     if (focusPopped(repo, slug)) { setMenu(null); closeCtx(); return; }
     selectHere(repo, slug);
   };
-  /** Select in main whatever the pane map says: Dock to main's own path. */
+  /** Select in main whatever the pane map says: Dock to main's own path.
+   *  Answers the selection it made. */
   const selectHere = (repo: string, slug: string) => {
+    const made = { repo, slug };
     closeShare();
-    setSel({ repo, slug });
+    setSel(made);
     setMenu(null);
     closeCtx();
+    return made;
   };
 
   const [leftOffAnchor, setLeftOffAnchor] = useState<HTMLButtonElement | null>(null);
@@ -6440,7 +6450,7 @@ function App() {
   /** A recap entry that is not a place: its chat or its idea conversation,
    *  opened as their own rows open them. Never takes the keyboard. */
   const openRecap = (entry: RecapEntry) => {
-    if (entry.kind === "chat" && entry.workspace && entry.conv) openChatHere(entry.workspace, entry.conv);
+    if (entry.kind === "chat" && entry.workspace && entry.conv) void openChatHere(entry.workspace, entry.conv);
     else if (entry.kind === "idea" && entry.idea && entry.conv) void showIdea(entry.idea, undefined, entry.conv);
   };
   // What the person is in, for the visit log the recap reads (beta only).
@@ -8321,42 +8331,61 @@ function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  const [linkLate, setLinkLate] = useState(false);
+  // The link that has waited long enough, by name, so the next one never starts
+  // late. Each has its own wait, and it starts again when the page is seen again.
+  const [lateLink, setLateLink] = useState<ChatTarget | "bad" | null>(null);
+  const linkLate = chatLink !== null && lateLink === chatLink;
   useEffect(() => {
-    setLinkLate(false);
-    if (!chatLink) return;
-    const t = window.setTimeout(() => setLinkLate(true), LINK_WAIT_MS);
+    if (!chatLink || !pageVisible) return;
+    const t = window.setTimeout(() => setLateLink(chatLink), LINK_WAIT_MS);
     return () => window.clearTimeout(t);
-  }, [chatLink]);
+  }, [chatLink, pageVisible]);
   useEffect(() => {
     if (!chatLink || !settingsReady) return;
     const of = chatLink !== "bad" && chatLink.kind === "chat" ? chatLink.ws : null;
     const chats = of === null ? undefined : wsChats.of(of)?.chats;
     const why = of === null ? null : wsChats.error(of);
     const step = openStep(chatLink, {
-      projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug, agent: liveAgent(p) !== null })) })),
+      projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug })) })),
       chatsOn: wsChatsOn,
       workspaces: wsList && wsList.workspaces.map((w) => ({ id: w.id, name: w.name })),
-      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
+      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title })) : why ? { error: why } : null,
     }, linkLate);
     if (step.do === "wait") return;
     setChatLink(null);
     history.replaceState(null, "", window.location.pathname + window.location.search);
     hideNav();
     if (step.do === "say") { setNotice(step.say); return; }
-    // An older notice would hide it.
-    setNotice("");
-    if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
-    if (step.do === "chat") openChatHere(step.ws, step.conv);
-    setLinkSaid({ key: step.do === "place" ? placeKey(step.root, step.slug) : step.conv, say: step.say });
+    // Said once the chat is on screen, and never of one that did not open. An
+    // older notice would hide it.
+    const opened = (key: string) => { setNotice(""); setLinkSaid({ key, name: step.name }); };
+    if (step.do === "place") {
+      const key = placeKey(step.root, step.slug);
+      setLinkSel(selectHere(step.root, step.slug));
+      setLinkedChat(key);
+      opened(key);
+    } else {
+      void openChatHere(step.ws, step.conv, () => setNotice(NOT_LEFT)).then((ok) => { if (ok) opened(step.conv); });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the acts are this render's
   }, [chatLink, linkLate, settingsReady, ws, wsList, wsChatsOn, wsChats]);
   // The chat on screen, and what a link said or showed goes once it is another.
   const chatShown = sel ? placeKey(sel.repo, sel.slug) : wsShown ? wsChat[wsShown.id] ?? null : null;
-  const linkReached = useRef<string | null>(null);
+  // Who runs there now, the one shown first (`planProvider` is the first live).
+  const linkSay = linkSaid && linkSaid.key === chatShown
+    ? openedSay(linkSaid.name, sel ? liveHere.map((h) => HARNESS_LABEL[h])
+      : wsShown && wsChats.rows(wsShown.id).some((r) => r.chat.id === linkSaid.key && r.live) ? ["Claude"] : [])
+    : null;
+  /** In the chat's own column, not a float: that covered the Chat | Terminal
+   *  switch on a phone. */
+  const linkNote = linkSay && (
+    <div className="link-note" role="status" data-testid="link-said">
+      <span>{linkSay}</span>
+      <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="link-said-dismiss" onClick={() => setLinkSaid(null)}><Icons.X size={14} /></button>
+    </div>
+  );
   useEffect(() => {
-    if (linkSaid && linkSaid.key === chatShown) linkReached.current = chatShown;
-    else if (linkSaid && linkReached.current === linkSaid.key) { linkReached.current = null; setLinkSaid(null); }
+    if (linkSaid && linkSaid.key !== chatShown) setLinkSaid(null);
     if (linkedChat !== null && linkedChat !== chatShown) setLinkedChat(null);
   }, [chatShown, linkSaid, linkedChat]);
 
@@ -8835,6 +8864,7 @@ function App() {
           memoryChanged={() => void wsMem.refresh(wsShown.id)}
           openTerminalApp={(session) => { invoke("open_terminal", { cmd: settings.terminal_cmd, session }).catch((e) => fail(e)); }}
           mcp={(() => { const words = mcpWords(mcpStatus); return words ? { words, setUp: () => openSettings({ cat: "updates" }) } : null; })()}
+          linkNote={linkNote}
           requests={<ProjectRequestsCard here rows={pendingReqs.rows.filter((r) => r.ws === wsShown.id && r.chat === wsConv)} wsName={wsShown.name}
             chatName={(c) => chatNavName(wsShown.id, c) ?? "This chat"} busy={reqBusy}
             approve={(r) => void approveRequest(r)} review={(r) => void reviewRequest(r)} decline={(r) => void declineRequest(r)} addMember={(r) => void addRequestMember(r)} />}
@@ -10004,6 +10034,7 @@ function App() {
         gripProps={gripProps}
         setChatView={setChatView}
         linkedChat={linkedChat}
+        linkNote={linkNote}
         engineGen={engineGen}
         termVersion={termVersion}
         termFocus={termFocus}
@@ -10341,7 +10372,7 @@ function App() {
       <RequestToasts rows={pendingReqs.fresh} chatName={reqName} open={openRequest} dismiss={pendingReqs.dismiss} />
       {groupChatOn && <ShareDialogHost />}
       {groupChatOn && joining && <JoinDialog groupChat={groupChatOn} onClose={() => setJoining(false)} />}
-      {(err || notice || linkSaid || undo || planHint || wsMoved) && (
+      {(err || notice || undo || (planHint && !linkSay) || wsMoved) && (
         <div className="float-stack">
           {/* A removed workspace's folder: the only word of where it is, so it
               stays until it is dismissed. */}
@@ -10373,13 +10404,7 @@ function App() {
               <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="notice-dismiss" onClick={() => setNotice("")}><Icons.X size={14} /></button>
             </div>
           )}
-          {!err && !notice && linkSaid && linkSaid.key === chatShown && (
-            <div className="err err-float notice has-dismiss" title="dismiss" onClick={() => { if (!window.getSelection()?.toString()) setLinkSaid(null); }}>
-              <span className="float-text">{linkSaid.say}</span>
-              <button type="button" className="float-dismiss" aria-label="Dismiss" data-testid="link-said-dismiss" onClick={() => setLinkSaid(null)}><Icons.X size={14} /></button>
-            </div>
-          )}
-          {!err && !notice && !linkSaid && planHint && (
+          {!err && !notice && !linkSay && planHint && (
             <div className="err err-float notice plan-hint" data-testid="plan-hint">
               <span>{planHint.name} uses worktrees planning — turn it on for this project?</span>
               <button className="ctrl sm" data-testid="plan-hint-on" onClick={async () => {

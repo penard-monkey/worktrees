@@ -26,6 +26,12 @@ const mockLanes = new URLSearchParams(location.search).has("lanes");
 let ws: Workspace = (() => {
   const w = initialWorkspace();
   if (mockLanes) w.projects.splice(w.projects.length - 1, 0, laneTreeRepo());
+  // `?live=messaging:claude+codex`: those agents all run in that place, as
+  // builds before one agent per place allowed.
+  const [slug, up] = (new URLSearchParams(location.search).get("live") ?? "").split(":");
+  if (up) for (const p of w.projects.flatMap((v) => v.snapshot?.places ?? [])) {
+    if (p.slug === slug) for (const [h, a] of Object.entries(p.agent_sessions ?? {})) a.up = up.split(/[+ ]/).includes(h);
+  }
   return w;
 })();
 

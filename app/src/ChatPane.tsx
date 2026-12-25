@@ -113,6 +113,8 @@ export type ChatPaneProps = {
   idea?: IdeaConv;
   /** A workspace's chat: the same, on the `workspace_*` rows (`wsChatKey`). */
   ws?: IdeaConv;
+  /** What a chat link opened (App): a line of its own over the transcript. */
+  linkNote?: ReactNode;
   /** What stands over the transcript: what this chat is. */
   intro?: ReactNode;
   /** Whom a message is for, when it is not the agent by name. */
@@ -333,6 +335,7 @@ export function ChatPane(props: ChatPaneProps) {
     <MarkupContext.Provider value={markupAsk}>
     <div className="chat" data-testid="chat" data-drop="mention" data-drop-provider={provider} data-drop-into="chat" onKeyDown={onKeyDown}>
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="chat-announce"><span key={said.n}>{said.text}</span></div>
+      {props.linkNote}
       <div className="chat-scrollwrap">
       {/* Focusable by a click (not by Tab): a click in the transcript keeps
           the keyboard in the chat, so Esc still stops a turn after it. */}
