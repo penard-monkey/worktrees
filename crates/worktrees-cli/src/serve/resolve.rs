@@ -1085,6 +1085,7 @@ pub(crate) mod fixture {
             web: None,
             mcp: None,
             push: None,
+            gate: None,
             client: false,
         }
     }

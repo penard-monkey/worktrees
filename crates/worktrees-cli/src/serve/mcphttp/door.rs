@@ -109,13 +109,13 @@ pub fn words(o: &Offer) -> Vec<String> {
         out.push("Organize them: notes, labels, workspaces, ideas and plans".into());
     }
     if has(Capability::Instruct) {
-        out.push("Start lanes and chats, and write to agents. An agent runs commands on your computer, so this is close to giving it a shell".into());
+        out.push("Start lanes and chats, and write to agents. An agent runs commands on your computer, so this is close to giving it a shell, and an agent can remove things without asking you here".into());
     }
     if has(Capability::Answer) {
         out.push("Answer agents' questions and permission prompts for you".into());
     }
     if o.removes {
-        out.push("Remove worktrees, ideas and workspaces".into());
+        out.push("Ask to remove worktrees, ideas and workspaces. You say yes in Worktrees each time, except for a lane whose pull request merged".into());
     }
     out.push(match &o.grant.projects {
         worktrees_core::authz::Projects::All => "In every project, and those you add later".into(),
@@ -125,20 +125,19 @@ pub fn words(o: &Offer) -> Vec<String> {
     out
 }
 
-fn approve_page(o: &Offer, p: &Value) -> String {
-    let lines: String = words(o).iter().map(|l| format!("<li>{}</li>", esc(l))).collect();
-    let said = p["said"].as_str().filter(|s| !s.is_empty()).map(|s| format!("It calls itself “{}”. ", esc(s))).unwrap_or_default();
-    let whither = if p["local"] == true {
-        "<p class=\"warn\">The answer goes to a program on the device you are using now, not to claude.ai. Go on only if you just started this from Claude Code on this device.</p>"
+/// Anyone who finds the address while the door is open may read this page, so
+/// it names neither the app nor what it may do: Settings does.
+fn approve_page(ask: &str, local: bool) -> String {
+    let whither = if local {
+        "<p class=\"warn\">The answer goes to a program on the device you are using now, not to claude.ai. Go on only if you just started this from Claude Code on this device. Never paste the address you land on anywhere.</p>"
     } else {
-        "<p class=\"dim\">The answer goes to claude.ai.</p>"
+        "<p>Then Claude asks you for a six-digit code. Worktrees shows it on your computer, in the same place. Until you give it to Claude, the app can do nothing.</p>"
     };
     format!(
-        "<h1>Let “{}” into this computer?</h1><p>{said}It will be able to:</p><ul>{lines}</ul>{whither}\
+        "<h1>Approve an app for this computer</h1><p>Its name and what it may do are in Worktrees on your computer: Settings → Remote → Remote MCP. Read them there first.</p>{whither}\
          <p class=\"dim\">Go on only if you started this yourself, in your own Claude account. A link somebody sent you would let them in instead.</p>\
          <button id=\"go\" type=\"button\" data-ask=\"{}\">Approve with a passkey</button><p id=\"said\" role=\"status\"></p><script src=\"/oauth/approve.js\"></script>",
-        esc(&o.name),
-        esc(p["ask"].as_str().unwrap_or("")),
+        esc(ask),
     )
 }
 
@@ -169,13 +168,9 @@ pub fn answer(h: &Host, front: &Front, r: Route, query: &str, body: &[u8]) -> An
         }
         Route::Authorize => {
             let Some(q) = form(query) else { return page(StatusCode::BAD_REQUEST, "<h1>That link is damaged</h1><p>Start again in Claude.</p>") };
-            // The page shows the offer the ask was made of: read after it, and
             // `Desk::open` drops the ask if the offer changes.
             match h.desk.ask(&q, &base, |id| h.book.signed_in_as(id), now) {
-                Ok((_, p)) => match h.desk.door(now) {
-                    Some((o, _)) => page(StatusCode::OK, &approve_page(&o, &p)),
-                    None => page(StatusCode::FORBIDDEN, &format!("<h1>Not now</h1><p>{}</p>", esc(&sentence(oauth::ERR_SHUT)))),
-                },
+                Ok((ask, local)) => page(StatusCode::OK, &approve_page(&ask, local)),
                 Err(No::Page(why)) => page(StatusCode::FORBIDDEN, &format!("<h1>Not now</h1><p>{}</p>", esc(&sentence(why)))),
                 Err(No::Back(to)) => {
                     let mut r = file(StatusCode::FOUND, "text/plain; charset=utf-8", String::new());

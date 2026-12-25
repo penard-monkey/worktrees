@@ -35,6 +35,14 @@ impl Add<Duration> for Moment {
 }
 
 #[cfg(test)]
+impl std::ops::Sub<Duration> for Moment {
+    type Output = Moment;
+    fn sub(self, d: Duration) -> Moment {
+        Moment(self.0 - d)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

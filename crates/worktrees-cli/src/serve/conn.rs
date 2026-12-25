@@ -392,6 +392,7 @@ impl Clients {
             web: None,
             mcp: None,
             push: None,
+            gate: None,
             client: true,
         }
     }
@@ -1324,6 +1325,8 @@ pub(super) trait WebConn: Send + Sync {
     /// expired, was signed out or its passkey removed, or web access went
     /// off).
     fn gone(&self) -> Option<&'static str>;
+    /// Whether its passkey was used in the last minutes (its step-up).
+    fn fresh(&self) -> bool;
 }
 
 /// How often a web socket asks whether its session still lives.
@@ -1397,6 +1400,7 @@ pub(super) async fn serve_caller<S>(
         web: clients.web(),
         mcp: clients.mcp(),
         push: clients.push(),
+        gate: web.clone(),
         client: false,
     });
     frames.reconciled().store(call.registry.generation(), Ordering::SeqCst);

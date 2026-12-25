@@ -166,6 +166,15 @@ thread_local! {
     static TEST_WEB_BASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
+/// `f`, on this thread, while web access is on.
+#[cfg(test)]
+pub(crate) fn with_web<T>(f: impl FnOnce() -> T) -> T {
+    TEST_WEB_BASE.with(|t| *t.borrow_mut() = Some("https://h.example.ts.net:8443/".into()));
+    let out = f();
+    TEST_WEB_BASE.with(|t| *t.borrow_mut() = None);
+    out
+}
+
 /// Beside every `chat_link`: what it is for, and that it is the user's own.
 const CHAT_LINK_NOTE: &str = "Opens this agent's own chat in the user's browser, where they type the answer \
 themselves. It names the user's private network: give it to the user, or to the agent that will pass it on in a \
@@ -7912,13 +7921,6 @@ mod tests {
         }
         let off = t.server(&t.alpha, Level::Off);
         assert_eq!(off.read_resource(&serde_json::json!({ "uri": "place://beta/lane" })).unwrap_err().0, -32002);
-    }
-
-    fn with_web<T>(f: impl FnOnce() -> T) -> T {
-        TEST_WEB_BASE.with(|t| *t.borrow_mut() = Some("https://h.example.ts.net:8443/".into()));
-        let out = f();
-        TEST_WEB_BASE.with(|t| *t.borrow_mut() = None);
-        out
     }
 
     /// The link to an agent's own chat (remote-approvals §4.2): in

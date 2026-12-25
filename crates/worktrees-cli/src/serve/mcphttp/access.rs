@@ -206,6 +206,10 @@ impl McpAccess {
 
     pub(super) fn check(self: &Arc<Self>) {
         let _act = self.act.lock().unwrap();
+        // The log hears of a sign-in that ran out, with Settings shut too.
+        self.host.waiting();
+        self.host.prune_removals();
+        self.host.waiting();
         let at = self.live.lock().unwrap().as_ref().map(|l| (l.front.port, l.bound.port, l.reach));
         let Some((port, target, reach)) = at else {
             match read(&self.dir) {
@@ -398,6 +402,7 @@ impl McpAccess {
         let front = Front { name, port: https_port };
         self.host.set_front(Some(front.clone()));
         self.host.on_the_bus(true);
+        self.host.shut_removals(false);
         info(&format!("serve: remote MCP serving {}{} → 127.0.0.1:{} ({reach:?})", front.base(), http::PATH, bound.port));
         self.host.audit.mcp("serving", json!({ "url": format!("{}{}", front.base(), http::PATH), "reach": reach, "port": bound.port }));
         Ok(front)
@@ -411,7 +416,8 @@ impl McpAccess {
     /// Stop serving, and take down the mapping if it is ours. `persist`: the
     /// file says off too.
     fn stop(&self, persist: bool) -> Result<(), String> {
-        self.host.desk.shut();
+        self.host.shut("Remote MCP was turned off");
+        self.host.drop_removals("Remote MCP was turned off");
         self.host.set_front(None);
         if let Some(l) = self.live.lock().unwrap().take() {
             l.bound.refuse();
@@ -546,8 +552,15 @@ impl McpAccess {
     }
 
     pub fn connect_cancel(&self) -> Value {
-        self.host.desk.shut();
+        self.host.shut("it was cancelled in Settings");
         self.status_value()
+    }
+
+    /// The owner's answer to a removal an app asked for. No tool and no
+    /// command calls it.
+    pub fn removal_decide(&self, id: String, seen: String, yes: bool) -> Result<Value, String> {
+        self.host.removal_decide(&id, &seen, yes)?;
+        Ok(self.status_value())
     }
 
     pub fn client_remove(&self, id: String) -> Result<Value, String> {
@@ -555,9 +568,32 @@ impl McpAccess {
         Ok(self.status_value())
     }
 
+    /// The owner lets an app ask again about what they kept.
+    pub fn removal_unkeep(&self, id: String) -> Result<Value, String> {
+        self.host.removal_unkeep(&id)?;
+        Ok(self.status_value())
+    }
+
+    /// The owner saw that it is in.
+    pub fn client_seen(&self, id: String) -> Result<Value, String> {
+        self.host.book.seen(&DeviceId::new(id))?;
+        self.host.ctx.emit(super::removals::EVENT, Value::Null);
+        Ok(self.status_value())
+    }
+
     pub fn clients_remove_all(&self) -> Result<Value, String> {
         self.host.disconnect_all()?;
         Ok(self.status_value())
+    }
+
+    /// The state, for who may not be told a code now: a browser whose passkey
+    /// was not used in the last minutes. Each says only that it waits.
+    pub fn status_without_codes(&self) -> Value {
+        let mut v = self.status_value();
+        for w in v["waiting"].as_array_mut().into_iter().flatten() {
+            w["code"] = Value::Null;
+        }
+        v
     }
 
     pub fn status_value(&self) -> Value {
@@ -573,9 +609,17 @@ impl McpAccess {
                 let o = Offer { name: r.name.clone(), id: None, grant: r.grant.clone(), removes: r.removes };
                 json!({
                     "id": r.id.as_str(), "name": r.name, "address": r.address.text(), "can": r.grant.capabilities, "projects": r.grant.projects,
-                    "removes": r.removes, "words": words(&o), "approved_at": r.approved_at, "last_used": r.last_used, "signed_in": r.signed_in,
+                    "removes": r.removes, "words": words(&o), "approved_at": r.approved_at, "last_used": r.last_used, "signed_in": r.signed_in, "unseen": r.unseen,
                 })
             })
+            .collect();
+        let removals = self.host.removals_waiting();
+        let kept = self.host.removals_kept();
+        let waiting: Vec<Value> = self
+            .host
+            .waiting()
+            .into_iter()
+            .map(|w| json!({ "id": w.id.as_str(), "name": w.yes.offer.name, "code": w.code, "ends_in": w.ends_in, "tries_left": w.tries_left, "again": w.yes.offer.id.is_some(), "words": words(&w.yes.offer) }))
             .collect();
         json!({
             "on": saved.as_ref().is_ok_and(|s| s.on),
@@ -585,6 +629,9 @@ impl McpAccess {
             "https_port": saved.as_ref().map(|s| s.https_port).unwrap_or(443),
             "error": saved.err().or_else(|| self.host.book.error()).or_else(|| self.error.lock().unwrap().clone()),
             "door": door,
+            "waiting": waiting,
+            "removals": removals,
+            "kept": kept,
             "clients": clients,
         })
     }

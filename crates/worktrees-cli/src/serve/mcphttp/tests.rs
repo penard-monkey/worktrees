@@ -140,6 +140,10 @@ impl Rig {
         serde_json::from_str(&body).unwrap()
     }
 
+    pub(super) fn rpc_status(&self, token: &str) -> u16 {
+        self.send(&format!("Authorization: Bearer {token}\r\n"), r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).0
+    }
+
     /// A tool's answer, or its error text.
     pub(super) fn tool(&self, token: &str, name: &str, args: Value) -> Result<Value, String> {
         let v = self.rpc(token, "tools/call", json!({ "name": name, "arguments": args }));
@@ -205,7 +209,7 @@ fn the_list_follows_the_grant_and_a_grant_is_never_more_than_read_and_write() {
     let (id, approved) = g.approve(&[R, W, Admin, Instruct, Answer, Stream], Projects::All);
     // Removing is a yes of its own.
     assert_eq!(names(&approved).len(), tools::every().len() - tools::REMOVALS.len());
-    let e = g.tool(&approved, "remove_worktree", json!({ "place": "alpha:lane", "confirm": true }));
+    let e = g.tool(&approved, "remove_worktree", json!({ "place": "alpha:lane" }));
     assert_eq!(e, Err("no such tool".into()));
     let (_, all) = g.host.connect("Duet", grant(&[R, W], Projects::All), book::Approval::Passkey { removes: true }).unwrap();
     assert!(names(&all).contains(&removal) && !names(&all).contains(&"create_worktree".to_string()));
@@ -756,27 +760,464 @@ fn a_client_runs_a_place_from_its_brief_to_its_removal() {
     assert!(old.len() == 1 && old[0].contains("Fix the door."), "the first brief is kept: {old:?}");
     assert_eq!(up().len(), 1);
 
-    // Removed only with a yes, never with work in it, and the branch stays.
-    let rm = |place: &str, confirm: Value| go("remove_worktree", json!({ "place": place, "confirm": confirm }));
-    assert!(rm("alpha:feat-x", json!(false)).unwrap_err().contains("confirm") && rm("alpha:(main)", json!(true)).unwrap_err().contains("the project itself"));
+    // Never with work in it, never without the owner, and the branch stays.
+    let rm = |place: &str| go("remove_worktree", json!({ "place": place }));
+    assert!(rm("alpha:(main)").unwrap_err().contains("the project itself"));
     std::fs::write(dir.join(".env"), "KEY=1").unwrap();
     std::fs::create_dir(dir.join("out")).unwrap();
     std::fs::write(dir.join("out/big.o"), "o").unwrap();
-    let e = rm("alpha:feat-x", json!(false)).unwrap_err();
-    assert!(e.contains(".env, out/. Name them") && dir.exists(), "{e}");
     let cache = worktrees_core::autoclean::cache_root().unwrap();
     let copies = || std::fs::read_dir(cache.join("alpha/feat-x")).map_or(0, |d| d.count());
     std::fs::write(dir.join("src/a.txt"), "unsaved").unwrap();
-    let e = rm("alpha:feat-x", json!(true)).unwrap_err();
+    let e = rm("alpha:feat-x").unwrap_err();
     assert!(e.contains("uncommitted changes") && !e.contains("--force") && dir.exists() && up().len() == 1, "{e}");
-    assert_eq!(copies(), 0, "a refused removal leaves no copy");
+    assert!(g.host.removals_waiting().is_empty() && copies() == 0, "a refused removal leaves no copy and nobody is asked");
     git(&dir, &["checkout", "-q", "--", "src/a.txt"]);
-    let v = rm("alpha:feat-x", json!(true)).unwrap();
+
+    let v = rm("alpha:feat-x").unwrap();
+    assert_eq!((&v["waiting"], &v["removed"]), (&json!(true), &json!(false)), "{v}");
+    let look = || go("removal_status", json!({ "request": v["request"] })).unwrap();
+    assert!(dir.exists() && up().len() == 1 && look()["waiting"] == json!(true));
+    // Asked again, it is one request.
+    assert_eq!(rm("alpha:feat-x").unwrap()["request"], v["request"]);
+    let row = || g.host.removals_waiting().remove(0);
+    let r = row();
+    assert_eq!(g.host.removals_waiting().len(), 1);
+    assert_eq!((&r["app"], &r["name"], &r["branch"], &r["ignored"], &r["uncommitted"]), (&json!("Duet"), &json!("alpha:feat-x"), &json!("other"), &json!(".env, out/"), &json!(0)), "{r}");
+    let press = |r: &Value, yes: bool| g.host.removal_decide(r["id"].as_str().unwrap(), r["seen"].as_str().unwrap(), yes);
+
+    // What moved since it was shown is shown again: a file, a commit.
+    std::fs::write(dir.join("more.env"), "x").unwrap();
+    std::fs::write(Path::new(&g.alpha).join(".git/info/exclude"), ".planning/\n.env\nmore.env\nout/\n").unwrap();
+    assert!(press(&r, true).unwrap_err().contains("it changed") && dir.exists());
+    let r2 = row();
+    assert!(r2["seen"] != r["seen"] && r2["ignored"].as_str().unwrap().contains("more.env"));
+    assert!(press(&r, true).is_err() && dir.exists(), "the old one is no yes to the new");
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "more"]);
+    let r = row();
+    assert!(press(&r, true).unwrap_err().contains("it changed") && dir.exists());
+
+    // Two presses remove once.
+    let r = row();
+    let (one, two) = std::thread::scope(|t| {
+        let (a, b) = (t.spawn(|| press(&r, true)), t.spawn(|| press(&r, true)));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
     assert!(!dir.exists() && up().is_empty());
-    assert_eq!((&v["ignored_files_deleted"], copies()), (&json!(".env, out/"), 1), "{v}");
+    let v = look();
+    assert_eq!((&v["removed"], &v["waiting"], copies()), (&json!(true), &json!(false), 1), "{v}");
+    assert!(v["ignored_files_deleted"].as_str().unwrap().contains(".env"));
     let at = cache.join(v["planning_kept_at"].as_str().unwrap().strip_prefix("~/.cache/worktrees/").unwrap());
     assert!(std::fs::read_to_string(at.join("brief.md")).unwrap().contains("Another.") && at.join("old-briefs").is_dir(), "{v}");
     git(Path::new(&g.alpha), &["rev-parse", "-q", "--verify", "refs/heads/other"]);
+    assert_eq!(removal_events(&g), ["removal_asked", "removal_approved"]);
+    // It ran as the client, through the row it always took.
+    assert!(g.audited("remove_place").iter().any(|r| r["outcome"] == json!("ok")));
+}
+
+fn mcp_events(g: &Rig) -> Vec<Value> {
+    let log = std::fs::read_to_string(g.dir.join("cfg/audit.jsonl")).unwrap();
+    log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["kind"] == "mcp").map(|v| v["detail"].clone()).collect()
+}
+
+/// What the log says of removals, each naming its app and its target.
+fn removal_events(g: &Rig) -> Vec<String> {
+    let all: Vec<Value> = mcp_events(g).into_iter().filter(|e| e["event"].as_str().unwrap().starts_with("removal_")).collect();
+    assert!(all.iter().all(|e| e["name"] == json!("Duet") && e["client"].is_string() && e["target"].is_string()), "{all:?}");
+    all.iter().map(|e| e["event"].as_str().unwrap().to_string()).collect()
+}
+
+/// The links an agent on this host gets to its own chat name the owner's
+/// private network. A connected app is not offered them, nor answered them.
+#[test]
+fn a_connected_app_is_given_no_chat_link() {
+    let g = rig("no-chat-link");
+    let (id, _) = g.approve(&Capability::ALL, Projects::All);
+    crate::mcp::with_web(|| {
+        let ask = |method: &str, params: Value| match g.host.handle(&id, &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })) {
+            super::Reply::Json(v) => v,
+            _ => panic!("{method}: no answer"),
+        };
+        for (tool, a) in [
+            ("place_status", json!({ "place": "alpha:(main)" })),
+            ("report", json!({ "place": "alpha:(main)", "text": "hi" })),
+            ("overview", json!({})),
+        ] {
+            let v = ask("tools/call", json!({ "name": tool, "arguments": a }));
+            assert_eq!(v["result"]["isError"], json!(false), "{tool}: {v}");
+            assert!(!v.to_string().contains("chat_link") && !v.to_string().contains("example.ts.net"), "{tool}: {v}");
+        }
+        assert!(!ask("tools/list", json!({})).to_string().contains("chat_link"));
+    });
+}
+
+fn remover(g: &Rig, projects: Projects) -> (DeviceId, String) {
+    g.host.connect("Duet", grant(&[R, W], projects), book::Approval::Passkey { removes: true }).unwrap()
+}
+
+/// A removal that is refused, runs out or loses its app removes nothing, and
+/// its app hears which.
+#[test]
+fn a_removal_nobody_said_yes_to_removes_nothing() {
+    let g = rig("rm-no");
+    let lane = Path::new(&g.alpha).join(".worktrees/lane");
+    let (id, t) = remover(&g, Projects::All);
+    let (_, other) = remover(&g, Projects::only([g.beta.clone()]));
+    let ask = |t: &str, p: &str| g.tool(t, "remove_worktree", json!({ "place": p })).unwrap()["request"].clone();
+    let look = |t: &str, r: &Value| g.tool(t, "removal_status", json!({ "request": r })).unwrap();
+    let says = |v: &Value, s: &str| v["say"].as_str().unwrap().contains(s) && v["waiting"] == json!(false) && v["removed"] == json!(false);
+
+    let q = ask(&t, "alpha:lane");
+    let row = g.host.removals_waiting().remove(0);
+    // Another app sees nothing of it.
+    let theirs = look(&other, &q);
+    assert!(!theirs.to_string().contains("asking the user"), "{theirs}");
+    g.host.removal_decide(row["id"].as_str().unwrap(), "", false).unwrap();
+    assert!(says(&look(&t, &q), "chose to keep it") && lane.exists());
+    assert!(g.host.removal_decide(row["id"].as_str().unwrap(), row["seen"].as_str().unwrap(), true).is_err(), "a no is not turned into a yes");
+
+    // It moved since the owner kept it, so they are asked again.
+    git(&lane, &["commit", "-q", "--allow-empty", "-m", "since"]);
+    let q = ask(&t, "alpha:lane");
+    g.host.age_removals(super::removals::WAIT_FOR);
+    assert!(g.host.removals_waiting().is_empty());
+    assert!(says(&look(&t, &q), "no longer waiting, and nothing was removed") && lane.exists());
+
+    // The host turned it off, or restarted: it knows no such request.
+    let q = ask(&t, "alpha:lane");
+    g.host.drop_removals("Remote MCP was turned off");
+    g.host.shut_removals(false);
+    assert!(says(&look(&t, &q), "no longer waiting, and nothing was removed"));
+    // Made again under the same name it is another place, and gone it is gone.
+    let past = json!(q.as_str().unwrap().replace("/alpha:lane/", "/alpha:lane/1"));
+    assert!(look(&t, &past)["say"].as_str().unwrap().contains("not there any more"));
+    assert_eq!(look(&t, &past)["removed"], Value::Null);
+    assert!(look(&t, &json!("place/alpha:nowhere/1-x"))["say"].as_str().unwrap().contains("not there any more"));
+    for bad in ["", "x", "a/b", "file//etc/1-x"] {
+        assert!(g.tool(&t, "removal_status", json!({ "request": bad })).is_err(), "{bad}");
+    }
+
+    // What the app lost, it does not get by an old ask.
+    let q = ask(&t, "alpha:lane");
+    ask(&t, "beta:lane");
+    let row = g.host.removals_waiting().remove(0);
+    g.host.narrow(&id, &grant(&[R, W], Projects::only([g.beta.clone()])), true).unwrap();
+    assert!(g.host.removal_decide(row["id"].as_str().unwrap(), row["seen"].as_str().unwrap(), true).is_err() && lane.exists());
+    assert_eq!(g.host.removals_waiting().len(), 1, "the other project's still waits");
+    assert_eq!(look(&t, &q)["waiting"], json!(false));
+    g.host.narrow(&id, &grant(&[R, W], Projects::All), false).unwrap();
+    assert!(g.host.removals_waiting().is_empty());
+    let (id, t) = remover(&g, Projects::All);
+    ask(&t, "alpha:lane");
+    g.host.disconnect(&id).unwrap();
+    assert!(g.host.removals_waiting().is_empty() && lane.exists());
+    let e = removal_events(&g);
+    assert_eq!((e.iter().filter(|e| *e == "removal_asked").count(), e.iter().filter(|e| *e == "removal_refused").count(), e.iter().filter(|e| *e == "removal_expired").count(), e.len()), (6, 1, 5, 12), "{e:?}");
+}
+
+/// Neither a paired phone nor a connected app answers for the owner, and no
+/// tool is named for it.
+#[test]
+fn only_the_console_answers_a_removal() {
+    use crate::serve::dispatch::{call, row, Args, Exposure, CLIENT_ROWS};
+    let g = rig("rm-who");
+    let (id, t) = remover(&g, Projects::All);
+    g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap();
+    let r = g.host.removals_waiting().remove(0);
+    let args = Args(json!({ "id": r["id"], "seen": r["seen"], "yes": true }).as_object().unwrap().clone());
+    const ROW: &str = "remote_mcp_removal_decide";
+    assert!(row(ROW).unwrap().exposure == Exposure::HostConsole && !CLIENT_ROWS.iter().any(|(n, _)| *n == ROW));
+    let caller = worktrees_core::authz::Caller::paired(worktrees_core::authz::PrincipalId::owner(), id);
+    let mut cx = g.host.clients.call_without_socket(&g.host.ctx, &caller, g.host.book.clone());
+    for client in [true, false] {
+        cx.client = client;
+        assert_eq!(call(&cx, ROW, &args).err(), Some(json!("console-only")));
+    }
+    assert!(crate::serve::web::needs_stepup(ROW), "from a browser it takes the passkey again");
+    let every = tools::every().into_iter().chain(crate::mcp::every_tool());
+    assert!(every.into_iter().all(|t| !t.to_string().contains("removal_decide")));
+    assert_eq!(g.host.removals_waiting().len(), 1);
+}
+
+#[test]
+fn an_app_has_only_so_many_removals_waiting() {
+    let g = rig("rm-many");
+    let (_, t) = remover(&g, Projects::All);
+    let max = super::removals::WAITING_MAX;
+    for i in 0..=max {
+        git(Path::new(&g.alpha), &["worktree", "add", "-q", &format!(".worktrees/l{i}"), "-b", &format!("l{i}")]);
+        let r = g.tool(&t, "remove_worktree", json!({ "place": format!("alpha:l{i}") }));
+        assert_eq!(r.is_ok(), i < max, "{i}: {r:?}");
+    }
+}
+
+/// What auto-clean reads, scripted.
+#[derive(Clone, Default)]
+struct Script(Arc<Facts>);
+
+#[derive(Default)]
+struct Facts {
+    prs: std::sync::Mutex<Option<worktrees_core::github::Snapshot>>,
+    agent: std::sync::Mutex<Option<worktrees_core::activity::State>>,
+    draft: std::sync::atomic::AtomicBool,
+}
+
+impl worktrees_api::autoclean::Reader for Script {
+    fn prs(&self, _: &str, _: &str) -> Option<(String, worktrees_core::github::Snapshot)> {
+        self.0.prs.lock().unwrap().clone().map(|s| ("o".into(), s))
+    }
+    fn agent(&self, _: &worktrees_core::Project, _: &str, _: &str) -> worktrees_core::activity::State {
+        self.0.agent.lock().unwrap().unwrap_or(worktrees_core::activity::State::Idle)
+    }
+    fn draft(&self, _: &str) -> bool {
+        self.0.draft.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn terminals(&self, _: &Ctx, _: &str, _: &str) -> usize {
+        0
+    }
+}
+
+/// A lane whose pull request merged goes without a question, by auto-clean's
+/// rule: with the beta off, which this does not turn on. Short of any part of
+/// that rule it waits for the owner.
+#[test]
+fn a_finished_lane_goes_without_a_question() {
+    use worktrees_core::activity::State;
+    use worktrees_core::github::{PrRef, RepoRef, Snapshot};
+    if in_child("a_finished_lane_goes_without_a_question").is_none() {
+        return;
+    }
+    let g = rig("rm-done");
+    let script = Script::default();
+    let facts = script.0.clone();
+    assert!(g.host.cleaner.set(Box::new(script)).is_ok());
+    let ui = g.dir.join("cfg/ui-state.json");
+    std::fs::write(&ui, r#"{"theme":"x"}"#).unwrap();
+    let (_, t) = remover(&g, Projects::All);
+    let lane = Path::new(&g.alpha).join(".worktrees/lane");
+    std::fs::create_dir_all(lane.join(".planning")).unwrap();
+    std::fs::write(Path::new(&g.alpha).join(".git/info/exclude"), ".planning/\n.env\n").unwrap();
+    std::fs::write(lane.join(".planning/task_plan.md"), "plan").unwrap();
+    std::fs::write(lane.join(".env"), "KEY=1").unwrap();
+    git(&lane, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    let tip = worktrees_core::autoclean::tip_of(&lane.to_string_lossy()).unwrap();
+    let merged = |head: &str| {
+        let at = Some("2099-01-01T00:00:00Z".to_string());
+        let pr = PrRef {
+            number: 12, title: "x".into(), url: "https://example.invalid/o/alpha/pull/12".into(), state: "MERGED".into(), updated_at: at.clone().unwrap(), merged_at: at.clone(), closed_at: at,
+            head: "lane".into(), head_owner: Some("o".into()), base: "main".into(), author: Some("o".into()), head_oid: Some(head.into()), merge_oid: Some("2".repeat(40)),
+        };
+        Snapshot { repo: RepoRef { host: "github.com".into(), owner: "o".into(), repo: "alpha".into() }, viewer: Some("o".into()), open_total: 0, open: vec![], recent: vec![pr] }
+    };
+    let ask = || g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap();
+    let waits = |why: &str| {
+        let v = ask();
+        let row = g.host.removals_waiting().remove(0);
+        assert!(v["waiting"] == json!(true) && lane.exists() && row["why"].as_str().unwrap().contains(why), "{why}: {v} {row}");
+    };
+    waits("pull requests are not known");
+    *facts.prs.lock().unwrap() = Some(merged(&"3".repeat(40)));
+    waits("did not merge");
+    *facts.prs.lock().unwrap() = Some(merged(&tip));
+    for (state, why) in [(State::Busy, "busy"), (State::Waiting, "waiting on a prompt")] {
+        *facts.agent.lock().unwrap() = Some(state);
+        waits(why);
+    }
+    *facts.agent.lock().unwrap() = None;
+    facts.draft.store(true, std::sync::atomic::Ordering::SeqCst);
+    waits("draft");
+    facts.draft.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    let v = ask();
+    assert_eq!((&v["removed"], &v["waiting"]), (&json!(true), &json!(false)), "{v}");
+    assert!(!lane.exists() && v["say"].as_str().unwrap().contains("PR #12"));
+    // What git ignores goes with it unasked, as auto-clean does, and is named.
+    assert_eq!(v["ignored_files_deleted"], json!(".env"), "{v}");
+    assert!(v["say"].as_str().unwrap().contains("Files git ignores were deleted"), "{v}");
+    git(Path::new(&g.alpha), &["rev-parse", "-q", "--verify", "refs/heads/lane"]);
+    assert_eq!(std::fs::read_to_string(&ui).unwrap(), r#"{"theme":"x"}"#, "the beta is as it was");
+    let log = worktrees_core::messages::dir(&Path::new(&g.alpha).join(".git"));
+    let told = std::fs::read_dir(&log).unwrap().flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect::<String>();
+    assert!(told.contains("The connected app") && told.contains("Duet") && !told.contains("beta"), "{told}");
+    let done: Vec<Value> = mcp_events(&g).into_iter().filter(|e| e["event"] == "removal_finished_lane").collect();
+    assert_eq!((done.len(), &done[0]["pr"], &done[0]["target"]), (1, &json!(12), &json!("alpha:lane")));
+}
+
+/// A place with no branch whose commits nothing else has is not removed: they
+/// would be gone with it. The act itself refuses it too.
+#[test]
+fn commits_only_a_place_holds_are_not_removed_with_it() {
+    if in_child("commits_only_a_place_holds_are_not_removed_with_it").is_none() {
+        return;
+    }
+    let g = rig("rm-loose");
+    let (_, t) = remover(&g, Projects::All);
+    let lane = Path::new(&g.alpha).join(".worktrees/loose");
+    git(Path::new(&g.alpha), &["worktree", "add", "-q", "--detach", ".worktrees/loose"]);
+    let ask = || g.tool(&t, "remove_worktree", json!({ "place": "alpha:loose" }));
+    let press = || {
+        let r = g.host.removals_waiting().remove(0);
+        g.host.removal_decide(r["id"].as_str().unwrap(), r["seen"].as_str().unwrap(), true)
+    };
+    // One whose commit a branch has may go, if the owner says so.
+    assert_eq!(ask().unwrap()["waiting"], json!(true));
+    git(&lane, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    // Shown as it is now, with the reason: there is nothing to press Remove for.
+    let e = press().unwrap_err();
+    assert!(e.contains("1 commit") && !e.contains("press Remove") && lane.exists(), "{e}");
+    assert_eq!(g.host.removals_waiting()[0]["unheld"], json!(1));
+    assert!(press().unwrap_err().contains("1 commit") && lane.exists());
+    let e = ask().unwrap_err();
+    assert!(e.contains("1 commit") && e.contains("branch"), "{e}");
+    assert!(g.host.removals_waiting().is_empty());
+    git(&lane, &["branch", "kept"]);
+    ask().unwrap();
+    press().unwrap();
+    assert!(!lane.exists());
+}
+
+/// One that breaks partway, or that Remote MCP is turned off under, ends all
+/// the same: nothing is left "being removed", nor comes back to wait.
+#[test]
+fn a_press_that_breaks_partway_ends() {
+    let g = rig("rm-panic");
+    let (_, t) = remover(&g, Projects::All);
+    let lane = Path::new(&g.alpha).join(".worktrees/lane");
+    let press = |then: super::removals::Meanwhile| {
+        let q = g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap()["request"].clone();
+        *g.host.removals.meanwhile.lock().unwrap() = Some(then);
+        let r = g.host.removals_waiting().remove(0);
+        let e = g.host.removal_decide(r["id"].as_str().unwrap(), r["seen"].as_str().unwrap(), true).unwrap_err();
+        (e, g.tool(&t, "removal_status", json!({ "request": q })).unwrap())
+    };
+    let (e, v) = press(Box::new(|_| panic!("made up")));
+    assert!(e.contains("partway") && !e.contains("made up"), "{e}");
+    assert!(v["removed"].is_null() && v["waiting"] == json!(false) && v["say"].as_str().unwrap().contains("Look"), "{v}");
+    assert_eq!(mcp_events(&g).last().unwrap()["event"], json!("removal_failed"));
+
+    // A Keep that breaks is a Keep.
+    let q = g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap()["request"].clone();
+    *g.host.removals.meanwhile.lock().unwrap() = Some(Box::new(|_| panic!("made up")));
+    let e = g.host.removal_decide(q.as_str().unwrap(), "", false).unwrap_err();
+    assert!(e.contains("Nothing was removed"), "{e}");
+    let v = g.tool(&t, "removal_status", json!({ "request": q })).unwrap();
+    assert!(v["removed"] == json!(false) && v["say"].as_str().unwrap().contains("chose to keep it"), "{v}");
+    assert_eq!(g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap()["waiting"], json!(false));
+    git(&lane, &["commit", "-q", "--allow-empty", "-m", "since"]);
+
+    let at = lane.clone();
+    let (e, v) = press(Box::new(move |h| {
+        h.drop_removals("Remote MCP was turned off");
+        git(&at, &["commit", "-q", "--allow-empty", "-m", "meanwhile"]);
+    }));
+    assert!(e.contains("turned off") && v["waiting"] == json!(false), "{e} {v}");
+    assert!(g.host.removals_waiting().is_empty() && lane.exists());
+}
+
+/// Kept, it is not asked about again while it is as it was.
+#[test]
+fn what_the_owner_kept_is_not_asked_again_until_it_changes() {
+    let g = rig("rm-kept");
+    let (_, t) = remover(&g, Projects::All);
+    let (_, other) = remover(&g, Projects::All);
+    let lane = Path::new(&g.alpha).join(".worktrees/lane");
+    let ask = |t: &str| g.tool(t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap();
+    let waits = || g.host.removals_waiting().len();
+    let keep = || {
+        let r = g.host.removals_waiting().remove(0);
+        g.host.removal_decide(r["id"].as_str().unwrap(), r["seen"].as_str().unwrap(), false).unwrap();
+    };
+    ask(&t);
+    keep();
+    let v = ask(&t);
+    assert!(v["waiting"] == json!(false) && v["removed"] == json!(false) && v["say"].as_str().unwrap().contains("chose to keep it"), "{v}");
+    assert!(v["say"].as_str().unwrap().contains("remove it themselves"), "{v}");
+    // Another branch at the same commit is the same work.
+    git(&lane, &["switch", "-q", "-c", "renamed"]);
+    assert_eq!(ask(&t)["waiting"], json!(false));
+    assert_eq!((waits(), removal_events(&g).len()), (0, 2));
+    // It was that app's question.
+    assert_eq!(ask(&other)["waiting"], json!(true));
+    keep();
+    git(&lane, &["commit", "-q", "--allow-empty", "-m", "more"]);
+    assert_eq!(ask(&t)["waiting"], json!(true));
+    keep();
+    assert_eq!((ask(&t)["waiting"].clone(), waits()), (json!(false), 0));
+    g.host.age_removals(super::removals::WAIT_FOR);
+    assert_eq!(ask(&t)["waiting"], json!(true), "a day later it may ask");
+}
+
+/// What an app can change itself, an idea's text or a workspace's record, does
+/// not let it ask again. The owner can.
+#[test]
+fn an_app_cannot_write_its_way_past_a_keep() {
+    if in_child("an_app_cannot_write_its_way_past_a_keep").is_none() {
+        return;
+    }
+    let g = rig("rm-kept-write");
+    betas(&g, true);
+    let (_, t) = remover(&g, Projects::All);
+    let go = |n: &str, a: Value| g.tool(&t, n, a).unwrap_or_else(|e| panic!("{n}: {e}"));
+    let keep = || {
+        let r = g.host.removals_waiting().remove(0);
+        g.host.removal_decide(r["id"].as_str().unwrap(), "", false).unwrap();
+    };
+    let idea = go("idea_create", json!({ "title": "Seabirds", "text": "x" }))["idea"].clone();
+    let w = workspace(&g, "Work", &[&g.alpha]);
+    for (tool, a, write, b) in [
+        ("idea_remove", json!({ "idea": idea }), "idea_write", json!({ "idea": idea, "append": "More." })),
+        ("workspace_remove", json!({ "workspace": w }), "edit_workspace", json!({ "workspace": w, "name": "Junk" })),
+    ] {
+        assert_eq!(go(tool, a.clone())["waiting"], json!(true));
+        keep();
+        go(write, b);
+        assert_eq!(go(tool, a.clone())["waiting"], json!(false), "{tool}");
+        let row = g.host.removals_kept();
+        assert_eq!((row.len(), &row[0]["app"]), (1, &json!("Duet")), "{row:?}");
+        g.host.removal_unkeep(row[0]["id"].as_str().unwrap()).unwrap();
+        assert!(g.host.removals_kept().is_empty() && g.host.removal_unkeep(row[0]["id"].as_str().unwrap()).is_err());
+        assert_eq!(go(tool, a)["waiting"], json!(true), "{tool}");
+        keep();
+        let row = g.host.removals_kept().remove(0);
+        g.host.removal_unkeep(row["id"].as_str().unwrap()).unwrap();
+    }
+}
+
+/// The names the owner reads: a title of any length, and a workspace under the
+/// name they know when an app gave it another.
+#[test]
+fn a_removal_is_shown_under_a_name_the_owner_knows() {
+    if in_child("a_removal_is_shown_under_a_name_the_owner_knows").is_none() {
+        return;
+    }
+    let g = rig("rm-names");
+    betas(&g, true);
+    let (_, t) = remover(&g, Projects::All);
+    let go = |n: &str, a: Value| g.tool(&t, n, a).unwrap_or_else(|e| panic!("{n}: {e}"));
+    let idea = go("idea_create", json!({ "title": "long ".repeat(100), "text": "x" }))["idea"].clone();
+    go("idea_remove", json!({ "idea": idea }));
+    let name = g.host.removals_waiting()[0]["name"].as_str().unwrap().to_string();
+    assert!(name.starts_with("long long") && name.chars().count() <= 121, "{name}");
+    let r = g.host.removals_waiting().remove(0);
+    g.host.removal_decide(r["id"].as_str().unwrap(), "", false).unwrap();
+
+    let w = workspace(&g, "Client work", &[&g.alpha]);
+    let was = || {
+        go("workspace_remove", json!({ "workspace": w }));
+        let r = g.host.removals_waiting().remove(0);
+        (r["name"].as_str().unwrap().to_string(), r["was"].clone(), r["projects"].clone())
+    };
+    assert_eq!(was(), ("Client work".into(), Value::Null, json!(["alpha"])));
+    for n in ["Old", "Old junk"] {
+        go("edit_workspace", json!({ "workspace": w, "name": n }));
+    }
+    assert_eq!(was(), ("Old junk".into(), json!("Client work"), json!(["alpha"])));
+    go("edit_workspace", json!({ "workspace": w, "name": "Client work" }));
+    assert_eq!(was().1, Value::Null);
+    go("edit_workspace", json!({ "workspace": w, "name": "Old" }));
+    worktrees_core::workspaces::rename_at(g.host.ctx.workspaces_file(), &w, "Mine").unwrap();
+    assert_eq!((was().0, was().1), ("Mine".into(), Value::Null), "a name the owner gave is theirs");
 }
 
 /// The Workspace chats and Ideas betas on or off, as Settings writes them.
@@ -916,7 +1357,7 @@ fn a_client_organizes_workspaces_ideas_and_plans() {
     assert_eq!(go("ideas_list", json!({ "find": "seab" })).unwrap()["ideas"][0]["id"], id);
     let old = go("idea_read", json!({ "idea": id, "history": true })).unwrap();
     assert!(old["versions"].as_array().unwrap().len() >= 3, "{old}");
-    for (tool, a) in [("ideas_list", json!({})), ("idea_read", json!({ "idea": id })), ("idea_create", json!({ "title": "x" })), ("idea_write", json!({ "idea": id, "append": "x" })), ("idea_remove", json!({ "idea": id, "confirm": true })), ("start_chat", json!({ "idea": id }))] {
+    for (tool, a) in [("ideas_list", json!({})), ("idea_read", json!({ "idea": id })), ("idea_create", json!({ "title": "x" })), ("idea_write", json!({ "idea": id, "append": "x" })), ("idea_remove", json!({ "idea": id })), ("start_chat", json!({ "idea": id }))] {
         assert!(g.tool(&few, tool, a).unwrap_err().contains("every project"), "{tool}");
     }
 
@@ -996,15 +1437,26 @@ fn a_client_organizes_workspaces_ideas_and_plans() {
     assert!(go("read_memory", json!({ "workspace": "Work", "path": "../../workspaces.json" })).is_err());
     assert!(go("read_memory", json!({ "workspace": "Work", "history": true })).unwrap()["changes"].is_array());
 
-    // Gone only with a yes. What they grouped stays.
-    assert!(go("idea_remove", json!({ "idea": id, "confirm": false })).unwrap_err().contains("confirm") && read()["title"] == json!("Seabirds"));
-    assert!(go("workspace_remove", json!({ "workspace": "Work", "confirm": false })).unwrap_err().contains("confirm"));
-    go("idea_remove", json!({ "idea": id, "confirm": true })).unwrap();
+    // Gone only when the owner says so. What they grouped stays.
+    let press = || {
+        let r = g.host.removals_waiting().remove(0);
+        g.host.removal_decide(r["id"].as_str().unwrap(), r["seen"].as_str().unwrap(), true)
+    };
+    let q = go("idea_remove", json!({ "idea": id })).unwrap();
+    assert!(q["waiting"] == json!(true) && read()["title"] == json!("Seabirds"));
+    assert_eq!(g.host.removals_waiting()[0]["name"], json!("Seabirds"));
+    // Written to since it was shown, it is shown again.
+    go("idea_write", json!({ "idea": id, "append": "More." })).unwrap();
+    assert!(press().unwrap_err().contains("it changed") && read()["title"] == json!("Seabirds"));
+    press().unwrap();
     assert!(go("idea_read", json!({ "idea": id })).is_err());
+    assert_eq!(go("removal_status", json!({ "request": q["request"] })).unwrap()["removed"], json!(true));
     let v = go("idea_read", json!({ "idea": id, "history": true })).unwrap()["versions"][0]["version"].clone();
     go("idea_write", json!({ "idea": id, "restore": v })).unwrap();
     assert_eq!(read()["title"], json!("Seabirds"));
-    go("workspace_remove", json!({ "workspace": "Work", "confirm": true })).unwrap();
+    go("workspace_remove", json!({ "workspace": "Work" })).unwrap();
+    assert_eq!(go("list_workspaces", json!({})).unwrap()["workspaces"].as_array().unwrap().len(), 1);
+    press().unwrap();
     assert_eq!(go("list_workspaces", json!({})).unwrap()["workspaces"], json!([]));
     assert_eq!(up().len(), before, "its chats ended, and the lane did not: {:?}", up());
     assert!(Path::new(&g.alpha).join("src/a.txt").exists());
@@ -1018,7 +1470,7 @@ fn a_client_organizes_workspaces_ideas_and_plans() {
     // Not let remove, it is offered none of the three.
     let (_, keeps) = g.approve(&caps, Projects::All);
     let has = |t: &str| g.rpc(t, "tools/list", json!({}))["result"]["tools"].to_string();
-    for tool in ["idea_remove", "workspace_remove", "remove_worktree"] {
+    for tool in ["idea_remove", "workspace_remove", "remove_worktree", "removal_status"] {
         assert!(!has(&keeps).contains(tool) && has(&t).contains(tool), "{tool}");
     }
 }

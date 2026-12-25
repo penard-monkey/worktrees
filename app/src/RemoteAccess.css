@@ -187,3 +187,6 @@
 .ra-guest-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); color: var(--txt-hi); }
 .ra-guest-acts { margin-left: auto; display: flex; gap: var(--s1); }
 .ra-guest-devs { list-style: none; margin: var(--s1) 0 0; padding: 0 0 0 var(--s4); }
+
+/* the code a Claude app has to say (RemoteMcpPanel) */
+.mcp-code { font-family: var(--font-mono); font-size: 1.75rem; letter-spacing: 0.12em; color: var(--txt-hi); font-variant-numeric: tabular-nums; }

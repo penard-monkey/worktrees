@@ -411,6 +411,13 @@ fn print_mcp_status(st: &Value) {
         println!("  letting in {} for {} s more: add the address above in Claude, then approve with your passkey", d["name"].as_str().unwrap_or("?"), d["ends_in"]);
         lines(d);
     }
+    // Not the code itself: an agent may be reading this.
+    for w in st["waiting"].as_array().into_iter().flatten() {
+        println!("  {} waits for its code: it is in the app, Settings → Remote → Remote MCP", w["name"].as_str().unwrap_or("?"));
+    }
+    if let Some(n) = st["removals"].as_array().map(Vec::len).filter(|n| *n > 0) {
+        println!("  {n} removal{} asked for by a Claude app wait{} for you in the app, Settings → Remote → Remote MCP", if n == 1 { "" } else { "s" }, if n == 1 { "s" } else { "" });
+    }
     for c in st["clients"].as_array().into_iter().flatten() {
         let (s, out) = (|k: &str| c[k].as_str().unwrap_or("?"), if c["signed_in"] == json!(true) { "" } else { " — signed out; connect it again with --as" });
         println!("  {}  {}  {}{out}", s("id"), s("name"), s("address"));

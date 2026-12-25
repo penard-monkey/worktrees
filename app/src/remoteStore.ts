@@ -185,13 +185,13 @@ export function watchRemote(): () => void {
 
 // ── Settings, from outside App ───────────────────────────────────────────────
 
-let opener: ((cat: "remote" | "devices") => void) | null = null;
+let opener: ((cat: "remote" | "devices", focus?: string) => void) | null = null;
 
 /** App hands over how it opens Settings at a category; a notice uses it. */
-export function setSettingsOpener(f: ((cat: "remote" | "devices") => void) | null): void {
+export function setSettingsOpener(f: ((cat: "remote" | "devices", focus?: string) => void) | null): void {
   opener = f;
 }
 
-export function openRemoteSettings(cat: "remote" | "devices"): void {
-  opener?.(cat);
+export function openRemoteSettings(cat: "remote" | "devices", focus?: string): void {
+  opener?.(cat, focus);
 }
