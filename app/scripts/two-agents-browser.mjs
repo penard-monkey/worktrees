@@ -83,6 +83,100 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       check((await acts(page)).join() === "open_place:messaging:codex", `${name}: the person's own click still does`);
       await page.context().close();
     }
+
+    // ── the chat is one agent's ──
+    const open = async (query) => {
+      const page = await fresh({ default_provider: "kimi", restore_last: false });
+      await page.goto(`${base}/?web&live=messaging:claude+codex&activity=3${query}${LINK}`);
+      await page.locator('[data-testid="chat-list"]').waitFor();
+      await page.waitForTimeout(900);
+      return page;
+    };
+    {
+      const page = await open("&waits=codex");
+      const names = await page.evaluate(() => [...document.querySelectorAll("[data-testid^=chat-prompt]")].map((e) => e.dataset.testid));
+      check(names.length === 0, `${name}: Codex's prompt is not drawn in Claude's chat (${names})`);
+      check(/^Codex is also waiting for you\.$/.test(await line(page)), `${name}: …and the chat says that Codex waits (${await line(page)})`);
+      const asked = (await calls(page, /^agent_prompt$/)).map(([, a]) => a.session);
+      check(asked.length > 0 && asked.every((s) => s && !/~agent~/.test(s)), `${name}: …having asked for Claude's own (${[...new Set(asked)]})`);
+      if (shots) await page.screenshot({ path: `${shots}/two-waits-${name}.png` });
+      await page.locator('[data-testid="chat"] textarea').first().fill("half a line");
+      await at(page, "show-agent-codex").click();
+      await page.waitForTimeout(700);
+      const n = await page.locator("[data-testid^=chat-prompt]").count();
+      check(n > 0 && /Codex/.test(await shows(page)), `${name}: Show Codex shows its prompt, in its chat (${n}, ${await shows(page)})`);
+      if (shots) await page.screenshot({ path: `${shots}/two-codex-${name}.png` });
+      await at(page, "chat-choice-1").click();
+      await at(page, "chat-send-answer").click();
+      await page.waitForTimeout(600);
+      const ans = (await calls(page, /^agent_answer/)).map(([c, a]) => `${c}:${a.session}`);
+      check(ans.length === 1 && /~agent~codex$/.test(ans[0]), `${name}: …and the answer names Codex (${ans})`);
+      await at(page, "show-agent-claude").click();
+      await page.waitForTimeout(500);
+      check((await page.locator("[data-testid^=chat-prompt]").count()) === 0 && (await page.locator('[data-testid="chat"] textarea').first().inputValue()) === "half a line", `${name}: back on Claude: no prompt, and what was typed is still in the box`);
+      await page.context().close();
+    }
+    // Ticked boxes, their free-text box, a choice with a note, and a click in
+    // Claude's own chat while Codex waits.
+    for (const [variant, act] of [
+      ["multi", async (p) => { await at(p, "chat-box-1").check(); await at(p, "chat-box-4").fill("Capers").catch(() => {}); await at(p, "chat-send-many").click(); }],
+      ["permission", async (p) => { await at(p, "chat-choice-1").click(); await at(p, "chat-send-answer").click(); }],
+    ]) {
+      const page = await open(`&waits=codex&agentprompt=${variant}`);
+      check((await page.locator("[data-testid^=chat-prompt]").count()) === 0, `${name}: ${variant}: not in Claude's chat`);
+      await at(page, "show-agent-codex").click();
+      await act(page);
+      await page.waitForTimeout(700);
+      const did = await calls(page, /^agent_(prompt|answer)/);
+      const after = did.slice(did.findIndex(([, a]) => /~agent~codex$/.test(a.session ?? "")));
+      check(did.some(([c]) => /answer/.test(c)) && after.every(([, a]) => /~agent~codex$/.test(a.session ?? "")), `${name}: ${variant}: every read and answer names Codex (${after.map(([c]) => c)})`);
+      await page.context().close();
+    }
+    {
+      // A host from before `session` answers for the place's first waiting agent.
+      const page = await fresh({ default_provider: "kimi", restore_last: false });
+      await page.addInitScript(() => {
+        const d = Object.getOwnPropertyDescriptor(window, "__TAURI_INTERNALS__");
+        Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, get: d.get, set: (v) => { const was = v.invoke; v.invoke = (c, a, ...r) => was(c, /^agent_(prompt|answer|interrupt)/.test(c) ? { ...a, session: undefined } : a, ...r); d.set(v); } });
+      });
+      await page.goto(`${base}/?web&live=messaging:claude+codex&activity=3&waits=codex${LINK}`);
+      await page.locator('[data-testid="chat-list"]').waitFor();
+      await page.waitForTimeout(900);
+      check((await page.locator("[data-testid^=chat-prompt]").count()) === 0, `${name}: nor when an older host answers with it`);
+      await page.context().close();
+    }
+    {
+      const page = await fresh({ default_provider: "kimi", restore_last: false });
+      await page.goto(`${base}/?web&live=messaging:claude+codex&agentprompt=off&activity=1${LINK}`);
+      const stop = at(page, "chat-stop");
+      await stop.waitFor();
+      await stop.click();
+      await page.waitForTimeout(400);
+      const s = (await calls(page, /^agent_interrupt$/)).map(([, a]) => a.session);
+      check(s.length === 1 && !!s[0] && !/~agent~/.test(s[0]), `${name}: Stop names the agent it is under (${s})`);
+      await page.context().close();
+    }
+
+    // ── the link's line does not move what is read ──
+    {
+      const page = await open("&agentprompt=off&turns=long");
+      const pos = () => page.evaluate(() => { const s = document.querySelector(".chat-scroll"); return { top: s.scrollTop, end: s.scrollHeight - s.clientHeight - s.scrollTop, tall: s.scrollHeight - s.clientHeight }; });
+      const a = await pos();
+      check(a.tall > 100 && a.end < 2, `${name}: with the link's line above it the chat is at its newest (${JSON.stringify(a)})`);
+      await at(page, "link-said-dismiss").click();
+      await page.waitForTimeout(300);
+      const b = await pos();
+      check(b.end < 2, `${name}: …and still is once the line is closed (${JSON.stringify(b)})`);
+      await page.context().close();
+      const up = await open("&agentprompt=off&turns=long");
+      await up.evaluate(() => { document.querySelector(".chat-scroll").scrollTop = 40; });
+      await up.waitForTimeout(200);
+      await at(up, "link-said-dismiss").click();
+      await up.waitForTimeout(300);
+      const c = await up.evaluate(() => document.querySelector(".chat-scroll").scrollTop);
+      check(Math.abs(c - 40) < 2, `${name}: a reader who scrolled up stays there (${c})`);
+      await up.context().close();
+    }
   } catch (e) { check(false, `${name}: the drive ended early: ${String(e).slice(0, 500)}`); } finally { await browser.close(); }
 }
 console.log(failures ? `\ntwo-agents-browser: ${failures} failure(s)` : "\ntwo-agents-browser: all good");

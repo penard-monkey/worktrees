@@ -15,7 +15,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   activityMoved, boxesOf, bytes, callFetches, callKeys, callsSay, callsWords, cardDigits, cardKey, cardTakesFocus, choiceOpen, choiceWay, clockMs, clockOf,
-  blockedWords, dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, startingUp, waitingOnUnreadScreen,
+  blockedWords, dayLabel, draftIsOwnSend, draftProblem, fieldWords, foldCalls, itemsOf, keyFocusOf, lineDiff, loadPrompt, loadTurns, noSessionYet, permissionAnswerWords, rereadTurns, showSession, startingUp, waitingOnUnreadScreen,
   isContinue, promptBody, questionAnswerWords, selectChoice, sendAnswer, sendDraft, sendMany, setAnswerText, setBoxText, setDraft,
   putBackStopped, sendRulesFor, showFull, splitAtRule, stopTurn, ticksOf, toggleCall, toggleTick, tookReference, turnsUnsupported, underRoot, useChat, whyUnsaid,
   withQuote, type AskedStep, type CallRead, type FullRead, type Item, type PromptChoice, type PromptDetail, type ReadablePrompt, type Target, type ToolCall,
@@ -166,6 +166,8 @@ export function ChatPane(props: ChatPaneProps) {
   const busy = activity === "busy" && !v.stopped;
   const working = busy && !prompt;
 
+  // Before the paint: the other agent's turns and prompt are never drawn as this one's.
+  useLayoutEffect(() => { if (!desk) showSession(path, session); }, [desk, path, session]);
   // Live: on open, and on every change of this place's state or its finish.
   const liveKey = `${session}|${activity}|${props.doneAt}`;
   useEffect(() => {
