@@ -82,7 +82,7 @@ const UPDATE = lines.slice(from, to + 1).join("\n");
 const uSrc = `
 type DockPatch = any; type PlacePanels = any; type Settings = any;
 export function build(env: any) {
-  const { useCallback, setSettings, selRef, wsDockRef, WORKSPACE_SCOPE, hydrated, preHydration, panelsFor, placeKey, workspaceTerminalSelected, applySettings, saveSettings } = env;
+  const { isPhone, phonePanelRef, setPhonePanel, settingsRef, useCallback, setSettings, selRef, wsDockRef, WORKSPACE_SCOPE, hydrated, preHydration, panelsFor, placeKey, workspaceTerminalSelected, applySettings, saveSettings } = env;
 ${UPDATE}
   return updatePanels;
 }`;
@@ -90,8 +90,12 @@ const { build } = await import("data:text/javascript;base64," + Buffer.from(
   (await transformWithEsbuild(uSrc, "updatePanels.ts", { loader: "ts", format: "esm" })).code).toString("base64"));
 /** A one-place App: `state` is `settings`, `sel` is the selected place —
  *  or, with `slug` null, no place and workspace `ws`'s view (wsdock.ts). */
-function world(state, slug, isHydrated = true, ws = null) {
+function world(state, slug, isHydrated = true, ws = null, phone = false) {
   const w = {
+    isPhone: () => phone,
+    phonePanelRef: { current: null },
+    setPhonePanel: (t) => { w.phonePanelRef.current = t; },
+    settingsRef: { get current() { return w.state; } },
     state, saved: null,
     useCallback: (f) => f,
     setSettings: (fn) => { w.state = fn(w.state); },
@@ -112,6 +116,21 @@ function world(state, slug, isHydrated = true, ws = null) {
 const A = "/r|a", B = "/r|b", C = "/r|c", BAD = "/r|bad", NUM = "/r|num", BARE = "/r|bare";
 const flat = (s) => { const { place_panels: _p, ...rest } = s; return rest; };
 const settled = () => new Promise((r) => setTimeout(r, 400)); // saveSettings debounces 250 ms
+
+// ── phone: which panel is up is the page's own, never the stored settings ──
+{
+  const w = world({ ...S.DEFAULTS, dock_open: false, dock_tab: "plan" }, "a", true, null, true);
+  const before = JSON.stringify(w.state);
+  w.update({ dock_open: true, dock_tab: "files" });
+  eq("phone: opening Files is local", [w.phonePanelRef.current, JSON.stringify(w.state) === before, w.saved], ["files", true, null]);
+  w.update((cur) => ({ dock_open: !cur.dock_open }));
+  eq("phone: a toggle reads what is up, and closes it", [w.phonePanelRef.current, w.saved], [null, null]);
+  w.update({ dock_tab: "docs" });
+  eq("phone: a tab picked with nothing up opens nothing", [w.phonePanelRef.current, w.saved], [null, null]);
+  w.update({ files_md_zoom: 1.5, dock_open: true });
+  const p = w.state.place_panels?.[A];
+  eq("phone: what is not the dock is still kept, for the place", [p?.files_md_zoom, p?.dock_open, w.state.dock_open], [1.5, false, false]);
+}
 
 // ── 0. default and one-time upgrade; explicit off remains the user's call ──
 eq("new installs default Chat view on", S.DEFAULTS.chat_view, true);
@@ -261,7 +280,7 @@ eq("with neither a place nor a workspace, no record is made", none.state.place_p
 const chatOn = [...app.matchAll(/const chatOn = ([^;\n]+);/g)];
 eq("one `const chatOn =` in App.tsx", chatOn.length, 1);
 ok("chatOn waits for hydration, then reads chat_view, then a followed chat link or the place's own view",
-  chatOn.length === 1 && /^settingsReady && settings\.chat_view && \(linkedChat === viewKey \|\| agentViewFor\(settings, viewKey, provider\) === "chat"\)$/.test(chatOn[0][1]),
+  chatOn.length === 1 && /^settingsReady && settings\.chat_view && \(linkedChat === viewKey \|\| agentViewFor\(phoneViews \? \{ \.\.\.settings, place_panels: phoneViews \} : settings, viewKey, provider\) === "chat"\)$/.test(chatOn[0][1]),
   `found: ${chatOn[0]?.[1]}`);
 ok("the switch waits for settings hydration",
   app.includes('{settingsReady && settings.chat_view && <AgentViewSwitch chat={chatOn}'));

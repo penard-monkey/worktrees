@@ -460,7 +460,7 @@ export type Settings = {
   // The release tag whose update bubble was closed ("" = none). Per VERSION, so
   // a newer release asks again; the gear's dot is not affected (updatepoll.ts).
   update_dismissed: string;
-  restore_last: boolean; // on launch, SELECT the most recently opened place (selection-only, never enters)
+  restore_last: boolean; // on launch, SELECT the place this window was last on (selection-only, never enters)
   // Reopen the window as it was left: size, position, maximized, fullscreen.
   // Read by the BACKEND at launch (winstate.rs), before this file ever runs, so
   // a change takes effect on the next launch. A missing key means ON there too —
@@ -1008,6 +1008,7 @@ function migrate(s: Settings, from: number, fresh: boolean): boolean {
 }
 
 export async function loadSettings(): Promise<Settings> {
+  watchFile();
   const { settings, save } = await readSettings();
   if (save) saveSettings(settings);
   return settings;
@@ -1020,6 +1021,7 @@ export async function loadSettings(): Promise<Settings> {
 export async function readSettings(): Promise<{ settings: Settings; save: boolean }> {
   try {
     const raw = await invoke<Partial<Settings> | null>("get_settings");
+    const file = copy(raw); // before anything below touches it
     // No blob at all: a fresh install (or a remote window's first visit to
     // this client). Only `migrate`'s rev 5 asks.
     const fresh = raw === null || raw === undefined || typeof raw !== "object" || Object.keys(raw).length === 0;
@@ -1114,27 +1116,121 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     if (s.settings_mode !== "beginner" && s.settings_mode !== "advanced" && s.settings_mode !== "expert") s.settings_mode = "expert";
     s.term_scrollback = clampScrollback(s.term_scrollback);
     if (s.notify_hidden !== "off" && s.notify_hidden !== "waiting" && s.notify_hidden !== "both") s.notify_hidden = DEFAULTS.notify_hidden;
-    return { settings: s, save: needsChatDefaultMigration || !!migratedRevision };
+    const save = needsChatDefaultMigration || !!migratedRevision;
+    disk = file;
+    // What loading made of the file is not a change of the person's, so it never
+    // goes over another window's; a migration is one, and is told from the file.
+    mine = save ? file : copy(s);
+    return { settings: s, save };
   } catch {
+    // The window now draws the defaults, which are no change to anyone's file:
+    // told from an earlier load's settings, the next save would write them over it.
+    mine = copy(DEFAULTS);
+    disk = null;
     return { settings: { ...DEFAULTS }, save: false };
   }
+}
+
+// ── saving ────────────────────────────────────────────────────────────────
+// The Mac app and every browser hold a copy of this file, loaded once, and a
+// save writes the file WHOLE. Written straight from the copy, one that has been
+// open since morning put back everything another had changed since. So a save is
+// a three-way merge done HERE: what this window changed since its last save,
+// laid over the file as it is now. The host only refuses a save made over a file
+// that has moved on (`was`), and the merge is made again over the newer one.
+// settings-merge-check.mjs runs two windows against one file.
+type Blob = Record<string, unknown>;
+const isBlob = (v: unknown): v is Blob => typeof v === "object" && v !== null && !Array.isArray(v);
+/** As the file would hold it: a copy, with no `undefined` in it. */
+const copy = (v: unknown): Blob => { const c: unknown = JSON.parse(JSON.stringify(v ?? {})); return isBlob(c) ? c : {}; };
+/** `theirs` with what changed from `base` to `ours`, records key by key (a
+ *  place's panels are its own), anything else as one value. Every other key of
+ *  `theirs` stays, the ones this build has never heard of included. */
+export function mergeSettings(base: Blob, ours: Blob, theirs: Blob): Blob {
+  const out = { ...theirs };
+  for (const k of new Set([...Object.keys(base), ...Object.keys(ours)])) {
+    const was = base[k], now = ours[k], there = theirs[k];
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    if (!(k in ours)) delete out[k];
+    else out[k] = isBlob(now) && isBlob(there) ? mergeSettings(isBlob(was) ? was : {}, now, there) : now;
+  }
+  return out;
+}
+
+/** The host's refusal: the file is not the one this save was made over. */
+const SETTINGS_CHANGED = "settings-changed";
+const SAVE_TRIES = 5;
+/** This window's settings as of its last load or save: what a change is told by. */
+let mine: Blob = copy(DEFAULTS);
+/** The file as this window last knew it; null when it must be read again. */
+let disk: Blob | null = null;
+let pending: Settings | null = null;
+let saving = false;
+
+async function flush(): Promise<void> {
+  if (saving) return; // the one under way takes `pending` when it is done
+  saving = true;
+  try { await drain(); } finally { saving = false; }
+}
+
+async function drain(): Promise<void> {
+  while (pending) {
+    const s = pending;
+    pending = null;
+    const ours = copy(s);
+    for (let i = 0; i < SAVE_TRIES; i++) {
+      try {
+        // No await before the write while the file is known: a page that is going
+        // away gets one message out, not two (`saveSettingsNow`).
+        if (!disk) disk = copy(await invoke("get_settings"));
+        const next = mergeSettings(mine, ours, disk);
+        // The file has always held every default, and a later build tells an old
+        // install from a new one by that. The default, never this window's own
+        // value: one another window removed would come back.
+        for (const [k, v] of Object.entries(copy(DEFAULTS))) if (!(k in next)) next[k] = v;
+        const was = disk;
+        await invoke("set_settings", { settings: next, was });
+        disk = next;
+        mine = ours;
+        break;
+      } catch (e) {
+        // Anything else is a harness or a lost engine: `mine` has not moved, so
+        // the next save carries this one's changes too.
+        if (!String(e).includes(SETTINGS_CHANGED)) break;
+        disk = null;
+      }
+    }
+  }
+}
+
+/** Know the file again as the window comes back to the front: a save made as the
+ *  page goes away has one try, and one made over an old file is refused. */
+async function refresh(): Promise<void> {
+  const knew = disk;
+  if (!knew || saving) return;
+  try {
+    const now = copy(await invoke("get_settings"));
+    if (disk === knew && !saving) disk = now;
+  } catch { /* the next save asks */ }
+}
+let watching = false;
+function watchFile() {
+  if (watching || typeof window === "undefined") return;
+  watching = true;
+  window.addEventListener("focus", () => void refresh());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(); });
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 export function saveSettings(s: Settings) {
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    invoke("set_settings", { settings: s }).catch(() => {
-      /* harness / offline — ignore */
-    });
-  }, 250);
+  saveTimer = setTimeout(() => { pending = s; void flush(); }, 250);
 }
 
 /** A save that cannot wait out the debounce because the page is going away. */
 export function saveSettingsNow(s: Settings) {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
-  invoke("set_settings", { settings: s }).catch(() => {
-    /* harness / offline — ignore */
-  });
+  pending = s;
+  void flush();
 }

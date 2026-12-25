@@ -36,7 +36,12 @@ pub fn settings_info(ctx: &Ctx) -> Result<SettingsInfo, String> {
     Ok(SettingsInfo { dir: dir.to_string_lossy().into(), file: file.to_string_lossy().into() })
 }
 
+/// One reader or writer of `ui-state.json` at a time: a read in the middle of a
+/// write is half a file, which reads as "nothing stored".
+static UI_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn get_settings(ctx: &Ctx) -> Result<Option<serde_json::Value>, String> {
+    let _held = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let p = ui_state_file(ctx)?;
     match std::fs::read(&p) {
         Ok(b) => Ok(serde_json::from_slice(&b).ok()),
@@ -44,10 +49,47 @@ pub fn get_settings(ctx: &Ctx) -> Result<Option<serde_json::Value>, String> {
     }
 }
 
-pub fn set_settings(ctx: &Ctx, settings: serde_json::Value) -> Result<(), String> {
+/// The file is not the one a save was made over (settings.ts merges and retries).
+pub const ERR_SETTINGS_CHANGED: &str = "settings-changed";
+
+/// Write the frontend's settings, whole, as given. The engine never merges or
+/// edits them. `was` is the file as the caller last read it (`{}` for none): when
+/// another window has saved since, nothing is written and the caller is told.
+/// Without it the write is unconditional, as every client before 2026-12 asked.
+pub fn set_settings(ctx: &Ctx, settings: serde_json::Value, was: Option<serde_json::Value>) -> Result<(), String> {
+    let _held = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let p = ui_state_file(ctx)?;
+    // A file that is missing, cannot be parsed or holds no object has nothing to
+    // lose, and no client can name it back in `was`: refusing would refuse every
+    // save from then on.
+    let held = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).filter(|v| v.is_object());
+    if let (Some(was), Some(held)) = (&was, &held) {
+        if !same_json(was, held) {
+            return Err(ERR_SETTINGS_CHANGED.into());
+        }
+    }
     let json = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-    std::fs::write(p, json).map_err(|e| e.to_string())
+    // Whole or not at all: the wakes and host policy read this file on their own.
+    // Through a link the user keeps it behind, and with the mode it has.
+    let p = std::fs::canonicalize(&p).unwrap_or(p);
+    let mode = std::fs::metadata(&p).ok().map(|m| m.permissions());
+    worktrees_core::fsx::write_atomic(&p, &json, mode).map_err(|e| e.to_string())
+}
+
+/// Equal, whatever the key order. Numbers to a part in a billion: a float can
+/// come back from a round trip through JSON one bit off, and a save must not be
+/// refused over that forever.
+fn same_json(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value::{Array, Number, Object};
+    match (a, b) {
+        (Number(x), Number(y)) => x == y || match (x.as_f64(), y.as_f64()) {
+            (Some(x), Some(y)) => (x - y).abs() <= x.abs().max(y.abs()) * 1e-9,
+            _ => false,
+        },
+        (Array(x), Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_json(x, y)),
+        (Object(x), Object(y)) => x.len() == y.len() && x.iter().all(|(k, x)| y.get(k).is_some_and(|y| same_json(x, y))),
+        _ => a == b,
+    }
 }
 
 pub const LIFECYCLE_LABELS: [&str; 4] = ["closed", "saved", "archived", "abandoned"];

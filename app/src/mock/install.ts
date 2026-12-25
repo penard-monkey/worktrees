@@ -7948,6 +7948,13 @@ Phase 3: Frontend pane and mock harness
       return null;
     }
     case "set_settings":
+      // As serve: a save made over a file that has moved on is refused.
+      if (args.was) {
+        let held: unknown = {};
+        try { held = JSON.parse(sessionStorage.getItem(MOCK_SETTINGS_KEY) ?? "{}"); } catch { /* private mode */ }
+        const keys = (_: string, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+        if (Object.keys(held as object).length && JSON.stringify(held, keys) !== JSON.stringify(args.was, keys)) throw "settings-changed";
+      }
       try { sessionStorage.setItem(MOCK_SETTINGS_KEY, JSON.stringify(args.settings)); } catch { /* private mode */ }
       return null;
 

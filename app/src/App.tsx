@@ -70,6 +70,10 @@ import { fileInfo } from "./filekind";
 
 import { handoffLine, indentOf, laneTree, siblingSlot, subtreeOf as laneSubtree, type LaneItem } from "./lanetree";
 import { canStep as canStepNav, empty as emptyHistory, goTo as goToNav, label as labelNav, locKey, prune as pruneNav, reachable as reachableNav, record as recordNav, whereKey, WS_TAB_LABEL, type History as NavHistory, type Loc, type WsTab } from "./navHistory";
+import { TitleEditor } from "./workbench/BranchControls";
+import { deviceLabel, fromDevice } from "./provenance";
+import { PhoneBar, PhoneHeader, PhoneMore, type MoreItem, type PhoneTab } from "./PhoneShell";
+import { isPhone, keepLane, lastLane, useLongPress, usePhone, usePhonePage } from "./phone";
 import { applySettings, applyZoom, clampDock, clampMdZoom, clampNav, clampZoom, DEFAULTS, fitLayout, loadSettings, lowerFits, NAV_COLUMN_MIN, panelsFor, placeKey, railsMerged, railsWidth, saveSettings, saveSettingsNow, stepMdZoom, stepZoom, upperTab, viewportWidth, withAgentView, type PlacePanels, type Settings, type UpdateInfo } from "./settings";
 import { alphaIndex, dropIntent, landingNote, moveBefore, naturalTop, pointerIndex, predictTier, recentIndex, spliceOrder, TIER_LABEL, type DeclPatch, type Tier, mentionPlan } from "./dnd";
 import { useNavDrag, type DragItem } from "./navdrag";
@@ -3327,12 +3331,17 @@ function App() {
   // writes a choice. Gate the switch on `settingsReady`: before hydration the
   // default is only a guess, and its shallow stash would replace the whole
   // `place_panels` map.
+  // On a phone the view is this page's own: a lane opens on the provider's
+  // default (Chat, for all but pi), whatever the Mac last showed, and Terminal
+  // there does not turn the Mac's chat into a terminal.
+  const [phoneViews, setPhoneViews] = useState<Settings["place_panels"]>({});
   /** The place a chat link opened: its chat shows whatever view the place was
    *  left in, in this window, until its own switch is used. */
   const [linkedChat, setLinkedChat] = useState<string | null>(null);
   const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
     setLinkedChat(null);
-    setSettings((prev) => {
+    if (isPhone()) setPhoneViews((prev) => withAgentView({ ...DEFAULTS, place_panels: prev }, key, on ? "chat" : "terminal", provider).place_panels);
+    else setSettings((prev) => {
       const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
       if (next !== prev && hydrated.current) saveSettings(next);
       return next;
@@ -4629,7 +4638,30 @@ function App() {
    *
    *  Stable (refs only, functional setState) so `toggleDock` can stay
    *  dependency-free for the keydown effect. */
+  // The phone layout (phone.ts). A panel there is the whole page, and which one
+  // is up is this page's own: `dock_open` and `dock_tab` are stored with the
+  // host and the Mac app draws from them, so a phone never writes them.
+  const phone = usePhone();
+  const keyboardUp = usePhonePage(phone);
+  useLongPress(phone);
+  const [phonePanel, setPhonePanelState] = useState<Settings["dock_tab"] | null>(null);
+  const phonePanelRef = useRef(phonePanel);
+  const setPhonePanel = useCallback((tab: Settings["dock_tab"] | null) => { phonePanelRef.current = tab; setPhonePanelState(tab); }, []);
+  const [phoneMore, setPhoneMore] = useState(false);
   const updatePanels = useCallback((patch: DockPatch | ((cur: PlacePanels) => DockPatch), workspace?: { id: string; terminal?: boolean }) => {
+    if (isPhone()) {
+      const up = phonePanelRef.current;
+      const { dock_open, dock_tab, ...kept } = typeof patch === "function"
+        ? patch({ ...panelsFor(settingsRef.current, selRef.current ? placeKey(selRef.current.repo, selRef.current.slug) : null), dock_open: up !== null, ...(up ? { dock_tab: up } : null) })
+        : patch;
+      if (dock_open === false) setPhonePanel(null);
+      else if (dock_open || (dock_tab && up)) setPhonePanel(dock_tab ?? up ?? "files");
+      // Which half of a workspace's dock is up has no other home than its record.
+      if (!workspace && !(dock_tab && !selRef.current && wsDockRef.current)) {
+        if (Object.keys(kept).length === 0) return;
+        patch = kept;
+      } else patch = { ...kept, ...(dock_tab ? { dock_tab } : null) };
+    }
     setSettings((prev) => {
       const s = workspace ? null : selRef.current;
       const wsId = workspace?.id ?? (s ? null : wsDockRef.current);
@@ -4711,7 +4743,8 @@ function App() {
   const wsDockStored = wsOpen ? settings.place_panels?.[wsDockKey(wsOpen)] : undefined;
   const wsTerminalAvailable = remoteHost() === null;
   const wsTerminal = wsTerminalAvailable && workspaceTerminalSelected(wsDockStored);
-  const eff = panelsFor(settings, wsDock ? wsDockKey(wsDock) : selKey);
+  const stored = panelsFor(settings, wsDock ? wsDockKey(wsDock) : selKey);
+  const eff: Settings = phone ? { ...stored, dock_open: phonePanel !== null, dock_tab: phonePanel ?? stored.dock_tab } : stored;
   const [workspaceDockBody, setWorkspaceDockBody] = useState<HTMLDivElement | null>(null);
   // A place left on the Pull requests tab, reopened where there is no such tab
   // (a project not on GitHub, or the feature switched off): fall back to Files,
@@ -5098,15 +5131,19 @@ function App() {
 
   const placeDock = !!selected && !!sel;
   const dockEligible = placeDock || wsDock !== null;
-  const fit = fitLayout(eff, dockEligible, vw);
+  // A phone has no columns: whatever is up is the page.
+  const phoneDock = phone && eff.dock_open && dockEligible;
+  const fit = phone
+    ? { navShown: false, navW: 0, dockShown: phoneDock, dockW: phoneDock ? vw : 0, mainW: vw, tight: true }
+    : fitLayout(eff, dockEligible, vw);
   // The overlay covers the terminal, so it reserves no width for the dock.
-  const navOverlayW = clampNav(settings.nav_width, 0, vw, railsWidth(settings));
+  const navOverlayW = phone ? vw : clampNav(settings.nav_width, 0, vw, railsWidth(settings));
   const navWidth = fit.navShown ? fit.navW : navOverlayW;
   const navNarrow = navWidth < 280;
   const dockShown = fit.dockShown;
   // Would the dock fit if it were open? Drives the toggle's disabled state, so a
   // ⌘J that can't visibly do anything is at least honest about why.
-  const dockFits = fitLayout({ ...eff, dock_open: true }, dockEligible, vw).dockShown;
+  const dockFits = phone || fitLayout({ ...eff, dock_open: true }, dockEligible, vw).dockShown;
 
   // A place knows its workspace (workspace-view-design.md §6): the card it was
   // clicked in, else the only one that holds its project.
@@ -5127,7 +5164,7 @@ function App() {
   // which is mounted from launch — so it is MEASURED before the dock first
   // opens. Measuring the dock itself meant guessing on its first frame, and a
   // wrong guess moved the shells between hosts: two attaches, two replays.
-  const lowerSet = settings.dock_lower === "terminal";
+  const lowerSet = !phone && settings.dock_lower === "terminal";
   const [spaceH, setSpaceH] = useState(0);
   const spaceRO = useRef<ResizeObserver | null>(null);
   const spaceRef = useCallback((el: HTMLElement | null) => {
@@ -5958,7 +5995,7 @@ function App() {
     const dock = o.dock ?? (o.chat === undefined ? "panel" : "keep");
     if (dock !== "keep") {
       updatePanels({ dock_open: true }, { id, terminal: dock === "terminal" });
-    } else if (o.chat && !settings.place_panels?.[wsDockKey(id)]) {
+    } else if (o.chat && !isPhone() && !settings.place_panels?.[wsDockKey(id)]) {
       updatePanels({ dock_open: true }, { id, terminal: false });
     }
     // The workspace already behind Disk, picked again: Disk gives way, as it
@@ -5981,7 +6018,10 @@ function App() {
   /** A workspace's name: its Overview, in the whole room. */
   const openWsOverview = (id: string) => { void showWsRef.current(id, "overview", { chat: null }); };
   /** A chat, in the middle. The documents keep their tab. */
-  const openChatHere = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  const openChatHere = (id: string, conv: string) => {
+    setPhonePanel(null); // on a phone a panel is the whole page: it would cover the chat asked for
+    void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  };
   /** The same, unless the chat is out in a pane window: then its window comes
    *  forward and main is left as it was (§4.3 rule 2). */
   const openChat = (id: string, conv: string): undefined => {
@@ -6021,9 +6061,10 @@ function App() {
     startingChat.current = true;
     try {
       if (!(await docSaved(id))) return;
-      const dock = settings.place_panels?.[wsDockKey(id)] ? "keep" : "panel";
+      const dock = settings.place_panels?.[wsDockKey(id)] || isPhone() ? "keep" : "panel";
       if (!(await showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: null, dock }))) return;
     } finally { startingChat.current = false; }
+    setPhonePanel(null);
     setWsStart({ ws: id, why: null, tidy });
     const got = await wsChats.start(id, tidy, tidy ? undefined : pick ?? chatPick(id));
     // A workspace's first chat makes its memory.
@@ -6412,6 +6453,7 @@ function App() {
   /** Select in main whatever the pane map says: Dock to main's own path. */
   const selectHere = (repo: string, slug: string) => {
     closeShare();
+    setPhonePanel(null);
     setSel({ repo, slug });
     setMenu(null);
     closeCtx();
@@ -6534,6 +6576,7 @@ function App() {
     const live = liveAgents(p.agent_sessions);
     const provider = live.length === 1 ? live[0] : settings.default_provider;
     closeShare();
+    setPhonePanel(null);
     setSel({ repo, slug: p.slug });
     setActiveProvider(provider);
     setMenu(null);
@@ -7745,7 +7788,7 @@ function App() {
   // the listener on every settings change would drop keystrokes mid-gesture.
   const navState = useRef({ pinned: DEFAULTS.nav_pinned, revealed: false, hover: DEFAULTS.nav_hover_reveal, initAsk: false, narrow: false });
   // `pinned` is the column on screen, not the setting: a phone-wide window has none.
-  const narrowWin = vw < NAV_COLUMN_MIN;
+  const narrowWin = phone || vw < NAV_COLUMN_MIN;
   navState.current = { pinned: fit.navShown, revealed: navRevealed, hover: settings.nav_hover_reveal, initAsk: !!initAsk, narrow: narrowWin };
   /** Pointer presence, per element. The rail and the sidebar are separate boxes
    *  with a seam between them, so this is two flags and one timer rather than a
@@ -7872,7 +7915,9 @@ function App() {
     navOver.current[which] = inside;
     if (inside) {
       clearNavHide();
-      if (which === "rail" && !navState.current.pinned && navState.current.hover) revealNav(false);
+      // Not in a narrow window: there the button's click shows and hides the list,
+      // and one the pointer had just opened would be hidden by the click.
+      if (which === "rail" && !navState.current.pinned && navState.current.hover && !navState.current.narrow) revealNav(false);
     } else if (!navOver.current.rail && !navOver.current.nav && navState.current.revealed) {
       armNavHide();
     }
@@ -7888,7 +7933,7 @@ function App() {
   // a plain tab's.
   const [lowerFocus, setLowerFocus] = useState(0);
   const pickDockTab = (tab: Settings["dock_tab"]) => {
-    if (tab === settings.dock_lower && (!dockShown || lowerOn)) {
+    if (!phone && tab === settings.dock_lower && (!dockShown || lowerOn)) {
       if (!eff.dock_open) updatePanels({ dock_open: true });
       setLowerFocus((v) => v + 1);
       return;
@@ -8308,11 +8353,40 @@ function App() {
   // link as `hashchange`. It selects, as a click on the row does, and no more.
   const [chatLink, setChatLink] = useState<ChatTarget | "bad" | null>(() => (inBrowser() ? chatTarget(window.location.hash) : null));
   const cameByLink = useRef(chatLink !== null);
+  /** Links followed in a page that was open already. Each leaves the browser an
+   *  entry with the same address as the one before it, so its Back and Forward
+   *  would do nothing: `history.state` says how many links in it is, what the
+   *  link was (`to`), and where the window was before each (`from`). */
+  type LinkFrom = { loc: Loc; panel: Settings["dock_tab"] | null } | null;
+  const linkPushed = useRef(false);
+  const linkDepth = useRef(Number(window.history.state?.chatLink ?? 0));
+  const linkFrom = useRef<LinkFrom[]>(window.history.state?.from ?? []);
   useEffect(() => {
     if (!inBrowser()) return;
-    const on = () => { const t = chatTarget(window.location.hash); if (t) setChatLink(t); };
+    const on = () => { const t = chatTarget(window.location.hash); if (t) { linkPushed.current = true; setChatLink(t); } };
+    // A new link is a `popstate` too, with its hash.
+    const back = () => {
+      if (window.location.hash) return;
+      const st = window.history.state, was = linkDepth.current, to = Number(st?.chatLink ?? 0);
+      linkDepth.current = to;
+      if (to > was) { linkFrom.current = st.from; setChatLink(chatTarget(st.to)); return; }
+      const from = linkFrom.current[to + 1];
+      if (to === was || !from || !navAlive(from.loc)) return;
+      hideNav();
+      setPhoneMore(false);
+      setPhonePanel(from.panel);
+      setNotice("");
+      // The entry it was then, or the last one of that place: a dock tab opened
+      // just before may have been amended or folded into the next entry since.
+      const all = histRef.current.entries, exact = all.map(locKey).lastIndexOf(locKey(from.loc));
+      const i = exact >= 0 ? exact : all.map(whereKey).lastIndexOf(whereKey(from.loc));
+      if (i >= 0 && navAlive(all[i])) navGo(i);
+      else navGo(null, from.loc); // reloaded since: this page's own history starts later
+    };
     window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    window.addEventListener("popstate", back);
+    return () => { window.removeEventListener("hashchange", on); window.removeEventListener("popstate", back); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and stable callbacks
   }, []);
   useEffect(() => {
     if (!chatLink || !settingsReady) return;
@@ -8327,8 +8401,18 @@ function App() {
     });
     if (step.do === "wait") return;
     setChatLink(null);
-    history.replaceState(null, "", window.location.pathname + window.location.search);
+    let entry = window.history.state;
+    if (linkPushed.current) {
+      const loc = navLocRef.current ?? histRef.current.entries[histRef.current.index];
+      const n = ++linkDepth.current;
+      linkFrom.current = linkFrom.current.slice(0, n);
+      linkFrom.current[n] = loc ? { loc, panel: phonePanelRef.current } : null;
+      entry = { chatLink: n, to: window.location.hash, from: linkFrom.current };
+    }
+    linkPushed.current = false;
+    window.history.replaceState(entry, "", window.location.pathname + window.location.search);
     hideNav();
+    setPhoneMore(false);
     if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
     if (step.do === "chat") openChatHere(step.ws, step.conv);
     setNotice(step.say);
@@ -8345,6 +8429,15 @@ function App() {
   // Fires exactly once, and only after BOTH settings hydration and the
   // first workspace load have landed, only if restore_last is on, and only if the
   // user hasn't already selected something.
+  //
+  // "Last used" is the HOST's, moved by every device that enters a lane, so it is
+  // asked only when this window has no lane of its own yet (a first launch, or the
+  // lane is gone). A phone never asks it: its first visit opens on Home.
+  const restoreLane = () => {
+    const mine = lastLane(remoteHost());
+    if (mine && allPlaces.some(({ pv, p }) => pv.root === mine.repo && p.slug === mine.slug)) setSel(mine);
+    else if (!phone && restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
+  };
   const restoredOnce = useRef(false);
   useEffect(() => {
     if (restoredOnce.current) return;
@@ -8358,8 +8451,14 @@ function App() {
     let view: LastView | null = null;
     try { view = lastView(window.localStorage.getItem(LAST_VIEW_KEY)); } catch { /* no storage */ }
     if (view && frameOn) { setWsRestore(view); return; }
-    if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
+    restoreLane();
   }, [ws, settings.restore_last, restoreTarget, sel]);
+  // A phone left on Home comes back to Home; elsewhere the last lane stays the
+  // answer, and (main) is no lane, as in `restoreTarget`: told by its slug, since
+  // it can be picked before the first list lands.
+  useEffect(() => {
+    if (sel ? sel.slug !== "(main)" : phone && restoredOnce.current) keepLane(remoteHost(), sel);
+  }, [phone, sel]);
   const [wsRestore, setWsRestore] = useState<LastView | null>(null);
   useEffect(() => {
     if (!wsRestore || !wsList) return;
@@ -8367,7 +8466,7 @@ function App() {
     if (sel || wsOpen || ideaOpenRef.current) return; // something was clicked meanwhile
     navAmend.current = true;
     if (wsById(wsRestore.id)) void showWsRef.current(wsRestore.id, wsRestore.tab, { doc: wsRestore.doc, chat: wsRestore.chat ?? null });
-    else if (restoreTarget) setSel({ repo: restoreTarget.pv.root, slug: restoreTarget.p.slug });
+    else restoreLane();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the list is here
   }, [wsRestore, wsList]);
 
@@ -8529,8 +8628,9 @@ function App() {
     window.addEventListener("pointerdown", take, true);
     return () => window.removeEventListener("pointerdown", take, true);
   }, [endApplying]);
-  const navGo = useCallback((i: number) => {
-    const loc = histRef.current.entries[i];
+  /** `null`: to `to`, a location this page's history does not hold. */
+  const navGo = useCallback((i: number | null, to?: Loc) => {
+    const loc = i === null ? to : histRef.current.entries[i];
     if (!loc || i === histRef.current.index) return;
     // Back to another tab of the workspace on screen is a change of tab: its
     // document is left first, and one that cannot be saved stays, with nothing
@@ -8542,9 +8642,9 @@ function App() {
     } else navApply(i, loc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const navApply = useCallback((i: number, loc: Loc) => {
-    if (histRef.current.entries[i] !== loc) return;
-    commitHist((h) => goToNav(h, i));
+  const navApply = useCallback((i: number | null, loc: Loc) => {
+    if (i !== null && histRef.current.entries[i] !== loc) return;
+    commitHist((h) => (i === null ? recordNav(h, loc, Date.now()) : goToNav(h, i)));
     endApplying();
     navApplyGen.current++; // any answer still out belongs to the entry being left
     setNavMenu(null);
@@ -8567,8 +8667,10 @@ function App() {
       const w = loc.ws;
       const from = navLocRef.current?.ws;
       const samePanel = from?.id === w.id && from.tab === w.tab && from.terminal === w.terminal;
+      // On a phone a panel covers the page, and which one was up is no part of
+      // an entry: a link's Back puts it back itself.
       void showWsRef.current(w.id, w.tab, {
-        doc: w.doc, chat: w.chat ?? null, dock: samePanel ? "keep" : w.terminal ? "terminal" : "panel",
+        doc: w.doc, chat: w.chat ?? null, dock: samePanel || isPhone() ? "keep" : w.terminal ? "terminal" : "panel",
       }).then((ok) => {
         // A memory file's History, put back as the entry has it, once the
         // file is the one shown and while this apply is still the one running.
@@ -8755,7 +8857,8 @@ function App() {
    *  draw it (filtered out, folded away, or the nav hidden). */
   const renamePlace = (repo: string, slug: string, ghost = false) => {
     const q = `[data-project-root="${CSS.escape(repo)}"] li.row${ghost ? ".ghost[data-ghost" : ":not(.ghost)[data-slug"}="${CSS.escape(slug)}"]`;
-    if (document.querySelector(q)) setNavNaming({ kind: "place", repo, slug, ghost });
+    // A phone's Places keeps its rows while it is hidden: a field there is unseen.
+    if ((!phone || navRevealed) && document.querySelector(q)) setNavNaming({ kind: "place", repo, slug, ghost });
     else if (sel?.repo === repo && sel.slug === slug) setRenaming(true);
   };
   renameKey.current = () => {
@@ -9144,6 +9247,10 @@ function App() {
     const slot = (
       <span className="row-slot">
         <span className="row-age">{ago(activityAt(p))}</span>
+        {phone && (
+          <button type="button" className="row-more" aria-label={`Actions for ${nameOf(p)}`} data-testid={`row-more|${p.slug}`}
+            onClick={(e) => placeCtx(e, repo, p)}><Icons.Ellipsis size={18} /></button>
+        )}
         <button
           className="row-enter"
           title="Enter — open the session"
@@ -9374,6 +9481,10 @@ function App() {
                 next to + and ×, opening the popover the ctx menu duplicates.
                 `.mini` is a <button>, which navdrag's `arm` already declines to
                 start a drag from — no stopPropagation needed, same as +. */}
+            {phone && (
+              <button className="mini pmore" aria-label={`Actions for ${basename(pv.root)}`} data-testid={`project-more|${pv.root}`}
+                onClick={(e) => projectCtx(e, pv.root, inWs)}><Icons.Ellipsis size={18} /></button>
+            )}
             {pv.ok && (
               <button className="mini quiet-tool" title="Sync" data-testid={`sync-mini|${pv.root}`} data-track="nav.project.sync"
                 aria-expanded={ctx?.kind === "sync" && ctx.root === pv.root}
@@ -9755,7 +9866,47 @@ function App() {
         ["railRight", "var(--rail-w)"], // right rail — permanent, like the left one
       ];
   const ord = Object.fromEntries(shell.map(([k], i) => [k, i + 1])) as Record<string, number>;
-  const gridCols = shell.map(([, t]) => t).filter(Boolean).join(" ");
+  const gridCols = phone ? "minmax(0, 1fr)" : shell.map(([, t]) => t).filter(Boolean).join(" ");
+  // ── the phone's bar (PhoneShell.tsx) ── Places is the sidebar; the page itself
+  // is the lane's agent, or Home, a workspace, an idea; the rest are dock tabs.
+  const goHome = () => { closeShare(); setPhonePanel(null); setSel(null); setWsOpen(null); setIdeaOpen(null); setDiskOpen(null); setMenu(null); closeCtx(); hideNav(); };
+  const phonePick = (key: RailTab) => { hideNav(); if (!(dockShown && railTab === key)) onDockRailPick(key, false); };
+  const phonePage = sel ? "Agent" : wsShown ? "Workspace" : ideaShown ? "Idea" : "Home";
+  const phoneInBar: RailTab[] = ["files", "terminal"];
+  const phoneMoreItems = dockRailItems.filter((d) => !phoneInBar.includes(d.key));
+  const phoneTabs: PhoneTab[] = !phone ? [] : [
+    { key: "places", label: "Places", icon: <Icons.ListTree size={20} />, on: navRevealed, run: () => (navRevealed ? hideNav() : revealNav(false)) },
+    { key: "page", label: phonePage, icon: sel ? <Icons.MessageSquare size={20} /> : <Icons.Home />, on: !navRevealed && !dockShown, run: () => { hideNav(); setPhonePanel(null); } },
+    ...phoneInBar.map((key) => ({
+      key, label: key === "files" ? "Files" : "Terminal", icon: key === "files" ? <Icons.Folder size={20} /> : <Icons.SquareTerminal size={20} />,
+      on: !navRevealed && dockShown && railTab === key, off: !!dockWhy || !dockRailItems.some((d) => d.key === key), run: () => phonePick(key),
+    })),
+    { key: "more", label: "More", icon: <Icons.Ellipsis size={20} />, on: phoneMore || (!navRevealed && dockShown && phoneMoreItems.some((d) => d.key === railTab)),
+      mark: !!railMarks && phoneMoreItems.some((d) => railMarks[d.key]), run: () => setPhoneMore(true) },
+  ];
+  const phoneMenu: MoreItem[] = !phoneMore ? [] : [
+    ...(dockWhy ? [] : phoneMoreItems).map((d) => ({ key: d.key, label: d.title, icon: d.icon, run: () => phonePick(d.key) })),
+    ...(!dockWhy && phoneMoreItems.length ? ["sep" as const] : []),
+    { key: "home", label: "Home", icon: <Icons.Home />, run: goHome },
+    ...(ideasOn && remoteHost() === null ? [{ key: "ideas-list", label: "Ideas", icon: <Icons.Lightbulb size={17} />, run: () => { hideNav(); openIdeas(); } }] : []),
+    { key: "add", label: "Add a project…", icon: <Icons.FolderPlus size={17} />, run: () => { setMenu(null); setConfirmRm(null); setCtx({ kind: "add", x: 0, y: 0 }); } },
+    ...(offers.length > 0 ? [{ key: "offers", label: "What’s new", icon: <Icons.Sparkles size={17} />, run: () => void showReleaseNotes() }] : []),
+    { key: "settings", label: "Settings", icon: <Icons.Settings size={17} />, run: () => openSettings() },
+  ];
+  // What a lane's header says under its name, as the desktop header's chips do.
+  const phoneSub = sel && selected ? [
+    basename(sel.repo),
+    selected.tmux_session.up && selected.profile_stale ? "restart to apply its profile" : null,
+    selected.tmux_session.up && fromDevice(selected.declared?.launched_by) ? `from ${deviceLabel(selected.declared!.launched_by!)}` : null,
+  ].filter(Boolean).join(" · ") : "";
+  const phoneHeader = phone && sel && selected ? (
+    <PhoneHeader name={(selected.is_main ? "◆ " : "") + nameOf(selected)} sub={phoneSub} live={selected.tmux_session.up}
+      editor={renaming ? (
+        <TitleEditor key={sel.repo + "|" + sel.slug} initial={selected.declared?.title ?? ""} slug={selected.slug}
+          onCommit={(v) => setTitle(sel.repo, sel.slug, v)} onCancel={() => setRenaming(false)} />
+      ) : null}
+      onBack={() => revealNav(false)} onEnter={() => enterPlace(sel.repo, selected)} onMenu={(e) => placeCtx(e, sel.repo, selected)} />
+  ) : null;
   return (
     <div className="appwrap">
     {/* `.app` stays exactly the four-column grid it was. The strip is its
@@ -9767,7 +9918,7 @@ function App() {
           ONE destination icon now (Places). The rail used to carry three lenses
           plus a separate hide button — four controls for two states, and the
           hide button duplicated the lens icon's own toggle. */}
-      <nav
+      {!phone && <nav
         className="rail"
         style={{ order: ord.rail }}
         // The rail is the auto-hide nav's hot edge — EXCEPT the dock's buttons
@@ -9840,7 +9991,7 @@ function App() {
         <FeedbackRailButton />
         {leftOffOn && leftOff.state.mode !== "none" && <button ref={setLeftOffAnchor} className="rail-icon" title="Where you left off" aria-label="Where you left off" data-testid="left-off-rail" onClick={() => void leftOff.controller.reopen()}><Icons.ListChecks size={17} /></button>}
         <button ref={setGearEl} className={"rail-icon" + (railAlert ? " upd" : "")} data-track="settings" title={railTitle} onClick={() => openSettings()}><Icons.Settings size={17} /></button>
-      </nav>
+      </nav>}
 
       {/* ── the sidebar ──
           ONE element, three visual states: a pinned grid column, `hidden`
@@ -9896,7 +10047,7 @@ function App() {
             decided about; unpinned it is a thing that just appeared, and this is
             the one line that says what it answers to. `flex: none` + nowrap, so
             it takes its row out of the SCROLLER and never off the usage rows. */}
-        {!fit.navShown && (
+        {!fit.navShown && !phone && (
           <div className="nav-hint">
             <kbd>esc</kbd> hide · <kbd>⌘B</kbd> pin
           </div>
@@ -9927,6 +10078,8 @@ function App() {
         selected={selPopped ? null : selected}
         sel={selPopped ? null : sel}
         navButtons={navButtons}
+        phoneHeader={phoneHeader}
+        phoneViews={phone ? phoneViews : undefined}
         placeWsAll={placeWsAll}
         placeWs={placeWs}
         backToWs={backToWs}
@@ -10049,7 +10202,7 @@ function App() {
         wsTerminal={wsTerminal}
         wsTerminalAvailable={wsTerminalAvailable}
         reading={reading}
-        merged={merged}
+        merged={merged || phone}
         dockRailItems={dockRailItems}
         dockLower={dockLower}
         dockWhy={dockWhy}
@@ -11086,7 +11239,7 @@ function App() {
         footer does not (`statusChipHost`, `remoteNoticeHost`). Nothing to
         carry, no row — an empty 26px band would be worse than no band. */}
     {leftOffOn && leftOff.state.mode === "open" && <LeftOffPanel state={leftOff.state} controller={leftOff.controller} anchor={leftOffAnchor} side={mirrored ? "right" : "left"} avoidBubble={!!bubble && !settingsOpen} />}
-    {bubble && !settingsOpen && (
+    {bubble && !settingsOpen && !phone && (
       <UpdateBubble
         items={bubble.items} releaseTag={bubble.releaseTag} appVersion={upd?.app_version} cliVersion={upd?.cli_version}
         appStale={appStale} cliStale={cliStale} anchor={gearEl} side={mirrored ? "right" : "left"}
@@ -11095,7 +11248,9 @@ function App() {
         onDismiss={() => dismissBubble(bubble.key)}
       />
     )}
-    {(engineBusy || (settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip") && (
+    {phone && !keyboardUp && <PhoneBar tabs={phoneTabs} />}
+    {phoneMore && phone && <PhoneMore items={phoneMenu} onClose={() => setPhoneMore(false)} />}
+    {(!phone && (engineBusy || (settings.usage_place === "strip" && usage.info) || statusChipHost === "strip" || remoteNoticeHost === "strip")) && (
       <div className="usage-strip">
         {engineBusy && (
           <span className="engine-busy" data-testid="engine-busy">

@@ -5,6 +5,8 @@
 // pointing at a local Playwright installation. CHAT_LINK_SHOTS names a
 // directory for screenshots. A rect is not reachability: controls are
 // hit-tested with `elementFromPoint`. No on-screen keyboard is simulated. The
+// phone LAYOUT (a finger, phone.ts) is driven too: its own last place, an open
+// panel and the browser's Back, each against a link. The
 // places button at a phone's width is phone-width-browser.mjs's.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const base = process.env.CHAT_LINK_URL ?? "http://localhost:1479";
@@ -117,6 +119,142 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.locator('[data-testid="places-rail"]').waitFor();
     await page.waitForTimeout(800);
     check((await page.evaluate(() => location.hash)) === LINK, `${name}: the app's own window ignores a chat link`);
+
+    // The phone LAYOUT (phone.ts): a finger, not only a phone's width.
+    const ctx = await browser.newContext({ viewport: PHONE, screen: PHONE, hasTouch: true, isMobile: true });
+    const ph = await ctx.newPage();
+    ph.setDefaultTimeout(6_000);
+    ph.on("pageerror", (e) => { if (!/_renderer|'dimensions'/.test(String(e))) errors.push(String(e)); });
+    const Q = "&web&slowlist=600&ideas=seed&workspaces=1&folding=0";
+    const at = async () => (await ph.locator(".phone-name").count()) ? ph.innerText(".phone-name") : null;
+    const tap = async (k) => { await ph.tap(`[data-testid=phone-tab-${k}]`); await ph.waitForTimeout(400); };
+    const follow = async (h) => { await ph.evaluate((x) => { location.hash = x; }, h); await ph.waitForFunction(() => location.hash === ""); await ph.waitForTimeout(600); };
+    const inFront = async (sel) => (await ph.locator(sel).count()) > 0 && hit(ph.locator(sel).first());
+    const onChat = async (slug) => (await at()) === slug && await inFront('[data-testid="chat-field"]') && (await ph.locator(".dock:visible").count()) === 0 && !(await navSeen(ph));
+    const shot = async (n) => { if (shots) await ph.screenshot({ path: `${shots}/${name}-layout-${n}.png` }); };
+    const say = async (n, m) => check(n, `${name}: phone layout: ${m}${n ? "" : ` (at ${await at()}, dock ${await ph.locator(".dock:visible").count()})`}`);
+    await go(ph, Q, "");
+    await ph.evaluate(() => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ settings_rev: 5, restore_last: true, nav_pinned: true, nav_view: "projects", chat_view: true, beta_workspace_chats: true })));
+    await go(ph, Q, "");
+    await ph.waitForTimeout(1500);
+    await tap("places");
+    await ph.tap('li.row[data-slug="billing-refactor"] .row-name');
+    await ph.waitForTimeout(600);
+    await go(ph, Q, "");
+    await ph.waitForTimeout(2000);
+    await say((await at()) === "billing-refactor", "with no link, it comes back to its own last place");
+    await go(ph, Q, LINK);
+    await chat(ph).waitFor().catch(() => {});
+    await ph.waitForTimeout(1200);
+    await say(await onChat("messaging"), "a first load lands on the link's chat, not on the last place");
+    await shot("first");
+    await ph.reload();
+    await ph.waitForTimeout(2000);
+    await say(await onChat("messaging"), "and a reload stays there");
+    await ph.tap("[data-testid=phone-back]");
+    await ph.waitForTimeout(400);
+    await say(await navSeen(ph), "the header's Back opens the places list");
+    await ph.tap('li.row[data-slug="billing-refactor"] .row-name');
+    await ph.waitForTimeout(600);
+    for (const k of ["files", "terminal", "places", "more"]) {
+      await tap(k);
+      await follow(LINK);
+      await say(await onChat("messaging") && (await ph.locator(".ctxmenu").count()) === 0, `with ${k} open, a link shows its chat, and nothing is left over it`);
+      if (k === "files") await shot("over-files");
+      await ph.goBack();
+      await ph.waitForTimeout(900);
+      await say((await at()) === "billing-refactor", `and the browser's Back returns to the place before it`);
+      const up = await ph.locator(".dock:visible").count();
+      await say(up === (k === "files" || k === "terminal" ? 1 : 0), `with the panel that was open there (${k})`);
+      if (up) await tap("page");
+      if ((await at()) !== "billing-refactor") await follow("#chat=cautious-barnacle/billing-refactor");
+    }
+    await follow(LINK);
+    await ph.tap("[data-testid=agent-view-terminal]");
+    await ph.waitForTimeout(500);
+    const left = await chat(ph).count();
+    await follow(LINK);
+    await say(left === 0 && await onChat("messaging"), "a place left on Terminal opens on its chat");
+    await ph.tap("[data-testid=agent-view-terminal]");
+    await ph.waitForTimeout(500);
+    await say((await chat(ph).count()) === 0, "and its own switch still leaves the chat");
+    await tap("files");
+    await follow(`#chat=workspace:${ws}/01JDWSCHAT0000000000000004`);
+    await say(await inFront('[data-testid="ws-chat-col"] textarea'), "with a panel open, a workspace chat's link shows that chat");
+    await shot("ws");
+    await go(ph, Q, `#chat=workspace:${ws}/01JDWSCHAT0000000000000004`);
+    await ph.waitForTimeout(2500);
+    await say(await inFront('[data-testid="ws-chat-col"] textarea'), "and so does a first load");
+    await shot("ws-first");
+
+    // Two links, two Backs, two Forwards; then the same after a reload.
+    const back = async () => { await ph.goBack(); await ph.waitForTimeout(900); return at(); };
+    const fwd = async () => { await ph.goForward(); await ph.waitForTimeout(900); return at(); };
+    const fresh = async () => {
+      await go(ph, Q, "#chat=cautious-barnacle/billing-refactor");
+      await ph.waitForTimeout(2000);
+      await follow(LINK);
+      await follow(MAIN);
+    };
+    for (const reload of [false, true]) {
+      const when = reload ? "after a reload, " : "";
+      await fresh();
+      const main = await at();
+      if (reload) { await ph.reload(); await ph.waitForTimeout(2500); }
+      const went = [await back(), await back(), await fwd(), await fwd()];
+      await say(JSON.stringify(went) === JSON.stringify(["messaging", "billing-refactor", "messaging", main]), `${when}two links, then Back, Back, Forward, Forward: ${went.join(", ")}`);
+    }
+
+    // An edit not saved yet, in the Files panel.
+    await go(ph, Q, "#chat=cautious-barnacle/billing-refactor");
+    await ph.waitForTimeout(2000);
+    await tap("files");
+    await ph.locator(".dock-tree").getByText("README.md", { exact: true }).first().tap();
+    await ph.waitForTimeout(500);
+    const src = ph.locator(".dock").getByRole("button", { name: "Source" });
+    if (await src.count()) await src.first().tap();
+    const ed = ph.locator(".srcedit");
+    await ed.fill("not saved yet");
+    const kept = async () => (await ed.count()) === 1 && (await ed.inputValue()) === "not saved yet";
+    await tap("page"); await tap("files");
+    await say(await kept(), "an unsaved edit outlives leaving the Files panel for the agent");
+    await follow(LINK);
+    await back();
+    await say(await kept(), "and a link and the Back after it");
+
+    // A workspace, no chat of it open.
+    await ph.evaluate(() => { const s = JSON.parse(sessionStorage.getItem("wt-mock-ui-state")); sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ ...s, nav_view: "workspaces" })); });
+    await go(ph, Q, "");
+    await ph.waitForTimeout(2000);
+    await tap("places");
+    await ph.locator('[data-testid="ws-group"]', { hasText: "Everything" }).first().locator('[data-testid="ws-name"]').tap();
+    await ph.waitForTimeout(900);
+    if (await ph.locator(".dock:visible").count()) await tap("page");
+    const wsAt = () => ph.locator(".phone-tab", { hasText: "Workspace" }).count();
+    const wsBefore = await wsAt();
+    await follow(LINK);
+    await say(wsBefore === 1 && await onChat("messaging"), "a link from a workspace shows the place's chat");
+    await back();
+    await say((await wsAt()) === 1 && (await ph.locator(".dock:visible").count()) === 0, "and Back shows the workspace, with no panel over it");
+    await shot("ws-back");
+    await ctx.close();
+
+    // Back at a desktop's width is the same Back.
+    const desk = await browser.newPage({ viewport: DESK });
+    desk.setDefaultTimeout(6_000);
+    await go(desk, "&web", "#chat=cautious-barnacle/billing-refactor");
+    await chat(desk).waitFor();
+    const on = (slug) => desk.waitForFunction((x) => document.querySelector(".identity")?.textContent.includes(x), slug).then(() => true, () => false);
+    await on("billing-refactor");
+    await desk.waitForTimeout(700);
+    await desk.evaluate((h) => { location.hash = h; }, LINK);
+    const there = await on("messaging");
+    await desk.waitForTimeout(700);
+    await desk.goBack();
+    check(there && await on("billing-refactor"), `${name}: desktop: Back after a link returns to the place before it`);
+    await desk.goForward();
+    check(await on("messaging"), `${name}: desktop: and Forward to the link's`);
+    await desk.close();
     check(errors.length === 0, `${name}: no page error ${errors.join(" | ").slice(0, 300)}`);
   } catch (e) { check(false, `${name}: ${String(e).slice(0, 500)}`); } finally { await browser.close(); }
 }
