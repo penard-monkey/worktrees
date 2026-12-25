@@ -1140,7 +1140,7 @@ impl WsMode {
             let project = Project::discover(Path::new(&r.root)).map_err(|e| e.msg)?;
             let mut ui = CaptureUi { launched_by: None, started_from: from, ..CaptureUi::default() };
             let code = ops::cmd_new(&project, &mut ui, &args);
-            Ok(worktrees_api::ops::CmdResult { ok: code == 0, code, output: ui.lines.join("\n"), slug: None, needs_confirm: None, warnings: Vec::new() })
+            Ok(worktrees_api::ops::CmdResult { ok: code == 0, code, output: ui.lines.join("\n"), slug: None, needs_confirm: None, needs_force: false, lost: Vec::new(), warnings: Vec::new() })
         })?;
         Ok(json!({
             "started": done.started,

@@ -257,7 +257,7 @@ fn apply_one(
                 code: 1,
                 output: e,
                 slug: None,
-                needs_confirm: None,
+                needs_confirm: None, needs_force: false, lost: Vec::new(),
                 warnings: Vec::new(),
             }
         }
@@ -273,7 +273,7 @@ fn apply_one(
                     out.dst
                 ),
                 slug: None,
-                needs_confirm: Some(out.live_sessions.join("\n")),
+                needs_confirm: Some(out.live_sessions.join("\n")), needs_force: false, lost: Vec::new(),
                 warnings: out.warnings,
             }
         }
@@ -322,7 +322,7 @@ fn apply_one(
                                 out.dst
                             ),
                             slug: None,
-                            needs_confirm: None,
+                            needs_confirm: None, needs_force: false, lost: Vec::new(),
                             warnings: out.warnings,
                         };
                     }
@@ -340,7 +340,7 @@ fn apply_one(
                 code: 0,
                 output: lines.join("\n"),
                 slug: None,
-                needs_confirm: None,
+                needs_confirm: None, needs_force: false, lost: Vec::new(),
                 warnings: out.warnings,
             }
         }
@@ -455,7 +455,7 @@ fn batch_apply_in(
             }
             Err(e) => {
                 applog("warn", &format!("sync {direction} rc=1 repo={who} hub={}: {e}", j.hub));
-                CmdResult { ok: false, code: 1, output: e, slug: None, needs_confirm: None, warnings: Vec::new() }
+                CmdResult { ok: false, code: 1, output: e, slug: None, needs_confirm: None, needs_force: false, lost: Vec::new(), warnings: Vec::new() }
             }
         };
         let state = if result.ok { "done" } else { "failed" };

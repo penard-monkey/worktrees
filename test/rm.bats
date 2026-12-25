@@ -219,3 +219,23 @@ mk_wt() {
   [ "$status" -eq 0 ]
   grep -qF "$id" <<<"$output"
 }
+
+@test "new: a place whose folder was deleted by hand is made again, unless commits would go" {
+  mk_wt feat-x
+  wt="$REPO/.worktrees/feat-x"
+  rm -rf "$wt"
+  run_wt new feat-x --no-attach
+  [ "$status" -eq 0 ]
+  [ -e "$wt/.git" ]
+
+  ( cd "$wt" && git switch -q --detach && git commit -q --allow-empty -m work )
+  id="$(git -C "$wt" rev-parse HEAD)"
+  rm -rf "$wt"
+  run_wt new feat-x --no-attach
+  [ "$status" -eq 1 ]
+  grep -qF "$id" <<<"$output"
+  git -C "$REPO" branch kept "$id"
+  run_wt new feat-x --no-attach
+  [ "$status" -eq 0 ]
+  [ -e "$wt/.git" ]
+}

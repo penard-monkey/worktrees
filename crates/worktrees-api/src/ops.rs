@@ -762,6 +762,13 @@ pub struct CmdResult {
     /// core's prose. `None` for every other op and outcome.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needs_confirm: Option<String>,
+    /// For `remove_place`: the refusal is one `force` would pass.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub needs_force: bool,
+    /// The warnings (also in `warnings`) that name commits which went with a
+    /// place, and the way back to them: shown even on success.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<String>,
     /// Messages the op emitted at warn/error severity. `output` flattens every
     /// severity into one blob and the UI only shows it when the op FAILED, so a
     /// warning on a successful op used to vanish — which is the failure mode
@@ -816,7 +823,7 @@ fn run_op_for<F: FnOnce(&Project, &mut CaptureUi) -> i32>(
     } else {
         applog("warn", &format!("{op} rc={code} repo={repo}: {}", ui.lines.join(" | ")));
     }
-    Ok(CmdResult { ok: code == 0, code, output: ui.lines.join("\n"), slug: None, needs_confirm: None, warnings })
+    Ok(CmdResult { ok: code == 0, code, output: ui.lines.join("\n"), slug: None, needs_confirm: None, needs_force: ui.needs_force, lost: ui.lost, warnings })
 }
 
 /// An op refused before it ran, shaped like one that failed: the frontend
@@ -824,7 +831,7 @@ fn run_op_for<F: FnOnce(&Project, &mut CaptureUi) -> i32>(
 /// what was typed in it — a thrown error would lose both.
 pub fn refused(op: &str, repo: &str, msg: String) -> CmdResult {
     applog("warn", &format!("{op} refused repo={repo}: {msg}"));
-    CmdResult { ok: false, code: 1, output: msg, slug: None, needs_confirm: None, warnings: Vec::new() }
+    CmdResult { ok: false, code: 1, output: msg, slug: None, needs_confirm: None, needs_force: false, lost: Vec::new(), warnings: Vec::new() }
 }
 
 /// Create a worktree (`new`). `--no-attach`: the session is created (pane 0 AI,

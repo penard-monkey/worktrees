@@ -2981,7 +2981,7 @@ impl Server {
         let done = worktrees_api::plans::start_own_in(&self.plan_files(), &r, |_| {
             let (rc, body) = run_captured(project, launched_by, from, |p, ui| ops::cmd_new(p, ui, &args));
             ran = Some(rc);
-            Ok(worktrees_api::ops::CmdResult { ok: rc == 0, code: rc, output: body, slug: None, needs_confirm: None, warnings: Vec::new() })
+            Ok(worktrees_api::ops::CmdResult { ok: rc == 0, code: rc, output: body, slug: None, needs_confirm: None, needs_force: false, lost: Vec::new(), warnings: Vec::new() })
         });
         let done = match done {
             Ok(d) => d,

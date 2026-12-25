@@ -654,7 +654,7 @@ fn update_at(tool: Tool, path: PathBuf, method: Method, p: &Probe,
     let verified = new_path.as_deref() == Some(path.as_path()) && new_method == method && after.is_some() && release_moved;
     if !verified { output.push_str("\nCould not verify the updated executable."); }
     let ok = out.status.success() && verified;
-    Ok(CmdResult { ok, code: out.status.code().unwrap_or(-1), output, slug: None, needs_confirm: None, warnings: Vec::new() })
+    Ok(CmdResult { ok, code: out.status.code().unwrap_or(-1), output, slug: None, needs_confirm: None, needs_force: false, lost: Vec::new(), warnings: Vec::new() })
 }
 
 #[cfg(test)]

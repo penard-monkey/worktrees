@@ -27,7 +27,7 @@ use worktrees_core::github::{PrRef, RepoRef, Snapshot};
 use worktrees_core::Project;
 
 const SCENARIOS: &[&str] = &[
-    "happy", "past", "asked", "flagoff", "modified", "staged", "untracked", "pinned", "main", "busy", "waiting", "draft", "term", "adopted",
+    "happy", "past", "sibling", "asked", "flagoff", "modified", "staged", "untracked", "pinned", "main", "busy", "waiting", "draft", "term", "adopted",
     "reopened", "closed", "nohead", "retry", "locked", "stale", "subclean", "subdirty", "subhead", "subcommits", "subdeinit",
 ];
 
@@ -433,6 +433,19 @@ fn a_lane_an_app_asked_for_names_the_ignored_files_that_went() {
     let ev = s.rec.0.lock().unwrap().clone();
     let (_, c) = ev.iter().find(|(e, _)| e == "places:cleaned").unwrap();
     assert_eq!((&c["asked_by"], &c["ignored"]), (&"Phone".into(), &".env".into()), "{c}");
+}
+
+/// Another place's registration is not auto-clean's to drop: with its `.git`
+/// file gone, it is all that names the commit it stands on.
+#[test]
+fn a_cleaned_lane_leaves_the_other_places_registered() {
+    let (_g, w) = world();
+    let s = open(w, "sibling");
+    git(&s.repo, &["worktree", "add", "-q", "--detach", ".worktrees/other"]);
+    std::fs::remove_file(s.repo.join(".worktrees/other/.git")).unwrap();
+    autoclean::finish(&s.ctx, s.script.as_ref(), s.repo.to_str().unwrap(), "feat-x", "Phone", None, &s.cache, worktrees_core::messages::now_ms()).unwrap();
+    assert!(!s.lane.exists());
+    assert!(git(&s.repo, &["worktree", "list", "--porcelain"]).contains(".worktrees/other"));
 }
 
 /// One commit past the merged head is work that did not merge.

@@ -385,10 +385,22 @@ fn pr_state_with(root: &str, gh: &str) -> Option<(String, String)> {
 fn merged_whole(p: &Project, ui: &mut dyn Ui, head: &str) -> Result<(), i32> {
     let root = p.main_root.as_str();
     let Some(tip) = git::git_out(root, &["rev-parse", "--verify", "-q", &format!("refs/heads/{FIX_BRANCH}^{{commit}}")]) else { return Ok(()) };
-    if tip.eq_ignore_ascii_case(head) || (!head.is_empty() && git::git_ok(root, &["merge-base", "--is-ancestor", &tip, head])) {
+    if tip.eq_ignore_ascii_case(head) {
         return Ok(());
     }
-    let extra = git::git_out(root, &["rev-list", "--count", &tip, "--not", head]).filter(|n| n != "0" && !head.is_empty());
+    let hex = head.len() >= 40 && head.bytes().all(|b| b.is_ascii_hexdigit());
+    if hex && !git::git_ok(root, &["cat-file", "-e", &format!("{head}^{{commit}}")]) {
+        // Pushed from elsewhere: asked for by its id, for the branch may be
+        // gone from origin.
+        let mut c = crate::childenv::command("git");
+        c.args(["-C", root, "fetch", "--quiet", "--no-tags", "origin", head]);
+        let _ = agentfiles::run_net(c, "git fetch");
+    }
+    if hex && git::git_ok(root, &["merge-base", "--is-ancestor", &tip, head]) {
+        return Ok(());
+    }
+    let head = if hex { head } else { "" };
+    let extra = git::git_out(root, &["rev-list", "--count", &tip, "--not", head]).filter(|n| n != "0" && hex);
     ui.error(&match extra {
         Some(n) => format!("'{FIX_BRANCH}' has {n} commit{} that the merged pull request did not — nothing was removed", if n == "1" { "" } else { "s" }),
         None => format!("'{FIX_BRANCH}' is at a commit the merged pull request was not at — nothing was removed"),
@@ -1065,6 +1077,33 @@ mod tests {
         std::fs::write(t.join("pr-state.head"), &late).unwrap();
         sh(&place, &["branch", "late", &late]);
         sh(&place, &["reset", "-q", "--hard", &merged]);
+        let mut ui = crate::ui::CaptureUi::default();
+        assert_eq!(land_with(&p, &mut ui, &gh), 0, "{:?}", ui.lines);
+        assert!(!place.exists());
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// The merged head can be a commit this clone never fetched (pushed from
+    /// elsewhere). A branch behind it has nothing of its own.
+    #[test]
+    fn a_branch_behind_a_merged_head_this_clone_lacks_is_retired() {
+        let (t, repo, place) = fixture("behind", true);
+        let p = Project::discover(&repo).unwrap();
+        let (gh, state) = fake_gh(&t);
+        assert_eq!(land_with(&p, &mut crate::ui::CaptureUi::default(), &gh), 0);
+        let other = t.join("elsewhere");
+        sh(&t, &["clone", "-q", "-b", "agent-instructions", t.join("origin.git").to_str().unwrap(), other.to_str().unwrap()]);
+        sh(&other, &["commit", "-q", "--allow-empty", "-m", "pushed from elsewhere"]);
+        sh(&other, &["push", "-q", "origin", "agent-instructions"]);
+        let head = sh(&other, &["rev-parse", "HEAD"]);
+        assert!(!ok(&repo, &["cat-file", "-e", &head]), "the fixture");
+        std::fs::write(&state, "MERGED\n").unwrap();
+        // What is not a commit id never reaches git.
+        std::fs::write(t.join("pr-state.head"), "--all").unwrap();
+        let mut ui = crate::ui::CaptureUi::default();
+        assert_eq!(land_with(&p, &mut ui, &gh), 1, "{:?}", ui.lines);
+        assert!(place.exists());
+        std::fs::write(t.join("pr-state.head"), &head).unwrap();
         let mut ui = crate::ui::CaptureUi::default();
         assert_eq!(land_with(&p, &mut ui, &gh), 0, "{:?}", ui.lines);
         assert!(!place.exists());

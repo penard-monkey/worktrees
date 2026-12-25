@@ -827,7 +827,6 @@ fn close_and_remove(p: &Project, f: &Facts, head: &str) -> Result<(Vec<String>, 
         }
         forced = true;
     }
-    let _ = git::git(&p.main_root, &["worktree", "prune"]);
     ops::apply_handoff(p, &mut cap, &f.slug, &handoff);
     Ok((sessions, cap, forced))
 }

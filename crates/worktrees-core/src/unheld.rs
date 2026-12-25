@@ -72,7 +72,11 @@ impl Registered {
         if let Some((path, head, branch)) = found {
             let link = if Path::new(path).join(".git").exists() { Link::Good } else { Link::NoGitFile };
             let here = id_of(Path::new(path));
-            let admin = admins(p).into_iter().find(|a| named_by(a).and_then(|g| id_of(g.parent()?)).is_some_and(|i| Some(i) == here));
+            let admin = admins(p).into_iter().find(|a| {
+                let named = named_by(a);
+                let Some(d) = named.as_deref().and_then(Path::parent) else { return false };
+                d == Path::new(path) || (here.is_some() && id_of(d) == here)
+            });
             return Ok(Some(Registered { path: path.clone(), head: head.clone(), branch: branch.clone(), admin, link }));
         }
         Ok(moved(p, dir).map(|admin| {
@@ -86,6 +90,37 @@ impl Registered {
     pub fn locked(&self) -> bool {
         self.admin.as_ref().is_some_and(|a| a.join("locked").exists())
     }
+
+    /// Delete the folder and this registration, and no other: never `git
+    /// worktree prune`, which drops every place with no `.git` file and, in a
+    /// project moved by hand, every one of them. git deletes only what its own
+    /// link leads to, so the rest is done here.
+    pub fn remove(&self, p: &Project) -> Result<(), String> {
+        if self.link == Link::Good {
+            return git::git_status_captured(&p.main_root, &["worktree", "remove", "--force", "--", &self.path]);
+        }
+        let gone = |d: &Path| match std::fs::remove_dir_all(d) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", d.display())),
+            _ => Ok(()),
+        };
+        gone(Path::new(&self.path))?;
+        self.admin.as_deref().map_or(Ok(()), gone)
+    }
+}
+
+/// What the folder `dir`, which is no place of the project, has that git would
+/// call changed: a copy of a place is compared with the index it was copied
+/// from. `Some("")` for one with no `.git` at all; `None` where git cannot say,
+/// a repository of its own among them, whose commits are not looked at.
+pub fn changes_in_stray(dir: &str) -> Option<String> {
+    if std::fs::symlink_metadata(Path::new(dir).join(".git")).is_err() {
+        return Some(String::new());
+    }
+    // The folder named outright: found through its `.git` file, git may write
+    // this folder down as the place's own.
+    let admin = crate::autoclean::admin_dir(dir)?;
+    let git_dir = format!("--git-dir={}", admin.display());
+    git::git_out(dir, &["--no-optional-locks", &git_dir, "--work-tree=.", "status", "--porcelain"])
 }
 
 fn admins(p: &Project) -> Vec<PathBuf> {
@@ -132,10 +167,12 @@ pub struct Alone {
 impl Alone {
     pub fn of(p: &Project, r: &Registered) -> Alone {
         let mut a = Alone { count: Some(0), tips: Vec::new(), rebasing: None };
-        if r.branch.is_some() {
+        // What `git merge --autostash` put aside, on a branch too.
+        let aside = r.admin.as_ref().and_then(|d| hex_id(&first_line(&d.join("MERGE_AUTOSTASH"))?));
+        if r.branch.is_some() && aside.is_none() {
             return a;
         }
-        let mut tips: Vec<String> = r.head.iter().cloned().collect();
+        let mut tips: Vec<String> = r.head.iter().cloned().chain(aside).collect();
         a.count = None;
         if let Some(admin) = &r.admin {
             // A rebase not done yet: where it started, and the changes

@@ -96,6 +96,9 @@ const mockClaudeStartMs = Number(new URLSearchParams(location.search).get("claud
  *  ever, and `agent_prompt` finds no prompt. The chat must say so in words once
  *  its start re-reads run out, never end on the raw error. */
 const mockUnreadScreen = new URLSearchParams(location.search).has("unreadscreen");
+/** `?unreadplace=<slug>`: git cannot read that place, which its row does not
+ *  show; only Remove's refusal says so. */
+const mockUnreadPlace = new URLSearchParams(location.search).get("unreadplace");
 const kimiMcpStatus = () => ({
   state: kimiMissing() ? "kimi-missing" : kimiMcpMode, mode: kimiMcpMode,
   kimi_bin: kimiMissing() ? null : "/Users/demo/.kimi-code/bin/kimi",
@@ -4631,10 +4634,14 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         throw "invalid args `delBranch` for command `remove_place`: command remove_place missing required key delBranch";
       const pv = findProject(args.repo);
       const pl = pv?.snapshot?.places.find((p) => p.slug === args.slug);
+      if (pl && mockUnreadPlace === pl.slug && !args.force) {
+        return { ok: false, code: 1, needs_force: true, output: `'${args.slug}': git cannot read its changes: its .git file is missing.\nTo repair it: git -C '${args.repo}' worktree repair\nRefusing to remove. Look at it first, or pass --force to remove it anyway.` };
+      }
       if (pl?.dirty && !args.force) {
         return {
           ok: false,
           code: 1,
+          needs_force: true,
           output:
             `Worktree '${args.slug}' has uncommitted changes:\n` +
             `  M …\n` +
@@ -4643,7 +4650,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
       }
       // `ops::refuse_unheld`. The mock has no branches to ask, so every commit
       // past the base counts as the place's own.
-      if (pl?.detached && pl.ahead && !args.force) return { ok: false, code: 1, output: looseRefusal(args.repo, args.slug, pl.ahead) };
+      if (pl?.detached && pl.ahead && !args.force) return { ok: false, code: 1, needs_force: true, output: looseRefusal(args.repo, args.slug, pl.ahead) };
       const lost = pl?.detached && pl.ahead
         ? [`'${args.slug}' had ${pl.ahead} commit${pl.ahead === 1 ? "" : "s"} that nothing else has. Until git deletes ${pl.ahead === 1 ? "it, get it" : "them, get them"} back with: git -C '${args.repo}' branch <name> ${LOOSE_ID}`]
         : [];
@@ -4662,7 +4669,7 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
         if (lanes.length) moved = `\nmoved up to ${to}: ${lanes.join(", ")}`;
         pv.snapshot.places = pv.snapshot.places.filter((p) => p.slug !== args.slug);
       }
-      return { ok: true, code: 0, output: `Removed ${args.slug}${moved}`, warnings: lost };
+      return { ok: true, code: 0, output: `Removed ${args.slug}${moved}`, warnings: lost, lost };
     }
 
     // serve's `privacy_denial` row (`worktrees_api::macprivacy`): null for

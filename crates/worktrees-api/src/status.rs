@@ -418,7 +418,7 @@ pub fn update_cli(tag: String) -> Result<CmdResult, String> {
                 code: f.status.code().unwrap_or(-1),
                 output: format!("installer download failed\n{}", String::from_utf8_lossy(&f.stderr)),
                 slug: None,
-                needs_confirm: None,
+                needs_confirm: None, needs_force: false, lost: Vec::new(),
                 warnings: Vec::new(),
             });
         }
@@ -439,7 +439,7 @@ pub fn update_cli(tag: String) -> Result<CmdResult, String> {
         code: out.status.code().unwrap_or(-1),
         output: text,
         slug: None,
-        needs_confirm: None,
+        needs_confirm: None, needs_force: false, lost: Vec::new(),
         warnings: Vec::new(),
     })
 }
