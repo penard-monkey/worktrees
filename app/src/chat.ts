@@ -1363,6 +1363,41 @@ function put(path: string, patch: Partial<ChatView>) {
   for (const f of [...subs]) f();
 }
 
+/** Which agent's chat a place shows, by path. Two agents can be live in one
+ *  place, and a place has ONE view: what the shown agent said, asked and was
+ *  answered. The other's waits in `aside`, where a call of its own that is
+ *  still in flight lands too, never in this one. */
+const shown = new Map<string, string>();
+const aside = new Map<string, ChatView>();
+/** The message box is the place's: what is typed there stays through a switch. */
+const boxIn = (v: Partial<ChatView>): Partial<ChatView> =>
+  Object.fromEntries((["draft", "insert", "attachments", "attachWords", "sending"] as const).filter((k) => k in v).map((k) => [k, v[k]]));
+const isShown = (t: Target) => isDesk(t) || (shown.get(t.path) ?? t.session) === t.session;
+const asideKey = (path: string, session: string) => `${path}|${session}`;
+/** The chat at `path` shows `session` from now on. */
+export function showSession(path: string, session: string): void {
+  const was = shown.get(path);
+  shown.set(path, session);
+  if (was === undefined || was === session) return;
+  const cur = viewOf(path);
+  aside.set(asideKey(path, was), cur);
+  put(path, { ...(aside.get(asideKey(path, session)) ?? blank()), ...boxIn(cur), attachOff: cur.attachOff, fullOff });
+}
+/** `t`'s own view, shown or not. */
+function viewAt(t: Target): ChatView {
+  if (isShown(t)) return viewOf(t.path);
+  return { ...(aside.get(asideKey(t.path, t.session)) ?? blank()), ...boxIn(viewOf(t.path)) };
+}
+function putAt(t: Target, patch: Partial<ChatView>): void {
+  if (isShown(t)) return put(t.path, patch);
+  aside.set(asideKey(t.path, t.session), { ...viewAt(t), ...patch });
+  const box = boxIn(patch);
+  if (Object.keys(box).length) put(t.path, box);
+}
+/** A host from before `session` answers for the place's first waiting agent:
+ *  another agent's prompt is never this one's card. */
+const own = (t: Target, p: AgentPrompt): AgentPrompt => (p.waiting && p.session && p.session !== t.session ? { waiting: false } : p);
+
 export function useChat(path: string): ChatView {
   return useSyncExternalStore(
     (f) => { subs.add(f); return () => { subs.delete(f); }; },
@@ -1382,15 +1417,15 @@ function once(key: string, run: () => Promise<void>): Promise<void> {
 
 /** The place's latest turns, at the row's maximum. */
 export function loadTurns(t: Target): Promise<void> {
-  return once(`t|${t.path}`, async () => {
-    put(t.path, { turns: { ...viewOf(t.path).turns, loading: true } });
+  return once(`t|${t.path}|${t.session}`, async () => {
+    putAt(t, { turns: { ...viewAt(t).turns, loading: true } });
     try {
       const desk = deskOf(t);
       const r = desk
         ? await desk<AgentTurns>("turns", { n: TURNS_MAX })
         : await invoke<AgentTurns>("agent_turns", { repo: t.repo, slug: t.slug, session: t.session, n: TURNS_MAX });
-      const cur = viewOf(t.path);
-      put(t.path, {
+      const cur = viewAt(t);
+      putAt(t, {
         turns: { data: r, error: null, loading: false, at: Date.now() },
         pending: settlePending(cur.pending, r.turns), answered: settleAnswered(cur.answered, r.turns),
         startMisses: 0,
@@ -1404,10 +1439,10 @@ export function loadTurns(t: Target): Promise<void> {
       // A Claude that has just started writes its session file a moment
       // later, and nothing else re-reads an idle agent: read again on
       // START_REREAD_MS while the read fails only that way.
-      const misses = noSessionYet(err) ? viewOf(t.path).startMisses + 1 : 0;
-      put(t.path, { turns: { ...viewOf(t.path).turns, loading: false, error: err }, startMisses: misses });
+      const misses = noSessionYet(err) ? viewAt(t).startMisses + 1 : 0;
+      putAt(t, { turns: { ...viewAt(t).turns, loading: false, error: err }, startMisses: misses });
       const wait = misses > 0 ? START_REREAD_MS[misses - 1] : undefined;
-      if (wait !== undefined) setTimeout(() => { if (noSessionYet(viewOf(t.path).turns.error)) void loadTurns(t); }, wait);
+      if (wait !== undefined) setTimeout(() => { if (noSessionYet(viewAt(t).turns.error)) void loadTurns(t); }, wait);
     }
   });
 }
@@ -1415,7 +1450,7 @@ export function loadTurns(t: Target): Promise<void> {
 /** Read the turns again from the start of `START_REREAD_MS`: the chat's
  *  "Try again", after a read ran out of its re-reads. */
 export function rereadTurns(t: Target): Promise<void> {
-  if (viewOf(t.path).startMisses) put(t.path, { startMisses: 0 });
+  if (viewAt(t).startMisses) putAt(t, { startMisses: 0 });
   return loadTurns(t);
 }
 
@@ -1423,14 +1458,14 @@ export function rereadTurns(t: Target): Promise<void> {
  *  by the turn's id and drawn in place of the short turn, so a re-read of the
  *  turns does not take it back. A failure asks again on the next click. */
 export function showFull(t: Target, id: string): Promise<void> {
-  const cur = viewOf(t.path).full[id];
+  const cur = viewAt(t).full[id];
   return cur && cur.state !== "failed" ? Promise.resolve() : readFull(t, id, false);
 }
 
 function readFull(t: Target, id: string, quiet: boolean): Promise<void> {
   const land = (r: FullRead) => {
-    const { full } = viewOf(t.path);
-    put(t.path, { full: { ...full, [id]: r } });
+    const { full } = viewAt(t);
+    putAt(t, { full: { ...full, [id]: r } });
   };
   return once(`f|${t.path}|${id}`, async () => {
     if (!quiet) land({ state: "loading" });
@@ -1451,8 +1486,8 @@ function readFull(t: Target, id: string, quiet: boolean): Promise<void> {
         fullOff = old;
         emptyOff.clear();
         views = new Map([...views].map(([k, w]) => [k, { ...w, fullOff: old }]));
-        const { [id]: _off, ...rest } = viewOf(t.path).full;
-        put(t.path, { full: rest, fullOff: old });
+        const { [id]: _off, ...rest } = viewAt(t).full;
+        putAt(t, { full: rest, fullOff: old });
         return;
       }
       land({ state: "failed", words: String(e) });
@@ -1464,22 +1499,22 @@ function readFull(t: Target, id: string, quiet: boolean): Promise<void> {
  *  more about asks for it, once; what it answered is kept, as a call's input
  *  never changes, except a failure, which the next opening asks again. */
 export function toggleCall(t: Target, key: string, call: ToolCall): Promise<void> {
-  const { open, read } = viewOf(t.path).calls;
+  const { open, read } = viewAt(t).calls;
   const id = call.call_id ?? "";
   if (open[key]) {
     const { [key]: _closed, ...rest } = open;
     const { [id]: last, ...others } = read;
-    put(t.path, { calls: { open: rest, read: last?.state === "failed" ? others : read } });
+    putAt(t, { calls: { open: rest, read: last?.state === "failed" ? others : read } });
     return Promise.resolve();
   }
-  put(t.path, { calls: { open: { ...open, [key]: true }, read } });
+  putAt(t, { calls: { open: { ...open, [key]: true }, read } });
   return callFetches(call) && !read[id] ? readCall(t, id) : Promise.resolve();
 }
 
 function readCall(t: Target, id: string): Promise<void> {
   const land = (r: CallRead) => {
-    const { calls } = viewOf(t.path);
-    put(t.path, { calls: { ...calls, read: { ...calls.read, [id]: r } } });
+    const { calls } = viewAt(t);
+    putAt(t, { calls: { ...calls, read: { ...calls.read, [id]: r } } });
   };
   return once(`c|${t.path}|${id}`, async () => {
     land({ state: "loading" });
@@ -1533,22 +1568,22 @@ const NO_CHOICE = { selected: null, answerText: "", ticks: null, boxText: "" } a
  *  answer is in flight: filling a multi-select's box moves its fingerprint,
  *  and that answer reads the prompt again itself. */
 export function loadPrompt(t: Target): Promise<void> {
-  return once(`p|${t.path}`, async () => {
-    put(t.path, { prompt: { ...viewOf(t.path).prompt, loading: true } });
+  return once(`p|${t.path}|${t.session}`, async () => {
+    putAt(t, { prompt: { ...viewAt(t).prompt, loading: true } });
     try {
       const desk = deskOf(t);
       const r = desk
         ? await desk<AgentPrompt>("prompt")
-        : await invoke<AgentPrompt>("agent_prompt", { repo: t.repo, slug: t.slug });
-      const cur = viewOf(t.path);
+        : await invoke<AgentPrompt>("agent_prompt", { repo: t.repo, slug: t.slug, session: t.session }).then((p) => own(t, p));
+      const cur = viewAt(t);
       const chose = cur.selected !== null || cur.ticks !== null || !!cur.answerText || !!cur.boxText;
       const moved = !cur.answering && chose && fpOf(cur.prompt.data) !== fpOf(r);
-      put(t.path, {
+      putAt(t, {
         prompt: { data: r, error: null, loading: false, at: Date.now() },
         ...(moved ? { ...NO_CHOICE, answerWords: cur.answerWords ?? { line: CHANGED } } : {}),
       });
     } catch (e) {
-      put(t.path, { prompt: { ...viewOf(t.path).prompt, loading: false, error: String(e) } });
+      putAt(t, { prompt: { ...viewAt(t).prompt, loading: false, error: String(e) } });
     }
   });
 }
@@ -1646,11 +1681,11 @@ export function composerEmpty(path: string): boolean {
  *  upload and the send are `sendDraft`'s, unchanged. Returns why not, in words,
  *  or null. */
 export function addMarkup(t: Target, file: Blob, name: string, text: string, rules: SendRules): string | null {
-  const v = viewOf(t.path);
+  const v = viewAt(t);
   if (v.sending) return "A message is being sent. Try again in a moment.";
   if (v.attachOff) return v.attachOff;
   if (v.attachments.length >= ATTACH_PER_MESSAGE) return `At most ${ATTACH_PER_MESSAGE} files in one message.`;
-  put(t.path, {
+  putAt(t, {
     draft: markupDraft(v.draft, text, rules),
     attachments: [...v.attachments, { id: nextAttachment++, name, size: file.size, file, state: "ready" }],
     sendWords: null, stopWords: null, attachWords: null,
@@ -1706,7 +1741,7 @@ async function base64Of(f: Blob): Promise<string> {
  *  null when one was refused: then nothing is sent, and the chips say which. */
 async function uploadAll(t: Target): Promise<string[] | null> {
   const paths: string[] = [];
-  for (const a of viewOf(t.path).attachments) {
+  for (const a of viewAt(t).attachments) {
     if (a.path) { paths.push(a.path); continue; }
     setAttachment(t.path, a.id, { state: "uploading" });
     try {
@@ -1728,7 +1763,7 @@ async function uploadAll(t: Target): Promise<string[] | null> {
         emptyOff.delete(group);
         views = new Map([...views].map(([k, w]) => [k, attachGroup(k) === group ? { ...w, attachOff: off } : w]));
       }
-      put(t.path, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name, attachGroup(t.path)) });
+      putAt(t, { sending: false, attachWords: old ? { line: `${old}. Nothing was sent.` } : attachWords(String(e), a.name, attachGroup(t.path)) });
       return null;
     }
   }
@@ -1747,14 +1782,14 @@ export function activityMoved(path: string, busy: boolean): void {
  *  A host from before the row answers `unknown command`, and the words say
  *  this host can't stop a turn (`unsupportedFeature`). */
 export async function stopTurn(t: Target, agent: string): Promise<void> {
-  if (viewOf(t.path).stopping) return;
-  put(t.path, { stopping: true, stopWords: null, sendWords: null });
+  if (viewAt(t).stopping) return;
+  putAt(t, { stopping: true, stopWords: null, sendWords: null });
   try {
     const desk = deskOf(t);
     const r = desk
       ? await desk<AgentStopped>("interrupt")
-      : await invoke<AgentStopped>("agent_interrupt", { repo: t.repo, slug: t.slug });
-    put(t.path, {
+      : await invoke<AgentStopped>("agent_interrupt", { repo: t.repo, slug: t.slug, session: t.session });
+    putAt(t, {
       stopping: false, stopped: r.interrupted,
       stopWords: r.interrupted ? { line: `Stopped. ${agent} is waiting for your next message.` } : { line: STOP_UNCONFIRMED(agent), terminal: true },
     });
@@ -1765,7 +1800,7 @@ export async function stopTurn(t: Target, agent: string): Promise<void> {
     const { unsupportedFeature } = await import("./ipcws");
     const old = unsupportedFeature(e, "stopping a turn");
     const w = old ? { line: `${old}. Stop it in the terminal.`, terminal: true } : stopWords(String(e), agent);
-    put(t.path, { stopping: false, stopWords: w });
+    putAt(t, { stopping: false, stopWords: w });
     if (w.prompt) void loadPrompt(t);
   }
   void loadTurns(t);
@@ -1778,23 +1813,23 @@ export async function stopTurn(t: Target, agent: string): Promise<void> {
  *  host could not clear stays in the terminal's input: it is not copied here
  *  too, and the line says where it is. */
 async function tookBack(t: Target, agent: string, text: string, cleared: boolean): Promise<void> {
-  const cur = viewOf(t.path);
+  const cur = viewAt(t);
   const mine = [...cur.pending].reverse().find((p) => isRecordOf(p.text, text));
-  if (mine) put(t.path, { pending: cur.pending.filter((p) => p !== mine) });
+  if (mine) putAt(t, { pending: cur.pending.filter((p) => p !== mine) });
   // The transcript still holds the entry: hide it by its id, once read.
   await loadTurns(t);
-  const read = viewOf(t.path).turns.data?.turns ?? [];
+  const read = viewAt(t).turns.data?.turns ?? [];
   const turn = [...read].reverse().find((x) => x.id && !x.notice && x.user !== null && isRecordOf(text, x.user) && !x.reply && !x.steps?.length);
   const id = turn?.id;
-  const was = viewOf(t.path).takenBack;
+  const was = viewAt(t).takenBack;
   const hidden = id && !was.includes(id) ? [...was, id] : was;
-  const v = viewOf(t.path);
+  const v = viewAt(t);
   if (!cleared) {
-    put(t.path, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message, but it is still in the terminal’s input and could not be cleared from here. Clear it in the terminal.`, terminal: true } });
+    putAt(t, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message, but it is still in the terminal’s input and could not be cleared from here. Clear it in the terminal.`, terminal: true } });
   } else if (!v.draft.trim()) {
-    put(t.path, { takenBack: hidden, draft: text, stopWords: { line: `Stopped before ${agent} read your message. It is back in the box below.` } });
+    putAt(t, { takenBack: hidden, draft: text, stopWords: { line: `Stopped before ${agent} read your message. It is back in the box below.` } });
   } else {
-    put(t.path, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message. What you are typing is kept.`, putBack: text } });
+    putAt(t, { takenBack: hidden, stopWords: { line: `Stopped before ${agent} read your message. What you are typing is kept.`, putBack: text } });
   }
 }
 
@@ -1822,39 +1857,39 @@ export function withQuote(quote: string | null | undefined, text: string): strin
  *  before the draft (an idea conversation's selection): the draft must pass
  *  the rule alone, and the two must pass it together. */
 export async function sendDraft(t: Target, agent: string, rules: SendRules = ONE_LINE, quote?: string | null): Promise<boolean> {
-  const v = viewOf(t.path);
+  const v = viewAt(t);
   const draft = v.draft;
   const n = v.attachments.length;
   const prefix = attachmentPrefix(t);
   if (v.sending || v.attachments.some((a) => a.state === "preparing") || (!draft.trim() && !n) || attachProblem(draft, n, rules, prefix)) return false;
   if (quote && attachProblem(draft, n, rules, prefix, quote)) return false;
-  put(t.path, { sending: true, sentLine: null, sendWords: null, stopWords: null, attachWords: null });
+  putAt(t, { sending: true, sentLine: null, sendWords: null, stopWords: null, attachWords: null });
   const paths = n ? await uploadAll(t) : [];
   if (!paths) return false;
   const text = withQuote(quote, attachLine(draft, paths));
-  const sent = new Set(viewOf(t.path).attachments.map((a) => a.id));
+  const sent = new Set(viewAt(t).attachments.map((a) => a.id));
   try {
     // Claude stamps the transcript before agent_send's confirmation returns.
     const sentAt = Date.now();
-    const held = messagesOf(viewOf(t.path).turns.data?.turns ?? []).flatMap((m) => (m.at !== null && isRecordOf(text, m.text) ? [m.at] : []));
+    const held = messagesOf(viewAt(t).turns.data?.turns ?? []).flatMap((m) => (m.at !== null && isRecordOf(text, m.text) ? [m.at] : []));
     const line = { text };
-    put(t.path, { sentLine: line });
+    putAt(t, { sentLine: line });
     const desk = deskOf(t);
     const r = desk
       ? await desk<AgentSent>("send", { text })
       : await invoke<AgentSent>("agent_send", { repo: t.repo, slug: t.slug, session: t.session, text });
-    const cur = viewOf(t.path);
+    const cur = viewAt(t);
     let sentId: number | null = null;
     if (!r.delivered) {
       // The whole draft stays. `stopped`: part of it, or someone else's text,
       // may be in the agent's input, and the host's note says which.
-      put(t.path, { sending: false, sentLine: null, sendWords: { line: r.stopped ? r.note : UNCONFIRMED, terminal: true } });
+      putAt(t, { sending: false, sentLine: null, sendWords: { line: r.stopped ? r.note : UNCONFIRMED, terminal: true } });
     } else {
       sentId = nextPending++;
       // In the store, not at render: the drafts push is change-gated, so if
       // the person really types these words nothing else redraws the notice.
-      setTimeout(() => { if (viewOf(t.path).sentLine === line) put(t.path, { sentLine: null }); }, OWN_SEND_SAMPLE_MS);
-      put(t.path, {
+      setTimeout(() => { if (viewAt(t).sentLine === line) putAt(t, { sentLine: null }); }, OWN_SEND_SAMPLE_MS);
+      putAt(t, {
         sending: false, followUp: null,
         // Only if nothing new was typed meanwhile.
         draft: cur.draft === draft ? "" : cur.draft,
@@ -1868,12 +1903,12 @@ export async function sendDraft(t: Target, agent: string, rules: SendRules = ONE
     // still leaves this message pending, start one fresh read after the
     // joined flight ends; an idle place will not get a busy poll to do it.
     void loadTurns(t).then(() => {
-      if (sentId !== null && viewOf(t.path).pending.some((p) => p.id === sentId)) return loadTurns(t);
+      if (sentId !== null && viewAt(t).pending.some((p) => p.id === sentId)) return loadTurns(t);
     });
     return r.delivered;
   } catch (e) {
     const w = sendWords(String(e), agent);
-    put(t.path, { sending: false, sentLine: null, sendWords: w });
+    putAt(t, { sending: false, sentLine: null, sendWords: w });
     if (w.prompt) void loadPrompt(t);
     return false;
   }
@@ -1881,16 +1916,16 @@ export async function sendDraft(t: Target, agent: string, rules: SendRules = ONE
 
 /** Read the agent's slash commands, at most once a minute unless `force`. */
 export async function loadCommands(t: Target, force = false): Promise<void> {
-  const c = viewOf(t.path).commands;
+  const c = viewAt(t).commands;
   // A desk chat takes no slash commands: nothing to list.
   if (isDesk(t)) return;
   if (c.loading || (!force && c.at !== null && Date.now() - c.at < 60_000 && c.data?.session === t.session)) return;
-  put(t.path, { commands: { ...c, loading: true } });
+  putAt(t, { commands: { ...c, loading: true } });
   try {
     const data = await invoke<AgentCommands>("agent_commands", { repo: t.repo, slug: t.slug, session: t.session });
-    put(t.path, { commands: { data, error: null, loading: false, at: Date.now() } });
+    putAt(t, { commands: { data, error: null, loading: false, at: Date.now() } });
   } catch (e) {
-    put(t.path, { commands: { data: null, error: String(e), loading: false, at: Date.now() } });
+    putAt(t, { commands: { data: null, error: String(e), loading: false, at: Date.now() } });
   }
 }
 
@@ -1901,16 +1936,16 @@ let nextRan = 1;
  *  line. What it opened is read like any prompt; a Codex command's output
  *  becomes a Command notice of this window's. */
 export async function sendCommand(t: Target, name: string, args: string, words: (err: string) => SendWords): Promise<void> {
-  const v = viewOf(t.path);
+  const v = viewAt(t);
   if (v.sending) return;
   const draft = v.draft;
   if (isDesk(t)) return;
-  put(t.path, { sending: true, sendWords: null, stopWords: null, attachWords: null });
+  putAt(t, { sending: true, sendWords: null, stopWords: null, attachWords: null });
   try {
     const r = await invoke<AgentCommandRun>("agent_command", { repo: t.repo, slug: t.slug, session: t.session, name, args: args || null });
-    const cur = viewOf(t.path);
+    const cur = viewAt(t);
     const ran = r.output?.length ? [...cur.ran, { id: nextRan++, name: r.command, args, output: r.output.join("\n"), at: Math.floor(Date.now() / 1000) }] : cur.ran;
-    put(t.path, {
+    putAt(t, {
       sending: false, followUp: null, ran,
       draft: cur.draft === draft ? "" : cur.draft,
       sendWords: r.delivered
@@ -1921,7 +1956,7 @@ export async function sendCommand(t: Target, name: string, args: string, words: 
     void loadTurns(t);
   } catch (e) {
     const w = words(String(e));
-    put(t.path, { sending: false, sendWords: w });
+    putAt(t, { sending: false, sendWords: w });
     if (w.prompt) void loadPrompt(t);
   }
 }
@@ -1979,7 +2014,7 @@ export function isContinue(p: ReadablePrompt): boolean {
 /** Answer with the selected choice, against the fingerprint on screen: a
  *  plain choice, a field's text, or a choice with its note. */
 export async function sendAnswer(t: Target, agent: string): Promise<void> {
-  const v = viewOf(t.path);
+  const v = viewAt(t);
   const d = v.prompt.data;
   if (v.answering || !d || !d.waiting || !d.readable) return;
   const c = d.choices.find((x) => x.n === (v.selected ?? (isContinue(d) ? 1 : null)));
@@ -1987,7 +2022,7 @@ export async function sendAnswer(t: Target, agent: string): Promise<void> {
   const way = choiceWay(d, c);
   const text = way.how === "plain" ? "" : v.answerText;
   if (!way.open || (way.how === "field" && !text.trim()) || draftProblem(text, way.how === "field" ? "answer" : "note")) return;
-  put(t.path, { answering: true, answerWords: null });
+  putAt(t, { answering: true, answerWords: null });
   try {
     const desk = deskOf(t);
     const r = desk
@@ -1995,22 +2030,22 @@ export async function sendAnswer(t: Target, agent: string): Promise<void> {
         ? await desk<AgentAnswer>("answer_text", { choice: c.n, fingerprint: d.fingerprint, text })
         : await desk<AgentAnswer>("answer", { choice: c.n, fingerprint: d.fingerprint })
       : text.trim()
-        ? await invoke<AgentAnswer>("agent_answer_text", { repo: t.repo, slug: t.slug, choice: c.n, fingerprint: d.fingerprint, text })
-        : await invoke<AgentAnswer>("agent_answer", { repo: t.repo, slug: t.slug, choice: c.n, fingerprint: d.fingerprint });
-    const cur = viewOf(t.path);
+        ? await invoke<AgentAnswer>("agent_answer_text", { repo: t.repo, slug: t.slug, session: t.session, choice: c.n, fingerprint: d.fingerprint, text })
+        : await invoke<AgentAnswer>("agent_answer", { repo: t.repo, slug: t.slug, session: t.session, choice: c.n, fingerprint: d.fingerprint });
+    const cur = viewAt(t);
     const a: Answered = way.how === "field" ? { label: text, at: Date.now(), confirmed: r.confirmed } : { label: r.label, note: text.trim() ? text : undefined, at: Date.now(), confirmed: r.confirmed };
     if (d.picker === "resume") a.resumed = (c.more ?? []).join(" · ");
-    put(t.path, {
+    putAt(t, {
       ...NO_CHOICE, answering: false, answered: [...cur.answered, a],
       followUp: tellsAfter(c) ? `Now tell ${agent} what to do differently: type it here and press Enter.` : null,
     });
     if (d.picker === "resume") {
       for (const ms of RESUME_REREAD_MS) {
-        setTimeout(() => { if (noSessionYet(viewOf(t.path).turns.error)) void loadTurns(t); }, ms);
+        setTimeout(() => { if (noSessionYet(viewAt(t).turns.error)) void loadTurns(t); }, ms);
       }
     }
   } catch (e) {
-    put(t.path, { answering: false, answerWords: answerWords(String(e)) });
+    putAt(t, { answering: false, answerWords: answerWords(String(e)) });
   }
   void loadPrompt(t);
   void loadTurns(t);
@@ -2021,26 +2056,26 @@ export async function sendAnswer(t: Target, agent: string): Promise<void> {
  *  the prompt's fingerprint, so the prompt is read again and the boxes go
  *  against the new one, only if it still shows that box ticked. */
 export async function sendMany(t: Target): Promise<void> {
-  const v = viewOf(t.path);
+  const v = viewAt(t);
   const d = v.prompt.data;
   if (v.answering || !d || !d.waiting || !d.readable || !d.multi) return;
   const { freeBox } = boxesOf(d);
   const want = ticksOf(v, d);
   const fill = !!freeBox && want.includes(freeBox.n);
   if (!want.length || (fill && (!v.boxText.trim() || draftProblem(v.boxText, "answer")))) return;
-  put(t.path, { answering: true, answerWords: null });
+  putAt(t, { answering: true, answerWords: null });
   try {
     let fingerprint = d.fingerprint;
     if (fill) {
       const desk = deskOf(t);
       if (desk) await desk<AgentFilled>("answer_text", { choice: freeBox.n, fingerprint, text: v.boxText });
-      else await invoke<AgentFilled>("agent_answer_text", { repo: t.repo, slug: t.slug, choice: freeBox.n, fingerprint, text: v.boxText });
+      else await invoke<AgentFilled>("agent_answer_text", { repo: t.repo, slug: t.slug, session: t.session, choice: freeBox.n, fingerprint, text: v.boxText });
       const now = desk
         ? await desk<AgentPrompt>("prompt")
-        : await invoke<AgentPrompt>("agent_prompt", { repo: t.repo, slug: t.slug });
-      put(t.path, { prompt: { data: now, error: null, loading: false, at: Date.now() } });
+        : await invoke<AgentPrompt>("agent_prompt", { repo: t.repo, slug: t.slug, session: t.session }).then((p) => own(t, p));
+      putAt(t, { prompt: { data: now, error: null, loading: false, at: Date.now() } });
       if (!now.waiting || !now.readable || !now.multi || !now.choices.some((c) => c.n === freeBox.n && c.checked)) {
-        put(t.path, { answering: false, answerWords: { line: "Your answer was typed into its box, then the prompt changed, so nothing was sent. Check the boxes and send again.", terminal: true } });
+        putAt(t, { answering: false, answerWords: { line: "Your answer was typed into its box, then the prompt changed, so nothing was sent. Check the boxes and send again.", terminal: true } });
         void loadTurns(t);
         return;
       }
@@ -2049,11 +2084,11 @@ export async function sendMany(t: Target): Promise<void> {
     const desk = deskOf(t);
     const r = desk
       ? await desk<AgentAnsweredMany>("answer_many", { choices: want, fingerprint })
-      : await invoke<AgentAnsweredMany>("agent_answer_many", { repo: t.repo, slug: t.slug, choices: want, fingerprint });
-    const cur = viewOf(t.path);
-    put(t.path, { ...NO_CHOICE, answering: false, answered: [...cur.answered, { label: r.labels.join(", "), at: Date.now(), confirmed: r.confirmed }] });
+      : await invoke<AgentAnsweredMany>("agent_answer_many", { repo: t.repo, slug: t.slug, session: t.session, choices: want, fingerprint });
+    const cur = viewAt(t);
+    putAt(t, { ...NO_CHOICE, answering: false, answered: [...cur.answered, { label: r.labels.join(", "), at: Date.now(), confirmed: r.confirmed }] });
   } catch (e) {
-    put(t.path, { answering: false, answerWords: answerWords(String(e)) });
+    putAt(t, { answering: false, answerWords: answerWords(String(e)) });
   }
   void loadPrompt(t);
   void loadTurns(t);

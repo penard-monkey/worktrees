@@ -19,6 +19,7 @@ import { type Grip } from "../arrange";
 import { TerminalPane } from "../TerminalPane";
 
 import { AgentViewSwitch, ChatPane } from "../ChatPane";
+import { OtherAgents } from "../OtherAgents";
 import { LaneShareBar, LaneThread, openShareDialog } from "../LaneShare";
 
 import { DocsPane } from "../DocsPane";
@@ -121,11 +122,17 @@ export type WorkbenchProps = {
   selectedAgents: Record<Harness, AgentSession> | null;
   settingsReady: boolean;
   setActiveProvider: React.Dispatch<React.SetStateAction<Harness>>;
+  /** Show another of the agents live in this place. */
+  showAgent: (h: Harness) => void;
+  /** Keep this one and close the others (the app's own window only). */
+  keepAgent?: (h: Harness, others: readonly Harness[]) => void;
   dockShown: boolean;
   gripProps: (g: Grip) => { className: string; "data-grip": Grip; title: string; "aria-label": string; onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerUp: () => void; onPointerCancel: () => void; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; };
   setChatView: (key: string, provider: Harness, on: boolean) => void;
   /** The place a chat link opened: its chat shows, whatever its own view. */
   linkedChat?: string | null;
+  /** What that link opened: at the top of the chat, or of a place with none. */
+  linkNote?: React.ReactNode;
   engineGen: number;
   termVersion: number;
   termFocus: number;
@@ -271,10 +278,13 @@ export function Workbench({
   selectedAgents,
   settingsReady,
   setActiveProvider,
+  showAgent,
+  keepAgent,
   dockShown,
   gripProps,
   setChatView,
   linkedChat,
+  linkNote,
   engineGen,
   termVersion,
   termFocus,
@@ -710,6 +720,7 @@ export function Workbench({
               diskView
             ) : selected && sel ? (
               <>
+                {liveHere.length === 0 && linkNote}
                 {liveHere.length === 0 && !selected.tmux_session.up && (
                   <div className="agent-actions" aria-label="Agents in this place">
                     {HARNESSES.map((provider) => (
@@ -723,7 +734,7 @@ export function Workbench({
                   <div className="agent-grid">
                     {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => {
                       const viewKey = sel.repo + "|" + sel.slug;
-                      const chatOn = settingsReady && settings.chat_view && (linkedChat === viewKey || agentViewFor(phoneViews ? { ...settings, place_panels: phoneViews } : settings, viewKey, provider) === "chat");
+                      const chatOn = settingsReady && (linkedChat === viewKey || (settings.chat_view && agentViewFor(phoneViews ? { ...settings, place_panels: phoneViews } : settings, viewKey, provider) === "chat"));
                       return (
                       <div className="agent-cell" key={provider} onFocusCapture={() => setActiveProvider(provider)}>
                         <div className="agent-label">
@@ -739,8 +750,10 @@ export function Workbench({
                               </span>
                             )}
                           </span>
-                          {settingsReady && settings.chat_view && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
+                          {settingsReady && (settings.chat_view || chatOn) && <AgentViewSwitch chat={chatOn} onChat={(on) => setChatView(viewKey, provider, on)} />}
                         </div>
+                        <OtherAgents place={`${sel.repo}|${sel.slug}`} shown={provider} live={liveHere} onShow={showAgent} onKeep={keepAgent}
+                          waits={(h) => !!waitingBy?.[h]?.has(selected.path)} />
                         {groupChatOn && <LaneShareBar repo={sel.repo} slug={sel.slug} harness={provider} up={!!selectedAgents?.[provider].up} />}
                         <div className="agent-row">
                         {/* The terminal stays mounted under the chat — hidden and
@@ -754,7 +767,7 @@ export function Workbench({
                               findOpen={findOn === "main" && !chatOn} findToken={findToken} onFindClose={closeFind} />
                           </div>
                           {chatOn && (
-                            <ChatPane key={viewKey} repo={sel.repo} slug={sel.slug} path={selected.path}
+                            <ChatPane key={viewKey} linkNote={linkNote} repo={sel.repo} slug={sel.slug} path={selected.path}
                               provider={provider} session={selectedAgents![provider].name}
                               activity={busyPaths.has(selected.path) ? "busy"
                                 : (waitingBy ? !!waitingBy[provider]?.has(selected.path) : waitingPaths.has(selected.path)) ? "waiting" : ""}

@@ -46,6 +46,9 @@ fn schema(props: Value, required: &[&str]) -> Value {
 fn all() -> Vec<(Capability, Value)> {
     let place = || json!({ "type": "string", "description": "<project>:<slug>" });
     let agent = || json!({ "type": "string", "description": "<project>:<slug>, or a chat's address from list_workspaces" });
+    // Five tools take it and stop_agent says what it is: each word here is
+    // paid five times (`the_tool_list_stays_within_its_budget`).
+    let session = || json!({ "type": "string" });
     let strings = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
     let one = |what: &str| json!({ "type": "string", "description": what });
     let workspace = || json!({ "type": "string", "description": "A workspace's name: only its projects. * for every project." });
@@ -92,13 +95,14 @@ fn all() -> Vec<(Capability, Value)> {
         )),
         read(
             "read_agent",
-            "The last turns of a place's agent: what it was asked and what it answered, newest last.",
+            "The last turns of a place's agent, newest last.",
             schema(json!({
                 "place": agent(),
+                "session": session(),
                 "n": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Default 3." },
-                "max_chars": { "type": "integer", "minimum": 100, "maximum": 20_000, "description": "Cut each text to this. Default 2000." },
-                "before": { "type": "string", "description": "A turn's id: the turns before it, to read further back." },
-                "turn": { "type": "string", "description": "A turn's id: that turn whole." }
+                "max_chars": { "type": "integer", "minimum": 100, "maximum": 20_000, "description": "Cuts each text. Default 2000." },
+                "before": { "type": "string", "description": "A turn's id: those before it." },
+                "turn": { "type": "string", "description": "That turn whole." }
             }), &["place"]),
         ),
         read("list_models", "The models a provider's agent can be started with here.", schema(json!({ "provider": provider() }), &["provider"])),
@@ -149,20 +153,20 @@ fn all() -> Vec<(Capability, Value)> {
         ),
         read(
             "agent_prompt",
-            "The question or permission prompt a place's agent waits on: its choices, and what it would run.",
-            schema(json!({ "place": agent() }), &["place"]),
+            "The prompt a place's agent waits on: its choices, and what it would run.",
+            schema(json!({ "place": agent(), "session": session() }), &["place"]),
         ),
         (Capability::Instruct, tool(
             "message_agent",
-            "Type a message to an agent and start it working, or add to what it is doing. It is marked as yours, not the user's. Work for a project goes to its (main) agent, which directs the lanes: write to a lane yourself only when the user asks.",
-            schema(json!({ "place": agent(), "text": { "type": "string", "description": "Up to about 4,000 characters." } }), &["place", "text"]),
+            "Type a message to an agent and start it working, or add to what it is doing. It is marked as yours. Work for a project goes to its (main) agent, which directs the lanes: write to a lane yourself only when the user asks.",
+            schema(json!({ "place": agent(), "session": session(), "text": { "type": "string", "description": "Up to 4,000 characters." } }), &["place", "text"]),
             false,
             false,
         )),
         (Capability::Instruct, tool(
             "stop_agent",
-            "Stop what a place's agent is doing now. The agent stays open.",
-            schema(json!({ "place": agent() }), &["place"]),
+            "Stop what a place's agent is doing. It stays open. If two run, `session` (from read_agent) says which.",
+            schema(json!({ "place": agent(), "session": session() }), &["place"]),
             false,
             true,
         )),
@@ -171,10 +175,11 @@ fn all() -> Vec<(Capability, Value)> {
             "Answer the prompt a place's agent waits on. The agent takes it as the user's own answer: read agent_prompt first.",
             schema(json!({
                 "place": agent(),
-                "fingerprint": { "type": "string", "description": "From agent_prompt: that prompt and no other." },
+                "session": session(),
+                "fingerprint": { "type": "string", "description": "From agent_prompt." },
                 "choice": { "type": "integer", "minimum": 1 },
-                "choices": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Every box to tick, for a prompt that takes several." },
-                "text": { "type": "string", "description": "Typed into `choice`'s own field, when it has one." }
+                "choices": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Every box to tick, where it takes several." },
+                "text": { "type": "string", "description": "For `choice`'s own field." }
             }), &["place", "fingerprint"]),
             false,
             true,
@@ -948,10 +953,19 @@ fn about(at: &Who, v: &Value, keys: &[&str]) -> Value {
     out
 }
 
+/// `args` for the agent a client named: where two run in one place, `session`
+/// (from read_agent or agent_prompt) picks one. A chat has one agent, which its address is.
+fn named(at: &Who, a: &Value, mut args: Value) -> Result<Value, String> {
+    if let (Who::Lane(_), Some(session)) = (at, opt_text(a, "session")?) {
+        args["session"] = json!(session);
+    }
+    Ok(args)
+}
+
 fn prompt_of(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
-    let v = at.run(h, s, "prompt", json!({}))?;
-    let keys = ["waiting", "readable", "harness", "kind", "fingerprint", "lines", "choices", "multi", "picker", "hidden", "notes", "detail", "asked", "reason"];
+    let v = at.run(h, s, "prompt", named(&at, a, json!({}))?)?;
+    let keys = ["waiting", "readable", "harness", "session", "kind", "fingerprint", "lines", "choices", "multi", "picker", "hidden", "notes", "detail", "asked", "reason"];
     Ok(about(&at, &v, &keys))
 }
 
@@ -965,7 +979,16 @@ fn message(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let me = h.book.address(&s.id).ok_or("this client is no longer connected")?;
     let mut args = json!({ "text": messages::client_label(&me, body) });
     if let Who::Lane(at) = &at {
-        args["session"] = json!(worktrees_api::agents::agent_session(&h.ctx, &at.project.main_root, &at.place.slug).ok_or("no agent is running in this place")?);
+        args["session"] = json!(match opt_text(a, "session")? {
+            Some(s) => s.to_string(),
+            None => {
+                let mut here = worktrees_api::agents::place_agents(&h.ctx, &at.project.main_root, &at.place.slug);
+                if here.len() > 1 {
+                    return Err(worktrees_api::agents::which_agent(&here, "message"));
+                }
+                here.pop().ok_or("no agent is running in this place")?.session
+            }
+        });
     }
     let v = at.run(h, s, "send", args)?;
     if let Who::Lane(at) = &at {
@@ -1155,7 +1178,7 @@ pub(super) fn remove(h: &Host, s: &Session, at: &At) -> Result<Value, String> {
 
 fn stop(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
-    let v = at.run(h, s, "interrupt", json!({}))?;
+    let v = at.run(h, s, "interrupt", named(&at, a, json!({}))?)?;
     Ok(about(&at, &v, &["interrupted", "unconfirmed", "restored", "cleared", "harness", "note"]))
 }
 
@@ -1175,7 +1198,7 @@ fn answer(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
         (None, Some(many), None) => ("answer_many", json!({ "choices": many, "fingerprint": fingerprint })),
         _ => return Err("give `choice`, `choice` with `text`, or `choices`".into()),
     };
-    let v = at.run(h, s, cmd, args)?;
+    let v = at.run(h, s, cmd, named(&at, a, args)?)?;
     // A chat has no stamp of its own; the audit log has the answer either way.
     if let Who::Lane(at) = &at {
         let session = v["session"].as_str().unwrap_or_default().to_string();
@@ -1191,23 +1214,36 @@ fn read_agent(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
     let n = number(a, "n", 3, 1, 20)?;
     let max = number(a, "max_chars", 2000, 100, 20_000)? as usize;
+    let session_named = match &at {
+        Who::Lane(_) => opt_text(a, "session")?,
+        Who::Desk(_) => None,
+    };
     if let Some(id) = opt_text(a, "turn")? {
-        return match at.run(h, s, "turn_text", json!({ "turn_id": id })) {
+        // That row looks in every agent's transcript, so a turn that is another
+        // agent's than the one named is not an answer.
+        let recent = at.run(h, s, "turn_text", json!({ "turn_id": id })).and_then(|v| match session_named {
+            Some(n) if v["session"] != n => Err("no such turn in that agent's conversation".into()),
+            _ => Ok(v),
+        });
+        return match recent {
             Ok(v) => Ok(json!({ "place": at.address(), "agent": v["harness"], "turn": turn(&v["turn"], TEXT_MAX / 2) })),
             Err(e) => {
                 // Too old for that row, which reads a transcript's end.
-                let (harness, turns, _) = older(h, s, &at, id, 1, true).map_err(|_| e)?;
+                let (harness, turns, _) = older(h, s, &at, session_named, id, 1, true).map_err(|_| e)?;
                 Ok(json!({ "place": at.address(), "agent": harness, "turn": turns.first().map(|t| turn(t, TEXT_MAX / 2)) }))
             }
         };
     }
+    let session;
     let (agent, mut turns, more, reason) = match opt_text(a, "before")? {
         Some(id) => {
-            let (harness, turns, more) = older(h, s, &at, id, n as usize, false)?;
+            let (harness, turns, more) = older(h, s, &at, session_named, id, n as usize, false)?;
+            session = json!(session_named);
             (json!(harness), turns, more, None)
         }
         None => {
-            let v = at.run(h, s, "turns", json!({ "n": n }))?;
+            let v = at.run(h, s, "turns", named(&at, a, json!({ "n": n }))?)?;
+            session = v["session"].clone();
             let turns: Vec<Value> = v["turns"].as_array().into_iter().flatten().rev().cloned().collect();
             (v["harness"].clone(), turns, v["more"] == true, v["reason"].as_str().map(str::to_string))
         }
@@ -1228,20 +1264,23 @@ fn read_agent(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let left_out = rows.len() < all;
     rows.reverse();
     let mut out = json!({ "place": at.address(), "agent": agent, "turns": rows, "older": left_out || more });
+    if let (Who::Lane(_), false) = (&at, session.is_null()) {
+        out["session"] = session;
+    }
     if let Some(why) = reason {
         out["reason"] = json!(why);
     }
     Ok(out)
 }
 
-/// Turns of the place's agent from before turn `id`, newest first (`itself`:
+/// Turns of the place's agent (`session`'s, where it is named) from before turn `id`, newest first (`itself`:
 /// that turn alone), from the whole transcript: its harness, the turns and
 /// whether older ones are left. The row is asked first, so the grant, the
 /// place and the running agent are judged as in any read.
-fn older(h: &Host, s: &Session, at: &Who, id: &str, n: usize, itself: bool) -> Result<(&'static str, Vec<Value>, bool), String> {
-    at.run(h, s, "turns", json!({ "n": 1 }))?;
+fn older(h: &Host, s: &Session, at: &Who, session: Option<&str>, id: &str, n: usize, itself: bool) -> Result<(&'static str, Vec<Value>, bool), String> {
+    at.run(h, s, "turns", session.map_or_else(|| json!({ "n": 1 }), |s| json!({ "n": 1, "session": s })))?;
     let (harness, transcript, openers) = match at {
-        Who::Lane(at) => match shares::live_session(&at.project.main_root, &at.place.slug) {
+        Who::Lane(at) => match shares::live_session_in(&at.project.main_root, &at.place.slug, session) {
             LiveSession::Running { harness, transcript, .. } => (harness, transcript, Vec::new()),
             LiveSession::Unsupported(label) => return Err(format!("{label}'s older turns cannot be read here")),
             LiveSession::None => return Err("no agent is running in this place".into()),
