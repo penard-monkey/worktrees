@@ -1742,12 +1742,17 @@ function mockToolTurns(now: number, place: string, harness: string): MockTurn[] 
       tool(now - 260, "Skill", "close-out"),
       text(now - 250, "Three fixtures, all real sessions. Closing out now."),
     ]),
+    turn(now - 200, "Make a place for the release notes.", [
+      tool(now - 198, "mcp__worktrees__create_worktree", undefined, true, undefined, { by: "auto-mode", reason: "destructive_or_unwanted_actions" }),
+      text(now - 190, "Auto mode blocked that one, so nothing was made."),
+    ]),
+    // Nothing here says more than its name, so its calls are drawn as pills
+    // (`callsSay`): a summary, a failure or a block would make them all rows.
     turn(now - 120, "Check the page in the browser, then search for the release notes.", [
       text(now - 118, "Driving it now."),
       tool(now - 117, "mcp__claude-in-chrome__browser_batch", undefined, false, { tabId: 7, steps: [{ action: "navigate", url: "https://example.com/release" }, { action: "screenshot" }], note: "first line\nsecond line" }),
       tool(now - 110, "mcp__claude_ai_Tavily__tavily_search", undefined, false, { query: "codex-cli 0.160.1 release notes", max_results: 5 }),
       tool(now - 105, "mcp__x__ping"),
-      tool(now - 104, "mcp__worktrees__create_worktree", undefined, true, undefined, { by: "auto-mode", reason: "destructive_or_unwanted_actions" }),
       text(now - 100, "It renders. The notes are linked from the page."),
     ]),
   ];

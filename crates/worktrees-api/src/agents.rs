@@ -373,6 +373,11 @@ pub trait AgentIo: Send + Sync {
     /// with another session (a grouped session, a linked window), whose
     /// clients' keys reach the pane and move only THAT session's activity.
     fn terminal_activity(&self, lane: &Lane) -> Result<u64, String>;
+    /// The time [`AgentIo::terminal_activity`] is measured against, epoch
+    /// seconds. A test sets its own, or it asserts how fast it ran.
+    fn now(&self) -> i64 {
+        worktrees_core::sysclock::now_epoch()
+    }
     fn sleep(&self, ms: u64);
     /// The lane's own Codex app-server, when worktrees drives the lane through
     /// it (`codexdrive`, `codexlane`): what its thread says. `None` for every
@@ -573,7 +578,7 @@ impl Agents {
         }
         let gen = self.empties().gen(&lane.session);
         let activity = self.io.terminal_activity(lane).ok()?;
-        ((activity as i64) + QUIET_SECS < worktrees_core::sysclock::now_epoch()).then_some(Baseline { activity, gen })
+        ((activity as i64) + QUIET_SECS < self.io.now()).then_some(Baseline { activity, gen })
     }
 
     /// Remember that `lane`'s composer was seen empty on a capture taken
@@ -1228,7 +1233,7 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String,
         .filter(|l| l.harness == provider::CLAUDE.id)
         .filter_map(|l| {
             let b = io.terminal_activity(&l).ok()?;
-            Some((l.session, b, worktrees_core::sysclock::now_epoch()))
+            Some((l.session, b, io.now()))
         })
         .collect();
     let before: Vec<(String, u64)> = read.iter().filter(|(_, b, now)| (*b as i64) < *now).map(|(s, b, _)| (s.clone(), *b)).collect();
@@ -3296,6 +3301,8 @@ mod tests {
         /// What `terminal_activity` answers (epoch seconds; 0 = nobody typed),
         /// or an error when `None`.
         clients: Mutex<Option<u64>>,
+        /// What `now` answers; `None` is the real clock.
+        clock: Mutex<Option<i64>>,
         /// `(captures to let pass, value)`: once that many captures have
         /// returned, the NEXT one moves `clients` to the value as it returns —
         /// a key typed at the terminal in the middle of an answer.
@@ -3456,6 +3463,9 @@ mod tests {
         }
         fn terminal_activity(&self, _: &Lane) -> Result<u64, String> {
             self.clients.lock().unwrap().ok_or_else(|| "tmux cannot say".to_string())
+        }
+        fn now(&self) -> i64 {
+            self.clock.lock().unwrap().unwrap_or_else(worktrees_core::sysclock::now_epoch)
         }
         fn sleep(&self, _: u64) {}
         fn drive_info(&self, _: &Lane) -> Option<codexdrive::Info> {
@@ -4984,17 +4994,20 @@ mod tests {
     fn the_keystroke_witness_lets_a_send_over_claudes_own_text() {
         let text = "please also run the linter";
         let own = claudes_unknown("yeah run the tests");
-        let now = worktrees_core::sysclock::now_epoch() as u64;
+        let now = 1_000_u64;
         // (name, activity at the read, activity at the send, read first?)
         for (name, at_read, at_send, read, want) in [
             ("quiet since the read", Some(100), Some(100), true, Ok(())),
             ("a key since the read", Some(100), Some(101), true, Err(ERR_MID_INPUT)),
             ("no read: no record", Some(100), Some(100), false, Err(ERR_MID_INPUT)),
             ("a client active at the read", Some(now), Some(now), true, Err(ERR_MID_INPUT)),
+            ("a client active two seconds before it", Some(now - 2), Some(now - 2), true, Err(ERR_MID_INPUT)),
+            ("a client active three seconds before it", Some(now - 3), Some(now - 3), true, Ok(())),
             ("tmux cannot say", None, None, true, Err(ERR_MID_INPUT)),
         ] {
             let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
             let (ctx, repo) = setup("witness", fake.clone());
+            *fake.clock.lock().unwrap() = Some(now as i64);
             *fake.clients.lock().unwrap() = at_read;
             if read {
                 let p = agent_prompt(&ctx, repo.clone(), "lane".into(), None).unwrap();
@@ -5034,6 +5047,28 @@ mod tests {
         assert_eq!(*fake.delivered.lock().unwrap(), vec!["first".to_string()]);
         let over: Vec<String> = fake.delivered_over.lock().unwrap().iter().map(|(t, _)| t.clone()).collect();
         assert_eq!(over, vec!["second".to_string(), "third".to_string()]);
+    }
+
+    /// An answer the prompt went away on is a look at the box too, by the
+    /// same rule: quiet for `QUIET_SECS` before it, or no record.
+    #[test]
+    fn a_confirmed_answer_renews_the_witness_only_after_a_quiet_terminal() {
+        let now = 1_000_u64;
+        for (activity, want) in [(now - 3, true), (now - 2, false), (now, false)] {
+            let mut fake = Fake::with(vec![("claude", "repo-lane", pane(vec![fx!("permission-bash.txt")], fx350!("empty-after-turn.e.txt")))]);
+            fake.waiting = true;
+            let fake = Arc::new(fake);
+            let (ctx, repo) = setup("witnessanswer", fake.clone());
+            *fake.clock.lock().unwrap() = Some(now as i64);
+            *fake.clients.lock().unwrap() = Some(activity);
+            let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
+            let v = agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp, None).unwrap();
+            assert_eq!(v["confirmed"].as_bool(), Some(true), "{v}");
+            fake.panes.lock().unwrap().get_mut("repo-lane").unwrap().after = claudes_unknown("sounds good");
+            let got = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), "and then?".into());
+            assert_eq!(got.is_ok(), want, "activity {activity} at {now}: {got:?}");
+            assert_eq!(fake.delivered_over.lock().unwrap().len(), usize::from(want), "activity {activity} at {now}");
+        }
     }
 
     /// Every act of the host that types into the lane drops the record first,

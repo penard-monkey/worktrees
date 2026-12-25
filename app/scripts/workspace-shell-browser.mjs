@@ -16,7 +16,7 @@ async function boot(browser, nav) {
     beta_ideas: true, beta_workspace_chats: true, nav_pinned: true, nav_width: navWidth,
     nav_view: "workspaces", restore_last: false, places_side: "left", dock_side: "right", settings_rev: 5,
   })), nav);
-  await page.goto(`${base}/?ideas=seed&workspaces=1&folding=0&proposed=1`);
+  await page.goto(`${base}/?ideas=seed&workspaces=1&folding=0&proposed=1&mcp=nocli`); // no CLI: the one way a chat has no tools (#792)
   await page.getByTestId("ws-name").filter({ hasText: "Everything" }).first().click();
   await page.getByTestId("ws-frame-name").waitFor();
   await page.locator(".main [data-testid=ws-overview]").waitFor();
@@ -25,7 +25,7 @@ async function boot(browser, nav) {
     name: button.dataset.dockTab, disabled: button.disabled,
     box: button.getBoundingClientRect().toJSON(),
   })));
-  check(buttons.map((button) => button.name).join() === "overview,memory,plan,ideas,chats,terminal", "workspace rail has all six choices in order");
+  check(buttons.map((button) => button.name).join() === "overview,memory,ideas,chats,terminal", "workspace rail has all five choices in order");
   check(buttons.every(({ disabled, box }) => !disabled && box.width >= 30 && box.height >= 30), "workspace rail choices are live and have usable hit areas");
   await page.getByTestId("ws-ov-link-idea").click();
   await page.locator("[data-testid=ws-ov-idea-pick-row][data-doc='01JC8Z4K3M9QX2T7VB00000901']").click();
@@ -36,7 +36,6 @@ async function boot(browser, nav) {
 const contents = {
   overview: ".wsf-ov",
   memory: "[data-testid=main-doc]",
-  plan: "[data-testid=main-doc]",
   ideas: "[data-testid=main-doc]",
   chats: "[data-testid=ws-chats-tab]",
   terminal: ".termtabs",
@@ -100,7 +99,7 @@ async function prove(page, engine, nav) {
   check(!await page.getByTestId("ws-chat-readsb").count() && !await page.getByTestId("ws-chat-close").count(), "reads and Close are out of the header");
   await page.getByTestId("ws-chat-menu").click();
   check(await page.getByTestId("ws-chat-close").isVisible(), "Close is in the title menu");
-  check(await page.getByTestId("ws-chat-no-mcp").isVisible() && await page.getByRole("menuitem", { name: "Set up worktrees tools" }).isVisible(), "tools status stays visible and the title menu has setup");
+  check(await page.getByTestId("ws-chat-no-mcp").isVisible() && await page.getByRole("menuitem", { name: "Install the worktrees CLI" }).isVisible(), "tools status stays visible and the title menu installs the CLI");
   await page.getByTestId("ws-chat-readsb").click();
   await page.getByTestId("ws-chat-reads").waitFor();
   await page.keyboard.press("Escape");

@@ -20,6 +20,8 @@
 //     that a text which cannot be saved refuses;
 //   - the document's section is ONE element with ONE parent through tabs,
 //     places, Home and another workspace, and an unsaved text waits in it;
+//   - quit on it and opened again, and the launch restore when the settings land
+//     after the places: it still runs, and never over what the person did;
 //   - layout and every theme.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
@@ -435,6 +437,130 @@ async function relaunch(page, tag) {
   }
 }
 
+/** The places are here before the settings (`?slowsettings`), as they are when
+ *  the settings file is the slower read: the launch restore still runs, and
+ *  never over what the person did meanwhile. */
+async function lateSettings(page, tag) {
+  const LATE = 4000, VIEW = "wt.last.view", LANE = "wt.lane";
+  const at = (p) => p.evaluate(() => ({
+    slug: document.querySelector(".space > .topbar .slug")?.textContent ?? null,
+    ws: document.querySelector("[data-testid=ws-frame]:not([hidden])")?.dataset.panel ?? null,
+    back: !document.querySelector("[data-testid=nav-back]")?.disabled,
+  }));
+  const open = async ({ lane, view, hold = false } = {}) => {
+    const p = await (await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await p.addInitScript(([s, lane, view, hold, VIEW, LANE]) => {
+      if (!sessionStorage.getItem("wt-mock-ui-state")) {
+        sessionStorage.setItem("wt-mock-ui-state", JSON.stringify(s));
+        if (lane) localStorage.setItem(LANE, JSON.stringify(lane));
+        if (view) localStorage.setItem(VIEW, JSON.stringify(view));
+      }
+      // When the settings landed; and with `hold` the workspaces answer only
+      // when the test says so.
+      const gate = hold ? new Promise((r) => { window.__letWs = r; }) : null;
+      let real;
+      Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, get: () => real, set: (v) => {
+        const invoke = v.invoke;
+        real = { ...v, invoke: async (c, ...a) => { if (c === "workspaces_list") await gate; const got = await invoke(c, ...a); if (c === "get_settings") window.__landed = true; return got; } };
+      } });
+    }, [{ places_side: "left", dock_side: "right", settings_rev: 5, nav_pinned: true, beta_ideas: true, beta_workspace_chats: true, restore_last: true }, lane, view, hold, VIEW, LANE]);
+    await p.goto(`${BASE}/?web&ideas=seed&workspaces=1&folding=0&slowsettings=${LATE}`);
+    await p.waitForSelector("li.row[data-slug=messaging]", { state: "attached" });
+    return p;
+  };
+  const early = (p) => p.evaluate(() => !window.__landed);
+  // Until they land the nav is not pinned: its rail opens it.
+  const nav = async (p) => { if (await p.locator("[data-testid=places-rail]").isVisible()) { await p.click("[data-testid=places-rail]"); await p.waitForTimeout(350); } };
+  const landed = (p) => p.waitForTimeout(LATE + 700);
+  const pick = async (p, slug) => { await nav(p); await p.locator(`li.row[data-slug='${slug}']`).first().click(); await p.waitForTimeout(150); };
+  const home = async (p) => { await nav(p); await p.click(".home-item"); await p.waitForTimeout(150); };
+  const probe = await open();
+  const repo = await probe.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke("list_workspace", {})).projects.find((v) => v.snapshot?.places.some((p) => p.slug === "messaging")).root);
+  const wsId = (await call(probe, "workspaces_list", {})).workspaces.find((w) => w.name.startsWith("Everything")).id;
+  await probe.context().close();
+  const lane = { repo, slug: "billing-refactor" }, view = { id: wsId, tab: "memory" };
+
+  let p = await open({ lane });
+  ok(await early(p) && (await at(p)).slug === null, `${tag} the places are here, and the settings are not`);
+  await landed(p);
+  let got = await at(p);
+  ok(got.slug === "billing-refactor" && !got.back, `${tag} the last place is restored once they land, and is not a step to go back from (${JSON.stringify(got)})`);
+  await pick(p, "messaging");
+  ok(await until(p, () => !document.querySelector("[data-testid=nav-back]").disabled), `${tag} …and the first place opened after it has somewhere to go back to`);
+  await p.context().close();
+
+  p = await open({ lane, view });
+  await pick(p, "messaging");
+  const soon = [await early(p)];
+  await landed(p);
+  got = await at(p);
+  ok(got.slug === "messaging" && got.ws === null, `${tag} a place picked first is not taken away (${JSON.stringify(got)})`);
+  ok(await p.evaluate(([v, l]) => localStorage.getItem(v) === null && JSON.parse(localStorage.getItem(l)).slug === "messaging", [VIEW, LANE]), `${tag} …and is what the next launch opens`);
+  await p.context().close();
+
+  for (const v of [undefined, view]) {
+    p = await open({ lane, view: v });
+    await pick(p, "messaging");
+    await p.waitForTimeout(100);
+    await home(p);
+    soon.push(await early(p));
+    await landed(p);
+    got = await at(p);
+    ok(got.slug === null && got.ws === null, `${tag} a place picked and left for Home first stays Home, ${v ? "a workspace" : "a place"} being the last view (${JSON.stringify(got)})`);
+    await p.context().close();
+  }
+
+  for (const [slug, want] of [["messaging", "messaging"], ["not-a-place", null]]) {
+    p = await open({ lane });
+    await p.evaluate(([r, s]) => { window.location.hash = `#chat=${r.split("/").pop()}/${s}`; }, [repo, slug]);
+    await p.waitForTimeout(150);
+    soon.push(await early(p));
+    await landed(p);
+    got = await at(p);
+    ok(got.slug === want, `${tag} a link followed first is not taken over: ${slug} (${JSON.stringify(got)})`);
+    await p.context().close();
+  }
+
+  // The browser's Back, off a link followed before a reload.
+  p = await open();
+  await landed(p);
+  await home(p);
+  await p.evaluate((r) => { window.location.hash = `#chat=${r.split("/").pop()}/messaging`; }, repo);
+  await until(p, () => document.querySelector(".space > .topbar .slug")?.textContent === "messaging");
+  await p.reload();
+  await p.waitForSelector("li.row[data-slug=messaging]", { state: "attached" });
+  await p.evaluate(() => window.history.back());
+  await p.waitForTimeout(150);
+  soon.push(await early(p));
+  await landed(p);
+  got = await at(p);
+  ok(got.slug === null, `${tag} the browser's Back to Home first stays Home (${JSON.stringify(got)})`);
+  await p.context().close();
+
+  ok(soon.every(Boolean), `${tag} each of those was done before the settings landed (${soon.join()})`);
+
+  // The workspaces slower still: the view waits for them, and is not forgotten.
+  p = await open({ lane, view, hold: true });
+  await landed(p);
+  ok(await p.evaluate((v) => localStorage.getItem(v) !== null, VIEW), `${tag} the workspace view waiting for its list is still what the next launch opens`);
+  await p.evaluate(() => window.__letWs());
+  await p.waitForTimeout(600);
+  got = await at(p);
+  ok(got.ws === "memory" && !got.back, `${tag} …and it opens when the list lands (${JSON.stringify(got)})`);
+  await p.context().close();
+
+  p = await open({ lane, view, hold: true });
+  await landed(p);
+  await pick(p, "messaging");
+  await p.waitForTimeout(100);
+  await home(p);
+  await p.evaluate(() => window.__letWs());
+  await p.waitForTimeout(600);
+  got = await at(p);
+  ok(got.slug === null && got.ws === null, `${tag} …unless the person went somewhere, and Home, before it (${JSON.stringify(got)})`);
+  await p.context().close();
+}
+
 /** Ideas on, chats off, the dock open on the Overview: with no Memory beside
  *  it, the ideas and projects stay in the centre and do not move to the dock. */
 async function ideasOnly(page, tag, name) {
@@ -514,7 +640,7 @@ const only = process.env.ONLY?.split(",");
 for (const [engine, name] of [[chromium, "chromium"], [webkit, "webkit"]]) {
   const browser = await engine.launch();
   try {
-  for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, ideasOnly, layout, themes]) {
+  for (const part of [gates, frame, history, life, removed, orphan, elsewhere, newIdea, relaunch, lateSettings, ideasOnly, layout, themes]) {
     if (only && !only.includes(part.name)) continue;
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     const errors = [];

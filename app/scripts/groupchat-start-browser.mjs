@@ -140,6 +140,10 @@ for (const engine of ["webkit", "chromium"]) {
     await page.waitForSelector("[data-track=settings]");
     await page.waitForTimeout(1200);
     await page.evaluate(spy);
+    // A launch opens the last place, not Home (restore_last).
+    await page.click("[data-testid=places-rail]");
+    await page.locator(".nav-home .home-item").click();
+    await page.waitForSelector(".home-scroll");
     const home = await page.$("[data-testid=join-home]");
     check(beta ? !!home : !home, `${tag}: Home's Join with a link… is there only with the beta on (beta ${beta})`);
     if (beta) {

@@ -1,6 +1,7 @@
 // Headless drive of the mock harness in Chromium AND WebKit (the app's engine):
 // dropping a place from the nav onto the chat puts its reference in the draft,
-// at the cursor, and sends nothing, and Escape in the drag cancels only the drag.
+// at the cursor, and sends nothing, a row left pressed does not stop the
+// composer's own selection, and Escape in the drag cancels only the drag.
 // Real pointer input (Playwright's mouse goes
 // through hit-testing, a synthetic drag does not: AGENTS.md).
 //
@@ -108,6 +109,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     check(v === "abc @worktrees:place://billing-refactor def", `${name}: over the composer it goes in at the cursor, with no lead-in`, JSON.stringify(v));
     const caret = await page.locator(FIELD).evaluate((e) => [e.selectionStart, e.selectionEnd]);
     check(caret[0] === caret[1] && v.slice(0, caret[0]).endsWith("billing-refactor"), `${name}: the caret ends after the reference`, JSON.stringify(caret));
+
+    // A press on a row whose release has not come (a menu took it, or it landed
+    // outside the window) does not stop the composer from selecting.
+    page = await open(browser);
+    await page.locator(FIELD).fill("abc def");
+    {
+      const at = await centre(page, 'li.row[data-slug="billing-refactor"]');
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.locator(FIELD).focus();
+      await page.locator(FIELD).evaluate((e) => e.setSelectionRange(7, 7));
+      await page.keyboard.press("ControlOrMeta+a");
+      const range = await page.locator(FIELD).evaluate((e) => [e.selectionStart, e.selectionEnd]);
+      check(range.join() === "0,7", `${name}: with a row still pressed, select all works in the composer`, JSON.stringify(range));
+      await page.mouse.up();
+    }
 
     // A selection is replaced, and the cursor at the very start still needs the lead-in.
     page = await open(browser);

@@ -92,5 +92,10 @@ eq("its numbers are the side's own", M.lineDiff("a\nb", "a\nx\nb").map((x) => x.
 const big = M.lineDiff(Array.from({ length: 1500 }, (_, i) => `a${i}`).join("\n"), Array.from({ length: 1500 }, (_, i) => `b${i}`).join("\n"));
 eq("a block too large is all removed, all added", [big.filter((x) => x.kind === "del").length, big.filter((x) => x.kind === "add").length], [1500, 1500]);
 
+// ── a fold that lands asks the open document whether it is being edited ──
+// Its handle is set in a LAYOUT effect: in a passive one it was null for the very
+// commit that asks, and the diff opened over the text (workspace-fold-browser).
+const mainDoc = fs.readFileSync(fileURLToPath(new URL("../src/doc/MainDocument.tsx", import.meta.url)), "utf8");
+eq("the open document's handle is there for every effect", /useLayoutEffect\(\(\) => \{\s*const api = props\.api;/.test(mainDoc), true);
 if (failed) { console.log(`\nwsmemory-check: ${failed} failed`); process.exit(1); }
 console.log("wsmemory-check: all ok");

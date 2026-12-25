@@ -563,9 +563,12 @@ fn the_token_never_appears_in_any_byte_the_server_writes() {
     let mut ws = WebSocket::from_raw_socket(Tap { s, seen: seen.clone() }, Role::Client, None);
     let (cn, sn) = hello(&mut ws);
     prove(&mut ws, &t, &cn, &sn);
-    for (i, cmd) in ["settings_info", "list_workspace", "get_settings", "get_changelog"].into_iter().enumerate() {
-        let r = rpc(&mut ws, json!(i), cmd, json!({}));
-        assert!(r.get("ok").is_some() || r.get("err").is_some(), "{cmd}: {r}");
+    // One project's places, not `list_workspace`: that one sweeps every project
+    // the user has registered, for longer than this socket waits.
+    let repo = scratch_repo("leak");
+    for (i, (cmd, a)) in [("settings_info", json!({})), ("list_places", json!({ "repo": repo })), ("get_settings", json!({})), ("get_changelog", json!({}))].into_iter().enumerate() {
+        let r = rpc(&mut ws, json!(i), cmd, a);
+        assert!(r.get("ok").is_some(), "{cmd}: {r}");
     }
     let seen = seen.lock().unwrap();
     assert!(seen.len() > 200, "the tap saw the session: {} bytes", seen.len());
@@ -1187,11 +1190,26 @@ impl super::resolve::World for Registered {
     }
 }
 
+/// `read` with the socket's read timeout at `wait`, and the socket's own
+/// timeout back afterwards. A wait belongs to the call that names it: left on
+/// the socket, a 500 ms look for one more frame became the time `rpc` gave
+/// the next request, and a busy runner took longer than that to answer.
+fn waiting<T>(ws: &mut WebSocket<TcpStream>, wait: Duration, read: impl FnOnce(&mut WebSocket<TcpStream>) -> T) -> T {
+    let own = ws.get_ref().read_timeout().unwrap();
+    ws.get_ref().set_read_timeout(Some(wait)).unwrap();
+    let out = read(ws);
+    // macOS answers EINVAL once the peer has reset the socket (see `rest`):
+    // no later read on it can wait.
+    if let Err(e) = ws.get_ref().set_read_timeout(own) {
+        assert_eq!(e.raw_os_error(), Some(libc::EINVAL), "set_read_timeout: {e}");
+    }
+    out
+}
+
 /// One frame, or `None` when nothing arrived within `wait`. Control frames
 /// are tungstenite's business and skipped.
 fn frame(ws: &mut WebSocket<TcpStream>, wait: Duration) -> Option<Value> {
-    ws.get_ref().set_read_timeout(Some(wait)).unwrap();
-    loop {
+    waiting(ws, wait, |ws| loop {
         match ws.read() {
             Ok(Message::Text(t)) => return Some(serde_json::from_str(t.as_str()).unwrap()),
             Ok(_) => continue,
@@ -1202,7 +1220,37 @@ fn frame(ws: &mut WebSocket<TcpStream>, wait: Duration) -> Option<Value> {
             }
             Err(e) => panic!("reading a frame: {e}"),
         }
-    }
+    })
+}
+
+/// A short look for a frame does not shorten the wait of the call after it.
+/// The peer here answers each request late: past the look's 50 ms, well
+/// inside the socket's own 5 s.
+#[test]
+fn a_short_wait_for_a_frame_is_not_the_next_calls_wait() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let peer = std::thread::spawn(move || {
+        let mut ws = WebSocket::from_raw_socket(listener.accept().unwrap().0, Role::Server, None);
+        while let Ok(Message::Text(t)) = ws.read() {
+            let id = serde_json::from_str::<Value>(t.as_str()).unwrap()["id"].clone();
+            std::thread::sleep(Duration::from_millis(400));
+            if ws.send(Message::text(json!({ "id": id, "ok": null }).to_string())).is_err() {
+                return;
+            }
+        }
+    });
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut ws = WebSocket::from_raw_socket(s, Role::Client, None);
+
+    let look = Duration::from_millis(50);
+    assert_eq!(frame(&mut ws, look), None);
+    assert_eq!(rpc(&mut ws, json!(1), "x", json!({})), json!({ "id": 1, "ok": null }), "after frame()");
+    assert!(replies_or_close(&mut ws, 1, look).0.is_empty());
+    assert_eq!(rpc(&mut ws, json!(2), "x", json!({})), json!({ "id": 2, "ok": null }), "after replies_or_close()");
+    drop(ws);
+    peer.join().unwrap();
 }
 
 /// Read until the socket has been quiet for `quiet`.
@@ -4594,24 +4642,25 @@ fn big_png(path: &std::path::Path, len: usize, seed: u64) -> Vec<u8> {
 /// replies by id, whether it ended). Never panics on a close, so a test can
 /// say how far it got.
 fn replies_or_close(ws: &mut WebSocket<TcpStream>, n: usize, wait: Duration) -> (std::collections::HashMap<String, Value>, bool) {
-    let mut out = std::collections::HashMap::new();
-    ws.get_ref().set_read_timeout(Some(wait)).unwrap();
-    while out.len() < n {
-        match ws.read() {
-            Ok(Message::Text(t)) => {
-                let f: Value = serde_json::from_str(t.as_str()).unwrap_or_else(|e| panic!("a frame that is not JSON ({} bytes): {e}", t.len()));
-                if let Some(id) = f.get("id") {
-                    out.insert(id.to_string(), f);
+    waiting(ws, wait, |ws| {
+        let mut out = std::collections::HashMap::new();
+        while out.len() < n {
+            match ws.read() {
+                Ok(Message::Text(t)) => {
+                    let f: Value = serde_json::from_str(t.as_str()).unwrap_or_else(|e| panic!("a frame that is not JSON ({} bytes): {e}", t.len()));
+                    if let Some(id) = f.get("id") {
+                        out.insert(id.to_string(), f);
+                    }
                 }
+                Ok(_) => {}
+                Err(tokio_tungstenite::tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    return (out, false)
+                }
+                Err(_) => return (out, true),
             }
-            Ok(_) => {}
-            Err(tokio_tungstenite::tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
-                return (out, false)
-            }
-            Err(_) => return (out, true),
         }
-    }
-    (out, false)
+        (out, false)
+    })
 }
 
 /// **A burst of large replies reaches a client that reads them.** The chat

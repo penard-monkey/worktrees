@@ -358,4 +358,66 @@ mod tests {
         apply(&mut c, &[]);
         assert_eq!(c.get_envs().count(), 0);
     }
+
+    // ── the guard: no test changes the process's environment ─────────────────
+
+    /// Lines that change this process's own environment, each with why no test
+    /// running beside it can be misled: `(file, text on the line, reason)`. An
+    /// empty text is the whole file.
+    const OWN_ENV_WRITES: &[(&str, &str, &str)] = &[
+        ("worktrees-api/src/hostenv.rs", "\"PATH\"", "not a test: the engine's repair of a GUI's PATH, at boot"),
+        ("worktrees-api/src/hostenv.rs", "\"LANG\"", "not a test: the engine's locale, at boot"),
+        ("worktrees-api/src/hostpolicy.rs", "\"WORKTREES_", "these tests are about env's rank under the host's value, whose override is process-wide too; SERIAL holds them apart, and no other test asserts a permission mode"),
+        ("worktrees-api/tests/autoclean.rs", "", "a test binary of its own: set once, under the lock every test in it takes"),
+        ("worktrees-api/tests/classes.rs", "", "a test binary of its own, with one test"),
+        ("worktrees-api/tests/fetch.rs", "", "a test binary of its own, with one test"),
+        ("worktrees-api/tests/lane_marks.rs", "", "a test binary of its own, with one test that runs"),
+        ("worktrees-api/tests/scope.rs", "", "a test binary of its own, with one test"),
+        ("worktrees-cli/src/mcp.rs", "\"XDG_STATE_HOME\"", "always a scratch folder: what reads it (slots, markers, the launch lock) takes an empty one for nothing there, and no test outside `scratch`'s lock asserts any of it"),
+        ("worktrees-cli/src/serve/tests.rs", "\"SHELL\", \"/bin/sh\"", "always this one value"),
+    ];
+
+    /// A test that sets a variable sets it for every test running beside it.
+    /// One set HOME and left it, and another, which read it twice, failed now
+    /// and then. So no source changes the process's own environment: give the
+    /// code a form that takes the value (`inbox::request_at`), or set it on a
+    /// child, or earn a line in [`OWN_ENV_WRITES`]. A line there that matches
+    /// nothing any more fails too.
+    #[test]
+    fn no_test_changes_the_processs_environment() {
+        fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap().map(Result::unwrap) {
+                let p = e.path();
+                if e.file_type().unwrap().is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = Vec::new();
+        walk(&root.join("crates"), &mut files);
+        walk(&root.join("app/src-tauri/src"), &mut files);
+        assert!(files.len() > 100, "the sources are where this looks: {}", files.len());
+        let writes = ["set_var", "remove_var"].map(|f| format!("{f}("));
+        let mut used = vec![false; OWN_ENV_WRITES.len()];
+        let mut hits = Vec::new();
+        for f in files {
+            let rel = f.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
+            let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap()).into_owned();
+            for (n, line) in text.lines().enumerate() {
+                if line.trim_start().starts_with("//") || !writes.iter().any(|w| line.contains(w)) {
+                    continue;
+                }
+                match OWN_ENV_WRITES.iter().position(|(file, needle, _)| rel.ends_with(file) && line.contains(needle)) {
+                    Some(i) => used[i] = true,
+                    None => hits.push(format!("{rel}:{}: {}", n + 1, line.trim())),
+                }
+            }
+        }
+        assert!(hits.is_empty(), "the process's own environment is changed, for every test beside this one too:\n{}", hits.join("\n"));
+        let stale: Vec<_> = OWN_ENV_WRITES.iter().zip(&used).filter(|(_, u)| !**u).map(|(e, _)| format!("{}: {}", e.0, e.1)).collect();
+        assert!(stale.is_empty(), "OWN_ENV_WRITES entries that match nothing any more:\n{}", stale.join("\n"));
+    }
 }

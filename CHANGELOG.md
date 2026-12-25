@@ -31,6 +31,11 @@ Update to this version before you turn Remote MCP on.
 - **The Mac app and a browser no longer undo each other's settings.** Each saved its whole copy of the settings, so a window open since morning put back what a phone had changed since. A save now changes only what you changed in that window. If two change the same setting, the last one wins, and an open window shows another's change after a reload. A window still on an older version saves its whole copy as before, until it is updated.
 - **What you open on a phone no longer decides where the Mac app starts.** "Restore last place on launch" went to the place last used from any device. With that setting on (it is unless you turned it off), each window now goes back to the place it was last on itself.
 - **A click on Places works with a mouse in a narrow browser window.** Reaching the button opened the list, and the click then closed it.
+- **"Restore last place on launch" works when the settings are the last thing to load.** The app opened on Home instead, and Back stayed off until you opened something else. It still never moves you once you have picked a place, followed a link or gone Back.
+- **A place dropped on the message box goes in at your cursor in the newest WebKit.** It landed at the end of the text there.
+- **A chat that folds into memory no longer covers the memory file you are editing.** Its changes opened over your text; now your text stays.
+- **No update bubble when you already have the latest release.** With the command-line tool not installed, the bubble by the gear announced the version you were running. The gear keeps its dot, and Settings → Updates still offers to install the tool.
+- **The arrow keys walk a workspace's whole menu.** If the mouse was resting where the menu opened, a list beside it opened by itself and kept the keys.
 
 ## [0.63.1] - 2026-12-24
 

@@ -729,7 +729,12 @@ pub fn pi_activity(panes: &tmux::PaneList, canonical: &str, path: &str) -> Optio
 
 /// The model the place's current pi session is on, from its file.
 pub fn running_model(_canonical: &str, path: &str) -> Option<String> {
-    session_tail(&current_session(&session_dir(path), path)?.path).0
+    running_model_in(&agent_dir(), path)
+}
+
+/// [`running_model`], for the pi whose config dir is `agent_dir`.
+pub fn running_model_in(agent_dir: &Path, path: &str) -> Option<String> {
+    session_tail(&current_session(&session_dir_in(agent_dir, path), path)?.path).0
 }
 
 #[cfg(test)]
