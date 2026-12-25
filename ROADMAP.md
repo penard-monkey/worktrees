@@ -413,7 +413,10 @@ this repo's settings in `.claude/close-out.md`).
   `key.rs`'s parser is unproved on Apple's file). Needs Bret's `.p8` imported with
   `worktrees serve push key-import`, and Push enabled on
   `com.brethash.worktrees.ios`. It is the first check of the headers, the JWT and
-  the trust chain against Apple itself.
+  the trust chain against Apple itself. The host also accepts `com.riverpup.ios`,
+  which is on another team and needs that team's key instead. With a phone of each
+  registered, check what Apple answers for the one the key does not cover: a 403
+  would pause every phone.
   _From: 2026-11-04, push-notifications-host_
 - **Sound on a push (awaiting David).** Pushes are silent, as the design's `aps` has
   no `sound`, even Time Sensitive ones, and the phone asks for sound permission
