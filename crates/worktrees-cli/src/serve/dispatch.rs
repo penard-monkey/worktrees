@@ -1792,7 +1792,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 359, "the table has 359 commands");
+        assert_eq!(TABLE.len(), 360, "the table has 360 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2244,7 +2244,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 170), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 26), ("admin", 42), ("console", 170), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

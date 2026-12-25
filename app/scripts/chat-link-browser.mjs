@@ -155,7 +155,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     // closes and sends nothing, whichever agent is the default, and says that it
     // cannot tell which one asked. What is judged is what the page invoked.
     const only = (over) => page.evaluate(([s, o]) => sessionStorage.setItem("wt-mock-ui-state", JSON.stringify({ ...JSON.parse(s ?? "{}"), ...o })), [before, over]);
-    const acts = () => page.evaluate(() => window.__calls.filter((c) => /^(open_place|close_|remove_|touch_place|new_|create_|agent_(send|answer|command|interrupt|attach|model))/.test(c)));
+    const acts = () => page.evaluate(() => window.__calls.filter((c) => /^(open_place|close_|keep_|remove_|touch_place|new_|create_|agent_(send|answer|command|interrupt|attach|model))/.test(c)));
     for (const [what, def] of [["the default agent is one of the two", "codex"], ["the default agent is neither", "kimi"]]) {
       await only({ default_provider: def });
       await go(page, "&web&live=messaging:claude+codex", LINK);
@@ -176,7 +176,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await notice.waitFor();
     await page.locator('li.row[data-slug="messaging"]').first().click();
     await page.waitForTimeout(500);
-    check((await acts()).join() === "open_place", `${name}: the person's own click on it still leaves the default agent (${await acts()})`);
+    check((await acts()).join() === "keep_agent", `${name}: the person's own click on it still leaves the default agent (${await acts()})`);
     await only({});
 
     // A tab in the background: the time it was not seen is not the host's delay.
