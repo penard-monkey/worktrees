@@ -445,7 +445,12 @@ start_pane_daemon() {
   [ -n "$DAEMON" ]
   KILL_ME="${KILL_ME:-} $pane $DAEMON"
   echo "pane_pid=$pane" >> "$f"
-  for i in $(seq 1 30); do alive "$DAEMON" && [ "$(/bin/ps -o comm= -p "$DAEMON")" != perl ] && break; sleep 0.1; done
+  for i in $(seq 1 50); do
+    alive "$DAEMON" && [ "$(/bin/ps -o args= -p "$DAEMON" 2>/dev/null)" = "sleep 302" ] && return 0
+    sleep 0.1
+  done
+  echo "pane daemon $DAEMON did not exec sleep 302 within 5s" >&2
+  return 1
 }
 teardown() {
   local p
