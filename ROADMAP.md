@@ -36,6 +36,12 @@ this repo's settings in `.claude/close-out.md`).
   setting changed elsewhere only after a reload. An unsaved edit in the Files
   panel is kept in memory only, so reloading the page loses it (it did before).
   _From: [2026-12-24 web-edition-layouts](docs/sessions/2026-12-24-web-edition-layouts/summary.md)_
+- **The browser scripts (`app/scripts/*-browser.mjs`) run in no gate or CI job.**
+  They need the mock and Playwright. Two were noted red on main on 2026-12-06,
+  and the real bug behind them was fixed on 2026-12-24 (#837). A policy call: a
+  CI job, or a local gate. Pin the Playwright version with it: another bug
+  showed only in the WebKit of 1.66.1.
+  _From: [2026-12-24 web-edition-layouts](docs/sessions/2026-12-24-web-edition-layouts/summary.md)_
 - **Web access's port check: its two limits (#823).** `tailscale::listening`
   connects to the port on loopback.
   - A program bound to loopback alone is refused too, though Tailscale Serve
@@ -187,13 +193,11 @@ this repo's settings in `.claude/close-out.md`).
     reference column now stays in the centre (`WorkspaceOverview.tsx`,
     `toDock`). Hide the Overview dock tab with chats off, or close the dock;
     either changes how the dock opens.
-  - Three browser parts fail on main as well as on the branch, in both
-    engines: `workspace-view-browser.mjs` relaunch ("restore last on: the
-    workspace, its tab and its chat ([null,null,true])", "leaving it forgets
-    it", then a refused connection to the relaunched page);
-    `workspace-fold-browser.mjs` edits ("…and your document stays: no diff
-    over it"); `workspace-chats-browser.mjs` back (a 30 s `locator.click`
-    timeout). Run each with `ONLY=<part>`.
+  - `workspace-fold-browser.mjs` edits ("…and your document stays: no diff
+    over it") failed on main as well as on the branch, in both engines
+    (`ONLY=edits`; not run again since). The two others listed here, in
+    `workspace-view-browser.mjs` and `workspace-chats-browser.mjs`, were the
+    launch restore and are fixed (#837).
   - The Ideas window's plan/idea drag check runs in Chromium only:
     Playwright WebKit's synthetic mouse drag never opens the chooser, even
     idea onto idea.
@@ -208,15 +212,14 @@ this repo's settings in `.claude/close-out.md`).
   - The cross-window save, the shared Undo and the hidden window's timers
     were driven only in the mock (Chromium and WebKit pages in one context),
     never between real app windows. Drive them on the Parallels VM.
-  - The launch restore's second step leaving an open idea alone
-    (`App.tsx`, `ideaOpenRef` in the wsRestore guard) has no test: a mock
-    knob delaying `workspaces_list` passed with the fix reverted.
+  - The launch restore's second step leaving an open idea alone has no test
+    with an idea. Since #837 one guard (`wentSomewhere`, `App.tsx`) covers
+    every pick, and `workspace-view-browser.mjs` `lateSettings` tests it with a
+    place while `workspaces_list` is held back.
   - Nits: a merge whose landing is a workspace's Ideas tab can open a second
     editor of an idea that is popped out (`showWs` has no popped-out guard);
     an act that throws after writing skips `adopt`; the act's own idea is not
     drained in other windows; the carried notice can show late or nowhere.
-  - The `*-browser.mjs` suites are in no gate (they need a mock and
-    Playwright): a policy call.
   _From: [2026-12-06 ideas-main-window](docs/sessions/2026-12-06-ideas-main-window/summary.md)_
 - **Pane windows: what the review left open (#767).**
   - N4: a second close of main while it is still ENTERING full screen after a
