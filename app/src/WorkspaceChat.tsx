@@ -20,7 +20,7 @@ import {
   modelOf, modelWords, type ChatPick, type HarnessPick,
 } from "./wschats";
 import { ModelPicker, useAgentModels } from "./ModelPicker";
-import { HARNESS_LABEL, isHarness, type Harness } from "./harness";
+import { harnessName, isHarness, type Harness } from "./harness";
 import type { WsChatsLive } from "./useWsChats";
 import { RevertButton, useRevert } from "./WorkspaceMemory";
 import { chatNote } from "./wsmemory";
@@ -52,7 +52,7 @@ export function ChatBubble({ state }: { state: RowState }) {
 }
 
 /** What a chat runs on, in words: `Claude`, `Claude · sonnet`. */
-export const onWords = (c: WsChat): string => `${isHarness(c.harness) ? HARNESS_LABEL[c.harness] : c.harness}${c.model ? ` · ${c.model}` : ""}`;
+export const onWords = (c: WsChat): string => `${harnessName(c.harness)}${c.model ? ` · ${c.model}` : ""}`;
 
 /** What the acts on a chat need from the window: the same for its header and
  *  for a row's right-click menu. */
@@ -387,7 +387,7 @@ export function WorkspaceChatColumn(props: {
   };
   const term = view === "terminal" && row.live;
   const model = modelWords(c, live.sessions, row.live);
-  const who = isHarness(c.harness) ? HARNESS_LABEL[c.harness] : c.harness;
+  const who = harnessName(c.harness);
   return (
     <div className="wsc-col" data-testid="ws-chat-col" data-chat={conv} data-state={row.state}>
       <header className="wsc-head">
@@ -423,7 +423,7 @@ export function WorkspaceChatColumn(props: {
       {said && (
         <div className="wsc-said" role="alert" data-testid="ws-chat-said">
           <span>{said.replace(/^./, (x) => x.toUpperCase()).replace(/([^.!?])$/, "$1.")}</span>
-          {row.state === "busy" && <button className="ctrl sm" data-testid="ws-chat-said-stop" onClick={() => { setSaid(null); void stopTurn({ repo: "", slug: "", path: key, session: c.session, ws: { id: ws.id, conv } }, "Claude"); }}>Stop</button>}
+          {row.state === "busy" && <button className="ctrl sm" data-testid="ws-chat-said-stop" onClick={() => { setSaid(null); void stopTurn({ repo: "", slug: "", path: key, session: c.session, ws: { id: ws.id, conv } }, who); }}>Stop</button>}
           <button className="ctrl sm" onClick={() => setSaid(null)}>Dismiss</button>
         </div>
       )}
@@ -443,7 +443,7 @@ export function WorkspaceChatColumn(props: {
             <DeskTerminalPane key={`${c.session}:${props.gen}:${attach}`} session={c.session} desk={{ ws: { id: ws.id, conv } }} focusToken={1} />
           </div>
         ) : (
-          <ChatPane key={conv} repo="" slug="" path={key} root={info.folder} ws={{ id: ws.id, conv }} provider="claude" session={c.session}
+          <ChatPane key={conv} repo="" slug="" path={key} root={info.folder} ws={{ id: ws.id, conv }} provider={isHarness(c.harness) ? c.harness : "claude"} session={c.session}
             activity={row.state === "busy" ? "busy" : row.state === "waiting" ? "waiting" : ""}
             doneAt={activeAt(c)} paneDraft={null} uiRem={props.uiRem} to="this chat" quiet={quietLine}
             promptNote={(lines) => (asksTrust(lines) ? <p className="wsc-trust" data-testid="ws-chat-trust">{TRUST_WORDS}</p> : null)}

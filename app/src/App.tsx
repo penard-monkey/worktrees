@@ -10,7 +10,7 @@ import { UsageMeter } from "./workbench/Usage";
 import { ClaudeStatusInfo, StatusChip } from "./workbench/Status";
 
 import { adaptClaude, adaptCodex, adaptKimi, checking, viewUsage, type ClaudeUsage, type CodexUsage, type KimiUsage, type PlanUsage } from "./planUsage";
-import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Harness } from "./harness";
+import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, harnessName, isHarness, liveHarness, type Harness } from "./harness";
 import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
 import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
@@ -8401,7 +8401,7 @@ function App() {
   // Who runs there now, the one shown (`planProvider`) first.
   const linkSay = linkSaid && linkSaid.key === chatShown
     ? openedSay(linkSaid.name, sel ? [...liveHere].sort((a, b) => Number(b === planProvider) - Number(a === planProvider)).map((h) => HARNESS_LABEL[h])
-      : wsShown ? wsChats.rows(wsShown.id).filter((r) => r.chat.id === linkSaid.key && r.live).map(() => "Claude") : [])
+      : wsShown ? wsChats.rows(wsShown.id).filter((r) => r.chat.id === linkSaid.key && r.live).map((r) => harnessName(r.chat.harness)) : [])
     : null;
   /** In the chat's own column, not a float: that covered the Chat | Terminal
    *  switch on a phone. */
