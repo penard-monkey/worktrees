@@ -979,8 +979,16 @@ fn message(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let me = h.book.address(&s.id).ok_or("this client is no longer connected")?;
     let mut args = json!({ "text": messages::client_label(&me, body) });
     if let Who::Lane(at) = &at {
-        let first = || worktrees_api::agents::agent_session(&h.ctx, &at.project.main_root, &at.place.slug);
-        args["session"] = json!(opt_text(a, "session")?.map(str::to_string).or_else(first).ok_or("no agent is running in this place")?);
+        args["session"] = json!(match opt_text(a, "session")? {
+            Some(s) => s.to_string(),
+            None => {
+                let mut here = worktrees_api::agents::place_agents(&h.ctx, &at.project.main_root, &at.place.slug);
+                if here.len() > 1 {
+                    return Err(worktrees_api::agents::which_agent(&here, "message"));
+                }
+                here.pop().ok_or("no agent is running in this place")?.session
+            }
+        });
     }
     let v = at.run(h, s, "send", args)?;
     if let Who::Lane(at) = &at {
@@ -1170,15 +1178,6 @@ pub(super) fn remove(h: &Host, s: &Session, at: &At) -> Result<Value, String> {
 
 fn stop(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
-    // The row stops whichever runs. A client that named none may have read the
-    // other one, so where there are two it says which.
-    if let (Who::Lane(l), None) = (&at, opt_text(a, "session")?) {
-        let here = worktrees_api::agents::place_agents(&h.ctx, &l.project.main_root, &l.place.slug);
-        if here.len() > 1 {
-            let who: Vec<String> = here.iter().map(|l| format!("{} (session {})", l.harness, l.session)).collect();
-            return Err(format!("{} agents run in this place: say which to stop with `session`. {}", here.len(), who.join(", ")));
-        }
-    }
     let v = at.run(h, s, "interrupt", named(&at, a, json!({}))?)?;
     Ok(about(&at, &v, &["interrupted", "unconfirmed", "restored", "cleared", "harness", "note"]))
 }
@@ -1215,20 +1214,31 @@ fn read_agent(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
     let n = number(a, "n", 3, 1, 20)?;
     let max = number(a, "max_chars", 2000, 100, 20_000)? as usize;
+    let session_named = match &at {
+        Who::Lane(_) => opt_text(a, "session")?,
+        Who::Desk(_) => None,
+    };
     if let Some(id) = opt_text(a, "turn")? {
-        return match at.run(h, s, "turn_text", json!({ "turn_id": id })) {
+        // That row looks in every agent's transcript, so a turn that is another
+        // agent's than the one named is not an answer.
+        let recent = at.run(h, s, "turn_text", json!({ "turn_id": id })).and_then(|v| match session_named {
+            Some(n) if v["session"] != n => Err("no such turn in that agent's conversation".into()),
+            _ => Ok(v),
+        });
+        return match recent {
             Ok(v) => Ok(json!({ "place": at.address(), "agent": v["harness"], "turn": turn(&v["turn"], TEXT_MAX / 2) })),
             Err(e) => {
                 // Too old for that row, which reads a transcript's end.
-                let (harness, turns, _) = older(h, s, &at, id, 1, true).map_err(|_| e)?;
+                let (harness, turns, _) = older(h, s, &at, session_named, id, 1, true).map_err(|_| e)?;
                 Ok(json!({ "place": at.address(), "agent": harness, "turn": turns.first().map(|t| turn(t, TEXT_MAX / 2)) }))
             }
         };
     }
-    let mut session = Value::Null;
+    let session;
     let (agent, mut turns, more, reason) = match opt_text(a, "before")? {
         Some(id) => {
-            let (harness, turns, more) = older(h, s, &at, id, n as usize, false)?;
+            let (harness, turns, more) = older(h, s, &at, session_named, id, n as usize, false)?;
+            session = json!(session_named);
             (json!(harness), turns, more, None)
         }
         None => {
@@ -1263,14 +1273,14 @@ fn read_agent(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-/// Turns of the place's agent from before turn `id`, newest first (`itself`:
+/// Turns of the place's agent (`session`'s, where it is named) from before turn `id`, newest first (`itself`:
 /// that turn alone), from the whole transcript: its harness, the turns and
 /// whether older ones are left. The row is asked first, so the grant, the
 /// place and the running agent are judged as in any read.
-fn older(h: &Host, s: &Session, at: &Who, id: &str, n: usize, itself: bool) -> Result<(&'static str, Vec<Value>, bool), String> {
-    at.run(h, s, "turns", json!({ "n": 1 }))?;
+fn older(h: &Host, s: &Session, at: &Who, session: Option<&str>, id: &str, n: usize, itself: bool) -> Result<(&'static str, Vec<Value>, bool), String> {
+    at.run(h, s, "turns", session.map_or_else(|| json!({ "n": 1 }), |s| json!({ "n": 1, "session": s })))?;
     let (harness, transcript, openers) = match at {
-        Who::Lane(at) => match shares::live_session(&at.project.main_root, &at.place.slug) {
+        Who::Lane(at) => match shares::live_session_in(&at.project.main_root, &at.place.slug, session) {
             LiveSession::Running { harness, transcript, .. } => (harness, transcript, Vec::new()),
             LiveSession::Unsupported(label) => return Err(format!("{label}'s older turns cannot be read here")),
             LiveSession::None => return Err("no agent is running in this place".into()),

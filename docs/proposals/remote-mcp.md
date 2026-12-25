@@ -180,8 +180,8 @@ Two agents can run in one place. `read_agent` answers with the `session` it
 read, and `agent_prompt` with that of the first that waits. Given a `session`,
 `read_agent`, `agent_prompt`, `message_agent`, `stop_agent` and `answer_agent`
 look at that agent alone, and one that is not running there is refused.
-`stop_agent` without one is refused where two run, naming both; an answer is
-held to its prompt's fingerprint, which covers the session.
+`stop_agent` and `message_agent` without one are refused where two run, naming
+both; an answer is held to its prompt's fingerprint, which covers the session.
 
 **What a removal or a new brief leaves behind.** `remove_worktree` first copies
 the place's `.planning/` to `~/.cache/worktrees/<project>/<place>/` and says

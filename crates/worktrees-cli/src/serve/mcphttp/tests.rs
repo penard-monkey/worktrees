@@ -572,7 +572,28 @@ fn a_client_never_acts_on_the_agent_it_did_not_read() {
     assert!(no.contains("alpha-lane") && no.contains("alpha-lane~agent~codex"), "{no}");
     assert!(go("stop_agent", json!({ "session": "alpha-lane" })).is_err(), "idle: nothing to stop, and not the other");
     assert!(go("message_agent", json!({ "session": "alpha-gone", "text": "hello" })).is_err());
+    let no = go("message_agent", json!({ "text": "hello" })).unwrap_err();
+    assert!(no.contains("alpha-lane") && no.contains("alpha-lane~agent~codex"), "{no}");
     assert!(agent.untouched());
+
+    // Older turns are the named agent's own too.
+    {
+        use crate::serve::shares::{place_dir, TEST_LIVE};
+        use worktrees_api::agents::LiveSession;
+        let mut live = TEST_LIVE.lock().unwrap();
+        for (session, who) in [("", "first"), ("alpha-lane", "first"), ("alpha-lane~agent~codex", "second")] {
+            let file = g.dir.join(format!("{who}.jsonl"));
+            let all: String = (0..3).map(|i| format!("{}\n", json!({ "type": "user", "uuid": format!("q-{i}"), "timestamp": "2026-11-01T10:00:00Z", "message": { "role": "user", "content": format!("{who} {i}") } }))).collect();
+            std::fs::write(&file, all).unwrap();
+            let at = place_dir(&g.alpha, "lane");
+            live.insert(if session.is_empty() { at } else { at.join(session) }, LiveSession::Running { harness: "claude", id: "s".into(), transcript: file });
+        }
+    }
+    let second = "alpha-lane~agent~codex";
+    let v = go("read_agent", json!({ "session": second, "before": "q-2" })).unwrap();
+    assert_eq!((&v["turns"][0]["asked"], &v["session"]), (&json!("second 0"), &json!(second)), "{v}");
+    let v = go("read_agent", json!({ "session": second, "turn": "q-1" })).unwrap();
+    assert_eq!(v["turn"]["asked"], json!("second 1"), "{v}");
 
     // The second waits: its answer is not the first's.
     *agent.also.lock().unwrap() = Some(("alpha-lane~agent~codex".into(), CLAUDE_TRUST));

@@ -42,6 +42,12 @@ pub trait Ui {
     fn launched_by(&self) -> Option<crate::store::LaunchedBy> {
         None
     }
+    /// The other agents of the place (provider ids) a launch may close, as the
+    /// caller knew them. One that is live and not here refuses the launch;
+    /// `None` closes whichever runs, as an explicit `open --ai` does.
+    fn may_close(&self) -> Option<Vec<String>> {
+        None
+    }
     /// Which place, if any, is starting the place an op CREATES
     /// (lane-children §2): `cmd_new` records it as `started_by` when it makes
     /// the worktree, and never otherwise. Nobody by default — the app, a
@@ -143,6 +149,8 @@ pub struct CaptureUi {
     pub launched_by: Option<crate::store::LaunchedBy>,
     /// What `Ui::started_from` answers: set only by an MCP `create_worktree`.
     pub started_from: StartedFrom,
+    /// What `Ui::may_close` answers.
+    pub may_close: Option<Vec<String>>,
 }
 
 impl CaptureUi {
@@ -186,6 +194,9 @@ impl Ui for CaptureUi {
     /// the decline above as consent to do nothing.
     fn can_confirm(&self) -> bool {
         false
+    }
+    fn may_close(&self) -> Option<Vec<String>> {
+        self.may_close.clone()
     }
     fn launched_by(&self) -> Option<crate::store::LaunchedBy> {
         self.launched_by.clone()

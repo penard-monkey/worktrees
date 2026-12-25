@@ -1023,7 +1023,10 @@ commands! { cx, a;
     list_branches: Engine [read, place(repo, slug)] => ops::list_branches(a.get("repo")?, a.get("slug")?),
     open_place: Engine [write, place(repo, slug)] => ops::open_place(
         &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("fresh")?, a.get("provider")?, a.get("model")?, a.get("force")?,
+        a.get("closes")?,
     ),
+    // Closes agents and never starts one, as `close_place`.
+    keep_agent: Engine [write, place(repo, slug)] => ops::keep_agent(a.get("repo")?, a.get("slug")?, a.get("provider")?, a.get("closes")?),
     // Host policy (`worktrees_api::hostpolicy`): `admin`, not console-only like Codex's, as it widens no agent (decision 6).
     set_fetch_interval: Engine [admin, all] => ops::set_fetch_interval(&cx.ctx, a.get("mins")?),
     get_fetch_interval: Engine [read, global] => ops::get_fetch_interval(),

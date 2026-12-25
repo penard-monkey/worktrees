@@ -1742,6 +1742,17 @@ fn activity_in(io: &dyn AgentIo, at: &Locus, session: Option<&str>) -> Result<ac
     }
 }
 
+/// Refused: a caller named no agent where several run, and any pick could be
+/// the wrong one. Says who, and each one's `session`.
+pub fn which_agent(lanes: &[Lane], act: &str) -> String {
+    let label = |l: &Lane| harness::by_id(l.harness).map_or(l.harness, |a| a.provider().label);
+    let names: Vec<&str> = lanes.iter().map(label).collect();
+    let (last, rest) = names.split_last().unwrap_or((&"", &[]));
+    let ids: Vec<String> = lanes.iter().map(|l| format!("{} is {}", label(l), l.session)).collect();
+    let all = if lanes.len() == 2 { "both" } else { "all" };
+    format!("{} and {last} {all} run in this place, so say which one to {act}, by its session: {}", rest.join(", "), ids.join(", "))
+}
+
 fn not_running(session: &str) -> String {
     format!("no agent this place launched is running in {session}")
 }
@@ -2046,6 +2057,12 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus, session: Option<&str>) -> Resu
     let lanes = lanes_in(io, at, session)?;
     if lanes.is_empty() {
         return Err("no agent is running in this place".into());
+    }
+    // Where more than one could be stopped, the caller says which: whoever
+    // named none (an older page, the iPhone app) may show the other one.
+    let could: Vec<Lane> = lanes.iter().filter(|l| stops(l.harness)).cloned().collect();
+    if session.is_none() && could.len() > 1 {
+        return Err(which_agent(&could, "stop"));
     }
     // A Codex lane on its own app-server stops through it (`turn/interrupt`),
     // proved by its thread's status; its screen is never read or pressed.
@@ -2672,11 +2689,19 @@ pub enum LiveSession {
 /// the NEWEST STARTED rollout its process holds (`codex::held_rollout`),
 /// never "the newest in the place", which a resumed older thread is not.
 pub fn place_live_session(root: &str, slug: &str) -> LiveSession {
+    place_live_session_in(root, slug, None)
+}
+
+/// [`place_live_session`], of the agent in `named` alone.
+pub fn place_live_session_in(root: &str, slug: &str, named: Option<&str>) -> LiveSession {
     let Some(panes) = PaneList::fetch() else { return LiveSession::None };
     let Ok(project) = Project::discover(Path::new(root)) else { return LiveSession::None };
     let path = project.place_dir(slug);
     let exclude = exclude_for(&project, slug);
     for (a, session) in live_agent_sessions(&project, slug, &panes, &worktrees_core::project::adopt_ai_word()) {
+        if named.is_some_and(|n| n != session) {
+            continue;
+        }
         let Some(pane) = panes.agent_pane_of(&session, &path, exclude.as_deref(), a.provider().match_word) else { continue };
         let harness = a.provider().id;
         if harness == provider::CLAUDE.id {
@@ -2800,6 +2825,18 @@ impl Live {
     }
 }
 
+/// One lane's reading, by the place's own rule (`harness::place_activities`):
+/// another clone's session under the same name is not this place's.
+fn lane_reading(project: &Project, slug: &str, lane: &Lane, scan: &harness::Scan) -> activity::Activity {
+    let mut a = harness::place_activities(project, slug, &project.place_dir(slug), scan)
+        .into_iter()
+        .find(|(h, _)| h.provider().id == lane.harness)
+        .map_or_else(activity::Activity::none, |(_, a)| a);
+    // One lane per harness in a place: the reading is this lane's.
+    (a.provider, a.session) = (Some(lane.harness), Some(lane.session.clone()));
+    a
+}
+
 impl AgentIo for Live {
     fn lanes(&self, at: &Locus) -> Vec<Lane> {
         let Some(panes) = PaneList::fetch() else { return Vec::new() };
@@ -2831,12 +2868,7 @@ impl AgentIo for Live {
         let panes = PaneList::fetch();
         let probes = agent::live_probes_in(panes.as_ref());
         let scan = harness::Scan { probes: &probes, panes: panes.as_ref() };
-        let mut a = harness::by_id(lane.harness)
-            .and_then(|h| h.activity(&scan, &project.session_name(slug), &project.place_dir(slug)))
-            .unwrap_or_else(activity::Activity::none);
-        // One lane per harness in a place: the reading is this lane's.
-        (a.provider, a.session) = (Some(lane.harness), Some(lane.session.clone()));
-        a
+        lane_reading(project, slug, lane, &scan)
     }
 
     fn capture(&self, lane: &Lane) -> Option<String> {
@@ -5758,6 +5790,28 @@ mod tests {
         assert_eq!(fake.keys(), vec![]);
     }
 
+    /// The real reading of a lane, by the place's own panes: a Codex of another
+    /// clone whose session has this place's name is not this place's.
+    #[test]
+    fn a_lanes_reading_leaves_out_another_clones_session() {
+        let (_, repo) = setup("lane-panes", Arc::new(Fake::with(vec![])));
+        let project = Project::discover(Path::new(&repo)).unwrap();
+        let name = format!("{}~agent~codex", project.session_name("lane"));
+        let at = |dir: &str| {
+            let pane = tmux::Pane { session: name.clone(), path: dir.into(), cmd: "codex".into(), start: Some(dir.into()), ..Default::default() };
+            let panes = PaneList::from_panes(vec![pane]);
+            let lane = Lane { harness: "codex", session: name.clone(), pane: String::new() };
+            lane_reading(&project, "lane", &lane, &harness::Scan { probes: &[], panes: Some(&panes) })
+        };
+        let none = activity::Activity::none();
+        let clone = Path::new(&repo).parent().unwrap().join("clone");
+        std::fs::create_dir_all(&clone).unwrap();
+        let clone = std::fs::canonicalize(clone).unwrap().to_string_lossy().into_owned();
+        assert_eq!(at(&clone).state, none.state);
+        assert_ne!(at(&project.place_dir("lane")).state, none.state, "its own is read");
+        assert_eq!(at(&clone).session.as_deref(), Some(name.as_str()));
+    }
+
     #[test]
     fn a_named_agents_stop_never_reaches_the_other() {
         let works = || pane(vec![codexstop!("busy.txt")], codexstop!("interrupted.txt"));
@@ -5767,7 +5821,14 @@ mod tests {
         assert_eq!(fake.keys(), vec![]);
         assert_eq!(stop(OTHER).unwrap()["harness"], json!("codex"));
         assert_eq!(fake.keys(), vec![Key::Escape]);
-        let (_, ctx, repo) = two("two-stop-any", calm(), works());
+        // Naming none stops neither, whichever works: it may show the other.
+        let (fake, ctx, repo) = two("two-stop-any", calm(), works());
+        let no = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap_err();
+        assert!(no.contains("Claude and Codex both run") && no.contains(SHOWN) && no.contains(OTHER), "{no}");
+        assert_eq!(fake.keys(), vec![]);
+        // One that could be stopped, beside one that never can: as before.
+        let fake = Arc::new(Fake::with(vec![("codex", OTHER, works()), ("pi", "repo-lane~agent~pi", calm())]));
+        let (ctx, repo) = setup("one-stoppable", fake.clone());
         assert_eq!(agent_interrupt(&ctx, repo, "lane".into(), None).unwrap()["session"], json!(OTHER));
     }
 
