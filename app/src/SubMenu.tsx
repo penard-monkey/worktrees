@@ -23,7 +23,8 @@
 //    containing block of anything fixed inside it.
 //  - Escape closes the list alone (it is above the parent on useEscape's
 //    stack) and gives the row its focus back; a keyboard open focuses the
-//    list's first item.
+//    list's first item. Closed by a key (Escape, ←), it stays shut under a
+//    pointer still on the row until that comes to the row anew.
 //  - The parent's `.menu-catch` still takes every click outside both, so the
 //    list needs no dismissal path of its own: an item's own handler closes the
 //    whole menu, which unmounts this.
@@ -53,6 +54,8 @@ export function SubMenu({ label, testId, track, disabled, children }: {
   /** What the timer is about to do; null when none runs. */
   const due = useRef<boolean | null>(null);
   const hold = () => { window.clearTimeout(timer.current); due.current = null; };
+  /** Closed by a key since the pointer last came to the row. */
+  const shut = useRef(false);
   const later = (next: boolean, ms: number) => {
     hold();
     due.current = next;
@@ -106,7 +109,7 @@ export function SubMenu({ label, testId, track, disabled, children }: {
     listRef.current?.querySelector<HTMLButtonElement>(".pop-item:not(:disabled)")?.focus({ preventScroll: true });
   }, [open, pos]);
 
-  const back = () => { hold(); setOpen(false); rowRef.current?.focus({ preventScroll: true }); };
+  const back = () => { hold(); shut.current = true; setOpen(false); rowRef.current?.focus({ preventScroll: true }); };
   useEscape(back, open);
   useMenuKeys(listRef, back, { active: open, left: back });
 
@@ -121,7 +124,8 @@ export function SubMenu({ label, testId, track, disabled, children }: {
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        onPointerMove={() => { if (open) hold(); else if (due.current !== true) later(true, OPEN_MS); }}
+        onPointerEnter={() => { shut.current = false; }}
+        onPointerMove={() => { if (open) hold(); else if (!shut.current && due.current !== true) later(true, OPEN_MS); }}
         onClick={(e) => { hold(); if (e.detail === 0) focusFirst.current = true; setOpen(true); }}
       >
         <span className="sub-label">{label}</span>
