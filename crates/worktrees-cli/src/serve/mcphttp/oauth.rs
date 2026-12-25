@@ -10,6 +10,9 @@
 //!    What the passkey signs is a digest of this ask and of all that is given.
 //! 4. **The client trades its code** ([`Desk::redeem`]) for tokens, once, with
 //!    the verifier only it has. The tokens are `book`'s.
+//! 5. **Claude says a six-digit code** the owner reads in Settings
+//!    (`confirm`), when the answer went to claude.ai: until then the tokens do
+//!    nothing else.
 //!
 //! **Nothing a stranger sends is kept.** With the door open anyone on the
 //! internet can ask and register, so an ask, a registration and a challenge
@@ -89,6 +92,9 @@ pub struct Yes {
     pub offer: Offer,
     pub passkey: String,
     pub client_id: String,
+    /// Its answer goes to a program on the device that approved: judged by
+    /// the address alone, whatever the client calls itself.
+    pub local: bool,
 }
 
 struct Code {
@@ -355,20 +361,18 @@ impl Desk {
         }))
     }
 
-    /// `GET /oauth/authorize`: the ask, sealed, and what the page says of it.
+    /// `GET /oauth/authorize`: the ask, sealed, and whether its answer stays on
+    /// the device that opens the page.
     /// `known`: whether a client that is in the book signed in as this id.
-    pub fn ask(&self, q: &Form, base: &str, known: impl Fn(&str) -> bool, now: Moment) -> Result<(String, Value), No> {
+    pub fn ask(&self, q: &Form, base: &str, known: impl Fn(&str) -> bool, now: Moment) -> Result<(String, bool), No> {
         let st = self.state(now);
         let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
         let Some(door) = &st.door else { return Err(No::Page(ERR_SHUT)) };
         let (client_id, redirect) = (get("client_id").to_string(), get("redirect_uri").to_string());
         let registered = client_id.strip_prefix(REGISTERED).zip(st.registrar.as_ref()).and_then(|(id, key)| unseal::<(String, String)>(key, "client", id));
-        let said = match registered {
-            Some((_, name)) => name,
-            None if is_claudes(&client_id) => "Claude".into(),
-            None if client_id.starts_with(REGISTERED) && known(&client_id) => String::new(),
-            None => return Err(No::Page("this computer does not know that client: remove the connector in Claude and add it again")),
-        };
+        if registered.is_none() && !is_claudes(&client_id) && !(client_id.starts_with(REGISTERED) && known(&client_id)) {
+            return Err(No::Page("this computer does not know that client: remove the connector in Claude and add it again"));
+        }
         if !redirect_ok(&redirect) {
             return Err(No::Page("that client wants its answer sent somewhere this computer does not send one"));
         }
@@ -386,8 +390,7 @@ impl Desk {
         }
         let local = is_loopback(&redirect);
         let id = seal(&door.key, "ask", &Ask { client_id, redirect, state, pkce });
-        let page = json!({ "ask": id, "said": said, "local": local, "name": door.offer.name });
-        Ok((id, page))
+        Ok((id, local))
     }
 
     /// What the passkey must sign for this ask: new each time.
@@ -416,7 +419,7 @@ impl Desk {
         let door = st.door.take_if(|d| d.key == key).ok_or(ERR_OVER)?;
         let code = random_hex::<32>();
         let to = answer(&a.redirect, &[("code", &code)], a.state.as_deref(), base);
-        let yes = Yes { offer: door.offer, passkey, client_id: a.client_id };
+        let yes = Yes { offer: door.offer, passkey, client_id: a.client_id, local: is_loopback(&a.redirect) };
         st.codes.insert(sha(code.as_bytes()), Code { yes, redirect: a.redirect, pkce: a.pkce, until: now + CODE_FOR, used: Used::No });
         Ok(to)
     }
@@ -539,7 +542,7 @@ mod tests {
         assert_eq!(d.register(&reg, now).unwrap_err().0, "access_denied");
         d.open(offer(), now);
         let (ask, page) = d.ask(&q(&[]), BASE, |_| false, now).unwrap();
-        assert_eq!((&page["name"], &page["local"]), (&json!("Claude Duet"), &json!(false)));
+        assert!(!page, "claude.ai's answer leaves the device");
         let ch = d.begin(&ask, now).unwrap();
         let to = d.finish(&ask, &ch, BASE, now, yes).unwrap();
         assert!(to.starts_with(&format!("{CLAUDE_CALLBACK}?code=")));
@@ -569,7 +572,7 @@ mod tests {
         let (d, now) = (Desk::default(), Moment::now());
         d.open(offer(), now);
         let (_, p) = d.ask(&q(&[("redirect_uri", "http://localhost:3118/callback")]), BASE, |_| false, now).unwrap();
-        assert_eq!(p["local"], true, "the page warns");
+        assert!(p, "the page warns");
     }
 
     #[test]
@@ -582,7 +585,7 @@ mod tests {
         assert!(d.ask(&q(&[("client_id", "wtreg_00")]), BASE, |id| id == "wtreg_00", now).is_ok(), "one in the book signs in again");
         let r = d.register(&json!({"redirect_uris": [CLAUDE_CALLBACK], "client_name": "Cla\u{202e}ude\n"}), now).unwrap();
         let id = r["client_id"].as_str().unwrap();
-        assert_eq!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).unwrap().1["said"], "Claude");
+        assert!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).is_ok());
         d.open(offer(), now);
         assert!(d.ask(&q(&[("client_id", id)]), BASE, |_| false, now).is_ok(), "one offer after another");
         d.shut();
@@ -698,7 +701,7 @@ mod tests {
             d.begin(&a, now).unwrap();
         }
         assert_eq!((0..100).filter(|_| d.refused(now)).count(), REFUSALS_SAID, "nor fills the log");
-        assert_eq!(d.ask(&q(&[("client_id", &mine)]), BASE, |_| false, now).unwrap().1["said"], "Claude");
+        assert!(d.ask(&q(&[("client_id", &mine)]), BASE, |_| false, now).is_ok());
         assert!(d.finish(&a, &ch, BASE, now, yes).is_ok());
     }
 

@@ -684,3 +684,69 @@ fn a_file_it_cannot_read_keeps_it_off_and_as_it_is() {
     }
     assert!(s.net.maps.lock().unwrap().is_empty());
 }
+
+/// Off, nothing waits for the owner, and it does not come back with on.
+#[test]
+fn turning_it_off_drops_what_waited_for_the_owner() {
+    use worktrees_core::authz::Projects;
+    let s = switch("sw-off-removals", Net::default());
+    s.a.enable(Reach::Tailnet, None).unwrap();
+    let grant = super::tests::grant(&[Capability::Read, Capability::Write], Projects::All);
+    let (_, t) = s.g.host.connect("Duet", grant, super::book::Approval::Passkey { removes: true }).unwrap();
+    s.g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap();
+    assert_eq!(s.a.status_value()["removals"].as_array().unwrap().len(), 1);
+    s.a.disable().unwrap();
+    assert_eq!(s.a.status_value()["removals"], json!([]));
+    // Nor when it goes off in the last moment before it is filed.
+    s.g.host.shut_removals(false);
+    *s.g.host.removals.meanwhile.lock().unwrap() = Some(Box::new(|h| h.drop_removals("Remote MCP was turned off")));
+    assert!(s.g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap_err().contains("turned off"));
+    // A call that was on its way when it went off files nothing.
+    assert!(s.g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).is_err());
+    assert_eq!(s.a.status_value()["removals"], json!([]));
+    s.a.enable(Reach::Tailnet, None).unwrap();
+    assert_eq!(s.a.status_value()["removals"], json!([]));
+    // Its passkey was never enrolled here, so that start signed the app out.
+    let grant = super::tests::grant(&[Capability::Read, Capability::Write], Projects::All);
+    let (_, t) = s.g.host.connect("Phone", grant, super::book::Approval::Passkey { removes: true }).unwrap();
+    s.g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap();
+    assert_eq!(s.a.status_value()["removals"].as_array().unwrap().len(), 1);
+}
+
+/// A browser is told that an app waits, and its code only once its passkey was
+/// used just now. This computer's own window is told both.
+#[test]
+fn a_browser_reads_a_code_only_after_its_passkey() {
+    use super::super::{dispatch, resolve};
+    struct Browser(bool);
+    impl super::super::conn::WebConn for Browser {
+        fn admit(&self, _: &str) -> Result<(), Value> {
+            Ok(())
+        }
+        fn gone(&self) -> Option<&'static str> {
+            None
+        }
+        fn fresh(&self) -> bool {
+            self.0
+        }
+    }
+    let s = switch("sw-web-code", Net::default());
+    let offer = super::oauth::Offer { name: "Phone".into(), id: None, grant: super::tests::grant(&[Capability::Read], worktrees_core::authz::Projects::All), removes: false };
+    let yes = super::oauth::Yes { offer, passkey: "pk1".into(), client_id: "test".into(), local: false };
+    s.g.host.room.hold(worktrees_core::authz::DeviceId::new("mcp-t"), yes, super::book::fresh(1).1, super::clock::Moment::now());
+    let code = s.g.host.waiting().remove(0).code;
+    let ask = |gate: Option<bool>, cmd: &str| {
+        let mut c = resolve::fixture::call_as(worktrees_core::authz::Caller::console(), Arc::new(worktrees_core::authz::NoDevices));
+        c.mcp = Some(s.a.clone());
+        c.gate = gate.map(|f| Arc::new(Browser(f)) as Arc<dyn super::super::conn::WebConn>);
+        dispatch::call(&c, cmd, &dispatch::Args(Default::default())).unwrap()["waiting"][0].clone()
+    };
+    let locked = ask(Some(false), "remote_mcp_status");
+    assert_eq!((&locked["code"], &locked["name"]), (&Value::Null, &json!("Phone")), "{locked}");
+    assert!(!locked.to_string().contains(&code));
+    for (gate, cmd) in [(None, "remote_mcp_status"), (Some(true), "remote_mcp_status"), (Some(false), "remote_mcp_codes")] {
+        assert_eq!(ask(gate, cmd)["code"], json!(code), "{cmd}");
+    }
+    // The row that shows it is one a browser needs its passkey for.
+    assert!(super::super::web::needs_stepup("remote_mcp_codes") && !super::super::web::needs_stepup("remote_mcp_status"));
+}

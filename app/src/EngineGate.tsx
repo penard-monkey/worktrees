@@ -23,6 +23,7 @@ import { useGroupChat } from "./betaLive";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { engineState, invoke, notGranted, onEngineState, reconnectEngine, remoteHost, type EngineState } from "./ipc";
 import { dismissAlert, labelOf, openRemoteSettings, useRemote, watchRemote } from "./remoteStore";
+import { dismissMcpAsk, reviewMcpAsks, useMcpAsks, watchMcpAsks, type McpAsk } from "./mcpAsks";
 import { alertText, remoteNoticeWords, type RemoteStatus } from "./devices";
 import "./tokens.css";
 import "./EngineGate.css";
@@ -102,7 +103,8 @@ export function RemoteLayer() {
   // Join asks and share requests both reach the corner (a request used to
   // show only in its lane's bar, unseen unless that lane was open).
   const asks = groupChat && (shares.asked.length > 0 || shares.requests.length > 0) && sharesHere();
-  const shown = onConsole && (alerts.length > 0 || asks);
+  const mcp = useMcpAsks();
+  const shown = onConsole && (alerts.length > 0 || asks || mcp.length > 0);
   const at = useClearCorner(shown);
   return (
     <>
@@ -110,6 +112,7 @@ export function RemoteLayer() {
       {shown && (
         <div className="remote-corner" style={{ bottom: at.bottom, right: at.right }}>
           {alerts.length > 0 && <RemoteAlerts />}
+          {mcp.length > 0 && <McpAsks asks={mcp} />}
           {groupChat && <ShareAlerts />}
         </div>
       )}
@@ -119,6 +122,7 @@ export function RemoteLayer() {
 
 function RemoteWatch({ groupChat }: { groupChat: boolean }) {
   useEffect(() => watchRemote(), []);
+  useEffect(() => watchMcpAsks(), []);
   // Group chat (beta): shares:changed is heard only while the switch is on,
   // and unheard the moment it goes off.
   useEffect(() => (groupChat ? watchShares() : undefined), [groupChat]);
@@ -180,6 +184,25 @@ function RemoteAlerts() {
           <span className="ra-alert-acts">
             <button className="ctrl sm" onClick={() => { dismissAlert(a.key); openRemoteSettings(a.cat); }}>Review</button>
             <button className="ra-alert-x" aria-label="Dismiss" title="Dismiss" onClick={() => dismissAlert(a.key)}>×</button>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A connected Claude app waits for the owner: it says so and leads to
+ *  Settings, where the answer is given. */
+function McpAsks({ asks }: { asks: McpAsk[] }) {
+  return (
+    <div className="ra-alerts ra" aria-live="polite">
+      {asks.slice(0, 3).map((a, i) => (
+        <div key={a.key} className="ra-alert" role="status" data-mcp-ask={a.key}>
+          <span className="ra-dot warn" aria-hidden />
+          <span className="ra-alert-txt">{a.text}{i === 2 && asks.length > 3 ? ` And ${asks.length - 3} more.` : ""}</span>
+          <span className="ra-alert-acts">
+            <button className="ctrl sm" onClick={() => { reviewMcpAsks(); openRemoteSettings("remote", "remote-mcp"); }}>Review</button>
+            <button className="ra-alert-x" aria-label="Dismiss" title="Dismiss" onClick={() => dismissMcpAsk(a.key)}>×</button>
           </span>
         </div>
       ))}

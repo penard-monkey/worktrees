@@ -27,7 +27,7 @@ use worktrees_core::github::{PrRef, RepoRef, Snapshot};
 use worktrees_core::Project;
 
 const SCENARIOS: &[&str] = &[
-    "happy", "past", "flagoff", "modified", "staged", "untracked", "pinned", "main", "busy", "waiting", "draft", "term", "adopted",
+    "happy", "past", "asked", "flagoff", "modified", "staged", "untracked", "pinned", "main", "busy", "waiting", "draft", "term", "adopted",
     "reopened", "closed", "nohead", "retry", "locked", "stale", "subclean", "subdirty", "subhead", "subcommits", "subdeinit",
 ];
 
@@ -423,6 +423,18 @@ fn a_squash_merged_idle_clean_lane_is_cleaned_and_main_is_told_once() {
     assert_eq!(s.main_mail().len(), 1);
 }
 
+/// A connected app asked, so nobody was shown the files git ignores before they
+/// went: the window is told them.
+#[test]
+fn a_lane_an_app_asked_for_names_the_ignored_files_that_went() {
+    let (_g, w) = world();
+    let s = open(w, "asked");
+    autoclean::finish(&s.ctx, s.script.as_ref(), s.repo.to_str().unwrap(), "feat-x", "Phone", Some(".env"), &s.cache, worktrees_core::messages::now_ms()).unwrap();
+    let ev = s.rec.0.lock().unwrap().clone();
+    let (_, c) = ev.iter().find(|(e, _)| e == "places:cleaned").unwrap();
+    assert_eq!((&c["asked_by"], &c["ignored"]), (&"Phone".into(), &".env".into()), "{c}");
+}
+
 /// One commit past the merged head is work that did not merge.
 #[test]
 fn a_lane_one_commit_past_its_merged_head_stays() {
@@ -769,7 +781,7 @@ fn a_removal_git_refuses_after_the_proof_keeps_the_tree_and_drops_the_copy() {
     assert_eq!(worktrees_core::autoclean::decide(&f), Ok(()));
     git(&s.repo, &["worktree", "lock", "--", s.lane.to_str().unwrap()]);
     let mut ui = worktrees_core::ui::CaptureUi::default();
-    let r = worktrees_core::autoclean::act(&s.project, &mut ui, &f, &s.cache, now());
+    let r = worktrees_core::autoclean::act(&s.project, &mut ui, &f, &s.cache, now(), None);
     assert!(matches!(&r, Err(worktrees_core::autoclean::Refusal::Remove(e)) if e.contains("locked")), "{r:?}");
     assert!(s.lane.join(".planning/brief.md").exists(), "the tree and its .planning/ stay");
     let copies = std::fs::read_dir(s.cache.join("proj").join("feat-x")).map(|d| d.count()).unwrap_or(0);

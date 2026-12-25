@@ -132,7 +132,7 @@ impl Reach {
     }
 
     /// Whether ideas are this client's to see.
-    fn ideas(&self) -> Result<(), String> {
+    pub(super) fn ideas(&self) -> Result<(), String> {
         if *self.projects() == Projects::All { Ok(()) } else { Err(ERR_IDEAS.into()) }
     }
 
@@ -142,7 +142,7 @@ impl Reach {
     }
 
     /// A workspace by its name or id, every project of which this client sees.
-    fn workspace(&self, h: &Host, name: &str) -> Result<workspaces::Workspace, String> {
+    pub(super) fn workspace(&self, h: &Host, name: &str) -> Result<workspaces::Workspace, String> {
         let all = workspaces_of(h)?;
         let name = name.trim();
         let same: Vec<&workspaces::Workspace> = match all.iter().find(|w| w.id == name) {
@@ -234,6 +234,10 @@ pub(super) fn edit(h: &Host, s: &Session, name: &str, a: &Value) -> Result<Value
             let w = r.workspace(h, text(a, "workspace")?)?;
             if let Some(n) = opt_text(a, "name")? {
                 row(h, s, "workspace_rename", json!({ "id": w.id, "name": n }))?;
+                // The owner is told the name they knew, should it be asked to go.
+                if let Some(now) = workspaces_of(h)?.into_iter().find(|x| x.id == w.id) {
+                    h.book.renamed(&s.id, &w.id, &w.name, &now.name)?;
+                }
             }
             w.id
         }
@@ -278,34 +282,28 @@ pub(super) fn start_chat(h: &Host, s: &Session, a: &Value) -> Result<Value, Stri
     Ok(json!({ "place": address, "ok": true, "note": "It reads its context first. Give message_agent this address to talk to it." }))
 }
 
-/// A workspace or an idea, gone from its list; nothing of a project is
-/// touched. An idea comes back with `idea_write restore`. A workspace does
-/// not: its memory and chats are kept in `.removed/<id>/`, but its name,
-/// projects and linked ideas are not, and no command puts it back.
-pub(super) fn remove(h: &Host, s: &Session, name: &str, a: &Value) -> Result<Value, String> {
-    let r = Reach::of(h, s);
-    let sure = |what: &str| match flag(a, "confirm")? {
-        true => Ok(()),
-        false => Err(format!("nothing was removed: ask the user about this {what}, then pass confirm: true")),
-    };
-    if name == "workspace_remove" {
-        let w = r.workspace(h, text(a, "workspace")?)?;
-        sure("workspace")?;
-        row(h, s, "workspace_remove", json!({ "id": w.id }))?;
-        return Ok(json!({ "ok": true, "removed": clip(&w.name, 120) }));
-    }
-    r.ideas()?;
-    let d = own_idea(h, s, text(a, "idea")?)?;
-    sure("idea")?;
-    row(h, s, "idea_remove", json!({ "id": d["id"], "expected_mtime": d["mtime_ms"] }))?;
-    Ok(json!({ "ok": true, "removed": d["title"] }))
+/// An idea gone from its list, as the owner said ([`super::removals`]), if it
+/// is as they were shown it. It comes back with `idea_write restore`.
+pub(super) fn remove_idea(h: &Host, s: &Session, id: &str, mtime: &Value) -> Result<Value, String> {
+    let d = own_idea(h, s, id)?;
+    row(h, s, "idea_remove", json!({ "id": d["id"], "expected_mtime": mtime }))?;
+    Ok(json!({ "idea": d["id"], "title": clip(d["title"].as_str().unwrap_or_default(), 120) }))
+}
+
+/// A workspace gone, as the owner said; nothing of a project is touched. It
+/// does not come back: its memory and chats are kept in `.removed/<id>/`, but
+/// its name, projects and linked ideas are not, and no command restores it.
+pub(super) fn remove_workspace(h: &Host, s: &Session, id: &str) -> Result<Value, String> {
+    let w = Reach::of(h, s).workspace(h, id)?;
+    row(h, s, "workspace_remove", json!({ "id": w.id }))?;
+    Ok(json!({ "workspace": clip(&w.name, 120) }))
 }
 
 // ── ideas and plans ──────────────────────────────────────────────────────────
 
 /// The idea `id` itself. A read follows a merged-away id to the idea that
 /// absorbed it, and an act must not change that one instead.
-fn own_idea(h: &Host, s: &Session, id: &str) -> Result<Value, String> {
+pub(super) fn own_idea(h: &Host, s: &Session, id: &str) -> Result<Value, String> {
     let d = row(h, s, "idea_read", json!({ "id": id.trim() }))?;
     if d["id"] != json!(id.trim()) {
         return Err(format!("that idea was merged into {}: use that id", d["id"].as_str().unwrap_or("another")));

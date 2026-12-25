@@ -279,7 +279,7 @@ async fn route(req: Request<Incoming>, host: Arc<Host>, strangers: Arc<Strangers
         return r;
     }
     let token = auth.as_deref().and_then(|a| a.split_once(' ')).filter(|(k, _)| k.eq_ignore_ascii_case("bearer")).map(|(_, t)| t.trim());
-    let Some(id) = token.and_then(|t| host.book.who(t)) else { return unauthorized(front.as_ref()) };
+    let Some(id) = token.and_then(|t| host.who(t)) else { return unauthorized(front.as_ref()) };
     if version.is_some_and(|v| !mcp::SUPPORTED.contains(&v.as_str())) {
         return refuse(StatusCode::BAD_REQUEST, "unsupported MCP-Protocol-Version");
     }
@@ -293,7 +293,7 @@ async fn route(req: Request<Incoming>, host: Arc<Host>, strangers: Arc<Strangers
     let Ok(msg) = serde_json::from_slice::<Value>(&body) else {
         return respond(StatusCode::BAD_REQUEST, super::rpc_err(Value::Null, -32700, "not JSON").to_string());
     };
-    match tokio::task::spawn_blocking(move || host.handle(&id, &msg)).await {
+    match tokio::task::spawn_blocking(move || host.answer(&id, &msg)).await {
         Ok(Reply::Accepted) => respond(StatusCode::ACCEPTED, String::new()),
         Ok(Reply::Json(v)) => respond(StatusCode::OK, v.to_string()),
         Ok(Reply::Bad(v)) => respond(StatusCode::BAD_REQUEST, v.to_string()),

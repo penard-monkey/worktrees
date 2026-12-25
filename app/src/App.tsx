@@ -3313,7 +3313,7 @@ function App() {
   // The remote-access notice and the device alerts live outside App
   // (EngineGate) and open Settings through this.
   useEffect(() => {
-    setSettingsOpener((cat) => openSettings({ cat }));
+    setSettingsOpener((cat, focus) => openSettings({ cat, focus }));
     return () => setSettingsOpener(null);
   }, [openSettings]);
   // `deviceLabel` (provenance.ts) names devices from the Devices list: a new
@@ -4084,16 +4084,19 @@ function App() {
   // (`places:cleaned`, the console's alone: `kept` is a folder on the host).
   // One notice line; (main)'s Claude hears it from its message log at its
   // next prompt. Listened to only while the beta is on, so off is silent.
+  // A connected Claude app may have asked for it (`asked_by`), beta or not.
   const autoCleanOn = autoCleanBeta(settings);
   useEffect(() => {
-    if (!autoCleanOn) return;
-    type Cleaned = { repo: string; slug: string; branch: string; pr: number; kept: string | null; reported: boolean };
+    type Cleaned = { repo: string; slug: string; branch: string; pr: number; kept: string | null; reported: boolean; asked_by?: string | null; ignored?: string | null };
     const un = listen<Cleaned>("places:cleaned", (e) => {
       const c = e.payload;
+      if (!autoCleanOn && !c.asked_by) return;
       const project = c.repo.split("/").filter(Boolean).pop() ?? c.repo;
       const kept = c.kept ? ` .planning/ is kept at ${c.kept}.` : "";
+      // Known when an app asked: nobody was shown them before they went.
+      const files = c.ignored ? ` Files git ignores were deleted with it: ${c.ignored}.` : "";
       const told = c.reported ? " (main) has a message about it." : "";
-      setNotice(`Cleaned up ${project}'s merged lane ${c.slug}: PR #${c.pr} merged, its session is closed and its worktree removed. The branch ${c.branch} is kept.${kept}${told}`);
+      setNotice(`${c.asked_by ? `${c.asked_by} removed` : "Cleaned up"} ${project}'s merged lane ${c.slug}: PR #${c.pr} merged, its session is closed and its worktree removed. The branch ${c.branch} is kept.${files}${kept}${told}`);
     });
     return () => { un.then((f) => f()).catch(() => {}); };
   }, [autoCleanOn]);

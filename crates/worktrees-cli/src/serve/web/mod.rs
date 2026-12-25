@@ -709,6 +709,10 @@ impl conn::WebConn for WebSock {
         }
         Ok(())
     }
+    fn fresh(&self) -> bool {
+        let t = now();
+        self.access.upgrade().is_some_and(|a| a.web.lock().unwrap().peek_id(&self.session, t).is_some_and(|s| s.stepped_up(t)))
+    }
     fn gone(&self) -> Option<&'static str> {
         let a = self.access.upgrade()?;
         if a.live.lock().unwrap().is_none() {
@@ -878,6 +882,12 @@ mod tests {
         let other = w.web.lock().unwrap().sign_in("pk1", now());
         let socket = |cookie: &str| ask(port, &format!("GET {}", listener::WS_PATH), &format!("{UPGRADE}Cookie: {COOKIE}={cookie}\r\n"), "");
 
+        // Its passkey opens it for a while, and no other session.
+        let fresh = |s: &session::SignedIn| conn::WebConn::fresh(&WebSock { access: Arc::downgrade(&w), session: s.id.clone() });
+        assert!(!fresh(&me));
+        w.web.lock().unwrap().step_up(&session::key_of(&me.cookie).unwrap(), now()).unwrap();
+        assert!(fresh(&me) && !fresh(&other));
+
         // Signed in: the session answers, and its socket is served.
         let (code, s) = op(port, "session", &me.cookie);
         assert_eq!((code, s["id"].as_str()), (200, Some(me.id.as_str())), "{s}");
@@ -896,6 +906,7 @@ mod tests {
         let r = rpc(&mut ws, json!(2), "get_settings", json!({}));
         assert_eq!(r, json!({ "id": 2, "err": ERR_SIGNED_OUT }));
         let gate = WebSock { access: Arc::downgrade(&w), session: me.id.clone() };
+        assert!(!conn::WebConn::fresh(&gate));
         assert!(conn::WebConn::gone(&gate).is_some(), "the socket's timer would leave it open");
         assert!(socket(&me.cookie).1.starts_with("HTTP/1.1 401 "), "a new socket was let in");
         assert_eq!(op(port, "session", &other.cookie).0, 200, "another browser was signed out too");

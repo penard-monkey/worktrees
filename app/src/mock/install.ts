@@ -7460,13 +7460,31 @@ Phase 3: Frontend pane and mock harness
     case "remote_mcp_status":
       consoleOnly("remote_mcp_status");
       return mockMcpStatus();
+    case "remote_mcp_codes":
+      consoleOnly("remote_mcp_codes");
+      mockMcpCodesHidden = false;
+      return mockMcpStatus();
+    case "remote_mcp_removal_unkeep":
+      consoleOnly("remote_mcp_removal_unkeep");
+      if (!mockRemoteMcp.kept.some((k) => k.id === args.id)) throw "it may be asked about already";
+      mockRemoteMcp.kept = mockRemoteMcp.kept.filter((k) => k.id !== args.id);
+      emitEvent("remote_mcp:changed", null);
+      return mockMcpStatus();
+    case "remote_mcp_client_seen": {
+      consoleOnly("remote_mcp_client_seen");
+      const c = mockRemoteMcp.clients.find((x) => x.id === args.id);
+      if (!c) throw "no such client";
+      c.unseen = false;
+      emitEvent("remote_mcp:changed", null);
+      return mockMcpStatus();
+    }
     case "remote_mcp_enable":
       consoleOnly("remote_mcp_enable");
       Object.assign(mockRemoteMcp, { on: true, reach: args.reach, https_port: args.https_port ?? mockRemoteMcp.https_port });
       return mockMcpStatus();
     case "remote_mcp_disable":
       consoleOnly("remote_mcp_disable");
-      Object.assign(mockRemoteMcp, { on: false, door: null });
+      Object.assign(mockRemoteMcp, { on: false, door: null, waiting: [], removals: [] });
       return mockMcpStatus();
     case "remote_mcp_connect": {
       consoleOnly("remote_mcp_connect");
@@ -7499,7 +7517,8 @@ Phase 3: Frontend pane and mock harness
     }
     case "remote_mcp_connect_cancel":
       consoleOnly("remote_mcp_connect_cancel");
-      mockRemoteMcp.door = null;
+      Object.assign(mockRemoteMcp, { door: null, waiting: [] });
+      emitEvent("remote_mcp:changed", null);
       return mockMcpStatus();
     case "remote_mcp_client_remove":
       consoleOnly("remote_mcp_client_remove");
@@ -7508,8 +7527,26 @@ Phase 3: Frontend pane and mock harness
       return mockMcpStatus();
     case "remote_mcp_clients_remove_all":
       consoleOnly("remote_mcp_clients_remove_all");
-      Object.assign(mockRemoteMcp, { clients: [], door: null });
+      Object.assign(mockRemoteMcp, { clients: [], door: null, waiting: [], removals: [] });
       return mockMcpStatus();
+    // The first press on the place finds it moved: it is shown again.
+    case "remote_mcp_removal_decide": {
+      consoleOnly("remote_mcp_removal_decide");
+      const r = mockRemoteMcp.removals.find((x) => x.id === args.id);
+      if (!r) throw "that request is no longer waiting";
+      if (args.yes && (args.seen !== r.seen || r.seen === "a1")) {
+        Object.assign(r, { seen: "a2", ignored: ".env, dist/, notes.txt" });
+        throw "nothing was removed: it changed since you were shown it. Look at it again, then press Remove";
+      }
+      if (args.yes && r.name === "acme:loose") {
+        Object.assign(r, { seen: "d2", unheld: 2 });
+        throw "nothing was removed: the place has no branch, and 2 commits would be lost with it. Its agent can put them on a branch";
+      }
+      mockRemoteMcp.removals = mockRemoteMcp.removals.filter((x) => x !== r);
+      if (!args.yes) mockRemoteMcp.kept.unshift({ id: r.id, app: r.app, kind: r.kind, name: r.name, ends_in: 86400 });
+      emitEvent("remote_mcp:changed", null);
+      return mockMcpStatus();
+    }
     case "remote_status":
       consoleOnly("remote_status");
       return mockAccessStatus();
@@ -8163,21 +8200,36 @@ type MockMcpGrant = { can: string[]; projects: "*" | string[]; removes: boolean 
 const mockRemoteMcp: {
   on: boolean; reach: string; https_port: number;
   door: (MockMcpGrant & { name: string; client: string | null; until: number }) | null;
-  clients: (MockMcpGrant & { id: string; name: string; address: string; approved_at: number; last_used: number; signed_in: boolean; passkey: string })[];
+  waiting: (MockMcpGrant & { id: string; name: string; code: string; until: number; tries_left: number; again: boolean })[];
+  removals: Record<string, unknown>[];
+  /** What was kept, until `remote_mcp_removal_unkeep`. */
+  kept: Record<string, unknown>[];
+  clients: (MockMcpGrant & { id: string; name: string; address: string; approved_at: number; last_used: number; signed_in: boolean; passkey: string; unseen?: boolean })[];
 } = {
   on: mockQuery.get("mcp") === "on", reach: mockQuery.get("mcp") === "on" ? "public" : "tailnet", https_port: 443, door: null,
+  // `?mcpasks=1`: a code, an app that needed none and one removal of each kind
+  // wait. `?mcpasks=web`: the code hidden until `remote_mcp_codes`, as in a browser.
+  waiting: mockQuery.get("mcpasks") ? [{ id: "mcp-9", name: "Claude on my phone", code: "482915", until: Math.floor(Date.now() / 1000) + 540, tries_left: 5, again: false, can: ["read", "write", "instruct"], projects: "*", removes: false }] : [],
+  kept: [],
+  removals: mockQuery.get("mcpasks") ? [
+    { id: "place/acme:old-banner/1-a", client: "mcp-0", app: "Claude Duet", seen: "a1", why: "its pull request did not merge at this commit", ends_in: 86000, working: false, kind: "place", name: "acme:old-banner", branch: "old-banner", uncommitted: 0, unheld: 0, ignored: ".env, dist/", agent: "idle" },
+    { id: "place/acme:loose/1-d", client: "mcp-0", app: "Claude Duet", seen: "d1", why: "it has no branch checked out", ends_in: 86000, working: false, kind: "place", name: "acme:loose", branch: null, uncommitted: 0, unheld: 0, ignored: null, agent: null },
+    { id: "idea/seabirds/0-b", client: "mcp-0", app: "Claude Duet", seen: "b1", why: null, ends_in: 86000, working: false, kind: "idea", name: "Seabirds" },
+    { id: "workspace/w1/0-c", client: "mcp-0", app: "Claude Duet", seen: "c1", why: null, ends_in: 86000, working: false, kind: "workspace", name: "Client work", was: "Clients 2025", projects: ["acme", "notes"] },
+  ] : [],
   clients: mockQuery.get("mcp") === "on"
-    ? [{ id: "mcp-0", name: "Claude Duet", address: "client:mcp/claude-duet", can: ["read", "write", "instruct", "answer"], projects: "*", removes: true, approved_at: 1797800000, last_used: 1797870000, signed_in: true, passkey: "pk1" }]
+    ? [{ id: "mcp-0", name: "Claude Duet", address: "client:mcp/claude-duet", can: ["read", "write", "instruct", "answer"], projects: "*", removes: true, approved_at: 1797800000, last_used: 1797870000, signed_in: true, passkey: "pk1", unseen: !!mockQuery.get("mcpasks") }]
     : [],
 };
+let mockMcpCodesHidden = mockQuery.get("mcpasks") === "web";
 /** serve's `door::words`. */
 function mockMcpWords(g: MockMcpGrant): string[] {
   return [
     "See your projects, places, chats, ideas and plans, and read files in them",
     ...(g.can.includes("write") ? ["Organize them: notes, labels, workspaces, ideas and plans"] : []),
-    ...(g.can.includes("instruct") ? ["Start lanes and chats, and write to agents. An agent runs commands on your computer, so this is close to giving it a shell"] : []),
+    ...(g.can.includes("instruct") ? ["Start lanes and chats, and write to agents. An agent runs commands on your computer, so this is close to giving it a shell, and an agent can remove things without asking you here"] : []),
     ...(g.can.includes("answer") ? ["Answer agents' questions and permission prompts for you"] : []),
-    ...(g.removes ? ["Remove worktrees, ideas and workspaces"] : []),
+    ...(g.removes ? ["Ask to remove worktrees, ideas and workspaces. You say yes in Worktrees each time, except for a lane whose pull request merged"] : []),
     g.projects === "*" ? "In every project, and those you add later" : g.projects.length === 1 ? "In the one project you chose" : `In the ${g.projects.length} projects you chose`,
   ];
 }
@@ -8188,6 +8240,9 @@ function mockMcpStatus() {
     on: mockRemoteMcp.on, serving: mockRemoteMcp.on, reach: mockRemoteMcp.reach, https_port: mockRemoteMcp.https_port, error: null,
     url: mockRemoteMcp.on ? `https://demo-macbook-pro.tail1234.ts.net${port}/mcp` : null,
     door: d && { name: d.name, client: d.client, ends_in: Math.max(0, d.until - epochNow()), words: mockMcpWords(d) },
+    waiting: mockRemoteMcp.waiting.map((w) => ({ ...w, code: mockMcpCodesHidden ? null : w.code, ends_in: Math.max(0, w.until - epochNow()), words: mockMcpWords(w) })),
+    removals: mockRemoteMcp.removals.map((r) => ({ ...r })),
+    kept: mockRemoteMcp.kept.map((r) => ({ ...r })),
     clients: mockRemoteMcp.clients.map((c) => ({ ...c, words: mockMcpWords(c) })),
   };
 }
@@ -8579,6 +8634,8 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
   send: (title: string, body: string) => { mockNotified.push({ title, body }); },
 };
 (window as any).__mock = {
+  /** Any event, as serve would send it. */
+  emit: (event: string, payload: unknown) => emitEvent(event, payload),
   paneCalls: () => mockPaneCalls.slice(),
   paneWindows: () => Object.fromEntries(mockPanes),
   paneClosed: (key: string) => mockPaneForget(key),
@@ -8601,7 +8658,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
    *  `places:changed`, as the engine emits them. Fires whatever the beta
    *  says, as the engine reads its own copy of the key; the app's listener is
    *  what the beta gates. */
-  autoClean(slug: string, repo?: string, pr = 12) {
+  autoClean(slug: string, repo?: string, pr = 12, asked: { asked_by?: string; ignored?: string } = {}) {
     const pv = repo ? findProject(repo) : ws.projects.find((p) => p.snapshot?.places.some((x) => x.slug === slug));
     const pl = pv?.snapshot?.places.find((p) => p.slug === slug);
     if (!pv?.snapshot || !pl || pl.is_main) return false;
@@ -8609,7 +8666,7 @@ let mockNotifyGranted = new URLSearchParams(location.search).get("notify") === "
     const project = pv.root.split("/").pop() ?? "project";
     emitEvent("places:cleaned", {
       path: pl.path, repo: pv.root, slug, branch: pl.branch ?? slug, pr, merge: "2b7e0c4f9a1d3e5b6c7d8e9f0a1b2c3d4e5f6a7b",
-      kept: `/Users/you/.cache/worktrees/${project}/${slug}/planning-20261211-153000`, reported: true,
+      kept: `/Users/you/.cache/worktrees/${project}/${slug}/planning-20261211-153000`, reported: true, ...asked,
     });
     emitEvent("places:changed", {});
     return true;

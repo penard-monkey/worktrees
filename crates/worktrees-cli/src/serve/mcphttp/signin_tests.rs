@@ -73,8 +73,18 @@ impl Door {
         assert_eq!(code, 200, "{html}");
         html.split_once("data-ask=\"").unwrap().1.split_once('"').unwrap().0.to_string()
     }
-    /// The whole way in: the access and refresh tokens.
+    /// The whole way in, the six digits too: the access and refresh tokens.
     fn sign_in(&self, o: Offer) -> (String, String, String) {
+        let t = self.sign_in_waiting(o);
+        let code = self.g.host.waiting().pop().unwrap().code;
+        self.say(&t.0, &code).unwrap();
+        t
+    }
+    fn say(&self, token: &str, code: &str) -> Result<Value, String> {
+        self.g.tool(token, "confirm_connection", json!({ "code": code }))
+    }
+    /// Approved by the passkey and holding tokens, the code not said yet.
+    fn sign_in_waiting(&self, o: Offer) -> (String, String, String) {
         let ask = self.ask(o);
         let (code, b) = self.page("begin", json!({ "ask": ask }));
         assert_eq!(code, 200, "{b}");
@@ -229,7 +239,7 @@ fn a_stranger_finds_a_shut_door() {
 }
 
 #[test]
-fn the_page_says_what_is_signed_and_runs_nothing_it_was_sent() {
+fn the_page_names_nothing_and_runs_nothing_it_was_sent() {
     let d = door("page");
     let caps = [Capability::Read, Capability::Instruct, Capability::Answer];
     d.g.host.desk.open(Offer { name: "<b>Duet</b>".into(), id: None, grant: Grant { capabilities: Caps::of(&caps), projects: Projects::only(["/secret/alpha"]) }, removes: true }, super::clock::Moment::now());
@@ -240,9 +250,13 @@ fn the_page_says_what_is_signed_and_runs_nothing_it_was_sent() {
     let path = authorize().replace(&CLIENT.replace(':', "%3A"), &id).replace(&CLAUDE_CALLBACK.replace(':', "%3A"), "http%3A//localhost%3A3118/callback");
     let (code, head, html) = d.get(&path);
     assert_eq!(code, 200, "{html}");
-    assert!(html.contains("&lt;b&gt;Duet") && html.contains("&lt;script&gt;x") && !html.contains("<b>") && !html.contains("<script>"));
-    assert!(html.contains("close to giving it a shell") && html.contains("permission prompts") && html.contains("Remove worktrees") && html.contains("one project you chose") && html.contains("not to claude.ai"));
-    assert!(!html.contains("Organize them") && !html.contains("/secret"), "{html}");
+    // Neither the app nor what it may do: Settings shows them.
+    for no in ["Duet", "<b>", "<script>", "script&gt;x", "shell", "prompts", "Remove", "project", "/secret"] {
+        assert!(!html.contains(no), "{no}: {html}");
+    }
+    assert!(html.contains("not to claude.ai") && !html.contains("six-digit"), "{html}");
+    let html = d.get(&authorize()).2;
+    assert!(html.contains("six-digit") && html.contains("Settings → Remote → Remote MCP") && !html.contains("Duet"), "{html}");
     assert!(head.contains("content-security-policy: default-src 'none'; script-src 'self'") && head.contains("x-frame-options: deny") && head.contains("referrer-policy: no-referrer"), "{head}");
     assert!(d.get("/oauth/approve.js").1.contains("text/javascript") && d.get("/oauth/approve.css").1.contains("text/css"));
 }
@@ -390,7 +404,7 @@ fn nobody_is_let_in_past_what_was_taken_meanwhile() {
     // Another's is not touched.
     let (f, yes) = d.trading(&d.code(offer(None)));
     h.disconnect(&id).unwrap();
-    assert!(h.admit(&f, yes).is_ok() && h.book.list().len() == 1);
+    assert!(h.admit(&f, yes).is_ok() && h.waiting().len() == 1);
 }
 
 /// A code that comes back signs its client out once: it costs no more after.
@@ -490,17 +504,194 @@ fn which_passkeys_there_are_is_not_told() {
 #[test]
 fn a_client_the_disk_refused_is_told_to_sign_in_again() {
     let d = door("disk");
-    let code = d.code(offer(None));
+    let (f, mut yes) = d.trading(&d.code(offer(None)));
+    yes.local = true;
     let p = d.g.dir.join("cfg").join(super::book::FILE);
     let _ = std::fs::remove_file(&p);
     std::fs::create_dir(&p).unwrap();
-    for _ in 0..2 {
-        let (status, e) = d.token(&trade(&code));
-        assert_eq!((status, &e["error"]), (400, &json!("invalid_grant")));
-    }
+    assert!(d.g.host.admit(&f, yes).is_err());
+    let (status, e) = d.token(&trade(&f["code"]));
+    assert_eq!((status, &e["error"]), (400, &json!("invalid_grant")));
     std::fs::remove_dir(&p).unwrap();
     d.sign_in(offer(None));
     assert_eq!(d.g.host.book.list().len(), 1);
+}
+
+/// Everything the host may have written, and what a test must not find there.
+fn written(d: &Door) -> String {
+    std::fs::read_to_string(d.g.dir.join("cfg/audit.jsonl")).unwrap()
+}
+
+fn wrong(code: &str) -> &'static str {
+    if code == "000001" { "000002" } else { "000001" }
+}
+
+#[test]
+fn an_approved_app_does_nothing_until_it_says_the_code() {
+    let d = door("code");
+    let (access, refresh, _) = d.sign_in_waiting(offer(None));
+    let shown = d.g.host.waiting().remove(0);
+    assert_eq!((shown.yes.offer.name.as_str(), shown.code.len(), shown.tries_left), ("Claude Duet", 6, 5));
+    let init = d.g.rpc(&access, "initialize", json!({}));
+    assert!(init["result"]["instructions"].as_str().unwrap().contains("six-digit code"), "{init}");
+    let tools = d.g.rpc(&access, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
+    assert!(tools[0]["name"] == "confirm_connection" && tools.iter().any(|t| t["name"] == "overview"));
+    assert!(!json!(tools).to_string().contains("alpha"));
+    for (tool, a) in [("overview", json!({ "project": "alpha" })), ("list_projects", json!({})), ("messages", json!({}))] {
+        assert!(d.g.tool(&access, tool, a).unwrap_err().contains("six-digit code"), "{tool}");
+    }
+    // It is nobody yet: no client, no address, no refresh.
+    assert!(d.g.host.book.list().is_empty() && !d.g.dir.join("cfg").join(super::book::FILE).exists());
+    assert_eq!(d.token(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", CLIENT)]).0, 400);
+    let e = d.say(&access, wrong(&shown.code)).unwrap_err();
+    assert!(e.contains("4 more tries") && !e.contains(&shown.code), "{e}");
+    assert!(d.say(&access, "12").unwrap_err().contains("six digits"));
+    assert_eq!(d.g.host.waiting()[0].tries_left, 4, "what is no code is no try");
+
+    d.say(&access, &shown.code).unwrap();
+    assert!(d.g.tool(&access, "overview", json!({ "project": "alpha" })).is_ok());
+    assert!(d.g.host.waiting().is_empty());
+    // A list it kept from before still names the tool.
+    assert!(d.say(&access, &shown.code).is_ok());
+    assert!(!d.g.rpc(&access, "tools/list", json!({})).to_string().contains("confirm_connection"));
+    // It is in the file, so a restart keeps it.
+    assert_eq!(super::book::Book::open(&d.g.dir.join("cfg")).list().len(), 1);
+    assert_eq!(d.token(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", CLIENT)]).0, 200);
+
+    let ev: Vec<String> = d.events().iter().map(|e| e["event"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ev.iter().filter(|e| e.starts_with("confirm") || *e == "signed_in").collect::<Vec<_>>(), ["confirm_wait", "confirm_refused", "signed_in"]);
+    let names: Vec<Value> = d.events().into_iter().filter(|e| e["event"] == "confirm_refused").collect();
+    assert_eq!(names[0]["name"], "Claude Duet");
+    for e in d.events() {
+        let e = e.to_string();
+        assert!(!e.contains(&shown.code) && !e.contains(wrong(&shown.code)), "{e}");
+    }
+    assert!(!written(&d).contains(&access));
+}
+
+/// Wrong codes cost the sign-in that says them and no other.
+#[test]
+fn five_wrong_codes_end_one_sign_in_and_no_other() {
+    let d = door("wrong");
+    let (theirs, _, _) = d.sign_in_waiting(offer(None));
+    let (mine, _, _) = d.sign_in_waiting(Offer { name: "Mine".into(), ..offer(None) });
+    let code = |n: &str| d.g.host.waiting().into_iter().find(|w| w.yes.offer.name == n).unwrap().code;
+    let (hers, my) = (code("Claude Duet"), code("Mine"));
+    for _ in 0..4 {
+        d.say(&theirs, wrong(&hers)).unwrap_err();
+    }
+    assert!(d.say(&theirs, wrong(&hers)).unwrap_err().contains("last try"));
+    assert_eq!(d.g.rpc_status(&theirs), 401, "its token is nothing now");
+    assert!(d.g.tool(&mine, "overview", json!({})).unwrap_err().contains("six-digit"));
+    d.say(&mine, &my).unwrap();
+    assert_eq!(d.g.host.book.list().len(), 1);
+}
+
+/// Where the answer goes decides it, and not what the app calls itself.
+#[test]
+fn only_an_answer_that_stays_on_the_device_needs_no_code() {
+    let d = door("local");
+    let register = |uri: &str| {
+        let body = json!({ "redirect_uris": [uri], "client_name": "Claude Code" }).to_string();
+        let (status, _, b) = d.post("/oauth/register", "application/json", "", &body);
+        (status, serde_json::from_str::<Value>(&b).unwrap()["client_id"].as_str().unwrap_or_default().to_string())
+    };
+    let come_in = |uri: &str| {
+        d.g.host.desk.open(offer(None), super::clock::Moment::now());
+        let (status, id) = register(uri);
+        assert_eq!(status, 201);
+        let path = authorize().replace(&CLIENT.replace(':', "%3A"), &id).replace(&CLAUDE_CALLBACK.replace(':', "%3A"), &uri.replace(':', "%3A"));
+        let html = d.get(&path).2;
+        let ask = html.split_once("data-ask=\"").unwrap().1.split_once('"').unwrap().0.to_string();
+        let ch = unb64url(d.page("begin", json!({ "ask": ask })).1["challenge"].as_str().unwrap()).unwrap();
+        let (_, b) = d.page("finish", d.signed(&ask, &ch, BASE));
+        let code = form(b["to"].as_str().unwrap().split_once('?').unwrap().1).unwrap()["code"].clone();
+        let mut t = trade(&code);
+        t.retain(|(k, _)| *k != "client_id" && *k != "redirect_uri");
+        t.extend([("client_id", id.as_str()), ("redirect_uri", uri)]);
+        d.token(&t).1["access_token"].as_str().unwrap().to_string()
+    };
+    let here = come_in("http://localhost:3118/callback");
+    assert!(d.g.host.waiting().is_empty() && d.g.tool(&here, "overview", json!({ "project": "alpha" })).is_ok());
+    // So the owner is told it is in, until they say they saw it, a restart
+    // between or not.
+    let unseen = |b: &super::book::Book| b.list().iter().map(|r| (r.id.clone(), r.unseen)).collect::<Vec<_>>();
+    let id = d.g.host.book.list()[0].id.clone();
+    assert_eq!(unseen(&d.g.host.book), [(id.clone(), true)]);
+    assert!(unseen(&super::book::Book::open(&d.g.dir.join("cfg")))[0].1);
+    d.g.host.book.seen(&id).unwrap();
+    assert_eq!(unseen(&d.g.host.book), [(id, false)]);
+    // It says it is Claude Code, and its answer goes to claude.ai.
+    let away = come_in(CLAUDE_CALLBACK);
+    assert_eq!(d.g.host.waiting().len(), 1);
+    assert!(d.g.host.book.list().iter().all(|r| !r.unseen), "its code tells the owner");
+    assert!(d.g.tool(&away, "overview", json!({ "project": "alpha" })).unwrap_err().contains("six-digit"));
+    d.g.host.desk.open(offer(None), super::clock::Moment::now());
+    for no in ["https://evil.example/callback", "http://localhost.evil.example:80/callback", "http://127.0.0.1.evil.example:80/callback", "http://192.0.2.1:3118/callback", "http://localhost:80@evil.example:80/callback"] {
+        assert_eq!(register(no).0, 400, "{no}");
+    }
+}
+
+/// One that signs in again keeps its old way in until the new one is proved,
+/// and a sign-in that waits goes with whatever it was approved by.
+#[test]
+fn a_sign_in_that_waits_goes_with_what_it_rests_on() {
+    let d = door("rests");
+    let h = &d.g.host;
+    let (old, _, _) = d.sign_in(offer(None));
+    let id = h.book.list()[0].id.clone();
+    let again = || d.sign_in_waiting(offer(Some(id.clone()))).0;
+    let first = again();
+    let new = again();
+    assert_eq!((h.waiting().len(), d.g.rpc_status(&first)), (1, 401), "the newest counts");
+    assert!(d.g.tool(&old, "overview", json!({ "project": "alpha" })).is_ok());
+    d.say(&new, &h.waiting()[0].code).unwrap();
+    assert!(h.book.who(&old).is_none() && h.book.who(&new).is_some() && h.book.list().len() == 1);
+
+    let less = Grant { capabilities: Caps::of(&[Capability::Read]), projects: Projects::All };
+    again();
+    assert!(h.narrow(&id, &less, false).unwrap() && h.waiting().is_empty());
+    again();
+    h.shut("off");
+    assert!(h.waiting().is_empty());
+    let (_, _, code) = d.sign_in_waiting(offer(Some(id.clone())));
+    assert_eq!((d.token(&trade(&code)).0, h.waiting().len()), (400, 0));
+    again();
+    h.disconnect(&id).unwrap();
+    assert!(h.waiting().is_empty());
+    let late = d.sign_in_waiting(offer(None)).0;
+    let web = d.web();
+    assert_eq!(web.status_value()["passkeys"][0]["approved"], json!(["Claude Duet"]));
+    assert_eq!(web.passkey_remove("pk1".into()).unwrap()["signed_out"], json!(["Claude Duet"]));
+    assert!(h.waiting().is_empty() && d.g.rpc_status(&late) == 401 && h.book.list().is_empty());
+    assert_eq!(d.events().iter().filter(|e| e["event"] == "confirm_dropped").count(), 5);
+}
+
+#[test]
+fn a_code_ends_after_ten_minutes_and_the_log_hears_it() {
+    let d = door("over");
+    let (f, yes) = d.trading(&d.code(offer(None)));
+    d.g.host.admit(&f, yes).unwrap();
+    let w = d.g.host.waiting().remove(0);
+    assert!((590..=600).contains(&w.ends_in));
+    d.g.host.room.age(super::confirm::CODE_FOR);
+    assert!(d.g.host.waiting().is_empty());
+    let e = d.events().pop().unwrap();
+    assert_eq!((&e["event"], &e["name"]), (&json!("confirm_expired"), &json!("Claude Duet")));
+}
+
+/// If the disk refuses the client it is not in, and the same code works later.
+#[test]
+fn a_right_code_survives_a_full_disk() {
+    let d = door("code-disk");
+    let (access, _, _) = d.sign_in_waiting(offer(None));
+    let code = d.g.host.waiting().remove(0).code;
+    let p = d.g.dir.join("cfg").join(super::book::FILE);
+    std::fs::create_dir(&p).unwrap();
+    assert!(d.say(&access, &code).unwrap_err().contains("the code is right"));
+    assert!(d.g.host.book.list().is_empty() && d.g.host.waiting()[0].tries_left == 5);
+    std::fs::remove_dir(&p).unwrap();
+    d.say(&access, &code).unwrap();
 }
 
 /// Strangers who send half a message and wait hold a few connections, the
