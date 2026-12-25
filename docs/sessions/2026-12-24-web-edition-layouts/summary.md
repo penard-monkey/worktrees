@@ -90,8 +90,9 @@ the iPhone layout built. **iPad and the desktop browser are the next step.**
 
 - Full gates on `b843a65a`. On the last commit, `d1ae42e2`: `cargo check
   --workspace --all-targets`, tsc, the web build, every `*-check.mjs` and the
-  push tests. (main) planned the full gates for it together with #832; that
-  result is not recorded here.
+  push tests. (main) then ran the full gates on a Mac on it together with #832,
+  the same tree as main at `479c2a09`: all passed. GitHub's Linux jobs passed on
+  each PR; its Mac jobs were still queued at the merge.
 - By hand, not in CI: `phone-layout-browser.mjs` and `phone-width-browser.mjs`
   (WebKit), `chat-link-browser.mjs` (Chromium and WebKit, 100 checks).
 - Two browser windows on a real serve, each saving from an old copy: every
