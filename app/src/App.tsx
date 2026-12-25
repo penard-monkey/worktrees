@@ -14,7 +14,8 @@ import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Har
 import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
 import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, inBrowser, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { chatTarget, openStep, type ChatTarget } from "./chatopen";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -3334,7 +3335,11 @@ function App() {
   // default (Chat, for all but pi), whatever the Mac last showed, and Terminal
   // there does not turn the Mac's chat into a terminal.
   const [phoneViews, setPhoneViews] = useState<Settings["place_panels"]>({});
+  /** The place a chat link opened: its chat shows whatever view the place was
+   *  left in, in this window, until its own switch is used. */
+  const [linkedChat, setLinkedChat] = useState<string | null>(null);
   const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
+    setLinkedChat(null);
     if (isPhone()) setPhoneViews((prev) => withAgentView({ ...DEFAULTS, place_panels: prev }, key, on ? "chat" : "terminal", provider).place_panels);
     else setSettings((prev) => {
       const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
@@ -5993,6 +5998,8 @@ function App() {
     } else if (o.chat && !settings.place_panels?.[wsDockKey(id)]) {
       updatePanels({ dock_open: true }, { id, terminal: false });
     }
+    // On a phone a panel is the whole page, so it would cover the chat asked for.
+    if (o.chat && isPhone()) setPhonePanel(null);
     // The workspace already behind Disk, picked again: Disk gives way, as it
     // does to any other pick (the `[wsOpen]` effect sees no change here).
     if (!navApplying.current) closeDisk();
@@ -8338,6 +8345,70 @@ function App() {
     [allPlaces],
   );
 
+  // A chat link (`chatopen.ts`), read from the address of the web edition's
+  // page: signing in kept it there, and it goes once it has been followed, so
+  // a reload later is not sent back. A tab that is open already hears a second
+  // link as `hashchange`. It selects, as a click on the row does, and no more.
+  const [chatLink, setChatLink] = useState<ChatTarget | "bad" | null>(() => (inBrowser() ? chatTarget(window.location.hash) : null));
+  const cameByLink = useRef(chatLink !== null);
+  /** Links followed in this open page, as the browser's own entries count them
+   *  (`history.state.chatLink`), and where the window was before each. */
+  const linkPushed = useRef(false);
+  const linkDepth = useRef(Number(window.history.state?.chatLink ?? 0));
+  const linkFrom = useRef<(Loc | null)[]>([]);
+  useEffect(() => {
+    if (!inBrowser()) return;
+    const on = () => { const t = chatTarget(window.location.hash); if (t) { linkPushed.current = true; setChatLink(t); } };
+    // Following a link there leaves the browser an entry with the same address
+    // as the one before it, so its Back would do nothing: it goes to where the
+    // window was when the link came. A new link is a `popstate` too, with its hash.
+    const back = () => {
+      if (window.location.hash) return;
+      const to = Number(window.history.state?.chatLink ?? 0), from = linkFrom.current[to + 1];
+      const back = to < linkDepth.current;
+      linkDepth.current = to;
+      if (!back || !from) return;
+      hideNav();
+      setPhonePanel(null);
+      setNotice("");
+      // The entry it was then, or the last one of that place: a dock tab opened
+      // just before may have been amended or folded into the next entry since.
+      const all = histRef.current.entries, exact = all.map(locKey).lastIndexOf(locKey(from));
+      const i = exact >= 0 ? exact : all.map(whereKey).lastIndexOf(whereKey(from));
+      if (i >= 0 ? navAlive(all[i]) : navAlive(from) && !!from.place) {
+        if (i >= 0) navGo(i);
+        else setSel(from.place);
+      }
+    };
+    window.addEventListener("hashchange", on);
+    window.addEventListener("popstate", back);
+    return () => { window.removeEventListener("hashchange", on); window.removeEventListener("popstate", back); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and stable callbacks
+  }, []);
+  useEffect(() => {
+    if (!chatLink || !settingsReady) return;
+    const of = chatLink !== "bad" && chatLink.kind === "chat" ? chatLink.ws : null;
+    const chats = of === null ? undefined : wsChats.of(of)?.chats;
+    const why = of === null ? null : wsChats.error(of);
+    const step = openStep(chatLink, {
+      projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug, agent: liveAgent(p) !== null })) })),
+      chatsOn: wsChatsOn,
+      workspaces: wsList && wsList.workspaces.map((w) => ({ id: w.id, name: w.name })),
+      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
+    });
+    if (step.do === "wait") return;
+    setChatLink(null);
+    if (linkPushed.current) linkFrom.current[++linkDepth.current] = navLocRef.current ?? histRef.current.entries[histRef.current.index] ?? null;
+    linkPushed.current = false;
+    history.replaceState(linkDepth.current ? { chatLink: linkDepth.current } : null, "", window.location.pathname + window.location.search);
+    hideNav();
+    setPhoneMore(false);
+    if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
+    if (step.do === "chat") openChatHere(step.ws, step.conv);
+    setNotice(step.say);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the acts are this render's
+  }, [chatLink, settingsReady, ws, wsList, wsChatsOn, wsChats]);
+
   // Restore last place on launch (opt-in). SELECTION-ONLY: this calls setSel and
   // nothing else — NO enterPlace/touch_place/open_place (those would auto-resume a
   // Claude session on every reboot). TerminalPane attaches on its own if the tmux
@@ -8363,7 +8434,7 @@ function App() {
     if (!hydrated.current || !ws) return; // wait for both hydration + first ws load
     restoredOnce.current = true; // launch moment passed — one-shot even with the
     // toggle off, so enabling it later can't yank the selection mid-session
-    if (!settings.restore_last) return;
+    if (!settings.restore_last || cameByLink.current) return;
     // A workspace or idea picked before the first snapshot is also a choice.
     if (sel || wsOpenRef.current || ideaOpenRef.current) return;
     // The workspace view it was quit on, once the workspaces are here.
@@ -10047,6 +10118,7 @@ function App() {
         dockShown={dockShown}
         gripProps={gripProps}
         setChatView={setChatView}
+        linkedChat={linkedChat}
         engineGen={engineGen}
         termVersion={termVersion}
         termFocus={termFocus}

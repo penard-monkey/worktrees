@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Added
 
 - **The web edition has a layout for phones.** On a phone, one thing is on screen at a time: a bar at the bottom switches between Places, the agent, Files and Terminal, and More holds Docs, Plan, Pull requests, Home and Settings. A place's name is always readable, and everything a right-click opens is behind a ⋯ button or a long press. The terminal has a row of keys a phone's keyboard lacks (esc, tab, ctrl, arrows), and a finger scrolls it. With the keyboard open, the header and the message box stay on screen. A place opens on Chat, and with "Restore last place on launch" on, the phone comes back to the place it was last on. What you open on a phone does not move the panels in the Mac app. iPad and desktop browsers are unchanged.
+- **A link that opens an agent's own chat in the browser.** While web access is on, an agent can read the link to its own chat (`chat_link` in MCP `place_status`, `your_chat_link` in the answer to `report`) and give it to you when it needs your answer. Opening it on your phone or another computer signs you in as usual and shows that agent's chat, where you type the answer yourself. The page says which chat the link opened, so an answer does not go to the wrong agent. The link only picks the chat: it starts no agent, fills in no text and sends nothing, and the page says so when the place is gone or no agent is running there.
 
 ### Fixed
 
