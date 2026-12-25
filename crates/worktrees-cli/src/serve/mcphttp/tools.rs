@@ -46,7 +46,9 @@ fn schema(props: Value, required: &[&str]) -> Value {
 fn all() -> Vec<(Capability, Value)> {
     let place = || json!({ "type": "string", "description": "<project>:<slug>" });
     let agent = || json!({ "type": "string", "description": "<project>:<slug>, or a chat's address from list_workspaces" });
-    let session = || json!({ "type": "string", "description": "Which agent, where two run in one place: its `session` in read_agent or agent_prompt." });
+    // Five tools take it and stop_agent says what it is: each word here is
+    // paid five times (`the_tool_list_stays_within_its_budget`).
+    let session = || json!({ "type": "string" });
     let strings = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
     let one = |what: &str| json!({ "type": "string", "description": what });
     let workspace = || json!({ "type": "string", "description": "A workspace's name: only its projects. * for every project." });
@@ -93,14 +95,14 @@ fn all() -> Vec<(Capability, Value)> {
         )),
         read(
             "read_agent",
-            "The last turns of a place's agent: what it was asked and what it answered, newest last.",
+            "The last turns of a place's agent, newest last.",
             schema(json!({
                 "place": agent(),
                 "session": session(),
                 "n": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Default 3." },
-                "max_chars": { "type": "integer", "minimum": 100, "maximum": 20_000, "description": "Cut each text to this. Default 2000." },
-                "before": { "type": "string", "description": "A turn's id: the turns before it, to read further back." },
-                "turn": { "type": "string", "description": "A turn's id: that turn whole." }
+                "max_chars": { "type": "integer", "minimum": 100, "maximum": 20_000, "description": "Cuts each text. Default 2000." },
+                "before": { "type": "string", "description": "A turn's id: those before it." },
+                "turn": { "type": "string", "description": "That turn whole." }
             }), &["place"]),
         ),
         read("list_models", "The models a provider's agent can be started with here.", schema(json!({ "provider": provider() }), &["provider"])),
@@ -151,19 +153,19 @@ fn all() -> Vec<(Capability, Value)> {
         ),
         read(
             "agent_prompt",
-            "The question or permission prompt a place's agent waits on: its choices, and what it would run.",
+            "The prompt a place's agent waits on: its choices, and what it would run.",
             schema(json!({ "place": agent(), "session": session() }), &["place"]),
         ),
         (Capability::Instruct, tool(
             "message_agent",
-            "Type a message to an agent and start it working, or add to what it is doing. It is marked as yours, not the user's. Work for a project goes to its (main) agent, which directs the lanes: write to a lane yourself only when the user asks.",
-            schema(json!({ "place": agent(), "session": session(), "text": { "type": "string", "description": "Up to about 4,000 characters." } }), &["place", "text"]),
+            "Type a message to an agent and start it working, or add to what it is doing. It is marked as yours. Work for a project goes to its (main) agent, which directs the lanes: write to a lane yourself only when the user asks.",
+            schema(json!({ "place": agent(), "session": session(), "text": { "type": "string", "description": "Up to 4,000 characters." } }), &["place", "text"]),
             false,
             false,
         )),
         (Capability::Instruct, tool(
             "stop_agent",
-            "Stop what a place's agent is doing now. The agent stays open.",
+            "Stop what a place's agent is doing. It stays open. If two run, `session` (from read_agent) says which.",
             schema(json!({ "place": agent(), "session": session() }), &["place"]),
             false,
             true,
@@ -174,10 +176,10 @@ fn all() -> Vec<(Capability, Value)> {
             schema(json!({
                 "place": agent(),
                 "session": session(),
-                "fingerprint": { "type": "string", "description": "From agent_prompt: that prompt and no other." },
+                "fingerprint": { "type": "string", "description": "From agent_prompt." },
                 "choice": { "type": "integer", "minimum": 1 },
-                "choices": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Every box to tick, for a prompt that takes several." },
-                "text": { "type": "string", "description": "Typed into `choice`'s own field, when it has one." }
+                "choices": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Every box to tick, where it takes several." },
+                "text": { "type": "string", "description": "For `choice`'s own field." }
             }), &["place", "fingerprint"]),
             false,
             true,
