@@ -202,3 +202,20 @@ mk_wt() {
   grep -qF "$id" <<<"$output"
   [ ! -e "$wt" ]
 }
+
+@test "switch: commits nothing else has are not left behind without --force" {
+  mk_wt feat-x
+  wt="$REPO/.worktrees/feat-x"
+  git -C "$REPO" branch there
+  ( cd "$wt" && git switch -q --detach && git commit -q --allow-empty -m work )
+  id="$(git -C "$wt" rev-parse HEAD)"
+
+  run_wt switch --no-fetch feat-x there
+  [ "$status" -eq 1 ]
+  grep -qF "$id" <<<"$output"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$id" ]
+
+  run_wt switch --no-fetch --force feat-x there
+  [ "$status" -eq 0 ]
+  grep -qF "$id" <<<"$output"
+}

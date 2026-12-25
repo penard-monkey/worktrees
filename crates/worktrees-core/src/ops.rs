@@ -16,6 +16,7 @@ use crate::projcfg::{self, ProjectConfig};
 use crate::provision::{self, Outcome, ProvisionError, ENV_FILE};
 use crate::tmux;
 use crate::ui::{fmt, Ui};
+use crate::unheld::{Alone, Link, Registered};
 use crate::Project;
 
 fn basename(p: &str) -> String {
@@ -940,6 +941,23 @@ pub fn do_switch(p: &Project, ui: &mut dyn Ui, wt: &str, branch: &str, base: Opt
         ui.error("Refusing to switch. Commit/stash, or pass --force (git will still refuse on conflicts).");
         return Err(1);
     }
+    // Off a detached HEAD, only the place's reflog has its commits then.
+    let alone = match Registered::at(p, wt) {
+        Ok(r) => r.map(|r| Alone::of(p, &r)).filter(|a| !a.none()),
+        Err(e) => {
+            ui.error(&format!("git could not list this project's worktrees, so nothing was switched: {e}"));
+            return Err(1);
+        }
+    };
+    if let Some(a) = alone.as_ref().filter(|_| !force) {
+        let why = match a.count {
+            Some(1) => "1 commit would be left behind: no branch, tag or remote has it".to_string(),
+            Some(n) => format!("{n} commits would be left behind: no branch, tag or remote has them"),
+            None => "git could not say whether commits would be left behind".to_string(),
+        };
+        refuse_unheld(p, ui, &basename(wt), a, &why, "switch", "leave them");
+        return Err(1);
+    }
     let main = &p.main_root;
     // `reason` is git's own captured stderr — surface it FIRST so the real cause
     // (the app's inherited stderr otherwise vanishes into the launchd void)
@@ -987,6 +1005,9 @@ pub fn do_switch(p: &Project, ui: &mut dyn Ui, wt: &str, branch: &str, base: Opt
         }
     }
     ui.info(&format!("was '{cur}' → now '{branch}'. Session and deps untouched — keep working."));
+    if let Some(a) = &alone {
+        say_gone(p, ui, &basename(wt), a);
+    }
     Ok(())
 }
 
@@ -2561,23 +2582,39 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
         ui.error(&format!("No worktree '{slug}' under .worktrees/ (looked for {path})"));
         return Err(1);
     }
+    // One listing answers all of it. One git could not give is no reason to
+    // take the place for a stale folder, which goes with nothing asked.
+    let reg = match Registered::at(p, &path) {
+        Ok(r) => r,
+        Err(e) => {
+            ui.error(&format!("git could not list this project's worktrees, so nothing was removed: {e}"));
+            return Err(1);
+        }
+    };
+    // As git spells it: `rm Feat-X` finds `feat-x` on a disk that ignores case.
+    let (slug, path) = match &reg {
+        Some(r) if r.path != path => (basename(&r.path), r.path.clone()),
+        _ => (slug, path),
+    };
     let phys = std::env::current_dir().ok().and_then(|d| std::fs::canonicalize(d).ok()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     if phys == path || phys.starts_with(&format!("{path}/")) {
         ui.error(&format!("You're inside {slug} — cd elsewhere first."));
         return Err(1);
     }
 
-    let reg = p.is_registered(&path);
-    let (mut branch, dirty) = if reg {
-        let mut b = p.wt_branch(&path);
-        if b == "(detached)" {
-            b = String::new();
+    let mut branch = reg.as_ref().and_then(|r| r.branch.clone()).unwrap_or_default();
+    // `None`: its changes cannot be read, which is not that it has none. Only
+    // a good link is asked: a git in the place would else answer for the
+    // project around it.
+    let dirty = match &reg {
+        Some(r) if r.link == Link::Good => git::git_out(&path, &["status", "--porcelain"]),
+        Some(_) => None,
+        None => {
+            ui.warn(&format!("'{slug}' is not a registered worktree (stale dir) — will plain-delete it."));
+            Some(String::new())
         }
-        (b, p.wt_dirty(&path))
-    } else {
-        ui.warn(&format!("'{slug}' is not a registered worktree (stale dir) — will plain-delete it."));
-        (String::new(), String::new())
     };
+    let alone = reg.as_ref().map(|r| Alone::of(p, r)).filter(|a| !a.none());
     // Resolved BEFORE the prompt, not at kill time: the prompt names what will
     // actually die, and after a prefix change (§5) that is not always the
     // canonical name. Falls back to the canonical name for display when nothing
@@ -2588,15 +2625,44 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // Lane-children §7: the lanes that hang from this place move up one
     // level when it goes. Said before the prompt, written after the removal.
     let handoff = handoff_plan(p, &slug);
-    // Both are said at once: one `--force` lets both go.
-    let files = !dirty.is_empty() && !force;
-    if files {
-        ui.warn(&format!("Worktree '{slug}' has uncommitted changes:"));
-        ui.plain(&indent(&dirty));
-        ui.error("Refusing to remove. Commit/stash, or pass --force.");
+    // All of it is said at once: one `--force` lets all of it go.
+    if !force {
+        match &dirty {
+            Some(d) if d.is_empty() => {}
+            Some(d) => {
+                ui.warn(&format!("Worktree '{slug}' has uncommitted changes:"));
+                ui.plain(&indent(d));
+                ui.error("Refusing to remove. Commit/stash, or pass --force.");
+            }
+            None => {
+                let link = reg.as_ref().map_or(Link::Good, |r| r.link);
+                ui.warn(&format!("'{slug}': git cannot read its changes{}.", match link {
+                    Link::Good => "",
+                    Link::NoGitFile => ": its .git file is missing",
+                    Link::Moved => ": it was moved, and git has it at another path",
+                }));
+                // Given the path of a place with no `.git` file, git finds no
+                // repository there and fails; given none, it writes it anew.
+                let root = crate::profile::shell_quote(&p.main_root);
+                match link {
+                    Link::Good => {}
+                    Link::NoGitFile => ui.plain(&format!("To repair it: git -C {root} worktree repair")),
+                    Link::Moved => ui.plain(&format!("To repair it: git -C {root} worktree repair {}", crate::profile::shell_quote(&path))),
+                }
+                ui.error("Refusing to remove. Repair it first, or pass --force to remove it anyway.");
+            }
+        }
+        if let (Some(a), Some(why)) = (&alone, alone.as_ref().and_then(|a| crate::unheld::would_lose(a.count))) {
+            refuse_unheld(p, ui, &slug, a, &why, "remove", "lose them");
+        }
+        if alone.is_some() || dirty.as_ref().is_none_or(|d| !d.is_empty()) {
+            return Err(1);
+        }
     }
-    keep_commits(p, ui, &slug, &path, force)?;
-    if files {
+    // Deleted here and not by git, which would stop at its lock.
+    let by_hand = reg.as_ref().is_some_and(|r| r.link != Link::Good);
+    if by_hand && reg.as_ref().is_some_and(Registered::locked) {
+        ui.error(&format!("'{slug}' is locked (git worktree lock) — nothing was removed."));
         return Err(1);
     }
 
@@ -2609,6 +2675,11 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
         ui.plain(&format!("Remove {} → tmux {} · worktree dir{branch_part}", fmt::cyan(&slug), fmt::yellow(&session)));
         if let Some(line) = handoff_sentence(&handoff) {
             ui.plain(&line);
+        }
+        match alone.as_ref().map(|a| a.count) {
+            Some(Some(n)) => ui.plain(&format!("{n} commit{} that nothing else has would go with it.", if n == 1 { "" } else { "s" })),
+            Some(None) => ui.plain("git could not say whether commits that nothing else has would go with it."),
+            None => {}
         }
         if !ui.confirm("Proceed? [y/N] ") {
             ui.info(&format!("Skipped {slug}."));
@@ -2638,7 +2709,11 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // Read while the tree still exists: a cwd inside a deleted directory
     // names nothing.
     leftovers_after(p, ui, &slug, &before, kill_leftovers);
-    if reg {
+    if by_hand {
+        if std::fs::remove_dir_all(&path).is_ok() {
+            ui.info(&format!("removed worktree {slug}"));
+        }
+    } else if reg.is_some() {
         if git::git_status(&p.main_root, &["worktree", "remove", "--force", &path]) {
             ui.info(&format!("removed worktree {slug}"));
         }
@@ -2648,6 +2723,9 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     let _ = git::git(&p.main_root, &["worktree", "prune"]);
     if !Path::new(&path).exists() {
         apply_handoff(p, ui, &slug, &handoff);
+        if let Some(a) = &alone {
+            say_gone(p, ui, &slug, a);
+        }
     }
 
     if del_branch && !branch.is_empty() {
@@ -2664,33 +2742,38 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     Ok(())
 }
 
-/// Refuse to remove a place whose commits would go with it: a detached one
-/// standing on commits nothing else has (`git::unheld`). With `force` it goes,
-/// and the commit it stood on is named, so it can be put back until git
-/// deletes it. Before any prompt, and before anything is ended.
-fn keep_commits(p: &Project, ui: &mut dyn Ui, slug: &str, path: &str, force: bool) -> Result<(), i32> {
-    if !p.is_detached(path) {
-        return Ok(());
-    }
-    let unheld = git::unheld(path);
-    let Some(why) = git::would_lose(unheld) else { return Ok(()) };
-    if force {
-        // The app shows this line after the removal (`isLostWarning`, App.tsx).
-        ui.warn(&match git::head_id(path) {
-            Some(id) => format!("'{slug}' had commits that nothing else has. Until git deletes them, get them back with: git branch <name> {id}"),
-            None => format!("'{slug}' may have had commits that nothing else has, and git could not read which."),
-        });
-        return Ok(());
-    }
+/// Say that a place has commits nothing else has, and the way to keep them:
+/// the refusal every removal and `switch` gives. `why` is a sentence of its
+/// own; `lose` what `--force` would do.
+fn refuse_unheld(p: &Project, ui: &mut dyn Ui, slug: &str, alone: &Alone, why: &str, act: &str, lose: &str) {
     ui.warn(&format!("'{slug}': {why}."));
-    if unheld.is_some() {
-        // `branch`, not `switch -c`: git refuses to switch during a rebase.
-        ui.plain(&format!("To keep them: git -C {} branch <name>", crate::profile::shell_quote(path)));
-        ui.error("Refusing to remove. Put them on a branch, or pass --force to lose them.");
-    } else {
-        ui.error("Refusing to remove. Look at the place first, or pass --force to remove it anyway.");
+    if let Some(b) = &alone.rebasing {
+        ui.plain(&format!("It is in the middle of a rebase of '{b}'."));
     }
-    Err(1)
+    if alone.count.is_some() {
+        for c in alone.keep_by(p) {
+            ui.plain(&format!("To keep them: {c}"));
+        }
+        ui.error(&format!("Refusing to {act}. Put them on a branch, or pass --force to {lose}."));
+    } else {
+        ui.error(&format!("Refusing to {act}. Look at the place first, or pass --force to {act} anyway."));
+    }
+}
+
+/// What went, once it went: the one way back to it. The app shows this line
+/// (`isLostWarning`, App.tsx).
+fn say_gone(p: &Project, ui: &mut dyn Ui, slug: &str, alone: &Alone) {
+    let back = alone.keep_by(p).join(" and ");
+    match alone.count {
+        Some(0) => {}
+        Some(n) => ui.warn(&format!(
+            "'{slug}' had {n} commit{} that nothing else has. Until git deletes {}: {back}",
+            if n == 1 { "" } else { "s" },
+            if n == 1 { "it, get it back with" } else { "them, get them back with" }
+        )),
+        None if back.is_empty() => ui.warn(&format!("git could not say whether '{slug}' had commits that nothing else has, nor where it stood.")),
+        None => ui.warn(&format!("git could not say whether '{slug}' had commits that nothing else has. Where it stood: {back}")),
+    }
 }
 
 /// Remove the place at `wt` WITHOUT ending its sessions, and return the
@@ -2701,7 +2784,19 @@ fn keep_commits(p: &Project, ui: &mut dyn Ui, slug: &str, path: &str, force: boo
 /// only the place has are refused here too, never forced.
 pub(crate) fn remove_tree(p: &Project, ui: &mut dyn Ui, wt: &str) -> Result<Vec<String>, i32> {
     let slug = basename(wt);
-    keep_commits(p, ui, &slug, wt, false)?;
+    match Registered::at(p, wt) {
+        Err(e) => {
+            ui.error(&format!("git could not list this project's worktrees, so nothing was removed: {e}"));
+            return Err(1);
+        }
+        Ok(r) => {
+            let alone = r.map(|r| Alone::of(p, &r)).filter(|a| !a.none());
+            if let Some(a) = &alone {
+                refuse_unheld(p, ui, &slug, a, &crate::unheld::would_lose(a.count).unwrap_or_default(), "remove", "lose them");
+                return Err(1);
+            }
+        }
+    }
     let handoff = handoff_plan(p, &slug);
     let canonical = p.session_name(&slug);
     let mut sessions: Vec<String> = Vec::new();
@@ -5646,27 +5741,205 @@ mod tests {
         }
     }
 
-    /// Where git cannot count them, that is said and nothing goes. With its
-    /// `.git` file gone, a git run in the place would answer for the project
-    /// around it, whose HEAD a branch has.
+    /// Where git cannot count them, that is said and nothing goes.
     #[test]
     fn rm_refuses_a_detached_place_it_cannot_check() {
-        for broken in ["no .git file", "no such commit"] {
-            let (base, wt, p, _) = loose_place("rm-loose-broken");
-            if broken == "no .git file" {
-                std::fs::remove_file(wt.join(".git")).unwrap();
-            } else {
-                std::fs::write(base.join(".git/worktrees/loose/HEAD"), format!("{}\n", "1".repeat(40))).unwrap();
-            }
-            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
-            assert_eq!(rc, 1, "{broken}: {out}");
-            assert!(out.contains("could not say whether commits would be lost") && out.contains("--force"), "{broken}: {out}");
-            assert!(wt.is_dir() && base.join(".git/worktrees/loose").is_dir(), "{broken}: {out}");
-            let main = git::git_out(base.to_str().unwrap(), &["rev-parse", "HEAD"]).unwrap();
-            let (_, out) = run_cmd(&p, cmd_rm, &["-y", "--force", "loose"]);
-            assert!(!out.contains(&main), "{broken}: the project's own commit is not the one that goes: {out}");
+        let (base, wt, p, _) = loose_place("rm-loose-broken");
+        std::fs::write(base.join(".git/worktrees/loose/HEAD"), format!("{}\n", "1".repeat(40))).unwrap();
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert_eq!(rc, 1, "{out}");
+        assert!(out.contains("could not say whether commits would be lost") && out.contains("--force"), "{out}");
+        assert!(wt.is_dir() && base.join(".git/worktrees/loose").is_dir(), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// With its `.git` file gone, a git run in the place answers for the
+    /// project around it. The registration still names the commit.
+    #[test]
+    fn rm_of_a_place_with_no_git_file_goes_by_its_registration() {
+        let (base, wt, p, head) = loose_place("rm-nogit");
+        std::fs::remove_file(wt.join(".git")).unwrap();
+        std::fs::write(wt.join("mine"), "x").unwrap();
+        // The project's own changes are not the place's.
+        std::fs::write(base.join("theirs"), "x").unwrap();
+        let seen = p.place_one(&p.place_index().into_iter().find(|x| x.slug == "loose").unwrap());
+        assert!(seen.registered && seen.branch.is_none() && seen.dirty.is_none() && seen.ahead.is_none(), "{seen:?}");
+        assert_eq!(crate::autoclean::dirty_files(wt.to_str().unwrap()), None);
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert_eq!(rc, 1, "{out}");
+        assert!(out.contains("2 commits would be lost") && out.contains(".git file is missing"), "{out}");
+        assert!(out.contains(&head) && !out.contains("theirs"), "{out}");
+        assert!(wt.is_dir() && base.join(".git/worktrees/loose").is_dir(), "{out}");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "--force", "loose"]);
+        assert!(rc == 0 && out.contains(&head), "the id that goes: {out}");
+        assert!(!wt.exists() && !base.join(".git/worktrees/loose").exists(), "{out}");
+
+        // On a branch: nothing of its commits is lost, but its files are unread.
+        git_in(&base, &["worktree", "add", "-q", "-b", "lane", ".worktrees/lane"]);
+        std::fs::remove_file(base.join(".worktrees/lane/.git")).unwrap();
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "lane"]);
+        assert!(rc == 1 && base.join(".worktrees/lane").is_dir() && !out.contains("would be lost"), "{out}");
+        // The way back it names works.
+        let line = out.lines().find_map(|l| l.split_once("git -C ")).unwrap_or_else(|| panic!("no way back: {out}")).1;
+        assert!(Command::new("sh").arg("-c").arg(format!("git -C {line}")).status().unwrap().success(), "{line}");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "lane"]);
+        assert!(rc == 0 && !base.join(".worktrees/lane").exists(), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `git rebase` at `wt`, which stops at a `break` before the first commit.
+    fn rebase_and_stop(wt: &Path, onto: &str) {
+        let o = Command::new("git")
+            .args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C"])
+            .arg(wt)
+            .args(["rebase", "-q", "-i", "--keep-empty", onto])
+            .env("GIT_SEQUENCE_EDITOR", "f() { { echo break; cat \"$1\"; } > \"$1.n\" && mv \"$1.n\" \"$1\"; }; f")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    /// Stopped before its first pick, a rebase has HEAD on the base, and the
+    /// commits it is about to copy are named by its own state alone.
+    #[test]
+    fn rm_counts_the_commits_a_stopped_rebase_has_yet_to_copy() {
+        let (base, wt, p, head) = loose_place("rm-rebase");
+        git_in(&base, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+        rebase_and_stop(&wt, "main");
+        assert_eq!(git::git_out(wt.to_str().unwrap(), &["rev-parse", "HEAD"]), git::git_out(base.to_str().unwrap(), &["rev-parse", "main"]), "the fixture");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 1 && wt.is_dir(), "{out}");
+        assert!(out.contains("2 commits would be lost") && out.contains(&head), "{out}");
+        // The older backend keeps the same in another folder.
+        let admin = base.join(".git/worktrees/loose");
+        std::fs::rename(admin.join("rebase-merge"), admin.join("rebase-apply")).unwrap();
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 1 && wt.is_dir() && out.contains("2 commits would be lost"), "{out}");
+        // Kept as it says, it goes.
+        git_in(&base, &["branch", "kept", &head]);
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 0 && !wt.exists(), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The same for the commit a bisect goes back to.
+    #[test]
+    fn rm_counts_the_commits_a_bisect_goes_back_to() {
+        let (base, wt, p, head) = loose_place("rm-bisect");
+        git_in(&wt, &["bisect", "start", "-q"]);
+        git_in(&wt, &["checkout", "-q", "--detach", "main"]);
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 1 && wt.is_dir() && out.contains("2 commits would be lost") && out.contains(&head), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A place on a branch reads as detached while it rebases. What a commit
+    /// already copied would lose is refused, and not for want of a branch.
+    #[test]
+    fn rm_of_a_branch_place_in_a_rebase_says_so() {
+        let base = scratch_repo("rm-rebase-branch");
+        let wt = base.join(".worktrees/lane");
+        git_in(&base, &["worktree", "add", "-q", "-b", "lane", wt.to_str().unwrap()]);
+        git_in(&wt, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        git_in(&base, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+        let p = Project::discover(&base).unwrap();
+        rebase_and_stop(&wt, "main");
+        git_in(&wt, &["commit", "-q", "--allow-empty", "-m", "copied"]);
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "lane"]);
+        assert!(rc == 1 && wt.is_dir(), "{out}");
+        assert!(out.contains("1 commit would be lost") && !out.contains("has no branch"), "{out}");
+        assert!(out.contains("in the middle of a rebase of 'lane'"), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A listing git could not give is not a listing without the place: that
+    /// made a registered one a stale folder, deleted with its changes unread.
+    #[test]
+    fn rm_removes_nothing_when_git_cannot_list_the_worktrees() {
+        for force in [false, true] {
+            let (base, wt, p, _) = loose_place("rm-nolist");
+            std::fs::write(wt.join("mine"), "x").unwrap();
+            std::fs::write(base.join(".git/HEAD"), "").unwrap();
+            let args: &[&str] = if force { &["-y", "--force", "loose"] } else { &["-y", "loose"] };
+            let (rc, out) = run_cmd(&p, cmd_rm, args);
+            assert!(rc == 1 && wt.join("mine").exists(), "{args:?}: {out}");
+            assert!(out.contains("could not list"), "{out}");
+            assert!(remove_tree(&p, &mut crate::ui::CaptureUi::default(), wt.to_str().unwrap()).is_err() && wt.is_dir());
             let _ = std::fs::remove_dir_all(&base);
         }
+    }
+
+    /// A project moved by hand: git still lists its worktrees where they were.
+    /// The folder is a worktree all the same, not a stale one.
+    #[test]
+    fn rm_does_not_take_a_moved_projects_place_for_a_stale_folder() {
+        let (old, _, _, head) = loose_place("rm-moved-old");
+        let new = std::path::PathBuf::from(format!("{}-new", old.display()));
+        let _ = std::fs::remove_dir_all(&new);
+        std::fs::rename(&old, &new).unwrap();
+        let wt = new.join(".worktrees/loose");
+        std::fs::write(wt.join("mine"), "x").unwrap();
+        let p = Project::discover(&new).unwrap();
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 1 && wt.join("mine").exists() && out.contains("repair"), "{out}");
+        assert!(out.contains(&head) && out.contains("2 commits would be lost"), "{out}");
+        let line = out.lines().find(|l| l.contains("repair")).and_then(|l| l.split_once("git -C ")).unwrap().1;
+        assert!(Command::new("sh").arg("-c").arg(format!("git -C {line}")).status().unwrap().success(), "{line}");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+        assert!(rc == 1 && out.contains("mine") && out.contains("2 commits would be lost"), "{out}");
+        let _ = std::fs::remove_dir_all(&new);
+    }
+
+    /// On a disk that ignores case, another spelling of the name is the same
+    /// place, and git lists only one of them.
+    #[test]
+    fn rm_knows_a_place_by_another_spelling() {
+        let (base, wt, p, _) = loose_place("rm-case");
+        std::fs::write(wt.join("mine"), "x").unwrap();
+        if base.join(".worktrees/LOOSE").is_dir() {
+            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "LOOSE"]);
+            assert!(rc == 1 && wt.join("mine").exists(), "{out}");
+            assert!(out.contains("uncommitted changes") && out.contains("2 commits would be lost"), "{out}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// What went is said once it went: not before the question, nor after a no.
+    #[test]
+    fn rm_force_says_what_went_only_when_it_went() {
+        let (base, wt, p, head) = loose_place("rm-loose-no");
+        let (rc, out) = run_cmd(&p, cmd_rm, &["--force", "loose"]);
+        assert!(rc == 0 && wt.is_dir() && out.contains("Skipped"), "{out}");
+        assert!(!out.contains("had ") && !out.contains(&head), "{out}");
+        assert!(out.contains("2 commits that nothing else has"), "the question says what would go: {out}");
+        let (_, out) = run_cmd(&p, cmd_rm, &["-y", "--force", "loose"]);
+        let line = out.lines().find_map(|l| l.split_once("git -C ")).unwrap_or_else(|| panic!("{out}")).1;
+        let st = Command::new("sh").arg("-c").arg(format!("cd / && git -C {}", line.replace("<name>", "back"))).status().unwrap();
+        assert!(st.success() && out.find("removed worktree") < out.find(&head), "{out}");
+        assert_eq!(git::git_out(base.to_str().unwrap(), &["rev-parse", "back"]).as_deref(), Some(head.as_str()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Leaving a detached HEAD for a branch strands the same commits: only the
+    /// place's reflog has them then, and it goes with the place.
+    #[test]
+    fn switch_does_not_leave_commits_nothing_else_has() {
+        let (base, wt, p, head) = loose_place("switch-loose");
+        git_in(&base, &["branch", "there"]);
+        let at = || git::git_out(wt.to_str().unwrap(), &["rev-parse", "HEAD"]).unwrap();
+        for to in ["there", "brand-new"] {
+            let (rc, out) = run_cmd(&p, cmd_switch, &["--no-fetch", "loose", to]);
+            assert!(rc == 1 && at() == head, "{to}: {out}");
+            assert!(out.contains("2 commits") && out.contains(&head) && out.contains("--force"), "{out}");
+        }
+        let (rc, out) = run_cmd(&p, cmd_switch, &["--no-fetch", "--force", "loose", "there"]);
+        assert!(rc == 0 && at() != head && out.contains(&head), "{out}");
+        // Held, it switches as before.
+        git_in(&wt, &["switch", "-q", "--detach", &head]);
+        git_in(&base, &["branch", "kept", &head]);
+        let (rc, out) = run_cmd(&p, cmd_switch, &["--no-fetch", "loose", "there"]);
+        assert!(rc == 0 && !out.contains("commits"), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The removal behind the review place (`review::retire`), which asks

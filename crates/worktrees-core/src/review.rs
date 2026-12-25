@@ -365,15 +365,37 @@ pub fn cli_outcome(p: &Project, ui: &mut dyn Ui, o: &agentfiles::FixOutcome, jso
 /// squash merge leaves the branch looking unmerged, and a subject that matches
 /// main's log proves nothing.
 pub fn pr_state(root: &str) -> Option<String> {
-    pr_state_with(root, &agentfiles::gh_bin())
+    pr_state_with(root, &agentfiles::gh_bin()).map(|(state, _)| state)
 }
 
-fn pr_state_with(root: &str, gh: &str) -> Option<String> {
+/// The state, and the commit the pull request is at: once merged, the one
+/// GitHub merged.
+fn pr_state_with(root: &str, gh: &str) -> Option<(String, String)> {
     let mut c = crate::childenv::command(gh);
-    c.current_dir(root).args(["pr", "view", FIX_BRANCH, "--json", "state", "--jq", ".state"]);
+    c.current_dir(root).args(["pr", "view", FIX_BRANCH, "--json", "state,headRefOid", "--jq", r#""\(.state) \(.headRefOid)""#]);
     let out = agentfiles::run_net(c, "gh pr view").ok()?;
-    let s = out.trim().to_string();
-    (!s.is_empty()).then_some(s)
+    let mut words = out.split_whitespace().map(String::from);
+    Some((words.next()?, words.next().unwrap_or_default()))
+}
+
+/// Refuse where the local branch has commits the merged pull request did not:
+/// `retire` deletes it with `-D`, for a squash leaves it looking unmerged, and
+/// then only what GitHub merged (`head`) is kept. Auto-clean's rule, but a
+/// branch BEHIND that commit has nothing of its own.
+fn merged_whole(p: &Project, ui: &mut dyn Ui, head: &str) -> Result<(), i32> {
+    let root = p.main_root.as_str();
+    let Some(tip) = git::git_out(root, &["rev-parse", "--verify", "-q", &format!("refs/heads/{FIX_BRANCH}^{{commit}}")]) else { return Ok(()) };
+    if tip.eq_ignore_ascii_case(head) || (!head.is_empty() && git::git_ok(root, &["merge-base", "--is-ancestor", &tip, head])) {
+        return Ok(());
+    }
+    let extra = git::git_out(root, &["rev-list", "--count", &tip, "--not", head]).filter(|n| n != "0" && !head.is_empty());
+    ui.error(&match extra {
+        Some(n) => format!("'{FIX_BRANCH}' has {n} commit{} that the merged pull request did not — nothing was removed", if n == "1" { "" } else { "s" }),
+        None => format!("'{FIX_BRANCH}' is at a commit the merged pull request was not at — nothing was removed"),
+    });
+    ui.plain(&format!("Keep them with: git -C {} branch <name> {tip}", crate::profile::shell_quote(root)));
+    ui.plain("Then, or if they may go: worktrees rules abandon --yes");
+    Err(1)
 }
 
 /// The tmux session this process runs in, if any.
@@ -556,8 +578,12 @@ pub fn land_with(p: &Project, ui: &mut dyn Ui, gh: &str) -> i32 {
     }
     let pushed = git::git_ok(root, &["show-ref", "--verify", "-q", &format!("refs/remotes/origin/{FIX_BRANCH}")]);
     if pushed {
-        match pr_state_with(root, gh).as_deref() {
-            Some("MERGED") => return retire_merged_unchecked(p, ui),
+        let pr = pr_state_with(root, gh);
+        match pr.as_ref().map(|(state, _)| state.as_str()) {
+            Some("MERGED") => {
+                let head = pr.map(|(_, head)| head).unwrap_or_default();
+                return merged_whole(p, ui, &head).map_or_else(|rc| rc, |()| retire_merged_unchecked(p, ui));
+            }
             Some("CLOSED") => {
                 ui.error("its pull request was closed without merging — `worktrees rules abandon --yes` cleans up");
                 return 1;
@@ -624,9 +650,9 @@ pub fn retire_merged_with(p: &Project, ui: &mut dyn Ui, gh: &str) -> i32 {
         ui.plain(&dirty);
         return 1;
     }
-    match pr_state_with(&p.main_root, gh).as_deref() {
-        Some("MERGED") => retire_merged_unchecked(p, ui),
-        Some(s) => {
+    match pr_state_with(&p.main_root, gh) {
+        Some((s, head)) if s == "MERGED" => merged_whole(p, ui, &head).map_or_else(|rc| rc, |()| retire_merged_unchecked(p, ui)),
+        Some((s, _)) => {
             ui.error(&format!("the pull request for '{FIX_BRANCH}' is {s}, not merged — nothing was removed"));
             1
         }
@@ -891,7 +917,9 @@ mod tests {
         let state = t.join("pr-state");
         let gh = t.join("gh");
         crate::fsx::exec_fixture(&gh, &format!(
-            "#!/bin/sh\ncase \"$1 $2\" in\n  'pr view') [ -f '{s}' ] && cat '{s}' || exit 1 ;;\n  'pr create') echo https://example.invalid/pr/1; echo OPEN > '{s}' ;;\nesac\n",
+            // Asked for the head as well, it answers with the branch's commit
+            // when the pull request was opened (or what a test wrote there).
+            "#!/bin/sh\ncase \"$1 $2\" in\n  'pr view') [ -f '{s}' ] || exit 1; case \"$*\" in *headRefOid*) echo \"$(cat '{s}') $(cat '{s}.head')\" ;; *) cat '{s}' ;; esac ;;\n  'pr create') echo https://example.invalid/pr/1; echo OPEN > '{s}'; git rev-parse agent-instructions > '{s}.head' ;;\nesac\n",
             s = state.display()
         ));
         (gh.to_string_lossy().into_owned(), state)
@@ -1010,6 +1038,36 @@ mod tests {
         assert!(!place.exists());
         assert!(!ok(&repo, &["show-ref", "--verify", "-q", "refs/heads/agent-instructions"]));
         assert!(sh(&repo, &["ls-remote", "origin", "agent-instructions"]).is_empty());
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// What GitHub merged is the pull request's head. A commit made on the
+    /// branch after it is in neither, and `-D` would take it.
+    #[test]
+    fn a_commit_past_the_merged_pull_request_is_not_deleted_with_its_branch() {
+        let (t, repo, place) = fixture("past", true);
+        let p = Project::discover(&repo).unwrap();
+        let (gh, state) = fake_gh(&t);
+        assert_eq!(land_with(&p, &mut crate::ui::CaptureUi::default(), &gh), 0);
+        let merged = sh(&repo, &["rev-parse", "agent-instructions"]).trim().to_string();
+        std::fs::write(&state, "MERGED\n").unwrap();
+        sh(&place, &["commit", "-q", "--allow-empty", "-m", "late"]);
+        let late = sh(&repo, &["rev-parse", "agent-instructions"]).trim().to_string();
+        type Act = fn(&Project, &mut dyn Ui, &str) -> i32;
+        for act in [land_with as Act, retire_merged_with] {
+            let mut ui = crate::ui::CaptureUi::default();
+            assert_eq!(act(&p, &mut ui, &gh), 1, "{:?}", ui.lines);
+            assert!(place.exists() && sh(&repo, &["rev-parse", "agent-instructions"]).trim() == late);
+            assert!(!sh(&repo, &["ls-remote", "origin", "agent-instructions"]).is_empty(), "origin's copy too");
+            assert!(ui.lines.join("\n").contains("1 commit"), "{:?}", ui.lines);
+        }
+        // A branch BEHIND the merged head has nothing of its own.
+        std::fs::write(t.join("pr-state.head"), &late).unwrap();
+        sh(&place, &["branch", "late", &late]);
+        sh(&place, &["reset", "-q", "--hard", &merged]);
+        let mut ui = crate::ui::CaptureUi::default();
+        assert_eq!(land_with(&p, &mut ui, &gh), 0, "{:?}", ui.lines);
+        assert!(!place.exists());
         let _ = std::fs::remove_dir_all(&t);
     }
 

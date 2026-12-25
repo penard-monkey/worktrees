@@ -108,6 +108,7 @@ pub mod desksessions;
 pub mod ideasessions;
 pub mod plans;
 pub mod ulid;
+pub mod unheld;
 pub mod visits;
 pub mod waitfor;
 pub mod workspacechats;

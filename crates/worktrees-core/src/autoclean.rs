@@ -334,8 +334,12 @@ pub fn decide(f: &Facts) -> Result<(), Refusal> {
 /// and a submodule whose commit moved (`--ignore-submodules=dirty`, which
 /// also overrides an `ignore = all` a repository's `.gitmodules` may set). A
 /// submodule's own files are [`submodule_problem`]'s. `None` when git cannot
-/// say, which [`gather`] counts as dirty.
+/// say, which [`gather`] counts as dirty; it cannot for a tree with no `.git`
+/// of its own, where it would answer for the project around it.
 pub fn dirty_files(dir: &str) -> Option<usize> {
+    if !Path::new(dir).join(".git").exists() {
+        return None;
+    }
     status_lines(dir, "--ignore-submodules=dirty")
 }
 

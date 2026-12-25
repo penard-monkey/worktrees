@@ -482,7 +482,7 @@ fn open(root: &str) -> Result<Project, String> {
 /// A place, resolved.
 pub(super) struct At {
     pub address: String,
-    project: Project,
+    pub(super) project: Project,
     place: PlaceRef,
 }
 
@@ -1125,13 +1125,13 @@ pub(super) fn ignored(path: &str) -> Option<String> {
 /// Refused where commits would be lost with the folder, by the rule
 /// `remove_place` has too: asked here first, before anything waits for the
 /// owner or is copied.
-pub(super) fn all_held(dir: &str) -> Result<(), String> {
-    may_lose(worktrees_core::git::unheld(dir))
+pub(super) fn all_held(at: &At) -> Result<(), String> {
+    may_lose(worktrees_core::unheld::count(&at.project, at.dir()))
 }
 
 /// [`all_held`], of a count already read.
 pub(super) fn may_lose(unheld: Option<u64>) -> Result<(), String> {
-    let Some(why) = worktrees_core::git::would_lose(unheld) else { return Ok(()) };
+    let Some(why) = worktrees_core::unheld::would_lose(unheld) else { return Ok(()) };
     let then = if unheld.is_some() { ". Its agent can put them on a branch" } else { "" };
     Err(format!("nothing was removed: {why}{then}"))
 }
@@ -1141,7 +1141,7 @@ pub(super) fn may_lose(unheld: Option<u64>) -> Result<(), String> {
 /// copied to the cache first, as auto-clean does; the rest of what git ignores
 /// goes, and was named to the owner.
 pub(super) fn remove(h: &Host, s: &Session, at: &At) -> Result<Value, String> {
-    all_held(at.dir())?;
+    all_held(at)?;
     let gone = ignored(&at.place.path);
     let cache = autoclean::cache_root().ok_or("nothing was removed: there is no home folder to keep its .planning/ under")?;
     let kept = autoclean::keep_planning(&at.project, &at.place.slug, &at.place.path, &cache, sysclock::now_epoch()).map_err(|e| format!("nothing was removed: .planning/ could not be kept: {e}"))?;

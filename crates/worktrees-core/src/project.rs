@@ -550,6 +550,10 @@ impl Project {
         if !is_main && !reg.contains(dir) {
             return Place { registered: false, ..base };
         }
+        // With no `.git` of its own, git would answer for the project around it.
+        if !is_main && !Path::new(dir).join(".git").exists() {
+            return base;
+        }
 
         let StatusV2 { branch, detached, dirty_files, upstream } = self.status_v2(dir);
         let dirty = dirty_files > 0;
@@ -701,13 +705,6 @@ impl Project {
 impl Project {
     pub fn is_registered(&self, dir: &str) -> bool {
         self.registrations().contains(dir)
-    }
-
-    /// Whether the worktree at `dir` is registered with no branch checked out.
-    /// Read from the registration, which a place with a broken `.git` file
-    /// still has.
-    pub fn is_detached(&self, dir: &str) -> bool {
-        self.worktree_list().iter().any(|(p, b)| p == dir && b.is_none())
     }
 
     /// Branch names a place could switch to: every local head, plus every

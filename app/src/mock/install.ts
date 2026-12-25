@@ -48,13 +48,14 @@ const mockMigration: MigrationRow[] = [
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const now = () => Math.floor(Date.now() / 1000);
 
-/** `ops::keep_commits`'s refusal, in its words. */
-function looseRefusal(slug: string, pl: { path: string; ahead: number | null }): string {
-  const n = pl.ahead ?? 0;
-  return `'${slug}': the place has no branch, and ${n} commit${n === 1 ? "" : "s"} would be lost with it.\n` +
-    `To keep them: git -C '${pl.path}' branch <name>\n` +
+/** `ops::refuse_unheld`'s words, for a removal. */
+function looseRefusal(root: string, slug: string, ahead: number): string {
+  const [n, them] = ahead === 1 ? ["1 commit", "it"] : [`${ahead} commits`, "them"];
+  return `'${slug}': ${n} would be lost with the place: no branch, tag or remote has ${them}.\n` +
+    `To keep them: git -C '${root}' branch <name> ${LOOSE_ID}\n` +
     `Refusing to remove. Put them on a branch, or pass --force to lose them.`;
 }
+const LOOSE_ID = "3f9c1e7a".repeat(5);
 
 function findProject(root: string) {
   return ws.projects.find((p) => p.root === root);
@@ -4637,14 +4638,14 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
           output:
             `Worktree '${args.slug}' has uncommitted changes:\n` +
             `  M …\n` +
-            `Refusing to remove. Commit/stash, or pass --force.` + (pl.detached && pl.ahead ? `\n${looseRefusal(args.slug, pl)}` : ""),
+            `Refusing to remove. Commit/stash, or pass --force.` + (pl.detached && pl.ahead ? `\n${looseRefusal(args.repo, args.slug, pl.ahead)}` : ""),
         };
       }
-      // `ops::keep_commits`. The mock has no branches to ask, so every commit
+      // `ops::refuse_unheld`. The mock has no branches to ask, so every commit
       // past the base counts as the place's own.
-      if (pl?.detached && pl.ahead && !args.force) return { ok: false, code: 1, output: looseRefusal(args.slug, pl) };
+      if (pl?.detached && pl.ahead && !args.force) return { ok: false, code: 1, output: looseRefusal(args.repo, args.slug, pl.ahead) };
       const lost = pl?.detached && pl.ahead
-        ? [`'${args.slug}' had commits that nothing else has. Until git deletes them, get them back with: git branch <name> ${"3f9c1e7a".repeat(5)}`]
+        ? [`'${args.slug}' had ${pl.ahead} commit${pl.ahead === 1 ? "" : "s"} that nothing else has. Until git deletes ${pl.ahead === 1 ? "it, get it" : "them, get them"} back with: git -C '${args.repo}' branch <name> ${LOOSE_ID}`]
         : [];
       // delBranch is state-invisible here (no branch objects modeled) — the
       // place is removed either way; the flag is logged above.

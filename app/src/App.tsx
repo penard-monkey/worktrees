@@ -363,7 +363,7 @@ const EXIT_NEEDS_CONFIRM = 4;
 const isLeftoverWarning = (w: string) => w.includes(" still running from ") || w.startsWith("tmux did not list its live panes");
 /// What a forced Remove says of a place whose commits went with it: the id to
 /// get them back by. Words from `ops.rs::keep_commits`.
-const isLostWarning = (w: string) => w.includes(" commits that nothing else has");
+const isLostWarning = (w: string) => /\bcommits? that nothing else has\b/.test(w);
 /** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
  *  host, a nearly spent plan window); offer "Launch anyway". */
 const EXIT_LAUNCH_REFUSED = 5;
@@ -2140,10 +2140,11 @@ function SyncPopover({ status, root, onOpen, onHubs }: {
  *    `@{u}`. A fully-pushed unmerged branch still counts, so "not pushed to
  *    origin" would be false; it says "not in the base branch".
  *  - **no branch** (detached) — core REFUSES unless `--force` when the place
- *    has commits that no branch, tag or remote has (`ops.rs::keep_commits`).
+ *    has commits that no branch, tag or remote has (`unheld.rs`).
  *    `ahead` is not that count (another branch may have them), so it only says
  *    when to OFFER force; the refusal gives the number and the way to keep
- *    them. `del_branch` no-ops here (it needs a name).
+ *    them. Where git could not say, nothing is claimed here: force is offered
+ *    once a refusal has asked for it. `del_branch` no-ops here (it needs a name).
  *  - **live tmux session** (ops.rs:1040) — genuinely killed. That one is a ⚠.
  *
  *  Module scope (CLAUDE.md): App re-renders on every 3s refresh tick, and a
@@ -2160,9 +2161,13 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
   const [delBranch, setDelBranch] = useState(false);
   const [force, setForce] = useState(false);
   useEscape(() => { if (!busy) onClose(); });
-  // No branch, and commits past the base branch (or git did not say): core may
+  // No branch, and commits past the base branch: core may
   // refuse, and one `--force` takes these and the files alike.
-  const loose = !!place.detached && place.ahead !== 0;
+  const loose = !!place.detached && (place.ahead ?? 0) > 0;
+  // A refusal can ask for `--force` where nothing here said it would: a place
+  // git cannot read. Kept once asked, for the text goes as the next try starts.
+  const [asked, setAsked] = useState(false);
+  useEffect(() => { if (error.includes("--force")) setAsked(true); }, [error]);
   // The force checkbox only RENDERS while there is something to discard, but `force` is
   // this component's state and the component stays mounted across refresh ticks
   // — so a tree that gets committed underneath an open dialog would hide the
@@ -2236,11 +2241,11 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
           <div className="rm-warn" data-testid="rm-warn">
             This deletes the worktree directory from disk. <b>It cannot be undone.</b>
           </div>
-          {(place.dirty || loose) && (
+          {(place.dirty || loose || asked) && (
             <label className="sync-opt">
               <input type="checkbox" data-testid="rm-force" checked={force} disabled={busy}
                 onChange={(e) => setForce(e.currentTarget.checked)} />
-              discard {[place.dirty && files, loose && "commits that only this worktree has"].filter(Boolean).join(" and ")}
+              discard {[place.dirty && files, loose && "any commits that only this worktree has"].filter(Boolean).join(" and ") || "whatever only this worktree has"}
               {" "}<span className="rm-opt-note">(--force)</span>
             </label>
           )}
