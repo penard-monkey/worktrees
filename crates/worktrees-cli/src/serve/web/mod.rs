@@ -102,6 +102,8 @@ struct Live {
     https_port: u16,
     login: String,
     own_ips: Vec<IpAddr>,
+    /// Held for the agents' link to their own chat ([`crate::weblink`]).
+    link: Option<crate::weblink::Link>,
 }
 
 pub struct WebAccess {
@@ -287,7 +289,11 @@ impl WebAccess {
             Some(b) => b,
             None => live.take().expect("a kept listener").bound,
         };
-        *live = Some(Live { bound, name, https_port, login: login.to_string(), own_ips: st.ips.clone() });
+        // Where the agents' link to their own chat points, while this serves.
+        let link = crate::weblink::publish(&self.dir, &format!("https://{name}{}/", port_suffix(https_port)))
+            .map_err(|e| warn(&format!("serve: web access: agents get no chat link: {e}")))
+            .ok();
+        *live = Some(Live { bound, name, https_port, login: login.to_string(), own_ips: st.ips.clone(), link });
         *self.error.lock().unwrap() = None;
         Ok(())
     }
@@ -318,6 +324,7 @@ impl WebAccess {
     /// is ours.
     fn stop_locked(&self, persist: bool) -> Result<(), String> {
         if let Some(l) = self.live.lock().unwrap().take() {
+            drop(l.link);
             l.bound.stop();
             if let Ok(maps) = self.tailnet.serve_status() {
                 if tailscale::port_use(&maps, l.https_port, l.bound.port) == PortUse::Ours {
@@ -970,7 +977,10 @@ mod tests {
         let port = w.live.lock().unwrap().as_ref().unwrap().bound.port;
         assert_eq!(mapped(&t, 8473), Some(format!("http://127.0.0.1:{port}")));
         assert_eq!(mapped(&t, 8471), None, "the old port's mapping stayed");
+        // The agents' chat link follows it, and goes when web access does.
+        assert_eq!(crate::weblink::base(&dir).as_deref(), Some("https://host.tail0.ts.net:8473/"));
         w.disable().unwrap();
+        assert_eq!(crate::weblink::base(&dir), None, "a link to a page nobody serves");
         drop(rt);
         let _ = std::fs::remove_dir_all(&dir);
     }

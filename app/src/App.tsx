@@ -14,7 +14,8 @@ import { HARNESSES, HARNESS_LABEL, NEEDS_MODEL, isHarness, liveHarness, type Har
 import { hasUnreported, unreportedLabel, unreportedTitle } from "./lanemark";
 import { EffortPicker, ModelPicker, defaultModel, effortsFor, modelOk, useAgentModels, type PiStatus } from "./ModelPicker";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { Channel, clearEngineBusy, engineBusyState, engineBusyText, listenEngineBusy, engineState, grantHas, inBrowser, invoke, listen, listenShim, remoteHost } from "./ipc";
+import { chatTarget, openStep, type ChatTarget } from "./chatopen";
 import { ideaOfPaneKey, ideaPaneKey, ideaWindowTitle, placeOfPaneKey, placePaneKey, paneActOk, wsChatOfPaneKey, wsChatPaneKey, type PaneAct, type PaneDock } from "./pane/keys";
 import { WORKSPACE_SCOPE, workspaceTerminalSelected, wsDockKey, wsOfDockKey } from "./wsdock";
 import { hostOnly, pickDirForHost, revealOnHost } from "./onhost";
@@ -3326,7 +3327,11 @@ function App() {
   // writes a choice. Gate the switch on `settingsReady`: before hydration the
   // default is only a guess, and its shallow stash would replace the whole
   // `place_panels` map.
+  /** The place a chat link opened: its chat shows whatever view the place was
+   *  left in, in this window, until its own switch is used. */
+  const [linkedChat, setLinkedChat] = useState<string | null>(null);
   const setChatView = useCallback((key: string, provider: Harness, on: boolean) => {
+    setLinkedChat(null);
     setSettings((prev) => {
       const next = withAgentView(prev, key, on ? "chat" : "terminal", provider);
       if (next !== prev && hydrated.current) saveSettings(next);
@@ -8297,6 +8302,39 @@ function App() {
     [allPlaces],
   );
 
+  // A chat link (`chatopen.ts`), read from the address of the web edition's
+  // page: signing in kept it there, and it goes once it has been followed, so
+  // a reload later is not sent back. A tab that is open already hears a second
+  // link as `hashchange`. It selects, as a click on the row does, and no more.
+  const [chatLink, setChatLink] = useState<ChatTarget | "bad" | null>(() => (inBrowser() ? chatTarget(window.location.hash) : null));
+  const cameByLink = useRef(chatLink !== null);
+  useEffect(() => {
+    if (!inBrowser()) return;
+    const on = () => { const t = chatTarget(window.location.hash); if (t) setChatLink(t); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  useEffect(() => {
+    if (!chatLink || !settingsReady) return;
+    const of = chatLink !== "bad" && chatLink.kind === "chat" ? chatLink.ws : null;
+    const chats = of === null ? undefined : wsChats.of(of)?.chats;
+    const why = of === null ? null : wsChats.error(of);
+    const step = openStep(chatLink, {
+      projects: ws && ws.projects.map((v) => ({ root: v.root, name: v.name, ok: v.ok, places: (v.snapshot?.places ?? []).map((p) => ({ slug: p.slug, agent: liveAgent(p) !== null })) })),
+      chatsOn: wsChatsOn,
+      workspaces: wsList && wsList.workspaces.map((w) => ({ id: w.id, name: w.name })),
+      chats: chats ? chats.map((c) => ({ id: c.id, title: c.title, live: wsChats.rows(of!).some((r) => r.chat.id === c.id && r.live) })) : why ? { error: why } : null,
+    });
+    if (step.do === "wait") return;
+    setChatLink(null);
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    hideNav();
+    if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
+    if (step.do === "chat") openChatHere(step.ws, step.conv);
+    setNotice(step.say);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the acts are this render's
+  }, [chatLink, settingsReady, ws, wsList, wsChatsOn, wsChats]);
+
   // Restore last place on launch (opt-in). SELECTION-ONLY: this calls setSel and
   // nothing else — NO enterPlace/touch_place/open_place (those would auto-resume a
   // Claude session on every reboot). TerminalPane attaches on its own if the tmux
@@ -8313,7 +8351,7 @@ function App() {
     if (!hydrated.current || !ws) return; // wait for both hydration + first ws load
     restoredOnce.current = true; // launch moment passed — one-shot even with the
     // toggle off, so enabling it later can't yank the selection mid-session
-    if (!settings.restore_last) return;
+    if (!settings.restore_last || cameByLink.current) return;
     // A workspace or idea picked before the first snapshot is also a choice.
     if (sel || wsOpenRef.current || ideaOpenRef.current) return;
     // The workspace view it was quit on, once the workspaces are here.
@@ -9940,6 +9978,7 @@ function App() {
         dockShown={dockShown}
         gripProps={gripProps}
         setChatView={setChatView}
+        linkedChat={linkedChat}
         engineGen={engineGen}
         termVersion={termVersion}
         termFocus={termFocus}

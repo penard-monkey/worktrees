@@ -238,6 +238,16 @@ cross-project reach on):
   `confirm: true`) or park it on a fresh branch.
 - If the repository has a close-out or release ritual, it is in its own docs.
 
+## The link to your own chat
+
+While the user's web access is on, `place_status` of your own place has
+`chat_link`, and `report` answers it as `your_chat_link` (from a workspace chat
+too; an idea conversation has none). It opens your chat in the user's browser,
+on a phone too, where they type the answer themselves. When you stop to wait
+for the user, write the question in your own chat, give them the link and end
+your turn. Give it to the user, or put it in a `report` to the agent that will
+pass it on. Never commit it or post it in public: it names their private network.
+
 ## Never touch
 
 - Another place's working tree while its agent runs.

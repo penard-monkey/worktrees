@@ -498,6 +498,19 @@ export function setAway(why: string | null): void {
   away = why;
 }
 
+/** This window is a page in a browser: the web edition. Its size is the
+ *  browser's (a phone's), and its address can carry a chat link. */
+let browser = false;
+
+export function inBrowser(): boolean {
+  return browser;
+}
+
+/** Set by `main.tsx` before anything renders; the harness's `?web`. */
+export function markBrowser(): void {
+  browser = true;
+}
+
 /** The paired host this window drives, or null for this machine's own engine. */
 let remoteName: string | null = null;
 
