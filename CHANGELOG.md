@@ -14,6 +14,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - **A worktree whose folder you deleted by hand no longer keeps its branch in use.** `worktrees rm` clears it, and `worktrees new` makes it again. If only that worktree had commits, both say how to keep them first. If the folder was only renamed, they say how to tell git.
 - **`worktrees switch` does not leave commits behind that nothing else has.** From a worktree with no branch it refuses, and says how to put them on one; `--force` still switches.
 - **`worktrees rules land` keeps commits made after the pull request merged.** It deletes the branch only when the merged pull request had everything on it.
+- **The last row of a menu shows when the arrow keys reach it.** On a Mac, a right-click menu's bottom row, often the red Remove, had the focus with nothing drawn around it.
+- **Web access has its page from the first launch.** On a new account with no `~/.config` folder yet, as on some Linux systems, the app could not write the page and had none to serve until it was started again.
 
 ## [0.64.0] - 2026-12-25
 

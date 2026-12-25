@@ -55,6 +55,12 @@ pub fn materialize(config: &Path, key: &str, paths: &[String], get: impl Fn(&str
         return Ok(None);
     }
     let base = config.join(DIR);
+    // What the config dir sits in may not be there on a first launch
+    // (`~/.config`, Linux). It is the person's, and may be a link; the config
+    // dir and all below it are ours, and never one.
+    if let Some(above) = config.parent() {
+        std::fs::create_dir_all(above)?;
+    }
     worktrees_core::fsx::make_dir(config)?;
     worktrees_core::fsx::make_dir(&base)?;
     let root = base.join(key);
@@ -132,6 +138,21 @@ mod tests {
         std::fs::remove_file(new.join(MARKER)).unwrap();
         materialize(t.path(), "0.2.0-new", &paths, changed).unwrap();
         assert_eq!(std::fs::read_to_string(new.join("index.html")).unwrap(), "CHANGED /index.html");
+    }
+
+    /// A new account may have no `~/.config` (Linux) when the app first starts.
+    #[test]
+    fn the_first_launch_makes_the_folders_above_the_config_dir() {
+        let t = Scratch::new("first");
+        let config = t.path().join("home/.config/net.example");
+        let paths = vec!["/index.html".to_string()];
+        let root = materialize(&config, "k", &paths, |_| Some(b"page".to_vec())).unwrap().unwrap();
+        assert_eq!(std::fs::read(root.join("index.html")).unwrap(), b"page");
+        // The config dir itself is still never followed through a link.
+        let link = t.path().join("home/.config/linked");
+        std::os::unix::fs::symlink(&config, &link).unwrap();
+        assert!(materialize(&link, "k2", &paths, |_| Some(b"page".to_vec())).is_err(), "a linked config dir is refused");
+        assert!(!config.join(DIR).join("k2").exists());
     }
 
     #[test]
