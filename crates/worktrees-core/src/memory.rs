@@ -805,18 +805,21 @@ impl Repo {
         c
     }
 
-    /// What git answers. A git that only reads and died without a word
-    /// ([`died_mute`]) is asked once more, and then it is an error, never an
-    /// answer: its status would read as "no". One that writes is asked once,
-    /// and its end is the caller's to read: it may have written.
+    /// What git answers. A git that only reads and was ended by a signal gave
+    /// no answer, and that is an error: its status would read as "no". One
+    /// that died without a word ([`died_mute`]) is asked once more first. One
+    /// that writes is asked once, and its end is the caller's to read: it may
+    /// have written.
     fn run(&self, args: &[&str]) -> Result<Output, String> {
         let ask = || self.command().args(args).output().map_err(|e| format!("git: {e}"));
-        let o = ask()?;
-        if !reads(args) || !died_mute(&o) {
+        let mut o = ask()?;
+        if !reads(args) {
             return Ok(o);
         }
-        let o = ask()?;
         if died_mute(&o) {
+            o = ask()?;
+        }
+        if o.status.code().is_none() {
             return Err(answered(args, o).unwrap_err());
         }
         Ok(o)
@@ -2886,25 +2889,38 @@ mod tests {
         let s = Scratch::made("dying");
         s.put("topics/t.md", "one\n");
         let c = s.commit("fold: A");
-        for signal in ["ABRT", "TRAP", "KILL"] {
-            let (log, n) = dying(&s, "log", 1, signal, || log_at(&s.root, &s.id, None, None, Some(1)));
-            assert_eq!((log.unwrap().changes[0].commit.as_str(), n >= 2), (c.commit.as_str(), true), "{signal}: asked again");
+        // KILL is the one crash macOS files no report for; the others are read
+        // off a status made by hand.
+        let ended = |raw: i32| Output { status: std::os::unix::process::ExitStatusExt::from_raw(raw), stdout: vec![], stderr: vec![] };
+        for (signal, crash) in [(libc::SIGABRT, true), (libc::SIGTRAP, true), (libc::SIGKILL, true), (libc::SIGTERM, false), (libc::SIGPIPE, false)] {
+            assert_eq!(died_mute(&ended(signal)), crash, "{signal}");
         }
-        let (e, n) = dying(&s, "log", 9, "ABRT", || log_at(&s.root, &s.id, None, None, Some(1)).unwrap_err());
-        assert!(e.starts_with("git log failed: ") && e.contains("SIGABRT") && n == 2, "once more, and no further: {n} {e}");
+        let (log, n) = dying(&s, "log", 1, "KILL", || log_at(&s.root, &s.id, None, None, Some(1)));
+        assert_eq!((log.unwrap().changes[0].commit.as_str(), n >= 2), (c.commit.as_str(), true), "asked again");
+        let (e, n) = dying(&s, "log", 9, "KILL", || log_at(&s.root, &s.id, None, None, Some(1)).unwrap_err());
+        assert!(e.starts_with("git log failed: ") && e.contains("SIGKILL") && n == 2, "once more, and no further: {n} {e}");
         // Its exit status is the answer: dead, it did not say "no".
-        let (e, n) = dying(&s, "merge-base", 9, "ABRT", || show_at(&s.root, &s.id, &c.commit, None).unwrap_err());
-        assert!(e.contains("SIGABRT") && !e.contains("no such change") && n == 2, "{n} {e}");
+        let (e, n) = dying(&s, "merge-base", 9, "KILL", || show_at(&s.root, &s.id, &c.commit, None).unwrap_err());
+        assert!(e.contains("SIGKILL") && !e.contains("no such change") && n == 2, "{n} {e}");
         // Told to stop, it is not started again.
         let (e, n) = dying(&s, "log", 9, "TERM", || log_at(&s.root, &s.id, None, None, Some(1)).unwrap_err());
         assert!(e.contains("SIGTERM") && n == 1, "{n} {e}");
+        // Nor is that a "no", at any of the calls whose status is the answer.
+        let (e, n) = dying(&s, "merge-base", 9, "TERM", || show_at(&s.root, &s.id, &c.commit, None).unwrap_err());
+        assert!(e.starts_with("git merge-base failed: ") && e.contains("SIGTERM") && n == 1, "{n} {e}");
+        let (e, n) = dying(&s, "rev-parse", 9, "HUP", || s.revert(&s.log()[0].clone()).unwrap_err());
+        assert!(e.starts_with("git rev-parse failed: ") && e.contains("SIGHUP") && n == 1, "{n} {e}");
+        let old = earlier_layout("dying-fsck");
+        let (e, n) = dying(&old, "fsck", 9, "PIPE", || log_at(&old.root, &old.id, None, None, None).unwrap_err());
+        assert!(e.contains("git fsck failed: ") && e.contains("SIGPIPE") && n == 1, "{n} {e}");
+        assert_eq!(subjects(&old).len(), 2, "left where it was, and moved by the next ask");
 
         s.put("topics/t.md", "two\n");
-        let (e, n) = dying(&s, "commit", 1, "ABRT", || commit_if_dirty_at(&s.root, &s.id, Some("fold: B")).unwrap_err());
-        assert!(e.starts_with("git commit failed: ") && e.contains("SIGABRT") && n == 1, "never twice: {n} {e}");
+        let (e, n) = dying(&s, "commit", 1, "KILL", || commit_if_dirty_at(&s.root, &s.id, Some("fold: B")).unwrap_err());
+        assert!(e.starts_with("git commit failed: ") && e.contains("SIGKILL") && n == 1, "never twice: {n} {e}");
         assert_eq!(s.commit("fold: B").subject, "fold: B");
-        let (e, n) = dying(&s, "revert", 1, "ABRT", || s.revert(&s.log()[0].clone()).unwrap_err());
-        assert!(e.contains("SIGABRT") && n == 1, "never twice: {n} {e}");
+        let (e, n) = dying(&s, "revert", 1, "KILL", || s.revert(&s.log()[0].clone()).unwrap_err());
+        assert!(e.contains("SIGKILL") && n == 1, "never twice: {n} {e}");
         // An exit code with no words is said too.
         let o = crate::childenv::command("/bin/sh").args(["-c", "exit 3"]).output().unwrap();
         assert_eq!(answered(&["log"], o).unwrap_err(), "git log failed: no reason given (exit status: 3)");
