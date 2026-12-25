@@ -11,6 +11,7 @@ Update to this version before you turn Remote MCP on.
 
 - **A link that opens an agent's own chat in the browser.** While web access is on, an agent can read the link to its own chat (`chat_link` in MCP `place_status`, `your_chat_link` in the answer to `report`) and give it to you when it needs your answer. Opening it on your phone or another computer signs you in as usual and shows that agent's chat, where you type the answer yourself. The page says which chat the link opened, so an answer does not go to the wrong agent. The link only picks the chat: it starts no agent, fills in no text and sends nothing, and the page says so when the place is gone or no agent is running there.
 - **Remove every connected Claude app at once.** Settings → Remote → Remote MCP has **Remove all** when more than one app is connected, and the CLI has `worktrees serve mcp remove-all`. Every app is signed out at once, along with one still signing in.
+- **A second iPhone app can register for notifications.** The host now accepts the app ID `com.riverpup.ios` beside Worktrees and its preview. Notifications to it still need an Apple key from that app's team, and a host holds one team's key at a time. Not yet tried with Apple.
 
 ### Fixed
 

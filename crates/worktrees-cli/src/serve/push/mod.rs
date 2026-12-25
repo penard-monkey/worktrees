@@ -51,7 +51,7 @@ use store::{Standing, Store};
 
 /// `err`: this device has no registration to push to.
 pub const NOT_REGISTERED: &str = "not-registered";
-/// `err`, as the phone shows it: the host has nothing to sign with. Bret's
+/// `err`, as the phone shows it: the host has nothing to sign with. An APNs
 /// `.p8` has to reach this host first.
 pub const NOT_CONFIGURED: &str = "not-configured: this host has no APNs key yet.";
 /// `err`, as the phone shows it: Apple could not be reached or refused.

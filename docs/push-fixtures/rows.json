@@ -18,6 +18,8 @@
     { "cmd": "push_prefs", "args": {}, "ok": { "registered": true, "input": true, "reminder": false, "security": null, "muted": [] } },
     { "cmd": "push_unregister", "args": {}, "ok": { "registered": false } },
     { "cmd": "push_prefs", "args": {}, "ok": { "registered": false, "input": true, "reminder": false, "security": null, "muted": [] } },
+    { "cmd": "push_unregister", "args": {}, "ok": { "registered": false } },
+    { "cmd": "push_register", "args": { "token": "$token", "env": "production", "topic": "com.riverpup.ios", "key": "$key", "key_id": "$key_id" }, "ok": { "registered": true } },
     { "cmd": "push_unregister", "args": {}, "ok": { "registered": false } }
   ],
   "refused_args": [
