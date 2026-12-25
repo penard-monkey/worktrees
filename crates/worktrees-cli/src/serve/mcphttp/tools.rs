@@ -46,6 +46,7 @@ fn schema(props: Value, required: &[&str]) -> Value {
 fn all() -> Vec<(Capability, Value)> {
     let place = || json!({ "type": "string", "description": "<project>:<slug>" });
     let agent = || json!({ "type": "string", "description": "<project>:<slug>, or a chat's address from list_workspaces" });
+    let session = || json!({ "type": "string", "description": "Which agent, where two run in one place: `session` from agent_prompt." });
     let sure = |what: &str| json!({ "type": "boolean", "description": format!("true once the user said yes to removing this {what}.") });
     let strings = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
     let one = |what: &str| json!({ "type": "string", "description": what });
@@ -151,7 +152,7 @@ fn all() -> Vec<(Capability, Value)> {
         read(
             "agent_prompt",
             "The question or permission prompt a place's agent waits on: its choices, and what it would run.",
-            schema(json!({ "place": agent() }), &["place"]),
+            schema(json!({ "place": agent(), "session": session() }), &["place"]),
         ),
         (Capability::Instruct, tool(
             "message_agent",
@@ -163,7 +164,7 @@ fn all() -> Vec<(Capability, Value)> {
         (Capability::Instruct, tool(
             "stop_agent",
             "Stop what a place's agent is doing now. The agent stays open.",
-            schema(json!({ "place": agent() }), &["place"]),
+            schema(json!({ "place": agent(), "session": session() }), &["place"]),
             false,
             true,
         )),
@@ -172,6 +173,7 @@ fn all() -> Vec<(Capability, Value)> {
             "Answer the prompt a place's agent waits on. The agent takes it as the user's own answer: read agent_prompt first.",
             schema(json!({
                 "place": agent(),
+                "session": session(),
                 "fingerprint": { "type": "string", "description": "From agent_prompt: that prompt and no other." },
                 "choice": { "type": "integer", "minimum": 1 },
                 "choices": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Every box to tick, for a prompt that takes several." },
@@ -918,10 +920,19 @@ fn about(at: &Who, v: &Value, keys: &[&str]) -> Value {
     out
 }
 
+/// `args` for the agent a client named: where two run in one place, `session`
+/// (from agent_prompt) picks one. A chat has one agent, which its address is.
+fn named(at: &Who, a: &Value, mut args: Value) -> Result<Value, String> {
+    if let (Who::Lane(_), Some(session)) = (at, opt_text(a, "session")?) {
+        args["session"] = json!(session);
+    }
+    Ok(args)
+}
+
 fn prompt_of(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
-    let v = at.run(h, s, "prompt", json!({}))?;
-    let keys = ["waiting", "readable", "harness", "kind", "fingerprint", "lines", "choices", "multi", "picker", "hidden", "notes", "detail", "asked", "reason"];
+    let v = at.run(h, s, "prompt", named(&at, a, json!({}))?)?;
+    let keys = ["waiting", "readable", "harness", "session", "kind", "fingerprint", "lines", "choices", "multi", "picker", "hidden", "notes", "detail", "asked", "reason"];
     Ok(about(&at, &v, &keys))
 }
 
@@ -1111,7 +1122,7 @@ fn remove(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
 
 fn stop(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
-    let v = at.run(h, s, "interrupt", json!({}))?;
+    let v = at.run(h, s, "interrupt", named(&at, a, json!({}))?)?;
     Ok(about(&at, &v, &["interrupted", "unconfirmed", "restored", "cleared", "harness", "note"]))
 }
 
@@ -1131,7 +1142,7 @@ fn answer(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
         (None, Some(many), None) => ("answer_many", json!({ "choices": many, "fingerprint": fingerprint })),
         _ => return Err("give `choice`, `choice` with `text`, or `choices`".into()),
     };
-    let v = at.run(h, s, cmd, args)?;
+    let v = at.run(h, s, cmd, named(&at, a, args)?)?;
     // A chat has no stamp of its own; the audit log has the answer either way.
     if let Who::Lane(at) = &at {
         let session = v["session"].as_str().unwrap_or_default().to_string();

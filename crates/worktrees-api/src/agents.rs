@@ -317,6 +317,12 @@ pub trait AgentIo: Send + Sync {
     fn lanes(&self, at: &Locus) -> Vec<Lane>;
     /// What the place's agent is doing (`activity::place_activity`).
     fn activity(&self, at: &Locus) -> activity::Activity;
+    /// What THIS lane's agent is doing, whatever another agent of the place
+    /// does: `activity` answers for the most active one.
+    fn lane_activity(&self, at: &Locus, lane: &Lane) -> activity::Activity {
+        let a = self.activity(at);
+        if a.provider == Some(lane.harness) { a } else { activity::Activity::none() }
+    }
     /// The lane's screen: styled (`-e`) for Claude, plain for the rest.
     fn capture(&self, lane: &Lane) -> Option<String>;
     /// Press one key from the closed set.
@@ -871,16 +877,18 @@ fn now_ms() -> u64 {
 /// choices and no fingerprint: `{waiting: true, readable: false, reason,
 /// lines?, note?}`, `lines` being the bottom of that agent's screen
 /// (`prompt::visible`) so the user can see what it asks — the same agent's
-/// screen a readable prompt's `lines` are, for the same `read` grant.
-pub fn agent_prompt(ctx: &Ctx, repo: String, slug: String) -> Result<Value, String> {
-    prompt_at(ctx, &Locus::place(&repo, slug)?)
+/// screen a readable prompt's `lines` are, for the same `read` grant. With
+/// `session` (here and on the answers and the stop below) only that agent is
+/// looked at, for a client that shows one of two ([`lanes_in`]).
+pub fn agent_prompt(ctx: &Ctx, repo: String, slug: String, session: Option<String>) -> Result<Value, String> {
+    prompt_at(ctx, &Locus::place(&repo, slug)?, session.as_deref())
 }
 
 /// [`agent_prompt`]'s body, for a place's lanes or a desk session's.
-pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
+pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus, session: Option<&str>) -> Result<Value, String> {
     let io = &*ctx.agents.io;
     let mut seen: Vec<(Lane, String)> = Vec::new();
-    for lane in io.lanes(at) {
+    for lane in lanes_in(io, at, session)? {
         // A Codex lane on its own app-server: its prompt is the server's
         // pending request, read by id. Never its screen.
         if let Some(info) = io.drive_info(&lane) {
@@ -954,7 +962,7 @@ pub(crate) fn prompt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
         ctx.agents.note_if_empty(&lane, baseline, &screen);
         seen.push((lane, screen));
     }
-    let a = io.activity(at);
+    let a = activity_in(io, at, session)?;
     if a.state != activity::State::Waiting {
         // No prompt is up and the agent waits on none: what a hook kept for a
         // prompt that is gone (answered at the host) goes. Not while it
@@ -1049,9 +1057,9 @@ fn drive_prompt(ctx: &Ctx, lane: &Lane, r: &codexdrive::Request) -> Value {
 /// names one: the compare-and-swap by request id (`codexdrive::answer`),
 /// under the place lock the caller holds. `None` when no such lane shows
 /// that prompt, so the screen path answers (or refuses) as before.
-fn drive_answer(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: &str) -> Result<Option<Value>, String> {
+fn drive_answer(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: &str, session: Option<&str>) -> Result<Option<Value>, String> {
     let io = &*ctx.agents.io;
-    for lane in io.lanes(at) {
+    for lane in lanes_in(io, at, session)? {
         let Some(info) = io.drive_info(&lane) else { continue };
         if info.status.waiting().is_none() {
             continue;
@@ -1081,9 +1089,9 @@ fn drive_answer(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: &str) -> Result
 
 /// The lane showing the prompt `fingerprint` names, and that prompt: §9.2's
 /// compare-and-swap, under the place's lock.
-fn find_prompt(a: &Agents, at: &Locus, fingerprint: &str) -> Result<(Lane, Modal, Option<Detail>), String> {
+fn find_prompt(a: &Agents, at: &Locus, fingerprint: &str, session: Option<&str>) -> Result<(Lane, Modal, Option<Detail>), String> {
     let io = &*a.io;
-    io.lanes(at)
+    lanes_in(io, at, session)?
         .into_iter()
         // A lane on its app-server is answered through it, never by keys.
         .filter(|lane| io.drive_info(lane).is_none())
@@ -1196,16 +1204,16 @@ fn stamp_send(ctx: &Ctx, at: &Locus, lane: &Lane) {
 /// `agent_answer`: answer the prompt whose fingerprint is `fingerprint` with
 /// its choice `choice` — `{answered: true, confirmed, harness, session,
 /// choice, label}`, `confirmed` saying the prompt was seen to go.
-pub fn agent_answer(ctx: &Ctx, repo: String, slug: String, choice: u32, fingerprint: String) -> Result<Value, String> {
-    answer_at(ctx, &Locus::place(&repo, slug)?, choice, fingerprint)
+pub fn agent_answer(ctx: &Ctx, repo: String, slug: String, choice: u32, fingerprint: String, session: Option<String>) -> Result<Value, String> {
+    answer_at(ctx, &Locus::place(&repo, slug)?, choice, fingerprint, session.as_deref())
 }
 
 /// [`agent_answer`]'s body, for a place's lanes or a desk session's.
-pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String) -> Result<Value, String> {
+pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String, session: Option<&str>) -> Result<Value, String> {
     let io = &*ctx.agents.io;
     let lock = ctx.agents.lock(&at.lock_key());
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(v) = drive_answer(ctx, at, choice, &fingerprint)? {
+    if let Some(v) = drive_answer(ctx, at, choice, &fingerprint, session)? {
         return Ok(v);
     }
     // The terminal's last activity, read BEFORE any capture that proves the
@@ -1215,8 +1223,7 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
     // the current second cannot be told apart: no baseline then.
     // The same read is the composer witness's baseline, which also needs the
     // terminal quiet for `QUIET_SECS` (`Agents::quiet_baseline`).
-    let read: Vec<(String, u64, i64)> = io
-        .lanes(at)
+    let read: Vec<(String, u64, i64)> = lanes_in(io, at, session)?
         .into_iter()
         .filter(|l| l.harness == provider::CLAUDE.id)
         .filter_map(|l| {
@@ -1226,7 +1233,7 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
         .collect();
     let before: Vec<(String, u64)> = read.iter().filter(|(_, b, now)| (*b as i64) < *now).map(|(s, b, _)| (s.clone(), *b)).collect();
     let quiet = |session: &str| read.iter().find(|(s, b, now)| s == session && (*b as i64) + QUIET_SECS < *now).map(|(_, b, _)| *b);
-    let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint)?;
+    let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint, session)?;
     let c = m.choices.iter().find(|c| c.n == choice).ok_or(ERR_NO_CHOICE)?;
     if let Some(why) = refused(io, ctx, &lane, &m, c) {
         return Err(why);
@@ -1305,12 +1312,12 @@ pub(crate) fn answer_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String)
 /// `agent_send`, and the text passes the same rule. And it MAKES one of the
 /// prompt's choices — an amended "Yes" approves the command — so the caller
 /// must hold `answer` as well: `instruct` alone sends lines, never approvals.
-pub fn agent_answer_text(ctx: &Ctx, repo: String, slug: String, choice: u32, fingerprint: String, text: String) -> Result<Value, String> {
-    answer_text_at(ctx, &Locus::place(&repo, slug)?, choice, fingerprint, text)
+pub fn agent_answer_text(ctx: &Ctx, repo: String, slug: String, choice: u32, fingerprint: String, text: String, session: Option<String>) -> Result<Value, String> {
+    answer_text_at(ctx, &Locus::place(&repo, slug)?, choice, fingerprint, text, session.as_deref())
 }
 
 /// [`agent_answer_text`]'s body, for a place's lanes or a desk session's.
-pub(crate) fn answer_text_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String, text: String) -> Result<Value, String> {
+pub(crate) fn answer_text_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: String, text: String, session: Option<&str>) -> Result<Value, String> {
     if !ctx.holds(worktrees_core::authz::Capability::Answer) {
         return Err(ERR_NEEDS_ANSWER.into());
     }
@@ -1318,7 +1325,7 @@ pub(crate) fn answer_text_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: St
     let io = &*ctx.agents.io;
     let lock = ctx.agents.lock(&at.lock_key());
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint)?;
+    let (lane, m, detail) = find_prompt(&ctx.agents, at, &fingerprint, session)?;
     harness::typed_answer_for(&lane.harness, &text)?;
     ctx.agents.forget_switch(&lane);
     let _act = ctx.agents.acting(&lane);
@@ -1385,16 +1392,16 @@ pub(crate) fn answer_text_at(ctx: &Ctx, at: &Locus, choice: u32, fingerprint: St
 /// once more before the Enter that sends them. A free-text box is ticked
 /// only by filling it (`agent_answer_text`). Claude shows its review screen
 /// next, a prompt of its own (`agent_answer`).
-pub fn agent_answer_many(ctx: &Ctx, repo: String, slug: String, choices: Vec<u32>, fingerprint: String) -> Result<Value, String> {
-    answer_many_at(ctx, &Locus::place(&repo, slug)?, choices, fingerprint)
+pub fn agent_answer_many(ctx: &Ctx, repo: String, slug: String, choices: Vec<u32>, fingerprint: String, session: Option<String>) -> Result<Value, String> {
+    answer_many_at(ctx, &Locus::place(&repo, slug)?, choices, fingerprint, session.as_deref())
 }
 
 /// [`agent_answer_many`]'s body, for a place's lanes or a desk session's.
-pub(crate) fn answer_many_at(ctx: &Ctx, at: &Locus, choices: Vec<u32>, fingerprint: String) -> Result<Value, String> {
+pub(crate) fn answer_many_at(ctx: &Ctx, at: &Locus, choices: Vec<u32>, fingerprint: String, session: Option<&str>) -> Result<Value, String> {
     let io = &*ctx.agents.io;
     let lock = ctx.agents.lock(&at.lock_key());
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let (lane, m, _) = find_prompt(&ctx.agents, at, &fingerprint)?;
+    let (lane, m, _) = find_prompt(&ctx.agents, at, &fingerprint, session)?;
     ctx.agents.forget_switch(&lane);
     let _act = ctx.agents.acting(&lane);
     if !m.multi {
@@ -1715,10 +1722,34 @@ fn composer_check(agents: &Agents, lane: &Lane, screen: &str, baseline: Option<B
     }
 }
 
+/// The lanes a prompt, an answer or a stop looks at: every lane of the place,
+/// or, with `session`, that one alone. Two agents can be live in one place,
+/// and a client that shows ONE of them names it: without this, the other's
+/// approval was drawn in its chat, and Stop could reach the other. It only
+/// narrows: a session that is not a live agent of the place is refused.
+fn lanes_in(io: &dyn AgentIo, at: &Locus, session: Option<&str>) -> Result<Vec<Lane>, String> {
+    let lanes = io.lanes(at);
+    let Some(s) = session else { return Ok(lanes) };
+    let only: Vec<Lane> = lanes.into_iter().filter(|l| l.session == s).collect();
+    if only.is_empty() { Err(not_running(s)) } else { Ok(only) }
+}
+
+/// What the agent is doing: the place's most active one, or `session`'s own.
+fn activity_in(io: &dyn AgentIo, at: &Locus, session: Option<&str>) -> Result<activity::Activity, String> {
+    match session {
+        None => Ok(io.activity(at)),
+        Some(_) => Ok(lanes_in(io, at, session)?.first().map_or_else(activity::Activity::none, |l| io.lane_activity(at, l))),
+    }
+}
+
+fn not_running(session: &str) -> String {
+    format!("no agent this place launched is running in {session}")
+}
+
 /// The place's lane in `session`, or its first.
 fn lane_of(lanes: Vec<Lane>, session: Option<String>) -> Result<Lane, String> {
     match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}")),
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| not_running(&s)),
         None => lanes.into_iter().next().ok_or_else(|| "no agent is running in this place".to_string()),
     }
 }
@@ -2003,16 +2034,16 @@ pub fn sweep_attachments_in(roots: &[String], now: std::time::SystemTime) -> usi
 /// `cleared`. Anything not proved clears nothing. It is `instruct`
 /// (drive-class), under the place's lock like an answer, and a device's stop
 /// is stamped like its send.
-pub fn agent_interrupt(ctx: &Ctx, repo: String, slug: String) -> Result<Value, String> {
-    interrupt_at(ctx, &Locus::place(&repo, slug)?)
+pub fn agent_interrupt(ctx: &Ctx, repo: String, slug: String, session: Option<String>) -> Result<Value, String> {
+    interrupt_at(ctx, &Locus::place(&repo, slug)?, session.as_deref())
 }
 
 /// [`agent_interrupt`]'s body, for a place's lanes or a desk session's.
-pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
+pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus, session: Option<&str>) -> Result<Value, String> {
     let io = &*ctx.agents.io;
     let lock = ctx.agents.lock(&at.lock_key());
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let lanes = io.lanes(at);
+    let lanes = lanes_in(io, at, session)?;
     if lanes.is_empty() {
         return Err("no agent is running in this place".into());
     }
@@ -2065,8 +2096,8 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
         }
         match prompt::turn_shown(lane.harness, &screen) {
             Some(prompt::TurnShown::Running) => {}
-            Some(prompt::TurnShown::Idle) if lane.harness == provider::CODEX.id && codex_busy(io, at, lane) => {}
-            Some(prompt::TurnShown::Idle) if lane.harness == provider::KIMI.id && kimi_busy(io, at, lane) => {}
+            Some(prompt::TurnShown::Idle) if lane.harness == provider::CODEX.id && busy_in(io, at, lane, session) => {}
+            Some(prompt::TurnShown::Idle) if lane.harness == provider::KIMI.id && busy_in(io, at, lane, session) => {}
             Some(prompt::TurnShown::Idle) => continue,
             Some(prompt::TurnShown::Drafted) => {
                 drafted = true;
@@ -2087,7 +2118,7 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
         }
         // A screen with no composer whose agent waits is a prompt this host
         // cannot read: Esc would cancel it all the same.
-        if up || (unknown && io.activity(at).state == activity::State::Waiting) {
+        if up || (unknown && activity_in(io, at, session)?.state == activity::State::Waiting) {
             return Err(ERR_PROMPT_UP.into());
         }
         return Err(if drafted { ERR_STOP_DRAFT } else if unknown { ERR_NO_COMPOSER } else { ERR_NOT_BUSY }.into());
@@ -2132,10 +2163,10 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus) -> Result<Value, String> {
             Some(prompt::TurnShown::Idle) if lane.harness == provider::CLAUDE.id => true,
             // kimi's log answers (its screen has no busy hint): the turn is
             // stopped once the log no longer says busy.
-            Some(prompt::TurnShown::Idle) if lane.harness == provider::KIMI.id => i % 10 == 9 && !kimi_busy(io, at, &lane),
+            Some(prompt::TurnShown::Idle) if lane.harness == provider::KIMI.id => i % 10 == 9 && !busy_in(io, at, &lane, session),
             // Codex hides its busy row while a reply streams: only its
             // rollout says the turn ended. Asked twice a second, not per poll.
-            Some(prompt::TurnShown::Idle) => i % 10 == 9 && !codex_busy(io, at, &lane),
+            Some(prompt::TurnShown::Idle) => i % 10 == 9 && !busy_in(io, at, &lane, session),
             _ => false,
         }
     });
@@ -2203,18 +2234,13 @@ fn stops(harness: &str) -> bool {
     harness == provider::CLAUDE.id || harness == provider::CODEX.id || harness == provider::KIMI.id
 }
 
-/// The place's Codex in `lane` is mid-turn by its rollout.
-fn codex_busy(io: &dyn AgentIo, at: &Locus, lane: &Lane) -> bool {
-    let a = io.activity(at);
-    a.state == activity::State::Busy && a.provider == Some(provider::CODEX.id) && a.session.as_deref() == Some(lane.session.as_str())
-}
-
-/// The place's kimi in `lane` is mid-turn by its wire log (the derivation the
-/// dot and `place_status` read). The screen has no busy hint; the log is the
-/// truth, so an empty composer mid-turn reads Idle and this says busy.
-fn kimi_busy(io: &dyn AgentIo, at: &Locus, lane: &Lane) -> bool {
-    let a = io.activity(at);
-    a.state == activity::State::Busy && a.provider == Some(provider::KIMI.id) && a.session.as_deref() == Some(lane.session.as_str())
+/// The place's Codex or kimi in `lane` is mid-turn by its own log: Codex's
+/// rollout, kimi's wire log (the derivation the dot and `place_status` read).
+/// Kimi's screen has no busy hint, so an empty composer mid-turn reads Idle
+/// and this says busy.
+fn busy_in(io: &dyn AgentIo, at: &Locus, lane: &Lane, session: Option<&str>) -> bool {
+    activity_in(io, at, session)
+        .is_ok_and(|a| a.state == activity::State::Busy && a.provider == Some(lane.harness) && a.session.as_deref() == Some(lane.session.as_str()))
 }
 
 /// `agent_model_switch`: queue a model or effort change for a Codex lane on
@@ -2240,7 +2266,7 @@ pub fn agent_model_switch(ctx: &Ctx, repo: String, slug: String, session: Option
         return Err("no agent is running in this place".into());
     }
     let lane = match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| not_running(&s))?,
         None => lanes.into_iter().find(|l| l.harness == provider::CODEX.id).ok_or_else(|| ERR_SWITCH_CODEX.to_string())?,
     };
     if lane.harness != provider::CODEX.id {
@@ -2351,7 +2377,7 @@ pub(crate) fn turns_at(ctx: &Ctx, at: &Locus, session: Option<String>, n: Option
     }
     let ended = lanes.is_empty() && at.desk().is_some();
     let lane = match session.filter(|s| !s.is_empty()) {
-        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| format!("no agent this place launched is running in {s}"))?,
+        Some(s) => lanes.into_iter().find(|l| l.session == s).ok_or_else(|| not_running(&s))?,
         None => match lanes.into_iter().next().or_else(|| ended_lane(at)) {
             Some(l) => l,
             None => return Ok(json!({ "turns": [], "more": false, "reason": "no agent is running in this place", "note": TURNS_NOTE })),
@@ -2793,6 +2819,19 @@ impl AgentIo for Live {
             Locus::Place { project, slug } => activity::place_activity(project, slug, &project.place_dir(slug)),
             Locus::Idea { session, .. } | Locus::Workspace { session, .. } => desk_activity(session),
         }
+    }
+
+    fn lane_activity(&self, at: &Locus, lane: &Lane) -> activity::Activity {
+        let Locus::Place { project, slug } = at else { return self.activity(at) };
+        let panes = PaneList::fetch();
+        let probes = agent::live_probes_in(panes.as_ref());
+        let scan = harness::Scan { probes: &probes, panes: panes.as_ref() };
+        let mut a = harness::by_id(lane.harness)
+            .and_then(|h| h.activity(&scan, &project.session_name(slug), &project.place_dir(slug)))
+            .unwrap_or_else(activity::Activity::none);
+        // One lane per harness in a place: the reading is this lane's.
+        (a.provider, a.session) = (Some(lane.harness), Some(lane.session.clone()));
+        a
     }
 
     fn capture(&self, lane: &Lane) -> Option<String> {
@@ -3458,11 +3497,11 @@ mod tests {
         let labels: Vec<&str> = p["choices"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect();
         assert_eq!(labels.first(), Some(&"Yes, proceed"), "{p}");
         let fp = p["fingerprint"].as_str().unwrap().to_string();
-        assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), 1, "stale".into()).unwrap_err(), ERR_CHANGED);
+        assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), 1, "stale".into(), None).unwrap_err(), ERR_CHANGED);
         // The amendment widens what Codex may do: the console's alone.
         let widen = p["choices"].as_array().unwrap().iter().find(|c| c["host_only"].is_string()).map(|c| c["n"].as_u64().unwrap() as u32).expect("a widening choice");
-        assert!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), widen, fp.clone()).is_err(), "a device cannot widen");
-        let v = agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp).unwrap();
+        assert!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), widen, fp.clone(), None).is_err(), "a device cannot widen");
+        let v = agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp, None).unwrap();
         assert_eq!((v["answered"].as_bool(), v["confirmed"].as_bool()), (Some(true), Some(true)), "{v}");
         let d = fake.drive.lock().unwrap();
         assert_eq!(d.as_ref().unwrap().answered, vec![(json!(0), json!({"decision": "accept"}))]);
@@ -3473,9 +3512,9 @@ mod tests {
     fn a_driven_codex_turn_stops_through_its_server() {
         let fake = driven_codex(codexdrive::Status::Active { flags: vec![] }, vec![]);
         let (ctx, repo) = setup("drive-stop", fake.clone());
-        let v = agent_interrupt(&ctx, repo.clone(), "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo.clone(), "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].as_bool(), v["via"].as_str()), (Some(true), Some("app-server")), "{v}");
-        assert!(agent_interrupt(&ctx, repo, "lane".into()).is_err(), "idle now: nothing to stop");
+        assert!(agent_interrupt(&ctx, repo, "lane".into(), None).is_err(), "idle now: nothing to stop");
         assert_eq!(fake.drive.lock().unwrap().as_ref().unwrap().interrupted, 1);
         assert_eq!(fake.keys(), vec![], "no Esc");
     }
@@ -3540,7 +3579,7 @@ mod tests {
     }
 
     fn prompt_of(ctx: &Ctx, repo: &str) -> Value {
-        agent_prompt(ctx, repo.into(), "lane".into()).unwrap()
+        agent_prompt(ctx, repo.into(), "lane".into(), None).unwrap()
     }
 
     macro_rules! slash_claude {
@@ -3582,7 +3621,7 @@ mod tests {
         let (ctx, repo) = setup(tag, fake.clone());
         let v = prompt_of(&ctx, &repo);
         let fp = v["fingerprint"].as_str().unwrap().to_string();
-        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp).expect("the list is answered with s");
+        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp, None).expect("the list is answered with s");
         (ctx, repo, fake)
     }
 
@@ -3596,13 +3635,13 @@ mod tests {
         assert_eq!(v["choices"].as_array().unwrap().len(), 2);
         assert!(v["lines"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("the full history gets re-read")), "Claude's warning is shown");
         let fp = v["fingerprint"].as_str().unwrap().to_string();
-        let r = agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp.clone()).unwrap();
+        let r = agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp.clone(), None).unwrap();
         assert_eq!((r["confirmed"].clone(), fake.keys()), (json!(true), vec![Key::SessionOnly, Key::Enter]));
         // The record went with the answer: the same dialog again is the host's.
         set_screen(&fake, &switch_screens().1);
         let again = prompt_of(&ctx, &repo);
         assert_ne!(again["readable"], true, "consumed: {again}");
-        assert!(agent_answer(&ctx, repo, "lane".into(), 1, fp).is_err());
+        assert!(agent_answer(&ctx, repo, "lane".into(), 1, fp, None).is_err());
     }
 
     #[test]
@@ -3611,7 +3650,7 @@ mod tests {
         let (ctx, repo, fake) = switch_up("switch-no", vec![no, list]);
         let v = prompt_of(&ctx, &repo);
         let fp = v["fingerprint"].as_str().unwrap().to_string();
-        let r = agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp).unwrap();
+        let r = agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp, None).unwrap();
         assert_eq!((r["label"].clone(), fake.keys()), (json!("No, go back"), vec![Key::SessionOnly, Key::Down, Key::Enter]));
         assert_eq!(prompt_of(&ctx, &repo)["picker"], "model", "back on the model list the chat already reads");
     }
@@ -3651,7 +3690,7 @@ mod tests {
         assert_ne!(prompt_of(&ctx, &repo)["readable"], true);
         *fake.clients.lock().unwrap() = Some(0);
         assert_ne!(prompt_of(&ctx, &repo)["readable"], true, "and it stays the host's once dropped");
-        assert!(agent_answer(&ctx, repo, "lane".into(), 1, fp).is_err());
+        assert!(agent_answer(&ctx, repo, "lane".into(), 1, fp, None).is_err());
         assert_eq!(fake.keys(), vec![Key::SessionOnly], "nothing was pressed");
     }
 
@@ -3660,7 +3699,7 @@ mod tests {
         let (ctx, repo, fake) = switch_up("switch-late", vec![]);
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
         *fake.clients.lock().unwrap() = Some(worktrees_core::sysclock::now_epoch() as u64 + 5);
-        assert!(agent_answer(&ctx, repo, "lane".into(), 1, fp).is_err());
+        assert!(agent_answer(&ctx, repo, "lane".into(), 1, fp, None).is_err());
         assert_eq!(fake.keys(), vec![Key::SessionOnly]);
     }
 
@@ -3683,7 +3722,7 @@ mod tests {
         let fake = Arc::new(fake);
         let (ctx, repo) = setup("switch-clock", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp).unwrap();
+        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp, None).unwrap();
         assert_ne!(prompt_of(&ctx, &repo)["readable"], true);
         // A cold cache: `s` applied at once, there is no dialog to record.
         let mut fake = Fake::with(vec![("claude", "repo-lane", script(&list, vec![confirmed]))]);
@@ -3692,7 +3731,7 @@ mod tests {
         let fake = Arc::new(fake);
         let (ctx, repo) = setup("switch-cold", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp).unwrap();
+        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp, None).unwrap();
         set_screen(&fake, &yes);
         assert_ne!(prompt_of(&ctx, &repo)["readable"], true);
         assert!(ctx.agents.switches().is_empty());
@@ -3714,7 +3753,7 @@ mod tests {
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
         // An earlier second than now (a later second than the baseline read).
         *fake.bump.lock().unwrap() = Some((0, worktrees_core::sysclock::now_epoch() as u64 - 10));
-        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp).unwrap();
+        agent_answer(&ctx, repo.clone(), "lane".into(), 2, fp, None).unwrap();
         assert!(ctx.agents.switches().is_empty(), "a key after the baseline read is seen");
         assert_ne!(prompt_of(&ctx, &repo)["readable"], true);
     }
@@ -3794,13 +3833,13 @@ mod tests {
         let v = prompt_of(&ctx, &repo);
         say("list", &v);
         let n = n_of(&v, &env("WT_E2E_A"));
-        let r = agent_answer(&ctx, repo.clone(), "lane".into(), n, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        let r = agent_answer(&ctx, repo.clone(), "lane".into(), n, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         eprintln!("E2E answered the list: {r}");
         let v = prompt_of(&ctx, &repo);
         say("dialog", &v);
         eprintln!("E2E dialog lines: {}", v["lines"]);
         assert_eq!(v["readable"], true, "the dialog the host brought up is readable");
-        let r = agent_answer(&ctx, repo.clone(), "lane".into(), 1, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        let r = agent_answer(&ctx, repo.clone(), "lane".into(), 1, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         eprintln!("E2E answered Yes: {r}");
         sleep(4);
         eprintln!("E2E screen after Yes:\n{}", Live.capture(&lane).unwrap_or_default());
@@ -3809,7 +3848,7 @@ mod tests {
         sleep(2);
         let v = prompt_of(&ctx, &repo);
         let n = n_of(&v, &env("WT_E2E_B"));
-        agent_answer(&ctx, repo.clone(), "lane".into(), n, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        agent_answer(&ctx, repo.clone(), "lane".into(), n, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         let v = prompt_of(&ctx, &repo);
         assert_eq!(v["readable"], true, "readable before the terminal is touched");
         run(&env("WT_E2E_POKE"));
@@ -3823,7 +3862,7 @@ mod tests {
         let v = prompt_of(&ctx, &repo);
         let fp = v["fingerprint"].as_str().unwrap_or_default().to_string();
         let ctx = if device_too { device(&ctx) } else { ctx };
-        let r = agent_answer(&ctx, repo, "lane".into(), n, fp);
+        let r = agent_answer(&ctx, repo, "lane".into(), n, fp, None);
         (r, fake.keys(), v)
     }
 
@@ -4183,7 +4222,7 @@ mod tests {
         assert!(v["choices"].as_array().unwrap().iter().all(|c| c.get("host_only").is_none()), "every row is a device's");
         assert!(v["note"].as_str().unwrap().contains("resume picker"));
         let fp = v["fingerprint"].as_str().unwrap().to_string();
-        let a = agent_answer(&device(&ctx), repo, "lane".into(), 2, fp).unwrap();
+        let a = agent_answer(&device(&ctx), repo, "lane".into(), 2, fp, None).unwrap();
         assert_eq!((a["confirmed"].as_bool(), a["choice"].as_u64(), a["label"].as_str()), (Some(true), Some(2), Some("wtrp-lane")));
         assert_eq!(fake.keys(), vec![Key::Down, Key::Enter]);
     }
@@ -4199,7 +4238,7 @@ mod tests {
         let (ctx, repo) = setup("resume-long", fake.clone());
         let v = prompt_of(&ctx, &repo);
         assert_eq!((v["hidden"].as_u64(), v["choices"].as_array().map(Vec::len)), (Some(3), Some(4)));
-        let a = agent_answer(&ctx, repo, "lane".into(), 4, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        let a = agent_answer(&ctx, repo, "lane".into(), 4, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         assert_eq!(a["confirmed"].as_bool(), Some(true));
         assert_eq!(fake.keys(), vec![Key::Down, Key::Down, Key::Down, Key::Enter]);
 
@@ -4221,7 +4260,7 @@ mod tests {
             let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![shown], ""))]));
             let (ctx, repo) = setup("cas", fake.clone());
             let stale = fingerprint(&fake.lanes[0], &prompt::read("claude", seen).unwrap());
-            assert_eq!(agent_answer(&ctx, repo, "lane".into(), 1, stale), Err(ERR_CHANGED.to_string()));
+            assert_eq!(agent_answer(&ctx, repo, "lane".into(), 1, stale, None), Err(ERR_CHANGED.to_string()));
             assert_eq!(fake.keys(), vec![], "nothing typed");
         }
     }
@@ -4232,7 +4271,7 @@ mod tests {
         let (ctx, repo) = setup("nochoice", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
         for n in [0, 3, 99] {
-            assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), n, fp.clone()), Err(ERR_NO_CHOICE.to_string()));
+            assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), n, fp.clone(), None), Err(ERR_NO_CHOICE.to_string()));
         }
         assert_eq!(fake.keys(), vec![]);
     }
@@ -4245,10 +4284,10 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", screens())]));
         let (ctx, repo) = setup("hostonly", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let err = agent_answer(&device(&ctx), repo.clone(), "lane".into(), 2, fp.clone()).unwrap_err();
+        let err = agent_answer(&device(&ctx), repo.clone(), "lane".into(), 2, fp.clone(), None).unwrap_err();
         assert!(err.contains("only the host"), "{err}");
         assert_eq!(fake.keys(), vec![]);
-        let v = agent_answer(&ctx, repo, "lane".into(), 2, fp).unwrap();
+        let v = agent_answer(&ctx, repo, "lane".into(), 2, fp, None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Enter]);
         assert_eq!((v["confirmed"].as_bool(), v["choice"].as_u64()), (Some(true), Some(2)));
     }
@@ -4260,7 +4299,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx!("trust.txt"), fx!("trust-yes.txt")], fx!("composer-empty.e.txt")))]));
         let (ctx, repo) = setup("answer", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer(&device(&ctx), repo, "lane".into(), 1, fp).unwrap();
+        let v = agent_answer(&device(&ctx), repo, "lane".into(), 1, fp, None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Enter], "choice 1 is already highlighted");
         assert_eq!((v["answered"].as_bool(), v["confirmed"].as_bool(), v["label"].as_str()), (Some(true), Some(true), Some("No, exit")));
     }
@@ -4274,7 +4313,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", p)]));
         let (ctx, repo) = setup("swap", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        assert_eq!(agent_answer(&ctx, repo, "lane".into(), 2, fp), Err(ERR_CHANGED.to_string()));
+        assert_eq!(agent_answer(&ctx, repo, "lane".into(), 2, fp, None), Err(ERR_CHANGED.to_string()));
         assert_eq!(fake.keys(), vec![Key::Down], "no Enter");
     }
 
@@ -4293,7 +4332,7 @@ mod tests {
         let runs: Vec<_> = (0..2)
             .map(|_| {
                 let (ctx, repo, fp) = (ctx.clone(), repo.clone(), fp.clone());
-                std::thread::spawn(move || agent_answer(&ctx, repo, "lane".into(), 1, fp))
+                std::thread::spawn(move || agent_answer(&ctx, repo, "lane".into(), 1, fp, None))
             })
             .collect();
         let outs: Vec<Result<Value, String>> = runs.into_iter().map(|h| h.join().unwrap()).collect();
@@ -4347,7 +4386,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", no)]));
         let (ctx, repo) = setup("amend", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&device(&ctx), repo, "lane".into(), 4, fp, "use a different file name".into()).unwrap();
+        let v = agent_answer_text(&device(&ctx), repo, "lane".into(), 4, fp, "use a different file name".into(), None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Tab, Key::Enter]);
         assert_eq!(*fake.pasted.lock().unwrap(), vec!["use a different file name".to_string()]);
         assert_eq!((v["answered"].as_bool(), v["confirmed"].as_bool(), v["label"].as_str()), (Some(true), Some(true), Some("No")));
@@ -4356,7 +4395,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", q)]));
         let (ctx, repo) = setup("typesomething", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, "penguins".into()).unwrap();
+        let v = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, "penguins".into(), None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Enter], "the field is the row: nothing opens it");
         assert_eq!(v["confirmed"], json!(true));
 
@@ -4373,7 +4412,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("codex", "repo-lane~agent~codex", cx)]));
         let (ctx, repo) = setup("notes", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&device(&ctx), repo, "lane".into(), 3, fp, "teal please".into()).unwrap();
+        let v = agent_answer_text(&device(&ctx), repo, "lane".into(), 3, fp, "teal please".into(), None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Down, Key::Tab, Key::Enter]);
         assert_eq!((v["confirmed"].as_bool(), v["harness"].as_str()), (Some(true), Some("codex")));
     }
@@ -4390,7 +4429,7 @@ mod tests {
             let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", q)]));
             let (ctx, repo) = setup("symbols", fake.clone());
             let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-            let v = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, text.into()).unwrap();
+            let v = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, text.into(), None).unwrap();
             assert_eq!(*fake.pasted.lock().unwrap(), vec![text.to_string()], "{text:?}");
             assert_eq!((v["answered"].as_bool(), fake.keys()), (Some(true), vec![Key::Enter]), "{text:?}");
         }
@@ -4405,7 +4444,7 @@ mod tests {
             let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", script(screen, vec![]))]));
             let (ctx, repo) = setup("textno", fake.clone());
             let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-            let err = agent_answer_text(&ctx, repo, "lane".into(), n, fp, text.into()).unwrap_err();
+            let err = agent_answer_text(&ctx, repo, "lane".into(), n, fp, text.into(), None).unwrap_err();
             assert!(fake.keys().is_empty() && fake.pasted.lock().unwrap().is_empty(), "{err}: nothing reached the pane");
             err
         };
@@ -4415,7 +4454,7 @@ mod tests {
         let (ctx, repo) = setup("textcaps", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
         let lines_only = ctx.granted(Caps::of(&[Capability::Read, Capability::Instruct]), false);
-        let err = agent_answer_text(&lines_only, repo, "lane".into(), 1, fp, "and push it".into()).unwrap_err();
+        let err = agent_answer_text(&lines_only, repo, "lane".into(), 1, fp, "and push it".into(), None).unwrap_err();
         assert_eq!(err, ERR_NEEDS_ANSWER);
         assert!(fake.keys().is_empty() && fake.pasted.lock().unwrap().is_empty() && fake.captures.load(Ordering::SeqCst) == 1, "refused before the pane is looked at again");
         assert_eq!(refused(fx314!("question-typed.txt"), 4, "x"), ERR_FIELD_HELD);
@@ -4428,7 +4467,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", stuck)]));
         let (ctx, repo) = setup("textstuck", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let err = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, "x".into()).unwrap_err();
+        let err = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, "x".into(), None).unwrap_err();
         assert!(err.contains("did not open"), "{err}");
         assert_eq!((fake.keys(), fake.pasted.lock().unwrap().len()), (vec![Key::Tab], 0));
         // The paste never showed: no Enter.
@@ -4436,7 +4475,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", lost)]));
         let (ctx, repo) = setup("textlost", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let err = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, "penguins".into()).unwrap_err();
+        let err = agent_answer_text(&ctx, repo, "lane".into(), 4, fp, "penguins".into(), None).unwrap_err();
         assert!(err.contains("could not be seen"), "{err}");
         assert!(fake.keys().is_empty(), "no Enter");
         // A multi-select's text box is filled — which ticks it — and not sent.
@@ -4444,7 +4483,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", multi)]));
         let (ctx, repo) = setup("textmulti", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&ctx, repo, "lane".into(), 3, fp, "pineapple".into()).unwrap();
+        let v = agent_answer_text(&ctx, repo, "lane".into(), 3, fp, "pineapple".into(), None).unwrap();
         assert_eq!((v["answered"].as_bool(), fake.keys()), (Some(false), vec![]));
     }
 
@@ -4511,7 +4550,7 @@ mod tests {
             fake.asked.lock().unwrap().push(kept(pv!("hook-banner.json"), 1));
             let (ctx, repo) = setup("preview-answer", fake.clone());
             let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-            let v = agent_answer(&device(&ctx), repo, "lane".into(), n, fp).unwrap();
+            let v = agent_answer(&device(&ctx), repo, "lane".into(), n, fp, None).unwrap();
             assert_eq!((fake.keys(), v["confirmed"].as_bool()), (keys, Some(true)), "choice {n}");
             assert_eq!(fake.asked.lock().unwrap().len(), 1, "a form's next question is in the same call: the record stays");
         }
@@ -4531,7 +4570,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", two)]));
         let (ctx, repo) = setup("preview-note", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&device(&ctx), repo, "lane".into(), 2, fp, note.into()).unwrap();
+        let v = agent_answer_text(&device(&ctx), repo, "lane".into(), 2, fp, note.into(), None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Notes, Key::Enter]);
         assert_eq!(*fake.pasted.lock().unwrap(), vec![note.to_string()]);
         assert_eq!((v["answered"].as_bool(), v["confirmed"].as_bool(), v["label"].as_str()), (Some(true), Some(true), Some("Name first")));
@@ -4549,7 +4588,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", one)]));
         let (ctx, repo) = setup("preview-note-1", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&ctx, repo, "lane".into(), 1, fp, "t4 note".into()).unwrap();
+        let v = agent_answer_text(&ctx, repo, "lane".into(), 1, fp, "t4 note".into(), None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Up, Key::Notes, Key::Enter]);
         assert_eq!(v["confirmed"], json!(true));
         // The last option moves away upwards: Down would leave the options.
@@ -4565,7 +4604,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", three)]));
         let (ctx, repo) = setup("preview-note-3", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let err = agent_answer_text(&ctx, repo, "lane".into(), 3, fp, "x".into()).unwrap_err();
+        let err = agent_answer_text(&ctx, repo, "lane".into(), 3, fp, "x".into(), None).unwrap_err();
         assert!(err.contains("could not be seen"), "{err}");
         assert_eq!(fake.keys(), vec![Key::Up, Key::Down, Key::Notes], "no Enter: the note never showed");
     }
@@ -4581,8 +4620,8 @@ mod tests {
             let (ctx, repo) = setup("preview-held", fake.clone());
             let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
             let got = match text {
-                Some(t) => agent_answer_text(&ctx, repo, "lane".into(), n, fp, t.into()),
-                None => agent_answer(&ctx, repo, "lane".into(), n, fp),
+                Some(t) => agent_answer_text(&ctx, repo, "lane".into(), n, fp, t.into(), None),
+                None => agent_answer(&ctx, repo, "lane".into(), n, fp, None),
             };
             (got, fake.keys())
         };
@@ -4623,20 +4662,20 @@ mod tests {
         let p = prompt_of(&ctx, &repo);
         assert_eq!(p["multi"], json!(true));
         let fp = p["fingerprint"].as_str().unwrap().to_string();
-        assert_eq!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), 1, fp.clone()), Err(ERR_MULTI.to_string()));
+        assert_eq!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), 1, fp.clone(), None), Err(ERR_MULTI.to_string()));
         for (choices, why) in [(vec![], "at least one"), (vec![5], "not one of the boxes"), (vec![4], "free-text box"), (vec![1, 9], ERR_NO_CHOICE)] {
-            let err = agent_answer_many(&device(&ctx), repo.clone(), "lane".into(), choices.clone(), fp.clone()).unwrap_err();
+            let err = agent_answer_many(&device(&ctx), repo.clone(), "lane".into(), choices.clone(), fp.clone(), None).unwrap_err();
             assert!(err.contains(why), "{choices:?}: {err}");
         }
         assert!(fake.keys().is_empty());
-        let v = agent_answer_many(&device(&ctx), repo, "lane".into(), vec![3, 1], fp).unwrap();
+        let v = agent_answer_many(&device(&ctx), repo, "lane".into(), vec![3, 1], fp, None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Enter, Key::Down, Key::Down, Key::Enter, Key::Down, Key::Down, Key::Enter]);
         assert_eq!((v["confirmed"].as_bool(), v["labels"].clone()), (Some(true), json!(["Cheese", "Mushrooms"])));
 
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx314!("question.txt")], ""))]));
         let (ctx, repo) = setup("notmany", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        assert_eq!(agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp), Err(ERR_NOT_MULTI.to_string()));
+        assert_eq!(agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp, None), Err(ERR_NOT_MULTI.to_string()));
     }
 
     #[test]
@@ -4662,8 +4701,8 @@ mod tests {
         let p = prompt_of(&ctx, &repo);
         assert_eq!(p["multi"], json!(true));
         let fp = p["fingerprint"].as_str().unwrap().to_string();
-        assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp.clone()), Err(ERR_MULTI.to_string()));
-        let result = agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp);
+        assert_eq!(agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp.clone(), None), Err(ERR_MULTI.to_string()));
+        let result = agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp, None);
         assert!(result.is_ok(), "{result:?}; keys: {:?}", fake.keys());
         let v = result.unwrap();
         assert_eq!(fake.keys(), vec![Key::Enter, Key::Down, Key::Down, Key::Down, Key::Down, Key::Enter]);
@@ -4680,7 +4719,7 @@ mod tests {
         assert_eq!(p["multi"], true);
         assert_eq!(p["choices"][2]["text"], "field");
         let fp = p["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_text(&ctx, repo, "lane".into(), 3, fp, "pineapple".into()).unwrap();
+        let v = agent_answer_text(&ctx, repo, "lane".into(), 3, fp, "pineapple".into(), None).unwrap();
         assert_eq!(v["answered"], false);
         assert!(fake.keys().is_empty(), "filling the box only; no Enter");
     }
@@ -4697,7 +4736,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", script(start, screens))]));
         let (ctx, repo) = setup("formunseen", fake);
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        let v = agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp).unwrap();
+        let v = agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp, None).unwrap();
         assert_eq!(v["confirmed"], false, "a blank pane does not prove Next reached the next tab");
     }
 
@@ -4712,7 +4751,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", script(fx314!("question-multiselect.txt"), screens))]));
         let (ctx, repo) = setup("manymoved", fake.clone());
         let fp = prompt_of(&ctx, &repo)["fingerprint"].as_str().unwrap().to_string();
-        assert_eq!(agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp), Err(ERR_CHANGED.to_string()));
+        assert_eq!(agent_answer_many(&ctx, repo, "lane".into(), vec![1], fp, None), Err(ERR_CHANGED.to_string()));
         assert_eq!(fake.keys().iter().filter(|k| **k == Key::Enter).count(), 1, "the tick, and no Submit: {:?}", fake.keys());
     }
 
@@ -4899,7 +4938,7 @@ mod tests {
             let (ctx, repo) = setup("witness", fake.clone());
             *fake.clients.lock().unwrap() = at_read;
             if read {
-                let p = agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+                let p = agent_prompt(&ctx, repo.clone(), "lane".into(), None).unwrap();
                 assert_eq!(p["waiting"].as_bool(), Some(false), "{name}: {p}");
             }
             show(&fake, own);
@@ -4947,7 +4986,7 @@ mod tests {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![fx350!("empty-after-turn.e.txt")], ""))]));
         let (ctx, repo) = setup("witnessdrop", fake.clone());
         *fake.clients.lock().unwrap() = Some(100);
-        agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+        agent_prompt(&ctx, repo.clone(), "lane".into(), None).unwrap();
         show(&fake, claudes_unknown("yeah run the tests"));
         agent_command(&ctx, repo.clone(), "lane".into(), "repo-lane".into(), "!".into(), Some("ls".into())).unwrap();
         assert_eq!(fake.commands.lock().unwrap().len(), 1, "the witness let the line in");
@@ -5346,7 +5385,7 @@ mod tests {
         let fake = Arc::new(f);
         let (ctx2, repo2) = setup("asked-q-answer", fake.clone());
         let v = prompt_of(&ctx2, &repo2);
-        let r = agent_answer(&device(&ctx2), repo2, "lane".into(), 1, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        let r = agent_answer(&device(&ctx2), repo2, "lane".into(), 1, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         assert_eq!(r["answered"], true);
         assert!(fake.forgot.lock().unwrap().is_empty(), "a form's call serves its next question: {:?}", fake.forgot.lock().unwrap());
     }
@@ -5388,7 +5427,7 @@ mod tests {
         let fake = Arc::new(f);
         let (ctx, repo) = setup("asked-forget", fake.clone());
         let v = prompt_of(&ctx, &repo);
-        let r = agent_answer(&device(&ctx), repo, "lane".into(), 4, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        let r = agent_answer(&device(&ctx), repo, "lane".into(), 4, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         assert_eq!((r["confirmed"].as_bool(), r["label"].as_str()), (Some(true), Some("No")));
         assert_eq!(*fake.forgot.lock().unwrap(), vec![Forget::One(bash)]);
     }
@@ -5407,8 +5446,8 @@ mod tests {
         let fp = v["fingerprint"].as_str().unwrap().to_string();
         // A fingerprint of the screen alone, without the detail, is not it.
         let bare = fingerprint(&fake.lanes[0], &prompt::clipped("claude", tall).unwrap().modal);
-        assert_eq!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), 3, bare), Err(ERR_CHANGED.to_string()));
-        let r = agent_answer(&device(&ctx), repo, "lane".into(), 3, fp).unwrap();
+        assert_eq!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), 3, bare, None), Err(ERR_CHANGED.to_string()));
+        let r = agent_answer(&device(&ctx), repo, "lane".into(), 3, fp, None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Down, Key::Enter]);
         assert_eq!((r["confirmed"].as_bool(), r["label"].as_str()), (Some(true), Some("No")));
         assert_eq!(*fake.forgot.lock().unwrap(), vec![Forget::One(edit)]);
@@ -5443,7 +5482,7 @@ mod tests {
         assert_eq!(v["asked"]["input"], bash.input);
         assert_eq!(v["why"][2], "outside the allowed working directories");
         assert!(v["note"].as_str().unwrap().contains("`why` is the reason") && v["note"].as_str().unwrap().contains("`detail` is the whole"));
-        let r = agent_answer(&device(&ctx), repo, "lane".into(), 2, v["fingerprint"].as_str().unwrap().into()).unwrap();
+        let r = agent_answer(&device(&ctx), repo, "lane".into(), 2, v["fingerprint"].as_str().unwrap().into(), None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Enter]);
         assert_eq!((r["confirmed"].as_bool(), r["label"].as_str()), (Some(true), Some("No")));
         assert_eq!(*fake.forgot.lock().unwrap(), vec![Forget::One(bash)]);
@@ -5461,9 +5500,9 @@ mod tests {
         let v = prompt_of(&ctx, &repo);
         assert_eq!(v["choices"][1]["host_only"], "widens", "{v}");
         let fp = v["fingerprint"].as_str().unwrap().to_string();
-        assert!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), 2, fp.clone()).is_err());
+        assert!(agent_answer(&device(&ctx), repo.clone(), "lane".into(), 2, fp.clone(), None).is_err());
         assert!(fake.keys().is_empty(), "nothing pressed");
-        let r = agent_answer(&device(&ctx), repo, "lane".into(), 3, fp).unwrap();
+        let r = agent_answer(&device(&ctx), repo, "lane".into(), 3, fp, None).unwrap();
         assert_eq!(fake.keys(), vec![Key::Down, Key::Down, Key::Enter]);
         assert_eq!((r["confirmed"].as_bool(), r["label"].as_str()), (Some(true), Some("No")));
     }
@@ -5569,7 +5608,7 @@ mod tests {
     fn a_running_turn_is_stopped_with_one_escape_and_seen_to_stop() {
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![stop316!("busy-bash.e.txt")], stop316!("interrupted.e.txt")))]));
         let (ctx, repo) = setup("stop", fake.clone());
-        let v = agent_interrupt(&ctx, repo.clone(), "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo.clone(), "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].as_bool(), v["harness"].as_str(), v["session"].as_str()), (Some(true), Some("claude"), Some("repo-lane")), "{v}");
         assert!(v.get("unconfirmed").is_none());
         assert_eq!(fake.keys(), vec![Key::Escape]);
@@ -5577,7 +5616,7 @@ mod tests {
 
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![stop316!("busy-text.e.txt")], stop316!("interrupted-text.e.txt")))]));
         let (ctx, repo) = setup("stop-device", fake.clone());
-        let v = agent_interrupt(&device(&ctx), repo.clone(), "lane".into()).unwrap();
+        let v = agent_interrupt(&device(&ctx), repo.clone(), "lane".into(), None).unwrap();
         assert_eq!(v["interrupted"], json!(true), "{v}");
         let s = store::read_lenient(&repo).places["lane"].last_remote_send.clone().expect("stamped");
         assert_eq!((s.by.device, s.session.as_str()), (Device::Paired(DeviceId::new("phone")), "repo-lane"));
@@ -5614,11 +5653,11 @@ mod tests {
             f.waiting = waiting;
             let fake = Arc::new(f);
             let (ctx, repo) = setup(&format!("stop-{tag}"), fake.clone());
-            assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err(want), "{tag}");
+            assert_eq!(agent_interrupt(&ctx, repo, "lane".into(), None), Err(want), "{tag}");
             assert_eq!(fake.keys(), vec![], "{tag}: nothing pressed");
         }
         let (ctx, repo) = setup("stop-none", Arc::new(Fake::default()));
-        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err("no agent is running in this place".into()));
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into(), None), Err("no agent is running in this place".into()));
     }
 
     /// A turn that is not seen to stop is `unconfirmed` after a BOUNDED
@@ -5629,7 +5668,7 @@ mod tests {
         let busy = stop316!("busy-bash.e.txt");
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![busy], busy))]));
         let (ctx, repo) = setup("stop-unseen", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].as_bool(), v["unconfirmed"].as_bool()), (Some(false), Some(true)), "{v}");
         assert!(v["note"].as_str().unwrap().contains("before stopping it again"), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape], "one Esc, whatever the screen says after it");
@@ -5649,9 +5688,93 @@ mod tests {
         assert!(prompt::interrupted_shown("claude", marked) && prompt::turn_shown("claude", marked) == Some(prompt::TurnShown::Running));
         let fake = Arc::new(Fake::with(vec![("claude", "repo-lane", pane(vec![marked], marked))]));
         let (ctx, repo) = setup("stop-earlier", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!(v["unconfirmed"], json!(true), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape]);
+    }
+
+    const SHOWN: &str = "repo-lane";
+    const OTHER: &str = "repo-lane~agent~codex";
+
+    /// Two agents live in one place: Claude, which the client shows, and Codex.
+    fn two(tag: &str, claude: Pane, codex: Pane) -> (Arc<Fake>, Ctx, String) {
+        let fake = Arc::new(Fake::with(vec![("claude", SHOWN, claude), ("codex", OTHER, codex)]));
+        let (ctx, repo) = setup(tag, fake.clone());
+        (fake, ctx, repo)
+    }
+    fn calm() -> Pane {
+        pane(vec![fx314!("composer-after-turn.e.txt")], "")
+    }
+    fn codex_asks() -> Pane {
+        pane(vec![cx160!("question-two.txt")], "")
+    }
+    fn fp_of(p: &Value) -> String {
+        p["fingerprint"].as_str().unwrap().to_string()
+    }
+
+    /// Codex's prompt is never read as Claude's. With no session it is the
+    /// place's first, as it always was (the iPhone app, an older client).
+    #[test]
+    fn a_named_agents_prompt_is_never_the_others() {
+        let (_, ctx, repo) = two("two-card", calm(), codex_asks());
+        let p = |s: Option<&str>| agent_prompt(&ctx, repo.clone(), "lane".into(), s.map(String::from));
+        assert_eq!(p(Some(SHOWN)).unwrap(), json!({ "waiting": false }), "Claude waits on nothing");
+        assert_eq!((p(None).unwrap()["session"].as_str(), p(Some(OTHER)).unwrap()["session"].as_str()), (Some(OTHER), Some(OTHER)));
+        for s in ["repo-other", ""] {
+            assert_eq!(p(Some(s)), Err(not_running(s)), "never the place's first instead");
+        }
+    }
+
+    #[test]
+    fn a_named_agents_answer_never_reaches_the_other() {
+        let (fake, ctx, repo) = two("two-answer", calm(), codex_asks());
+        let fp = fp_of(&prompt_of(&ctx, &repo));
+        let one = |s: &str| agent_answer(&ctx, repo.clone(), "lane".into(), 1, fp.clone(), Some(s.into()));
+        assert_eq!((one(SHOWN), one("repo-other")), (Err(ERR_CHANGED.into()), Err(not_running("repo-other"))));
+        assert_eq!(fake.keys(), vec![]);
+        assert_eq!(one(OTHER).unwrap()["harness"], json!("codex"));
+    }
+
+    #[test]
+    fn a_named_agents_words_never_reach_the_other() {
+        let (fake, ctx, repo) = two("two-text", calm(), codex_asks());
+        let fp = fp_of(&prompt_of(&ctx, &repo));
+        let text = |s: &str| agent_answer_text(&ctx, repo.clone(), "lane".into(), 3, fp.clone(), "teal".into(), Some(s.into()));
+        assert_eq!((text("repo-other"), text(SHOWN)), (Err(not_running("repo-other")), Err(ERR_CHANGED.into())));
+        assert_eq!((fake.keys(), fake.pasted.lock().unwrap().len()), (vec![], 0));
+    }
+
+    #[test]
+    fn a_named_agents_ticks_never_reach_the_other() {
+        let (fake, ctx, repo) = two("two-many", pane(vec![fx314!("question-multiselect.txt")], ""), pane(vec![codexstop!("busy.txt")], ""));
+        let fp = fp_of(&prompt_of(&ctx, &repo));
+        let many = |s: &str| agent_answer_many(&ctx, repo.clone(), "lane".into(), vec![1], fp.clone(), Some(s.into()));
+        assert_eq!((many("repo-other"), many(OTHER)), (Err(not_running("repo-other")), Err(ERR_CHANGED.into())));
+        assert_eq!(fake.keys(), vec![]);
+    }
+
+    #[test]
+    fn a_named_agents_stop_never_reaches_the_other() {
+        let works = || pane(vec![codexstop!("busy.txt")], codexstop!("interrupted.txt"));
+        let (fake, ctx, repo) = two("two-stop", calm(), works());
+        let stop = |s: &str| agent_interrupt(&ctx, repo.clone(), "lane".into(), Some(s.into()));
+        assert_eq!((stop(SHOWN), stop("repo-other")), (Err(ERR_NOT_BUSY.into()), Err(not_running("repo-other"))));
+        assert_eq!(fake.keys(), vec![]);
+        assert_eq!(stop(OTHER).unwrap()["harness"], json!("codex"));
+        assert_eq!(fake.keys(), vec![Key::Escape]);
+        let (_, ctx, repo) = two("two-stop-any", calm(), works());
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into(), None).unwrap()["session"], json!(OTHER));
+    }
+
+    /// "Waiting on a prompt this host cannot read" is the named agent's own.
+    #[test]
+    fn a_named_session_never_sees_another_agents_unread_prompt() {
+        let mut f = Fake::with(vec![("claude", "repo-lane", pane(vec!["(no composer)"], "")), ("codex", "repo-lane~agent~codex", pane(vec![codexstop!("busy.txt")], ""))]);
+        f.waiting = true; // Claude waits, on a screen nothing reads
+        let (ctx, repo) = setup("two-unread", Arc::new(f));
+        let p = |s: &str| agent_prompt(&ctx, repo.clone(), "lane".into(), Some(s.into())).unwrap();
+        assert_eq!((p("repo-lane")["waiting"].as_bool(), p("repo-lane")["readable"].as_bool()), (Some(true), Some(false)));
+        assert_eq!(p("repo-lane~agent~codex"), json!({ "waiting": false }));
     }
 
     /// Codex 0.160.1: its busy row, then its mark. While a reply streams it
@@ -5661,7 +5784,7 @@ mod tests {
     fn codex_is_stopped_by_its_busy_row_or_while_streaming_by_its_rollout() {
         let fake = Arc::new(Fake::with(vec![("codex", "repo-lane~agent~codex", pane(vec![codexstop!("busy.txt")], codexstop!("interrupted.txt")))]));
         let (ctx, repo) = setup("stop-codex", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].as_bool(), v["harness"].as_str()), (Some(true), Some("codex")), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape]);
 
@@ -5670,7 +5793,7 @@ mod tests {
         *f.busy.lock().unwrap() = Some(("codex", "repo-lane~agent~codex".into()));
         let fake = Arc::new(f);
         let (ctx, repo) = setup("stop-codex-stream", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!(v["interrupted"], json!(true), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape]);
         // A rollout busy in ANOTHER session is not this lane's turn.
@@ -5678,7 +5801,7 @@ mod tests {
         *f.busy.lock().unwrap() = Some(("codex", "repo-other~agent~codex".into()));
         let fake = Arc::new(f);
         let (ctx, repo) = setup("stop-codex-other", fake.clone());
-        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err(ERR_NOT_BUSY.into()));
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into(), None), Err(ERR_NOT_BUSY.into()));
         assert_eq!(fake.keys(), vec![]);
     }
 
@@ -5692,7 +5815,7 @@ mod tests {
         *f.busy.lock().unwrap() = Some(("kimi", "repo-lane~agent~kimi".into()));
         let fake = Arc::new(f);
         let (ctx, repo) = setup("stop-kimi", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].as_bool(), v["harness"].as_str()), (Some(true), Some("kimi")), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape]);
 
@@ -5700,7 +5823,7 @@ mod tests {
         *f.busy.lock().unwrap() = Some(("kimi", "repo-other~agent~kimi".into()));
         let fake = Arc::new(f);
         let (ctx, repo) = setup("stop-kimi-other", fake.clone());
-        assert_eq!(agent_interrupt(&ctx, repo, "lane".into()), Err(ERR_NOT_BUSY.into()));
+        assert_eq!(agent_interrupt(&ctx, repo, "lane".into(), None), Err(ERR_NOT_BUSY.into()));
         assert_eq!(fake.keys(), vec![]);
     }
 
@@ -5742,9 +5865,9 @@ mod tests {
         let stopped: Arc<Mutex<Option<Value>>> = Arc::default();
         let seen = stopped.clone();
         *fake.hook.lock().unwrap() = Some(Box::new(move || {
-            *seen.lock().unwrap() = Some(agent_interrupt(&stop_ctx, stop_repo, "lane".into()).unwrap());
+            *seen.lock().unwrap() = Some(agent_interrupt(&stop_ctx, stop_repo, "lane".into(), None).unwrap());
         }));
-        agent_prompt(&ctx, repo.clone(), "lane".into()).unwrap();
+        agent_prompt(&ctx, repo.clone(), "lane".into(), None).unwrap();
         let v = stopped.lock().unwrap().take().expect("the stop ran inside the read");
         assert_eq!((v["unconfirmed"].clone(), fake.keys()), (json!(true), vec![Key::Escape]), "{v}");
         let got = agent_send(&ctx, repo, "lane".into(), "repo-lane".into(), "please also run the linter".into());
@@ -5788,7 +5911,7 @@ mod tests {
         f.transcript = said_line("why is tailscale a requirement for this");
         let fake = Arc::new(f);
         let (ctx, repo) = setup("stop-restore", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].clone(), v["restored"].as_str(), v["cleared"].clone()), (json!(true), Some("why is tailscale a requirement for this"), json!(true)), "{v}");
         assert!(v.get("unconfirmed").is_none(), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape, Key::ClearInput], "Esc, then ONE Ctrl+C, nothing else");
@@ -5803,7 +5926,7 @@ mod tests {
             f.transcript = transcript;
             let fake = Arc::new(f);
             let (ctx, repo) = setup(&format!("stop-restore-{tag}"), fake.clone());
-            let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+            let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
             assert_eq!(v["unconfirmed"], json!(true), "{tag}: {v}");
             assert!(v.get("restored").is_none(), "{tag}: {v}");
             assert_eq!(fake.keys(), vec![Key::Escape], "{tag}: one Esc, no Ctrl+C");
@@ -5819,7 +5942,7 @@ mod tests {
         f.transcript = said_line("why is tailscale a requirement for this");
         let fake = Arc::new(f);
         let (ctx, repo) = setup("stop-restore-held", fake.clone());
-        let v = agent_interrupt(&ctx, repo, "lane".into()).unwrap();
+        let v = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap();
         assert_eq!((v["interrupted"].clone(), v["cleared"].clone(), v["restored"].as_str()), (json!(true), json!(false), Some("why is tailscale a requirement for this")), "{v}");
         assert!(v["note"].as_str().unwrap().contains("clear it in the terminal"), "{v}");
         assert_eq!(fake.keys(), vec![Key::Escape, Key::ClearInput]);
@@ -5837,7 +5960,7 @@ mod tests {
         let runs: Vec<_> = (0..2)
             .map(|_| {
                 let (ctx, repo) = (ctx.clone(), repo.clone());
-                std::thread::spawn(move || agent_interrupt(&ctx, repo, "lane".into()))
+                std::thread::spawn(move || agent_interrupt(&ctx, repo, "lane".into(), None))
             })
             .collect();
         let outs: Vec<Result<Value, String>> = runs.into_iter().map(|h| h.join().unwrap()).collect();

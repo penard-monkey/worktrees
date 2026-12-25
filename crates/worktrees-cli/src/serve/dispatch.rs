@@ -1258,20 +1258,23 @@ commands! { cx, a;
     // iOS MVP §2.4 S6–S9. The prompt is the modal alone; an answer is the
     // compare-and-swap of Phase 2 §9.2, one of the prompt's own choices; a
     // line is typed only at an empty prompt. `answer` and `instruct` are
-    // drive-class, so step-up and the audit's DRIVE budget gate both.
-    agent_prompt: Engine [read, place(repo, slug)] => agents::agent_prompt(&cx.ctx, a.get("repo")?, a.get("slug")?),
-    agent_answer: Engine [answer, place(repo, slug)] => agents::agent_answer(
-        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?,
+    // drive-class, so step-up and the audit's DRIVE budget gate both. Where two
+    // agents run in one place, `session` names the one a client shows, and only
+    // that one is read, answered or stopped; an older host ignores it, so the
+    // chat also checks whose prompt came back.
+    agent_prompt: Engine [read, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_prompt(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?),
+    agent_answer: Engine [answer, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_answer(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?, a.get("session")?,
     ),
     // Free text into a field the prompt opened is `instruct` (§9.2), like a
     // line — and the body requires `answer` too, because the text rides on
     // one of the prompt's choices; ticking a multi-select's boxes is `answer`. Their own rows, never
     // new arguments on `agent_answer`, which an older host would ignore.
-    agent_answer_text: Engine [instruct, place(repo, slug)] => agents::agent_answer_text(
-        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?,
+    agent_answer_text: Engine [instruct, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_answer_text(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choice")?, a.get("fingerprint")?, a.get("text")?, a.get("session")?,
     ),
-    agent_answer_many: Engine [answer, place(repo, slug)] => agents::agent_answer_many(
-        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choices")?, a.get("fingerprint")?,
+    agent_answer_many: Engine [answer, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_answer_many(
+        &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("choices")?, a.get("fingerprint")?, a.get("session")?,
     ),
     agent_send: Engine [instruct, place(repo, slug), session_of(session, repo, slug)] => agents::agent_send(
         &cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?, a.get("text")?,
@@ -1285,7 +1288,7 @@ commands! { cx, a;
     ),
     // Stopping a running turn is one KEY, Esc, never text: `instruct`
     // (drive-class, like a line), pressed only on a turn seen running.
-    agent_interrupt: Engine [instruct, place(repo, slug)] => agents::agent_interrupt(&cx.ctx, a.get("repo")?, a.get("slug")?),
+    agent_interrupt: Engine [instruct, place(repo, slug), opt(session_of(session, repo, slug))] => agents::agent_interrupt(&cx.ctx, a.get("repo")?, a.get("slug")?, a.get("session")?),
     // A Codex lane's model or effort, queued until its running turn ends
     // (owner, 2026-12-06): `instruct`, like a line — it changes what the
     // agent runs — and never a config write.

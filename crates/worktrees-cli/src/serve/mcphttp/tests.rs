@@ -556,7 +556,9 @@ fn a_client_stops_and_answers_an_agent() {
     let agent = ScriptedAgent::new("alpha-lane", CLAUDE_BUSY, CLAUDE_STOPPED);
     let g = rig_with("answer", Some(agent.clone()));
     let (id, t) = g.approve(&[R, Instruct, Answer], Projects::All);
-    let v = g.tool(&t, "stop_agent", json!({ "place": "alpha:lane" })).unwrap();
+    // A client may name which agent; one that is not there is no other's stop.
+    assert!(g.tool(&t, "stop_agent", json!({ "place": "alpha:lane", "session": "alpha-other" })).is_err() && agent.untouched());
+    let v = g.tool(&t, "stop_agent", json!({ "place": "alpha:lane", "session": "alpha-lane" })).unwrap();
     assert_eq!((&v["interrupted"], agent.keys.lock().unwrap().as_slice()), (&json!(true), &[Key::Escape][..]), "{v}");
 
     let agent = ScriptedAgent::new("alpha-lane", CLAUDE_TRUST, CLAUDE_EMPTY);
@@ -568,6 +570,7 @@ fn a_client_stops_and_answers_an_agent() {
         v
     };
     let p = g2.tool(&t2, "agent_prompt", at(json!({}))).unwrap();
+    assert_eq!(p["session"], json!("alpha-lane"));
     assert!(p["waiting"] == json!(true) && p["choices"].as_array().is_some_and(|c| !c.is_empty()), "{p}");
     let print = p["fingerprint"].clone();
     // One answer, and one way of giving it; another prompt's is refused.
@@ -577,6 +580,7 @@ fn a_client_stops_and_answers_an_agent() {
         assert!(g2.tool(&t2, "answer_agent", bad).unwrap_err().contains("give `choice`"));
     }
     assert!(g2.tool(&t2, "answer_agent", at(json!({ "fingerprint": "other", "choice": 1 }))).is_err());
+    assert!(g2.tool(&t2, "answer_agent", at(json!({ "fingerprint": print, "choice": 1, "session": "alpha-other" }))).is_err());
     assert!(agent.untouched());
     let v = g2.tool(&t2, "answer_agent", at(json!({ "fingerprint": print, "choice": 1 }))).unwrap();
     assert_eq!((&v["answered"], &v["choice"]), (&json!(true), &json!(1)), "{v}");

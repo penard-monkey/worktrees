@@ -372,7 +372,7 @@ fn quiet(ctx: &Ctx, at: &Locus) -> Result<(), String> {
     }
     // The pane as well: the folder-trust question comes before Claude says
     // anything of itself.
-    if agents::prompt_at(ctx, at)?["waiting"] == json!(true) {
+    if agents::prompt_at(ctx, at, None)?["waiting"] == json!(true) {
         return Err(ERR_WAITING.into());
     }
     if ctx.agents.io().activity(at).state == activity::State::None {

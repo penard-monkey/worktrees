@@ -173,6 +173,11 @@ What a client is offered, 42 tools with every permission. The first draft had
 
 Starting a lane needs **Talk**: a brief is an instruction to an agent.
 
+Two agents can run in one place. `agent_prompt` answers with the first that
+waits, its `harness` and its `session`; given that `session`, `agent_prompt`,
+`stop_agent` and `answer_agent` look at that agent alone, and one that is not
+running there is refused.
+
 **What a removal or a new brief leaves behind.** `remove_worktree` first copies
 the place's `.planning/` to `~/.cache/worktrees/<project>/<place>/` and says
 where. Other files git ignores (`.env`, build output) are deleted for good; a
