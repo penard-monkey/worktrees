@@ -130,10 +130,10 @@ function CodexInstallDialog({ onClose, onReport }: { onClose: () => void; onRepo
       onClick={(e) => e.stopPropagation()}>
       <header className="sync-h"><b>Install Codex CLI</b></header>
       <div className="sync-body">
-        <div>Worktrees could not find the Codex CLI. Install it to open a Codex session here, or add an existing installation to your PATH.</div>
+        <div>Riverpup could not find the Codex CLI. Install it to open a Codex session here, or add an existing installation to your PATH.</div>
         <div>Run this in a terminal:</div>
         <code className="codex-install-command">curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>
-        <div>Then run <code>codex login</code> and sign in with your ChatGPT account. Open Codex in Worktrees again after installation.</div>
+        <div>Then run <code>codex login</code> and sign in with your ChatGPT account. Open Codex in Riverpup again after installation.</div>
       </div>
       <footer className="sync-foot">
         <button className="ctrl" onClick={onClose}>Later</button>
@@ -239,7 +239,7 @@ function AgentSwitchSheet({ pending, defaultModels, onClose, onConfirm, onError 
       <div className="sync-body nw-body">
         <div className="np-field">
           <span className="np-label">Agent</span>
-          <div className="seg" role="group" aria-label="Agent provider">
+          <div className="seg" role="group" aria-label="Agent">
             {HARNESSES.map((h) => (
               <button key={h} type="button" data-testid={`switch-harness-${h}`}
                 className={to === h ? "on" : ""} aria-pressed={to === h}
@@ -289,7 +289,7 @@ function refusalLine(output: string): string {
   const line = lines.find((l) => l.toLowerCase().includes("not started")) ?? lines[lines.length - 1] ?? "";
   // "Ask the user before overriding" is core speaking to an AGENT caller; in
   // this dialog the reader is the user, and the button is the asking.
-  return line.split(". The place is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
+  return line.split(". The lane is ready")[0].split(" Ask the user before overriding")[0].replace(/\.$/, "");
 }
 
 function LaunchRefusedDialog({ refused, onClose, onForce }: {
@@ -302,7 +302,7 @@ function LaunchRefusedDialog({ refused, onClose, onForce }: {
       <header className="sync-h"><b>{HARNESS_LABEL[refused.provider]} was not started</b></header>
       <div className="sync-body">
         <div data-testid="launch-refused-reason">{refused.reason}.</div>
-        <div className="sync-live">The worktree and its brief are ready. Launch anyway starts
+        <div className="sync-live">The lane and its brief are ready. Launch anyway starts
           {" "}{HARNESS_LABEL[refused.provider]} now, despite the reason above.</div>
       </div>
       <footer className="sync-foot">
@@ -837,7 +837,7 @@ function WhatsNewModal({ version, notes, manual, offers, onTakeOffer, onSilenceO
     <div className="modal-scrim stacked" onClick={onClose}>
       <aside className="modal whatsnew-modal" onClick={(e) => e.stopPropagation()}>
         <header className="settings-h">
-          <b>{manual ? "Release notes" : `What's new — v${version}`}</b>
+          <b>{manual ? "Riverpup release notes" : `What's new in Riverpup — v${version}`}</b>
           {openable.length > 0 && (
             <button className="icon-btn" onClick={() => setOpen(allOpen ? new Set() : new Set(openable))}>
               {allOpen ? "Hide details" : "Show details"}
@@ -1301,7 +1301,7 @@ function QuickSwitch({ open, items, more, rank, busyPaths, waitingPaths, draftPa
         <input
           ref={inputRef}
           className="qs-input"
-          placeholder="Jump to a place…"
+          placeholder="Jump to a lane…"
           value={query}
           autoFocus
           spellCheck={false}
@@ -1310,7 +1310,7 @@ function QuickSwitch({ open, items, more, rank, busyPaths, waitingPaths, draftPa
         />
         <div className="qs-list" ref={listRef}>
           {results.length === 0 ? (
-            <div className="qs-empty">{more.length ? "Nothing matches" : "No places match"}</div>
+            <div className="qs-empty">{more.length ? "Nothing matches" : "No lanes match"}</div>
           ) : (
             results.map((it, i) => {
               if ("go" in it) {
@@ -1583,7 +1583,7 @@ function NewPlaceDialog({
     : holder
       // core lands in the HOLDER's directory and session, not the derived slug
       ? { tone: "warn", outcome: "reuse", at: holder, openSlug: holder.slug,
-          text: `${holder.slug} is already on '${b}' — creating here reuses that worktree.` }
+          text: `${holder.slug} is already on '${b}' — creating here reuses that lane.` }
     : mainHolder
       ? {
           tone: "error", blocking: true, outcome: "none", openSlug: mainHolder.slug,
@@ -1612,7 +1612,7 @@ function NewPlaceDialog({
 
   return (
     <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
-      <div className="sync-modal nw-modal" role="dialog" aria-label="New worktree" data-testid="new-place-dialog"
+      <div className="sync-modal nw-modal" role="dialog" aria-label="New lane" data-testid="new-place-dialog"
         onClick={(e) => e.stopPropagation()}
         // ⚠ Enter is taken at the DIALOG so it works from any field — but a
         // keydown on a focused BUTTON bubbles here too, and Enter on a button
@@ -1624,9 +1624,9 @@ function NewPlaceDialog({
           submit();
         }}>
         <header className="sync-h">
-          <b>New worktree</b>
+          <b>New lane</b>
           {choices && onPickProject ? (
-            <select className="np-input nw-project" aria-label="project for the new worktree" data-testid="nw-project"
+            <select className="np-input nw-project" aria-label="project for the new lane" data-testid="nw-project"
               value={project} onChange={(e) => onPickProject(e.target.value)}>
               {choices.map((c) => <option key={c.root} value={c.root}>{c.name}</option>)}
             </select>
@@ -1669,7 +1669,7 @@ function NewPlaceDialog({
                   data={data}
                   placeholder="feat/checkout"
                   inputClass="np-input"
-                  ariaLabel="branch for the new worktree"
+                  ariaLabel="branch for the new lane"
                   testid="nw-branch"
                   drop="down"
                   openOnFocus={false}
@@ -1731,7 +1731,7 @@ function NewPlaceDialog({
               {HARNESSES.filter((h) => available?.[h]).length > 1 && (
                 <div className="np-field">
                   <span className="np-label">Start with</span>
-                  <div className="seg" role="group" aria-label="Agent provider">
+                  <div className="seg" role="group" aria-label="Agent">
                     {HARNESSES.filter((h) => available?.[h]).map((choice) => (
                       <button key={choice} type="button" data-testid={`nw-provider-${choice}`}
                         className={provider === choice ? "on" : ""} aria-pressed={provider === choice}
@@ -1749,7 +1749,7 @@ function NewPlaceDialog({
                 <span className="np-hint">
                   {NEEDS_MODEL[provider]
                     ? "pi starts on the model named here — never on pi's own default"
-                    : `leave on the CLI's default, or name one for this place's ${HARNESS_LABEL[provider]}`}
+                    : `leave on the CLI's default, or name one for this lane's ${HARNESS_LABEL[provider]}`}
                 </span>
                 {provider === "pi" && <PiTrustNote status={piStatus} />}
                 {provider === "kimi" && <KimiTrustNote status={kimiStatus} />}
@@ -2173,9 +2173,9 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
   // on a refusal, and disabling here would block a tree the user just committed.
   return (
     <div className="scrim scrim-center" onClick={() => !busy && onClose()}>
-      <div className="sync-modal rm-modal" role="dialog" aria-label={`Remove worktree ${nameOf(place)}`}
+      <div className="sync-modal rm-modal" role="dialog" aria-label={`Remove lane ${nameOf(place)}`}
         data-testid="remove-dialog" onClick={(e) => e.stopPropagation()}>
-        <header className="sync-h"><b>Remove worktree</b></header>
+        <header className="sync-h"><b>Remove lane</b></header>
         <div className="sync-body">
           <div className="rm-id">
             <div className="rm-name">{nameOf(place)}</div>
@@ -2300,7 +2300,7 @@ function RemoveProjectDialog({ name, root, sessions, busy, error, onClose, onKee
             <div>
               <span className="rmproj-warn">⚠</span> {n} live {n === 1 ? "session" : "sessions"}
               {agents > 0 && <>, {agents} running an agent</>}. Removing the project closes nothing, and
-              worktrees will no longer show {n === 1 ? "it" : "them"}:
+              Riverpup will no longer show {n === 1 ? "it" : "them"}:
             </div>
             {sessions.map((s) => (
               <div key={s.session} className="rmproj-row">
@@ -2693,7 +2693,7 @@ function HubsDashboard({ dash, loading, error, sel, onSel, onChoose, onForget, o
                     {h.chosen !== null && h.chosen > 0 && (
                       <button className="hub-link" data-testid="hub-make-primary" onClick={() => makePrimary(h.id)}>make primary</button>
                     )}
-                    {h.configured && <span className="import-tag" title="[sync] hub / $WORKTREES_SYNC_HUB outranks the choice">configured</span>}
+                    {h.configured && <span className="import-tag" title="[sync] hub / $RIVERPUP_SYNC_HUB outranks the choice">configured</span>}
                     {!h.connected && (
                       <button className="hub-link" data-testid="hub-forget" onClick={() => onForget(h.id)}
                         title="forget this hub (its drive is not touched)">forget</button>
@@ -3808,7 +3808,7 @@ function App() {
   // closes it the way its own close button does, so winstate records it shut
   // and the next launch does not bring it back). Only on a change seen in
   // this session: at launch the flag is simply off, and the debug-only
-  // WORKTREES_OPEN_COMPANION window must stay up.
+  // RIVERPUP_OPEN_COMPANION window must stay up.
   const ideasWas = useRef<boolean | null>(null);
   useEffect(() => {
     if (!settingsReady) return;
@@ -4116,7 +4116,7 @@ function App() {
       // Known when an app asked: nobody was shown them before they went.
       const files = c.ignored ? ` Files git ignores were deleted with it: ${c.ignored}.` : "";
       const told = c.reported ? " (main) has a message about it." : "";
-      setNotice(`${c.asked_by ? `${c.asked_by} removed` : "Cleaned up"} ${project}'s merged lane ${c.slug}: PR #${c.pr} merged, its session is closed and its worktree removed. The branch ${c.branch} is kept.${files}${kept}${told}`);
+      setNotice(`${c.asked_by ? `${c.asked_by} removed` : "Cleaned up"} ${project}'s lane ${c.slug} after PR #${c.pr} merged. Its session is closed and its worktree removed. The branch ${c.branch} is kept.${files}${kept}${told}`);
     });
     return () => { un.then((f) => f()).catch(() => {}); };
   }, [autoCleanOn]);
@@ -4182,7 +4182,7 @@ function App() {
   useEffect(() => {
     const un = listen<{ busy: string[]; waiting: string[]; waiting_by?: Record<string, string[]> }>("sessions:busy", (e) => {
       for (const path of onWaitingSnapshot(notifier.current, e.payload.waiting, Date.now(), notifyMode.current, document.visibilityState === "hidden")) {
-        notify("An agent is waiting for you", `${placeLabel.current(path)} stopped on a question.`);
+        notify("Riverpup has a question for you", `${placeLabel.current(path)} stopped on a question.`);
       }
       setBusyPaths(new Set(e.payload.busy));
       setWaitingPaths(new Set(e.payload.waiting));
@@ -4816,7 +4816,7 @@ function App() {
 
   // ── "show me this document", from a Claude session ────────────────────────
   // `worktrees show` / the MCP `show_doc` tool drop a request in
-  // `~/.cache/worktrees/inbox`; the backend's 3 s tick validates it and emits
+  // `~/.cache/riverpup/inbox`; the backend's 3 s tick validates it and emits
   // this. See `worktrees_core::inbox` for why it travels through the filesystem
   // (the app has no inbound surface, and the CLI cannot reach Tauri's config
   // dir).
@@ -6726,7 +6726,7 @@ function App() {
     const place = placeAt(pending.repo, pending.slug);
     const current = live && place ? agentsOf(place)[live.harness] : null;
     if (!place || (live && (!current?.up || current.name !== live.session))) {
-      setNotice("The active session changed. Check the worktree and try switching again.");
+      setNotice("The active session changed. Check the lane and try switching again.");
       return;
     }
     if (live && live.harness === to) {
@@ -6760,7 +6760,7 @@ function App() {
     const r = await runCmd("close_place", { repo, slug, yes: armed, session: expect || null });
     if (r?.needs_confirm) {
       if (expect && r.needs_confirm !== expect)
-        setNotice(`${expect} is gone — ${r.needs_confirm} is in this place now. Nothing was killed.`);
+        setNotice(`${expect} is gone — ${r.needs_confirm} is in this lane now. Nothing was killed.`);
       setCloseSess(r.needs_confirm);
       setConfirmRm(key); // arm; any open menu stays open
       return false;
@@ -7374,7 +7374,7 @@ function App() {
       if (!into) return null;
       // A workspace chat's own view shares the chat pane, and `selected` is
       // then the place behind it: only a place's chat on screen takes it.
-      if (into.dataset.dropInto !== "chat" || !selected || wsShown) return { kind: "reject", hint: "drop a chat into a place's chat, where it goes into your message" };
+      if (into.dataset.dropInto !== "chat" || !selected || wsShown) return { kind: "reject", hint: "drop a chat into a lane's chat, where it goes into your message" };
       return { kind: "chat-ref", intoPath: selected.path, text: chatReference(item.ws, item.conv, item.title), intoName: nameOf(selected) };
     }
     if (item.kind === "idea") {
@@ -7460,7 +7460,7 @@ function App() {
         intoSlug: sel.slug, intoSession: agent.name, name: nameOf(p), intoPath: intoChat ? selected?.path ?? null : null,
         provider, foreign: plan.foreign, token: plan.token,
         // What will be PASTED (core's `mention::address`), not just the slug.
-        label: from ? `place ${from}:${item.slug}` : `place ${item.slug}`,
+        label: from ? `lane ${from}:${item.slug}` : `lane ${item.slug}`,
         intoName: selected ? nameOf(selected) : sel.slug,
       };
     }
@@ -7468,7 +7468,7 @@ function App() {
     const zone = el?.closest<HTMLElement>("[data-tier]");
     if (!zone) return null;
     if (zone.dataset.repo !== item.repo)
-      return { kind: "reject", hint: "a worktree belongs to its project — it can't move to another one" };
+      return { kind: "reject", hint: "a lane belongs to its project — it can't move to another one" };
     const p = placeAt(item.repo, item.slug);
     if (!p) return null;
     const tier = zone.dataset.tier as Tier;
@@ -7498,7 +7498,7 @@ function App() {
       const family = parent ? laneSubtree(items, parent) : [];
       const next = parent ? items[items.findIndex((i) => i.slug === family[family.length - 1]) + 1]?.slug : undefined;
       if (parent && at && at !== item.slug && !family.includes(at) && at !== next)
-        return { kind: "reject", hint: `${nameOf(p)} moves among the lanes of ${parent} only. To draw it somewhere else, use Move under… in its menu.` };
+        return { kind: "reject", hint: `${nameOf(p)} moves among the nests under ${parent} only. To draw it somewhere else, use Move under… in its menu.` };
       const geo = rowGeometry(zone, y, item.slug, "[data-slug], [data-ghost]", (n) => n.dataset.slug ?? n.dataset.ghost!);
       const mine = new Set(sibs.map((i) => i.slug));
       idx = pointerIndex(geo.rows.filter((r) => mine.has(r.slug)), geo.y);
@@ -7572,7 +7572,7 @@ function App() {
         .then((text) => insertReference(path, text))
         .catch(async (e) => {
           const { unsupportedFeature } = await import("./ipcws");
-          fail(unsupportedFeature(e, "dropping a place into the chat") ?? e);
+          fail(unsupportedFeature(e, "dropping a lane into the chat") ?? e);
         });
       return;
     }
@@ -8262,7 +8262,7 @@ function App() {
         const kr = keyRef.current;
         if (!kr.dockOpen && kr.dockEligible && !kr.dockFits) {
           setNotice(kr.navPinned
-            ? "The window is too narrow for the reference panels — widen it, or unpin Places (⌘B)."
+            ? "The window is too narrow for the reference panels — widen it, or unpin Lanes (⌘B)."
             : "The window is too narrow for the reference panels — widen it to show them.");
         }
       } else if (e.metaKey && k === "t") {
@@ -8363,7 +8363,7 @@ function App() {
     else if (id === "release-notes") void showReleaseNotes();
     else if (id === "documentation") {
       if (selected) updatePanels({ dock_tab: "docs", dock_open: true });
-      else setNotice("Open a place to read its documents.");
+      else setNotice("Open a lane to read its documents.");
     }
   };
   useEffect(() => wireMenu("main", (id) => menuActRef.current(id)), []);
@@ -8376,7 +8376,7 @@ function App() {
   // A notification names the place as the nav does: project / place.
   placeLabel.current = (path: string) => {
     const hit = allPlaces.find(({ p }) => p.path === path);
-    return hit ? `${hit.pv.name ?? hit.pv.root.split("/").pop()} / ${hit.p.slug}` : path.split("/").pop() ?? path;
+    return hit ? `${agentName(hit.p)} in ${hit.pv.name ?? hit.pv.root.split("/").pop()} / ${hit.p.slug}` : path.split("/").pop() ?? path;
   };
   const stats = useMemo(() => {
     let live = 0, dirty = 0;
@@ -8929,15 +8929,15 @@ function App() {
     if (!sel || !selected) return more;
     const { repo, slug } = sel;
     const add = (key: string, name: string, go: () => void) => more.push({
-      key: `place-action|${key}`, name, where: nameOf(selected), what: "place action", dot: <span className="status-dot" />, go,
+      key: `place-action|${key}`, name, where: nameOf(selected), what: "lane action", dot: <span className="status-dot" />, go,
     });
-    add("rename", "Rename place…", () => renamePlace(repo, slug));
+    add("rename", "Rename lane…", () => renamePlace(repo, slug));
     add("copy-path", "Copy path", () => copyText(selected.path));
     if (selected.tmux_session.up) add("status", "Status check…", () => openStatus(repo, slug));
-    if (!selected.is_main) add("remove", "Remove worktree…", () => openRemove(repo, slug));
+    if (!selected.is_main) add("remove", "Remove lane…", () => openRemove(repo, slug));
     if (liveHere.length === 1) add("switch-agent", "Switch agent…", () => openSwitch(liveHere[0]));
     if (groupChatOn && shareStart(repo, slug)) add("share", "Share this session…", () => openShareDialog(repo, slug));
-    if (selected.declared?.title) add("clear-name", "Clear place name", () => setTitle(repo, slug, ""));
+    if (selected.declared?.title) add("clear-name", "Clear lane name", () => setTitle(repo, slug, ""));
     return more;
   };
   /** What a chat row's right-click menu acts with: the header's handlers, for a
@@ -9171,7 +9171,7 @@ function App() {
     let said = done;
     if (patch.dock_lower === "terminal") {
       const why = !dockShown ? "when you open the reference panels (⌘J)"
-        : !selected?.tmux_session.up ? "while this place's session is running"
+        : !selected?.tmux_session.up ? "while this lane's session is running"
         : !lowerFits(spaceH) ? "once the window is tall enough"
         : null;
       if (why) said = `Terminal set to sit below the reference panel — it shows there ${why}`;
@@ -9273,7 +9273,7 @@ function App() {
         data-testid={`lane-caret|${it.slug}`}
         data-track="nav.row.lanes"
         aria-expanded={!it.collapsed}
-        title={it.collapsed ? "show its lanes" : "fold its lanes"}
+        title={it.collapsed ? "show its nests" : "fold its nests"}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); toggleLane(repo, it.slug); }}
       >{it.collapsed ? <Icons.ChevronRight size={11} /> : <Icons.ChevronDown size={11} />}</button>
@@ -9292,7 +9292,7 @@ function App() {
       const n = it.hidden.length;
       pill = (
         <span className="lane-pill" data-testid={`lane-pill|${it.slug}`} data-rollup={roll || undefined}
-          title={`${n} lane${n === 1 ? "" : "s"}${parts.length ? ": " + parts.join(", ") : ""}`}>
+          title={`${n} nest${n === 1 ? "" : "s"}${parts.length ? ": " + parts.join(", ") : ""}`}>
           {roll && <span className={"lane-pill-dot " + roll} />}{n}
         </span>
       );
@@ -9314,7 +9314,7 @@ function App() {
         onClick={(e) => { fromRow(e.currentTarget, repo, p.slug); selectPlace(repo, p); hideNav(); }}
         onDoubleClick={() => { enterPlace(repo, p); hideNav(); }}
         onContextMenu={(e) => placeCtx(e, repo, p)}
-        title={other ? `${nameOf(p)} is in ${GROUP_LABEL[other] ?? other}; its lanes here are not` : `${nameOf(p)}: shown for the lanes under it`}
+        title={other ? `${nameOf(p)} is in ${GROUP_LABEL[other] ?? other}; its nests here are not` : `${nameOf(p)}: shown for the nests under it`}
         data-track="nav.row.ghost"
       >
         {b.rails}{b.caret}
@@ -9536,7 +9536,7 @@ function App() {
             {pv.ok ? <span className="pcount">{places.length}</span> : <span className="pgone">repo gone</span>}
             {pv.ok && disk.usage[pv.root] && (() => {
               const own = disk.usage[pv.root].places.reduce((a, x) => a + ownTotal(x.own), 0);
-              return own >= 1e8 ? <span className="nav-disk" title="what this project's places hold on disk (Disk view)">{gb(own)}</span> : null;
+              return own >= 1e8 ? <span className="nav-disk" title="what this project's lanes hold on disk (Disk view)">{gb(own)}</span> : null;
             })()}
             {/* An unreadable .worktrees.toml is a PROJECT-level fact — no row can
                 carry it, and the row glyphs are deliberately frozen at their last
@@ -9595,7 +9595,7 @@ function App() {
                 aria-expanded={ctx?.kind === "sync" && ctx.root === pv.root}
                 onClick={(e) => openSyncPop(e, pv.root)}>⇄</button>
             )}
-            <button className="mini pnew" title="new worktree (⌘N)" data-track="nav.project.new" onClick={() => { setNewFor(newFor === pv.root ? null : pv.root); setNewBase(""); setNewDraft(null); }}><Icons.Plus size={13} /></button>
+            <button className="mini pnew" title="new lane (⌘N)" data-track="nav.project.new" onClick={() => { setNewFor(newFor === pv.root ? null : pv.root); setNewBase(""); setNewDraft(null); }}><Icons.Plus size={13} /></button>
             {inNamed ? (
               <button
                 className="mini quiet-tool"
@@ -9906,7 +9906,7 @@ function App() {
     ...(wsMem.unseen(wsDock) && !memoryVisible ? { memory: "fresh" as const } : {}),
     ...(docStuck !== null && mainDoc?.ws === wsDock ? { [mainDoc.tab]: "waits" as const } : {}),
   } : undefined;
-  const dockWhy = wsDock ? null : !placeDock ? "select a place first" : dockFits ? null : "window too narrow";
+  const dockWhy = wsDock ? null : !placeDock ? "select a lane first" : dockFits ? null : "window too narrow";
   const onDockRailPick = (key: RailTab, on: boolean) => {
     if (wsDock) {
       if (!dockFits) setNotice("Widen the window to show the panel.");
@@ -9980,7 +9980,7 @@ function App() {
   const phoneInBar: RailTab[] = ["files", "terminal"];
   const phoneMoreItems = dockRailItems.filter((d) => !phoneInBar.includes(d.key));
   const phoneTabs: PhoneTab[] = !phone ? [] : [
-    { key: "places", label: "Places", icon: <Icons.ListTree size={20} />, on: navRevealed, run: () => (navRevealed ? hideNav() : revealNav(false)) },
+    { key: "places", label: "Lanes", icon: <Icons.ListTree size={20} />, on: navRevealed, run: () => (navRevealed ? hideNav() : revealNav(false)) },
     { key: "page", label: phonePage, icon: sel ? <Icons.MessageSquare size={20} /> : <Icons.Home />, on: !navRevealed && !dockShown, run: () => { hideNav(); setPhonePanel(null); } },
     ...phoneInBar.map((key) => ({
       key, label: key === "files" ? "Files" : "Terminal", icon: key === "files" ? <Icons.Folder size={20} /> : <Icons.SquareTerminal size={20} />,
@@ -10049,10 +10049,10 @@ function App() {
         <button
           className={"rail-icon" + (fit.navShown || navRevealed ? " active" : " remembered")}
           title={
-            narrowWin ? (navRevealed ? "Hide Places" : "Show Places")
-              : settings.nav_pinned ? "Places — pinned; click to unpin (⌘B)"
-              : navRevealed ? "Places — showing; click to pin (⌘B)"
-                : "Places — hidden; click to pin (⌘B)"
+            narrowWin ? (navRevealed ? "Hide lanes" : "Show lanes")
+              : settings.nav_pinned ? "Lanes — pinned; click to unpin (⌘B)"
+              : navRevealed ? "Lanes — showing; click to pin (⌘B)"
+                : "Lanes — hidden; click to pin (⌘B)"
           }
           data-testid="places-rail"
           onClick={() => { if (!narrowWin) setNavPinned(!settings.nav_pinned); else if (navRevealed) hideNav(); else revealNav(false); }}
@@ -10338,10 +10338,10 @@ function App() {
                       the same buttons, the same place on screen. */}
                   <div className="navhist-home">{navButtons}</div>
                   <div className="home-hero">
-                    <img className="home-logo" src={logoUrl} alt="worktrees logo" />
+                    <img className="home-logo" src={logoUrl} alt="Riverpup logo, a river otter pup peeking over a wave" />
                     <div className="home-id">
-                      <h1>worktrees</h1>
-                      <div className="home-tag">a place for every work stream</div>
+                      <h1>Riverpup</h1>
+                      <div className="home-tag">A lane for every work stream.</div>
                     </div>
                   </div>
                   {/* The two moments a workspace starts from: a new user makes a
@@ -10372,7 +10372,7 @@ function App() {
                   <LeftOffHome on={leftOffOn} select={selectSlug} open={openRecap}>
                   <div className="resume-h">RESUME WHERE YOU LEFT OFF</div>
                   <div className="resume">
-                    {resume.length === 0 && <div className="empty small">No places yet — open a project to start.</div>}
+                    {resume.length === 0 && <div className="empty small">No lanes yet. Open a project to start.</div>}
                     {resume.map(({ pv, p }) => (
                       <div className="resume-row" data-track="home.resume" key={pv.root + p.slug} onClick={() => enterPlace(pv.root, p)} onContextMenu={(e) => placeCtx(e, pv.root, p)}>
                         <span className={"status-dot" + dotClass(p)} style={dotStyle(p)} title={dotTitle(p)} />
@@ -10611,7 +10611,7 @@ function App() {
           )}
           {!err && !notice && !linkSay && planHint && (
             <div className="err err-float notice plan-hint" data-testid="plan-hint">
-              <span>{planHint.name} uses worktrees planning — turn it on for this project?</span>
+              <span>{planHint.name} uses Riverpup planning — turn it on for this project?</span>
               <button className="ctrl sm" data-testid="plan-hint-on" onClick={async () => {
                 const h = planHint;
                 setPlanHint(null);
@@ -10976,7 +10976,7 @@ function App() {
           <button className="pop-item" onClick={() => { if (ctxCard.current !== undefined) fromWs(ctx.repo, ctxPlace.slug, ctxCard.current); enterPlace(ctx.repo, ctxPlace); }}>Enter <Icons.ChevronRight size={12} /></button>
           {canPopOut && (
             <button className="pop-item" data-testid="ctx-pop-out" data-track="nav.row.pop_out"
-              title="Open this place in a window of its own"
+              title="Open this lane in a window of its own"
               onClick={() => popOut(ctx.repo, ctxPlace.slug)}>{poppedKeys.has(placePaneKey(ctx.repo, ctxPlace.slug)) ? "Show its window" : "Pop out"}</button>
           )}
           <button className="pop-item" data-testid="ctx-rename" data-track="nav.row.rename"
@@ -11075,7 +11075,7 @@ function App() {
               })()}
               <div className="ctx-sep" />
               {ctxPlace.branch && (
-                <button className="pop-item" onClick={() => newFromBranch(ctx.repo, ctxPlace.branch!)}>New worktree off {ctxPlace.branch}…</button>
+                <button className="pop-item" onClick={() => newFromBranch(ctx.repo, ctxPlace.branch!)}>New lane off {ctxPlace.branch}…</button>
               )}
             </>
           )}
@@ -11104,7 +11104,7 @@ function App() {
               <div className="ctx-sep" />
               <button className="pop-item danger" data-testid="ctx-remove" data-track="ctx-remove"
                 onClick={() => openRemove(ctx.repo, ctxPlace.slug)}>
-                Remove worktree…
+                Remove lane…
               </button>
             </>
           )}
@@ -11143,7 +11143,7 @@ function App() {
         return (
           <CtxMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
             <div className="pop-hint">{basename(ctx.root)}</div>
-            {pv && <button className="pop-item" onClick={() => { closeCtx(); openNewForm(ctx.root, ""); }}>New worktree…</button>}
+            {pv && <button className="pop-item" onClick={() => { closeCtx(); openNewForm(ctx.root, ""); }}>New lane…</button>}
             {main && <button className="pop-item" onClick={() => enterPlace(ctx.root, main)}>Enter main ▸</button>}
             {pv?.ok && <button className="pop-item" data-testid="proj-disk" onClick={() => openDisk({ kind: "project", root: ctx.root })}>Disk usage</button>}
             {pv?.ok && (
@@ -11334,7 +11334,7 @@ function App() {
             <button
               className={"pop-item danger" + (armed ? " armed" : "")}
               data-testid="ws-remove" data-track="nav.workspace.remove"
-              title="removes the workspace only — its projects, places and branches stay"
+              title="removes the workspace only — its projects, lanes and branches stay"
               onClick={() => wsRemove(w.id)}
             >{armed ? "Confirm remove?" : "Remove workspace"}</button>
           </CtxMenu>

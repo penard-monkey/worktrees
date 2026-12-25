@@ -342,14 +342,14 @@ pub fn set_permissions_override(p: Option<Permissions>) {
     *PERMISSIONS_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = p;
 }
 
-/// host policy > `$WORKTREES_CODEX_PERMISSIONS` > `codex_permissions` user
+/// host policy > `$RIVERPUP_CODEX_PERMISSIONS` > `codex_permissions` user
 /// config > auto-review. An unknown value falls through rather than failing a
 /// launch.
 pub fn permissions() -> Permissions {
     if let Some(p) = *PERMISSIONS_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) {
         return p;
     }
-    let env = std::env::var("WORKTREES_CODEX_PERMISSIONS").ok();
+    let env = crate::envname::var("RIVERPUP_CODEX_PERMISSIONS").ok();
     let cfg = crate::config::user_cfg("codex_permissions");
     permissions_from(env.as_deref(), cfg.as_deref())
 }
@@ -361,7 +361,7 @@ pub fn permissions_from(env: Option<&str>, cfg: Option<&str>) -> Permissions {
 }
 
 /// The variable `permissions()` reads below host policy.
-pub const PERMISSIONS_ENV: &str = "WORKTREES_CODEX_PERMISSIONS";
+pub const PERMISSIONS_ENV: &str = "RIVERPUP_CODEX_PERMISSIONS";
 
 /// `permissions()`, and what decided it: host policy > env > user config >
 /// the default — the same order, so a host value set from Settings outranks
@@ -725,7 +725,7 @@ mod tests {
     #[test]
     fn origin_agrees_with_permissions() {
         use crate::config::{EnvVar, Source};
-        let ev = |v: &str| Some(EnvVar { name: PERMISSIONS_ENV, value: v.into() });
+        let ev = |v: &str| Some(EnvVar { name: PERMISSIONS_ENV.into(), value: v.into() });
         for (host, env, cfg) in [
             (None, None, None),
             (None, ev("full"), None),

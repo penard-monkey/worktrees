@@ -103,7 +103,7 @@ pub fn words(o: &Offer) -> Vec<String> {
     let has = |c| o.grant.allows(c);
     let mut out = Vec::new();
     if has(Capability::Read) {
-        out.push("See your projects, places, chats, ideas and plans, and read files in them".into());
+        out.push("See your projects, lanes, chats, ideas and plans, and read files in them".into());
     }
     if has(Capability::Write) {
         out.push("Organize them: notes, labels, workspaces, ideas and plans".into());
@@ -115,7 +115,7 @@ pub fn words(o: &Offer) -> Vec<String> {
         out.push("Answer agents' questions and permission prompts for you".into());
     }
     if o.removes {
-        out.push("Ask to remove worktrees, ideas and workspaces. You say yes in Worktrees each time, except for a lane whose pull request merged".into());
+        out.push("Ask to remove lanes, ideas and workspaces. You say yes in Riverpup each time, except for a lane whose pull request merged".into());
     }
     out.push(match &o.grant.projects {
         worktrees_core::authz::Projects::All => "In every project, and those you add later".into(),
@@ -131,10 +131,10 @@ fn approve_page(ask: &str, local: bool) -> String {
     let whither = if local {
         "<p class=\"warn\">The answer goes to a program on the device you are using now, not to claude.ai. Go on only if you just started this from Claude Code on this device. Never paste the address you land on anywhere.</p>"
     } else {
-        "<p>Then Claude asks you for a six-digit code. Worktrees shows it on your computer, in the same place. Until you give it to Claude, the app can do nothing.</p>"
+        "<p>Then Claude asks you for a six-digit code. Riverpup shows it on your computer, in the same place. Until you give it to Claude, the app can do nothing.</p>"
     };
     format!(
-        "<h1>Approve an app for this computer</h1><p>Its name and what it may do are in Worktrees on your computer: Settings → Remote → Remote MCP. Read them there first.</p>{whither}\
+        "<h1>Approve an app for this computer</h1><p>Its name and what it may do are in Riverpup on your computer: Settings → Remote → Remote MCP. Read them there first.</p>{whither}\
          <p class=\"dim\">Go on only if you started this yourself, in your own Claude account. A link somebody sent you would let them in instead.</p>\
          <button id=\"go\" type=\"button\" data-ask=\"{}\">Approve with a passkey</button><p id=\"said\" role=\"status\"></p><script src=\"/oauth/approve.js\"></script>",
         esc(ask),

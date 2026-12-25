@@ -666,7 +666,7 @@ extern "C" fn on_sigint(_: libc::c_int) {
 /// register the result as a project, as the app's "Clone from URL…" does.
 /// Runs ahead of the git guard: there is no repository to stand in yet.
 pub fn cmd_clone(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
-    const USAGE: &str = "usage: worktrees clone <url> [--into <dir>] [--name <folder>]";
+    const USAGE: &str = "usage: riverpup clone <url> [--into <dir>] [--name <folder>]";
     let mut url: Option<&str> = None;
     let mut into: Option<String> = None;
     let mut name: Option<String> = None;

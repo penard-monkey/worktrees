@@ -24,7 +24,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 import fs from "node:fs";
 const BASE = process.env.SLOTS_MOCK_URL ?? "http://localhost:1473";
 const SHOTS = process.env.SLOTS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 const SECTION = "[data-testid=slots-settings]";
 
 let failed = 0;

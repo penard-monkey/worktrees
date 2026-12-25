@@ -90,9 +90,9 @@ pub fn parse_key(key: &str) -> Result<Key<'_>, String> {
         return Err("not a pane key".into());
     }
     if let Some(rest) = key.strip_prefix("place:") {
-        let (repo, slug) = rest.rsplit_once('/').ok_or("not a place key")?;
+        let (repo, slug) = rest.rsplit_once('/').ok_or("not a lane key")?;
         if !repo.starts_with('/') || slug.is_empty() {
-            return Err("not a place key".into());
+            return Err("not a lane key".into());
         }
         return Ok(Key::Place { repo, slug });
     }
@@ -108,7 +108,7 @@ pub fn parse_key(key: &str) -> Result<Key<'_>, String> {
     if let Some(id) = key.strip_prefix("ws:") {
         return if id_ok(id) { Ok(Key::Ws { id }) } else { Err("not a workspace key".into()) };
     }
-    Err("only a place, a workspace chat or an idea can pop out here".into())
+    Err("only a lane, a workspace chat or an idea can pop out here".into())
 }
 
 /// A key a window may pop out: a place, a workspace chat or an idea, not a
@@ -204,7 +204,7 @@ pub fn title_of(key: &str, given: Option<&str>) -> String {
         }
         Ok(Key::WsChat { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Workspace chat".into()),
         Ok(Key::Idea { .. }) => given.filter(|t| !t.is_empty()).unwrap_or_else(|| "Idea".into()),
-        Ok(Key::Ws { .. }) | Err(_) => "worktrees".into(),
+        Ok(Key::Ws { .. }) | Err(_) => "Riverpup".into(),
     }
 }
 
@@ -487,7 +487,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, key: &str, title: Option<&str>) -> R
     // Its own frame and full screen, else the last of its kind (§4.10), when
     // Restore window is on; with nothing to restore, beside main, cascaded past
     // the ones already open.
-    let placed = match app.path().app_config_dir() {
+    let placed = match crate::config_dir(app) {
         Ok(dir) => {
             let held: Vec<Frame> = windows().keys().filter(|l| **l != label).filter_map(|l| app.get_webview_window(l)).filter_map(|o| winstate::frame_of(&o)).collect();
             winstate::attach_pane(&w, &dir, winstate::enabled_in(&dir), MIN, &slot_of(key), &last_of(key), &held)
@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn a_title_is_the_slug_and_its_project() {
         assert_eq!(title_of("place:/Users/me/worktrees/release-order", Some("ignored")), "release-order · worktrees");
-        assert_eq!(title_of("nonsense", Some("x")), "worktrees");
+        assert_eq!(title_of("nonsense", Some("x")), "Riverpup");
         // A chat's title is main's, taken as text.
         assert_eq!(title_of("wschat:w/c", Some("  Release order · Q4\u{7}\n ")), "Release order · Q4");
         assert_eq!(title_of("wschat:w/c", Some(" \n")), "Workspace chat");

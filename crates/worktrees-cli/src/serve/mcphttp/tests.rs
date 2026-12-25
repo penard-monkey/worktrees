@@ -223,7 +223,7 @@ fn the_list_follows_the_grant_and_a_grant_is_never_more_than_read_and_write() {
     assert_eq!(g.tool(&reads, "set_note", json!({ "place": "alpha:lane", "note": "x" })), Err("no such tool".into()));
     assert!(!store::read_lenient(&g.alpha).places.contains_key("lane"));
     let v = g.rpc(&reads, "initialize", json!({ "protocolVersion": "2025-06-18" }));
-    assert_eq!((&v["result"]["protocolVersion"], &v["result"]["serverInfo"]["name"]), (&json!("2025-06-18"), &json!("worktrees")));
+    assert_eq!((&v["result"]["protocolVersion"], &v["result"]["serverInfo"]["name"]), (&json!("2025-06-18"), &json!("riverpup")));
     assert_eq!(g.rpc(&reads, "resources/list", json!({}))["error"]["code"], json!(-32601));
 }
 
@@ -757,10 +757,10 @@ fn in_child(name: &str) -> Option<String> {
         .env("XDG_STATE_HOME", home.join("state"))
         .env("TMUX_TMPDIR", &sockets)
         .env("SHELL", "/bin/sh")
-        .env("WORKTREES_LAUNCH_WAIT_MS", "0")
+        .env("RIVERPUP_LAUNCH_WAIT_MS", "0")
         .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
         .env_remove("TMUX")
-        .env_remove("WORKTREES_AI_CMD")
+        .env_remove("WORKTREES_AI_CMD").env_remove("RIVERPUP_AI_CMD")
         .env_remove("CLAUDE_CONFIG_DIR")
         .output()
         .unwrap();
@@ -864,7 +864,7 @@ fn a_client_runs_a_place_from_its_brief_to_its_removal() {
     let v = look();
     assert_eq!((&v["removed"], &v["waiting"], copies()), (&json!(true), &json!(false), 1), "{v}");
     assert!(v["ignored_files_deleted"].as_str().unwrap().contains(".env"));
-    let at = cache.join(v["planning_kept_at"].as_str().unwrap().strip_prefix("~/.cache/worktrees/").unwrap());
+    let at = cache.join(v["planning_kept_at"].as_str().unwrap().strip_prefix("~/.cache/riverpup/").unwrap());
     assert!(std::fs::read_to_string(at.join("brief.md")).unwrap().contains("Another.") && at.join("old-briefs").is_dir(), "{v}");
     git(Path::new(&g.alpha), &["rev-parse", "-q", "--verify", "refs/heads/other"]);
     assert_eq!(removal_events(&g), ["removal_asked", "removal_approved"]);

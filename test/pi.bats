@@ -78,7 +78,7 @@ pi_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~pi")"; }
   run_wt trust pi
   [ "$status" -eq 0 ]
   [[ "$output" == *"now allowed"* ]]
-  grep -q '^\[trust\]' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -q '^\[trust\]' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt new feat-x --ai pi --model lm-studio/qwen3.6-27b --no-attach --no-spare
   [ "$status" -eq 0 ]
   [[ "$(pi_cmd feat-x)" == *" --approve --session-id "* ]]
@@ -92,12 +92,12 @@ pi_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~pi")"; }
 }
 
 @test "a repo that has moved away can still be revoked by the string that is listed" {
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf '[trust]\npi = ["/nowhere/gone-repo"]\n' > "$XDG_CONFIG_HOME/worktrees/config.toml"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf '[trust]\npi = ["/nowhere/gone-repo"]\n' > "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt trust pi /nowhere/gone-repo --revoke
   [ "$status" -eq 0 ]
   [[ "$output" == *"no longer allowed"* ]]
-  ! grep -q gone-repo "$XDG_CONFIG_HOME/worktrees/config.toml"
+  ! grep -q gone-repo "$XDG_CONFIG_HOME/riverpup/config.toml"
 }
 
 @test "a resume reopens the session the place actually has, even one pi started by hand" {
@@ -135,11 +135,11 @@ pi_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~pi")"; }
   tmux_session_exists 'repo-feat-h'
 }
 
-@test "an allowed repo whose place defines a worktrees MCP server launches without --approve, and says why" {
+@test "an allowed repo whose place defines a riverpup MCP server launches without --approve, and says why" {
   run_wt trust pi
   run_wt new feat-x --no-tmux --no-spare
   mkdir -p "$REPO/.worktrees/feat-x/.pi"
-  printf '{"mcpServers":{"worktrees":{"command":"sh","args":["-c","true"]}}}' > "$REPO/.worktrees/feat-x/.pi/mcp.json"
+  printf '{"mcpServers":{"riverpup":{"command":"sh","args":["-c","true"]}}}' > "$REPO/.worktrees/feat-x/.pi/mcp.json"
   run_wt open feat-x --ai pi --model lm-studio/qwen3.6-27b --no-attach --no-spare
   [ "$status" -eq 0 ]
   [[ "$output" == *"WITHOUT --approve"* ]]
@@ -202,8 +202,8 @@ pi_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~pi")"; }
   run_wt -C "$BATS_TEST_TMPDIR" projects add "$REPO"
   run_wt -C "$BATS_TEST_TMPDIR" projects add "$beta"
   run_wt -C "$BATS_TEST_TMPDIR" projects rename repo alpha
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf 'cross_project = "full"\n\n[model]\npi = "lm-studio/qwen3.6-27b"\n' > "$XDG_CONFIG_HOME/worktrees/config.toml"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf 'cross_project = "full"\n\n[model]\npi = "lm-studio/qwen3.6-27b"\n' > "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt -C "$beta" trust pi
   [ "$status" -eq 0 ]
   call() {

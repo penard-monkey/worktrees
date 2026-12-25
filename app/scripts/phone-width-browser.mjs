@@ -6,8 +6,8 @@
 //     PHONE_MOCK_URL=http://localhost:1486 node app/scripts/phone-width-browser.mjs
 //
 // What it holds:
-//   - pinned Places takes no column (the chat was 82px wide beside it); the
-//     bar's Places shows and hides it, a tap in it does not make it go, and
+//   - pinned lanes takes no column (the chat was 82px wide beside it); the
+//     bar's Lanes shows and hides it, a tap in it does not make it go, and
 //     opening a lane does; the stored `nav_pinned` is not rewritten;
 //   - Home's buttons are all on screen;
 //   - an idea opened from the drawer is not left under it;
@@ -51,7 +51,7 @@ const toLane = async (page) => {
 
 {
   const page = await open("turns=tools&agentprompt=off");
-  ok(!await navUp(page) && await width(page, ".space") > 300, `pinned Places leaves the page its width (${await width(page, ".space")}px)`);
+  ok(!await navUp(page) && await width(page, ".space") > 300, `pinned lanes leaves the page its width (${await width(page, ".space")}px)`);
   const home = await page.locator(".home-scroll").evaluate((b) => {
     const edge = b.getBoundingClientRect().left + b.clientWidth;
     const all = [...b.querySelectorAll("button")].filter((e) => e.offsetParent);
@@ -61,12 +61,12 @@ const toLane = async (page) => {
   await shot(page, "home");
   await page.tap("[data-testid=phone-tab-places]");
   await page.waitForTimeout(700);
-  ok(await navUp(page), "a tap on Places in the bar shows it, and it stays");
+  ok(await navUp(page), "a tap on Lanes in the bar shows them, and it stays");
   await shot(page, "places");
   await page.tap("[data-testid=phone-tab-places]");
   await page.waitForTimeout(300);
   ok(!await navUp(page), "a second tap hides it");
-  await step("a lane opens and Places goes", async () => { await toLane(page); return !await navUp(page) && await width(page, "[data-testid=chat]") > 300; });
+  await step("a lane opens and the list goes", async () => { await toLane(page); return !await navUp(page) && await width(page, "[data-testid=chat]") > 300; });
   await shot(page, "chat");
   ok((await small(page)).length === 0, `no field on screen is under 16px ${JSON.stringify(await small(page))}`);
   await step("a message is typed and sent", async () => {
@@ -90,8 +90,8 @@ for (const wait of [0, 800]) {
   await page.goto(`${BASE}/?agentprompt=off`);
   await page.waitForSelector("[data-track=places], .rail", { state: "attached" });
   await page.waitForTimeout(900);
-  const places = page.getByRole("button", { name: /(Show|Hide) Places/ }).first();
-  await step(`a mouse in a narrow window: a click on Places ${wait} ms after reaching it shows the list, a second hides it`, async () => {
+  const places = page.getByRole("button", { name: /(Show|Hide) lanes/ }).first();
+  await step(`a mouse in a narrow window: a click on Lanes ${wait} ms after reaching it shows the list, a second hides it`, async () => {
     if (await navUp(page)) return false;
     await places.hover(); await page.waitForTimeout(wait);
     await places.click(); await page.waitForTimeout(500);
@@ -197,7 +197,7 @@ for (const phone of [true, false]) {
 }
 {
   const page = await open("turns=tools", false);
-  ok(await navUp(page) && await page.locator(".nav.overlay").count() === 0, "desktop: pinned Places keeps its column");
+  ok(await navUp(page) && await page.locator(".nav.overlay").count() === 0, "desktop: pinned lanes keeps its column");
   await page.context().close();
 }
 await browser.close();

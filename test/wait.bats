@@ -30,7 +30,7 @@ setup() {
   run_wt wait
   [ "$status" -eq 2 ]
   grep -qF "needs a <slug>" <<<"$output"
-  grep -qF "usage: worktrees wait <slug> [--until idle|message] [--timeout <secs>]" <<<"$output"
+  grep -qF "usage: riverpup wait <slug> [--until idle|message] [--timeout <secs>]" <<<"$output"
   run_wt wait feat-x --until soon
   [ "$status" -eq 2 ]
   grep -qF "idle or message" <<<"$output"
@@ -42,32 +42,32 @@ setup() {
   grep -qF "unknown flag --follow" <<<"$output"
   run_wt wait a b
   [ "$status" -eq 2 ]
-  grep -qF "one place at a time" <<<"$output"
+  grep -qF "one lane at a time" <<<"$output"
 }
 
 @test "wait: the help lists it with its exit codes" {
   run_wt --help
   [ "$status" -eq 0 ]
-  grep -qF "worktrees wait <name> [--until idle|message] [--timeout <secs>]" <<<"$output"
+  grep -qF "riverpup wait <name> [--until idle|message] [--timeout <secs>]" <<<"$output"
   grep -qF "Exit 0 met, 75 timeout, 2 refused" <<<"$output"
 }
 
 @test "wait: an unknown place is refused (exit 2), as is another project's while reach is off" {
   run_wt wait ghost --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "no such place: ghost" <<<"$output"
+  grep -qF "no such lane: ghost" <<<"$output"
   run_wt wait ghost --until message --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "no such place: ghost" <<<"$output"
+  grep -qF "no such lane: ghost" <<<"$output"
   run_wt wait alpha:lane --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "names a place in another project" <<<"$output"
+  grep -qF "names a lane in another project" <<<"$output"
 }
 
 @test "wait: its own place is refused for idle" {
   run_wt wait '(main)' --timeout 0
   [ "$status" -eq 2 ]
-  grep -qF "(main) is your own place" <<<"$output"
+  grep -qF "(main) is your own lane" <<<"$output"
 }
 
 @test "wait: a place with no agent is idle at once (exit 0, one line)" {

@@ -195,9 +195,9 @@ make_hub_copy() {        # $1 = name, $2 = the native root on the other Mac
   [[ "$output" == *"no rebuild registered"* ]]
 
   # …and now the user's own config, which IS argv (same tier as ai_cmd).
-  mkdir -p "$HOME/.config/worktrees"
+  mkdir -p "$HOME/.config/riverpup"
   printf '[sync.projects.%s]\ninstall = "touch marker"\n' "$NAME" \
-    > "$HOME/.config/worktrees/config.toml"
+    > "$HOME/.config/riverpup/config.toml"
   run_wt sync pull --yes --install --hub "$HUB"
   [ "$status" -eq 0 ]
   [ -f "$REPO/marker" ]
@@ -566,7 +566,7 @@ EOF
   run_wt sync hubs --choose home
   [ "$status" -eq 0 ]
   grep -qF "chosen: smb://nas/home" <<<"$output"
-  grep -qF '"chosen": [' "$HOME/.config/worktrees/sync-hubs.json"
+  grep -qF '"chosen": [' "$HOME/.config/riverpup/sync-hubs.json"
   run_wt sync push --yes
   [ "$status" -eq 0 ]
   grep -qF -- " $REPO/ $HUB/$NAME/$NAME/" "$RSYNC_LOG"

@@ -358,9 +358,9 @@ fn a_proven_host_of_another_release_on_a_protocol_this_client_speaks_is_driven()
 #[test]
 fn a_host_on_an_incompatible_protocol_is_sent_nothing_and_says_which_side_to_update() {
     for (how, want) in [
-        (Host::PreProtocol, "Update Worktrees on Studio"),
-        (Host::NoProto, "Update Worktrees on Studio"),
-        (Host::BelowFloor, "Update Worktrees on Studio"),
+        (Host::PreProtocol, "Update Riverpup on Studio"),
+        (Host::NoProto, "Update Riverpup on Studio"),
+        (Host::BelowFloor, "Update Riverpup on Studio"),
         (Host::NewMinimum, "Update the app"),
         (Host::RefusesClient, "Update the app"),
     ] {

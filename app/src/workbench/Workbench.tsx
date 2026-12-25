@@ -208,7 +208,7 @@ export type WorkbenchProps = {
   merged: boolean;
   dockRailItems: DockRailItem[];
   dockLower: "terminal" | null;
-  dockWhy: "select a place first" | "window too narrow" | null;
+  dockWhy: "select a lane first" | "window too narrow" | null;
   railMarks: Partial<Record<RailTab, "fresh" | "waits">> | undefined;
   onDockRailPick: (key: RailTab, on: boolean) => void;
   offers: Offer[];
@@ -450,7 +450,7 @@ export function Workbench({
                     <b
                       className="slug"
                       data-track="topbar.name"
-                      title={selected.declared?.title ? "Double-click to rename" : "Double-click to name this place"}
+                      title={selected.declared?.title ? "Double-click to rename" : "Double-click to name this lane"}
                       onDoubleClick={() => setRenaming(true)}
                     >
                       {selected.is_main ? "◆ " : ""}{nameOf(selected)}
@@ -681,7 +681,7 @@ export function Workbench({
                           onClick={() => openStatus(sel.repo, sel.slug)}>Status check…</button>
                       )}
                       <button className="pop-item" onClick={() => { closeMenu(); setRenaming(true); }}>
-                        {selected.declared?.title ? "Rename…" : "Name this place…"}
+                        {selected.declared?.title ? "Rename…" : "Name this lane…"}
                       </button>
                       {selected.declared?.title && (
                         <button className="pop-item" onClick={() => { closeMenu(); setTitle(sel.repo, sel.slug, ""); }}>
@@ -691,7 +691,7 @@ export function Workbench({
                       <button className="pop-item" onClick={() => copyText(selected.path)}>Copy path</button>
                       {!selected.is_main && (
                         <button className="pop-item danger" data-testid="topbar-remove" onClick={removeSelected}>
-                          Remove worktree…
+                          Remove lane…
                         </button>
                       )}
                     </div>
@@ -722,7 +722,7 @@ export function Workbench({
               <>
                 {liveHere.length === 0 && linkNote}
                 {liveHere.length === 0 && !selected.tmux_session.up && (
-                  <div className="agent-actions" aria-label="Agents in this place">
+                  <div className="agent-actions" aria-label="Agents in this lane">
                     {HARNESSES.map((provider) => (
                       <button key={provider} className="ctrl sm" onClick={() => requestOpenAgent(provider)}>
                         Open {HARNESS_LABEL[provider]}
@@ -1000,7 +1000,7 @@ export function Workbench({
                   <button
                     className="ctrl sm icon-only"
                     aria-label="Refresh the documentation index"
-                    title="Re-walk this place for documents"
+                    title="Re-walk this lane for documents"
                     data-track="docs.refresh"
                     onClick={reloadFiles}
                   >
@@ -1040,7 +1040,7 @@ export function Workbench({
                         data-track="dock.plan.ask_main"
                         disabled={!mainSession || askingMain}
                         title={mainSession && mainHarness
-                          ? `Put a fixed prompt at (main)'s ${HARNESS_LABEL[mainHarness]} prompt asking it to review this place's progress and update its brief and plan. Switches to (main); nothing is sent until you press Enter there.`
+                          ? `Put a fixed prompt at (main)'s ${HARNESS_LABEL[mainHarness]} prompt asking it to review this lane's progress and update its brief and plan. Switches to (main); nothing is sent until you press Enter there.`
                           : mainOfSel.tmux_session.up
                             ? "(main)'s session is up but no agent is running in it — start an agent session in (main) first"
                             : "(main) has no session — open it first"}
@@ -1063,7 +1063,7 @@ export function Workbench({
                     <button
                       className="ctrl sm icon-only"
                       aria-label="Refresh the plan"
-                      title="Re-read this place's plan"
+                      title="Re-read this lane's plan"
                       data-track="dock.plan.refresh"
                       onClick={reloadFiles}
                     >

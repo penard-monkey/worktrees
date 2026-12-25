@@ -37,7 +37,7 @@ const ANSWERS_MAX: usize = 50;
 /// The event the app reads the state again at: no payload.
 pub const EVENT: &str = "remote_mcp:changed";
 
-const SAY_WAITS: &str = "Nothing is removed yet. Worktrees is asking the user, who decides on their computer: Settings → Remote → Remote MCP. Tell them, and look later with removal_status.";
+const SAY_WAITS: &str = "Nothing is removed yet. Riverpup is asking the user, who decides on their computer: Settings → Remote → Remote MCP. Tell them, and look later with removal_status.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum What {
@@ -113,7 +113,7 @@ pub struct Removals {
 pub(super) type Meanwhile = Box<dyn FnOnce(&Host) + Send>;
 
 const OFF: &str = "nothing was removed: Remote MCP was turned off";
-const KEPT: &str = "The user chose to keep it. Nothing was removed: do not ask again unless they tell you to. They can remove it themselves in Worktrees.";
+const KEPT: &str = "The user chose to keep it. Nothing was removed: do not ask again unless they tell you to. They can remove it themselves in Riverpup.";
 
 fn digest(state: &Value) -> String {
     super::book::hash(&state.to_string())[..16].to_string()
@@ -185,12 +185,12 @@ impl Host {
         if let What::Place(address) = &what {
             let at = Reach::of(self, s).place(address)?;
             if at.is_main() {
-                return Err("(main) is the project itself, not a place to remove".into());
+                return Err("(main) is the project itself, not a lane to remove".into());
             }
             match autoclean::dirty_files(at.dir()) {
                 Some(0) => {}
-                Some(_) => return Err("nothing was removed: the place has uncommitted changes. Its agent can commit them, or the user can remove it in the app".into()),
-                None => return Err("nothing was removed: git could not say whether the place has uncommitted changes".into()),
+                Some(_) => return Err("nothing was removed: the lane has uncommitted changes. Its agent can commit them, or the user can remove it in the app".into()),
+                None => return Err("nothing was removed: git could not say whether the lane has uncommitted changes".into()),
             }
             tools::all_held(at.dir())?;
             lane = Some(at);
@@ -349,11 +349,11 @@ impl Host {
             if !yes {
                 self.keep(&r);
                 self.note_removal(&r, "removal_failed", json!({ "why": "it stopped partway" }));
-                return Err("Nothing was removed, and it is kept, but something went wrong. Worktrees' log says what".into());
+                return Err("Nothing was removed, and it is kept, but something went wrong. Riverpup's log says what".into());
             }
             self.settle(id, Stage::Over(json!({ "request": r.id, "removed": null, "waiting": false, "say": "The user said yes, and it stopped partway: it may be gone or still there. Look before you ask again." })));
             self.note_removal(&r, "removal_failed", json!({ "why": "it stopped partway" }));
-            Err("it stopped partway, and may be gone or still there. Worktrees' log says why".into())
+            Err("it stopped partway, and may be gone or still there. Riverpup's log says why".into())
         })
     }
 

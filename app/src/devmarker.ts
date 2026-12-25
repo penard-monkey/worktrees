@@ -16,7 +16,7 @@ export type DevMarker = {
   version: string;
   ident: string;
   tmux: string;
-  /** Run as the real app on purpose (`WORKTREES_DEV_ALLOW_REAL=1`). */
+  /** Run as the real app on purpose (`RIVERPUP_DEV_ALLOW_REAL=1`). */
   allow_real: boolean;
 };
 

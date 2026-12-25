@@ -88,7 +88,7 @@ export function EditorHost(props: {
         <p className="ix-editor-wait" role="alert" data-testid="ideas-editor-error">
           {/* No Try again: WebKit keeps a module that failed to load as failed
               for the page's life (measured on a build, documents-browser.mjs). */}
-          The editor could not be loaded: {error}. Read still works. Quit Worktrees and open it again to edit.
+          The editor could not be loaded: {error}. Read still works. Quit Riverpup and open it again to edit.
         </p>
       )}
     </div>

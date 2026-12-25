@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 
 /// Moves the folder that holds every workspace's folder, for a test or a
 /// sandbox. Never `XDG_DATA_HOME` (AGENTS.md: Claude's install lives there).
-pub const OVERRIDE_ENV: &str = "WORKTREES_WORKSPACES_DIR";
+pub const OVERRIDE_ENV: &str = "RIVERPUP_WORKSPACES_DIR";
 
 /// The folder that holds every workspace's folder: [`OVERRIDE_ENV`] when it
 /// is set and not empty, else [`default_root`].
 pub fn root() -> PathBuf {
-    match std::env::var_os(OVERRIDE_ENV).filter(|v| !v.is_empty()) {
+    match crate::envname::var_os(OVERRIDE_ENV).filter(|v| !v.is_empty()) {
         Some(v) => PathBuf::from(v),
         None => default_root(),
     }
@@ -30,11 +30,7 @@ pub fn root() -> PathBuf {
 
 /// `$XDG_DATA_HOME/worktrees/workspaces` (`~/.local/share/worktrees/workspaces`).
 pub fn default_root() -> PathBuf {
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.local/share", std::env::var("HOME").unwrap_or_default()));
-    PathBuf::from(base).join("worktrees").join("workspaces")
+    crate::userdirs::data_root().join("workspaces")
 }
 
 /// Refuse a write under the user's real folder when this process runs an

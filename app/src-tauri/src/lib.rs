@@ -57,7 +57,7 @@ const APP_IDENT: &str = worktrees_api::hostenv::APP_IDENT;
 
 /// The identifier this PROCESS is actually running as, which is not always
 /// `APP_IDENT`: `sandbox.sh --app` passes
-/// `--config '{"identifier":"net.casadelvalle.worktrees.sbx"}'`, and while the
+/// `--config '{"identifier":"com.riverpup.desktop.sbx"}'`, and while the
 /// log read a `const` instead, every sandbox wrote into the REAL app's log —
 /// the gap AGENTS.md records under `sandbox.sh`. Resolved once at startup from
 /// the live config. A `OnceLock` and not a parameter because the panic hook
@@ -66,6 +66,16 @@ static IDENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn ident() -> &'static str {
     IDENT.get().map(String::as_str).unwrap_or(APP_IDENT)
+}
+
+/// The app's config dir. Tauri names it by the identifier alone; the real
+/// app's may still be under the one before Riverpup's, when the move failed
+/// (`hostenv::default_config_dir`), and serve is told whichever this answers.
+pub(crate) fn config_dir<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    if ident() == APP_IDENT {
+        return Ok(worktrees_api::hostenv::default_config_dir());
+    }
+    app.path().app_config_dir().map_err(|e| e.to_string())
 }
 
 fn log_dir() -> PathBuf {
@@ -199,6 +209,11 @@ async fn install_app_version(app: AppHandle, tag: String, step: Option<String>) 
     if want == env!("CARGO_PKG_VERSION") {
         return Err(format!("already running {tag}"));
     }
+    // Before anything is downloaded or the CLI moves: dpkg refuses the old
+    // package beside Riverpup's, which conflicts with it (measured).
+    if worktrees_api::status::before_riverpup(&tag) && app_build().await.install == "deb" {
+        return Err(format!("{tag} is a Worktrees release, and a .deb cannot be replaced by an older name's from inside the app: use apt (see the README, Going back)"));
+    }
     // The latest tag needs no list: it is what the redirect names, as
     // `update_cli` decides. Any other must be a published release.
     if worktrees_api::ops::latest_release_tag().as_deref() != Some(tag.as_str())
@@ -272,7 +287,7 @@ async fn app_build() -> AppBuild {
 /// an AppImage with none is still one the updater replaces (with no marker it
 /// takes its AppImage path, updater.rs `install_inner`). The one exception is
 /// the .deb: the updater runs `dpkg` ONLY when the marker says Deb and would
-/// otherwise write an AppImage over `/usr/bin/worktrees-app`, so a .deb place
+/// otherwise write an AppImage over `/usr/bin/riverpup-app`, so a .deb place
 /// without that marker is `other` (install by hand), never a run that fails
 /// after the CLI has moved.
 fn install_kind(
@@ -383,7 +398,7 @@ async fn raise_window(app: AppHandle) -> Result<(), String> {
 /// (companion.rs). Main's button and chord call it.
 #[tauri::command]
 async fn open_companion(app: AppHandle) -> Result<(), String> {
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let dir = config_dir(&app)?;
     companion::open(&app, &dir, "asked")
 }
 
@@ -599,7 +614,7 @@ fn refuse(mut context: tauri::Context<tauri::Wry>, text: String) {
             let h = app.handle().clone();
             app.dialog()
                 .message(text)
-                .title("worktrees: not started")
+                .title("Riverpup: not started")
                 .kind(MessageDialogKind::Error)
                 .show(move |_| h.exit(2));
             Ok(())
@@ -651,6 +666,18 @@ pub fn run() {
             return;
         }
     }
+    // The first start of a release under Riverpup's identifier gives the old
+    // one's config dir its new name and links the old path to it, so settings,
+    // paired devices and a running serve's `serve.json` carry over; a sandbox's
+    // identifier names another dir and is left alone. The user's config and
+    // cache folders too, as the CLI does at start (`worktrees_core::userdirs`):
+    // the app reads them before its serve runs.
+    if ident() == APP_IDENT {
+        worktrees_api::hostenv::adopt_legacy_config_dir(&worktrees_api::hostenv::default_config_dir());
+        for m in worktrees_core::userdirs::adopt_legacy() {
+            applog(m.level, &m.line);
+        }
+    }
     // The menu bar: tauri's default plus Window → Cycle Through Windows
     // (winmenu.rs). macOS only.
     winmenu::install(tauri::Builder::default())
@@ -699,7 +726,7 @@ pub fn run() {
             // The config dir serve is told to serve: the app's own, so a
             // sandbox identifier gets a sandbox engine. A failure is logged and
             // falls back to the current directory rather than aborting startup.
-            let config_dir = app.path().app_config_dir().unwrap_or_else(|e| {
+            let config_dir = config_dir(app.handle()).unwrap_or_else(|e| {
                 applog("error", &format!("app_config_dir: {e}"));
                 PathBuf::from(".")
             });
@@ -712,7 +739,7 @@ pub fn run() {
             let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
             let bin = engine::serve_bin(
                 cfg!(dev),
-                std::env::var_os("WORKTREES_SERVE_BIN").map(PathBuf::from).as_deref(),
+                worktrees_core::envname::var_os("RIVERPUP_SERVE_BIN").map(PathBuf::from).as_deref(),
                 Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target")),
                 exe_dir.as_deref(),
                 resource_dir.as_deref(),
@@ -756,28 +783,30 @@ pub fn run() {
                 // A build that is not an installed release says so in its
                 // title bar as well as in the page (devguard.rs).
                 if let Some(m) = devguard::marker() {
-                    let _ = w.set_title(&format!("{} — DEV v{}", app.config().product_name.as_deref().unwrap_or("worktrees"), m.version));
+                    // Keep the sandbox's branch-specific title when it overrides the bundle name.
+                    let name = app.config().product_name.as_deref().unwrap_or("Riverpup").replacen("worktrees", "Riverpup", 1);
+                    let _ = w.set_title(&format!("{name} — DEV v{}", m.version));
                 }
                 winstate::attach(&w, &config_dir, restore, winstate::MAIN_MIN);
             }
             // The Ideas companion comes back if it was open when the app last
             // ran, under the same setting as the frames (winstate.rs), and only
             // with Settings → Beta features → Ideas on (companion.rs). A debug
-            // build also opens it on WORKTREES_OPEN_COMPANION=1, so a sandbox
+            // build also opens it on RIVERPUP_OPEN_COMPANION=1, so a sandbox
             // run can show it without anyone scripting a click.
-            let dev_open = cfg!(debug_assertions) && std::env::var_os("WORKTREES_OPEN_COMPANION").is_some_and(|v| v == "1");
+            let dev_open = cfg!(debug_assertions) && worktrees_core::envname::var_os("RIVERPUP_OPEN_COMPANION").is_some_and(|v| v == "1");
             if dev_open || companion::reopens_at_launch(&config_dir, winstate::seed(app.handle(), &config_dir).was_open(companion::LABEL)) {
-                let why = if dev_open { "WORKTREES_OPEN_COMPANION" } else { "open when the app last ran" };
+                let why = if dev_open { "RIVERPUP_OPEN_COMPANION" } else { "open when the app last ran" };
                 let _ = companion::open(app.handle(), &config_dir, why);
             }
             // A debug build pops a selection out at launch on
-            // WORKTREES_OPEN_PANE=<key> (pane.rs), for the same reason: a sandbox
+            // RIVERPUP_OPEN_PANE=<key> (pane.rs), for the same reason: a sandbox
             // run can show a pane window and its remembered frame (§4.10)
             // without anyone scripting a click.
             if cfg!(debug_assertions) {
-                if let Some(key) = std::env::var("WORKTREES_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
+                if let Some(key) = worktrees_core::envname::var("RIVERPUP_OPEN_PANE").ok().filter(|k| !k.is_empty()) {
                     if let Err(e) = pane::open(app.handle(), &key, None) {
-                        applog("warn", &format!("pane: WORKTREES_OPEN_PANE: {e}"));
+                        applog("warn", &format!("pane: RIVERPUP_OPEN_PANE: {e}"));
                     }
                 }
             }

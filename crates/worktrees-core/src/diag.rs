@@ -21,7 +21,7 @@ pub const EXIT_FINDINGS: i32 = 2;
 
 /// The op stopped short because it had a DESTRUCTIVE question and the caller
 /// cannot answer one (`Ui::can_confirm` is false — the app's `CaptureUi`, or
-/// `WORKTREES_NO_PROMPT=1`). Distinct from `0` (which includes a human who
+/// `RIVERPUP_NO_PROMPT=1`). Distinct from `0` (which includes a human who
 /// answered "no" — an answer is not an error) and from `1` (nothing broke).
 ///
 /// Also returned when an answer ARRIVED but was about something else: `close

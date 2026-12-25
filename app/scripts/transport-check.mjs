@@ -587,10 +587,10 @@ function harness({ version = VERSION, gate = null, subtle, remedy, onError, remo
   h.error(r4?.[K.id], K.clientLocal);
   h.error(r3?.[K.id], cloneErr);
   h.reply(r2?.[K.id], [{ slug: "s" }]);
-  h.error(r1?.[K.id], "no such place");
+  h.error(r1?.[K.id], "no such lane");
   const [o1, o2, o3, o4] = await Promise.all([p1, p2, p3, p4]);
   check(same(o2, { ok: [{ slug: "s" }] }), "a reply that arrives first resolves its own call");
-  check(o1.err === "no such place", "a string err rejects with that string");
+  check(o1.err === "no such lane", "a string err rejects with that string");
   check(typeof o3.err === "object" && same(o3.err, cloneErr), "clone_project's CloneError object rejects UNCHANGED — the dialog branches on its kind");
   check(o4.err === K.clientLocal, `a client-local command rejects with "${K.clientLocal}", unchanged`);
   check(h.warns.some((w) => w.includes("open_editor")), "…and the refusal is named for the developer (console)");
@@ -684,7 +684,7 @@ for (const [label, v, protocol] of [
 
 // 2i'. the remote door (iOS Q10): its hello names this client's protocol, and
 // a PROVEN host's protocol decides — never its release, which differs here in
-// every case. A host too old, or one that names none, is "Update Worktrees on
+// every case. A host too old, or one that names none, is "Update Riverpup on
 // <host>"; one that no longer serves this client is "Update the app"; neither
 // is sent a request or a declaration.
 async function remoteProof(h) { h.open(); h.hello(); h.challenge(); return h.proof(); }
@@ -692,12 +692,12 @@ for (const [label, protocol, want] of [
   ["a host on another release, same protocol", { proto: 1, proto_min: 1 }, null],
   ["a newer host that still serves this protocol", { proto: 2, proto_min: 1 }, null],
   ["a host that serves pre-protocol clients too", { proto: 1, proto_min: 0 }, null],
-  ["a host below HOST_PROTO_MIN", { proto: 0, proto_min: 0 }, "Update Worktrees on Studio"],
-  ["a host that names no protocol", {}, "Update Worktrees on Studio"],
+  ["a host below HOST_PROTO_MIN", { proto: 0, proto_min: 0 }, "Update Riverpup on Studio"],
+  ["a host that names no protocol", {}, "Update Riverpup on Studio"],
   ["a host that serves only newer clients", { proto: 2, proto_min: 2 }, "Update the app"],
-  ["a host whose proto is not a number", { proto: "1", proto_min: 1 }, "Update Worktrees on Studio"],
-  ["a host that names no proto_min", { proto: 1 }, "Update Worktrees on Studio"],
-  ["a host whose proto_min is above its proto", { proto: 1, proto_min: 2 }, "Update Worktrees on Studio"],
+  ["a host whose proto is not a number", { proto: "1", proto_min: 1 }, "Update Riverpup on Studio"],
+  ["a host that names no proto_min", { proto: 1 }, "Update Riverpup on Studio"],
+  ["a host whose proto_min is above its proto", { proto: 1, proto_min: 2 }, "Update Riverpup on Studio"],
 ]) {
   const h = harness({ remoteHost: "Studio" });
   const p = settle(h.door.invoke("future_feature"));
@@ -723,8 +723,8 @@ for (const [label, protocol, want] of [
 // A close during the handshake. Over the pipe a host's reason arrives in its
 // words (HOST_CLOSED), and the engine door never reads one.
 for (const [label, opts, stage, reason, want] of [
-  ["a pre-protocol host drops the remote hello", { remoteHost: "Studio" }, "hello", "", "Update Worktrees on Studio"],
-  ["…as the pipe words it", { remoteHost: "Studio" }, "hello", "the connection ended", "Update Worktrees on Studio"],
+  ["a pre-protocol host drops the remote hello", { remoteHost: "Studio" }, "hello", "", "Update Riverpup on Studio"],
+  ["…as the pipe words it", { remoteHost: "Studio" }, "hello", "the connection ended", "Update Riverpup on Studio"],
   ["a host refuses this client's protocol", { remoteHost: "Studio" }, "proof", "the host closed the connection: Update the app", "Update the app"],
   ["…unwrapped", { remoteHost: "Studio" }, "proof", "Update the app", "Update the app"],
   ["a host closes at the proof for another reason", { remoteHost: "Studio" }, "proof", "the host closed the connection: revoked", /refused this client's proof/],
@@ -758,7 +758,7 @@ for (const [label, opts, stage, reason, want] of [
   h.welcome({ protocol: { proto: 1, proto_min: 1 } });
   await h.verified();
   const r = await settle(h.door.ready);
-  check(r.err === "Update Worktrees on Studio", `(proto) a client whose HOST_PROTO_MIN is 2 refuses a protocol-1 host it would otherwise speak to (${r.err})`);
+  check(r.err === "Update Riverpup on Studio", `(proto) a client whose HOST_PROTO_MIN is 2 refuses a protocol-1 host it would otherwise speak to (${r.err})`);
 }
 
 // 2j. refusals, a dead stack, a silent server — all surfaced, none swallowed.
@@ -828,7 +828,7 @@ for (const [label, opts, stage, reason, want] of [
   const p = settle(h.door.invoke("read_place_image"));
   h.recv(JSON.stringify({ [K.id]: 1, [K.ok]: { b64: "iVBORw0KGgo".repeat(1000) } }).slice(0, 5000));
   const r = await p;
-  check(r.err === "the connection to worktrees serve closed in the middle of a message (5000 characters of it arrived). Reconnect." && h.errors.length === 1,
+  check(r.err === "the connection to Riverpup's engine closed in the middle of a message (5000 characters of it arrived). Reconnect." && h.errors.length === 1,
     `a frame cut short is the connection closing mid-message, said once with the host's remedy (${r.err})`);
 }
 {
@@ -1093,12 +1093,12 @@ for (const want of ['from "@tauri-apps/api/core"', 'from "@tauri-apps/api/event"
 }
 check(/^import \{ retrier, [^}]*\} from "\.\/reconnect";$/m.test(ipcSrc), "ipc.ts takes its retries from reconnect.ts — the module inlined below");
 const unimported = (src) => src.split("\n").filter((l) => !/^\s*import\s/.test(l)).join("\n");
-/** ipc.ts with its Tauri imports replaced by recording stubs, and its one
- *  relative import — reconnect.ts — inlined as the REAL source, exports
+/** ipc.ts with its Tauri imports replaced by recording stubs, and its two
+ *  relative imports — reconnect.ts, hostwords.ts — inlined as the REAL source, exports
  *  dropped: a `data:` module cannot resolve `./reconnect`, and a stub would be
  *  a second answer to the rules reconnect-check.mjs holds. */
 async function loadIpc() {
-  const machine = unimported(read(SRC.reconnect)).replace(/^export (function|const|type) /gm, "$1 ");
+  const machine = [SRC.reconnect, here("../src/hostwords.ts")].map((f) => unimported(read(f)).replace(/^export (function|const|type) /gm, "$1 ")).join("\n");
   const js = (await transformWithEsbuild(
     // A fresh module per load (the statement changes the data: URL; esbuild
     // strips a comment, and every load then shared ONE module and its state):
@@ -1619,9 +1619,9 @@ async function loadIpc() {
   dclk.advance(500); await ticks();
   check(st().kind === "waiting" && st().gen === 3 && st().reason === "engine_connect: no serve binary" && st().at === dclk.now() + 1000,
     `a dial that throws leaves the engine waiting, in the shim's words, 1 s further on (${JSON.stringify(st())})`);
-  script.push({ message: "worktrees serve exited before it was ready (exit status: 1)", started: true, declined: false });
+  script.push({ message: "Riverpup's engine exited before it was ready (exit status: 1)", started: true, declined: false });
   dclk.advance(1000); await ticks();
-  check(st().kind === "waiting" && st().reason === "worktrees serve exited before it was ready (exit status: 1)",
+  check(st().kind === "waiting" && st().reason === "Riverpup's engine exited before it was ready (exit status: 1)",
     `the shim's ConnectError is read by its fields, not stringified (${st().reason})`);
   script.push("impostor");
   dclk.advance(2000);
@@ -1711,7 +1711,7 @@ async function loadIpc() {
   // out of the window and the three below are the only starts in it.
   dclk.advance(61_000);
   dials[dials.length - 1].h.drop(); await tick();
-  const exits = { message: "worktrees serve exited before it was ready (exit status: 1)", started: true, declined: false };
+  const exits = { message: "Riverpup's engine exited before it was ready (exit status: 1)", started: true, declined: false };
   script.push(exits, exits, exits);
   for (const ms of [500, 1000, 2000]) { dclk.advance(ms); await ticks(); }
   script.push({ message: "nothing to reconnect to: serve.json names pid 7, which is not running", started: false, declined: true });
@@ -2372,11 +2372,11 @@ ${body}
   check(same([...connWhy].sort(), ["disabled", "removed", "revoked"]), `conn.rs ends a device with revoked, removed or disabled (${connWhy.join(", ")})`);
   const cls = (why) => G.removedBy(why);
   const expect = (what, got, want) => check(same(got, want), `${what}${same(got, want) ? "" : `: want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`}`);
-  expect("a close with `revoked` is removed", cls("the connection to worktrees serve closed. x (the host closed the connection: revoked)"), "revoked");
+  expect("a close with `revoked` is removed", cls("the connection to Riverpup's engine closed. x (the host closed the connection: revoked)"), "revoked");
   expect("a close with `removed` is removed", cls("the host closed the connection: removed"), "removed");
   expect("a close with `disabled` is removed", cls("the host closed the connection: disabled"), "disabled");
   expect("a refused key at TLS is removed", cls("macos.shared (10.211.55.15:49350): the secure connection failed: the host refused this device's key (AccessDenied): it was revoked, disabled or expired there, or never enrolled"), "refused");
-  expect("a host going away is offline", cls("the connection to worktrees serve closed (the host closed the connection: going away)"), null);
+  expect("a host going away is offline", cls("the connection to Riverpup's engine closed (the host closed the connection: going away)"), null);
   expect("an unreadable device file on the host is offline, not removed", cls("the host closed the connection: unreadable"), null);
   expect("no route is offline", cls("David's Mac (100.64.0.2:7461): could not connect: No route to host"), null);
   expect("a word that only begins like a reason is not one", cls("the host closed the connection: revokedness"), null);
@@ -2397,7 +2397,7 @@ ${body}
   check(l2.state().kind === "up", "a second link connects");
   closedWhy = "the host closed the connection: revoked";
   throwWith = "David's Mac (100.64.0.2:7461): the secure connection failed: the host refused this device's key (AccessDenied): it was revoked, disabled or expired there, or never enrolled";
-  socks2[0].onLost("the connection to worktrees serve closed. David's Mac may be asleep or its app closed; this window tries again on its own.");
+  socks2[0].onLost("the connection to Riverpup's engine closed. David's Mac may be asleep or its app closed; this window tries again on its own.");
   await ticks();
   check(l2.state().kind === "removed" && l2.state().by === "revoked", `the host closing with revoked is removed, not offline (${JSON.stringify(l2.state())})`);
   check(timers.length === 0, `a removed link schedules no redial (${timers.length} timer(s))`);

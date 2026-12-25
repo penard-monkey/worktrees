@@ -39,7 +39,7 @@ pub const FILE: &str = "pi-models.json";
 const EXT_FILE: &str = "worktrees-models.js";
 const EXT_SOURCE: &str = include_str!("pihosts_ext.js");
 
-/// `$XDG_CONFIG_HOME/worktrees/pi-models.json`: the registry's directory, so
+/// `$XDG_CONFIG_HOME/riverpup/pi-models.json`: the registry's directory, so
 /// the CLI, serve and the MCP server build one view.
 pub fn data_path() -> PathBuf {
     crate::profile::config_root_pub().join(FILE)
@@ -269,10 +269,10 @@ pub fn add_host(o: &mut Owned, id: &str, base_url: &str, api: &str, pi_ids: &[St
     let base_url = validate_base_url(base_url)?;
     validate_api(api)?;
     if o.hosts.contains_key(id) {
-        return Err(format!("worktrees already has a host named {id}"));
+        return Err(format!("Riverpup already has a host named {id}"));
     }
     if pi_ids.iter().any(|p| p == id) {
-        return Err(format!("pi's own config declares {id}; use \"Override in worktrees\" on it instead"));
+        return Err(format!("pi's own config declares {id}; use \"Override in Riverpup\" on it instead"));
     }
     o.put(id, &OwnedHost { base_url, api: api.into(), r#override: false, models: Vec::new() })
 }
@@ -283,10 +283,10 @@ pub fn override_host(o: &mut Owned, pi_host: &Host) -> Result<(), String> {
     let id = pi_host.backend.as_str();
     validate_host_id(id)?;
     if o.hosts.contains_key(id) {
-        return Err(format!("{id} is already overridden in worktrees"));
+        return Err(format!("{id} is already overridden in Riverpup"));
     }
     let base_url = validate_base_url(pi_host.base_url.as_deref().ok_or_else(|| {
-        format!("{id} has no baseUrl in pi's config (a built-in provider); worktrees overrides only hosts with one")
+        format!("{id} has no baseUrl in pi's config (a built-in provider); Riverpup overrides only hosts with one")
     })?)?;
     let api = pi_host.api.clone().unwrap_or_else(openai_completions);
     validate_api(&api)?;
@@ -307,7 +307,7 @@ pub fn override_host(o: &mut Owned, pi_host: &Host) -> Result<(), String> {
 }
 
 fn host_mut(o: &mut Owned, id: &str, f: impl FnOnce(&mut OwnedHost) -> Result<(), String>) -> Result<(), String> {
-    let mut h = o.get(id).ok_or_else(|| format!("worktrees has no host named {id}"))?;
+    let mut h = o.get(id).ok_or_else(|| format!("Riverpup has no host named {id}"))?;
     f(&mut h)?;
     o.put(id, &h)
 }
@@ -322,7 +322,7 @@ pub fn set_base_url(o: &mut Owned, id: &str, base_url: &str) -> Result<(), Strin
 
 /// Remove a host, or an override (pi's own host then applies again).
 pub fn remove_host(o: &mut Owned, id: &str) -> Result<(), String> {
-    o.hosts.remove(id).map(|_| ()).ok_or_else(|| format!("worktrees has no host named {id}"))
+    o.hosts.remove(id).map(|_| ()).ok_or_else(|| format!("Riverpup has no host named {id}"))
 }
 
 /// The fields a model's row edits. `None` leaves pi's default.

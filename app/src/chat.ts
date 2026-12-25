@@ -221,7 +221,7 @@ export const AGENT_ERR = {
   notMulti: "not a multi-select: answer it with agent_answer",
   notesOpen: "someone has this question's notes field open in the terminal: answer it at the host",
   noBox: "name at least one box to tick",
-  /** `agent_send` / `agent_turns` naming a session no agent of the place runs in. */
+  /** `agent_send` / `agent_turns` naming a session no agent of the place runs in. Kept as "place": the iOS app matches it. */
   noLanePrefix: "no agent this place launched is running in ",
   /** `agent_turns` for pi. */
   turnsUnsupportedPrefix: "agent_turns reads Claude's, Codex's and Kimi's transcripts;",
@@ -344,16 +344,16 @@ export function attachWords(err: string, name: string, scope: "workspace" | "ide
   }
   if (err.startsWith(`${ATTACH_ERR.size}: `)) return { line: `Not attached: ${shown} is over the ${sizeWords(Number(detail(ATTACH_ERR.size)))} limit.` };
   if (err.startsWith(`${ATTACH_ERR.files}: `)) {
-    return { line: `Not attached: this place already holds ${detail(ATTACH_ERR.files)} attachments. Each is removed after 7 days.` };
+    return { line: `Not attached: this lane already holds ${detail(ATTACH_ERR.files)} attachments. Each is removed after 7 days.` };
   }
   if (err.startsWith(`${ATTACH_ERR.bytes}: `)) {
-    return { line: `Not attached: this place’s attachments already take ${sizeWords(Number(detail(ATTACH_ERR.bytes)))}. Each is removed after 7 days.` };
+    return { line: `Not attached: this lane’s attachments already take ${sizeWords(Number(detail(ATTACH_ERR.bytes)))}. Each is removed after 7 days.` };
   }
   if (err.startsWith(`${ATTACH_ERR.budget}: `)) return { line: `Not attached: too much was uploaded too quickly. Try again in ${detail(ATTACH_ERR.budget)} s.` };
   if (err === ATTACH_ERR.unsafe) {
     if (scope === "workspace") return { line: "Not attached: this workspace’s memory/files folder isn’t safe to write to.", terminal: true };
     if (scope === "idea") return { line: "Not attached: this conversation’s files folder isn’t safe to write to.", terminal: true };
-    return { line: "Not attached: this place’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
+    return { line: "Not attached: this lane’s .worktrees-attachments folder isn’t safe to write to (a link, or a folder git would show).", terminal: true };
   }
   return { line: `Not attached: ${err}` };
 }
@@ -407,7 +407,7 @@ export function sendWords(err: string, agent: string): SendWords {
   }
   if (err === AGENT_ERR.noComposer) return { line: `${agent} isn’t at its prompt yet (starting up, or a screen this app doesn’t know). Try again in a moment.`, terminal: true };
   if (err === AGENT_ERR.notStarted) return { line: "Claude hasn’t started here yet. Its terminal shows what it is waiting on.", terminal: true };
-  if (err.startsWith(AGENT_ERR.noLanePrefix)) return { line: "No agent is running in this place." };
+  if (err.startsWith(AGENT_ERR.noLanePrefix)) return { line: "No agent is running in this lane." };
   // A host that takes one line here, whatever this client believed: an older
   // host's own words, and a dead end without the way out.
   if (err.includes("only ONE line is typed")) return { line: `${agent} takes one line at a time here. Join the lines to send this.`, join: true };
@@ -457,7 +457,7 @@ export function stopWords(err: string, agent: string): SendWords {
   }
   if (err === AGENT_ERR.noComposer) return { line: `${agent} isn’t at its prompt (starting up, or a screen this app doesn’t know). Stop it in the terminal.`, terminal: true };
   if (err.startsWith(AGENT_ERR.stopUnsupportedPrefix)) return { line: `${agent} can’t be stopped from here yet. Stop it in the terminal.`, terminal: true };
-  if (err === AGENT_ERR.noAgent) return { line: "No agent is running in this place." };
+  if (err === AGENT_ERR.noAgent) return { line: "No agent is running in this lane." };
   return { line: `Not stopped: ${err}`, terminal: true };
 }
 
@@ -1758,7 +1758,7 @@ async function uploadAll(t: Target): Promise<string[] | null> {
       const old = unsupportedFeature(e, "attachments");
       if (old) {
         const group = attachGroup(t.path);
-        const off = `${old}: update Worktrees on it to attach files`;
+        const off = `${old}: update Riverpup on it to attach files`;
         attachOff.set(group, off);
         emptyOff.delete(group);
         views = new Map([...views].map(([k, w]) => [k, attachGroup(k) === group ? { ...w, attachOff: off } : w]));

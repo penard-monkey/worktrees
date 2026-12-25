@@ -120,8 +120,8 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (ctx.mcp?.state === "absent") {
     out.push({
       id: "mcp-server",
-      title: "Let Claude drive your worktrees",
-      body: "Claude can create, inspect and close worktrees as tools instead of running git by hand — one setup, every project.",
+      title: "Let Claude drive your lanes",
+      body: "Claude can create, inspect and close lanes as tools instead of running git by hand — one setup, every project.",
       cta: "Set up…",
       to: { cat: "claude", focus: "mcp-server" },
       // The state IS the suggestion here: any other state is either done or a
@@ -131,14 +131,14 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   }
   // The Codex twin of `mcp-server`, and the same rule: `absent` only. Codex's
   // broken states (stale / read-only / foreign) are problems for its panel;
-  // `cli-missing` (no worktrees CLI) is Updates' sentence. And it also needs
+  // `cli-missing` (no riverpup CLI) is Updates' sentence. And it also needs
   // the Codex CLI itself — a user without Codex has nothing to connect, and
   // suggesting a server for an agent they never installed is noise.
   if (ctx.codexMcp?.state === "absent" && ctx.codexMcp.codex_bin) {
     out.push({
       id: "codex-mcp",
-      title: "Let Codex drive your worktrees",
-      body: "Codex can create, inspect and close worktrees as tools, the same server Claude uses — one setup, every project.",
+      title: "Let Codex drive your lanes",
+      body: "Codex can create, inspect and close lanes as tools, the same server Claude uses — one setup, every project.",
       cta: "Set up…",
       to: { cat: "codex", focus: "codex-mcp" },
       fingerprint: "absent",
@@ -150,8 +150,8 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (ctx.piMcp?.state === "absent" && ctx.piMcp.pi_bin) {
     out.push({
       id: "pi-mcp",
-      title: "Let pi drive your worktrees",
-      body: "pi lanes can report back, wait for other places and create or close worktrees as tools — the same server Claude and Codex use.",
+      title: "Let pi drive your lanes",
+      body: "pi workers can report back, wait for other lanes and create or close lanes as tools — the same server Claude and Codex use.",
       cta: "Set up…",
       to: { cat: "pi", focus: "pi-mcp" },
       fingerprint: "absent",
@@ -165,8 +165,8 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (ctx.kimiMcp?.state === "off" && ctx.kimiMcp.kimi_bin) {
     out.push({
       id: "kimi-mcp",
-      title: "Let kimi drive your worktrees",
-      body: "kimi lanes can report back, wait for other places and create or close worktrees as tools — the same server Claude, Codex and pi use.",
+      title: "Let kimi drive your lanes",
+      body: "kimi workers can report back, wait for other lanes and create or close lanes as tools — the same server Claude, Codex and pi use.",
       cta: "Set up…",
       to: { cat: "kimi", focus: "kimi-mcp" },
       fingerprint: "off",
@@ -201,8 +201,8 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (g && g.settings.enabled && g.harnesses.some((h) => h.installed)) {
     out.push({
       id: "agent-guidance",
-      title: "Your agents now learn to work in places",
-      body: "Claude, Codex and pi get the worktrees skill and rule when Worktrees launches them. Review what they are told, and whether Claude may be stopped from branching in (main).",
+      title: "Your agents now learn to work in lanes",
+      body: "Claude, Codex and pi get the worktrees skill and rule when Riverpup launches them. Review what they are told, and whether Claude may be stopped from branching in (main).",
       cta: "Review…",
       to: { cat: "guidance", focus: "agent-guidance" },
       fingerprint: `v${g.version}`,
@@ -240,7 +240,7 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
     out.push({
       id: "cross-project",
       title: "Let agents see your other projects",
-      body: "An orchestrator in one repo can check on lanes in your other projects and message their agents, addressed as project:place. Private projects stay out.",
+      body: "An agent in one repo can check on workers in your other projects and message them using project:slug. Private projects stay out.",
       cta: "Review…",
       to: { cat: "policy", focus: "cross-project" },
       fingerprint: "off",
@@ -256,8 +256,8 @@ export function pendingOffers(ctx: OfferCtx, dismissed: Record<string, string>):
   if (pl && pl.default === "unset") {
     out.push({
       id: "planning",
-      title: "Let Worktrees keep your agents' plans",
-      body: "One plan folder per place, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.",
+      title: "Let Riverpup keep your agents' plans",
+      body: "One plan folder per lane, the active plan always the one you see in the Plan tab, and agents reminded of it as they work.",
       cta: "Review…",
       to: { cat: "projects", focus: "planning" },
       fingerprint: `v${pl.version}`,

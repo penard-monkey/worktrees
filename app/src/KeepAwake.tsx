@@ -133,14 +133,14 @@ export function KeepAwakeSection({ onFail }: { onFail: (e: unknown) => void }) {
           disabled={!s?.supported || waiting}
           onChange={(e) => turn(e.currentTarget.checked, onFail)}
         />
-        Keep {who} awake while Worktrees runs
+        Keep {who} awake while Riverpup runs
       </label>
       <div className="hint">
         {s && !s.supported
           ? "Not available here: it needs systemd and systemd-inhibit on Linux."
           : <>
             Holds off idle sleep with {s?.os === "linux" ? "systemd-inhibit" : "a macOS power assertion, as caffeinate does"}, whether
-            or not an agent is busy, until you turn it off or Worktrees quits. The screen may still turn off, and closing the lid still sleeps.
+            or not an agent is busy, until you turn it off or Riverpup quits. The screen may still turn off, and closing the lid still sleeps.
           </>}
       </div>
       {s?.on && !s.held && <div className="hint" role="alert">Not held: {s.error ?? "the hold was lost"}.</div>}

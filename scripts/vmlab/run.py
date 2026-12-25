@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from acts import Acts, Outcome, generate  # noqa: E402
-from vm import APP_DIR, PRELUDE, VM, VMError  # noqa: E402
+from vm import APP_DIR, APP_IDENT, PRELUDE, VM, VMError  # noqa: E402
 
 
 def expand(p):
@@ -182,10 +182,10 @@ class Run:
 
     def restart_app(self, vm):
         if vm.os == "linux":
-            vm.sh("pkill -x worktrees-app; sleep 5; ~/launch-app.sh >/dev/null; sleep 12", timeout=60)
+            vm.sh("pkill -x riverpup-app; sleep 5; ~/launch-app.sh >/dev/null; sleep 12", timeout=60)
         else:
-            vm.sh('osascript -e \'tell application "worktrees" to quit\'; sleep 5; '
-                  'open -a /Applications/worktrees.app; sleep 10', timeout=60)
+            vm.sh(f'osascript -e \'tell application id "{APP_IDENT}" to quit\'; sleep 5; '
+                  'open -a /Applications/Riverpup.app; sleep 10', timeout=60)
 
     def linux_session(self, vm):
         """The Linux VM's GNOME session: the helper that runs a command in it
@@ -238,7 +238,7 @@ class Run:
                     raise VMError(f"{key}: {p['name']} is not a live guest there")
                 live = {d["id"] for d in g["devices"] if not d.get("revoked_at") and not d.get("disabled")}
                 cdir = shlex.quote(p["config_dir"]) if p["config_dir"] else f'"{p["vm"].app_dir}"'
-                rc, js = p["vm"].sh(f"worktrees remote hosts --json --config-dir {cdir}", timeout=30)
+                rc, js = p["vm"].sh(f"riverpup remote hosts --json --config-dir {cdir}", timeout=30)
                 hosts = (json.loads(js) if rc == 0 and js.strip().startswith("{") else {}).get("hosts", [])
                 h = next((x for x in hosts if x.get("pin") == pin and x.get("device_id") in live), None)
                 if not h:
@@ -261,7 +261,7 @@ class Run:
 
     def install(self):
         bundle = expand(self.cfg["bundle"])
-        if not (bundle / "Contents" / "MacOS" / "worktrees").exists():
+        if not (bundle / "Contents" / "MacOS" / "riverpup").exists():
             raise SystemExit(f"no bundle at {bundle}: run `make install-app APPDIR=…` on the host first")
         out = {}
         for vm in self.vms.values():
@@ -288,11 +288,11 @@ class Run:
         if vm.os == "linux":
             # The AppImage's window is maximized on the VM's one screen; the
             # Linux coordinates are measured for that.
-            vm.sh("~/sess.sh xdotool search --class worktrees-app windowactivate 2>/dev/null", timeout=20, quiet=True)
+            vm.sh("~/sess.sh xdotool search --class riverpup-app windowactivate 2>/dev/null", timeout=20, quiet=True)
             return
         x, y, w, h = self.cfg["window"]
-        proc = '(first process whose bundle identifier is "net.casadelvalle.worktrees")'
-        lines = ['tell application "worktrees" to activate', "delay 1"]
+        proc = f'(first process whose bundle identifier is "{APP_IDENT}")'
+        lines = [f'tell application id "{APP_IDENT}" to activate', "delay 1"]
         if dismiss:
             lines.append('tell application "System Events" to key code 53')
         lines += [f'tell application "System Events" to tell {proc} to set position of window 1 to {{{x}, {y}}}',
@@ -321,7 +321,7 @@ class Run:
         st = o.serve_call("remote_status") or {}
         if st.get("state") != "listening":
             self.log(f"owner: remote access {st.get('state')}; turning it on at {self.cfg['owner']['ip']}")
-            o.sh(f"worktrees serve remote on {self.cfg['owner']['ip']}", timeout=60)
+            o.sh(f"riverpup serve remote on {self.cfg['owner']['ip']}", timeout=60)
             st = o.serve_call("remote_status") or {}
         return {"state": st.get("state"), "at": st.get("at"), "pin": st.get("pin")}
 
@@ -337,7 +337,7 @@ class Run:
         guests = o.serve_call("guests_list") or []
         mine = next((x for x in guests if x["name"] == p["name"]), None)
         live = {d["id"] for d in (mine or {}).get("devices", []) if not d.get("revoked_at") and not d.get("disabled")}
-        rc, out = g.sh(f"mkdir -p {cdir}; worktrees remote hosts --json --config-dir {cdir}", timeout=30)
+        rc, out = g.sh(f"mkdir -p {cdir}; riverpup remote hosts --json --config-dir {cdir}", timeout=30)
         hosts = (json.loads(out) if rc == 0 and out.strip().startswith("{") else {}).get("hosts", [])
         for h in hosts:
             if h.get("pin") == pin and h.get("device_id") in live:
@@ -346,11 +346,11 @@ class Run:
                 return {"reused": True, "host": h["id"], "principal": mine["id"]}
         for h in hosts:
             if h.get("pin") == pin:
-                g.sh(f"worktrees remote forget {h['id']} --config-dir {cdir}", timeout=30)
+                g.sh(f"riverpup remote forget {h['id']} --config-dir {cdir}", timeout=30)
         how = f"--guest {mine['id']}" if mine else f"--invite {shlex.quote(p['name'])}"
         o.sh("tmux -L vmlab kill-session -t pair 2>/dev/null; rm -f ~/vmlab-pair.out; umask 077; "
              f"tmux -L vmlab new-session -d -s pair -x 200 -y 50 "
-             f"{shlex.quote(f'worktrees serve pair {how} > ~/vmlab-pair.out 2>&1; sleep 300')}", timeout=30)
+             f"{shlex.quote(f'riverpup serve pair {how} > ~/vmlab-pair.out 2>&1; sleep 300')}", timeout=30)
         link = None
         for _ in range(20):
             time.sleep(1)
@@ -370,7 +370,7 @@ class Run:
         dial = subprocess.Popen(
             ["ssh", "-o", "BatchMode=yes", g.ssh_alias,
              PRELUDE + "umask 077; cat > ~/vmlab-link; "
-             f"worktrees remote pair \"$(cat ~/vmlab-link)\" --name {shlex.quote(p['device'])} --config-dir {cdir} "
+             f"riverpup remote pair \"$(cat ~/vmlab-link)\" --name {shlex.quote(p['device'])} --config-dir {cdir} "
              "> ~/vmlab-pair-guest.out 2>&1; echo \"rc=$?\" >> ~/vmlab-pair-guest.out; rm -f ~/vmlab-link"],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
         dial.stdin.write(link + "\n")
@@ -412,7 +412,7 @@ class Run:
         self.log(f"{who}: paired as {mine['id']} with host {res[0]}")
         if p["drive"] == "ui":
             # The app reads its hosts at launch.
-            g.sh('osascript -e \'tell application "worktrees" to quit\'; sleep 4; open -a /Applications/worktrees.app; sleep 8',
+            g.sh(f'osascript -e \'tell application id "{APP_IDENT}" to quit\'; sleep 4; open -a /Applications/Riverpup.app; sleep 8',
                  timeout=60)
             self.normalize_window(g, dismiss=True)
         return {"reused": False, "host": res[0], "principal": mine["id"]}
@@ -431,8 +431,8 @@ class Run:
         tree = f"{c['repo']}/.worktrees/{c['lane']}"
         for f in self.persona.get("watch_files", []):
             o.sh(f"rm -f {shlex.quote(tree + '/' + f)}", timeout=20)
-        o.sh(f"cd {shlex.quote(c['repo'])} && worktrees close {c['lane']} >/dev/null 2>&1; sleep 2; "
-             f"worktrees open {c['lane']} --ai {c['harness']} --no-attach >/dev/null 2>&1", timeout=90)
+        o.sh(f"cd {shlex.quote(c['repo'])} && riverpup close {c['lane']} >/dev/null 2>&1; sleep 2; "
+             f"riverpup open {c['lane']} --ai {c['harness']} --no-attach >/dev/null 2>&1", timeout=90)
         time.sleep(20)
         self.dismiss_harness_modal()
         acts = Acts(self)
@@ -633,7 +633,7 @@ class Run:
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(self.record["started_at"] - 5))
         since_iso = since.replace(" ", "T")
         for vm in self.vms.values():
-            _, log = vm.sh(f"awk -v s={shlex.quote(since)} 'substr($0,1,19) >= s' ~/.cache/worktrees/serve.log",
+            _, log = vm.sh(f"awk -v s={shlex.quote(since)} 'substr($0,1,19) >= s' ~/.cache/riverpup/serve.log",
                            timeout=120)
             (self.dir / "host" / f"{vm.role}-serve.log").write_text(log)
             _, audit = vm.sh(f"python3 -c {shlex.quote(AUDIT_TAIL)} {shlex.quote(since_iso)} \"{vm.app_dir}/audit.jsonl\"",

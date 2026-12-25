@@ -437,7 +437,7 @@ export function ProjectSheet({
                         <span className="todo-acts">
                           {t.action === "relink" && (
                             <button className="ctrl sm" data-testid="todo-relink" disabled={busy || !canRelink}
-                              title={canRelink ? "worktrees relink --all" : "no readable .worktrees.toml — see Health"}
+                              title={canRelink ? "riverpup relink --all" : "no readable .worktrees.toml — see Health"}
                               onClick={() => { setTodoRan(true); run("relink", "relink --all", "relink", { repo: root, slug: null, force: false }); }}>
                               {running === "relink" ? "Relinking…" : "Relink"}
                             </button>
@@ -452,7 +452,7 @@ export function ProjectSheet({
                           )}
                           {t.action === "provision" && (
                             <button className="ctrl sm" data-testid="todo-provision" disabled={busy || !canProvision}
-                              title={canProvision ? "worktrees provision --all" : "no [ports] in a readable .worktrees.toml — see Health"}
+                              title={canProvision ? "riverpup provision --all" : "no [ports] in a readable .worktrees.toml — see Health"}
                               onClick={() => { setTodoRan(true); run("provision", "provision --all", "provision", { repo: root, slug: null }); }}>
                               {running === "provision" ? "Provisioning…" : "Provision"}
                             </button>
@@ -460,7 +460,7 @@ export function ProjectSheet({
                           {firstFix && <AgentFixButton ctl={agent} onPress={() => setTodoRan(true)} />}
                           {t.action === "review" && (
                             <button className="ctrl sm" data-testid="todo-review" disabled={agent.running}
-                              title="open a place on agent-instructions with an agent that explains it and applies or abandons it on your word"
+                              title="open a lane on agent-instructions with an agent that explains it and applies or abandons it on your word"
                               onClick={() => onReviewLane(root)}>
                               Review
                             </button>
@@ -473,12 +473,12 @@ export function ProjectSheet({
                           )}
                           {t.action === "remove-lane" && (
                             <button className="ctrl sm" data-testid="todo-remove-lane" disabled={laneBusy}
-                              title="the PR is merged: remove the review place and the branch (GitHub is asked again first; a place with uncommitted changes is refused)"
+                              title="the PR is merged: remove the review lane and the branch (GitHub is asked again first; a lane with uncommitted changes is refused)"
                               onClick={async () => {
                                 setLaneBusy(true);
                                 try { await onRemoveLane(root); } finally { await agent.load(); setLaneBusy(false); }
                               }}>
-                              {laneBusy ? "Removing…" : "Remove the place"}
+                              {laneBusy ? "Removing…" : "Remove the lane"}
                             </button>
                           )}
                           {t.id === "agent-pending" && agent.outcome?.pr_url && (
@@ -615,7 +615,7 @@ export function ProjectSheet({
                 : " Sessions here launch unprofiled."}
             </div>
             {pinfo?.env_override ? (
-              <div className="hint"><code>WORKTREES_PROFILE={pinfo.env_override}</code> overrides this choice.</div>
+              <div className="hint"><code>RIVERPUP_PROFILE</code> (or <code>WORKTREES_PROFILE</code>) = <code>{pinfo.env_override}</code> overrides this choice.</div>
             ) : null}
             {pinfo?.repo_has_unprofiled_history && !pinfo?.effective_id ? (
               <div className="hint">
@@ -738,7 +738,7 @@ export function ProjectSheet({
                   // file: pasted in, the entries already there are duplicates.
                   <>
                     This is the whole file init would write today, to compare with yours: nothing
-                    here changes your .worktrees.toml. <code>worktrees init --diff</code> prints only
+                    here changes your .worktrees.toml. <code>riverpup init --diff</code> prints only
                     the entries it is missing; append those, then Relink files.
                   </>
                 ) : (

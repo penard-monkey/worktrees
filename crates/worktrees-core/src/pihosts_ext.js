@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 const DATA = __DATA__;
 
 function warn(msg) {
-  try { console.error(`worktrees models: ${msg}`); } catch { /* nothing */ }
+  try { console.error(`riverpup models: ${msg}`); } catch { /* nothing */ }
 }
 
 const count = (v, dflt) => (Number.isInteger(v) && v > 0 ? v : dflt);

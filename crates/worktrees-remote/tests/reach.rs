@@ -478,7 +478,7 @@ fn not_found_says_where_it_looked_and_the_way_back() {
     let (r, _) = w.open(&rt, &w.env(vec![], vec![en0()]));
     let e = r.err().unwrap().to_string();
     assert!(
-        e.starts_with("Not found at 192.168.1.5:7461, and not on the LAN. On Mac mini, `worktrees serve remote status` shows its address code."),
+        e.starts_with("Not found at 192.168.1.5:7461, and not on the LAN. On Mac mini, `riverpup serve remote status` shows its address code."),
         "{e}"
     );
     let mut env = w.env(vec![], vec![en0()]);

@@ -147,11 +147,11 @@ pub struct Memory {
     pub swap_used_pct: Option<u8>,
 }
 
-/// The test seam: `WORKTREES_GUARD_PROBE=off` reads nothing (the bats suite
+/// The test seam: `RIVERPUP_GUARD_PROBE=off` reads nothing (the bats suite
 /// pins it, so a busy developer machine cannot fail a test), a path reads a
 /// JSON `Memory` from that file, unset reads the machine.
 pub fn memory() -> Memory {
-    match std::env::var("WORKTREES_GUARD_PROBE").ok().filter(|s| !s.is_empty()) {
+    match crate::envname::var("RIVERPUP_GUARD_PROBE").ok().filter(|s| !s.is_empty()) {
         Some(v) if v == "off" => Memory::default(),
         Some(path) => std::fs::read_to_string(path)
             .ok()
@@ -281,7 +281,7 @@ fn names(live: &[&Live]) -> String {
 /// `Some(reason)` to refuse. Pure: the caller gathers the inputs.
 pub fn decide(provider: Option<&str>, live: &[Live], mem: &Memory, l: &Limits, how: &str) -> Option<String> {
     let all: Vec<&Live> = live.iter().collect();
-    let close = "Close finished agents first (`worktrees close <slug>`, MCP close_session)";
+    let close = "Close finished agents first (`riverpup close <slug>`, MCP close_session)";
     if let Some(cap) = l.max_live {
         if all.len() as u32 >= cap {
             return Some(format!(

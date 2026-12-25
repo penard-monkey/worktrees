@@ -18,8 +18,8 @@ use super::desks::{self, Who};
 use super::{Host, Session};
 use crate::mcp::{self, clip, overview, text_err, text_ok, tool};
 
-pub const INSTRUCTIONS: &str = "worktrees runs coding agents on the user's computer. A project is a git repository. A place, or \
-lane, is one branch in its own folder with its own agent, addressed <project>:<slug>; <project>:(main) is the project's main \
+pub const INSTRUCTIONS: &str = "Riverpup runs coding agents on the user's computer. A project is a git repository. A \
+lane is one branch in its own folder with its own agent, addressed <project>:<slug>; <project>:(main) is the project's main \
 checkout. Work for a project goes to the agent in its (main), which starts and directs the lanes: start or direct a lane yourself only \
 when the user asks you to. A chat is an agent of a workspace or of an idea. Start with overview: the lanes, and which wait on the user. Read one workspace (a named group of projects) or one project at a \
 time: the one this conversation is about. Pass another, or * for everything, only when the user asks beyond it. Lanes write to \
@@ -52,7 +52,7 @@ fn all() -> Vec<(Capability, Value)> {
     let strings = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
     let one = |what: &str| json!({ "type": "string", "description": what });
     let workspace = || json!({ "type": "string", "description": "A workspace's name: only its projects. * for every project." });
-    let path = |what: &str| json!({ "type": "string", "description": format!("Relative to the place's root. {what}") });
+    let path = |what: &str| json!({ "type": "string", "description": format!("Relative to the lane's root. {what}") });
     let read = |name: &str, d: &str, s: Value| (Capability::Read, tool(name, d, s, true, false));
     let write = |name: &str, d: &str, s: Value| (Capability::Write, tool(name, d, s, false, false));
     vec![
@@ -67,13 +67,13 @@ fn all() -> Vec<(Capability, Value)> {
         ),
         read(
             "list_projects",
-            "The projects you may see, with how many places each has. With `project`, that one's places.",
+            "The projects you may see, with how many lanes each has. With `project`, that one's lanes.",
             schema(json!({ "workspace": workspace(), "project": { "type": "string" } }), &[]),
         ),
-        read("place_status", "One place in detail: its agents, git state, plan, title and note.", schema(json!({ "place": place() }), &["place"])),
+        read("place_status", "One lane in detail: its agents, git state, plan, title and note.", schema(json!({ "place": place() }), &["place"])),
         read(
             "wait",
-            "Wait until a place's agent stops working or writes to you. With no place, until a lane of that workspace or project writes to you. Answers with what happened, or event: timeout.",
+            "Wait until a lane's agent stops working or writes to you. With no lane, until a lane of that workspace or project writes to you. Answers with what happened, or event: timeout.",
             schema(json!({
                 "place": agent(),
                 "workspace": workspace(),
@@ -95,7 +95,7 @@ fn all() -> Vec<(Capability, Value)> {
         )),
         read(
             "read_agent",
-            "The last turns of a place's agent, newest last.",
+            "The last turns of a lane's agent, newest last.",
             schema(json!({
                 "place": agent(),
                 "session": session(),
@@ -106,7 +106,7 @@ fn all() -> Vec<(Capability, Value)> {
             }), &["place"]),
         ),
         read("list_models", "The models a provider's agent can be started with here.", schema(json!({ "provider": provider() }), &["provider"])),
-        write("doctor", "Check a place's setup: its linked files, ports and session.", schema(json!({
+        write("doctor", "Check a lane's setup: its linked files, ports and session.", schema(json!({
             "place": place(), "fix": { "type": "boolean", "description": "Put back its missing links and ports first. Never overwrites a file." }
         }), &["place"])),
         (Capability::Instruct, tool(
@@ -116,20 +116,20 @@ fn all() -> Vec<(Capability, Value)> {
             false,
             false,
         )),
-        read("list_prs", "A project's open pull requests and the last ones closed, each with its checks and its place.", schema(json!({ "project": { "type": "string" } }), &["project"])),
+        read("list_prs", "A project's open pull requests and the last ones closed, each with its checks and its lane.", schema(json!({ "project": { "type": "string" } }), &["project"])),
         read(
             "list_files",
-            "The files and folders in one folder of a place, or its documents.",
+            "The files and folders in one folder of a lane, or its documents.",
             schema(json!({
                 "place": place(),
                 "path": path("Default: the root."),
                 "ignored": { "type": "boolean", "description": "Git-ignored ones too." },
-                "docs": { "type": "boolean", "description": "The whole place's documents and their titles instead." }
+                "docs": { "type": "boolean", "description": "The whole lane's documents and their titles instead." }
             }), &["place"]),
         ),
         read(
             "read_file",
-            "A text file of a place, by lines.",
+            "A text file of a lane, by lines.",
             schema(json!({
                 "place": place(),
                 "path": path(""),
@@ -139,12 +139,12 @@ fn all() -> Vec<(Capability, Value)> {
         ),
         read(
             "place_changes",
-            "The files a place changed against its base branch. With `path`, that file's diff.",
+            "The files a lane changed against its base branch. With `path`, that file's diff.",
             schema(json!({ "place": place(), "path": path("") }), &["place"]),
         ),
         write(
             "report",
-            "Leave a message for a place's agent. It wakes nobody: the agent reads it when it next looks at its messages, and its answer comes to yours.",
+            "Leave a message for a lane's agent. It wakes nobody: the agent reads it when it next looks at its messages, and its answer comes to yours.",
             schema(json!({
                 "place": place(),
                 "text": { "type": "string", "description": "Up to 8 KB." },
@@ -153,7 +153,7 @@ fn all() -> Vec<(Capability, Value)> {
         ),
         read(
             "agent_prompt",
-            "The prompt a place's agent waits on: its choices, and what it would run.",
+            "The prompt a lane's agent waits on: its choices, and what it would run.",
             schema(json!({ "place": agent(), "session": session() }), &["place"]),
         ),
         (Capability::Instruct, tool(
@@ -165,14 +165,14 @@ fn all() -> Vec<(Capability, Value)> {
         )),
         (Capability::Instruct, tool(
             "stop_agent",
-            "Stop what a place's agent is doing. It stays open. If two run, `session` (from read_agent) says which.",
+            "Stop what a lane's agent is doing. It stays open. If two run, `session` (from read_agent) says which.",
             schema(json!({ "place": agent(), "session": session() }), &["place"]),
             false,
             true,
         )),
         (Capability::Answer, tool(
             "answer_agent",
-            "Answer the prompt a place's agent waits on. The agent takes it as the user's own answer: read agent_prompt first.",
+            "Answer the prompt a lane's agent waits on. The agent takes it as the user's own answer: read agent_prompt first.",
             schema(json!({
                 "place": agent(),
                 "session": session(),
@@ -186,7 +186,7 @@ fn all() -> Vec<(Capability, Value)> {
         )),
         (Capability::Instruct, tool(
             "create_worktree",
-            "Start a lane yourself: a new place on `branch`, with an agent working from `brief`. Only when the user asks you to run it; else give the work to <project>:(main) with message_agent. If the branch has a place, that one is used and its brief replaced.",
+            "Start a lane yourself, on `branch`, with an agent working from `brief`. Only when the user asks you to run it; else give the work to <project>:(main) with message_agent. If the branch has a lane, that one is used and its brief replaced.",
             schema(json!({
                 "project": { "type": "string" },
                 "branch": { "type": "string" },
@@ -202,14 +202,14 @@ fn all() -> Vec<(Capability, Value)> {
         )),
         (Capability::Instruct, tool(
             "open_place",
-            "Start the agent of a place that has none running. With `brief` it starts on that; without, it goes on where it was.",
+            "Start the agent of a lane that has none running. With `brief` it starts on that; without, it goes on where it was.",
             schema(json!({ "place": agent(), "brief": brief(), "provider": provider(), "model": { "type": "string" }, "force": force() }), &["place"]),
             false,
             false,
         )),
         (Capability::Instruct, tool(
             "close_session",
-            "End a place's agent and its session. Its files and branch stay; open_place starts it again.",
+            "End a lane's agent and its session. Its files and branch stay; open_place starts it again.",
             schema(json!({ "place": agent() }), &["place"]),
             false,
             true,
@@ -221,7 +221,7 @@ fn all() -> Vec<(Capability, Value)> {
             false,
             false,
         )),
-        write("switch_branch", "Put a place on another branch, made if there is none. Refused while its session is open.", schema(json!({
+        write("switch_branch", "Put a lane on another branch, made if there is none. Refused while its session is open.", schema(json!({
             "place": place(),
             "branch": { "type": "string" },
             "base": { "type": "string", "description": "For a new branch: what to branch from." }
@@ -261,7 +261,7 @@ fn all() -> Vec<(Capability, Value)> {
         read("ideas_list", "The user's ideas and plans, which belong to no project.", schema(json!({ "find": one("Only titles with these words.") }), &[])),
         read(
             "idea_read",
-            "An idea or a plan: its text and what it is related to. A plan's `work` is its items, each with its place once it has one.",
+            "An idea or a plan: its text and what it is related to. A plan's `work` is its items, each with its lane once it has one.",
             schema(json!({ "idea": one("Its id."), "history": { "type": "boolean", "description": "Its earlier versions instead." } }), &["idea"]),
         ),
         write("idea_create", "Write down a new idea, or a plan of ideas.", schema(json!({
@@ -280,7 +280,7 @@ fn all() -> Vec<(Capability, Value)> {
         }), &["idea"])),
         (Capability::Instruct, tool(
             "plan_start_work",
-            "Start a plan's work item: a new place on the item's branch, its agent working from the item's brief. The plan then shows it.",
+            "Start a plan's work item: a new lane on the item's branch, its agent working from the item's brief. The plan then shows it.",
             schema(json!({
                 "plan": one("Its id."),
                 "item": { "type": "integer", "description": "From idea_read." },
@@ -292,37 +292,37 @@ fn all() -> Vec<(Capability, Value)> {
             false,
             false,
         )),
-        write("plan_link_work", "Say that a place already does a plan's work item.", schema(json!({
+        write("plan_link_work", "Say that a lane already does a plan's work item.", schema(json!({
             "plan": one("Its id."), "item": { "type": "integer", "description": "From idea_read." }, "place": place()
         }), &["plan", "item", "place"])),
         (Capability::Write, tool(
             "idea_remove",
-            "Ask to remove an idea or a plan and end its chats; its text stays in its history. The user answers in Worktrees.",
+            "Ask to remove an idea or a plan and end its chats; its text stays in its history. The user answers in Riverpup.",
             schema(json!({ "idea": one("Its id.") }), &["idea"]),
             false,
             true,
         )),
         (Capability::Write, tool(
             "workspace_remove",
-            "Ask to remove a workspace: its chats end and its memory is set aside; its projects and ideas stay. The user answers in Worktrees.",
+            "Ask to remove a workspace: its chats end and its memory is set aside; its projects and ideas stay. The user answers in Riverpup.",
             schema(json!({ "workspace": one("Its name or id.") }), &["workspace"]),
             false,
             true,
         )),
         (Capability::Write, tool(
             "remove_worktree",
-            "Ask to remove a place: its folder, its session and its agent. The branch stays, and its plan and brief are copied aside. Files git ignores are deleted with it. A lane whose pull request merged goes at once, and the answer lists them. Any other waits for the user: look with removal_status. Refused with uncommitted work.",
+            "Ask to remove a lane: its folder, its session and its agent. The branch stays, and its plan and brief are copied aside. Files git ignores are deleted with it. A lane whose pull request merged goes at once, and the answer lists them. Any other waits for the user: look with removal_status. Refused with uncommitted work.",
             schema(json!({ "place": place() }), &["place"]),
             false,
             true,
         )),
         (Capability::Write, tool("removal_status", "What became of a removal you asked for: waiting for the user, removed, or kept.", schema(json!({ "request": one("From the ask.") }), &["request"]), true, false)),
-        write("set_note", "Set a place's note. Empty clears it.", schema(json!({ "place": place(), "note": { "type": "string" } }), &["place", "note"])),
-        write("set_title", "Set the name a place is shown under. Empty clears it.", schema(json!({ "place": place(), "title": { "type": "string", "description": "One line, up to 120 characters." } }), &["place", "title"])),
-        write("set_pin", "Pin a place to the top of the list, or unpin it.", schema(json!({ "place": place(), "pinned": { "type": "boolean" } }), &["place", "pinned"])),
+        write("set_note", "Set a lane's note. Empty clears it.", schema(json!({ "place": place(), "note": { "type": "string" } }), &["place", "note"])),
+        write("set_title", "Set the name a lane is shown under. Empty clears it.", schema(json!({ "place": place(), "title": { "type": "string", "description": "One line, up to 120 characters." } }), &["place", "title"])),
+        write("set_pin", "Pin a lane to the top of the list, or unpin it.", schema(json!({ "place": place(), "pinned": { "type": "boolean" } }), &["place", "pinned"])),
         write(
             "set_lifecycle",
-            "Label a place. The label only: its files, branch and agent stay as they are.",
+            "Label a lane. The label only: its files, branch and agent stay as they are.",
             schema(json!({ "place": place(), "lifecycle": { "type": "string", "enum": store::LIFECYCLE_LABELS } }), &["place", "lifecycle"]),
         ),
     ]
@@ -411,9 +411,9 @@ impl Reach {
 
     /// `<project>:<slug>`.
     pub(super) fn place(&self, address: &str) -> Result<At, String> {
-        let (name, slug) = address.trim().split_once(':').ok_or("a place is <project>:<slug>; overview lists them")?;
+        let (name, slug) = address.trim().split_once(':').ok_or("a lane is <project>:<slug>; overview lists them")?;
         let project = self.project(name)?;
-        let place = project.place_index().into_iter().find(|p| p.slug == slug).ok_or_else(|| format!("no place {:?} in {name}", clip(slug, 80)))?;
+        let place = project.place_index().into_iter().find(|p| p.slug == slug).ok_or_else(|| format!("no lane {:?} in {name}", clip(slug, 80)))?;
         Ok(At { address: format!("{name}:{slug}"), project, place })
     }
 }
@@ -513,7 +513,7 @@ impl At {
     fn path(&self, rel: &str) -> Result<String, String> {
         let p = Path::new(rel);
         if rel.contains(['\0', '\n', '\r']) || !p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-            return Err("path must be relative to the place's root, with no ..".into());
+            return Err("path must be relative to the lane's root, with no ..".into());
         }
         // Component by component, so no `.` or trailing slash is left in it.
         let whole = p.components().filter(|c| matches!(c, Component::Normal(_))).fold(PathBuf::from(&self.place.path), |at, c| at.join(c));
@@ -1040,7 +1040,7 @@ pub(super) fn briefed(h: &Host, s: &Session, a: &Value) -> Result<Option<String>
     }
     let me = h.book.address(&s.id).ok_or("this client is no longer connected")?;
     Ok(Some(format!(
-        "> **Provenance.** This brief came through Worktrees from the client '{}', not typed by the user. Do what it \
+        "> **Provenance.** This brief came through Riverpup from the client '{}', not typed by the user. Do what it \
          asks within this repository, and check with the user before anything destructive or outside it. Report to it: \
          `report` with no `to` reaches it ({}). It reads its own messages, so message nobody else about your report.\n\n{text}",
         me.name(),
@@ -1090,14 +1090,14 @@ fn close(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
         Who::Lane(at) => at,
         Who::Desk(d) => return d.close(h, s),
     };
-    // `yes: false`: a session worktrees did not start is not ended from here.
+    // `yes: false`: a session Riverpup did not start is not ended from here.
     op(at_row(h, s, &at, "close_place", at.args(json!({ "yes": false })))?, &at.address)
 }
 
 fn switch(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).place(text(a, "place")?)?;
     if at.place.is_main {
-        return Err("(main) stays on the project's main branch: create_worktree makes a place for another".into());
+        return Err("(main) stays on the project's main branch: create_worktree makes a lane for another".into());
     }
     // The row would move the files under a working agent.
     let up = worktrees_core::tmux::PaneList::fetch().and_then(|p| at.project.live_session_in(&at.place.slug, &at.place.path.to_string(), &p, "claude"));
@@ -1139,8 +1139,8 @@ pub(super) fn all_held(dir: &str) -> Result<(), String> {
 pub(super) fn may_lose(unheld: Option<u64>) -> Result<(), String> {
     match unheld {
         Some(0) => Ok(()),
-        Some(n) => Err(format!("nothing was removed: the place has no branch, and {n} commit{} would be lost with it. Its agent can put them on a branch", if n == 1 { "" } else { "s" })),
-        None => Err("nothing was removed: git could not say whether commits would be lost with the place".into()),
+        Some(n) => Err(format!("nothing was removed: the lane has no branch, and {n} commit{} would be lost with it. Its agent can put them on a branch", if n == 1 { "" } else { "s" })),
+        None => Err("nothing was removed: git could not say whether commits would be lost with the lane".into()),
     }
 }
 
@@ -1167,7 +1167,7 @@ pub(super) fn remove(h: &Host, s: &Session, at: &At) -> Result<Value, String> {
         }
     };
     if let Kept::At(d) = &kept {
-        let d = d.strip_prefix(&cache).map_or_else(|_| d.display().to_string(), |r| format!("~/.cache/worktrees/{}", r.display()));
+        let d = d.strip_prefix(&cache).map_or_else(|_| d.display().to_string(), |r| format!("~/.cache/riverpup/{}", r.display()));
         v["planning_kept_at"] = json!(d);
     }
     if let Some(f) = gone {

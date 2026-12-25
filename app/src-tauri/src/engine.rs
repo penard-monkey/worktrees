@@ -70,7 +70,7 @@ pub const OWNER: &str = "app";
 
 /// Where every serve logs — named in every error a person sees, because it is
 /// the one place that says why a serve did not start.
-pub const SERVE_LOG: &str = "~/.cache/worktrees/serve.log";
+pub const SERVE_LOG: &str = "~/.cache/riverpup/serve.log";
 
 /// The Origin the shim's own probe presents in a release build: the webview's
 /// on macOS and Linux (wry: "the `<scheme>://localhost` protocols used on macOS
@@ -161,7 +161,7 @@ pub fn decide(seen: Seen, ours: &str) -> Decision {
         Seen::Unproven(sf, why) => Decision::Refuse(format!(
             "something is listening on 127.0.0.1:{} (serve.json names pid {}) and it did not prove it holds \
              serve.json's token ({why}). It was not stopped, and serve.json was left as it is: a process that \
-             cannot prove it is our serve is not ours to stop. If no worktrees serve should be running, stop pid {} \
+             cannot prove it is our serve is not ours to stop. If no `riverpup serve` should be running, stop pid {} \
              yourself or delete serve.json, then reconnect.",
             sf.port, sf.pid, sf.pid
         )),
@@ -359,13 +359,14 @@ pub fn serve_args(config_dir: &Path, dev_origin: Option<&str>) -> Vec<OsString> 
 /// Where the serve binary is, and how it was found (for app.log).
 ///
 /// A release build looks where the bundle puts the private CLI: beside the
-/// app binary on macOS (`Contents/MacOS/worktrees`), and in the resource dir on
-/// Linux (`/usr/lib/worktrees/worktrees` for the .deb, `$APPDIR/usr/lib/
-/// worktrees/worktrees` for the AppImage — both `resource_dir()/worktrees`).
+/// app binary on macOS (`Contents/MacOS/riverpup`), and in the resource dir on
+/// Linux (`/usr/lib/Riverpup/riverpup` for the .deb, `$APPDIR/usr/lib/
+/// Riverpup/riverpup` for the AppImage — both `resource_dir()/riverpup`,
+/// tauri's `<exe dir>/../lib/<productName>`).
 /// A dev build never looks there: `tauri dev`'s resource dir is
 /// `target/debug`, which can hold a debug CLI, so "found there" would not mean
-/// "the bundle". Dev takes `WORKTREES_SERVE_BIN`, else the newer of the
-/// workspace's `target/release/worktrees` and `target/debug/worktrees`.
+/// "the bundle". Dev takes `RIVERPUP_SERVE_BIN`, else the newer of the
+/// workspace's `target/release/riverpup` and `target/debug/riverpup`.
 pub fn serve_bin(
     dev: bool,
     env: Option<&Path>,
@@ -377,15 +378,15 @@ pub fn serve_bin(
     if dev {
         if let Some(p) = env {
             return if file(p) {
-                Ok((p.to_path_buf(), "WORKTREES_SERVE_BIN".into()))
+                Ok((p.to_path_buf(), "RIVERPUP_SERVE_BIN".into()))
             } else {
-                Err(format!("WORKTREES_SERVE_BIN={} is not a file", p.display()))
+                Err(format!("RIVERPUP_SERVE_BIN={} is not a file", p.display()))
             };
         }
         let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
         let mut found: Vec<(PathBuf, &str)> = ["release", "debug"]
             .into_iter()
-            .map(|prof| (workspace_target.join(prof).join("worktrees"), prof))
+            .map(|prof| (workspace_target.join(prof).join(CLI), prof))
             .filter(|(p, _)| file(p))
             .collect();
         found.sort_by_key(|(p, _)| std::cmp::Reverse(mtime(p)));
@@ -395,21 +396,25 @@ pub fn serve_bin(
             .map(|(p, prof)| (p, format!("the workspace's newest build (target/{prof})")))
             .ok_or_else(|| {
                 format!(
-                    "a dev build needs a worktrees CLI to run serve: set WORKTREES_SERVE_BIN, or build one \
+                    "a dev build needs a riverpup CLI to run serve: set RIVERPUP_SERVE_BIN, or build one \
                      (cargo build --release -p worktrees-cli) — looked in {}/{{release,debug}}",
                     workspace_target.display()
                 )
             });
     }
     let (dir, what) = if cfg!(target_os = "macos") { (exe_dir, "beside the app binary") } else { (resource_dir, "in the resource dir") };
-    let dir = dir.ok_or_else(|| format!("cannot resolve the app's own directory to find its worktrees CLI ({what})"))?;
-    let p = dir.join("worktrees");
+    let dir = dir.ok_or_else(|| format!("cannot resolve the app's own directory to find its CLI ({what})"))?;
+    let p = dir.join(CLI);
     if file(&p) {
         Ok((p, format!("the app bundle ({what})")))
     } else {
-        Err(format!("this app carries no worktrees CLI at {} — reinstall the app", p.display()))
+        Err(format!("this app carries no CLI at {} — reinstall the app", p.display()))
     }
 }
+
+/// The CLI's file name, in a workspace build and in the bundle alike
+/// (tauri.conf.json's `files`, `app/scripts/sidecar.sh`).
+const CLI: &str = worktrees_core::profile::CLI_NAME;
 
 /// What the webview needs to connect: the token travels only in this answer
 /// to `engine_connect`, and lives in the page only as an HMAC key.
@@ -494,10 +499,10 @@ pub struct Engine {
     pub dev_origin: Option<String>,
     pub bin: Result<(PathBuf, String), String>,
     /// The docs viewer's browser bundle, handed to a serve we start as
-    /// `WORKTREES_VIEWER_JS` (serve has no resource dir of its own).
+    /// `RIVERPUP_VIEWER_JS` (serve has no resource dir of its own).
     pub viewer_js: Option<PathBuf>,
     /// The web edition's page (`webroot.rs`), handed to a serve we start as
-    /// `WORKTREES_WEB_ROOT` unless one is set already.
+    /// `RIVERPUP_WEB_ROOT` unless one is set already.
     pub web_root: Option<PathBuf>,
     /// This app's bundle id, handed to a serve we start as
     /// `RESPONSIBLE_APP_ENV`: macOS charges that serve's file reads to this
@@ -633,7 +638,7 @@ impl Engine {
             return Ok(());
         }
         let msg = format!(
-            "the running worktrees serve (pid {}, v{}) did not stop within {}s of SIGTERM, so this app (v{}) cannot \
+            "the running Riverpup engine (pid {}, v{}) did not stop within {}s of SIGTERM, so this app (v{}) cannot \
              start its own. It was not killed; stop it yourself and reconnect (serve's log: {SERVE_LOG})",
             sf.pid,
             sf.version,
@@ -656,14 +661,14 @@ impl Engine {
         cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         // The bundle is handed over only when nobody named one already: an
         // override set on purpose wins, exactly as `viewer::bundle_path` reads it.
-        if std::env::var_os("WORKTREES_VIEWER_JS").is_none() {
+        if worktrees_core::envname::var_os("RIVERPUP_VIEWER_JS").is_none() {
             if let Some(js) = &self.viewer_js {
-                cmd.env("WORKTREES_VIEWER_JS", js);
+                cmd.env("RIVERPUP_VIEWER_JS", js);
             }
         }
-        if std::env::var_os("WORKTREES_WEB_ROOT").is_none() {
+        if worktrees_core::envname::var_os("RIVERPUP_WEB_ROOT").is_none() {
             if let Some(root) = &self.web_root {
-                cmd.env("WORKTREES_WEB_ROOT", root);
+                cmd.env("RIVERPUP_WEB_ROOT", root);
             }
         }
         // Always ours, never an inherited value: this app is the spawner, so it
@@ -716,7 +721,7 @@ impl Engine {
                         log("info", &format!("engine: another app's serve won the race: adopting {sf:?}"));
                         Ok(self.endpoint(&sf, true))
                     }
-                    _ => Err(ConnectError::after_start(format!("worktrees serve exited before it was ready ({status}); its log says why: {SERVE_LOG}"))),
+                    _ => Err(ConnectError::after_start(format!("Riverpup's engine exited before it was ready ({status}); its log says why: {SERVE_LOG}"))),
                 }
             }
             Err(Ready::Failed(why)) => {
@@ -747,7 +752,7 @@ impl Engine {
                 };
             }
             if Instant::now() >= deadline {
-                return Err(Ready::Failed(format!("worktrees serve (pid {pid}) did not become ready within {}s", READY_WAIT.as_secs())));
+                return Err(Ready::Failed(format!("Riverpup's engine (pid {pid}) did not become ready within {}s", READY_WAIT.as_secs())));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -1290,23 +1295,23 @@ mod tests {
         std::fs::create_dir_all(target.join("release")).unwrap();
         std::fs::create_dir_all(target.join("debug")).unwrap();
         std::fs::create_dir_all(&res).unwrap();
-        std::fs::write(res.join("worktrees"), "x").unwrap();
+        std::fs::write(res.join(CLI), "x").unwrap();
         // Nothing built: an error that says what to do — the resource dir's
         // copy is NOT taken.
         let e = serve_bin(true, None, &target, Some(&res), Some(&res)).unwrap_err();
-        assert!(e.contains("WORKTREES_SERVE_BIN") && e.contains("cargo build"), "{e}");
-        std::fs::write(target.join("debug/worktrees"), "x").unwrap();
+        assert!(e.contains("RIVERPUP_SERVE_BIN") && e.contains("cargo build"), "{e}");
+        std::fs::write(target.join("debug").join(CLI), "x").unwrap();
         std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(target.join("release/worktrees"), "x").unwrap();
+        std::fs::write(target.join("release").join(CLI), "x").unwrap();
         let (p, how) = serve_bin(true, None, &target, None, None).unwrap();
-        assert_eq!(p, target.join("release/worktrees"), "the newer of the two");
+        assert_eq!(p, target.join("release").join(CLI), "the newer of the two");
         assert!(how.contains("target/release"), "{how}");
         std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(target.join("debug/worktrees"), "y").unwrap();
-        assert_eq!(serve_bin(true, None, &target, None, None).unwrap().0, target.join("debug/worktrees"));
+        std::fs::write(target.join("debug").join(CLI), "y").unwrap();
+        assert_eq!(serve_bin(true, None, &target, None, None).unwrap().0, target.join("debug").join(CLI));
         let over = d.join("mine");
         std::fs::write(&over, "x").unwrap();
-        assert_eq!(serve_bin(true, Some(&over), &target, None, None).unwrap(), (over.clone(), "WORKTREES_SERVE_BIN".to_string()));
+        assert_eq!(serve_bin(true, Some(&over), &target, None, None).unwrap(), (over.clone(), "RIVERPUP_SERVE_BIN".to_string()));
         assert!(serve_bin(true, Some(&d.join("nope")), &target, None, None).is_err(), "a broken override does not fall through");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1322,8 +1327,8 @@ mod tests {
         std::fs::create_dir_all(&res).unwrap();
         let over = d.join("override");
         std::fs::write(&over, "x").unwrap();
-        assert!(serve_bin(false, Some(&over), &d, Some(&exe), Some(&res)).is_err(), "release ignores WORKTREES_SERVE_BIN");
-        let want = if cfg!(target_os = "macos") { exe.join("worktrees") } else { res.join("worktrees") };
+        assert!(serve_bin(false, Some(&over), &d, Some(&exe), Some(&res)).is_err(), "release ignores RIVERPUP_SERVE_BIN");
+        let want = if cfg!(target_os = "macos") { exe.join(CLI) } else { res.join(CLI) };
         std::fs::write(&want, "x").unwrap();
         assert_eq!(serve_bin(false, Some(&over), &d, Some(&exe), Some(&res)).unwrap().0, want);
         let _ = std::fs::remove_dir_all(&d);

@@ -23,14 +23,14 @@ readlink -f ~/.local/bin/codex   # the standalone installer lives under ~/.codex
 |---|---|---|
 | §2 `prompt-input` (the fallback, AGENTS.md wins, repo skill roots), §6 `mcp add` overwrites | 0.171.0, 2026-11-23 | by hand, throwaway `CODEX_HOME`, no model call |
 | `--approve-for-me` and `--no-alt-screen` exist | 0.171.0, 2026-11-23 | `codex --help` only; no launch |
-| folder-trust screens; no prompt on a lane's `--remote` terminal; trust's default permissions | 0.177.3, 2026-12-12 | fixtures `codex-trust/0.177.3/` (its README has the runs): throwaway `CODEX_HOME`, a provider at a dead address, own tmux server, no key typed into a prompt |
-| §3 auto-review in a linked worktree (both holes still needed; a TUI lane asked nothing in a 10-step run), §8 hooks review | 0.172.0, 2026-11-27 | by hand, scratch repo, own tmux server (`docs/proposals/harness-permission-modes.md`) |
+| folder-trust screens; no prompt on a worker's `--remote` terminal; trust's default permissions | 0.177.3, 2026-12-12 | fixtures `codex-trust/0.177.3/` (its README has the runs): throwaway `CODEX_HOME`, a provider at a dead address, own tmux server, no key typed into a prompt |
+| §3 auto-review in a linked worktree (both holes still needed; a TUI worker asked nothing in a 10-step run), §8 hooks review | 0.172.0, 2026-11-27 | by hand, scratch repo, own tmux server (`docs/proposals/harness-permission-modes.md`) |
 | §9 a marked image in an `[attached: path]` line | 0.174.0, 2026-12-06 | `codex exec -s read-only`, scratch folder, no repo |
 | §10 app-server protocol pin, composer with the 0.174 rules, failed-start rollout, model list | 0.174.0, 2026-12-06 | `cargo test -p worktrees-core installed_codex -- --ignored`; by hand on a private `codex app-server` (unix socket), scratch repo, Luna at low effort |
-| §11 a lane on its own app-server end to end (send, steer, approval, stop, queued switch, MCP) | 0.174.0, 2026-12-06 | by hand through an isolated serve on a private tmux server, scratch repo, Luna |
+| §11 a worker on its own app-server end to end (send, steer, approval, stop, queued switch, MCP) | 0.174.0, 2026-12-06 | by hand through an isolated serve on a private tmux server, scratch repo, Luna |
 | everything else here | 0.157.1, 2026-09-26 | by hand; **not re-run since** |
 
-Use a SCRATCH repo for everything (e.g. `~/.cache/worktrees/worktrees/<tree>/probe`),
+Use a SCRATCH repo for everything (e.g. `~/.cache/riverpup/worktrees/<tree>/probe`),
 never a real project. Anything that pushes must point at a bare origin you made.
 
 ## 1. The launch
@@ -44,16 +44,16 @@ never a real project. Anything that pushes must point at a bare origin you made.
 - [ ] The TUI starts. The only startup warning is "Running without the shared
       background server… (-c) requires embedded mode". That warning is expected:
       any `-c` causes it.
-- [ ] **First launch in an untrusted repo, on a lane's own app-server** (the
+- [ ] **First launch in an untrusted repo, on a worker's own app-server** (the
       default) is NOT refused, and Codex opens at its composer with no prompt:
-      the lane's terminal is `codex --remote unix://<socket>` with no `--cd`,
+      the worker's terminal is `codex --remote unix://<socket>` with no `--cd`,
       and Codex's TUI asks about trust only when it is not remote or is given
       `--cd` (`tui/src/lib.rs`, the same at 0.160.1 and 0.177.3).
 - [ ] **First launch in an untrusted repo on Codex's own screen**
-      (`WORKTREES_CODEX_APPSERVER=0`) is refused before Codex starts
+      (`RIVERPUP_CODEX_APPSERVER=0`) is refused before Codex starts
       (exit 5, `codextrust.rs`, which reads Codex's config and never writes it),
       and the retry it prints carries the `--model` and `--effort` asked for.
-      A lane whose app-server cannot start falls back to that screen, and its
+      A worker whose app-server cannot start falls back to that screen, and its
       helper refuses there too, unless `--force`; the launch says so.
       With `--force` it launches, Codex stops at its folder-trust prompt
       ("Folder access" on 0.177.3, "Trust this folder?" before), and the dot
@@ -86,7 +86,7 @@ never a real project. Anything that pushes must point at a bare origin you made.
       sandbox, and the extra root may be removable.
 - [ ] With the worktrees flags, `git add` + `git commit` succeed, and `git ls-remote
       https://github.com/git/git HEAD` succeeds (network).
-- [ ] `WORKTREES_CODEX_PERMISSIONS=ask` launches without `--approve-for-me`,
+- [ ] `RIVERPUP_CODEX_PERMISSIONS=ask` launches without `--approve-for-me`,
       on a host with no Codex permission set in Settings (that one outranks the
       variable).
 
@@ -122,7 +122,7 @@ never a real project. Anything that pushes must point at a bare origin you made.
 
 ## 6. Usage meter and MCP
 
-- [ ] Settings → Codex plan usage shows the account's windows. Signed out →
+- [ ] Settings → Codex usage shows the account's windows. Signed out →
       "sign in"; CLI removed from PATH → the Codex slot disappears from the
       compact meter.
 - [ ] `worktrees mcp --migrate --ai codex` (in a throwaway `CODEX_HOME`) plans
@@ -134,13 +134,13 @@ never a real project. Anything that pushes must point at a bare origin you made.
 
 ## 7. Switching, resume and sign-in
 
-- [ ] Claude → Codex → Claude in one place (three-dot menu → Switch to). Each
+- [ ] Claude → Codex → Claude in one lane (three-dot menu → Switch to). Each
       step leaves exactly ONE agent session, and each provider resumes its own
       conversation (`codex resume <uuid>`, resolved from this exact cwd's
       rollouts; a fresh launch when there is none).
 - [ ] A provider session under a personal tmux name or an older prefix makes
       the switch refuse and name it. It is never killed silently.
-- [ ] A legacy place with BOTH sessions reconciles to one.
+- [ ] A legacy lane with BOTH sessions reconciles to one.
 - [ ] The Codex CLI missing → the app shows install instructions before launch.
       Signed out → Codex's own ChatGPT browser sign-in (no API key is ever asked
       for).
@@ -201,7 +201,7 @@ screen, and these are the contracts that keep that true.
       `visibility`, `priority`, `upgrade.model` and
       `supported_reasoning_levels[].effort` (`codexmodels.rs` reads only these).
 - [ ] The composer still reads (`fixtures/codex-inline/<version>/`): capture an
-      empty and a typed composer in an inline lane and compare with the fixtures.
+      empty and a typed composer in an inline worker and compare with the fixtures.
 - [ ] On a private `codex app-server --listen unix://…`: a connection that
       `thread/resume`s a thread receives `item/commandExecution/requestApproval`
       and can answer it (the TUI shows the result); a connection that only
@@ -210,11 +210,11 @@ screen, and these are the contracts that keep that true.
       thread (measured 0.174.0, 2026-12-06; the numbers are in
       `docs/proposals/codex-lane-launch-errors.md`).
 
-## 11. A lane on its own app-server, end to end
+## 11. A worker on its own app-server, end to end
 
-Every Codex lane is `worktrees codex-lane` in pane 0 (`codexlane.rs`). Drive
+Every Codex worker is `worktrees codex-lane` in pane 0 (`codexlane.rs`). Drive
 one in a scratch repo on a PRIVATE tmux server (`tmux -S …` on every call),
-with Ask permissions (`WORKTREES_CODEX_PERMISSIONS=ask`), through an isolated
+with Ask permissions (`RIVERPUP_CODEX_PERMISSIONS=ask`), through an isolated
 `worktrees serve --config-dir <scratch>` and a handshake-v1 client (copy
 `serve_bin.rs::connect`; the origin `tauri://localhost`). Last run: 0.174.0,
 2026-12-06, every box below.
@@ -222,7 +222,7 @@ with Ask permissions (`WORKTREES_CODEX_PERMISSIONS=ask`), through an isolated
 - [ ] The pane names Codex: `tmux list-panes -F '#{pane_current_command}'`
       says `codex` (or `node` for npm's), never `worktrees`, and
       `agent_turns` answers `driver: "app-server"`. A pane that reads
-      `worktrees` hides the lane from serve, the chat and the nav.
+      `worktrees` hides the worker from serve, the chat and the nav.
 - [ ] `worktrees codex-lane status <session>` shows `AppServer` and the
       thread's model and effort.
 - [ ] `agent_send` while idle: `via: "app-server"`, a turn starts; while busy:
@@ -239,7 +239,7 @@ with Ask permissions (`WORKTREES_CODEX_PERMISSIONS=ask`), through an isolated
 - [ ] The nav's amber dot comes from the protocol: with an approval waiting,
       serve's `sessions:busy` push (declare it with `{"listen":
       ["sessions:busy"]}`) names the lane under `waiting_by.codex`, and the
-      next push after the answer drops it. A fresh serve's poll knows a lane
+      next push after the answer drops it. A fresh serve's poll knows a worker
       only once something has listed the workspace (`list_workspace`), as the
       app does at start.
 - [ ] `agent_model_switch {effort}` mid-turn: `applies: "turn_end"`; after the

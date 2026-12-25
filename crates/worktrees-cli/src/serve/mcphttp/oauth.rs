@@ -281,7 +281,7 @@ pub fn resource_doc(base: &str) -> Value {
         "resource": format!("{base}{}", super::http::PATH),
         "authorization_servers": [base],
         "bearer_methods_supported": ["header"],
-        "resource_name": "worktrees",
+        "resource_name": "Riverpup",
     })
 }
 

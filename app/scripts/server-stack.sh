@@ -17,13 +17,13 @@
 #
 #   config dir     `serve.json`, `ui-state.json`, the rings, `shell-cwds.json`
 #                  all live in the config dir, so the stack gets its own under
-#                  ~/.cache/worktrees/sandbox/<slug>/serve-config. The TOKEN is
+#                  ~/.cache/riverpup-dev/sandbox/<slug>/serve-config. The TOKEN is
 #                  in that serve.json, mode 0600; this script never prints it.
-#   tmux prefix    WORKTREES_PREFIX=sbx-<slug>, so places the stack opens are
+#   tmux prefix    RIVERPUP_PREFIX=sbx-<slug>, so places the stack opens are
 #                  `sbx-<slug>-<place>` in `tmux ls` and never attach to yours.
 #   XDG dirs       The registry, profiles and the skill store are the stack's
 #                  own — it starts with NO projects. Add one through the client.
-#   the log        ~/.cache/worktrees/serve.log is NOT isolated: it is the CLI's
+#   the log        ~/.cache/riverpup/serve.log is NOT isolated: it is the CLI's
 #                  one log, and every line carries the pid, so `grep <pid>` is
 #                  how you read one stack's lines. (HOME is deliberately not
 #                  faked — a faked HOME loses your real PATH and your ~/.claude,
@@ -39,10 +39,12 @@ ROOT_DIR="$(cd "$APP_DIR/.." && pwd)"
 BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
 SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-12 | sed 's/-*$//')"
 PREFIX="sbx-${SLUG:-branch}"
-SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
+# Not ~/.cache/riverpup: that is the app's own, and a folder made there first
+# would be waiting when an installed Worktrees becomes Riverpup.
+SBX="$HOME/.cache/riverpup-dev/sandbox/$SLUG"
 CFG="$SBX/serve-config"
 PIDFILE="$SBX/serve.pid"
-BIN="$ROOT_DIR/target/release/worktrees"
+BIN="$ROOT_DIR/target/release/riverpup"
 
 MODE=start PORT=0 ORIGINS=("http://localhost:1420")
 while [ $# -gt 0 ]; do
@@ -76,7 +78,7 @@ stop_stack() {
 # pidfile was removed by hand, or a run that died between its start and the
 # pidfile). Reads only; stopping one is `--stop` from its branch, or `kill`.
 list_stacks() {
-  local root="$HOME/.cache/worktrees/sandbox" f d pid state known=" "
+  local root="$HOME/.cache/riverpup-dev/sandbox" f d pid state known=" "
   for f in "$root"/*/serve.pid; do
     [ -f "$f" ] || continue
     d="$(dirname "$f")"; pid="$(cat "$f")"
@@ -127,7 +129,7 @@ echo "→ building $BRANCH" >&2
 ( cd "$ROOT_DIR" && cargo build --release -p worktrees-cli >&2 )
 
 mkdir -p "$CFG" "$SBX/config" "$SBX/data"
-export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" WORKTREES_PREFIX="$PREFIX"
+export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" RIVERPUP_PREFIX="$PREFIX"
 
 args=(serve --config-dir "$CFG" --port "$PORT")
 for o in "${ORIGINS[@]}"; do args+=(--allow-origin "$o"); done
@@ -167,7 +169,7 @@ port="$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' "$CFG/serve.json" | head -1)"
   echo "  serve.json $CFG/serve.json   ← the token is in here, mode 0600"
   echo "  origins    ${ORIGINS[*]}  (+ tauri://localhost, http://tauri.localhost)"
   echo "  sessions   $PREFIX-<slug>     ← yours keep their own prefix"
-  echo "  log        ~/.cache/worktrees/serve.log   (grep $pid)"
+  echo "  log        ~/.cache/riverpup/serve.log   (grep $pid)"
   echo "  stop       app/scripts/server-stack.sh --stop"
   echo
 } >&2

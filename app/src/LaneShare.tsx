@@ -487,7 +487,7 @@ function PairStep({ w, invitee, onClose, onPaired }: {
             </select>
           )}
           {pick?.warning && <div className="ra-cand-warn">{pick.warning}</div>}
-          <div className="ra-note">Change it or turn it off any time in Settings → Remote. Quitting worktrees turns it off.</div>
+          <div className="ra-note">Change it or turn it off any time in Settings → Remote. Quitting Riverpup turns it off.</div>
         </div>
       )}
       {w.phase === "idle" && !off && !problem && <div className="ra-note">Opening the pairing window…</div>}
@@ -992,7 +992,7 @@ export function ShareAlerts() {
  *  `live` null: not known yet (no snapshot), so the Share is offered and the
  *  host decides. */
 export function requestWords(r: Pick<ShareRequest, "project">, live: boolean | null, shared: boolean): { why: string | null; share: boolean; letIn: boolean } {
-  if (r.project === null) return { why: "It is not a place this host shows.", share: false, letIn: false };
+  if (r.project === null) return { why: "It is not a lane this host shows.", share: false, letIn: false };
   if (shared) return { why: "It is shared already.", share: false, letIn: true };
   if (live === false) return { why: "It has no live session: start its agent there, then share it.", share: false, letIn: false };
   return { why: null, share: true, letIn: false };

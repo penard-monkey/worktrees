@@ -116,7 +116,7 @@ export function SlotsSection({ onReport, "data-focus": focusId }: {
     {!s ? <div className="hint">Checking…</div> : <>
       <div className="hint">
         How many heavy jobs — gates, builds, full test runs — may run at once on this machine, across every
-        project. A lane wraps one in <code>worktrees run --slot gate -- …</code>, and the next one waits for a free slot.
+        project. A worker wraps one in <code>riverpup run --slot gate -- …</code>, and the next one waits for a free slot.
       </div>
       <div className="slot-rows">
         {s.slots.map((r) => <SlotLine key={r.name} row={r} max={s.max} disabled={saving}
@@ -131,7 +131,7 @@ export function SlotsSection({ onReport, "data-focus": focusId }: {
       {s.problems.length > 0 && <div className="quota-problems" data-testid="slots-problems">
         {s.problems.map((p) => <div key={p}><span className="quota-problem-mark" aria-hidden>⚠</span> {p}</div>)}
       </div>}
-      <div className="hint">Takes effect at the next <code>worktrees run</code> — a job already running or waiting keeps the number it started with.</div>
+      <div className="hint">Takes effect at the next <code>riverpup run</code> — a job already running or waiting keeps the number it started with.</div>
       <div className="hint">Settings file: {s.config_path} (<code>[slots]</code>)</div>
     </>}
   </section>;

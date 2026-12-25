@@ -103,7 +103,7 @@ fn the_mark_appears_within_a_poll_of_a_finish_and_clears_within_a_poll_of_a_repo
     std::env::set_var("XDG_CONFIG_HOME", top.join("xdg"));
     std::env::set_var("XDG_STATE_HOME", top.join("state"));
     std::env::set_var("TMUX_TMPDIR", top.join("tmux"));
-    std::env::set_var("WORKTREES_WORKSPACES_DIR", top.join("workspaces"));
+    std::env::set_var("RIVERPUP_WORKSPACES_DIR", top.join("workspaces"));
     std::env::remove_var("TMUX");
     std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
 

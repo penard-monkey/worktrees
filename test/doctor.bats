@@ -214,7 +214,7 @@ wt() { echo "$REPO/.worktrees/$1"; }
   write_project_config '[[file]]' 'path = ".env"'
   run_wt doctor nope
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No worktree 'nope'"* ]]
+  [[ "$output" == *"No lane 'nope'"* ]]
 }
 
 # ── undeclared drift ─────────────────────────────────────────────────────────

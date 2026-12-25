@@ -12,7 +12,7 @@ import { invoke, notGranted } from "../ipc";
 import { copyToClipboard } from "../clipboard";
 import type { HarnessManual, UpdateInfo } from "../settings";
 import { harnessPaneAction } from "../updatepoll";
-import { runUpdate, type Half, type OneUpdate } from "../oneupdate";
+import { installable, runUpdate, type Half, type OneUpdate } from "../oneupdate";
 import {
   forceConfirm, forceLabel, inactiveConfirm, inactiveLabel, outsideLine, restartPlan, resultLine, showForce, showInactive,
   summaryLine, tallyLine, type HarnessRestarted, type HarnessSessions,
@@ -60,6 +60,8 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   const [checkState, setCheckState] = useState<"" | "checking" | "done">("");
   const [releases, setReleases] = useState<Release[] | null>(null);
   const [releasesErr, setReleasesErr] = useState("");
+  // Releases left out because this app cannot be replaced by them.
+  const [leftOut, setLeftOut] = useState(false);
   const [pickTag, setPickTag] = useState("");
   const [pinning, setPinning] = useState(false);
   const pickArm = useArmed<"install">();
@@ -123,7 +125,10 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   const loadReleases = async () => {
     setReleasesErr("");
     try {
-      const rs = await invoke<Release[]>("list_releases");
+      const all = await invoke<Release[]>("list_releases");
+      const build = await invoke<{ install: string }>("app_build").catch(() => null);
+      const rs = installable(all, build?.install ?? null);
+      setLeftOut(rs.length < all.length);
       setReleases(rs);
       const cur = update?.app_version ? `v${update.app_version}` : "";
       setPickTag(rs.find((r) => r.tag !== cur && cmpVer(r.tag, cur) < 0)?.tag ?? rs.find((r) => r.tag !== cur)?.tag ?? "");
@@ -148,7 +153,7 @@ export function useUpdateRuns({ open, update, plan, onCheckUpdate }: {
   };
   const choose = (tag: string) => { setPickTag(tag); pickArm.disarm(); };
   return {
-    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, leftOut, pickTag, pinning,
     pickArmed: pickArm.armed === "install", doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   };
 }
@@ -157,14 +162,16 @@ export type UpdateRuns = ReturnType<typeof useUpdateRuns>;
 /** The by-hand route for the same install — for when the buttons fail, or the
  *  app is too broken to press them. The version MUST ride in
  *  WORKTREES_INSTALL_VERSION on the `bash` side of the pipe: install.sh resolves
- *  latest otherwise, whatever tag the script's own URL names. */
+ *  latest otherwise, whatever tag the script's own URL names. The old spelling
+ *  on purpose: every install.sh reads it, one from before Riverpup's names too
+ *  (the new one reads RIVERPUP_INSTALL_* first). */
 function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | null; open?: boolean }) {
   const [copied, setCopied] = useState("");
   const script = `curl -fsSL https://raw.githubusercontent.com/penard-monkey/worktrees/${tag}/install.sh`;
   const dir = cliDir ? ` WORKTREES_INSTALL_DIR="${cliDir}"` : "";
   const rows = [
     { id: "cli", label: "CLI only", cmd: `${script} | WORKTREES_INSTALL_VERSION=${tag}${dir} WORKTREES_INSTALL_APP=0 bash` },
-    { id: "both", label: "App + CLI (quit worktrees first)", cmd: `${script} | WORKTREES_INSTALL_VERSION=${tag}${dir} WORKTREES_INSTALL_APP=1 bash` },
+    { id: "both", label: "App + CLI (quit Riverpup first)", cmd: `${script} | WORKTREES_INSTALL_VERSION=${tag}${dir} WORKTREES_INSTALL_APP=1 bash` },
   ];
   const copy = (id: string, cmd: string) =>
     copyToClipboard(cmd).then(() => { setCopied(id); setTimeout(() => setCopied(""), 2000); }).catch(() => {});
@@ -182,9 +189,9 @@ function ManualInstall({ tag, cliDir, open }: { tag: string; cliDir: string | nu
       ))}
       <div className="hint">
         Run in any terminal. The app goes to /Applications (or ~/Applications) and is checksum-verified. Or download{" "}
-        <code>worktrees-app-&lt;arch&gt;.app.tar.gz</code> from the{" "}
+        <code>riverpup-app-&lt;arch&gt;.app.tar.gz</code> from the{" "}
         <a href="#" onClick={(e) => { e.preventDefault(); openUrl(`${RELEASES_URL}/tag/${tag}`).catch(() => {}); }}>{tag} release page</a>, unpack it into
-        /Applications and run <code>xattr -cr /Applications/worktrees.app</code>.
+        /Applications and run <code>xattr -cr /Applications/Riverpup.app</code>.
       </div>
     </details>
   );
@@ -291,7 +298,7 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
       )}
       {plan.unresumable > 0 && (
         <div className="harness-update-meta">
-          {plan.unresumable === 1 ? "1 of them" : `${plan.unresumable} of them`} can't be resumed exactly, so Worktrees leaves {plan.unresumable === 1 ? "it" : "them"} running.
+          {plan.unresumable === 1 ? "1 of them" : `${plan.unresumable} of them`} can't be resumed exactly, so Riverpup leaves {plan.unresumable === 1 ? "it" : "them"} running.
         </div>
       )}
       {outside && <div className="harness-update-meta" data-testid={`restart-outside-${tool}`}>{outside}</div>}
@@ -311,7 +318,7 @@ function HarnessRestartPanel({ tool, label, installed }: { tool: "claude" | "cod
 export function UpdatesPage() {
   const { settings, onChange, update, oneUpdate: plan, onShowNotes, runs } = useSheet();
   const {
-    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, pickTag, pinning, pickArmed,
+    updating, held, updateLog, runFailed, harnessLogs, checkState, releases, releasesErr, leftOut, pickTag, pinning, pickArmed,
     doHarnessUpdate, doCheck, doUpdate, loadReleases, doInstallVersion, choose,
   } = runs;
   return <Page page="updates">
@@ -325,7 +332,7 @@ export function UpdatesPage() {
         </label>
         <div className="hint">Hourly while this window is open. “Check for updates” below always works regardless of this setting.</div>
         <div className="ver-rows">
-          <div className="ver-row">app <b>{update?.app_version ?? "…"}</b></div>
+          <div className="ver-row">Riverpup <b>{update?.app_version ?? "…"}</b></div>
           <div className="ver-row">
             cli{" "}
             {update?.cli_version ? (
@@ -394,7 +401,7 @@ export function UpdatesPage() {
               </div>
               {known && h.installed_version && <div className="harness-update-meta">
                 {h.manual ? h.manual.why
-                  : method === "unknown" || method === "legacy-python" ? "Worktrees can't update this install itself."
+                  : method === "unknown" || method === "legacy-python" ? "Riverpup can't update this install itself."
                   : method === "not-installed" ? "Not installed"
                   : `Installed ${method === "standalone" ? "standalone" : `with ${method}`}${h.update_command ? ` · ${h.update_command}` : ""}`}
               </div>}
@@ -447,10 +454,11 @@ export function UpdatesPage() {
           </div>
         )}
         {releasesErr && <div className="hint">✗ {releasesErr}</div>}
+        {leftOut && <div className="hint">Releases before 1.0 are not listed: the system refuses their .deb beside this one. The README says how to go back with apt.</div>}
         <div className="hint">
           {plan.pinnable
             ? <>For when a release breaks something. Installs the app{update?.cli_version && !update.cli_link ? " and the CLI" : ""} at
-              that version and relaunches, in the order Update uses; “Update” brings you back to the latest. Your places and settings are kept.</>
+              that version and relaunches, in the order Update uses; “Update” brings you back to the latest. Your lanes and settings are kept.</>
             : "This window cannot install a release over its app (see Version above); the by-hand route below works in any terminal."}
         </div>
         <ManualInstall

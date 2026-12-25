@@ -1,11 +1,11 @@
 // The web edition's door (docs/proposals/web-edition.md, `serve/web/`): this
-// page, served by `worktrees serve` itself behind Tailscale Serve, in a browser
+// page, served by `riverpup serve` itself behind Tailscale Serve, in a browser
 // on another machine of the tailnet.
 //
 // Before anything else the page needs a passkey session: the tailnet login
 // and serve's whois are only a FILTER, and every browser — the host's own
 // included — signs in with a passkey enrolled from the host's console
-// (Settings → Web access, or `worktrees serve web enroll`). The session's
+// (Settings → Web access, or `riverpup serve web enroll`). The session's
 // cookie is HttpOnly; the page learns the session's TOKEN from `session` and
 // uses it only as handshake v1's HMAC key, exactly as the app uses serve.json's.
 //
@@ -136,7 +136,7 @@ export async function enroll(secret: string, name: string, onCode: (code: string
   const cred = (await navigator.credentials.create({
     publicKey: {
       challenge: unb64url(c.challenge),
-      rp: { id: c.rp_id, name: "Worktrees" },
+      rp: { id: c.rp_id, name: "Riverpup" },
       user: { id: unb64url(c.user_id), name: c.user_name, displayName: c.user_name },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       excludeCredentials: c.exclude.map((id) => ({ type: "public-key" as const, id: unb64url(id) })),
@@ -246,7 +246,7 @@ const CARD_CSS = `
 /** Nothing answered: say so, and try again when told to. */
 function retryCard(root: HTMLElement, why: string): Promise<void> {
   return new Promise((done) => {
-    const box = card(root, "Worktrees");
+    const box = card(root, "Riverpup");
     const again = el("button", {}, "Try again");
     again.onclick = () => done();
     box.append(el("p", { role: "alert" }, why), again);
@@ -266,9 +266,9 @@ function card(root: HTMLElement, title: string): HTMLElement {
 
 function signInCard(root: HTMLElement, hasKeys: boolean): Promise<void> {
   return new Promise((done) => {
-    const box = card(root, "Worktrees");
+    const box = card(root, "Riverpup");
     if (!hasKeys) {
-      box.append(el("p", {}, "No passkey is enrolled for this host yet. On the host, open Settings, choose Advanced, then Remote → Web access → Add a passkey (or run `worktrees serve web enroll`), then open the link it gives on this device."));
+      box.append(el("p", {}, "No passkey is enrolled for this host yet. On the host, open Settings, choose Advanced, then Remote → Web access → Add a passkey (or run `riverpup serve web enroll`), then open the link it gives on this device."));
       const again = el("button", {}, "Check again");
       again.onclick = () => done();
       box.append(again);

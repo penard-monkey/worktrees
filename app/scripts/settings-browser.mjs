@@ -41,7 +41,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "play
 import fs from "node:fs";
 const BASE = process.env.SETTINGS_MOCK_URL ?? "http://localhost:1458";
 const SHOTS = process.env.SETTINGS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 
 let failed = 0;
 const ok = (c, m) => { if (!c) failed++; console.log((c ? "ok   " : "FAIL ") + m); };
@@ -312,7 +312,7 @@ async function run(engine, name) {
   // silence one offer, from the offers list
   await page.click("[data-track=offers]");
   await page.waitForSelector(".wn-offer");
-  await page.locator(".wn-offer", { hasText: "Let Worktrees keep your agents' plans" }).locator(".mcp-dismiss").click();
+  await page.locator(".wn-offer", { hasText: "Let Riverpup keep your agents' plans" }).locator(".mcp-dismiss").click();
   await page.waitForTimeout(600);
   const silenced = Object.keys((await blob(page))?.offers_dismissed ?? {});
   ok(silenced.includes("planning"), `[${name}] an offer silenced (${silenced.join(", ")})`);
@@ -461,7 +461,7 @@ async function run(engine, name) {
   await go(ep, "policy");
   await ep.waitForSelector(".sec[data-sec=codex-permissions] [data-testid=env-origin]");
   const codexEnv = await ep.locator(".sec[data-sec=codex-permissions] [data-testid=env-origin]").textContent();
-  ok(codexEnv.includes("WORKTREES_CODEX_PERMISSIONS=full") && codexEnv.includes("wins over it from then on"), `[${name}] Codex: the environment is named, and a choice here is said to win`);
+  ok(codexEnv.includes("RIVERPUP_CODEX_PERMISSIONS=full") && codexEnv.includes("wins over it from then on"), `[${name}] Codex: the environment is named, and a choice here is said to win`);
   ok(await ep.evaluate(() => !document.querySelector("[data-testid=codex-permissions-ask]").disabled), `[${name}] …so the control stays usable`);
   ok(await ep.locator(".sec[data-sec=pi-trust] [data-testid=env-origin]").count() === 1, `[${name}] pi trust names its variable too`);
   await ep.click("[data-testid=codex-permissions-ask]");
@@ -469,7 +469,7 @@ async function run(engine, name) {
   ok(await ep.evaluate(() => document.querySelector(".sec[data-sec=codex-permissions] [data-testid=env-origin]")?.dataset.source) === "host", `[${name}] after a choice, the host's own setting is said to win over the variable`);
   await go(ep, "guidance");
   const gEnv = await ep.locator(".sec[data-sec=agent-guidance] [data-testid=env-origin]").textContent();
-  ok(gEnv.includes("WORKTREES_AGENT_GUIDANCE=off") && gEnv.includes("wins over this switch"), `[${name}] Guidance: the variable wins over the switch, and says so`);
+  ok(gEnv.includes("RIVERPUP_AGENT_GUIDANCE=off") && gEnv.includes("wins over this switch"), `[${name}] Guidance: the variable wins over the switch, and says so`);
   ok(await ep.evaluate(() => document.querySelector("[data-testid=guidance-enabled]").disabled), `[${name}] …and the switch it outranks is disabled`);
   await ectx.close();
 

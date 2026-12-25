@@ -64,9 +64,9 @@ id's 8 raw bytes. The nonce is random per push.
 `enrolled`, `disabled`, `refused` or `address`, and may be `rotated` or
 `unreadable`, though on those two no phone is usually left to hear it. `reason`
 is a sentence, shown as the notification's body. `count` appears only when more
-places came due than `places` names, which is at most 5.
+lanes came due than `places` names, which is at most 5.
 
-A push whose names cannot fit Apple's 4 KB sheds places first, and past that goes
+A push whose names cannot fit Apple's 4 KB sheds lanes first, and past that goes
 with the fallback line alone, no `wt`. A badge-only push is `{aps: {badge}}`,
 priority 5.
 
@@ -74,10 +74,10 @@ priority 5.
 
 As the design's "Delivery rules (host)", and these details:
 
-- **The badge** counts places past their 30 s, in the grant, not muted, and 0
+- **The badge** counts lanes past their 30 s, in the grant, not muted, and 0
   with `input` off. A prompt answered at the Mac inside the 30 s does not reach
   the phone even as a badge. Every push carries it.
-- **A wait** is a place's unbroken stay in the waiting set behind the amber dot.
+- **A wait** is a lane's unbroken stay in the waiting set behind the amber dot.
 - **A first push at or past 15 minutes is also the reminder,** so a phone that
   registers late does not hear "needs input" and then "still waiting" 30 s on.
 - **Past 20 an hour** only the badge moves, and what came due then does not fire

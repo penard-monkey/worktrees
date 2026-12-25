@@ -704,7 +704,7 @@ function useTerm(makeTransport: () => Transport, key: string, termVersion: numbe
           // Not under a finger: focus raises the keyboard over half the pane.
           if (!touch?.on) term.focus();
         } catch (e) {
-          term.writeln(`\r\n\x1b[31m[worktrees] ${e}\x1b[0m\r\n`);
+          term.writeln(`\r\n\x1b[31m[Riverpup] ${e}\x1b[0m\r\n`);
         }
       })();
     };

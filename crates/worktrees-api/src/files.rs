@@ -660,7 +660,7 @@ pub fn list_docs(ctx: &Ctx, repo: String, root: String) -> Result<DocsIndex, Str
     }
     let base = Project::discover(Path::new(&repo)).map(|p| p.base_ref()).unwrap_or_default();
     // A config that does not parse falls back to the convention and SAYS so.
-    // `load` already honours WORKTREES_NO_PROJECT_CONFIG, so the audit switch
+    // `load` already honours RIVERPUP_NO_PROJECT_CONFIG, so the audit switch
     // turns `[docs]` off with the rest of the project rung — no new code path.
     let (cfg, config_error) = match worktrees_core::projcfg::load(&dir) {
         Ok((c, _findings)) => (c, None),
@@ -738,7 +738,7 @@ pub fn plan_prompt(session: String, provider: Option<String>) -> Result<(), Stri
             .ok()
             .filter(|o| o.status.success())
             .is_some_and(|o| worktrees_core::kimi::opener_pending(String::from_utf8_lossy(&o.stdout).trim()));
-        if let Some(why) = kimi_paste_refusal(screen.as_ref().map(|(c, s)| (c.as_str(), s.as_str())), pending, "this place") {
+        if let Some(why) = kimi_paste_refusal(screen.as_ref().map(|(c, s)| (c.as_str(), s.as_str())), pending, "this lane") {
             return Err(why);
         }
     }
@@ -968,7 +968,7 @@ pub fn open_docs_viewer(
 
     let config_dir = ctx.config_dir.clone();
     // `resource_dir` is absent in `tauri dev` (there is no bundle), which is
-    // what `WORKTREES_VIEWER_BIN` exists for.
+    // what `RIVERPUP_VIEWER_BIN` exists for.
     // Where a bundled resource lives is a host fact; the caller resolves it
     // and hands it in, exactly as `diagnostics` does.
     let resource_dir = resource_dir.map(PathBuf::from);

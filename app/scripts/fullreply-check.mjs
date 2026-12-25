@@ -182,7 +182,7 @@ const text = (items) => replies(items).map((it) => it.text).join("\n");
     return got;
   };
   await outcome("g", "gone", "gone");
-  const failedRead = await outcome("f", "the claude here has a session file worktrees can't read", "failed");
+  const failedRead = await outcome("f", "the claude here has a session file Riverpup can't read", "failed");
   if (!/session file/.test(failedRead.words)) fail("a failure says what the host said");
   asked = [];
   textAnswer = () => Promise.resolve({ turn_id: "f", turn: wholeTurn("f"), harness: "claude", session: "full", note: "" });

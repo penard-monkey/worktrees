@@ -251,7 +251,7 @@ fn a_place_reference_answers_with_the_words_and_types_nothing() {
         worktrees_api::ops::place_reference(root.clone(), slug.into(), root.clone(), "(main)".into(), Some(provider.into()))
     };
     let said = ask("(main)", "codex").unwrap();
-    assert!(said.starts_with("place ") && said.ends_with("(main)"), "{said}");
+    assert!(said.starts_with("lane ") && said.ends_with("(main)"), "{said}");
     assert_eq!(ask("nope", "codex").unwrap_err(), "no such place: nope");
     assert_eq!(ask("(main)", "nobody").unwrap_err(), "unknown agent: nobody");
     let _ = std::fs::remove_dir_all(&dir);

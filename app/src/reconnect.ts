@@ -211,7 +211,7 @@ export function retrier(
         kind: "stopped",
         reason: again
           ? `The serve started on request did not stay up either, so the app is still not starting one. Last: ${last}`
-          : `worktrees serve was started ${n} times in the last ${CRASH_LOOP.windowMs / 1000} s and did not stay up, ` +
+          : `Riverpup's engine was started ${n} times in the last ${CRASH_LOOP.windowMs / 1000} s and did not stay up, ` +
             `so the app has stopped starting it. Last: ${last}`,
       });
       return;

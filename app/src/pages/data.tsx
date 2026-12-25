@@ -90,11 +90,12 @@ function Logs() {
 function SettingsFile() {
   const { open } = useSheet();
   const [path, setPath] = useState("");
+  const [notes, setNotes] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const onHost = windowOnHost();
   useEffect(() => {
     if (!open || !onHost) return;
-    invoke<{ dir: string; file: string }>("settings_info").then((i) => setPath(i.file)).catch(() => {});
+    invoke<{ dir: string; file: string; notes?: string[] }>("settings_info").then((i) => { setPath(i.file); setNotes(i.notes ?? []); }).catch(() => {});
   }, [open, onHost]);
   // reveal (not open-path): opener:default grants reveal-item-in-dir only.
   // Failures are NEVER swallowed — they surface here AND land in the log.
@@ -121,6 +122,7 @@ function SettingsFile() {
       <div className="ver-actions">
         <button className="ctrl sm" onClick={reveal} {...hostOnly("Reveal in Finder")}>Reveal settings file</button>
       </div>
+      {notes.map((n) => <div key={n} className="hint" data-testid="folder-note">{n}</div>)}
       {!onHost && <div className="hint">This window drives another computer, and keeps its own settings here — one file for every host it drives.</div>}
       {err && <pre className="update-log">{err}</pre>}
     </section>

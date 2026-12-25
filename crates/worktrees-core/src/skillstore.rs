@@ -2,7 +2,7 @@
 //!
 //! Skills a user installs here can be enabled per AI profile; the materializer
 //! symlinks them into `<profile dir>/skills/`. Same config/data split as
-//! profiles: the MANIFEST is `~/.config/worktrees/skills.json`, the CONTENT is
+//! profiles: the MANIFEST is `~/.config/riverpup/skills.json`, the CONTENT is
 //! `$XDG_DATA_HOME/worktrees/skills/<name>/`.
 //!
 //! ⚠ A SKILL IS INSTRUCTIONS THE MODEL READS, NOT INERT DATA.
@@ -48,7 +48,7 @@ const MAX_DEPTH: usize = 16;
 /// pointing them at the developer's real store.
 #[derive(Debug, Clone)]
 pub struct StorePaths {
-    /// `~/.config/worktrees/skills.json` — declarations.
+    /// `~/.config/riverpup/skills.json` — declarations.
     pub manifest: PathBuf,
     /// `$XDG_DATA_HOME/worktrees/skills` — content.
     pub root: PathBuf,
@@ -73,7 +73,7 @@ impl StorePaths {
     }
 }
 
-/// `~/.config/worktrees/skills.json` — the manifest (declarations).
+/// `~/.config/riverpup/skills.json` — the manifest (declarations).
 pub fn manifest_path() -> PathBuf {
     StorePaths::real().manifest
 }
@@ -831,7 +831,7 @@ pub fn cmd_skills(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
         "list" | "ls" => {
             let all = list();
             if all.is_empty() {
-                ui.info("No skills installed. Add one with: worktrees skills add <dir>");
+                ui.info("No skills installed. Add one with: riverpup skills add <dir>");
                 return 0;
             }
             for e in all {
@@ -852,7 +852,7 @@ pub fn cmd_skills(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
         }
         "show" => {
             let Some(name) = rest.first() else {
-                ui.error("usage: worktrees skills show <name>");
+                ui.error("usage: riverpup skills show <name>");
                 return 2;
             };
             match skill_dir(name).filter(|d| d.is_dir()) {
@@ -879,7 +879,7 @@ pub fn cmd_skills(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
         "add" => cmd_add(ui, rest),
         "rm" | "remove" => {
             let Some(name) = rest.first() else {
-                ui.error("usage: worktrees skills rm <name>");
+                ui.error("usage: riverpup skills rm <name>");
                 return 2;
             };
             match remove(name) {
@@ -904,8 +904,8 @@ pub fn cmd_skills(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
             }
         }
         other => {
-            ui.error(&format!("unknown: worktrees skills {other}"));
-            ui.info("usage: worktrees skills [list|show <name>|add <dir>|add --git <url> [--rev <r>] [--pick <name>]|rm <name>]");
+            ui.error(&format!("unknown: riverpup skills {other}"));
+            ui.info("usage: riverpup skills [list|show <name>|add <dir>|add --git <url> [--rev <r>] [--pick <name>]|rm <name>]");
             2
         }
     }
@@ -1000,7 +1000,7 @@ fn cmd_add(ui: &mut dyn crate::ui::Ui, args: &[String]) -> i32 {
         break;
     }
     let Some(dir) = positional else {
-        ui.error("usage: worktrees skills add <dir>   |   worktrees skills add --git <url>");
+        ui.error("usage: riverpup skills add <dir>   |   riverpup skills add --git <url>");
         return 2;
     };
     match install_local(Path::new(dir)) {

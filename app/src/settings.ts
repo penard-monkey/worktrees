@@ -7,8 +7,10 @@ import { clampSteps, snapHorizon } from "./afterglow";
 import { HARNESSES, isHarness, type Harness } from "./harness";
 
 // Shippable themes: each id is a [data-theme] color map in tokens.css.
-// "system" follows macOS appearance and resolves to the Tokyo Night pair.
+// "system" follows macOS appearance using the selected light/dark pair.
 export const THEMES = [
+  { id: "riverpup-dark", label: "Riverpup", appearance: "dark" },
+  { id: "riverpup-light", label: "Riverpup", appearance: "light" },
   { id: "tokyo-night", label: "Tokyo Night", appearance: "dark" },
   { id: "tokyo-day", label: "Tokyo Night Day", appearance: "light" },
   { id: "catppuccin-mocha", label: "Catppuccin Mocha", appearance: "dark" },
@@ -618,9 +620,9 @@ export const DEFAULTS: Settings = {
   app_zoom: 1,
   term_family: '"SF Mono", Menlo, Monaco, monospace',
   term_size: 13,
-  theme: "tokyo-night",
-  theme_light: "tokyo-day",
-  theme_dark: "tokyo-night",
+  theme: "riverpup-dark",
+  theme_light: "riverpup-light",
+  theme_dark: "riverpup-dark",
   density: "comfortable",
   nav_width: 300,
   quiet_chrome: true,
@@ -941,10 +943,13 @@ export function applySettings(s: Settings) {
   root.dataset.dockSide = s.dock_side === "left" ? "left" : "right";
 }
 
-// Pre-theme installs persisted theme:"dark"; unknown ids (downgrades) reset too.
+/** What an install from before Riverpup's themes is drawn in when its file names none. */
+const LEGACY_THEMES = { theme: "tokyo-night", theme_light: "tokyo-day", theme_dark: "tokyo-night" } as const;
+// Older installs can have theme:"dark", no theme, or System without a pair.
+// Preserve their original fallback even when the fresh-install defaults change.
 function normalizeTheme(t: unknown): ThemeSetting {
   if (t === "system" || THEMES.some((x) => x.id === t)) return t as ThemeSetting;
-  return DEFAULTS.theme;
+  return LEGACY_THEMES.theme;
 }
 // System-pair pickers only accept a theme of the right appearance.
 function normalizePair(t: unknown, appearance: "light" | "dark", fallback: ThemeId): ThemeId {
@@ -1023,7 +1028,7 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     const raw = await invoke<Partial<Settings> | null>("get_settings");
     const file = copy(raw); // before anything below touches it
     // No blob at all: a fresh install (or a remote window's first visit to
-    // this client). Only `migrate`'s rev 5 asks.
+    // this client). Only these installs get the new theme defaults.
     const fresh = raw === null || raw === undefined || typeof raw !== "object" || Object.keys(raw).length === 0;
     const s = { ...DEFAULTS, ...(raw ?? {}) };
     // Retired key: the per-project "Agent setup" nav banner's dismissals. The
@@ -1052,9 +1057,11 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     if (needsChatDefaultMigration) s.chat_view = true;
     else if (typeof s.chat_view !== "boolean") s.chat_view = DEFAULTS.chat_view;
     s.chat_default_v1 = true;
-    s.theme = normalizeTheme(s.theme);
-    s.theme_light = normalizePair(s.theme_light, "light", DEFAULTS.theme_light);
-    s.theme_dark = normalizePair(s.theme_dark, "dark", DEFAULTS.theme_dark);
+    if (!fresh) {
+      s.theme = normalizeTheme(raw.theme);
+      s.theme_light = normalizePair(raw.theme_light, "light", LEGACY_THEMES.theme_light);
+      s.theme_dark = normalizePair(raw.theme_dark, "dark", LEGACY_THEMES.theme_dark);
+    }
     // Same reason as the themes above: these two are read straight into the
     // render (`doneBounds` → an inline opacity), so a hand-edited or truncated
     // ui-state.json must be corrected HERE rather than everywhere they are used.
@@ -1187,7 +1194,10 @@ async function drain(): Promise<void> {
         // The file has always held every default, and a later build tells an old
         // install from a new one by that. The default, never this window's own
         // value: one another window removed would come back.
-        for (const [k, v] of Object.entries(copy(DEFAULTS))) if (!(k in next)) next[k] = v;
+        // A file with settings and no theme is an existing install's, which
+        // keeps the colours from before Riverpup's were the default.
+        const fill = Object.keys(disk).length ? { ...DEFAULTS, ...LEGACY_THEMES } : DEFAULTS;
+        for (const [k, v] of Object.entries(copy(fill))) if (!(k in next)) next[k] = v;
         const was = disk;
         await invoke("set_settings", { settings: next, was });
         disk = next;

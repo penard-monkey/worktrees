@@ -168,7 +168,7 @@ function cdv(): ProjectView {
       // user asked for. Also the sticky-lifecycle case: "saved" is a declared
       // state, so the header chip still says it even though the session is up.
       last_commit_subject: "wire up SSE reconnect", last_commit_epoch: NOW - 31 * DAY,
-      declared: { lifecycle: "saved", pinned: true, note: "auth refactor place", last_opened_epoch: NOW - 31 * DAY },
+      declared: { lifecycle: "saved", pinned: true, note: "auth refactor lane", last_opened_epoch: NOW - 31 * DAY },
       lifecycle_effective: "saved",
     }),
     place(P, root, {

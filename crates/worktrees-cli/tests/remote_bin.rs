@@ -162,7 +162,7 @@ fn a_paired_device_registers_and_the_dry_run_seals_a_push() {
     assert_eq!(rpc(&mut ws, 9, "push_test", json!({}))["ok"], json!({ "sent": true }));
 
     let home = sb.root.join("home");
-    let log = std::fs::read_to_string(home.join(".cache/worktrees/serve.log")).unwrap();
+    let log = std::fs::read_to_string(home.join(".cache/riverpup/serve.log")).unwrap();
     assert!(log.contains("dry run: kind=test") && log.contains("sealed=true"), "{log}");
     let audit = std::fs::read_to_string(sb.root.join("cfg/audit.jsonl")).unwrap();
     let devices = std::fs::read_to_string(sb.root.join("cfg/devices.json")).unwrap();
@@ -259,7 +259,7 @@ fn a_real_waiting_edge_becomes_a_sealed_push_in_the_dry_run() {
     let made = tmux(&["new-session", "-d", "-x", "100", "-y", "40", "-s", "repo-main", "-c", repo.to_str().unwrap(), &cmd]).unwrap();
     assert!(made.status.success(), "{made:?}");
 
-    let log = sb.root.join("home/.cache/worktrees/serve.log");
+    let log = sb.root.join("home/.cache/riverpup/serve.log");
     let deadline = Instant::now() + Duration::from_secs(75);
     let found = loop {
         let text = std::fs::read_to_string(&log).unwrap_or_default();

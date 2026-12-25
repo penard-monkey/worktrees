@@ -11,10 +11,10 @@ load 'helpers/common'
 
 setup() {
   common_setup
-  mkdir -p "$HOME/.config/worktrees"
+  mkdir -p "$HOME/.config/riverpup"
 }
 
-limits() { printf '%s\n' "[limits]" "$@" > "$HOME/.config/worktrees/config.toml"; }
+limits() { printf '%s\n' "[limits]" "$@" > "$HOME/.config/riverpup/config.toml"; }
 
 # A live session named $1 running $2 (default claude), in a directory that is
 # not this repo's — the cap is per machine.
@@ -35,7 +35,7 @@ memory_fixture() {
   [ "$status" -eq 5 ]
   [[ "$output" == *"2 agents are already live on this machine (limit 2"* ]]
   [[ "$output" == *"other-a, other-b"* ]]
-  [[ "$output" == *"worktrees open feat-g --force"* ]]
+  [[ "$output" == *"riverpup open feat-g --force"* ]]
   [ -d "$REPO/.worktrees/feat-g" ]
   ! tmux_session_exists repo-feat-g
   run_wt open feat-g --force --no-attach
@@ -80,7 +80,7 @@ claude_has_run() {
   run_wt new feat-ran --no-attach
   [ "$status" -eq 0 ]
   ! grep -qF -- "$OPENER" <<<"$(tmux_pane0_cmd repo-feat-ran)" || false
-  grep -qF "this place has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$output"
+  grep -qF "this lane has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" <<<"$output"
 }
 
 @test "guard: below the cap launches, and shells and editors are not agents" {
@@ -195,7 +195,7 @@ f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2], "w"
   printf 'claude' > "$TMUX_STATE/handmade.cmd"
   run_wt open feat-ad --no-attach
   [ "$status" -eq 0 ]
-  [[ "$output" == *"'handmade' already in this worktree"* ]]
+  [[ "$output" == *"'handmade' already in this lane"* ]]
 }
 
 @test "guard: a [limits] problem is said at launch" {

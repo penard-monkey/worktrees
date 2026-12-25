@@ -1,17 +1,17 @@
 # close-out overrides — {project}
 
 Project config for the `close-out` skill (`.claude/skills/close-out`, written
-by worktrees). Only the deltas from that skill's defaults live here. This file
-belongs to the repository: worktrees writes it once and never again, so edit
+by Riverpup). Only the deltas from that skill's defaults live here. This file
+belongs to the repository: Riverpup writes it once and never again, so edit
 it freely.
 
 | Setting | This repo |
 | --- | --- |
 | archive dir | `docs/sessions/<YYYY-MM-DD>-<slug>/` (default) |
-| scratch dir | `~/.cache/worktrees/{project}/<place>/` (default) |
+| scratch dir | `~/.cache/riverpup/{project}/<lane>/` (default) |
 | roadmap | `ROADMAP.md` (default) |
 | merge | squash (default) |
-| idle branch | `<place>-next` (default) |
+| idle branch | `<lane>-next` (default) |
 
 ## Gates (step 1 — run before the archive PR)
 

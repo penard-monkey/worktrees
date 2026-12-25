@@ -45,11 +45,11 @@ fn positional<'a>(sub: &str, opts: &'a [String], trailing: &'a [String], json: &
 
 fn usage(ui: &mut dyn Ui, sub: &str) -> i32 {
     let text = match sub {
-        "create" => "usage: worktrees workspaces create <name>",
-        "rename" => "usage: worktrees workspaces rename <old> <new>",
-        "add" => "usage: worktrees workspaces add <workspace> <project>",
-        "rm-project" => "usage: worktrees workspaces rm-project <workspace> <project>",
-        _ => "usage: worktrees workspaces [ls [--json]|create <name>|rename <old> <new>|add <workspace> <project>|rm-project <workspace> <project>]",
+        "create" => "usage: riverpup workspaces create <name>",
+        "rename" => "usage: riverpup workspaces rename <old> <new>",
+        "add" => "usage: riverpup workspaces add <workspace> <project>",
+        "rm-project" => "usage: riverpup workspaces rm-project <workspace> <project>",
+        _ => "usage: riverpup workspaces [ls [--json]|create <name>|rename <old> <new>|add <workspace> <project>|rm-project <workspace> <project>]",
     };
     ui.error(text);
     2
@@ -81,7 +81,7 @@ pub fn cmd_workspaces_at(ui: &mut dyn Ui, workspaces_path: &Path, registry_path:
                     if json {
                         ui.plain(&serde_json::to_string_pretty(&list).unwrap_or_default());
                     } else if list.workspaces.is_empty() {
-                        ui.info("No workspaces. Create one with: worktrees workspaces create <name>");
+                        ui.info("No workspaces. Create one with: riverpup workspaces create <name>");
                     } else {
                         for w in list.workspaces {
                             ui.plain(&format!("{}  {}", w.name, w.id));

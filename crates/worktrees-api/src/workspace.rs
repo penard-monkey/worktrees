@@ -755,7 +755,7 @@ pub fn seed_gitignore(dir: &str) -> Result<bool, String> {
         return Ok(false);
     }
     let body = "\
-# worktrees — per-machine app state (moved between machines by `worktrees sync`, not git)
+# Riverpup — per-machine app state (moved between machines by `riverpup sync`, not git)
 /.worktrees.places.json
 /.worktrees/
 

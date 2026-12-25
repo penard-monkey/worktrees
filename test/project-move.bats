@@ -97,8 +97,8 @@ plant() {
 
   run_wt doctor
   grep -qF 'live tmux session is `old-(main)`' <<<"$output"
-  grep -qF "Rename it, closing nothing, with: worktrees projects add '$REPO'" <<<"$output"
-  ! grep -qF "worktrees close" <<<"$output" || false
+  grep -qF "Rename it, closing nothing, with: riverpup projects add '$REPO'" <<<"$output"
+  ! grep -qF "riverpup close" <<<"$output" || false
 
   run_wt -C "$BATS_TEST_TMPDIR" projects add "$REPO"
   [ "$status" -eq 0 ]
@@ -141,5 +141,5 @@ plant() {
   run_wt doctor
   grep -qF "live tmux session is" <<<"$output"
   grep -qF "adopted by pane cwd and left as it is" <<<"$output"
-  ! grep -qF "worktrees projects add" <<<"$output" || false
+  ! grep -qF "riverpup projects add" <<<"$output" || false
 }

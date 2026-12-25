@@ -28,13 +28,18 @@ const mac = { version: "0.57.0", install: "macos", dev: false };
 const base = { appVersion: "0.57.0", cliVersion: "0.57.0", cliPath: "/Users/d/.local/bin/worktrees", cliLink: null, latest: "v0.58.0", build: mac, remote: null };
 const plan = (over) => M.oneUpdate({ ...base, ...over, build: over.build ?? { ...mac, version: over.appVersion ?? mac.version } });
 
+// ── going back past 1.0 ────────────────────────────────────────────────────
+const tags = [{ tag: "v1.0.1" }, { tag: "v1.0.0" }, { tag: "v0.63.1" }];
+eq(M.installable(tags, "deb").map((r) => r.tag), ["v1.0.1", "v1.0.0"], "a .deb is not offered a Worktrees release, whose package dpkg refuses");
+for (const i of ["macos", "appimage", null]) eq(M.installable(tags, i).length, 3, `${i}: every release is offered`);
+
 // ── both behind, the same ──────────────────────────────────────────────────
 let p = plan({});
 eq(p.steps, ["cli", "app"], "both behind: both move");
 eq(p.label, "Update to 0.58.0", "one button, named by the release");
 eq(p.tag, "v0.58.0", "both at the SAME tag");
 eq(p.summary, "The app and the CLI are 0.57.0: Update brings both to 0.58.0.", "both behind: the sentence");
-ok(p.notes.some((n) => n.startsWith("Update downloads and verifies the app first, then installs the CLI, then replaces worktrees.app")), "the order is said");
+ok(p.notes.some((n) => n.startsWith("Update downloads and verifies the app first, then installs the CLI, then replaces the app bundle")), "the order is said");
 ok(p.available && p.pinnable, "an update is available, and another version may be installed");
 
 // ── mismatch ───────────────────────────────────────────────────────────────
@@ -108,11 +113,11 @@ eq(p.summary, "CLI 0.56.0 (a link to /src/wt), app 0.57.0. The release feed can'
 // ── a window driving a paired host ─────────────────────────────────────────
 p = M.oneUpdate({ ...base, appVersion: "0.56.0", cliVersion: "0.56.0", remote: "Studio", build: mac });
 eq([p.steps, p.label, p.available, p.pinnable], [[], null, false, false], "remote: updates neither the host nor this machine's app");
-eq(p.summary, "This window drives Studio: Studio runs worktrees 0.56.0, its CLI 0.56.0.", "remote: the host's versions, as the host's");
+eq(p.summary, "This window drives Studio: Studio runs Riverpup 0.56.0, its CLI 0.56.0.", "remote: the host's versions, as the host's");
 p = M.oneUpdate({ ...base, remote: "", build: mac });
 eq([p.steps, p.available, p.summary.startsWith("This window drives the paired host:")], [[], false, true], "remote with an empty name is still remote");
 p = M.oneUpdate({ ...base, appVersion: "0.56.0", cliVersion: "0.56.0", remote: "Studio", build: mac });
-ok(p.notes[0].includes("open worktrees on Studio to update it there, and update this computer's app (0.57.0) from a window that drives this computer. This window updates neither."), "remote: where each is updated");
+ok(p.notes[0].includes("open Riverpup on Studio to update it there, and update this computer's app (0.57.0) from a window that drives this computer. This window updates neither."), "remote: where each is updated");
 
 // ── not the desktop app; not known yet ─────────────────────────────────────
 p = M.oneUpdate({ ...base, build: "absent" });
@@ -134,7 +139,7 @@ eq(R({ kind: "cli-failed", code: null, error: "v0.58.0 is not a published releas
 eq(R({ kind: "cli-failed", code: null, error: "lost", running: true }), "✗ The CLI install did not answer (lost), and its installer may still be running, so the CLI's version is unknown until it ends. The app was not touched (still 0.57.0). Update stays off for 13 minutes, the installer's limit; then check for updates.", "cut off: unknown, and held");
 eq(R({ kind: "install-failed", error: "Permission denied", cliMoved: true }), "✗ The CLI is now 0.58.0, but the app could not be replaced: Permission denied. The app is still 0.57.0. Update again to retry the app alone, or install it by hand below.", "swap failed after the CLI: each half named, and the fix");
 eq(R({ kind: "install-failed", error: "cancelled", cliMoved: false }), "✗ The app could not be replaced: cancelled. Nothing changed: the app is still 0.57.0 and the CLI still 0.56.0.", "swap failed alone");
-eq(R({ kind: "relaunch-failed", error: "x" }), "The app 0.58.0 is installed, but it did not relaunch (x). Quit and reopen worktrees to run it.", "relaunch failed");
+eq(R({ kind: "relaunch-failed", error: "x" }), "The app 0.58.0 is installed, but it did not relaunch (x). Quit and reopen Riverpup to run it.", "relaunch failed");
 eq(R({ kind: "cli-done" }), "✓ The CLI is now 0.58.0.", "CLI-only done");
 // After a split, Update offers the app alone, at the same tag.
 p = plan({ cliVersion: "0.58.0" });
@@ -182,7 +187,7 @@ eq([f.calls, res.failed], [["download", "cli", "install"], true], "a failed swap
 ok(last(f).startsWith("✗ The CLI is now 0.58.0, but the app could not be replaced"), "…and both halves named");
 f = fake({ relaunch: () => { throw "x"; } });
 res = await M.runUpdate("v0.58.0", ["app"], "0.57.0", null, f.d);
-eq([res.failed, last(f)], [false, "The app 0.58.0 is installed, but it did not relaunch (x). Quit and reopen worktrees to run it."], "relaunch failed: installed, said so");
+eq([res.failed, last(f)], [false, "The app 0.58.0 is installed, but it did not relaunch (x). Quit and reopen Riverpup to run it."], "relaunch failed: installed, said so");
 
 // ── the page runs THIS, and the mirrors hold ───────────────────────────────
 const root = fileURLToPath(new URL("../..", import.meta.url));

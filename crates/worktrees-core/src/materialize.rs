@@ -185,7 +185,7 @@ impl Action {
         let (code, msg) = match &self.kind {
             ActionKind::LinkCreate | ActionKind::CopyCreate => (
                 Code::NotLinked,
-                format!("`{}` is declared but not materialized here — run: worktrees relink {}", self.rel, self.place),
+                format!("`{}` is declared but not materialized here — run: riverpup relink {}", self.rel, self.place),
             ),
             ActionKind::LinkRepoint { old } => (
                 Code::WrongMode,
@@ -385,7 +385,7 @@ pub fn plan(cfg: &ProjectConfig, main_root: &Path, wt: &Path, f: &FsFacts, force
             out.findings.push(
                 Finding::error(
                     Code::Internal,
-                    format!("internal: no probed facts for declared file `{rel}` — nothing was materialized for it (this is a bug in worktrees)"),
+                    format!("internal: no probed facts for declared file `{rel}` — nothing was materialized for it (this is a bug in Riverpup)"),
                 )
                 .at_place(place.clone())
                 .at_path(rel.to_string()),
@@ -619,7 +619,7 @@ entry — git recreates a tracked symlink in every new worktree for free."
                     out.findings.push(finding(
                         Severity::Warn,
                         Code::CopyStale,
-                        format!("copy `{rel}` differs from main and main is NEWER — re-seed with: worktrees relink {place} --force"),
+                        format!("copy `{rel}` differs from main and main is NEWER — re-seed with: riverpup relink {place} --force"),
                     ));
                 } else {
                     // The expected steady state after a runtime script rewrote it.

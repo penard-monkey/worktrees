@@ -6,7 +6,7 @@
 // Nothing here writes kimi's own files. The MCP choice is worktrees' own
 // `kimi_mcp` setting: each kimi launch then writes (or removes) the server in
 // the place's `.kimi-code/mcp.json` (core `kimiplace`). The allowance is
-// `[trust] kimi` in ~/.config/worktrees/config.toml — the user's act, from here
+// `[trust] kimi` in ~/.config/riverpup/config.toml — the user's act, from here
 // or `worktrees trust kimi`.
 
 import { useCallback, useEffect, useState } from "react";
@@ -23,7 +23,7 @@ export type KimiMcpStatus = {
   kimi_bin: string | null;
   worktrees_bin: string | null;
   file: string;
-  /** `env` while $WORKTREES_KIMI_MCP decides: Settings cannot change it then. */
+  /** `env` while $RIVERPUP_KIMI_MCP (or $WORKTREES_KIMI_MCP) decides: Settings cannot change it then. */
   source: "env" | "config";
   config_path: string;
 };
@@ -42,19 +42,19 @@ export type KimiStatus = {
 };
 
 const MCP_VERDICT: Record<KimiMcpStatus["state"], string> = {
-  mutations: "Connected — kimi lanes can report, wait for and message other places, and create or close worktrees.",
+  mutations: "Connected — kimi workers can report, wait for and message other lanes, and create or close lanes.",
   "read-only": "Connected with read-only tools.",
   off: "Not connected to kimi.",
-  "cli-missing": "Install the Worktrees CLI first (Settings → Updates).",
+  "cli-missing": "Install the riverpup CLI first (Settings → Updates).",
   "kimi-missing": "kimi is not installed.",
 };
 
 /** What decided the trust of a kimi lane in the repo in focus, in words. */
 export function kimiTrustText(t: KimiLaunchTrust): string {
   switch (t.source) {
-    case "allowance": return "Allowed below: kimi lanes here start trusted, for that launch only.";
-    case "shadowed": return "kimi asks here even though the repo is allowed: a worktrees MCP server that is not Worktrees' own would answer a trusted lane (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
-    default: return "kimi asks, once per place: \"Trust this folder?\". The place's dot shows it as waiting until you answer it in the terminal.";
+    case "allowance": return "Allowed below: kimi workers here start trusted, for that launch only.";
+    case "shadowed": return "kimi asks here even though the repo is allowed: an MCP server named riverpup or worktrees that is not Riverpup's own would answer a trusted worker (the repo's .mcp.json, or a .kimi-code/mcp.json it ships).";
+    default: return "kimi asks, once per lane: \"Trust this folder?\". The lane's dot shows it as waiting until you answer it in the terminal.";
   }
 }
 
@@ -89,10 +89,10 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
   const on = status && (status.mode === "mutations" || status.mode === "read-only");
   const fromEnv = status?.source === "env";
   return <section className="setting" data-focus={focusId} data-testid="kimi-mcp">
-    <label>Worktrees tools</label>
-    <div className="hint">Connect the Worktrees tools to kimi lanes, the same server Claude, Codex and pi use.</div>
+    <label>Riverpup tools</label>
+    <div className="hint">Connect the Riverpup tools to kimi workers, the same server Claude, Codex and pi use.</div>
     <div className="hint" data-testid="kimi-mcp-state">{status ? MCP_VERDICT[status.state] : "Checking…"}</div>
-    {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">WORKTREES_KIMI_MCP is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
+    {fromEnv && <div className="hint warn" data-testid="kimi-mcp-env">RIVERPUP_KIMI_MCP (or the older WORKTREES_KIMI_MCP) is set in the environment the app was started from, and it decides this — the buttons below cannot change it until it is unset.</div>}
     {status && status.state !== "kimi-missing" && <>
       {!on && <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}
         onChange={(e) => setMutations(e.currentTarget.checked)} />Allow create and close tools</label>}
@@ -106,9 +106,9 @@ export function KimiMcpSection({ onReport, onStatus, offerPending = false, onSil
           onClick={() => arm.confirm("off", () => void set("off"))}>{arm.armed ? "Disconnect — sure?" : "Disconnect"}</button>}
         {offerPending && onSilenceOffer && <button className="mcp-dismiss" onClick={onSilenceOffer}>Stop suggesting this</button>}
       </div>
-      {arm.armed && <div className="hint">Every kimi lane loses the Worktrees tools at its next launch.</div>}
-      <div className="hint">kimi has no setting Worktrees can add a server to without editing kimi's own files, so each kimi launch writes it into the place itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
-      <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>worktrees mcp --install --ai kimi [--read-only]</code>.</div>
+      {arm.armed && <div className="hint">Every kimi worker loses the Riverpup tools at its next launch.</div>}
+      <div className="hint">kimi has no setting Riverpup can add a server to without editing kimi's own files, so each kimi launch writes it into the lane itself, as <code>{status.file}</code> — kept out of git, and never written over a <code>.kimi-code/mcp.json</code> the repo has. A running kimi picks a change up at its next launch, or <code>/new</code>.</div>
+      <div className="hint">Saved as <code>kimi_mcp</code> in {status.config_path}. Also: <code>riverpup mcp --install --ai kimi [--read-only]</code>.</div>
     </>}
   </section>;
 }
@@ -143,7 +143,7 @@ export function KimiInstallSection({ status }: { status: KimiStatus | null }) {
       {!status ? <div className="hint">reading…</div> : status.kimi_bin ? <div className="ver-rows">
         <div className="ver-row" data-testid="kimi-version">kimi <b>{version === "" ? "…" : version ?? "version unknown"}</b> · <code>{status.kimi_bin}</code></div>
       </div> : <div className="hint">Kimi Code is not installed. Install it from kimi.com/code, then sign in with <code>kimi login</code>.</div>}
-      <div className="hint">kimi takes no prompt when it starts, so a brief's opener is typed into kimi once its prompt is empty — never over a question or into text you are typing — and given up on after ten minutes. <code>worktrees doctor --kimi</code> says how the last one went.</div>
+      <div className="hint">kimi takes no prompt when it starts, so a brief's opener is typed into kimi once its prompt is empty — never over a question or into text you are typing — and given up on after ten minutes. <code>riverpup doctor --kimi</code> says how the last one went.</div>
     </section>
   );
 }
@@ -192,15 +192,15 @@ export function KimiTrustSection({ status, allow }: {
     <section className="setting" data-testid="kimi-trust">
       <label>Kimi</label>
       <label className="sub">Folder trust</label>
-      <div className="hint">kimi asks to trust every folder it has not seen, and every place is a new folder. Answering "Trust and continue" lets the repo's <code>.mcp.json</code> start its servers inside kimi.</div>
+      <div className="hint">kimi asks to trust every folder it has not seen, and every lane is a new folder. Answering "Trust and continue" lets the repo's <code>.mcp.json</code> start its servers inside kimi.</div>
       {status?.launch && <div className="hint" data-testid="kimi-trust-source"><b>This repo:</b> {kimiTrustText(status.launch)}</div>}
       <label className="sub">Allowed repos</label>
       {status?.allowed.length ? <div className="ver-rows">{status.allowed.map((r) => (
         <div className="ver-row" key={r}><code>{r}</code>
           <button className={"ctrl sm danger" + (arm.armed === r ? " armed" : "")} data-testid="kimi-revoke"
             onClick={() => arm.confirm(r, () => allow(r, false))}>{arm.armed === r ? "Revoke — sure?" : "Revoke"}</button></div>
-      ))}</div> : <div className="hint">None. kimi lanes in an allowed repo start trusted, with no prompt — code from that repo's MCP servers runs inside kimi.</div>}
-      {arm.armed && <div className="hint">A kimi lane in that repo asks "Trust this folder?" again from its next start.</div>}
+      ))}</div> : <div className="hint">None. kimi workers in an allowed repo start trusted, with no prompt — code from that repo's MCP servers runs inside kimi.</div>}
+      {arm.armed && <div className="hint">A kimi worker in that repo asks "Trust this folder?" again from its next start.</div>}
       {status?.repo_root && !status.repo_allowed && (
         <div className="ver-actions">
           <button className="ctrl sm" data-testid="kimi-allow-repo" onClick={() => allow(status.repo_root!, true)}>
@@ -208,7 +208,7 @@ export function KimiTrustSection({ status, allow }: {
           </button>
         </div>
       )}
-      <div className="hint">Kept in ~/.config/worktrees/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>worktrees trust kimi [--revoke]</code>.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] kimi. It trusts each launch only and is never written into kimi's own trust records, so it does not reach a kimi you run by hand. Also: <code>riverpup trust kimi [--revoke]</code>.</div>
     </section>
   );
 }

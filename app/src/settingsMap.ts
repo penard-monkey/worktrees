@@ -212,7 +212,7 @@ export type SectionDef = {
 
 export const SECTIONS: readonly SectionDef[] = [
   // ── General
-  { id: "restore-last", page: "general", tier: "beginner", label: "Startup", keywords: ["reopen", "restore", "last place", "on launch", "open at start"], keys: ["restore_last"] },
+  { id: "restore-last", page: "general", tier: "beginner", label: "Startup", keywords: ["reopen", "restore", "last place", "last lane", "last den", "on launch", "open at start"], keys: ["restore_last"] },
   { id: "restore-window", page: "general", tier: "advanced", label: "Restore window", keywords: ["window size", "window position", "remember window", "reopen window"], keys: ["restore_window"], localOnly: true },
   { id: "editor", page: "general", tier: "beginner", label: "Editor", keywords: ["code editor", "ide", "vscode", "vs code", "cursor", "zed", "open in editor"], keys: ["editor_cmd"] },
   { id: "terminal-command", page: "general", tier: "advanced", label: "Terminal command", keywords: ["terminal app", "external terminal", "open in terminal", "iterm", "ghostty"], keys: ["terminal_cmd"] },
@@ -225,7 +225,7 @@ export const SECTIONS: readonly SectionDef[] = [
   // (group chat start design S2, the owner's pick): a person invited into a
   // beta is not an advanced user by being invited. It was Advanced and
   // Expert only from 2026-11-08.
-  { id: "beta", page: "general", tier: "beginner", label: "Beta features", keywords: ["beta", "experimental", "preview", "early access", "feature flag", "ideas", "group chat", "workspace chats", "memory", "where you left off", "clean up", "merged", "lanes", "auto-clean"], keys: ["beta_ideas", "beta_group_chat", "beta_workspace_chats", "beta_left_off", "beta_auto_clean"], localOnly: true },
+  { id: "beta", page: "general", tier: "beginner", label: "Beta features", keywords: ["beta", "experimental", "preview", "early access", "feature flag", "ideas", "group chat", "workspace chats", "memory", "where you left off", "clean up", "merged", "workers", "auto-clean"], keys: ["beta_ideas", "beta_group_chat", "beta_workspace_chats", "beta_left_off", "beta_auto_clean"], localOnly: true },
   // ── Appearance
   { id: "zoom", page: "appearance", tier: "beginner", label: "Overall size", keywords: ["zoom", "scale", "bigger", "smaller", "text size", "magnify"], keys: ["app_zoom"] },
   { id: "ui-font", page: "appearance", tier: "advanced", label: "UI font size", keywords: ["font", "font size", "text size", "interface font", "rem"], keys: ["ui_rem"] },
@@ -233,12 +233,12 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "theme-pair", page: "appearance", tier: "advanced", label: "Light ↔ dark pair", keywords: ["dark mode", "light mode", "follow system", "system theme", "auto theme"], keys: ["theme_light", "theme_dark"], applies: (s) => s.theme === "system" },
   { id: "density", page: "appearance", tier: "advanced", label: "Density", keywords: ["compact", "spacing", "padding", "dense", "row height"], keys: ["density"] },
   // ── Layout
-  { id: "sidebar", page: "layout", tier: "beginner", label: "Sidebar", keywords: ["nav", "navigation", "places list", "pin sidebar", "hide sidebar", "hover reveal"], keys: ["nav_pinned", "nav_hover_reveal"] },
-  { id: "layout", page: "layout", tier: "beginner", label: "Layout", keywords: ["swap sides", "dock side", "places side", "move panels", "left", "right"], keys: ["places_side", "dock_side"] },
-  { id: "show-all", page: "layout", tier: "beginner", label: "Show all", keywords: ["quiet chrome", "sidebar details", "place header"], keys: ["quiet_chrome"] },
-  { id: "place-sort", page: "layout", tier: "beginner", label: "Sort places", keywords: ["sort order", "activity", "alphabetical", "a-z", "manual order", "ascending", "descending"], keys: ["sort_mode", "sort_dir"] },
-  { id: "nav-width", page: "layout", tier: "advanced", label: "Nav width", keywords: ["sidebar width", "places width", "wider sidebar", "nav size"], keys: ["nav_width"] },
-  { id: "nav-tiers", page: "layout", tier: "advanced", label: "Nav tiers", keywords: ["hide idle places", "hide dormant places", "nav groups", "sidebar sections"], keys: ["hidden_tiers"] },
+  { id: "sidebar", page: "layout", tier: "beginner", label: "Sidebar", keywords: ["nav", "navigation", "places list", "lanes list", "dens list", "pin sidebar", "hide sidebar", "hover reveal"], keys: ["nav_pinned", "nav_hover_reveal"] },
+  { id: "layout", page: "layout", tier: "beginner", label: "Layout", keywords: ["swap sides", "dock side", "places side", "lanes side", "dens side", "move panels", "left", "right"], keys: ["places_side", "dock_side"] },
+  { id: "show-all", page: "layout", tier: "beginner", label: "Show all", keywords: ["quiet chrome", "sidebar details", "place header", "lane header", "den header"], keys: ["quiet_chrome"] },
+  { id: "place-sort", page: "layout", tier: "beginner", label: "Sort lanes", keywords: ["sort order", "place", "places", "worktree", "worktrees", "sort places", "lane", "den", "activity", "alphabetical", "a-z", "manual order", "ascending", "descending"], keys: ["sort_mode", "sort_dir"] },
+  { id: "nav-width", page: "layout", tier: "advanced", label: "Nav width", keywords: ["sidebar width", "places width", "lanes width", "dens width", "wider sidebar", "nav size"], keys: ["nav_width"] },
+  { id: "nav-tiers", page: "layout", tier: "advanced", label: "Nav tiers", keywords: ["hide idle places", "hide idle lanes", "hide idle dens", "hide dormant places", "hide dormant lanes", "hide dormant dens", "nav groups", "sidebar sections"], keys: ["hidden_tiers"] },
   { id: "dock-lower", page: "layout", tier: "advanced", label: "Terminal placement", keywords: ["terminal position", "terminal below", "split terminal", "reference column"], keys: ["dock_lower"] },
   { id: "usage-meter", page: "layout", tier: "advanced", label: "Usage meter", keywords: ["usage", "quota meter", "plan meter", "rate limit", "status bar"], keys: ["usage_place"] },
   { id: "ee-workspaces", page: "layout", tier: "advanced", label: "Everything Else in Workspaces", keywords: ["everything else", "ungrouped projects", "unassigned projects", "other projects", "workspaces view", "only workspaces"], keys: ["nav_ee_in_workspaces"] },
@@ -262,9 +262,9 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "notifications", page: "agents", tier: "beginner", label: "Notifications", keywords: ["notify", "alerts", "banner", "when done", "notification center"], keys: ["notify_hidden"] },
   // Read by the host's serve from the host's own ui-state.json
   // (`mainwake::setting_on`), so a remote window's copy would change nothing.
-  { id: "wake-main", page: "agents", tier: "beginner", label: "Wake (main) for lanes", keywords: ["wake", "lane reports", "report", "finished", "codex", "pi", "kimi", "remind main", "watch lanes"], keys: ["wake_main"], localOnly: true },
-  { id: "connections", page: "agents", tier: "beginner", label: "Worktrees tools for agents", keywords: ["mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
-  { id: "plan-usage", page: "agents", tier: "advanced", label: "Plan usage", keywords: ["usage", "quota", "rate limit", "subscription", "account usage"], keys: ["usage_claude", "usage_codex", "usage_kimi"] },
+  { id: "wake-main", page: "agents", tier: "beginner", label: "Wake (main) for workers", keywords: ["wake", "lane reports", "worker reports", "report", "finished", "codex", "pi", "kimi", "remind main", "watch lanes", "watch workers"], keys: ["wake_main"], localOnly: true },
+  { id: "connections", page: "agents", tier: "beginner", label: "Riverpup tools for agents", keywords: ["mcp", "mcp server", "tools", "connect agents", "integrations"], scope: "computer" },
+  { id: "plan-usage", page: "agents", tier: "advanced", label: "Usage", keywords: ["usage", "quota", "rate limit", "subscription", "account usage", "plan usage"], keys: ["usage_claude", "usage_codex", "usage_kimi"] },
   { id: "ai-command", page: "agents", tier: "expert", label: "AI command (CLI)", keywords: ["cli", "ai flag", "default command", "launch command"], scope: "computer" },
   // ── Claude
   { id: "mcp-server", page: "claude", tier: "beginner", label: "Claude MCP server", keywords: ["mcp", "claude tools", "install mcp", "integration"], harness: "claude", read: "mcp_status", write: "mcp_install" },
@@ -294,7 +294,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "codex-permissions", page: "policy", tier: "beginner", label: "Codex permissions", keywords: ["permissions", "codex access", "approvals", "sandbox", "auto review", "full access"], host: ["codex_access"], write: "set_codex_permissions" },
   { id: "kimi-permissions", page: "policy", tier: "beginner", label: "Kimi permissions", keywords: ["kimi permissions", "kimi approvals", "yolo", "ask when needed", "never ask", "always ask"], host: ["kimi_access"], write: "set_kimi_permissions" },
   { id: "main-guard", page: "policy", tier: "beginner", label: "Claude in (main)", keywords: ["guard", "protect main", "main branch", "git worktree add", "branching"], host: ["main_guard"], write: "set_agent_guidance" },
-  { id: "plan-limits", page: "policy", tier: "beginner", label: "Plan limits", keywords: ["quota", "usage limit", "spent plan", "rate limit", "gate"], host: ["quota_gate"], write: "set_quota_settings" },
+  { id: "plan-limits", page: "policy", tier: "beginner", label: "Usage limits", keywords: ["quota", "usage limit", "spent plan", "plan limits", "rate limit", "gate"], host: ["quota_gate"], write: "set_quota_settings" },
   { id: "plan-threshold", page: "policy", tier: "advanced", label: "Weekly threshold", keywords: ["weekly limit", "quota threshold", "percent", "warn"], host: ["quota_pct"], write: "set_quota_settings" },
   { id: "pi-trust", page: "policy", tier: "advanced", label: "pi", keywords: ["pi permissions", "pi trust", "project trust", "allowed repos"], host: ["pi_trust", "pi_allowed"], write: "set_pi_trust" },
   { id: "codex-trust", page: "policy", tier: "advanced", label: "Codex folder trust", keywords: ["codex trust", "folder trust", "trust this folder", "allowed folders", "codex prompt"], host: ["codex_allowed"], write: "set_codex_allowed" },
@@ -324,7 +324,7 @@ export const SECTIONS: readonly SectionDef[] = [
   // Group chat's beta: beta.ts's `groupChatBeta`, handed in (`VisCtx.groupChat`),
   // since this file imports no value; not handed in, the section is off.
   // Beginner once the beta is on (S3): it is where people are removed.
-  { id: "guests", page: "remote", tier: "beginner", label: "Guests", keywords: ["guest", "invite", "invite someone", "people", "join", "share", "share a session", "bret", "group chat", "place names", "hide project"], scope: "computer", read: "guests_list", keys: ["use_these_ask_note"], applies: (s, c) => c.groupChat?.(s) === true },
+  { id: "guests", page: "remote", tier: "beginner", label: "Guests", keywords: ["guest", "invite", "invite someone", "people", "join", "share", "share a session", "bret", "group chat", "place names", "lane names", "den names", "hide project"], scope: "computer", read: "guests_list", keys: ["use_these_ask_note"], applies: (s, c) => c.groupChat?.(s) === true },
   // ── Updates
   { id: "version", page: "updates", tier: "beginner", label: "Version", keywords: ["update", "upgrade", "check for updates", "auto update", "release", "about"], keys: ["update_auto_check"] },
   { id: "agent-clis", page: "updates", tier: "advanced", label: "Agent CLIs", keywords: ["update claude", "update codex", "upgrade", "cli versions", "harness updates"], scope: "computer", write: "update_harness" },
@@ -497,7 +497,7 @@ export function pageFooter(page: PageId, ctx: VisCtx): { count: number; next: Mo
 export const RESET_SCOPES = [
   { id: "look", label: "Appearance & layout", hint: "Theme, sizes, fonts, the sidebar, the layout, the dock's width and tab, and the nav's sort." },
   { id: "behavior", label: "Window behaviour", hint: "Startup, commands, the default agent and models, chat view, notifications, pull requests, the file viewer's preferences, scrollback and the update check." },
-  { id: "memory", label: "Per-place memory", hint: "Each place's panels, terminal tabs and their names, open files, collapsed docs, and each project's order and folding." },
+  { id: "memory", label: "Per-lane memory", hint: "Each lane's panels, terminal tabs and their names, open files, collapsed docs, and each project's order and folding." },
   { id: "silenced", label: "Silenced suggestions", hint: "Every \"Stop suggesting this\", every dismissed init banner, and the dismissed update bubble — they can ask again." },
   { id: "above", label: "Settings above my mode", hint: "Every window setting this mode does not show, so nothing hidden keeps acting." },
   { id: "everything", label: "Everything", hint: "All of the above." },

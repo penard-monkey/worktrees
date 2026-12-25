@@ -15,7 +15,7 @@ SECRET="aaaaaaaaaaaaaaaaaaaaaaaaaa"
 @test "remote with no verb prints its usage and exits 2, outside any repo" {
   run_wt -C "$BATS_TEST_TMPDIR" remote
   [ "$status" -eq 2 ]
-  grep -qF "worktrees remote pair <link>" <<<"$output"
+  grep -qF "riverpup remote pair <link>" <<<"$output"
 }
 
 @test "remote hosts on a fresh config dir lists none, and writes nothing" {

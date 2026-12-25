@@ -114,22 +114,22 @@ fn stopped(f: &Finish) -> &'static str {
 }
 
 /// The one line. Messages only, [`workspacewake::line_for`]'s own words:
-/// `[worktrees: 1 new message for this place, from feat-x. Read them with the
+/// `[worktrees: 1 new message for this lane, from feat-x. Read them with the
 /// messages tool. The engine typed this line; it needs no reply.]` With lanes
 /// that stopped, each kind in one clause, the lanes by name:
-/// `[worktrees: 1 new message for this place, from feat-x; lane feat-y went
+/// `[worktrees: 1 new message for this lane, from feat-x; lane feat-y went
 /// idle without reporting; lane feat-z failed. Read the messages with the
 /// messages tool and check the lanes with place_status. …]`.
 ///
 /// [`workspacewake::line_for`]: crate::workspacewake::line_for
 pub fn line(count: usize, from: &[String], lanes: &[(String, &'static str)]) -> String {
     if lanes.is_empty() {
-        return crate::workspacewake::line_for("place", count, from);
+        return crate::workspacewake::line_for("lane", count, from);
     }
     let mut said = Vec::new();
     if count > 0 {
         let what = if count == 1 { "1 new message".to_string() } else { format!("{count} new messages") };
-        said.push(format!("{what} for this place, from {}", messages::senders_named(from)));
+        said.push(format!("{what} for this lane, from {}", messages::senders_named(from)));
     }
     let mut kinds: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     for (lane, how) in lanes {
@@ -139,11 +139,11 @@ pub fn line(count: usize, from: &[String], lanes: &[(String, &'static str)]) -> 
     for how in ["failed", "ended without reporting", "went idle without reporting"] {
         if let Some(names) = kinds.get(how) {
             let n = names.iter().map(|l| messages::shown_sender(l)).collect::<HashSet<_>>().len();
-            let noun = if n == 1 { "lane" } else { "lanes" };
+            let noun = if n == 1 { "worker" } else { "workers" };
             said.push(format!("{noun} {} {how}", messages::senders_named(names)));
         }
     }
-    let read = if count > 0 { "Read the messages with the messages tool and check the lanes with place_status." } else { "Check them with place_status." };
+    let read = if count > 0 { "Read the messages with the messages tool and check the workers with place_status." } else { "Check them with place_status." };
     format!("{} {}. {read} The engine typed this line; it needs no reply.]", worktrees_core::workspacechats::WAKE_PREFIX, said.join("; "))
 }
 
@@ -350,16 +350,16 @@ mod tests {
     fn the_line_is_counts_and_names_only() {
         assert_eq!(
             line(1, &["feat-x".into()], &[]),
-            "[worktrees: 1 new message for this place, from feat-x. Read them with the messages tool. The engine typed this line; it needs no reply.]"
+            "[worktrees: 1 new message for this lane, from feat-x. Read them with the messages tool. The engine typed this line; it needs no reply.]"
         );
         let l = line(1, &["feat-x".into()], &[("feat-y".into(), "went idle without reporting"), ("feat-z".into(), "failed"), ("feat-w".into(), "failed")]);
         assert_eq!(
             l,
-            "[worktrees: 1 new message for this place, from feat-x; lanes feat-z, feat-w failed; lane feat-y went idle without reporting. \
-             Read the messages with the messages tool and check the lanes with place_status. The engine typed this line; it needs no reply.]"
+            "[worktrees: 1 new message for this lane, from feat-x; workers feat-z, feat-w failed; worker feat-y went idle without reporting. \
+             Read the messages with the messages tool and check the workers with place_status. The engine typed this line; it needs no reply.]"
         );
         let only = line(0, &[], &[("feat-q".into(), "ended without reporting")]);
-        assert_eq!(only, "[worktrees: lane feat-q ended without reporting. Check them with place_status. The engine typed this line; it needs no reply.]");
+        assert_eq!(only, "[worktrees: worker feat-q ended without reporting. Check them with place_status. The engine typed this line; it needs no reply.]");
         for l in [&l, &only] {
             assert!(worktrees_core::harness::typed_line_ok(l).is_ok(), "the composer's own rule takes it: {l}");
             assert!(l.starts_with(worktrees_core::workspacechats::WAKE_PREFIX) && l.ends_with("it needs no reply.]"), "{l}");
@@ -431,14 +431,14 @@ mod tests {
         assert_eq!(n[0].count, 2, "the two lanes; the Claude lane is not counted");
         assert_eq!(
             n[0].line,
-            "[worktrees: lane feat-codex failed; lane feat-kimi ended without reporting. Check them with place_status. The engine typed this line; it needs no reply.]"
+            "[worktrees: worker feat-codex failed; worker feat-kimi ended without reporting. Check them with place_status. The engine typed this line; it needs no reply.]"
         );
         assert!(!n[0].line.contains("SECRET"), "a failure says failed, never the error");
         assert!(w.tick(&mut wakes, &[claude.clone(), failed.clone(), gone.clone()], &[], T0 + 200_000).is_empty(), "once per finish");
         // The lane ran again and stopped again: a new finish, a new line.
         let again = finish("feat-codex", "codex", 900);
         assert_eq!(w.tick(&mut wakes, &[again, gone], &[], T0 + 300_000).len(), 1);
-        assert!(w.typed()[1].contains("lane feat-codex went idle without reporting; ") || w.typed()[1].contains("lane feat-codex went idle without reporting."), "{}", w.typed()[1]);
+        assert!(w.typed()[1].contains("worker feat-codex went idle without reporting; ") || w.typed()[1].contains("worker feat-codex went idle without reporting."), "{}", w.typed()[1]);
     }
 
     /// A message from (main) itself, another project, a chat, an idea
@@ -456,7 +456,7 @@ mod tests {
         w.post("feat-x", "done", T0 + 2_000);
         let n = w.tick(&mut wakes, &[], &[], T0 + 3_000);
         assert_eq!(n.len(), 1);
-        assert!(n[0].line.starts_with("[worktrees: 5 new messages for this place, from (main), other-project:feat-x, a place and 2 more."), "{}", n[0].line);
+        assert!(n[0].line.starts_with("[worktrees: 5 new messages for this lane, from (main), other-project:feat-x, a lane and 2 more."), "{}", n[0].line);
     }
 
     /// Two batches inside the gap are one line; the second goes after it.

@@ -60,21 +60,37 @@ const sheetOrder = M.PAGES.flatMap((p) => M.SECTIONS.filter((s) => s.page === p.
 {
   const before = bad;
   if (index.map((d) => d.id).join() !== sheetOrder.join()) fail("the index is not in sheet order (the rail's, top to bottom)");
-  // name prefix, in sheet order: Agents › Plan usage, Agent policy › Plan
-  // limits, Projects › Planning — ahead of every synonym ("plan meter", "plan files").
-  eq(find("plan", all).slice(0, 3).map((h) => [h.id, h.rank]),
-    [["plan-usage", "name"], ["plan-limits", "name"], ["planning", "name"]], "\"plan\": the three labels that start with it come first");
+  // Planning keeps its name. Subscription settings still match old searches.
+  eq(find("plan", all).slice(0, 1).map((h) => [h.id, h.rank]),
+    [["planning", "name"]], "planning comes before synonyms");
+  for (const [q, id] of [["plan usage", "plan-usage"], ["plan limits", "plan-limits"], ["place", "place-sort"], ["worktree", "place-sort"], ["lane", "place-sort"], ["den", "place-sort"]]) {
+    if (!find(q, all).some((h) => h.id === id)) fail(q + " should find " + id);
+  }
   // label word > synonym: the four MCP servers' labels hold "server"; the
   // agents' Connections only has it as a keyword ("mcp server").
   eq(find("server", all).map((h) => [h.id, h.rank]),
     [["mcp-server", "word"], ["codex-mcp", "word"], ["pi-mcp", "word"], ["kimi-mcp", "word"], ["connections", "synonym"]],
     "\"server\": label words, then the synonym");
-  // the label that starts with it; then synonym > page/group label: three sections carry a keyword starting
+  // the label that starts with it, then a keyword that IS the query; then synonym > page/group label: three sections carry a keyword starting
   // "remote" (Git's "refresh remotes" among them, in sheet order first); Paired
   // devices and Guests only live in Remote access › Remote.
   eq(find("remote", all).map((h) => [h.id, h.rank]),
-    [["remote-mcp", "name"], ["auto-fetch", "synonym"], ["this-window-drives", "synonym"], ["remote-access", "synonym"], ["web-session", "context"], ["join-host", "context"], ["web-access", "context"], ["devices", "context"], ["guests", "context"]],
-    "\"remote\": the label, synonyms, then the page's other section");
+    [["remote-mcp", "name"], ["remote-access", "word"], ["auto-fetch", "synonym"], ["this-window-drives", "synonym"], ["web-session", "context"], ["join-host", "context"], ["web-access", "context"], ["devices", "context"], ["guests", "context"]],
+    "\"remote\": the label, its exact keyword, synonyms, then the page's other section");
+  // "lan" is Remote access's keyword; every "lane" keyword only starts with it.
+  eq(find("lan", all)[0]?.id === "remote-access" || find("lan", all).slice(0, 2).some((h) => h.id === "remote-access"), true, "\"lan\" finds Remote access ahead of the lane synonyms");
+  // "lane" is the app's word for a worktree: the sections about lanes come
+  // first, Sort lanes at their head, and nothing else (Beta features' auto-
+  // clean, a worker's wake) comes between them.
+  {
+    const lanes = new Set(["place-sort", "restore-last", "sidebar", "layout", "show-all", "nav-width", "nav-tiers"]);
+    for (const q of ["lane", "lanes"]) {
+      const got = ids(q, all);
+      if (got[0] !== "place-sort") fail(`"${q}": Sort lanes should come first, got ${got[0]}`);
+      const firstOther = got.findIndex((id) => !lanes.has(id));
+      if (firstOther >= 0 && got.slice(firstOther).some((id) => lanes.has(id))) fail(`"${q}": the lane sections should come first, got ${JSON.stringify(got)}`);
+    }
+  }
   // context > substring: "keyboard" holds "board" mid-word only.
   eq(find("board", all).map((h) => [h.id, h.rank]), [["shortcuts", "substring"]], "\"board\": a substring, last");
   // words spread over the label and the page.

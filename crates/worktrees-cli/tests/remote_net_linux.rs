@@ -186,7 +186,7 @@ fn the_listener_follows_its_address_as_4_1_says_linux() {
     // The address has left, so nothing can carry a close frame to the device
     // (as §4.1 says of the advert's goodbye): the proof is serve's own, that
     // it ended the device's session at the pause, not waiting for the OS.
-    let log = std::fs::read_to_string(sb.root.join("home/.cache/worktrees/serve.log")).unwrap_or_default();
+    let log = std::fs::read_to_string(sb.root.join("home/.cache/riverpup/serve.log")).unwrap_or_default();
     assert!(log.contains("device connection(s) closed: remote access paused"), "the device's session outlived the pause");
     drop(ws);
     // The same address returns: resumed, on the same port.

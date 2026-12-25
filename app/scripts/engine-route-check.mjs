@@ -271,8 +271,8 @@ const rustStr = (src, name) => {
   if (passes.length !== 1 || !/let dev = dev_origin\(app\);/.test(libCode) || !/^\s*dev,\s*$/m.test(passes[0][1])) fail("the Engine is not built with `dev_origin(app)` as its dev origin — something else could feed serve_args");
   else ok("the Engine's dev origin is dev_origin(app) and nothing else");
   const binDev = /engine::serve_bin\(\s*cfg!\(dev\),/.test(libCode);
-  if (!binDev) fail("serve_bin is not told cfg!(dev) — WORKTREES_SERVE_BIN or the workspace target could be honoured by a release build");
-  else ok("serve_bin's dev knobs (WORKTREES_SERVE_BIN, the workspace target) are gated on cfg!(dev)");
+  if (!binDev) fail("serve_bin is not told cfg!(dev) — RIVERPUP_SERVE_BIN or the workspace target could be honoured by a release build");
+  else ok("serve_bin's dev knobs (RIVERPUP_SERVE_BIN, the workspace target) are gated on cfg!(dev)");
 }
 
 // The shim stops only what it manages, and never a pid that failed the proof.

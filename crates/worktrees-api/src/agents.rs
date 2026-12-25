@@ -120,6 +120,11 @@ pub const ERR_NOTES_OPEN: &str = "someone has this question's notes field open i
 /// (`the claude in <session> has written no session file yet`): starting, or
 /// still on its resume picker, when `agent_prompt` has the picker.
 pub const ERR_NO_SESSION_YET: &str = "has written no session file yet";
+/// How `agent_send` and `agent_turns` begin when they name a session that no
+/// agent of the lane runs in, the session following. It says "place", not
+/// "lane", on purpose: the iOS app matches this prefix
+/// (worktrees-ios `src/model.ts:364`, `AGENT_ERR.noLanePrefix`).
+pub const ERR_NO_LANE_PREFIX: &str = "no agent this place launched is running in ";
 /// `agent_send` when no composer can be seen.
 pub const ERR_NO_COMPOSER: &str = "the agent is not at its prompt (starting, or a screen this host does not recognise): try again shortly";
 /// `agent_interrupt` when no agent of the place shows a running turn: an Esc
@@ -1565,7 +1570,7 @@ fn send_checked(ctx: &Ctx, at: &Locus, session: String, text: String, idle_only:
         .find(|l| l.session == session)
         .ok_or_else(|| match at.desk() {
             Some(d) if io.session_up(d.session) => ERR_NOT_STARTED.to_string(),
-            _ => format!("no agent this place launched is running in {session}"),
+            _ => format!("{ERR_NO_LANE_PREFIX}{session}"),
         })?;
     if idle_only && lane.harness != provider::CLAUDE.id {
         return Err(ERR_WAKE_NOT_CLAUDE.into());
@@ -1755,11 +1760,11 @@ pub fn which_agent(lanes: &[Lane], act: &str) -> String {
     let (last, rest) = names.split_last().unwrap_or((&"", &[]));
     let ids: Vec<String> = lanes.iter().map(|l| format!("{} is {}", label(l), l.session)).collect();
     let all = if lanes.len() == 2 { "both" } else { "all" };
-    format!("{} and {last} {all} run in this place, so say which one to {act}, by its session: {}", rest.join(", "), ids.join(", "))
+    format!("{} and {last} {all} run in this lane, so say which one to {act}, by its session: {}", rest.join(", "), ids.join(", "))
 }
 
 fn not_running(session: &str) -> String {
-    format!("no agent this place launched is running in {session}")
+    format!("{ERR_NO_LANE_PREFIX}{session}")
 }
 
 /// The place's lane in `session`, or its first.
@@ -3155,6 +3160,38 @@ fn located(mut scan: agent::ProbeScan) -> agent::ProbeScan {
 
 #[cfg(test)]
 mod tests {
+    /// The refusals the iOS app matches by their words (worktrees-ios
+    /// `src/model.ts`, `AGENT_ERR`, which `src/answer.ts` and
+    /// `src/session.ts` compare against): a reword here breaks the phone
+    /// without a word, so each is pinned byte for byte. Change one only
+    /// together with the iOS app.
+    #[test]
+    fn the_refusals_the_ios_app_matches_keep_their_words() {
+        for (got, want) in [
+            (super::ERR_CHANGED, "the prompt changed"),
+            (super::ERR_NO_CHOICE, "no such choice"),
+            (super::ERR_PROMPT_UP, "the agent is waiting on a prompt: answer it with agent_answer"),
+            (super::ERR_MID_INPUT, "the agent's prompt has unsent text in it (someone is typing there): send nothing until it is empty"),
+            (super::ERR_NO_COMPOSER, "the agent is not at its prompt (starting, or a screen this host does not recognise): try again shortly"),
+            // AGENT_ERR.noLanePrefix (model.ts:364): "place", whatever the
+            // app calls a lane now.
+            (super::ERR_NO_LANE_PREFIX, "no agent this place launched is running in "),
+            (super::ERR_FIELD_HELD, "that choice's text field holds someone's text: answer it at the host, or choose it as it reads with agent_answer"),
+            (super::ERR_NEEDS_ANSWER, "denied: answering a prompt with text makes one of its choices, which needs the answer capability as well as instruct"),
+            (super::ERR_MULTI, "a multi-select: tick its boxes with agent_answer_many"),
+            (super::ERR_NOT_MULTI, "not a multi-select: answer it with agent_answer"),
+            (super::ERR_NOTES_OPEN, "someone has this question's notes field open in the terminal: answer it at the host"),
+            (super::ERR_NO_SESSION_YET, "has written no session file yet"),
+        ] {
+            assert_eq!(got, want, "the iOS app matches this refusal by its words");
+        }
+        // Every place that names an unknown session builds it from the prefix.
+        let src = include_str!("agents.rs");
+        let shipped = src.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+        assert!(!shipped.contains(&format!("format!(\"{}", "no agent this place")), "spell the prefix through ERR_NO_LANE_PREFIX");
+        assert_eq!(shipped.matches("format!(\"{ERR_NO_LANE_PREFIX}").count(), 2, "agent_send, and not_running for every other row");
+    }
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Condvar;
@@ -4114,13 +4151,13 @@ mod tests {
         let run = |screen: &'static str, tag: &str, who: fn(&Ctx) -> Ctx| {
             let f = Arc::new(Fake::with(vec![("claude", "repo-lane", script(screen, vec![bang_claude!("ran").into()]))]));
             let (ctx, repo) = setup(tag, f.clone());
-            let v = agent_command(&who(&ctx), repo.clone(), "lane".into(), "repo-lane".into(), "!".into(), Some("  worktrees trust codex ".into())).unwrap();
+            let v = agent_command(&who(&ctx), repo.clone(), "lane".into(), "repo-lane".into(), "!".into(), Some("  riverpup trust codex ".into())).unwrap();
             let typed = f.commands.lock().unwrap().clone();
             (v, typed, repo)
         };
         let me = |c: &Ctx| c.clone();
         let (v, typed, repo) = run(bang_claude!("ran"), "bang-idle", me);
-        assert_eq!(typed, vec![("!worktrees trust codex".to_string(), "!".to_string())]);
+        assert_eq!(typed, vec![("!riverpup trust codex".to_string(), "!".to_string())]);
         assert_eq!((v["delivered"].as_bool(), v["queued"].as_bool(), v["command"].as_str(), v["harness"].as_str()), (Some(true), Some(false), Some("!"), Some("claude")));
         assert!(v["note"].as_str().unwrap().contains("runs in Claude's shell"), "{v}");
         assert!(store::read_lenient(&repo).places.get("lane").and_then(|d| d.last_remote_send.clone()).is_none(), "the console is not stamped");

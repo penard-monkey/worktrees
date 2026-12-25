@@ -29,6 +29,7 @@ import { Channel as TauriChannel, invoke as tauriInvoke } from "@tauri-apps/api/
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type { Event, EventCallback, UnlistenFn } from "@tauri-apps/api/event";
 import { retrier, type Outcome, type RetryEnv, type RetryPolicy, type RetryView, type Try } from "./reconnect";
+import { hostAnswer, hostWords } from "./hostwords";
 
 export type { Event, EventCallback, UnlistenFn } from "@tauri-apps/api/event";
 
@@ -242,10 +243,10 @@ async function sendOnce<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   outstanding++;
   let room = true;
   try {
-    return await door.invoke<T>(cmd, args);
+    return hostAnswer(await door.invoke<T>(cmd, args));
   } catch (e) {
     if (e === "busy") room = false;
-    throw e;
+    throw typeof e === "string" ? hostWords(e) : e;
   } finally {
     outstanding--;
     if (room) {

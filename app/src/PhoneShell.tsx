@@ -39,7 +39,7 @@ export function PhoneHeader(p: {
 }) {
   return (
     <header className="topbar phone-top">
-      <button type="button" className="phone-ic" aria-label="Places" data-testid="phone-back" onClick={p.onBack}><Icons.ChevronLeft size={20} /></button>
+      <button type="button" className="phone-ic" aria-label="Lanes" data-testid="phone-back" onClick={p.onBack}><Icons.ChevronLeft size={20} /></button>
       <div className="phone-id">
         {p.editor ?? <><b className="phone-name">{p.name}</b><span className="phone-sub">{p.sub}</span></>}
       </div>

@@ -147,7 +147,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       page = await open(browser, "&reach=read");
       seen = await drag(page, other, scroll);
       v = await value(page);
-      check(/^place [^ ]+:[^ ]+ $/.test(v), `${name}: another project with reach on is an address, no lead-in`, JSON.stringify(v));
+      check(/^lane [^ ]+:[^ ]+ $/.test(v), `${name}: another project with reach on is an address, no lead-in`, JSON.stringify(v));
     }
 
     // Escape cancels the drag and nothing else, with the composer focused (where

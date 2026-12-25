@@ -2,8 +2,8 @@
 # IS the site root. Adding a page means adding a .md file WITH front matter:
 # Jekyll only converts files that have it; everything else is copied verbatim
 # (which is what we want for the media and the session tarballs).
-title: worktrees
-description: One git worktree per branch, one tmux session per worktree — a CLI and a macOS app.
+title: Riverpup
+description: A lane for every work stream. Work with coding agents in the Riverpup desktop app and worktrees CLI.
 theme: jekyll-theme-primer
 
 # The repo is the canonical home; the site is a reading surface for it.

@@ -81,10 +81,11 @@ export function ImageView({ path, cwd, mime, inline = false, alt = "", onError, 
         .catch((e) => {
           if (!alive) return;
           // The client cannot predict every host refusal (a link out, a case
-          // variant, a moved file). A Read the host calls "outside this place"
+          // variant, a moved file). A Read the host calls "outside this lane"
           // is shown as if the client had said so: the picture Claude was shown.
-          // (Or says whose tree it is: (main)'s answer for a place's own folder.)
-          if (fbId !== undefined && /^(outside this place|in place .+'s tree, not \(main\)'s)/.test(String(e))) {
+          // (Or says whose tree it is: (main)'s answer for a lane's own folder. A
+          // host from before the rename says "place" in both: accept either.)
+          if (fbId !== undefined && /^(outside this (lane|place)|in (lane|place) .+'s tree, not \(main\)'s)/.test(String(e))) {
             const c = { repo, slug, callId: fbId };
             setViaCall(true);
             setBlob(peekCallImage(c));

@@ -127,7 +127,7 @@ impl Started {
     pub fn text(&self) -> Result<String, String> {
         let t = format!("{} · {} · {}", self.project, self.slug, self.at);
         if t.chars().any(char::is_control) || Started::parse(&t).as_ref() != Some(self) {
-            return Err(format!("not a place to record: {t:?}"));
+            return Err(format!("not a lane to record: {t:?}"));
         }
         Ok(t)
     }
@@ -618,7 +618,7 @@ pub fn read(text: &str) -> Sections {
                         it.started_line = Some(l.n);
                         it.place = Started::parse(value);
                         if it.place.is_none() && !value.is_empty() {
-                            bad(&mut problems, "not a started line: the app writes `started: <project> · <place> · <when>`".into());
+                            bad(&mut problems, "not a started line: the app writes `started: <project> · <lane> · <when>`".into());
                         }
                     }
                     "proposed" => {
@@ -889,7 +889,7 @@ started: homelab-ansible · jellyfin-role · 2026-11-12\n\n### Config repo\nproj
         assert_eq!(read(&with_started(t, 5, "A", &s).unwrap()).work.unwrap()[1].place.as_ref(), Some(&s), "the line picks between two of one title");
         assert!(with_started(t, 9, "A", &s).unwrap_err().contains("more than one item"));
         assert!(with_started(t, 2, "Z", &s).unwrap_err().contains("no item “Z”"));
-        assert!(with_started(t, 2, "A", &st("/p", "a b")).unwrap_err().contains("not a place"));
+        assert!(with_started(t, 2, "A", &st("/p", "a b")).unwrap_err().contains("not a lane"));
         assert!(with_started(t, 2, "A", &st("/p\nproject: x", "a")).is_err(), "never a second line");
         // Prose the reader names stays where it is, above the new line.
         let odd = "## Work\n### A\nproject: p\nbranch: b\n```\nnot a key\n```\n";

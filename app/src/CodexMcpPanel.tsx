@@ -6,10 +6,14 @@ import { useArmed } from "./useArmed";
 const INSTALL_URL = "https://developers.openai.com/codex/cli/";
 
 export type CodexMcpStatus = {
-  state: "installed" | "read-only" | "stale" | "foreign" | "absent" | "cli-missing";
+  state: "installed" | "read-only" | "renamed" | "stale" | "foreign" | "absent" | "cli-missing";
   codex_bin: string | null;
   worktrees_bin: string | null;
   entry: { command: string; mutations: boolean } | null;
+  /** The key `entry` is under: `riverpup`, or the old `worktrees`. */
+  key: string | null;
+  /** Ours is also under the old key while `entry` is under the new one. */
+  also_old: boolean;
   command: string | null;
   config_path: string;
 };
@@ -53,18 +57,21 @@ export function CodexMcpSection({ onReport, onStatus, offerPending = false, onSi
   };
   return <><section className="setting" data-focus={focusId}>
     <label>Codex MCP server</label>
-    <div className="hint">Worktrees uses Codex's ChatGPT account sign-in. Run <code>codex login</code> in a terminal to complete the browser flow, then <code>codex login status</code> to check it. Worktrees does not ask for an API key.</div>
-    <div className="hint">Connect Worktrees tools to Codex. Claude's MCP setup is separate.</div>
+    <div className="hint">Riverpup uses Codex's ChatGPT account sign-in. Run <code>codex login</code> in a terminal to complete the browser flow, then <code>codex login status</code> to check it. Riverpup does not ask for an API key.</div>
+    <div className="hint">Connect Riverpup tools to Codex. Claude's MCP setup is separate.</div>
     <div className="hint">{status ? {
-      installed: "Connected — Codex can create, inspect, and close worktrees.",
+      installed: "Connected — Codex can create, inspect, and close lanes.",
       "read-only": "Connected with read-only tools.",
+      renamed: status.also_old
+        ? "Set up twice, as riverpup and under the old name worktrees. Repair to keep one."
+        : "Connected under the old name worktrees. It works; repair to rename it riverpup.",
       stale: `Configured, but ${status.entry?.command ?? "the server"} is unavailable.`,
-      foreign: "Another server uses the worktrees name. Worktrees will leave it untouched.",
+      foreign: "Another server uses the riverpup name. Riverpup will leave it untouched.",
       absent: "Not connected to Codex.",
-      "cli-missing": "Install the Worktrees CLI first.",
+      "cli-missing": "Install the riverpup CLI first.",
     }[status.state] : "Checking…"}</div>
-    {status && !status.codex_bin && <div className="hint">Worktrees could not find the Codex CLI. Install it or add it to your PATH. Run <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>, then <code>codex login</code> to sign in with ChatGPT.</div>}
-    {status && !status.worktrees_bin && <div className="hint">Worktrees CLI was not found. Install it under Updates, then reopen Settings.</div>}
+    {status && !status.codex_bin && <div className="hint">Riverpup could not find the Codex CLI. Install it or add it to your PATH. Run <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>, then <code>codex login</code> to sign in with ChatGPT.</div>}
+    {status && !status.worktrees_bin && <div className="hint">The riverpup CLI was not found. Install it under Updates, then reopen Settings.</div>}
     {status && status.state !== "foreign" && <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={mutations}
         onChange={(e) => setMutations(e.currentTarget.checked)} />Allow create and close tools</label>
@@ -126,7 +133,7 @@ function CodexMcpMigration({ onReport, codexAvailable }: { onReport: (text: stri
   };
   return <section className="setting mcp-migration" data-focus="mcp-migration">
     <label>Copy servers from Claude</label>
-    <div className="hint">Choose servers from Claude's user configuration to add to Codex. Existing names are skipped. Worktrees' own server is managed above. Worktrees serializes its own migrations, but cannot guard against another tool writing Codex configuration at the same moment.</div>
+    <div className="hint">Choose servers from Claude's user configuration to add to Codex. Existing names are skipped. Riverpup's own server is managed above. Riverpup serializes its own migrations, but cannot guard against another tool writing Codex configuration at the same moment.</div>
     {error && <div className="hint" role="alert">{error}</div>}
     {!rows && !error && <div className="hint">Checking Claude servers…</div>}
     {rows?.length === 0 && <div className="hint">No Claude user-scope servers to copy.</div>}

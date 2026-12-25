@@ -10,7 +10,7 @@
 //! it is DATA: `deny_unknown_fields` turns any command-shaped key into a hard
 //! parse error, and the one free string it carries (`hint`) is printed, never
 //! executed. What DOES run on `pull --install` comes from the user's own
-//! `~/.config/worktrees/config.toml`, the same tier as `ai_cmd`/`post_create`.
+//! `~/.config/riverpup/config.toml`, the same tier as `ai_cmd`/`post_create`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -28,10 +28,10 @@ use crate::sysclock;
 use crate::ui::{CaptureUi, Ui};
 
 const SYNC_USAGE: &str = "\
-usage: worktrees sync push   [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--json]
-       worktrees sync pull   [name] [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--install] [--json]
-       worktrees sync status [--hub PATH] [--json]
-       worktrees sync hubs   [--choose NAME|ID]... [--clear] [--json]";
+usage: riverpup sync push   [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--json]
+       riverpup sync pull   [name] [--hub PATH] [--dry-run|-n] [--yes|-y] [--with-sessions] [--install] [--json]
+       riverpup sync status [--hub PATH] [--json]
+       riverpup sync hubs   [--choose NAME|ID]... [--clear] [--json]";
 
 /// The hub-side manifest a push leaves behind, so the other machine can adopt
 /// the project without registering it first.
@@ -109,11 +109,11 @@ fn rsync_version(path: &str) -> Option<String> {
 
 fn find_rsync() -> Result<Rsync, String> {
     let mut cands: Vec<String> = Vec::new();
-    // `$WORKTREES_RSYNC` pins the binary. The bats suite points it at its fake
+    // `$RIVERPUP_RSYNC` pins the binary. The bats suite points it at its fake
     // shim, because /opt/homebrew/bin/rsync EXISTS on a developer's Mac and is
     // v3 — it would win outright over a PATH shim, and the suite would then run
     // `--delete` against real directories.
-    if let Ok(p) = std::env::var("WORKTREES_RSYNC") {
+    if let Ok(p) = crate::envname::var("RIVERPUP_RSYNC") {
         if !p.is_empty() {
             cands.push(p);
         }
@@ -130,12 +130,12 @@ fn find_rsync() -> Result<Rsync, String> {
     let probed: Vec<(String, Option<String>)> =
         cands.into_iter().map(|c| { let v = rsync_version(&c); (c, v) }).collect();
     pick_rsync_from(&probed)
-        .ok_or_else(|| "no rsync found (install rsync, or set $WORKTREES_RSYNC)".to_string())
+        .ok_or_else(|| "no rsync found (install rsync, or set $RIVERPUP_RSYNC)".to_string())
 }
 
 // ── hub resolution ───────────────────────────────────────────────────────────
 
-/// flag > `$WORKTREES_SYNC_HUB` > `[sync] hub` > the chosen hub
+/// flag > `$RIVERPUP_SYNC_HUB` > `[sync] hub` > the chosen hub
 /// (`sync-hubs.json`, `synchub`) > exactly one REMOVABLE volume.
 ///
 /// A chosen hub that is not mounted is an error naming it: the user picked
@@ -164,10 +164,10 @@ fn resolve_hub(
     Ok(p)
 }
 
-/// `$WORKTREES_SYNC_HUB`, else `[sync] hub` — the two settings that outrank a
+/// `$RIVERPUP_SYNC_HUB`, else `[sync] hub` — the two settings that outrank a
 /// choice made in the app.
 pub fn configured_hub(cfg: &SyncCfg) -> Option<PathBuf> {
-    if let Ok(v) = std::env::var("WORKTREES_SYNC_HUB") {
+    if let Ok(v) = crate::envname::var("RIVERPUP_SYNC_HUB") {
         if !v.is_empty() {
             return Some(PathBuf::from(v));
         }
@@ -200,7 +200,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
     if m.schema != SCHEMA {
         return Err(format!(
-            "manifest schema {} is not supported (this CLI reads {SCHEMA}) — update worktrees",
+            "manifest schema {} is not supported (this CLI reads {SCHEMA}) — update Riverpup",
             m.schema
         ));
     }
@@ -214,7 +214,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
 /// worktrees-core/Cargo.toml) — there is no serializer to call.
 fn render_manifest(m: &Manifest) -> String {
     format!(
-        "# written by `worktrees sync push` — DATA ONLY. A manifest that rode in on\n\
+        "# written by `riverpup sync push` — DATA ONLY. A manifest that rode in on\n\
          # removable media may never supply argv (ADR 0001); `hint` is printed, not run.\n\
          schema = {}\nname = {}\nlocal_root = {}\npushed_at = {}\nhost = {}\nhint = {}\n",
         m.schema,
@@ -288,7 +288,7 @@ fn pushed_from(m: &Manifest) -> &str {
 pub fn hub_copy_refusal(root: &Path) -> Option<String> {
     hub_copy_of(root).map(|m| {
         format!(
-            "this is a hub copy (pushed from {}) — run worktrees at the native path: {}",
+            "this is a hub copy (pushed from {}) — run Riverpup at the native path: {}",
             pushed_from(&m),
             m.local_root
         )
@@ -1091,7 +1091,7 @@ fn parse_opts(
 }
 
 fn json_mode(flag: bool) -> bool {
-    flag || std::env::var("WORKTREES_JSON").ok().as_deref() == Some("1")
+    flag || crate::envname::var("RIVERPUP_JSON").ok().as_deref() == Some("1")
 }
 
 // ── the command ──────────────────────────────────────────────────────────────
@@ -1236,7 +1236,7 @@ fn resolve_ctx(
                 return Err(format!("bad project name '{n}'"));
             }
             let m = read_manifest(&hub.join(&n).join(MANIFEST)).map_err(|e| {
-                format!("{e}\n(no push for '{n}' on this hub? run `worktrees sync push` there first)")
+                format!("{e}\n(no push for '{n}' on this hub? run `riverpup sync push` there first)")
             })?;
             (n, PathBuf::from(&m.local_root), true)
         }
@@ -1262,7 +1262,7 @@ fn resolve_ctx(
     let manifest = if dir == SyncDirection::Pull {
         if !manifest_path.is_file() {
             return Err(format!(
-                "hub has no push for '{name}' at {} — run `worktrees sync push` on the other Mac first",
+                "hub has no push for '{name}' at {} — run `riverpup sync push` on the other Mac first",
                 hub_proj.display()
             ));
         }
@@ -1446,7 +1446,7 @@ fn sync_one(ui: &mut dyn Ui, dir: SyncDirection, opts: &Opts) -> Result<i32, Str
                 // Named in the ERROR too: under --json the prose above is
                 // suppressed, and stderr is the one stream the JSON line is not on.
                 ui.error(&format!(
-                    "refusing to pull with --yes while {} is live — close the session(s) (worktrees close <name>) or run without --yes and answer the prompt.",
+                    "refusing to pull with --yes while {} is live — close the session(s) (riverpup close <name>) or run without --yes and answer the prompt.",
                     live.join(", ")
                 ));
                 return Ok(crate::diag::EXIT_NEEDS_CONFIRM);
@@ -1513,7 +1513,7 @@ fn sync_one(ui: &mut dyn Ui, dir: SyncDirection, opts: &Opts) -> Result<i32, Str
     match dir {
         SyncDirection::Push => {
             if !json {
-                ui.info("push complete — eject the hub, plug it into the other Mac, then: worktrees sync pull --install");
+                ui.info("push complete — eject the hub, plug it into the other Mac, then: riverpup sync pull --install");
             }
         }
         // `--install` still RUNS under --json (it is the point of the flag); only
@@ -1558,7 +1558,7 @@ fn after_pull(
             return;
         }
         ui.warn(&format!(
-            "no rebuild registered for '{name}' — add [sync.projects.{name}] install to ~/.config/worktrees/config.toml"
+            "no rebuild registered for '{name}' — add [sync.projects.{name}] install to ~/.config/riverpup/config.toml"
         ));
     }
     if quiet {
@@ -1775,7 +1775,7 @@ pub fn skipped_files_finding(root: &Path, extra_excludes: &[String]) -> Option<F
     Some(Finding::warn(
         Code::SyncSkippedFiles,
         format!(
-            "{} tracked file(s) are missing from the working tree because a sync transfer skips them (excluded as rebuildable bulk): {shown}{tail} — nothing is lost, the blobs are in .git; any `worktrees sync push` or `worktrees sync pull` of this project restores them.",
+            "{} tracked file(s) are missing from the working tree because a sync transfer skips them (excluded as rebuildable bulk): {shown}{tail} — nothing is lost, the blobs are in .git; any `riverpup sync push` or `riverpup sync pull` of this project restores them.",
             hits.len()
         ),
     ))
@@ -1918,7 +1918,7 @@ pub enum SyncSource {
 pub struct SyncRequest {
     pub source: SyncSource,
     pub direction: SyncDirection,
-    /// `None` = the normal chain (`$WORKTREES_SYNC_HUB` → `[sync] hub` → autodetect).
+    /// `None` = the normal chain (`$RIVERPUP_SYNC_HUB` → `[sync] hub` → autodetect).
     pub hub: Option<String>,
     /// `None` = the user's `[sync] with_sessions` default.
     pub with_sessions: Option<bool>,
@@ -2441,7 +2441,8 @@ fn cmd_hubs(ui: &mut dyn Ui, args: &[String]) -> i32 {
         ));
     }
     if configured.is_some() {
-        ui.info("  [sync] hub / $WORKTREES_SYNC_HUB is set and outranks the chosen hub");
+        let env = crate::envname::which("RIVERPUP_SYNC_HUB").unwrap_or_else(|| "RIVERPUP_SYNC_HUB".into());
+        ui.info(&format!("  [sync] hub / ${env} is set and outranks the chosen hub"));
     }
     0
 }

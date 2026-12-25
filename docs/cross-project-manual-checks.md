@@ -12,7 +12,7 @@ Re-run the section for a harness whenever that harness is upgraded.
 ## Ground rules
 
 - Use **scratch repos** and a **throwaway tmux server** named with `-L` on
-  EVERY tmux call, `kill-server` included. Inside a lane `$TMUX` wins over
+  EVERY tmux call, `kill-server` included. Inside a worker `$TMUX` wins over
   `TMUX_TMPDIR`, so a bare `tmux kill-server` there kills the user's own
   server.
 - Register the scratch repos with `worktrees projects add`, and remove them
@@ -21,7 +21,7 @@ Re-run the section for a harness whenever that harness is upgraded.
   and address it by pid only.
 
 ```sh
-S=~/.cache/worktrees/scratch-xp; mkdir -p $S
+S=~/.cache/riverpup/scratch-xp; mkdir -p $S
 for r in alpha beta; do git -C $S init -q $r && git -C $S/$r commit -q --allow-empty -m init; done
 worktrees projects add $S/alpha; worktrees projects add $S/beta
 alias t='tmux -L xp-check'
@@ -40,7 +40,7 @@ alias t='tmux -L xp-check'
 - [ ] Mark `beta` private: a new `alpha` session lists it as a name only, and
       `place_status beta:…` is refused with "private".
 
-## 2. Dropping a place into a composer (P1b)
+## 2. Dropping a lane into a composer (P1b)
 
 The drop pastes with `paste-buffer -p` (bracketed) and never presses Enter.
 A Claude permission prompt is known to ignore a bracketed paste. That is NOT
@@ -48,7 +48,7 @@ known for Codex's or pi's composer, so the app refuses a drop into a Codex or
 pi pane whose agent is waiting on an approval or a question. These checks
 decide whether that refusal can ever be lifted.
 
-For each of **Codex** and **pi**, in a place of `alpha`:
+For each of **Codex** and **pi**, in a lane of `alpha`:
 
 - [ ] Agent idle at its prompt: drag `beta`'s lane onto the pane. The text
       `place beta:<slug>` arrives in the composer, surrounded by spaces, NOT
@@ -79,7 +79,7 @@ Allowed at reach `read` and above.
       `(main)` sees it with `messages`, `from` reading `alpha:<slug>`.
 - [ ] `beta` answers with `report` to that `from` and `reply_to` its id; the
       `alpha` session wakes from `wait (until: message, slug: beta:(main))`.
-- [ ] Same with a **pi** lane in `beta`.
+- [ ] Same with a **pi** worker in `beta`.
 
 - [ ] Known limits to keep in mind while testing (proposal §4.1): no
       per-sender cap on another project's log (the oldest are pruned first);
@@ -88,17 +88,17 @@ Allowed at reach `read` and above.
 
 ### The Codex sandbox (open question Q8 — needs Codex tokens)
 
-Codex's auto-review launch adds exactly one writable root, the lane's own git
+Codex's auto-review launch adds exactly one writable root, the worker's own git
 common dir (`sandbox_workspace_write.writable_roots`, `codex.rs`
 `permission_flags`). That binds Codex's SHELL. Whether it also binds the
 `worktrees mcp` server Codex spawns — the process that writes another repo's
 log — has never been measured. Until it is, a refused write fails with a
 named reason ("could not file the message in beta's log … sandbox …").
 
-- [ ] A **Codex** lane in `beta`, launched in auto-review mode, reports to
+- [ ] A **Codex** worker in `beta`, launched in auto-review mode, reports to
       `alpha:(main)`. Record: did the message land in `alpha`'s log, or did
       the tool return the named refusal?
-- [ ] From the same lane's shell, `touch "$S/alpha/.git/probe"`. It must be
+- [ ] From the same worker's shell, `touch "$S/alpha/.git/probe"`. It must be
       REFUSED; if it is not, the sandbox is not in effect and the first
       result proves nothing.
 - [ ] Write both results, and the Codex version, into the proposal's §4.1
@@ -109,10 +109,10 @@ named reason ("could not file the message in beta's log … sandbox …").
 Reach `full`, and a session whose server has `--mutations`.
 
 - [ ] A Claude in `alpha` calls `create_worktree` with `project: "beta"` and
-      a brief: the place appears under `beta` in the nav, its session is named
+      a brief: the lane appears under `beta` in the nav, its session is named
       by `beta`'s prefix, and its agent opens on the brief.
-- [ ] `send` from `alpha` into a Codex lane in `beta` types the message,
-      labelled from `alpha:<slug>`; into a Claude lane it answers with the
+- [ ] `send` from `alpha` into a Codex worker in `beta` types the message,
+      labelled from `alpha:<slug>`; into a Claude worker it answers with the
       session name to use with `SendMessage`.
 - [ ] `close_session beta:<slug>` ends that session; the worktree stays.
 - [ ] `remove_worktree beta:<slug>` is refused, with and without `confirm`.

@@ -66,7 +66,7 @@ const shut = async (page) => { await page.touchscreen.tap(200, 20); await page.w
   await step("the bar's five buttons can be hit", async () => { const m = await missed(page, ".phone-tab"); return await page.locator(".phone-tab").count() === 5 && !m.length || m; });
   await tab(page, "places");
   await shot(page, "phone-places");
-  await step("Places covers the page, and its ⋯ and + can be hit", async () => {
+  await step("Lanes covers the page, and its ⋯ and + can be hit", async () => {
     const w = await page.locator(".nav").evaluate((e) => e.getBoundingClientRect().width);
     const m = await page.evaluate(() => { const b = document.querySelector(".nav-scroll").getBoundingClientRect(); return [...document.querySelectorAll(".row-more, .pmore, .pnew")].filter((e) => { const r = e.getBoundingClientRect(); return r.top > b.top + 40 && r.bottom < b.bottom; }).filter((e) => { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height < 44 || r.width < 44 || !e.contains(at); }).map((e) => e.dataset.testid ?? e.className); });
     return w === 390 && !m.length || [w, m];

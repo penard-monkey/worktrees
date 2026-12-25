@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Spin up an isolated worktrees for testing THIS BRANCH, without disturbing a
-# worktrees you already have open.
+# Spin up an isolated Riverpup for testing THIS BRANCH, without disturbing a
+# Riverpup you already have open.
 #
 #   eval "$(app/scripts/sandbox.sh)"        # CLI sandbox: env + a scratch repo
 #   app/scripts/sandbox.sh --app            # …and launch the app against it
@@ -47,8 +47,10 @@ SLUG="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-
 # itself and --clean's rm took every branch's sandbox.
 SLUG="${SLUG:-branch}"
 PREFIX="sbx-$SLUG"
-SBX="$HOME/.cache/worktrees/sandbox/$SLUG"
-BIN="$ROOT_DIR/target/release/worktrees"
+# Not ~/.cache/riverpup: that is the app's own, and a folder made there first
+# would be waiting when an installed Worktrees becomes Riverpup.
+SBX="$HOME/.cache/riverpup-dev/sandbox/$SLUG"
+BIN="$ROOT_DIR/target/release/riverpup"
 # The sandbox's own tmux server. Short on purpose: macOS refuses a socket path
 # over 104 bytes, measured AFTER /tmp resolves to /private/tmp, and tmux adds
 # `tmux-<uid>/default` under it.
@@ -96,10 +98,15 @@ else
   fi
 fi
 
-export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" WORKTREES_PREFIX="$PREFIX"
+export XDG_CONFIG_HOME="$SBX/config" XDG_DATA_HOME="$SBX/data" RIVERPUP_PREFIX="$PREFIX"
 mkdir -p "$TMUX_DIR" && chmod 700 "$(dirname "$TMUX_DIR")" "$TMUX_DIR"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
+# The CLI under both its names, so either typed in the sandbox runs this
+# build and never the installed one PATH would otherwise find.
+mkdir -p "$SBX/bin"
+ln -sfn "$BIN" "$SBX/bin/riverpup"
+ln -sfn "$BIN" "$SBX/bin/worktrees"
 
 if [ "$MODE" = app ]; then
   # A serve already running on the sandbox identifier's config dir is one the
@@ -110,8 +117,8 @@ if [ "$MODE" = app ]; then
   # shares the identifier, so it may not even be this checkout's binary.
   # With a client attached it is a sandbox someone is using: stop here. With
   # none it is a leftover: stop it, by pid, after reading its command line.
-  SBX_ID="net.casadelvalle.worktrees.sbx"
-  for pid in $(pgrep -f -- "serve --config-dir .*net[.]casadelvalle[.]worktrees[.]sbx" || true); do
+  SBX_ID="com.riverpup.desktop.sbx"
+  for pid in $(pgrep -f -- "serve --config-dir .*com[.]riverpup[.]app[.]sbx" || true); do
     cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
     case "$cmd" in *" serve --config-dir "*"$SBX_ID"*) ;; *) continue ;; esac
     if ! command -v lsof >/dev/null 2>&1; then
@@ -136,21 +143,22 @@ if [ "$MODE" = app ]; then
     fi
   done
   # MCP setup from this app must register the branch under test, not a possibly
-  # older `worktrees` installed in ~/.local/bin.
-  export WORKTREES_CLI_BIN="$BIN"
+  # older `riverpup` installed in ~/.local/bin.
+  export RIVERPUP_CLI_BIN="$BIN"
   # …and the engine the app finds or starts must be this branch's too: a dev
-  # build runs `worktrees serve` from WORKTREES_SERVE_BIN, else from the
+  # build runs `riverpup serve` from RIVERPUP_SERVE_BIN, else from the
   # workspace's newest target/{release,debug} build (app.log says which).
   # One already set wins, so a drive can hand the app a stand-in (a serve that
   # exits at once, for the crash-loop limit) without touching target/release,
   # which the gates believe in.
-  : "${WORKTREES_SERVE_BIN:=$BIN}"
-  export WORKTREES_SERVE_BIN
+  # (WORKTREES_SERVE_BIN, its old spelling, is still honoured.)
+  : "${RIVERPUP_SERVE_BIN:=${WORKTREES_SERVE_BIN:-$BIN}}"
+  export RIVERPUP_SERVE_BIN
   echo "→ launching the app against the sandbox" >&2
-  echo "   window title / dock name: 'worktrees (sbx $SLUG)'" >&2
+  echo "   window title / dock name: 'Riverpup (sbx $SLUG)'" >&2
   echo "   tmux sessions:            $PREFIX-<slug>, on the sandbox's own server" >&2
   echo "   inspect it:               env -u TMUX tmux -S $SOCK ls" >&2
-  echo "   engine:                   $WORKTREES_SERVE_BIN serve (its log: ~/.cache/worktrees/serve.log)" >&2
+  echo "   engine:                   $RIVERPUP_SERVE_BIN serve (its log: ~/.cache/riverpup/serve.log)" >&2
   if "$BIN" agent-hook --version >/dev/null 2>&1; then
     echo "   prompt hook:              $("$BIN" agent-hook --version | head -1) (Claudes launched from now on)" >&2
   else
@@ -159,7 +167,7 @@ if [ "$MODE" = app ]; then
   echo "   add the repo inside the app: $REPO" >&2
   echo >&2
   echo "   VERIFY the config dir really moved: Settings → Data & privacy should" >&2
-  echo "   show a path under 'net.casadelvalle.worktrees.sbx', NOT the plain" >&2
+  echo "   show a path under 'com.riverpup.desktop.sbx', NOT the plain" >&2
   echo "   identifier. If it shows the plain one, the override did not take and" >&2
   echo "   this app shares ui-state.json with your installed one — quit your" >&2
   echo "   installed app before continuing." >&2
@@ -168,17 +176,17 @@ if [ "$MODE" = app ]; then
   # `beforeDevCommand` overridden: tauri.conf.json's is a bare `pnpm`, which
   # `nvm use` takes off PATH (AGENTS.md). `make dev-app` runs this script.
   exec ./node_modules/.bin/tauri dev --config \
-    '{"identifier":"net.casadelvalle.worktrees.sbx","productName":"worktrees (sbx '"$SLUG"')","build":{"beforeDevCommand":"corepack pnpm dev"}}'
+    '{"identifier":"com.riverpup.desktop.sbx","productName":"Riverpup (sbx '"$SLUG"')","build":{"beforeDevCommand":"corepack pnpm dev"}}'
 fi
 
 # CLI mode: emit exports for `eval`, and put the branch's binary first on PATH.
 cat <<EOF
 export XDG_CONFIG_HOME="$XDG_CONFIG_HOME"
 export XDG_DATA_HOME="$XDG_DATA_HOME"
-export WORKTREES_PREFIX="$PREFIX"
+export RIVERPUP_PREFIX="$PREFIX"
 unset TMUX
 export TMUX_TMPDIR="$TMUX_DIR"
-export PATH="$(dirname "$BIN"):\$PATH"
+export PATH="$SBX/bin:\$PATH"
 cd "$REPO"
 EOF
 
@@ -186,7 +194,7 @@ EOF
   echo
   echo "sandbox ready — branch '$BRANCH'"
   echo "  repo      $REPO"
-  echo "  profiles  $XDG_CONFIG_HOME/worktrees/profiles.json"
+  echo "  profiles  $XDG_CONFIG_HOME/riverpup/profiles.json"
   echo "  binary    $BIN  ($("$BIN" --version 2>/dev/null || echo '?'))"
   echo "  sessions  $PREFIX-<slug>, on the sandbox's own tmux server"
   echo

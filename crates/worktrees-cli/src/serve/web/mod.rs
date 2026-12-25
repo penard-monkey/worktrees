@@ -1,7 +1,7 @@
 //! The web edition's listener (`docs/proposals/web-edition.md`): the app
 //! served to a browser over the tailnet, behind Tailscale Serve, a whois
 //! FILTER and a passkey. Off by default; on only by a console act
-//! (`worktrees serve web enable`, or Settings → Web access), which both drive
+//! (`riverpup serve web enable`, or Settings → Web access), which both drive
 //! the same rows and the same `serve-web.json`.
 //!
 //! A web session is the console (`Caller::console()`): the web edition has no
@@ -753,9 +753,9 @@ fn user_handle(rp_id: &str) -> Vec<u8> {
 }
 
 /// Where the app's built frontend is: `--web-root`, else
-/// `WORKTREES_WEB_ROOT`, else none (the listener then says so).
+/// `RIVERPUP_WEB_ROOT`, else none (the listener then says so).
 pub fn web_root_from(flag: Option<&Path>) -> Option<PathBuf> {
-    flag.map(Path::to_path_buf).or_else(|| std::env::var_os("WORKTREES_WEB_ROOT").map(PathBuf::from)).filter(|p| p.join("index.html").is_file())
+    flag.map(Path::to_path_buf).or_else(|| worktrees_core::envname::var_os("RIVERPUP_WEB_ROOT").map(PathBuf::from)).filter(|p| p.join("index.html").is_file())
 }
 
 #[cfg(test)]

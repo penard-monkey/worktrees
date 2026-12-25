@@ -17,8 +17,8 @@ setup() {
 }
 
 reach() {   # user-tier setting
-  mkdir -p "$HOME/.config/worktrees"
-  printf 'cross_project = "%s"\n' "$1" > "$HOME/.config/worktrees/config.toml"
+  mkdir -p "$HOME/.config/riverpup"
+  printf 'cross_project = "%s"\n' "$1" > "$HOME/.config/riverpup/config.toml"
 }
 
 # srv "<extra args>" <tool> '<json args>' — one tools/call from inside $REPO,
@@ -163,7 +163,7 @@ srv_in() {
 @test "a registered repo is managed, so it gets the rule" {
   srv "" list_places '{}'
   frame 1 | jq -r .result.instructions > "$BATS_TEST_TMPDIR/instr"
-  grep -q '^Managed by worktrees' "$BATS_TEST_TMPDIR/instr"
+  grep -q '^Managed by Riverpup' "$BATS_TEST_TMPDIR/instr"
   [ "$(result_text | jq -r '.places[0].project')" = alpha ]
 }
 
@@ -225,7 +225,7 @@ srv_in() {
   srv "--mutations" create_worktree '{"branch":"agent-b","project":"beta","brief":"# Task\n- do x"}'
   [ "$(is_error)" = false ]
   local brief="$BETA/.worktrees/agent-b/.planning/brief.md"
-  head -1 "$brief" | grep -q '^> \*\*Provenance\.\*\* This brief was written by an AI agent in the project '"'"'alpha'"'"' (place '"'"'(main)'"'"')'
+  head -1 "$brief" | grep -q '^> \*\*Provenance\.\*\* This brief was written by an AI agent in the project '"'"'alpha'"'"' (lane '"'"'(main)'"'"')'
   grep -q "not by the user directly" "$brief"
   grep -q '^# Task' "$brief"
   # The same branch again: the place is reused and its brief REPLACED — said.

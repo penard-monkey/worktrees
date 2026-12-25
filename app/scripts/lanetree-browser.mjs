@@ -134,7 +134,7 @@ for (const [label, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   o = await order(page);
   ok(o.indexOf("feat-docs") < o.indexOf("view-kimi"), `${label}: a lane reorders among its siblings (${o.slice(0, 10)})`);
   const why = await drag(page, "handed", "deep-3", 0.5);
-  ok(/moves among the lanes of orchestrator only/.test(why ?? ""), `${label}: a drop on another family is refused in words (${why})`);
+  ok(/moves among the nests under orchestrator only/.test(why ?? ""), `${label}: a drop on another family is refused in words (${why})`);
   await drag(page, "deep-1", "adopted", 0.2);
   o = await order(page);
   const d = o.indexOf("deep-1");

@@ -302,7 +302,7 @@ export function ChatPane(props: ChatPaneProps) {
       </div>
     );
   } else if (data.reason) {
-    body = <p className="chat-note" data-testid="chat-no-agent">{props.ws ? `${data.reason.replace(/^./, (x) => x.toUpperCase())}.` : "No agent is running in this place."}</p>;
+    body = <p className="chat-note" data-testid="chat-no-agent">{props.ws ? `${data.reason.replace("in this place", "here").replace(/^./, (x) => x.toUpperCase())}.` : "No agent is running in this lane."}</p>;
   } else {
     body = (
       <>

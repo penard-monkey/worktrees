@@ -487,7 +487,7 @@ impl Launch<'_> {
         // still reads its files.
         let me = self.with_tools(tools_config);
         if me.mcp.is_none() {
-            crate::logsink::log("warn", &format!("{} {}: no worktrees CLI on PATH, so it starts without its worktrees tools", self.noun, self.conv));
+            crate::logsink::log("warn", &format!("{} {}: no riverpup CLI on PATH, so it starts without its riverpup tools", self.noun, self.conv));
         }
         let pane0 = me.pane0(&ai_cmd, crate::ops::prompt_hook_for(&ai))?;
         // The count that decides, under the machine's lock, held across
@@ -509,7 +509,7 @@ impl Launch<'_> {
 /// never the app's bundled copy).
 ///
 /// The server inherits the launch's environment, which is how it learns its
-/// mode (`WORKTREES_IDEA_CONVERSATION`, `WORKTREES_WORKSPACE_CHAT`): nothing
+/// mode (`RIVERPUP_IDEA_CONVERSATION`, `RIVERPUP_WORKSPACE_CHAT`): nothing
 /// about the chat is in this JSON.
 pub fn tools_config() -> Option<String> {
     let bin = crate::profile::worktrees_bin()?;
@@ -524,8 +524,10 @@ pub fn tools_config() -> Option<String> {
 /// (one process, one `/mcp` row under "Other MCPs", none under "User MCPs",
 /// no error), and the user's other servers stay. Under another name both would
 /// run, serving the same tools twice. With none of ours there, it is
-/// `worktrees`, unless a server that is not ours sits on that key: it is left
-/// alone and ours is `worktrees-app`.
+/// `riverpup`, unless a server that is not ours sits on that key: it is left
+/// alone and ours is `riverpup-app`. A user registered under both the old
+/// name and the new one has ours replace the new one and the old one still
+/// running until they re-install (`mcpsetup::State::Renamed` says so).
 pub fn tools_config_for(bin: &str, user: &serde_json::Value) -> String {
     let name = crate::mcpsetup::our_key(user).unwrap_or_else(|| {
         let taken = user.get("mcpServers").and_then(|m| m.get(crate::mcpsetup::SERVER_KEY)).is_some();
@@ -629,15 +631,15 @@ mod tests {
                 assert_eq!(argv[at + 2], "--name", "{how:?}/{layer}: an option follows it, so nothing else is taken as a config: {argv:?}");
                 assert_eq!(argv.last().unwrap(), "Read it and begin.", "{how:?}/{layer}: {argv:?}");
                 let v: serde_json::Value = serde_json::from_str(&argv[at + 1]).unwrap();
-                assert_eq!(v["mcpServers"]["worktrees"]["command"], bin, "{how:?}/{layer}");
-                assert_eq!(v["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+                assert_eq!(v["mcpServers"]["riverpup"]["command"], bin, "{how:?}/{layer}");
+                assert_eq!(v["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations"]));
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The server takes the name of the user's own (so it replaces it, and
-    /// there is one), `worktrees` when there is none, and never a foreign
+    /// there is one), `riverpup` when there is none, and never a foreign
     /// server's key.
     #[test]
     fn the_desk_server_is_named_so_there_is_exactly_one() {
@@ -647,11 +649,18 @@ mod tests {
             assert_eq!(m.len(), 1);
             m.keys().next().unwrap().clone()
         };
-        assert_eq!(name(serde_json::Value::Null), "worktrees", "no config at all");
-        assert_eq!(name(serde_json::json!({"mcpServers": {}})), "worktrees");
-        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}}})), "worktrees", "ours, read-only: replaced");
+        assert_eq!(name(serde_json::Value::Null), "riverpup", "no config at all");
+        assert_eq!(name(serde_json::json!({"mcpServers": {}})), "riverpup");
+        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}}})), "worktrees", "ours under the old name: replaced");
+        assert_eq!(name(serde_json::json!({"mcpServers": {"riverpup": {"command": "/x/riverpup", "args": ["mcp"]}}})), "riverpup", "ours, read-only: replaced");
         assert_eq!(name(serde_json::json!({"mcpServers": {"wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})), "wt", "ours under another key");
-        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}}})), "worktrees-app", "a foreign server keeps its key");
+        assert_eq!(
+            name(serde_json::json!({"mcpServers": {"worktrees": {"command": "/x/worktrees", "args": ["mcp"]}, "riverpup": {"command": "/x/riverpup", "args": ["mcp"]}}})),
+            "riverpup",
+            "ours under both names: the new one"
+        );
+        assert_eq!(name(serde_json::json!({"mcpServers": {"riverpup": {"url": "https://example.invalid"}}})), "riverpup-app", "a foreign server keeps its key");
+        assert_eq!(name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}}})), "riverpup", "the old name is not ours to keep clear");
         assert_eq!(
             name(serde_json::json!({"mcpServers": {"worktrees": {"url": "https://example.invalid"}, "wt": {"command": "/x/worktrees", "args": ["mcp", "--mutations"]}}})),
             "wt",

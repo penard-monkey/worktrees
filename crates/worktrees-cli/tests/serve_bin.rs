@@ -21,7 +21,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocket};
 use tokio_tungstenite::tungstenite::Message;
 
 fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_worktrees")
+    env!("CARGO_BIN_EXE_riverpup")
 }
 
 struct Sandbox {
@@ -55,7 +55,7 @@ impl Sandbox {
         self.cfg().join("serve.json")
     }
     fn log(&self) -> PathBuf {
-        self.root.join("home/.cache/worktrees/serve.log")
+        self.root.join("home/.cache/riverpup/serve.log")
     }
 
     /// Launch `serve` and wait for its serve.json. `SHELL=/bin/sh` keeps the
@@ -106,17 +106,17 @@ impl Sandbox {
             .env("XDG_CONFIG_HOME", self.root.join("xdg"))
             .env("SHELL", "/bin/sh")
             // Host policy's env tier would outrank a test's file; hermetic.
-            .env_remove("WORKTREES_CODEX_PERMISSIONS")
-            .env_remove("WORKTREES_PI_PROJECT_TRUST")
-            .env_remove("WORKTREES_AGENT_GUIDANCE")
+            .env_remove("RIVERPUP_CODEX_PERMISSIONS").env_remove("WORKTREES_CODEX_PERMISSIONS")
+            .env_remove("RIVERPUP_PI_PROJECT_TRUST").env_remove("WORKTREES_PI_PROJECT_TRUST")
+            .env_remove("RIVERPUP_AGENT_GUIDANCE").env_remove("WORKTREES_AGENT_GUIDANCE")
             // `worktrees_bin()` honours this first, and a sandbox shell
             // exports it: a chat's server would name that binary, not ours.
-            .env_remove("WORKTREES_CLI_BIN")
+            .env_remove("RIVERPUP_CLI_BIN").env_remove("WORKTREES_CLI_BIN")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn worktrees serve");
+            .expect("spawn riverpup serve");
         self.child = Some(child);
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -158,7 +158,7 @@ impl Sandbox {
     /// `root` added to the sandbox's registry as `name`, by writing the file:
     /// no `add_project`, so nothing is adopted.
     fn register(&self, root: &str, name: &str) {
-        let reg_dir = self.root.join("xdg/worktrees");
+        let reg_dir = self.root.join("xdg/riverpup");
         std::fs::create_dir_all(&reg_dir).unwrap();
         let reg = reg_dir.join("projects.json");
         let mut v: Value = std::fs::read(&reg).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({ "version": 1, "projects": [] }));
@@ -375,9 +375,9 @@ fn a_policy_preset_applies_through_each_setter_and_says_what_moved() {
     assert_eq!(policy["kimi_permissions"], json!("ask"), "Cautious keeps Kimi asking: {policy}");
     let r = rpc(&mut ws, 100, "get_kimi_permissions", json!({}));
     assert_eq!((r["ok"]["value"].clone(), r["ok"]["source"].clone()), (json!("ask"), json!("host")), "{r}");
-    let toml = std::fs::read_to_string(sb.root.join("xdg/worktrees/config.toml")).unwrap();
+    let toml = std::fs::read_to_string(sb.root.join("xdg/riverpup/config.toml")).unwrap();
     assert!(toml.contains("weekly_warn_pct = 80") && toml.contains("max_live_agents = 2"), "{toml}");
-    let guidance: Value = serde_json::from_slice(&std::fs::read(sb.root.join("xdg/worktrees/agent-guidance.json")).unwrap()).unwrap();
+    let guidance: Value = serde_json::from_slice(&std::fs::read(sb.root.join("xdg/riverpup/agent-guidance.json")).unwrap()).unwrap();
     assert_eq!(guidance["guard"], json!(true), "Cautious turns the guard on: {guidance}");
     let r = rpc(&mut ws, 3, "get_codex_permissions", json!({"detail": true}));
     assert_eq!((r["ok"]["value"].clone(), r["ok"]["source"].clone()), (json!("ask"), json!("host")), "{r}");
@@ -474,7 +474,7 @@ fn keep_awake_is_this_serves_own_assertion_and_ends_with_it() {
         let out = Command::new("/usr/bin/pmset").args(["-g", "assertions"]).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(text.contains("Listed by owning process"), "{text}");
-        text.lines().any(|l| l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep") && l.contains("worktrees: Keep awake is on"))
+        text.lines().any(|l| l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep") && l.contains("Riverpup: Keep awake is on"))
     }
     let until = |pid: u32, want: bool| {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -728,7 +728,7 @@ fn idea_term_open_attaches_the_conversations_own_session() {
     assert!(made.status.success(), "private tmux: {}", String::from_utf8_lossy(&made.stderr));
     let sf = sb.launch_env(
         &["--allow-origin", "http://localhost:1420"],
-        &[("TMUX", &tmux.env()), ("WORKTREES_IDEAS_DIR", folder.to_str().unwrap())],
+        &[("TMUX", &tmux.env()), ("RIVERPUP_IDEAS_DIR", folder.to_str().unwrap())],
     );
     let mut ws = connect(&sf, "http://localhost:1420");
     let open = |id: &str, conv: &str, ch: u32| json!({ "id": id, "conv": conv, "cols": 80, "rows": 24, "onBytes": format!("__CHANNEL__:{ch}") });
@@ -810,10 +810,10 @@ fn a_tidy_chat_opens_on_the_engines_file_and_one_runs_at_a_time() {
         &["--allow-origin", "http://localhost:1420"],
         &[
             ("TMUX", &tmux.env()),
-            ("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()),
-            ("WORKTREES_IDEAS_DIR", sb.root.join("ideas").to_str().unwrap()),
+            ("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()),
+            ("RIVERPUP_IDEAS_DIR", sb.root.join("ideas").to_str().unwrap()),
             ("PATH", &path),
-            ("WORKTREES_USAGE_PROBE", "off"),
+            ("RIVERPUP_USAGE_PROBE", "off"),
             ("DISABLE_AUTOUPDATER", "1"),
         ],
     );
@@ -896,16 +896,16 @@ fn a_chat_is_not_launched_on_a_registry_that_cannot_be_read_and_stale_access_is_
     let ideas = sb.root.join("ideas");
     let idea = worktrees_core::ideas::create_at(&ideas, "Jellyfin sharing").unwrap().idea;
     let (a, b) = (sb.project("alpha"), sb.project("beta"));
-    let reg = sb.root.join("xdg/worktrees/projects.json");
+    let reg = sb.root.join("xdg/riverpup/projects.json");
     let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap_or_default());
     let sf = sb.launch_env(
         &["--allow-origin", "http://localhost:1420"],
         &[
             ("TMUX", &tmux.env()),
-            ("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()),
-            ("WORKTREES_IDEAS_DIR", ideas.to_str().unwrap()),
+            ("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()),
+            ("RIVERPUP_IDEAS_DIR", ideas.to_str().unwrap()),
             ("PATH", &path),
-            ("WORKTREES_USAGE_PROBE", "off"),
+            ("RIVERPUP_USAGE_PROBE", "off"),
             ("DISABLE_AUTOUPDATER", "1"),
         ],
     );
@@ -1000,7 +1000,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     let ideas = std::fs::canonicalize(ideas).unwrap();
     let a = sb.project("alpha");
     let private = sb.project("priv");
-    let reg = sb.root.join("xdg/worktrees/projects.json");
+    let reg = sb.root.join("xdg/riverpup/projects.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&reg).unwrap()).unwrap();
     for p in v["projects"].as_array_mut().unwrap() {
         if p["root"] == json!(private) {
@@ -1013,10 +1013,10 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
         &["--allow-origin", "http://localhost:1420"],
         &[
             ("TMUX", &tmux.env()),
-            ("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()),
-            ("WORKTREES_IDEAS_DIR", ideas.to_str().unwrap()),
+            ("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()),
+            ("RIVERPUP_IDEAS_DIR", ideas.to_str().unwrap()),
             ("PATH", &path),
-            ("WORKTREES_USAGE_PROBE", "off"),
+            ("RIVERPUP_USAGE_PROBE", "off"),
             ("DISABLE_AUTOUPDATER", "1"),
         ],
     );
@@ -1059,7 +1059,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     }
     let e = call("clone_project", json!({ "id": "c1", "url": "https://example.invalid/x.git", "parent": folder, "name": "cl", "onProgress": "__CHANNEL__:9" })).unwrap_err();
     assert!(e.contains("never a project"), "{e}");
-    let cli = |args: &[&str]| Command::new(bin()).args(args).env("HOME", sb.root.join("home")).env("XDG_CONFIG_HOME", sb.root.join("xdg")).env("WORKTREES_WORKSPACES_DIR", &folder).output().unwrap();
+    let cli = |args: &[&str]| Command::new(bin()).args(args).env("HOME", sb.root.join("home")).env("XDG_CONFIG_HOME", sb.root.join("xdg")).env("RIVERPUP_WORKSPACES_DIR", &folder).output().unwrap();
     let o = cli(&["projects", "add", mem.to_str().unwrap()]);
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("never a project"), "{o:?}");
     assert!(!mem.join(".git/refs/heads/main").exists() && std::fs::read_dir(mem.join(".git/refs/heads")).unwrap().count() == 0, "init_repo committed before it refused");
@@ -1095,7 +1095,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     // holds (this HOME has none), just before `--name`: the flag is variadic.
     assert_eq!(got[1], "--mcp-config", "{got:?}");
     let mcp: Value = serde_json::from_str(&got[2]).unwrap();
-    assert_eq!(mcp, json!({"mcpServers": {"worktrees": {"type": "stdio", "command": bin(), "args": ["mcp", "--mutations"]}}}));
+    assert_eq!(mcp, json!({"mcpServers": {"riverpup": {"type": "stdio", "command": bin(), "args": ["mcp", "--mutations"]}}}));
     assert_eq!(&got[3..7], ["--name", &session, "--session-id", sid]);
     assert_eq!(got.last().unwrap(), &format!("Read chats/{conv}/start.md and begin."));
     let rules = format!(r#"{{"autoMemoryEnabled":false,"permissions":{{"allow":["Read(/{a}/**)","Read(/{})"],"deny":["Edit(/{a}/**)","Edit(/{}/**)","Edit(/{}/.claude/**)","Edit(/{}/.engine/**)","Read(/{private}/**)"]}}}}"#, doc.display(), ideas.display(), home.display(), std::fs::canonicalize(&folder).unwrap().display());
@@ -1108,7 +1108,7 @@ fn a_workspace_chat_from_start_to_the_workspaces_removal() {
     let own = folder.join(&id).join("chats").join(&conv);
     assert!(std::fs::read_to_string(own.join("start.md")).unwrap().contains("memory/MEMORY.md"));
     let ctx = std::fs::read_to_string(own.join("context.md")).unwrap();
-    assert!(ctx.contains(&format!("- `alpha`: `{a}` — registered, read\n  - place `(main)`")), "{ctx}");
+    assert!(ctx.contains(&format!("- `alpha`: `{a}` — registered, read\n  - lane `(main)`")), "{ctx}");
     assert!(ctx.contains(&format!("- `priv`: `{private}` — registered, NOT READ (private)\n\n")), "{ctx}");
 
     assert!(ctx.contains(&format!("## Linked ideas\n\n- `{}`: `Jellyfin sharing` in `{}`\n", linked.id.as_deref().unwrap(), doc.display())), "{ctx}");
@@ -1305,7 +1305,7 @@ fn serve_writes_its_file_answers_the_workspace_and_cleans_up_on_sigterm() {
         .env("HOME", sb.root.join("home"))
         .env("XDG_CONFIG_HOME", sb.root.join("xdg"))
         .env("SHELL", "/bin/sh")
-        .env_remove("WORKTREES_CLI_BIN")
+        .env_remove("RIVERPUP_CLI_BIN").env_remove("WORKTREES_CLI_BIN")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -1362,12 +1362,12 @@ fn show(sb: &Sandbox, repo: &Path, file: &str) {
         .env("XDG_CONFIG_HOME", sb.root.join("xdg"))
         .output()
         .unwrap();
-    assert!(out.status.success(), "worktrees show: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "riverpup show: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// How many requests wait in the inbox.
 fn pending(sb: &Sandbox) -> usize {
-    std::fs::read_dir(sb.root.join("home/.cache/worktrees/inbox"))
+    std::fs::read_dir(sb.root.join("home/.cache/riverpup/inbox"))
         .map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count())
         .unwrap_or(0)
 }
@@ -1907,7 +1907,7 @@ fn remove_project_names_the_sessions_it_leaves_running() {
 fn a_spawned_serve_moves_an_earlier_memory_and_reads_its_history() {
     let mut sb = Sandbox::new("wsmig");
     let folder = sb.root.join("ws-here");
-    let env = [("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap())];
+    let env = [("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap())];
     let sf = sb.launch_env(&[], &env);
     let mut ws = connect(&sf, "tauri://localhost");
     let made = rpc(&mut ws, 1, "workspace_create", json!({ "name": "Personal" }))["ok"].clone();
@@ -1966,7 +1966,7 @@ fn a_spawned_serve_moves_an_earlier_memory_and_reads_its_history() {
 }
 
 /// A workspace's memory over the wire, in a SPAWNED serve: made under the
-/// folder `WORKTREES_WORKSPACES_DIR` names and never `$HOME`'s, a save the next
+/// folder `RIVERPUP_WORKSPACES_DIR` names and never `$HOME`'s, a save the next
 /// tick names by the rev the row answered with, an edit made outside at one no
 /// row did, a commit and its event, its diff, an undo. The audit log has the workspace,
 /// the change and a save's hash, never its text; the reads are no records.
@@ -1974,7 +1974,7 @@ fn a_spawned_serve_moves_an_earlier_memory_and_reads_its_history() {
 fn a_spawned_serves_workspace_memory_end_to_end() {
     let mut sb = Sandbox::new("wsmem");
     let folder = sb.root.join("ws-here");
-    let sf = sb.launch_env(&[], &[("WORKTREES_WORKSPACES_DIR", folder.to_str().unwrap()), ("GIT_DIR", "/nonexistent"), ("GIT_AUTHOR_NAME", "Somebody")]);
+    let sf = sb.launch_env(&[], &[("RIVERPUP_WORKSPACES_DIR", folder.to_str().unwrap()), ("GIT_DIR", "/nonexistent"), ("GIT_AUTHOR_NAME", "Somebody")]);
     let mut ws = connect(&sf, "tauri://localhost");
     listen(&mut ws, &["workspaces:memory", "workspaces:history"]);
     let mut n = 0;
@@ -2072,7 +2072,7 @@ fn a_spawned_serves_workspace_memory_end_to_end() {
     }
 }
 
-/// The ideas folder of a SPAWNED serve is the one `WORKTREES_IDEAS_DIR`
+/// The ideas folder of a SPAWNED serve is the one `RIVERPUP_IDEAS_DIR`
 /// names, never `$HOME`'s, and an edit made outside the app reaches a client
 /// as `ideas:changed` carrying an mtime no row answered with — which is how a
 /// client tells it from its own save, whose mtime the row DID answer with.
@@ -2080,7 +2080,7 @@ fn a_spawned_serves_workspace_memory_end_to_end() {
 fn a_spawned_serves_ideas_live_where_the_override_says_and_an_outside_edit_is_an_event() {
     let mut sb = Sandbox::new("ideas");
     let folder = sb.root.join("ideas-here");
-    let sf = sb.launch_env(&[], &[("WORKTREES_IDEAS_DIR", folder.to_str().unwrap())]);
+    let sf = sb.launch_env(&[], &[("RIVERPUP_IDEAS_DIR", folder.to_str().unwrap())]);
     let mut ws = connect(&sf, "tauri://localhost");
     // The poll's first tick takes the folder's baseline, and the same tick
     // always pushes `sessions:busy` (after the ideas beat): act only after
@@ -2413,7 +2413,7 @@ fn the_agents_server_hands_out_the_address_serve_answers_on() {
     assert_eq!(link(&sockets), None, "a dead serve's address was handed out");
 }
 
-/// Remote MCP through the binary: `worktrees serve mcp` turns it on in the
+/// Remote MCP through the binary: `riverpup serve mcp` turns it on in the
 /// running serve, a stop takes its mapping down, and the next start, with
 /// nobody asking, maps it again on the same port.
 #[test]

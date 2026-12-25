@@ -641,7 +641,7 @@ fn with_place(
 ) -> Response<Full<Bytes>> {
     let snap = {
         let Ok(places) = ctx.places.lock() else {
-            return text(StatusCode::INTERNAL_SERVER_ERROR, "the place registry is poisoned");
+            return text(StatusCode::INTERNAL_SERVER_ERROR, "the lane registry is poisoned");
         };
         places.iter().find(|g| g.key == key).map(|g| Snapshot {
             tree: g.tree.clone(),
@@ -653,10 +653,10 @@ fn with_place(
         })
     };
     let Some(snap) = snap else {
-        return text(StatusCode::GONE, "this place is no longer being served");
+        return text(StatusCode::GONE, "this lane is no longer being served");
     };
     if !snap.tree.is_dir() || !snap.root.is_dir() {
-        return text(StatusCode::GONE, "this place is no longer on disk");
+        return text(StatusCode::GONE, "this lane is no longer on disk");
     }
     // After the two `410`s, deliberately: a place that has been removed says so
     // in the terms the page already handles, and a failed derive on a place
@@ -672,7 +672,7 @@ fn with_place(
     if snap.broken {
         return text(
             StatusCode::SERVICE_UNAVAILABLE,
-            "this place's documents could not be re-derived; what is on disk is part old and \
+            "this lane's documents could not be re-derived; what is on disk is part old and \
              part new, so nothing is served until the next attempt succeeds",
         );
     }
@@ -783,7 +783,7 @@ fn bundle(ctx: &Ctx) -> Response<Full<Bytes>> {
     let Some(path) = ctx.bundle.as_deref() else {
         return text(
             StatusCode::NOT_FOUND,
-            "this build carries no documentation viewer bundle (set WORKTREES_VIEWER_JS to one)",
+            "this build carries no documentation viewer bundle (set RIVERPUP_VIEWER_JS to one)",
         );
     };
     match std::fs::read(path) {

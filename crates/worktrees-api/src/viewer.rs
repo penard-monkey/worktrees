@@ -125,7 +125,7 @@ const BUNDLE_REL: &str = "viewer/viewer.js";
 /// the repo still cannot name a program to run, and this names no program at
 /// all. It exists because `tauri dev` has no bundle and therefore no resource
 /// directory, and because the page is built in a different worktree.
-const BUNDLE_ENV: &str = "WORKTREES_VIEWER_JS";
+const BUNDLE_ENV: &str = "RIVERPUP_VIEWER_JS";
 
 // ── what the server is allowed to serve ──────────────────────────────────────
 
@@ -742,7 +742,7 @@ fn copy_assets(
     // root that still contains a symlink (`/tmp` is `/private/tmp` on this
     // platform) would fail to match its own files and quietly copy nothing.
     let Ok(canon_root) = std::fs::canonicalize(root) else {
-        notes.push(format!("{}: the place could not be resolved; no images were copied", root.display()));
+        notes.push(format!("{}: the lane could not be resolved; no images were copied", root.display()));
         return Vec::new();
     };
     let mut kept: Vec<String> = Vec::new();
@@ -786,7 +786,7 @@ fn copy_assets(
         // The check that actually holds — every parent component resolved.
         let Ok(canon) = std::fs::canonicalize(&src) else { continue };
         if !canon.starts_with(&canon_root) {
-            notes.push(format!("{rel}: resolves to {}, which is outside the place", canon.display()));
+            notes.push(format!("{rel}: resolves to {}, which is outside the lane", canon.display()));
             continue;
         }
         let dest = dir.join(safe);
@@ -1118,7 +1118,7 @@ pub fn open(
     let bundle = bundle_path(resource_dir).ok_or_else(|| {
         "this build carries no documentation viewer bundle — the Docs tab lists and reads \
          without it, but the browser page cannot render. Build it (`pnpm build:viewer` in \
-         `app/`) and restart the app, or point WORKTREES_VIEWER_JS at one."
+         `app/`) and restart the app, or point RIVERPUP_VIEWER_JS at one."
             .to_string()
     })?;
 
@@ -1155,7 +1155,7 @@ pub fn open(
     let (port, token) = (srv.port, srv.token.clone());
 
     let root = req.root.to_path_buf();
-    let mut places = v.places.lock().map_err(|_| "the place registry is poisoned")?;
+    let mut places = v.places.lock().map_err(|_| "the lane registry is poisoned")?;
     // `place_key` takes `(root, key)` pairs rather than `Group`s — the tie it
     // breaks has nothing to do with the rest of a `Group`, and its tests say so
     // in the shape they build. It also consults the launch's own record of
@@ -1226,13 +1226,13 @@ pub fn open(
     };
     match idx.entries.iter().find(|e| e.path == want) {
         Some(e) => Ok(Opened { url: place_url(port, &token, &key, Some(&e.rel)), notes }),
-        None => Err(format!("{want} is not in this place's documentation index")),
+        None => Err(format!("{want} is not in this lane's documentation index")),
     }
 }
 
 /// The browser bundle on disk, by STAT — never by running anything.
 pub fn bundle_path(resource_dir: Option<&Path>) -> Option<PathBuf> {
-    resolve_bundle(std::env::var(BUNDLE_ENV).ok().as_deref(), resource_dir)
+    resolve_bundle(worktrees_core::envname::var(BUNDLE_ENV).ok().as_deref(), resource_dir)
 }
 
 /// The resolution itself, with the environment as an ARGUMENT.
@@ -1336,7 +1336,7 @@ pub fn refresh(v: &Viewer, now_epoch: i64) -> Vec<Note> {
     // liveness alone, and dropped before the walk.
     drop(slot);
     let Ok(mut places) = v.places.lock() else {
-        return vec![Note::err("the place registry is poisoned; documents will not refresh")];
+        return vec![Note::err("the lane registry is poisoned; documents will not refresh")];
     };
     for g in places.iter_mut() {
         let docs_fp = worktrees_core::docs::fingerprint_with(&g.root, g.docs.as_ref());
@@ -2043,7 +2043,7 @@ pub(crate) mod tests {
 
         assert!(!out.join("docs/assets/x.png").exists(), "a file outside the place was copied in");
         assert!(
-            d.notes.iter().any(|n| n.contains("outside the place")),
+            d.notes.iter().any(|n| n.contains("outside the lane")),
             "the escape was refused silently: {:?}",
             d.notes
         );
@@ -2781,15 +2781,16 @@ pub(crate) mod tests {
         Request { root, slug, path: None, stale: stale(), docs: None, fingerprint: 0 }
     }
 
-    /// `WORKTREES_VIEWER_JS` wins over the resource directory by design, so a
+    /// `RIVERPUP_VIEWER_JS` wins over the resource directory by design, so a
     /// test about a build with NO bundle cannot mean anything while it is set.
     /// Said out loud rather than skipped: a test that silently passes when the
     /// feature is being exercised is the thing `resolve_bundle` was split out
     /// to stop.
     fn require_no_bundle_override() {
         assert!(
-            std::env::var(BUNDLE_ENV).is_err(),
-            "unset {BUNDLE_ENV} to run this test — it decides the question under test",
+            worktrees_core::envname::var(BUNDLE_ENV).is_err(),
+            "unset {BUNDLE_ENV} and {} to run this test — it decides the question under test",
+            worktrees_core::envname::legacy(BUNDLE_ENV),
         );
     }
 

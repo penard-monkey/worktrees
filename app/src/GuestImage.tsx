@@ -74,10 +74,14 @@ export function loadSharedCallImage(at: SharedAt, callId: string, now = Date.now
 /** What a refusal shows: nothing but what stood there before (`plain`), or the
  *  host's words. A host from before the row, and a Read outside the place, are
  *  not errors. Pure, for the check. */
+/** The host's "outside this lane" refusal; a host from before the rename says
+ *  "outside this place", and a guest's host may be any version. */
+const OUTSIDE = /^outside this (lane|place)\b/;
+
 export function refusalShows(e: string, thumb: boolean, person = false): "plain" | "words" {
   if (e.startsWith("unknown command")) return "plain";
   if (person && e.startsWith("not shown in this shared session")) return "plain";
-  return thumb && e.startsWith("outside this place") ? "plain" : "words";
+  return thumb && OUTSIDE.test(e) ? "plain" : "words";
 }
 
 function GuestImage({ at, turn, path, alt, thumb = false, person = false, callId }: { at: SharedAt; turn: number; path: string; alt: string; thumb?: boolean; person?: boolean; callId?: string }) {
@@ -97,7 +101,7 @@ function GuestImage({ at, turn, path, alt, thumb = false, person = false, callId
       // A Read outside the place: the picture Claude was shown, by its call.
       // Without one (an older host, a Read whose result holds none) it looks as
       // it did: the path's own refusal, which draws no thumbnail.
-      .catch((e) => (callId && String(e).startsWith("outside this place") ? loadSharedCallImage(here, callId).catch(() => Promise.reject(e)) : Promise.reject(e)))
+      .catch((e) => (callId && OUTSIDE.test(String(e)) ? loadSharedCallImage(here, callId).catch(() => Promise.reject(e)) : Promise.reject(e)))
       .then((b) => { if (alive) setBlob(b); })
       .catch((e) => {
         if (!alive || (have && link?.state().kind !== "up")) return;

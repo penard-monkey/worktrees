@@ -9,8 +9,8 @@ setup() { common_setup; }
 # key = value lines into the XDG user config the CLI reads.
 write_config() {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf '%s\n' "$@" > "$XDG_CONFIG_HOME/worktrees/config"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf '%s\n' "$@" > "$XDG_CONFIG_HOME/riverpup/config"
 }
 
 # ── version / help / dispatch ────────────────────────────────────────────────
@@ -22,7 +22,7 @@ write_config() {
   [ -n "$ver" ]
   run_wt -C "$BATS_TEST_TMPDIR" --version
   [ "$status" -eq 0 ]
-  [ "$output" = "worktrees $ver" ]
+  [ "$output" = "riverpup $ver" ]
 }
 
 @test "install.sh's SCRIPT_VERSION is the workspace version" {
@@ -35,20 +35,32 @@ write_config() {
   [ "$pinned" = "v$ver" ]
 }
 
-@test "help / -h / --help print usage (contains 'worktrees new') and exit 0 outside any git repo" {
+@test "help / -h / --help print usage (contains 'riverpup new') and exit 0 outside any git repo" {
   local v
   for v in help -h --help; do
     run_wt -C "$BATS_TEST_TMPDIR" "$v"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"worktrees new"* ]]
+    grep -qF "riverpup new" <<<"$output"
+    ! grep -qF '`worktrees`' <<<"$output" || false
   done
+}
+
+@test "install.sh --uninstall removes riverpup and leaves Worktrees' worktrees" {
+  local dir="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$dir"
+  printf '#!/bin/sh\n' > "$dir/riverpup"
+  printf '#!/bin/sh\n# Worktrees\n' > "$dir/worktrees"
+  run env RIVERPUP_INSTALL_DIR="$dir" bash "$BATS_TEST_DIRNAME/../install.sh" --uninstall
+  [ "$status" -eq 0 ]
+  [ ! -e "$dir/riverpup" ]
+  [ -f "$dir/worktrees" ]
 }
 
 @test "unknown subcommand prints usage and exits 1" {
   run_wt bogus
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown command: bogus"* ]]
-  [[ "$output" == *"worktrees new"* ]]
+  grep -qF "Unknown command: bogus" <<<"$output"
+  grep -qF "riverpup new" <<<"$output"
 }
 
 @test "repo-requiring command outside a git repo fails with a clear error" {
@@ -166,8 +178,8 @@ write_config() {
 
 @test "[project] prefix beats the user config, and config.toml is read for it" {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  mkdir -p "$XDG_CONFIG_HOME/worktrees"
-  printf 'prefix = "tomlpfx"\n' > "$XDG_CONFIG_HOME/worktrees/config.toml"
+  mkdir -p "$XDG_CONFIG_HOME/riverpup"
+  printf 'prefix = "tomlpfx"\n' > "$XDG_CONFIG_HOME/riverpup/config.toml"
   # config.toml alone: it used to be read through the kv-only path, so `prefix`
   # there silently did nothing.
   run_wt new feat-a --no-install --no-attach
@@ -283,7 +295,7 @@ write_config() {
 
   run_wt open feat-x --no-attach
   [ "$status" -eq 0 ]
-  [[ "$output" == *"tmux session 'repo-feat-x' already in this worktree"* ]]
+  [[ "$output" == *"tmux session 'repo-feat-x' already in this lane"* ]]
   [ ! -f "$TMUX_STATE/teamx-feat-x" ]
 }
 
@@ -403,8 +415,8 @@ write_config() {
   # The remedy renames, never closes: `repo-(main)` is provably main's (named
   # `<X>-(main)`, every pane in the checkout, `repo` no other project's
   # prefix, `teamx-(main)` free), so the command that adopts it is named.
-  grep -qF "Rename it, closing nothing, with: worktrees projects add '$REPO'" <<<"$output"
-  ! grep -qF "worktrees close" <<<"$output" || false
+  grep -qF "Rename it, closing nothing, with: riverpup projects add '$REPO'" <<<"$output"
+  ! grep -qF "riverpup close" <<<"$output" || false
 
   # a place-scoped run is a question about that place, so main stays out of it
   run_wt new feat-x --no-install --no-attach
@@ -604,7 +616,7 @@ write_config() {
   run "$WT_BIN" rules apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"there is no origin remote"* ]]
-  [[ "$output" == *"Review lane ready in place 'agent-instructions'"* ]]
+  [[ "$output" == *"Review lane ready at 'agent-instructions'"* ]]
   [ -f "$REPO/.worktrees/agent-instructions/.planning/brief.md" ]
   grep -q 'No `origin` remote' "$REPO/.worktrees/agent-instructions/.planning/brief.md"
   ls "$TMUX_STATE" | grep -q . && { echo "the CLI must not start an agent"; return 1; }
@@ -627,7 +639,7 @@ write_config() {
   [ "$status" -eq 0 ]
   [ "$(git -C "$REPO" rev-parse main)" = "$tip" ]
   [ ! -d "$REPO/.worktrees/agent-instructions" ]
-  [[ "${lines[${#lines[@]}-1]}" == *"The review place is removed. This session ends now." ]]
+  [[ "${lines[${#lines[@]}-1]}" == *"The review lane is removed. This session ends now." ]]
   local kills; kills=$(grep -n 'kill-session' "$TMUX_LOG" | cut -d: -f1 | tr '\n' ' ')
   local last_git; last_git=$(grep -n '^git ' "$TMUX_LOG" | tail -1 | cut -d: -f1)
   [ -n "$kills" ]

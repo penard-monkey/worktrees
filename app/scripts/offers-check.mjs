@@ -51,7 +51,7 @@ const status = (state) => ({ state, ai_cmd: "claude", claude_bin: "/c", worktree
 
 // ── 1. exactly one state offers ────────────────────────────────────────────
 const ALL = ["not-applicable", "installed", "read-only", "stale", "foreign",
-             "elsewhere", "absent", "cli-missing"];
+             "renamed", "elsewhere", "absent", "cli-missing"];
 const offering = ALL.filter((s) => pendingOffers({ mcp: status(s) }, {}).length > 0);
 if (offering.join(",") !== "absent") {
   fail(`states that produce an offer: [${offering}] — expected exactly [absent]. `
@@ -64,7 +64,7 @@ else ok("an unknown status offers nothing");
 // ── 1b. the Codex offers: same rule, plus "Codex is actually here" ─────────
 const codex = (state, bin = "/usr/local/bin/codex") => ({ state, codex_bin: bin, worktrees_bin: "/w",
   entry: null, command: null, config_path: "/x/.codex/config.toml" });
-const CODEX = ["installed", "read-only", "stale", "foreign", "absent", "cli-missing"];
+const CODEX = ["installed", "read-only", "renamed", "stale", "foreign", "absent", "cli-missing"];
 const ids = (ctx) => pendingOffers({ mcp: null, ...ctx }, {}).map((o) => o.id);
 const codexOffering = CODEX.filter((st) => ids({ codexMcp: codex(st) }).includes("codex-mcp"));
 if (codexOffering.join(",") !== "absent") {
@@ -89,7 +89,7 @@ else ok("no skills data offers nothing");
 // ── 1c. the pi offer: same rule; without pi the state is `pi-missing` ──────
 const pi = (state, bin = "/Users/me/.local/bin/pi") => ({ state, pi_bin: bin, worktrees_bin: "/w",
   entry: null, command: null, config_path: "/x/.pi/agent/mcp.json" });
-const PI = ["installed", "read-only", "disabled", "stale", "foreign", "unreadable", "absent", "cli-missing", "pi-missing"];
+const PI = ["installed", "read-only", "renamed", "disabled", "stale", "foreign", "unreadable", "absent", "cli-missing", "pi-missing"];
 const piOffering = PI.filter((st) => ids({ piMcp: pi(st) }).includes("pi-mcp"));
 if (piOffering.join(",") !== "absent") {
   fail(`pi states that offer: [${piOffering}] — expected exactly [absent]. disabled/unreadable are problems for Settings → pi.`);
@@ -100,7 +100,7 @@ if (ids({ piMcp: null }).length !== 0) fail("an unknown pi status must offer not
 
 // ── 1c'. the kimi offer: `off` is kimi's `absent` (never turned on) ─────────
 const kimi = (state, bin = "/Users/me/.kimi-code/bin/kimi") => ({ state, mode: state === "read-only" || state === "mutations" ? state : "off",
-  kimi_bin: bin, worktrees_bin: "/w", file: "<place>/.kimi-code/mcp.json", config_path: "/x/config.toml" });
+  kimi_bin: bin, worktrees_bin: "/w", file: "<lane>/.kimi-code/mcp.json", config_path: "/x/config.toml" });
 const KIMI = ["mutations", "read-only", "off", "cli-missing", "kimi-missing"];
 const kimiOffering = KIMI.filter((st) => ids({ kimiMcp: kimi(st) }).includes("kimi-mcp"));
 if (kimiOffering.join(",") !== "off") {
@@ -348,7 +348,7 @@ if (modals.length !== 1) {
   const uses = body.slice(body.indexOf("}) {") + 4)
     .split("\n").filter((l) => /\bmanual\b/.test(l) && !/^\s*(\/\/|\*)/.test(l));
   if (!body) fail("App.tsx has no WhatsNewModal");
-  else if (uses.length !== 1 || !/manual \? "Release notes"/.test(uses[0])) {
+  else if (uses.length !== 1 || !/manual \? "Riverpup release notes"/.test(uses[0])) {
     fail(`WhatsNewModal reads \`manual\` beyond its header title: ${uses.map((l) => l.trim()).join(" | ")}`);
   } else ok("inside the modal, `manual` only retitles the header");
 }

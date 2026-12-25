@@ -4,7 +4,7 @@
 //! Each row is ONE operation with plain parameters, addressed by the idea's
 //! `id` — never by a path from the client. The folder is the engine's
 //! (`Ctx::ideas_dir`), so a test moves it with `Ctx::with_ideas_dir` and a
-//! spawned engine with `WORKTREES_IDEAS_DIR`, never with `XDG_DATA_HOME`.
+//! spawned engine with `RIVERPUP_IDEAS_DIR`, never with `XDG_DATA_HOME`.
 //! Desktop only: serve declares every row console-only.
 //!
 //! **`ideas:changed`** is sent by the 3 s poll when the folder's stamp moves

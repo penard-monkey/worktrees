@@ -246,19 +246,19 @@ export function PushToggle({ ctl, which }: { ctl: AgentSetupCtl; which: "fix" | 
  *  in its lane. `place` is the place holding it, when there is one. */
 export function PendingHint({ pending, onOrigin, place = null, hasOrigin = true }: { pending: string; onOrigin: boolean; place?: string | null; hasOrigin?: boolean }) {
   const lane = place
-    ? <>Its review place is <code>{place}</code>: the agent there explains the change and applies or abandons it on your word.</>
-    : <>Review opens a place for it with an agent that explains the change and applies or abandons it on your word.</>;
+    ? <>Its review lane is <code>{place}</code>: the agent there explains the change and applies or abandons it on your word.</>
+    : <>Review opens a lane for it with an agent that explains the change and applies or abandons it on your word.</>;
   return onOrigin ? (
     <div className="hint">
       Branch <code>{pending}</code> is waiting: merge its PR to finish. If that PR was closed,{" "}
-      <code>worktrees rules abandon --yes</code> deletes the branch so you can commit again. {lane}
+      <code>riverpup rules abandon --yes</code> deletes the branch so you can commit again. {lane}
     </div>
   ) : (
     <div className="hint">
       Branch <code>{pending}</code> is committed on this machine and not pushed.{" "}
       {hasOrigin
-        ? <>Applying it pushes it and opens a PR (<code>worktrees rules land</code>).</>
-        : <>There is no origin remote, so applying it merges it into the default branch here (<code>worktrees rules land</code>).</>}{" "}
+        ? <>Applying it pushes it and opens a PR (<code>riverpup rules land</code>).</>
+        : <>There is no origin remote, so applying it merges it into the default branch here (<code>riverpup rules land</code>).</>}{" "}
       {lane}
     </div>
   );
@@ -355,9 +355,9 @@ function rulesLine(what: string, f: RulesFound, version: number): { sev: "info" 
   switch (f.state) {
     case "absent": return { sev: "warn", glyph: "▸", text: `${what}: not applied yet` };
     case "current": return { sev: "info", glyph: "✓", text: `${what}: current (v${f.version ?? version})` };
-    case "outdated": return { sev: "warn", glyph: "▸", text: `${what}: from an older worktrees (v${f.version ?? "?"} → v${version}) — Apply updates it in place` };
+    case "outdated": return { sev: "warn", glyph: "▸", text: `${what}: from an earlier Riverpup release (v${f.version ?? "?"} → v${version}) — Apply updates it in place` };
     case "edited": return { sev: "warn", glyph: "✎", text: `${what}: edited by hand — Apply leaves it alone unless you replace it` };
-    case "newer": return { sev: "info", glyph: "·", text: `${what}: written by a newer worktrees (v${f.version ?? "?"}) — left alone` };
+    case "newer": return { sev: "info", glyph: "·", text: `${what}: written by a newer Riverpup release (v${f.version ?? "?"}) — left alone` };
     case "malformed": return { sev: "error", glyph: "✗", text: `${what}: damaged — ${f.detail ?? "its markers do not pair up"}; fix it by hand` };
     case "foreign": return { sev: "info", glyph: "·", text: `${what}: the repository's own — left alone` };
   }
@@ -407,7 +407,7 @@ export function RulesSection({ ctl, onError }: { ctl: AgentSetupCtl; onError: (m
   ] : [];
   return (
     <section className="setting" data-testid="project-rules">
-      <label>Worktrees rules{tag}</label>
+      <label>Riverpup rules{tag}</label>
       {ctl.loadErr ? (
         <div className="hint">Could not check this project — the error is under Agent setup above.</div>
       ) : !ctl.status ? (
@@ -449,8 +449,8 @@ export function RulesSection({ ctl, onError }: { ctl: AgentSetupCtl; onError: (m
       <PushToggle ctl={ctl} which="rules" />
       {rules?.pending && !(ctl.ran === "rules" && ctl.outcome) && <PendingHint pending={rules.pending} onOrigin={rules.pending_on_origin} place={ctl.status?.repo.pending_place} hasOrigin={ctl.status?.repo.has_origin} />}
       <div className="hint">
-        Teaches every agent in this repository — including one worktrees did not start, and a
-        teammate's — how it is worked on here: places, spinning up a lane with a brief, which worktrees
+        Teaches every agent in this repository — including one Riverpup did not start, and a
+        teammate's — how it is worked on here: lanes, spinning up a worker with a brief, which Riverpup
         tool to use when, planning, finishing and close-out. Apply adds a short managed section at the
         end of AGENTS.md (nothing outside its markers is touched), the <code>close-out</code> skill, and a
         <code> .claude/close-out.md</code> for this repository's own settings. It also makes the Agent

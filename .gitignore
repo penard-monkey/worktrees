@@ -46,7 +46,7 @@ dist/
 /progress.md
 .planning/
 
-# session screenshots belong in ~/.cache/worktrees/<project>/<worktree>/ — these
+# session screenshots belong in ~/.cache/riverpup/<project>/<worktree>/ — these
 # patterns are the safety net for strays in the repo root
 /nav-*.png
 /upd-*.png

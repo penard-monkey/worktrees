@@ -151,7 +151,7 @@ fn initialized(params: &Value, instructions: &str) -> Value {
     json!({
         "protocolVersion": mcp::negotiate(asked),
         "capabilities": { "tools": { "listChanged": false } },
-        "serverInfo": { "name": "worktrees", "version": env!("CARGO_PKG_VERSION") },
+        "serverInfo": { "name": "riverpup", "version": env!("CARGO_PKG_VERSION") },
         "instructions": instructions,
     })
 }
@@ -323,7 +323,7 @@ impl Host {
                 let confirm::Waiting { id, yes, pair, .. } = *w;
                 self.let_in(&id, yes, &pair).map_err(|e| {
                     worktrees_api::log::warn(&format!("serve: remote MCP: a client could not be let in: {e}"));
-                    "the code is right, but this computer could not finish: the user finds why in Worktrees' log. Try the same code again in a moment".to_string()
+                    "the code is right, but this computer could not finish: the user finds why in Riverpup's log. Try the same code again in a moment".to_string()
                 })?;
                 self.room.take(|w| w.id == id);
                 self.ctx.emit(removals::EVENT, Value::Null);
@@ -333,12 +333,12 @@ impl Host {
                 self.audit.mcp("confirm_refused", json!({ "client": id.as_str(), "name": name, "tries_left": left }));
                 self.ctx.emit(removals::EVENT, Value::Null);
                 Err(match left {
-                    0 => "that is not the code, and it was the last try: this connection is over. The user can start a new one in Worktrees".into(),
+                    0 => "that is not the code, and it was the last try: this connection is over. The user can start a new one in Riverpup".into(),
                     n => format!("that is not the code. Ask the user to read it again: {n} more tr{}", if n == 1 { "y" } else { "ies" }),
                 })
             }
             confirm::Said::NotACode => Err("a code is six digits: ask the user for it".into()),
-            confirm::Said::Gone => Err("this connection is over: the user can start a new one in Worktrees".into()),
+            confirm::Said::Gone => Err("this connection is over: the user can start a new one in Riverpup".into()),
         }
     }
 

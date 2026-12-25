@@ -348,7 +348,7 @@ fn refused() -> Result<(), String> {
 }
 
 /// What `diagnostics` is told about the viewer bundle. A server has no bundle
-/// dir of its own, so only the `WORKTREES_VIEWER_JS` override can name one —
+/// dir of its own, so only the `RIVERPUP_VIEWER_JS` override can name one —
 /// which the desktop app sets when it starts serve, from its `resource_dir`.
 fn viewer_path() -> String {
     match viewer::bundle_path(None) {
@@ -359,7 +359,7 @@ fn viewer_path() -> String {
 
 /// `open_docs_viewer`'s precondition, checked BEFORE the place is so much as
 /// looked at: serve has no resource dir, so the browser bundle exists only if
-/// `WORKTREES_VIEWER_JS` names one. The desktop app sets it when it starts
+/// `RIVERPUP_VIEWER_JS` names one. The desktop app sets it when it starts
 /// serve; a serve started from the CLI (or the dev stack) does not, and the
 /// open must say so rather than fail later — `viewer::open` refuses too, but
 /// in words about restarting an app, after the path guard has spoken first.
@@ -367,7 +367,7 @@ fn viewer_bundle() -> Result<(), String> {
     if viewer::bundle_path(None).is_some() {
         return Ok(());
     }
-    Err("this worktrees serve has no documentation viewer bundle: WORKTREES_VIEWER_JS is not set \
+    Err("this riverpup serve has no documentation viewer bundle: RIVERPUP_VIEWER_JS is not set \
          (the desktop app sets it when it starts serve; a serve started from the CLI needs it \
          exported). The Docs tab lists and reads without it; only the browser page cannot render."
         .to_string())
@@ -1573,7 +1573,7 @@ commands! { cx, a;
     remote_candidates: HostConsole => remote(cx)?.candidates(),
     remote_advertise: HostConsole => remote(cx)?.set_advertise(a.get("on")?),
     // ── web access (`docs/proposals/web-edition.md`): the host's own acts ──
-    // Settings → Web access and `worktrees serve web …` both drive these, so
+    // Settings → Web access and `riverpup serve web …` both drive these, so
     // both read and write the one `serve-web.json`. From a web session every
     // one but `web_status` needs a fresh passkey step-up (`web::needs_stepup`).
     web_status: HostConsole => ok(web(cx)?.status_value()),
@@ -1818,8 +1818,8 @@ mod tests {
     #[test]
     fn open_docs_viewer_without_a_bundle_is_a_clear_refusal() {
         assert!(
-            std::env::var("WORKTREES_VIEWER_JS").is_err(),
-            "unset WORKTREES_VIEWER_JS to run this test — it decides the question under test",
+            worktrees_core::envname::var("RIVERPUP_VIEWER_JS").is_err(),
+            "unset RIVERPUP_VIEWER_JS and WORKTREES_VIEWER_JS to run this test — it decides the question under test",
         );
         assert_eq!(exposure("open_docs_viewer"), Some(Exposure::Engine));
         let (c, dir, _rx) = call("viewer");
@@ -1832,7 +1832,7 @@ mod tests {
         })), &world);
         let e = r.unwrap_err();
         let e = e.as_str().unwrap_or_default();
-        assert!(e.contains("no documentation viewer bundle") && e.contains("WORKTREES_VIEWER_JS"), "{e}");
+        assert!(e.contains("no documentation viewer bundle") && e.contains("RIVERPUP_VIEWER_JS"), "{e}");
         // Nothing registered and no port bound on the way to saying so is
         // `viewer::open`'s own test (the precondition here runs before it).
         let _ = std::fs::remove_dir_all(&dir);

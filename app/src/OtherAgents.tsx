@@ -44,7 +44,7 @@ export function OtherAgents({ place, shown, live, waits, onShow, onKeep }: {
         ? <button type="button" className="ctrl sm danger" data-testid="keep-agent" data-track="place.agent.keep"
             onClick={() => { setArmed(null); onKeep(shown, others); }}>Close {names(others)}?</button>
         : <button type="button" className="ctrl sm" data-testid="keep-agent" data-track="place.agent.keep"
-            title={`Closes ${names(others)}. The worktree and its files stay.`} onClick={() => setArmed(key)}>Keep only {HARNESS_LABEL[shown]}</button>)}
+            title={`Closes ${names(others)}. The lane and its files stay.`} onClick={() => setArmed(key)}>Keep only {HARNESS_LABEL[shown]}</button>)}
     </div>
   );
 }

@@ -83,7 +83,7 @@ session_count() {
   local repo_phys; repo_phys="$REPO"   # already physical (make_repo)
   run_wt -C "$repo_phys" open feat/foo
   [ "$status" -eq 0 ]
-  [[ "$output" == *"lives in worktree 'topic'"* ]]
+  [[ "$output" == *"lives in lane 'topic'"* ]]
   tmux_session_exists repo-topic
   grep -qx "cwd=$repo_phys/.worktrees/topic" "$TMUX_STATE/repo-topic"
 }
@@ -95,7 +95,7 @@ session_count() {
   echo fake-ai > "$TMUX_STATE/other-sess.cmd"
   run_wt_tty open feat-x
   [ "$status" -eq 0 ]
-  [[ "$output" == *"already in this worktree"* ]]
+  [[ "$output" == *"already in this lane"* ]]
   # No second session minted — registry still holds exactly the pre-made one.
   ! tmux_session_exists repo-feat-x
   [ "$(session_count)" -eq 1 ]
@@ -106,7 +106,7 @@ session_count() {
 @test "open nonexistent name errors with the Create-it hint" {
   run_wt open nope
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No worktree 'nope'"* ]]
+  [[ "$output" == *"No lane 'nope'"* ]]
   [[ "$output" == *"Create it"* ]]
 }
 
@@ -361,9 +361,9 @@ claude_has_run() {
   [ "$status" -eq 0 ]
   tmux_session_exists repo-feat-pw
   lacks "$OPENER" "$(tmux_pane0_cmd repo-feat-pw)"
-  has "this place has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" "$output"
+  has "this lane has a brief (.planning/brief.md), but claude has run here before, so it won't be told to read it" "$output"
   # this open STARTS the session, so the re-brief it names closes that first
-  has "to re-brief it: \`worktrees close feat-pw\`, then \`worktrees open feat-pw --brief <file>\`" "$output"
+  has "to re-brief it: \`riverpup close feat-pw\`, then \`riverpup open feat-pw --brief <file>\`" "$output"
 }
 
 @test "open: no re-brief warning when the opener is sent, when resuming, or on a live session" {
@@ -423,7 +423,7 @@ claude_has_run() {
   run_wt open feat-live --brief "$BATS_TEST_TMPDIR/brief.md" --no-attach
   [ "$status" -eq 1 ]
   has "tmux session 'repo-feat-live' is already running in 'feat-live'" "$output"
-  has "worktrees close feat-live" "$output"
+  has "riverpup close feat-live" "$output"
   # nothing changed: the file still says what the running agent was told,
   # and its session was neither killed nor replaced
   [ "$(cat "$REPO/.worktrees/feat-live/.planning/brief.md")" = "old task" ]
@@ -478,7 +478,7 @@ claude_has_run() {
   [ "$status" -eq 0 ]
   [ "$(cat "$REPO/.worktrees/feat-nl/.planning/brief.md")" = "do x" ]
   has "already running here, so its agent was not told to read it" "$output"
-  has "worktrees close feat-nl" "$output"
+  has "riverpup close feat-nl" "$output"
 }
 
 @test "open --brief-file: an alias of open --brief, from a file and from stdin" {

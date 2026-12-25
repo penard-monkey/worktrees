@@ -25,7 +25,7 @@ pub const CODE_FOR: Duration = Duration::from_secs(600);
 pub const TRIES: usize = 5;
 pub const TOOL: &str = "confirm_connection";
 
-pub const ASK: &str = "This app is not let in yet. Ask the user for the six-digit code that Worktrees shows on their computer, in Settings → Remote → Remote MCP, \
+pub const ASK: &str = "This app is not let in yet. Ask the user for the six-digit code that Riverpup shows on their computer, in Settings → Remote → Remote MCP, \
 and call confirm_connection with it. Never guess a code. If the user sees no code, they did not start this connection.";
 
 /// One sign-in the owner approved.
@@ -151,7 +151,7 @@ impl Room {
 pub fn tool() -> Value {
     crate::mcp::tool(
         TOOL,
-        "Finish connecting this app: the six-digit code Worktrees shows the user in Settings → Remote → Remote MCP. Ask the user for it.",
+        "Finish connecting this app: the six-digit code Riverpup shows the user in Settings → Remote → Remote MCP. Ask the user for it.",
         json!({ "type": "object", "properties": { "code": { "type": "string", "description": "Six digits, as the user gave them." } }, "required": ["code"], "additionalProperties": false }),
         false,
         false,

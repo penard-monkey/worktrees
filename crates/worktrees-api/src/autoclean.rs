@@ -250,7 +250,7 @@ fn attempt(ctx: &Ctx, r: &dyn Reader, p: &Project, root: &str, pl: &PlaceRef, me
 /// or off. Or why it is not, in words. `ignored`: the files git ignores that go
 /// with it, for the window to say.
 pub fn finish(ctx: &Ctx, r: &dyn Reader, root: &str, slug: &str, asked_by: &str, ignored: Option<&str>, cache: &Path, now_ms: i64) -> Result<CleanNote, String> {
-    const GONE: &str = "the place went away";
+    const GONE: &str = "the lane went away";
     let p = Project::discover(Path::new(root)).map_err(|e| e.to_string())?;
     let pl = p.place_index().into_iter().find(|x| x.slug == slug).ok_or(GONE)?;
     let (owner, snap) = r.prs(&p.main_root, root).ok_or("its pull requests are not known here")?;
@@ -307,7 +307,7 @@ fn announce(ctx: &Ctx, root: &str, c: &Cleaned, ignored: Option<&str>) -> CleanN
 /// Where a test keeps `.planning/`: never the user's cache.
 #[doc(hidden)]
 pub fn cache_in(dir: &Path) -> PathBuf {
-    dir.join("cache/worktrees")
+    dir.join("cache/riverpup")
 }
 
 #[cfg(test)]

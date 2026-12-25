@@ -18,9 +18,12 @@ on:
       - '.github/workflows/release-dry-run.yml'
       - 'app/src-tauri/tauri*.conf.json'
       - 'app/scripts/sidecar.sh'
+      - 'app/scripts/legacy-assets.sh'
       - 'app/package.json'
       - 'Makefile'
       - 'install.sh'
+      - 'scripts/riverpup-update-check.sh'
+  # By hand, on any branch: `gh workflow run release-dry-run.yml --ref <branch>`.
   workflow_dispatch:
 
 permissions:
@@ -36,3 +39,31 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       dry_run: true
+
+  # publish.yml's update check, before there is a release to check: a Worktrees
+  # install updates to this commit and keeps everything. On Apple silicon, with
+  # this commit's CLI in a skeleton app bundle, stamped 1.0.0 while the
+  # workspace still says 0.*. What it does not cover is in the script's header:
+  # Linux, the updater's signature check, the window.
+  update-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # it reads the old tag's updater key
+      - name: tmux
+        run: command -v tmux || brew install tmux
+      - name: a version an update can go to
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          case "$v" in
+            0.*)
+              sed -i '' "s/^version = \"$v\"\$/version = \"1.0.0\"/" Cargo.toml
+              cargo update --workspace ;;
+          esac
+      - run: cargo build --release -p worktrees-cli --locked
+      - name: a Worktrees install updates to this commit and keeps everything
+        # No RELEASE_GATE: the paired-device part needs a private LAN address.
+        # The runners have had one (release.yml's remote access gate needs it),
+        # and on one without, the log says what was not checked. publish.yml
+        # refuses to publish in that case.
+        run: make update-check

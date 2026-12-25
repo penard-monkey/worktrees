@@ -1,6 +1,6 @@
 # Workbench host contract
 
-`Workbench` is a module-scope component for the selected place, workspace
+`Workbench` is a module-scope component for the selected lane, workspace
 chat or standalone idea. It renders the top bar, agent terminal/chat, dock,
 lower shell slot, reading overlay and the separate right rail. It has no nav, left rail, Home
 implementation, workspace list, selection store or navigation history.
@@ -12,7 +12,7 @@ implementation, workspace list, selection store or navigation history.
   a request to mount App's global polling.
 - Read access to hydrated `settings` and effective per-selection `eff`, layout
   measurements, beta gates, activity snapshots and refresh/focus tokens.
-- Navigation and action callbacks (Back/Forward buttons, select/open place or
+- Navigation and action callbacks (Back/Forward buttons, select/open lane or
   workspace, lifecycle/title, menus, errors, opening files and external tools).
 - Settings and panel write callbacks: `updateSettings`, `updatePanels`, chat
   view, shell tab names/order/selection and Docs collapse state. Only the host
@@ -39,7 +39,7 @@ implementation, workspace list, selection store or navigation history.
 App retains the nav/left rail, selection state, history and keyboard/menu
 routing, whole-blob settings writer, project/workspace/agent activity polls,
 shared listeners, arrangement state and host-level dialogs. State that those
-paths also use (file selection, reader/find state, per-place panels and focus
+paths also use (file selection, reader/find state, per-lane panels and focus
 signals) remains in App and is passed through props. TerminalTabs owns shell
 strip restoration/state and its existing shell-exit listener; the branch,
 rename, usage/status popovers and tmux banner own their existing local state.

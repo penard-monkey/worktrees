@@ -62,7 +62,7 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   await press(form, "Let it in");
   await at("mcp-door").waitFor();
   const door = await at("mcp-door").innerText();
-  ok(door.includes("close to giving it a shell") && door.includes("In the one project you chose") && !door.includes("remove worktrees"), `${name}: the open door shows the choice`);
+  ok(door.includes("close to giving it a shell") && door.includes("In the one project you chose") && !door.includes("remove lanes"), `${name}: the open door shows the choice`);
   await shot("door");
   const client = page.locator("[data-client]");
   await client.waitFor({ timeout: 8000 });

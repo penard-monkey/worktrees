@@ -77,7 +77,7 @@ impl Method {
 
 /// What the update row answers when the install has no fixed command here.
 const NO_FIXED_UPDATE: &str =
-    "Worktrees can't update this install itself; follow the steps shown for it in Settings → Updates";
+    "Riverpup can't update this install itself; follow the steps shown for it in Settings → Updates";
 
 /// Where an install Worktrees will not update came from, judged from its
 /// paths alone. It only picks which steps a person is shown, never a command
@@ -112,14 +112,14 @@ const fn say(text: &'static str) -> ManualStep { ManualStep { text, command: Non
 const fn run(text: &'static str, command: &'static str) -> ManualStep { ManualStep { text, command: Some(command) } }
 
 const OTHER_NODE: &str = "This copy belongs to a different Node.js (another nvm version, pnpm, yarn or bun) \
-    than the npm Worktrees finds, so Worktrees leaves it alone.";
+    than the npm Riverpup finds, so Riverpup leaves it alone.";
 const OTHER_NODE_TAIL: ManualStep = say("With pnpm, yarn or bun, use that tool's global upgrade instead.");
 
 const CLAUDE_EDITOR: Manual = Manual {
     why: "This Claude Code came with an editor extension, which keeps its own copy.",
     steps: &[
         run("Install Claude Code for the terminal:", "curl -fsSL https://claude.ai/install.sh | bash"),
-        say("Then press Check for updates. Worktrees can update that copy itself."),
+        say("Then press Check for updates. Riverpup can update that copy itself."),
     ],
 };
 const CLAUDE_BREW: Manual = Manual {
@@ -131,7 +131,7 @@ const CLAUDE_NODE: Manual = Manual {
     steps: &[run("Switch to that Node.js, then run:", "npm install -g @anthropic-ai/claude-code@latest"), OTHER_NODE_TAIL],
 };
 const CLAUDE_OTHER: Manual = Manual {
-    why: "Worktrees can't tell how this Claude Code was installed.",
+    why: "Riverpup can't tell how this Claude Code was installed.",
     steps: &[
         run("Let Claude Code update itself:", "claude update"),
         run("If that fails, reinstall it with Anthropic's installer:", "curl -fsSL https://claude.ai/install.sh | bash"),
@@ -145,11 +145,11 @@ const CODEX_EDITOR: Manual = Manual {
         run("Or with Homebrew:", "brew install --cask codex"),
         run("In a new terminal, check that codex now resolves outside the extension's folder:", "which codex"),
         say("If it still points into the extension, put npm's or Homebrew's bin directory before it in PATH. \
-            Then press Check for updates: Worktrees can update the standalone copy itself."),
+            Then press Check for updates: Riverpup can update the standalone copy itself."),
     ],
 };
 const CODEX_BREW: Manual = Manual {
-    why: "Homebrew installed this Codex, but not as the linked codex cask Worktrees updates.",
+    why: "Homebrew installed this Codex, but not as the linked codex cask Riverpup updates.",
     steps: &[run("In a terminal, run:", "brew upgrade --cask codex")],
 };
 const CODEX_NODE: Manual = Manual {
@@ -157,7 +157,7 @@ const CODEX_NODE: Manual = Manual {
     steps: &[run("Switch to that Node.js, then run:", "npm install -g @openai/codex@latest"), OTHER_NODE_TAIL],
 };
 const CODEX_OTHER: Manual = Manual {
-    why: "Worktrees can't tell how this Codex was installed, for example a binary downloaded from GitHub.",
+    why: "Riverpup can't tell how this Codex was installed, for example a binary downloaded from GitHub.",
     steps: &[
         run("Installed by Codex's own installer (~/.codex/packages):", "codex update"),
         run("Installed with npm:", "npm install -g @openai/codex@latest"),
@@ -174,34 +174,34 @@ const KIMI_LEGACY: Manual = Manual {
     ],
 };
 const KIMI_OVERRIDE: Manual = Manual {
-    why: "WORKTREES_KIMI_BIN points Worktrees at this Kimi, so updating it is up to you.",
-    steps: &[say("Update the copy it names, or unset WORKTREES_KIMI_BIN to use your installed Kimi Code.")],
+    why: "RIVERPUP_KIMI_BIN points Riverpup at this Kimi, so updating it is up to you.",
+    steps: &[say("Update the copy it names, or unset RIVERPUP_KIMI_BIN (or WORKTREES_KIMI_BIN) to use your installed Kimi Code.")],
 };
 const KIMI_NODE: Manual = Manual {
     why: OTHER_NODE,
     steps: &[run("Switch to that Node.js, then run:", "npm install -g @moonshot-ai/kimi-code@latest"), OTHER_NODE_TAIL],
 };
 const KIMI_OTHER: Manual = Manual {
-    why: "Worktrees can't tell how this Kimi Code was installed, for example the install script with a custom KIMI_INSTALL_DIR.",
+    why: "Riverpup can't tell how this Kimi Code was installed, for example the install script with a custom KIMI_INSTALL_DIR.",
     steps: &[
         run("Let Kimi Code update itself:", "kimi upgrade"),
         run("Installed with npm:", "npm install -g @moonshot-ai/kimi-code@latest"),
     ],
 };
 const PI_CUSTOM: Manual = Manual {
-    why: "Your Pi settings or environment change what pi update runs, so Worktrees won't run it for you.",
+    why: "Your Pi settings or environment change what pi update runs, so Riverpup won't run it for you.",
     steps: &[run("In a terminal, run:", "pi update")],
 };
 const PI_OVERRIDE: Manual = Manual {
-    why: "WORKTREES_PI_BIN points Worktrees at this Pi, so updating it is up to you.",
-    steps: &[say("Update the copy it names, or unset WORKTREES_PI_BIN to use your installed Pi.")],
+    why: "RIVERPUP_PI_BIN points Riverpup at this Pi, so updating it is up to you.",
+    steps: &[say("Update the copy it names, or unset RIVERPUP_PI_BIN (or WORKTREES_PI_BIN) to use your installed Pi.")],
 };
 const PI_NODE: Manual = Manual {
     why: OTHER_NODE,
     steps: &[run("Switch to that Node.js, then run:", "npm install -g @earendil-works/pi-coding-agent@latest"), OTHER_NODE_TAIL],
 };
 const PI_OTHER: Manual = Manual {
-    why: "Worktrees can't tell how this Pi was installed.",
+    why: "Riverpup can't tell how this Pi was installed.",
     steps: &[
         run("Installed with Pi's installer:", "pi update"),
         run("Installed with npm:", "npm install -g @earendil-works/pi-coding-agent@latest"),
@@ -365,8 +365,8 @@ fn codex_standalone_release(real: &Path, home: &Path) -> Option<PathBuf> {
 /// Pure ownership rule. `path` is the PATH entry; `real` is its canonical
 /// target. The npm prefix is the one the current npm would modify.
 fn method(tool: Tool, path: &Path, real: &Path, p: &Probe) -> Method {
-    if (tool == Tool::Kimi && std::env::var_os("WORKTREES_KIMI_BIN").is_some())
-        || (tool == Tool::Pi && std::env::var_os("WORKTREES_PI_BIN").is_some()) {
+    if (tool == Tool::Kimi && worktrees_core::envname::var_os("RIVERPUP_KIMI_BIN").is_some())
+        || (tool == Tool::Pi && worktrees_core::envname::var_os("RIVERPUP_PI_BIN").is_some()) {
         // Development overrides are not an install method, even if they
         // happen to point at a familiar directory.
         return Method::Unknown;
@@ -422,8 +422,8 @@ fn method(tool: Tool, path: &Path, real: &Path, p: &Probe) -> Method {
 /// Pure origin rule, consulted only for an install `method` left without a
 /// fixed command: which by-hand steps fit where this executable lives.
 fn origin(tool: Tool, path: &Path, real: &Path, p: &Probe) -> Origin {
-    if (tool == Tool::Kimi && std::env::var_os("WORKTREES_KIMI_BIN").is_some())
-        || (tool == Tool::Pi && std::env::var_os("WORKTREES_PI_BIN").is_some()) {
+    if (tool == Tool::Kimi && worktrees_core::envname::var_os("RIVERPUP_KIMI_BIN").is_some())
+        || (tool == Tool::Pi && worktrees_core::envname::var_os("RIVERPUP_PI_BIN").is_some()) {
         return Origin::Override;
     }
     if EDITOR_EXTENSIONS.iter().any(|d| {

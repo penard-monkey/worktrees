@@ -65,7 +65,7 @@ const snapshot = (page) => page.evaluate(() => {
   return Object.fromEntries(controls.map((selector) => [selector, [...document.querySelectorAll(selector)].map(visible)]));
 });
 
-const themes = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const themes = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 async function checkChips(page) {
   const ratios = await page.locator(".project-notice summary").evaluateAll((chips, themes) => {
     const root = document.documentElement;
@@ -321,7 +321,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.keyboard.press("Escape");
     await row.click({ button: "right" });
     await page.getByTestId("ctx-remove").click();
-    await page.getByRole("dialog", { name: /Remove worktree/ }).waitFor();
+    await page.getByRole("dialog", { name: /Remove lane/ }).waitFor();
     await page.keyboard.press("Escape");
     await row.click({ button: "right" });
     await page.getByTestId("ctx-rename").click();

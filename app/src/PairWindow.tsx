@@ -168,12 +168,12 @@ export function PairOpenBody({ w, guest, summary, caps }: {
       <div className="ra-window-txt">
         {guest !== undefined ? (
           <div className="ra-line" data-testid="pair-send-link">
-            Send {guest || "them"} this link. In worktrees they choose <b>Join with a link</b> and paste it.
+            Send {guest || "them"} this link. In Riverpup they choose <b>Join with a link</b> and paste it.
           </div>
         ) : (
           <div className="ra-line">
             Scan this with the device, or paste the link on a device with no camera:
-            <code className="ra-cmd">worktrees remote pair '&lt;link&gt;'</code>
+            <code className="ra-cmd">riverpup remote pair '&lt;link&gt;'</code>
           </div>
         )}
         <div className="ra-link">

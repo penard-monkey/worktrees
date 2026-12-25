@@ -308,14 +308,16 @@ pub fn fallback_hard(now: i64, why: String) -> ClaudeStatus {
 
 /// Find the installed CLI: whatever `command -v` resolves in the USER'S login
 /// shell (zsh reads ~/.zprofile; plain sh would not — the app may be launched
-/// from Finder with a bare PATH), then the common install dirs. Chatty profiles
-/// are filtered by taking the last absolute-path line. Returns (path, version).
+/// from Finder with a bare PATH), then the common install dirs, each under
+/// `riverpup` and then `worktrees`, its name before Riverpup (install.sh keeps
+/// that one as a link beside it). Chatty profiles are filtered by taking the
+/// last absolute-path line. Returns (path, version).
 pub fn cli_binary() -> Option<(String, String)> {
     let home = std::env::var("HOME").unwrap_or_default();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut candidates: Vec<String> = Vec::new();
     let mut probe = worktrees_core::childenv::command(&shell);
-    probe.args(["-lc", "command -v -- worktrees"]);
+    probe.args(["-lc", "command -v -- riverpup || command -v -- worktrees"]);
     if let Ok(out) = run_deadline(probe, 5) {
         if out.status.success() {
             if let Some(p) = String::from_utf8_lossy(&out.stdout)
@@ -328,23 +330,31 @@ pub fn cli_binary() -> Option<(String, String)> {
             }
         }
     }
-    candidates.push(format!("{home}/.local/bin/worktrees"));
-    candidates.push(format!("{home}/bin/worktrees"));
-    candidates.push("/opt/homebrew/bin/worktrees".into());
-    candidates.push("/usr/local/bin/worktrees".into());
+    for dir in [format!("{home}/.local/bin"), format!("{home}/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()] {
+        for name in [worktrees_core::profile::CLI_NAME, worktrees_core::profile::LEGACY_CLI_NAME] {
+            candidates.push(format!("{dir}/{name}"));
+        }
+    }
     for path in candidates {
-        let mut c = worktrees_core::childenv::command(&path);
-        c.arg("--version");
-        if let Ok(out) = run_deadline(c, 5) {
-            if out.status.success() {
-                let full = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                // "worktrees 0.2.0" → "0.2.0"
-                let v = full.rsplit(' ').next().unwrap_or(&full).to_string();
-                return Some((path, v));
-            }
+        if let Some(v) = cli_version(Path::new(&path)) {
+            return Some((path, v));
         }
     }
     None
+}
+
+/// What the CLI at `path` says its version is: "riverpup 1.0.0" → "1.0.0".
+fn cli_version(path: &Path) -> Option<String> {
+    let mut c = worktrees_core::childenv::command(path);
+    c.arg("--version");
+    let out = run_deadline(c, 5).ok().filter(|o| o.status.success())?;
+    let full = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Some(full.rsplit(' ').next().unwrap_or(&full).to_string())
+}
+
+/// Whether `tag` is a release from when Riverpup was Worktrees.
+pub fn before_riverpup(tag: &str) -> bool {
+    tag.starts_with("v0.")
 }
 
 /// The target of `path` when it is a symbolic link, as the link reads. The
@@ -409,6 +419,15 @@ pub fn update_cli(tag: String) -> Result<CmdResult, String> {
     let url = format!("https://raw.githubusercontent.com/{REPO_SLUG}/{tag}/install.sh");
     // replace the binary that's actually resolved, not blindly ~/.local/bin
     let install_dir = cli_binary().and_then(|(path, _)| Path::new(&path).parent().map(Path::to_path_buf));
+    // A release from before 1.0 installs `worktrees` and leaves `riverpup`,
+    // which its app never looks for: ask the one it installed.
+    let installed = || {
+        if !before_riverpup(&tag) {
+            return cli_binary().map(|(_, v)| v);
+        }
+        let dir = install_dir.clone().unwrap_or_else(|| Path::new(&std::env::var("HOME").unwrap_or_default()).join(".local/bin"));
+        cli_version(&dir.join(worktrees_core::profile::LEGACY_CLI_NAME))
+    };
     let base = installer_base(std::env::var_os("HOME"));
     let out = match run_installer(&base, &url, &tag, install_dir.as_deref())? {
         Installer::Ran(out) => out,
@@ -427,7 +446,7 @@ pub fn update_cli(tag: String) -> Result<CmdResult, String> {
     text.push_str(&String::from_utf8_lossy(&out.stderr));
 
     // the real success signal: the resolved CLI now reports the new version
-    let verified = cli_binary().map(|(_, v)| format!("v{v}") == tag).unwrap_or(false);
+    let verified = installed().is_some_and(|v| format!("v{v}") == tag);
     if !out.status.success() || !verified {
         applog("warn", &format!("update_cli {tag}: rc={} verified={verified}", out.status.code().unwrap_or(-1)));
     }
@@ -451,13 +470,13 @@ enum Installer {
     NotFetched(std::process::Output),
 }
 
-/// Where the installer is staged: worktrees' own cache, `~/.cache/worktrees`,
+/// Where the installer is staged: our own cache, `~/.cache/riverpup`,
 /// as for everything else it keeps. Not `temp_dir()`, the shared `/tmp` on
 /// Linux, except for a process with no HOME, where the private directory
 /// [`run_installer`] makes is what holds.
 fn installer_base(home: Option<std::ffi::OsString>) -> std::path::PathBuf {
     match home.filter(|h| !h.is_empty()) {
-        Some(h) => Path::new(&h).join(".cache/worktrees"),
+        Some(h) => worktrees_core::userdirs::pick(&Path::new(&h).join(".cache")),
         None => std::env::temp_dir(),
     }
 }
@@ -494,9 +513,11 @@ fn run_installer(base: &Path, url: &str, tag: &str, install_dir: Option<&Path>) 
     let mut run = worktrees_core::childenv::command("bash");
     // The app is the app's own updater's to replace (Settings → Updates runs
     // both halves); `0` keeps install.sh from offering, or noting, its copy.
-    run.arg(&script).env("WORKTREES_INSTALL_VERSION", tag).env("WORKTREES_INSTALL_APP", "0");
+    // Both spellings: the script is the latest tag's, which may predate
+    // Riverpup's names (`envname`).
+    run.arg(&script).envs(worktrees_core::envname::both("RIVERPUP_INSTALL_VERSION", tag)).envs(worktrees_core::envname::both("RIVERPUP_INSTALL_APP", "0"));
     if let Some(dir) = install_dir {
-        run.env("WORKTREES_INSTALL_DIR", dir);
+        run.envs(worktrees_core::envname::both("RIVERPUP_INSTALL_DIR", dir));
     }
     let out = run_deadline(run, 600).map_err(|e| {
         applog("error", &format!("update_cli {tag}: installer run failed: {e}"));
@@ -588,9 +609,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wt-cli-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let real = dir.join("worktrees-real");
+        let real = dir.join("riverpup-real");
         std::fs::write(&real, "#!/bin/sh\n").unwrap();
-        let link = dir.join("worktrees");
+        let link = dir.join("riverpup");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(cli_link(link.to_str().unwrap()), Some(real.display().to_string()));
         assert_eq!(cli_link(real.to_str().unwrap()), None, "a copied binary is no link");
@@ -773,7 +794,7 @@ mod tests {
             &src,
             format!(
                 "printf '%s' \"$0\" > '{}'\nls -l \"$0\" > '{}'\nls -ld \"$(dirname \"$0\")\" > '{}'\n\
-                 printf '%s %s %s' \"$WORKTREES_INSTALL_VERSION\" \"$WORKTREES_INSTALL_DIR\" \"$WORKTREES_INSTALL_APP\" > '{}'\necho installed\n",
+                 printf '%s %s %s' \"$RIVERPUP_INSTALL_VERSION\" \"$RIVERPUP_INSTALL_DIR\" \"$RIVERPUP_INSTALL_APP\" > '{}'\necho installed\n",
                 at("argv0"),
                 at("mode"),
                 at("dirmode"),
@@ -864,7 +885,7 @@ mod tests {
     /// falls back to `temp_dir()`, and the private directory holds there too.
     #[test]
     fn the_installer_is_staged_in_the_cache_not_the_shared_temp_dir() {
-        assert_eq!(installer_base(Some("/home/u".into())), Path::new("/home/u/.cache/worktrees"));
+        assert_eq!(installer_base(Some("/home/u".into())), Path::new("/home/u/.cache/riverpup"));
         assert_eq!(installer_base(Some("".into())), std::env::temp_dir());
         assert_eq!(installer_base(None), std::env::temp_dir());
     }

@@ -1,8 +1,8 @@
 /* Design tokens — the single source every component + Settings reads/writes.
  * Everything is a CSS custom property so (a) the Settings UI-font slider is ONE
  * write to --ui-rem and the whole app scales, and (b) each theme is an alternate
- * [data-theme] color map at the bottom of this file (:root = Tokyo Night, the
- * default). Terminal font is deliberately INDEPENDENT (px, set only on .xterm)
+ * [data-theme] color map at the bottom of this file (:root = Tokyo Night,
+ * settings.ts chooses the default). Terminal font is INDEPENDENT (px, set only on .xterm)
  * so UI zoom never disturbs the xterm grid; terminal COLORS (--term-* and
  * --ansi-*) are per-theme and read by TerminalPane via getComputedStyle.
  * Imported before App.css. See DESIGN.md + the redesign spec. */
@@ -170,15 +170,144 @@
 }
 
 /* ── themes ──────────────────────────────────────────────────────────────
- * :root above = Tokyo Night (default). Each block below is a full color map;
- * non-color tokens (type/spacing/layout) are theme-invariant. All palettes are
- * the official upstream values, contrast-verified (text tiers vs surfaces,
- * ANSI vs terminal bg); deviations from upstream are noted inline. */
+ * :root above = Tokyo Night. Type, spacing and layout are theme-invariant.
+ * Riverpup has its own palette. Deviations from upstream in the imported
+ * palettes are noted inline. */
 
-/* Tokyo Night Day — the light mode (folke/tokyonight day palette).
- * txt/txt-hi are official fg darkened (official #3760bf is 3.99:1 on the
- * sidebar); ansi 0/8 use day dark5/comment — kitty's near-bg blacks are
- * illegible on a light terminal. */
+/* Riverpup at dusk. Deep water and wet slate, warm fur on the branches,
+ * pale reeds for live sessions. Keep the terminal a shade deeper. */
+:root[data-theme="riverpup-dark"] {
+  color-scheme: dark;
+  --bg-abyss: #0e1c20;
+  --bg-tree: #14262a;
+  --bg-panel: #1b3034;
+  --bg-elev: #253e41;
+  --bg-input: #102226;
+  --bg-field: #223b3e;
+  --line: #30494b;
+  --line-strong: #496466;
+  --line-field: #779091;
+  --txt-hi: #fff7e7;
+  --txt: #d7e5df;
+  --txt-dim: #abc2be;
+  --txt-mute: #91aaa7;
+  --accent: #63dfc9;
+  --accent-ink: #092724;
+  --branch: #dfb892;
+  --branch-hi: #ffdcad;
+  --ok: #b9db83;
+  --ai: #d0b2ed;
+  --dirty: #efb376;
+  --danger: #ff9992;
+  --hue-blue: #89c6ee;
+  --hue-purple: #d0b2ed;
+  --hue-green: #b9db83;
+  --hue-amber: #f5cf7d;
+  --hue-orange: #efaa73;
+  --hue-red: #ff9992;
+  --hue-teal: #63dfc9;
+  --hue-gray: #91aaa7;
+  --warn: #ffc07d;
+  --idle: #8ca6a4;
+  --sticky: #617e80;
+  --pin: #f5cf7d;
+  --find-hit: #54442d;
+  --find-on: #f5cf7d;
+  --find-on-ink: #302213;
+  --guide: #365153;
+  --guide-hot: #608282;
+  --guide-sel: rgba(99, 223, 201, 0.55);
+  --shadow-float: 0 8px 24px rgba(3, 13, 15, 0.5);
+  --scrim: rgba(3, 13, 15, 0.5);
+  --term-bg: #0a171b;
+  --term-fg: #d7e5df;
+  --term-cursor: #63dfc9;
+  --term-sel: rgba(99, 223, 201, 0.26);
+  --ansi-0: #748e90;  --ansi-8: #91aaa7;
+  --ansi-1: #ff9992;  --ansi-9: #ffb7ab;
+  --ansi-2: #b9db83;  --ansi-10: #d1f298;
+  --ansi-3: #efb376;  --ansi-11: #ffda87;
+  --ansi-4: #89bced;  --ansi-12: #a5d8ff;
+  --ansi-5: #d0b2ed;  --ansi-13: #efc1f2;
+  --ansi-6: #63dfc9;  --ansi-14: #96f5e4;
+  --ansi-7: #bdd0cb;  --ansi-15: #fff7e7;
+  --syn-com: #92aaa7;
+  --syn-str: #b9db83;
+  --syn-num: #ffb580;
+  --syn-kw: #d0b2ed;
+  --syn-typ: #63dfc9;
+  --syn-fn: #89c6ee;
+  --syn-attr: #f5cf7d;
+  --syn-punc: #abc2be;
+}
+
+/* Riverpup in daylight. Mist, sunlit stone and paper above a green river.
+ * The warm panel and cool rail meet at a darker hover, with white fields. */
+:root[data-theme="riverpup-light"] {
+  color-scheme: light;
+  --bg-abyss: #e5eeea;
+  --bg-tree: #dbe8e3;
+  --bg-panel: #faf8f1;
+  --bg-elev: #cedfda;
+  --bg-input: #eff4ed;
+  --bg-field: #ffffff;
+  --line: #bed0c9;
+  --line-strong: #91aaa2;
+  --line-field: #637e76;
+  --txt-hi: #102d30;
+  --txt: #254345;
+  --txt-dim: #405b5b;
+  --txt-mute: #4c6363;
+  --accent: #006c62;
+  --accent-ink: #ffffff;
+  --branch: #784525;
+  --branch-hi: #963a0d;
+  --ok: #476617;
+  --ai: #70458d;
+  --dirty: #894520;
+  --danger: #a42c3c;
+  --hue-blue: #245f92;
+  --hue-purple: #70458d;
+  --hue-green: #476617;
+  --hue-amber: #835807;
+  --hue-orange: #a54112;
+  --hue-red: #a42c3c;
+  --hue-teal: #006c62;
+  --hue-gray: #526969;
+  --warn: #914006;
+  --idle: #567773;
+  --sticky: #859c96;
+  --pin: #835807;
+  --find-hit: #f3dda0;
+  --find-on: #9b5109;
+  --find-on-ink: #fffaf0;
+  --guide: #b7cac3;
+  --guide-hot: #819e96;
+  --guide-sel: rgba(0, 108, 98, 0.55);
+  --shadow-float: 0 8px 24px rgba(13, 43, 40, 0.2);
+  --scrim: rgba(13, 43, 40, 0.28);
+  --term-bg: #fffdf6;
+  --term-fg: #16383a;
+  --term-cursor: #006c62;
+  --term-sel: rgba(0, 108, 98, 0.23);
+  --ansi-0: #173536;  --ansi-8: #486463;
+  --ansi-1: #a42c3c;  --ansi-9: #c12c46;
+  --ansi-2: #476617;  --ansi-10: #50751a;
+  --ansi-3: #83520a;  --ansi-11: #99600a;
+  --ansi-4: #245687;  --ansi-12: #2469a4;
+  --ansi-5: #70458d;  --ansi-13: #925496;
+  --ansi-6: #006159;  --ansi-14: #00796d;
+  --ansi-7: #536966;  --ansi-15: #607570;
+  --syn-com: #435a59;
+  --syn-str: #3c5610;
+  --syn-num: #883906;
+  --syn-kw: #663679;
+  --syn-typ: #00574e;
+  --syn-fn: #164e81;
+  --syn-attr: #714612;
+  --syn-punc: #374f50;
+}
+
 /* ── Hecaton (blue + mint) ───────────────────────────────────────────────────
    The identity palette carried through the whole app, not just the logo.
    Blue #7AA2F7 is the interactive accent it already was; mint #5BD6BA becomes
@@ -323,6 +452,10 @@
   --syn-punc: #4a4f63;
 }
 
+/* Tokyo Night Day — the light mode (folke/tokyonight day palette).
+ * txt/txt-hi are official fg darkened (official #3760bf is 3.99:1 on the
+ * sidebar); ansi 0/8 use day dark5/comment — kitty's near-bg blacks are
+ * illegible on a light terminal. */
 :root[data-theme="tokyo-day"] {
   color-scheme: light;
   --bg-abyss: #c1c9df;

@@ -8,7 +8,7 @@ load 'helpers/common'
 
 setup() { common_setup; }
 
-REG() { echo "$HOME/.config/worktrees/projects.json"; }
+REG() { echo "$HOME/.config/riverpup/projects.json"; }
 
 @test "clone runs outside a repository, clones, and registers the project" {
   mkdir -p "$BATS_TEST_TMPDIR/dest"
@@ -58,7 +58,7 @@ REG() { echo "$HOME/.config/worktrees/projects.json"; }
 @test "clone with no url prints usage and exits 2" {
   run_wt -C "$BATS_TEST_TMPDIR" clone
   [ "$status" -eq 2 ]
-  [[ "$output" == *"usage: worktrees clone"* ]]
+  [[ "$output" == *"usage: riverpup clone"* ]]
 }
 
 @test "a token in the URL is never printed" {

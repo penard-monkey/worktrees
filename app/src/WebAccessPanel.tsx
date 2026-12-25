@@ -2,7 +2,7 @@
 // computer's app in a browser, over the tailnet. Every act is a console row
 // (`web_status`, `web_enable`, `web_disable`, `web_enroll`,
 // `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`,
-// `web_sign_out_all`) — the same ones `worktrees serve web …` drives, so both
+// `web_sign_out_all`) — the same ones `riverpup serve web …` drives, so both
 // read and write the one `serve-web.json`. The state shown is `web_status`
 // as serve last answered it.
 //

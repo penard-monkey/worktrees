@@ -67,7 +67,7 @@ pub const NAME_MAX: usize = 120;
 /// root folder and nothing else of that name.
 pub const EXCLUDE: &str = "/.worktrees-attachments/";
 /// The comment above it, so whoever reads the file knows whose it is.
-pub const EXCLUDE_HEADER: &str = "# worktrees: chat attachments, in each place's own folder (kept 7 days)";
+pub const EXCLUDE_HEADER: &str = "# worktrees: chat attachments, in each lane's own folder (kept 7 days)";
 
 /// The refusal tokens a client keys on. Each is followed by `: <detail>`
 /// except [`ERR_UNSAFE`], which stands alone (the reason goes to the log).

@@ -172,8 +172,8 @@ pub fn driver(session: &str) -> Driver {
     let recorded = secure_base().ok().and_then(|_| std::fs::read_to_string(state_path(session)).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let Some(v) = recorded else {
         return Driver::Screen(
-            "this lane was not started through worktrees' Codex lane helper (started before Codex lanes ran on their own app-server, \
-             or with WORKTREES_CODEX_APPSERVER=0): close and reopen it to move it"
+            "this Codex worker started before workers used their own app-server, or with RIVERPUP_CODEX_APPSERVER=0. \
+             Close and reopen the lane to use the app-server"
                 .into(),
         );
     };
@@ -183,7 +183,7 @@ pub fn driver(session: &str) -> Driver {
             _ => Driver::Screen("its app-server has exited: close and reopen the lane".into()),
         },
         Some("screen") => Driver::Screen(v["reason"].as_str().unwrap_or("unknown").to_string()),
-        _ => Driver::Screen("its lane record is unreadable".into()),
+        _ => Driver::Screen("its worker record is unreadable".into()),
     }
 }
 
@@ -570,7 +570,7 @@ pub fn cmd_lane(args: &[String]) -> i32 {
     }
     let cmd: Vec<String> = args.get(i + 1..).unwrap_or(&[]).to_vec();
     if session.is_empty() || dir.is_empty() || cmd.is_empty() {
-        eprintln!("usage: worktrees codex-lane --session S --dir D -- <codex> [args…]");
+        eprintln!("usage: riverpup codex-lane --session S --dir D -- <codex> [args…]");
         return 2;
     }
     let (bin, words) = (cmd[0].clone(), cmd[1..].to_vec());
@@ -579,12 +579,12 @@ pub fn cmd_lane(args: &[String]) -> i32 {
         // never does; the launch was checked for the lane's.
         let plain = || crate::codextrust::check(Path::new(&dir), || crate::codextrust::Terminal::Plain);
         if let Some(refused) = fallback_refusal(forced, plain) {
-            let reason = format!("Codex's app-server could not be used ({why}), so this lane would start on Codex's own screen. {refused}.");
-            eprintln!("worktrees: {reason}");
+            let reason = format!("Codex's app-server could not be used ({why}), so this worker would start on Codex's own screen. {refused}.");
+            eprintln!("riverpup: {reason}");
             write_state(&session, json!({"mode": "screen", "reason": reason, "refused": true, "at_ms": crate::sysclock::now_epoch_ms()}));
             return crate::diag::EXIT_LAUNCH_REFUSED;
         }
-        eprintln!("worktrees: Codex app-server not used ({why}); starting Codex the usual way.");
+        eprintln!("riverpup: Codex app-server not used ({why}); starting Codex the usual way.");
         write_state(&session, json!({"mode": "screen", "reason": why}));
         run_terminal(&bin, &words, &dir)
     };
@@ -679,7 +679,7 @@ pub fn cmd_lane(args: &[String]) -> i32 {
                 SERVER_PID.store(0, std::sync::atomic::Ordering::SeqCst);
                 let _ = std::fs::remove_file(switch_path(&session));
                 let why = format!("the app-server did not restart for a model switch ({e})");
-                eprintln!("worktrees: {why}; resuming Codex the usual way.");
+                eprintln!("riverpup: {why}; resuming Codex the usual way.");
                 write_state(&session, json!({"mode": "screen", "reason": why}));
                 let mut plain = resume_words(&base[2..], &thread, sw.model.as_deref(), sw.effort.as_deref());
                 for c in &cs {
@@ -822,7 +822,7 @@ fn sweep_stale(base: Option<&Path>) {
 /// types into a pane.
 fn cmd_call(a: &[String]) -> i32 {
     let (Some(session), Some(method)) = (a.first(), a.get(1)) else {
-        eprintln!("usage: worktrees codex-lane call <session> <method> [<json params>]");
+        eprintln!("usage: riverpup codex-lane call <session> <method> [<json params>]");
         return 2;
     };
     let params: serde_json::Value = match a.get(2) {
@@ -836,7 +836,7 @@ fn cmd_call(a: &[String]) -> i32 {
         None => json!({}),
     };
     let Some(Mode::AppServer { sock, .. }) = mode(session) else {
-        eprintln!("no app-server lane for session {session}");
+        eprintln!("no app-server worker for session {session}");
         return 1;
     };
     let mut rpc = match crate::codexrpc::Rpc::connect(&sock, Duration::from_secs(5)) {
@@ -870,7 +870,7 @@ fn fallback_refusal(forced: bool, trust: impl FnOnce() -> Result<(), String>) ->
     }
     let why = trust().err()?;
     Some(format!(
-        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the place again \
+        "{why}. Codex was not started: close this session (`open` reuses a live one), then open the lane again \
          once it is allowed, or with --force to start Codex at that prompt"
     ))
 }
@@ -883,7 +883,7 @@ fn run_terminal(bin: &str, args: &[String], dir: &str) -> i32 {
             rc
         }
         Err(e) => {
-            eprintln!("worktrees: could not run {bin}: {e}");
+            eprintln!("riverpup: could not run {bin}: {e}");
             127
         }
     }

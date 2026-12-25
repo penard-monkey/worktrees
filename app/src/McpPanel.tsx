@@ -34,6 +34,7 @@ export type McpState =
   | "read-only"
   | "stale"
   | "foreign"
+  | "renamed"
   | "elsewhere"
   | "absent"
   | "cli-missing";
@@ -45,6 +46,12 @@ export type McpStatus = {
   claude_bin: string | null;
   worktrees_bin: string | null;
   user: McpEntry | null;
+  /** The key `user` is under: `riverpup`, or the old `worktrees`. */
+  user_key: string | null;
+  /** Ours is also under the old key while `user` is under the new one. */
+  also_old: boolean;
+  /** Claude permission rules naming the old tools, `<where>: <rule>`. */
+  old_rules: string[];
   found_in: ("user" | "local" | "project" | "profile")[];
   command: string | null;
   config_path: string;
@@ -60,11 +67,11 @@ export type McpOutcome = { ok: boolean; output: string; status: McpStatus };
 function verdict(s: McpStatus): { tone: "ok" | "warn" | "off"; line: string } {
   switch (s.state) {
     case "installed":
-      return { tone: "ok", line: "Connected — Claude can create, inspect and close worktrees here." };
+      return { tone: "ok", line: "Connected — Claude can create, inspect and close lanes here." };
     case "read-only":
       return {
         tone: "warn",
-        line: "Connected, but read-only. Claude can look at your worktrees and cannot create or close one.",
+        line: "Connected, but read-only. Claude can look at your lanes and cannot create or close one.",
       };
     case "stale":
       return {
@@ -74,16 +81,26 @@ function verdict(s: McpStatus): { tone: "ok" | "warn" | "off"; line: string } {
     case "foreign":
       return {
         tone: "warn",
-        line: `Another MCP server is already registered under the name “worktrees” (it runs ${s.user?.command ?? "?"}). Nothing here will touch it.`,
+        line: `Another MCP server is already registered under the name “riverpup” (it runs ${s.user?.command ?? "?"}). Nothing here will touch it.`,
       };
+    case "renamed":
+      return s.also_old
+        ? {
+            tone: "warn",
+            line: "Set up twice, as “riverpup” and under the old name “worktrees”, so every Claude session starts it twice. Re-install to keep one.",
+          }
+        : {
+            tone: "ok",
+            line: "Connected under the old name “worktrees”. It works; re-install to rename it “riverpup”.",
+          };
     case "elsewhere":
       return { tone: "ok", line: `Already configured (${s.found_in.join(", ")}) — nothing to do.` };
     case "absent":
-      return { tone: "off", line: "Not set up. Claude has no way to drive your worktrees directly." };
+      return { tone: "off", line: "Not set up. Claude has no way to drive your lanes directly." };
     case "cli-missing":
       return {
         tone: "off",
-        line: "The worktrees CLI is not installed, and the server needs it. Install the CLI under Updates first.",
+        line: "The riverpup CLI is not installed, and the server needs it. Install the CLI under Updates first.",
       };
     case "not-applicable":
       return { tone: "off", line: `Your AI command is ${s.ai_cmd}, not claude — this does not apply.` };
@@ -160,11 +177,11 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
 
   if (!status) return <section className="setting"><label>Claude MCP server</label><div className="hint">Checking…</div></section>;
   const v = verdict(status);
-  const installed = status.state === "installed" || status.state === "read-only" || status.state === "stale";
+  const installed = status.state === "installed" || status.state === "read-only" || status.state === "stale" || status.state === "renamed";
   // `foreign` is the one state with a user-scope entry and no button: we do not
   // delete a server we did not write, and core refuses it anyway.
-  const canAct = status.state === "absent" || status.state === "stale" || status.state === "read-only";
-  const verb = status.state === "stale" ? "Repair" : status.state === "read-only" ? "Re-install" : "Set up";
+  const canAct = status.state === "absent" || status.state === "stale" || status.state === "read-only" || status.state === "renamed";
+  const verb = status.state === "stale" ? "Repair" : status.state === "read-only" ? "Re-install" : status.state === "renamed" ? "Rename to riverpup" : "Set up";
 
   return (
     <section className="setting" data-testid="mcp-server">
@@ -174,7 +191,7 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
         {status.state === "absent" && <span className="upd-tag">not set up</span>}
       </label>
       <div className="hint">
-        Lets a Claude session manage worktrees as tools — list them, read their status, create and close
+        Lets a Claude session manage lanes as tools — list them, read their status, create and close
         them — instead of driving git by hand. Installed once, for every project: the server works out
         which repo it is in from the session's directory.
       </div>
@@ -187,11 +204,12 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
       {installed && status.user && (
         <div className="ver-rows">
           <div className="ver-row">
-            scope <b>user</b> · <span className="ver-path" title={status.user.command}>{status.user.command}</span>
+            scope <b>user</b>{status.user_key && <> · name <b>{status.user_key}</b></>} ·{" "}
+            <span className="ver-path" title={status.user.command}>{status.user.command}</span>
           </div>
           <div className="ver-row">
             tools <b>{status.user.mutations ? "read + write" : "read-only"}</b>
-            {status.user.mutations && " — create, close and remove worktrees"}
+            {status.user.mutations && " — create, close and remove lanes"}
           </div>
         </div>
       )}
@@ -200,14 +218,14 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
         <>
           <label className="tier-toggle setting-check">
             <input type="checkbox" checked={mutations} onChange={(e) => setMutations(e.currentTarget.checked)} />
-            Let Claude create and close worktrees
+            Let Claude create and close lanes
           </label>
           {/* Said plainly, because the guard is thinner than it looks: the
               destructive tools ask for a `confirm: true` argument, and the model
               is the one that sets it. What actually holds is that it happens in
               a pane you are watching. */}
           <div className="hint">
-            Unticked, Claude can only read. Ticked, it can also create worktrees and close or remove them —
+            Unticked, Claude can only read. Ticked, it can also create lanes and close or remove them —
             removing one discards uncommitted work in it. Turn this off if you want to watch before you trust it.
           </div>
         </>
@@ -247,6 +265,19 @@ export function McpSection({ status, repo, offerPending, onSilenceOffer, onChang
               : "`claude` is not on this app's PATH, so run this yourself in a terminal:"}
           </div>
           <pre className="update-log mcp-cmd">{status.command}</pre>
+        </>
+      )}
+
+      {status.old_rules.length > 0 && (
+        <>
+          {/* Read, never written: the files are Claude's and the user's. A rule
+              names a tool by its server's name, so after the rename the old
+              rules stop matching and Claude asks again. */}
+          <div className="hint">
+            These permission rules name the tools by the old name (mcp__worktrees__…). Once the server is
+            renamed, change each to mcp__riverpup__…, or Claude will ask again for those tools:
+          </div>
+          <pre className="update-log mcp-cmd">{status.old_rules.join("\n")}</pre>
         </>
       )}
 

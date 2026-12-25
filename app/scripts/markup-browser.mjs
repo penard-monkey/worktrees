@@ -26,7 +26,7 @@ const pw = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const { chromium, webkit } = pw.chromium ? pw : pw.default;
 
 const base = process.env.MARKUP_URL ?? "http://localhost:1471";
-const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/worktrees/worktrees/docs-chat-image-markup-research/shots");
+const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/riverpup/worktrees/docs-chat-image-markup-research/shots");
 fs.mkdirSync(shots, { recursive: true });
 const only = process.argv.find((a) => a.startsWith("--engine="))?.slice(9);
 let failures = 0;

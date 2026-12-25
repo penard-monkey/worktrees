@@ -31,7 +31,7 @@ zsh -lic 'which -a claude'   # >1 install on PATH is its own bug — the app
 | | |
 |---|---|
 | tmux sessions | Names are `<prefix>-<slug>`, derived from the repo — so a second build computes the **same name** and attaches to the session your open app is using. Closing it in one kills it in the other. |
-| App config | Both builds share the bundle id `net.casadelvalle.worktrees`, so both read and write the same `ui-state.json`. Settings are one debounced blob: last writer wins. The project list is `~/.config/worktrees/projects.json`, shared by every build and the CLI (a sandbox gets its own through `XDG_CONFIG_HOME`). |
+| App config | Both builds share the bundle id `com.riverpup.desktop`, so both read and write the same `ui-state.json`. Settings are one debounced blob: last writer wins. The project list is `~/.config/riverpup/projects.json`, shared by every build and the CLI (a sandbox gets its own through `XDG_CONFIG_HOME`). |
 | No single-instance guard | Two app instances will happily both run, and nothing on screen tells them apart. |
 
 ### The sandbox
@@ -83,7 +83,7 @@ and product name**, so it gets its own config dir and shows as
 `worktrees (sbx …)` in the window title.
 
 **Verify the override took**: Settings → Data & Logs should show a path under
-`net.casadelvalle.worktrees.sbx`. If it shows the plain identifier instead, the
+`com.riverpup.desktop.sbx`. If it shows the plain identifier instead, the
 config merge did not apply and this app is sharing `ui-state.json` with your
 installed one — quit the installed app before going further. (The tmux sessions
 stay separate regardless, which is the part that would actually have hurt.)
@@ -94,7 +94,7 @@ stay separate regardless, which is the part that would actually have hurt.)
 
 - [ ] Create a profile with distinctive rules (e.g. "When asked for the marker,
       reply MARKER-7734").
-- [ ] Open a worktree in the app. First launch shows `Not logged in · Run /login`
+- [ ] Open a lane in the app. First launch shows `Not logged in · Run /login`
       — **this is expected**, and the UI should have tagged the profile
       "signs in on first launch" beforehand. Sign in once.
 - [ ] Ask for the marker. It comes back → `--append-system-prompt-file` applied.
@@ -108,7 +108,7 @@ stay separate regardless, which is the part that would actually have hurt.)
       skills and the profile's own appear.
 - [ ] `/context` → your global `~/.claude/CLAUDE.md` **IS present**. This is the
       known limitation: a profile adds rules, it cannot suppress yours.
-- [ ] Relaunch the same place → still signed in (the keychain item is keyed to
+- [ ] Relaunch the same lane → still signed in (the keychain item is keyed to
       the profile's directory path, which is stable).
 
 ## 3. Session adoption and auto-resume — the silent-failure class
@@ -117,10 +117,10 @@ These fail *quietly* when wrong, which is why they are on the list.
 
 - [ ] With a session live, `tmux list-panes -a -F '#{pane_current_command}'` →
       the profiled pane reports **`claude`**, not `CLAUDE_CONFIG_DIR=…`.
-- [ ] Close the app, reopen → the place still shows as live (adoption works).
-- [ ] Have a conversation, close the session, reopen the place → the
+- [ ] Close the app, reopen → the lane still shows as live (adoption works).
+- [ ] Have a conversation, close the session, reopen the lane → the
       conversation **resumes** (`-r` was passed).
-- [ ] While claude is working, the app's busy dot lights for that place.
+- [ ] While claude is working, the app's busy dot lights for that lane.
 
 ## 4. Profile changes
 
@@ -134,7 +134,7 @@ These fail *quietly* when wrong, which is why they are on the list.
 ## 5. Fail-closed
 
 - [ ] Break a profile so materialization fails (e.g. `chmod -w` its data dir).
-- [ ] Open a place → the pane opens on a **plain shell** with the reason
+- [ ] Open a lane → the pane opens on a **plain shell** with the reason
       printed, and **claude is not running**. This is deliberate: a restrictive
       profile silently not applying is worse than no session.
 
@@ -158,10 +158,10 @@ These fail *quietly* when wrong, which is why they are on the list.
 
 ## 8. The MCP server
 
-- [ ] Enable "worktrees MCP" on a profile, open a place, `/mcp` → `worktrees`
+- [ ] Enable "worktrees MCP" on a profile, open a lane, `/mcp` → `worktrees`
       is connected.
-- [ ] Ask it to list places → it reports this repo's worktrees.
-- [ ] Without `--mutations` in the stanza, ask it to remove a worktree → it
+- [ ] Ask it to list lanes → it reports this repo's worktrees.
+- [ ] Without `--mutations` in the stanza, ask it to remove a lane → it
       refuses and names the missing flag.
 - [ ] `worktrees mcp` started outside a git repo exits nonzero.
 
@@ -173,7 +173,7 @@ These fail *quietly* when wrong, which is why they are on the list.
       `SKILL.md` and refuses to install until you confirm.
 - [ ] After install, `git log -1` the source repo, then install again → it
       refuses because the branch moved past the reviewed sha.
-- [ ] Enable a skill, open a place → it is listed in `/context`.
+- [ ] Enable a skill, open a lane → it is listed in `/context`.
 
 ## 10. The afterglow dot (task-completed state)
 
@@ -181,24 +181,24 @@ Same reason as everything above: the signal is read out of claude's own
 `sessions/<pid>.json` probes and `history.jsonl`, both undocumented, so a claude
 upgrade can change the shape or the write timing and the dot degrades in silence.
 
-- [ ] Open a place, do NOT prompt → the dot stays empty. (An open-but-quiet
+- [ ] Open a lane, do NOT prompt → the dot stays empty. (An open-but-quiet
       session probes `status: "idle"`; if a new claude version probes something
       else here, every idle session would light up as finished work.)
 - [ ] Prompt something that runs >6s → green blinks, then a **purple static**
       dot when it lands. Hover: "Claude finished just now".
 - [ ] Prompt something trivial (<3s) → no ember. The dwell guard needs two
       consecutive 3s ticks.
-- [ ] Run claude from a **subdirectory** of a place (`cd app && claude`, prompt
-      once) → the ember lands on that PLACE, and `.worktrees.places.json` gains
+- [ ] Run claude from a **subdirectory** of a lane (`cd app && claude`, prompt
+      once) → the ember lands on that LANE, and `.worktrees.places.json` gains
       no entry named after the subdir.
 - [ ] Run claude in the repo ROOT → the ember lands on the `◆ (main)` row, and
       the store gains a `(main)` key.
 - [ ] Answer a permission prompt mid-task → amber (waiting) out-ranks the ember;
       the ember returns when the task lands.
-- [ ] Quit the app, prompt in a place, relaunch → the ember is there on frame
+- [ ] Quit the app, prompt in a lane, relaunch → the ember is there on frame
       one (the 12h `history.jsonl` backfill).
 - [ ] In that same window, type `/clear` and nothing else, then relaunch → that
-      place does **not** light up, and an already-dim ember does not jump back
+      lane does **not** light up, and an already-dim ember does not jump back
       to the freshest tier. (This is the one that catches a change in when
       claude writes transcript `.jsonl` files — the backfill refines a stamp
       using that prompt's OWN session file precisely so housekeeping cannot
@@ -221,7 +221,7 @@ cannot see what was launched, and you cannot Ctrl-C it — so the guard and the
 process nobody can find. Neither is reachable from bats: there is no fake
 `claude`, and no CLI verb for this at all.
 
-Open the sheet with right-click a worktree → **Status check…**, then the
+Open the sheet with right-click a lane → **Status check…**, then the
 **Ask Claude** button under the facts.
 
 - [ ] **Profiled repo.** Set a profile with distinctive rules (§1's MARKER-7734
@@ -231,10 +231,10 @@ Open the sheet with right-click a worktree → **Status check…**, then the
       parity between the profile dir and your global one is the weaker check if
       you would rather not edit rules.)
 - [ ] **It is cached, and it survives a restart.** After a successful run,
-      `.worktrees.places.json` has a `status_report` key under that place with
+      `.worktrees.places.json` has a `status_report` key under that lane with
       `text` / `epoch` / `verdict` — and NO new `last_worked_epoch` (a report
       *about* a worktree is not work *in* it; stamping it would relight the
-      afterglow dot on a cold place). Quit and relaunch the app, reopen the
+      afterglow dot on a cold lane). Quit and relaunch the app, reopen the
       sheet → the same text is there without a second spawn.
 - [ ] **Unprofiled repo.** Same thing in a repo with no profile: plain env, no
       `CLAUDE_CONFIG_DIR`, still answers.
@@ -256,7 +256,7 @@ Open the sheet with right-click a worktree → **Status check…**, then the
       **nothing**. (That is the `exec ` in the composed `sh -c` line doing its
       job: `run_deadline` kills one pid, so without `exec` the kill lands on
       `sh` and the real process outlives it.)
-- [ ] **No planning files.** Run it on a worktree with no task_plan.md /
+- [ ] **No planning files.** Run it on a lane with no task_plan.md /
       findings.md / progress.md / ROADMAP.md → it still answers, from the git
       facts in the JSON alone, and does not claim to have read anything.
 
@@ -279,20 +279,20 @@ taller than the pane whole, as `detail`. It rests on three undocumented
 behaviours: the hook FIRES while the prompt is up (before it is answered), its
 stdin carries the whole `tool_input`, and Claude still writes no pending tool
 call to the transcript (if it starts to, the transcript is the better source).
-Verified against 2.1.316. In a scratch repo, in a place worktrees launched:
+Verified against 2.1.316. In a scratch repo, in a lane worktrees launched:
 
 - [ ] `ps -o command= -p <claude pid>` shows `--plugin-dir …/claude-prompt`,
       with guidance and planning both off as well as on.
 - [ ] Ask for an Edit on a 60-line file that replaces most of it (or shrink the
       pane: `tmux resize-window -y 13` on a Bash prompt) → while the prompt is
-      up, `~/.local/state/worktrees/pending/<session id>.json` exists (0600, in a
+      up, `~/.local/state/riverpup/pending/<session id>.json` exists (0600, in a
       0700 dir) and holds that tool and its whole input.
-- [ ] `agent_prompt` on that place → `readable: true` with `detail.from: "hook"`;
+- [ ] `agent_prompt` on that lane → `readable: true` with `detail.from: "hook"`;
       answer it from a client → the file loses that record.
 - [ ] Answer a tall prompt AT THE TERMINAL instead, wait for the next
       `agent_prompt` → the record goes (no prompt up, agent not waiting).
 - [ ] One hook spawn per permission prompt and none while idle: put a counting
-      wrapper in the hook's place (edit a COPY of the materialised
+      wrapper in the hook's lane (edit a COPY of the materialised
       `hooks/hooks.json` and launch Claude with that copy's `--plugin-dir`),
       raise three prompts, idle a minute → three lines, then none.
 - [ ] Point a copy's command at a missing binary → every prompt still appears
@@ -312,20 +312,20 @@ claude's picker actually offers them, because there is no fake claude. Re-run
 this whenever the `claude` binary is upgraded — the whole feature rests on two
 regexes and a cache inside it.
 
-1. In a session in this repo, type `@worktrees` — the places should be listed,
+1. In a session in this repo, type `@worktrees` — the lanes should be listed,
    named by slug, each described as `<lifecycle> · <branch>`. Typing part of a
    slug (`@bug-fix`) should also find it: the client fuzzy-ranks a resource's
    `name` above its uri.
 2. Send a message containing one. The reply should show it knew the branch and
    the path WITHOUT calling a tool first — that is the resource being expanded
    and inlined rather than merely named.
-3. `(main)` must appear as `place://main` — unless a worktree is literally named
+3. `(main)` must appear as `place://main` — unless a lane is literally named
    `main`, which legitimately takes that uri and pushes the main checkout to
    `place://main-2`. A uri ending in a non-word character
    silently resolves to nothing at submit time even though it completes in the
    menu, which is the failure this is most likely to regress into.
-4. Create a worktree from the app or the CLI while the session is open, wait a
-   few seconds, and type `@` again — the new place should be there with no
+4. Create a lane from the app or the CLI while the session is open, wait a
+   few seconds, and type `@` again — the new lane should be there with no
    restart. If it is not, `/mcp` → reconnect is the user-level fix, and the
    watcher thread is what regressed.
 
@@ -337,15 +337,15 @@ tmux to paste into, and driving the real app is off-limits.
 0. If your `~/.tmux.conf` sets `base-index 1`, or you have closed and reopened
    panes in the session, do this check anyway — those are exactly the cases the
    pane is located by COMMAND rather than by index for.
-1. With a place selected and its session up, drag another place from the nav
+1. With a lane selected and its session up, drag another lane from the nav
    over the terminal. It should show a dashed outline as soon as the drag
    starts (that is the discoverability half) and a solid accent outline once the
    pointer is actually over it.
 2. Drop. The token appears in Claude's prompt WITHOUT being submitted, with a
-   space either side, and the notice names the place it went to.
+   space either side, and the notice names the lane it went to.
 3. Press Enter and check the reply knows the branch — that is the mention
    expanding, not just sitting there as text.
-4. Drag a place from a DIFFERENT project over the same terminal: the ghost must
+4. Drag a lane from a DIFFERENT project over the same terminal: the ghost must
    go red with "a session can only reference worktrees from its own project",
    and dropping must do nothing.
 5. Drop while Claude is asking a permission question. It must land as text,

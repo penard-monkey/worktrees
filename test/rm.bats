@@ -146,7 +146,7 @@ mk_wt() {
   run_wt rm -y feat-a nope
   [ "$status" -eq 1 ]
   [[ "$output" == *"removed worktree feat-a"* ]]
-  [[ "$output" == *"No worktree 'nope'"* ]]
+  [[ "$output" == *"No lane 'nope'"* ]]
   [ ! -e "$REPO/.worktrees/feat-a" ]
 }
 
@@ -166,7 +166,7 @@ mk_wt() {
 @test "rm: nonexistent name errors with exit 1" {
   run_wt rm -y nope
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No worktree 'nope'"* ]]
+  [[ "$output" == *"No lane 'nope'"* ]]
 }
 
 @test "rm: detached-HEAD worktree with --branch -y removes wt, no branch delete attempted" {

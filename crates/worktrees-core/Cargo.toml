@@ -3,7 +3,7 @@ name = "worktrees-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Engine for the worktrees CLI + app: git-worktree-as-place, shelling out to git/tmux."
+description = "Engine for the worktrees CLI + app: git-worktree-as-lane, shelling out to git/tmux."
 
 [dependencies]
 serde = { workspace = true }

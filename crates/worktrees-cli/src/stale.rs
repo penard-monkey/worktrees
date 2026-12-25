@@ -37,7 +37,7 @@ impl Stale {
         }
         let installed = self.cached.as_ref()?.1.as_deref()?;
         (installed != version()).then(|| format!(
-            "This session's worktrees server is v{}, the installed binary is v{installed}; reload the MCP server to use the installed version. Client-cached tool definitions may survive reconnect; schema refresh after a full session restart is unverified.", version()
+            "This session's riverpup server is v{}, the installed binary is v{installed}; reload the MCP server to use the installed version. Client-cached tool definitions may survive reconnect; schema refresh after a full session restart is unverified.", version()
         ))
     }
 }

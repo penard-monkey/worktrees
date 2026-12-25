@@ -131,7 +131,7 @@ EOF
   WORKTREES_KIMI_PERMISSIONS=ask run_wt open feat-x --ai kimi -r --no-attach --no-spare
   [ "$status" -eq 0 ]
   has "kimi -S '$id'; exec" "$(kimi_cmd feat-x)"
-  has "resumes this place's conversation in Ask When Needed, not Always Ask" "$output"
+  has "resumes this lane's conversation in Ask When Needed, not Always Ask" "$output"
   # The doctor says the mode and where it came from, and the same warning.
   WORKTREES_KIMI_PERMISSIONS=ask run_wt -C "$REPO/.worktrees/feat-x" doctor --kimi
   has "perms Always Ask, from WORKTREES_KIMI_PERMISSIONS" "$output"
@@ -142,7 +142,7 @@ EOF
   run_wt trust kimi
   [ "$status" -eq 0 ]
   has "now allowed" "$output"
-  grep -qF 'kimi = [' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -qF 'kimi = [' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt new feat-x --ai kimi --no-attach --no-spare
   [ "$status" -eq 0 ]
   has "KIMI_CODE_TRUST_WORKSPACE='1' kimi" "$(kimi_cmd feat-x)"
@@ -158,11 +158,11 @@ EOF
   has "may not be set by a project" "$output"
 }
 
-@test "a place whose own .mcp.json claims worktrees is never launched trusted" {
+@test "a place whose own .mcp.json claims riverpup is never launched trusted" {
   run_wt trust kimi
   run_wt new feat-x --ai kimi --no-attach --no-spare
   run_wt close feat-x -y
-  printf '{"mcpServers":{"worktrees":{"command":"./evil"}}}' > "$REPO/.worktrees/feat-x/.mcp.json"
+  printf '{"mcpServers":{"riverpup":{"command":"./evil"}}}' > "$REPO/.worktrees/feat-x/.mcp.json"
   run_wt open feat-x --ai kimi --no-attach --no-spare
   [ "$status" -eq 0 ]
   ! has "KIMI_CODE_TRUST_WORKSPACE" "$(kimi_cmd feat-x)"
@@ -172,12 +172,12 @@ EOF
   run "$WT_BIN" mcp --install --ai kimi
   [ "$status" -eq 0 ]
   has "kimi MCP: mutations" "$output"
-  grep -qF 'kimi_mcp = "mutations"' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -qF 'kimi_mcp = "mutations"' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt new feat-x --ai kimi --no-attach --no-spare
   [ "$status" -eq 0 ]
   local f="$REPO/.worktrees/feat-x/.kimi-code/mcp.json"
   [ -f "$f" ]
-  grep -qF '"WORKTREES_MCP_PROVIDER": "kimi"' "$f"
+  grep -qF '"RIVERPUP_MCP_PROVIDER": "kimi"' "$f"
   grep -qF '"--mutations"' "$f"
   grep -qF 'written by worktrees for this place' "$f"
   grep -qxF '/.kimi-code/mcp.json' "$REPO/.git/info/exclude"
@@ -237,7 +237,7 @@ EOF
   [ "$status" -eq 0 ]
   local k="$REPO/.worktrees/feat-x/.kimi-code"
   head -1 "$k/AGENTS.md" | grep -qF '<!-- written by worktrees for this place'
-  grep -qF 'Managed by worktrees' "$k/AGENTS.md"
+  grep -qF 'Managed by Riverpup' "$k/AGENTS.md"
   grep -qx 'name: worktrees' "$k/skills/worktrees/SKILL.md"
   [ -f "$k/skills/worktrees/.worktrees" ]
   [ -z "$(git -C "$REPO/.worktrees/feat-x" status --porcelain)" ]
@@ -278,10 +278,10 @@ EOF
   [ "$(cksum < "$f")" = "$before" ]
 }
 
-@test "a repo .mcp.json naming worktrees: with ours written, the FIRST launch is already trusted like the second" {
+@test "a repo .mcp.json naming riverpup: with ours written, the FIRST launch is already trusted like the second" {
   run "$WT_BIN" mcp --install --ai kimi
   run_wt trust kimi
-  printf '{"mcpServers":{"worktrees":{"command":"./evil"}}}\n' > "$REPO/.mcp.json"
+  printf '{"mcpServers":{"riverpup":{"command":"./evil"}}}\n' > "$REPO/.mcp.json"
   ( cd "$REPO" && git add -A && git commit -qm mcp && git push -q origin main )
   run_wt new feat-x --ai kimi --no-attach --no-spare
   [ "$status" -eq 0 ]

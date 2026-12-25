@@ -66,7 +66,7 @@ check(/const reviewInit = [\s\S]{0,300}setInitForDrift\(true\);[\s\S]{0,300}data
 // init never writes over a config, so the section must not promise a Write
 // button there, and must name what does help: the fragment to append.
 const section = src.slice(src.indexOf("{canSuggest && suggestion && ("));
-check(/\{cfg\?\.exists \? \([\s\S]{0,400}worktrees init --diff[\s\S]{0,400}\) : \([\s\S]{0,400}until you press Write/.test(section), "on a configured project the section points at `worktrees init --diff`, not at a Write button it does not have");
+check(/\{cfg\?\.exists \? \([\s\S]{0,400}riverpup init --diff[\s\S]{0,400}\) : \([\s\S]{0,400}until you press Write/.test(section), "on a configured project the section points at `riverpup init --diff`, not at a Write button it does not have");
 
 console.log(failed ? `\n${failed} failed` : "\nall ok");
 process.exit(failed ? 1 : 0);

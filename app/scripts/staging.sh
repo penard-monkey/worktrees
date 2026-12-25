@@ -5,34 +5,37 @@
 #   app/scripts/staging.sh --app            # update, then launch the sandbox app from it
 #   app/scripts/staging.sh --watch          # a launchd agent runs --update every 10 min
 #   app/scripts/staging.sh --unwatch        # remove that agent
-#   app/scripts/staging.sh --clean          # sandbox.sh --clean, in the branch's place
+#   app/scripts/staging.sh --clean          # sandbox.sh --clean, in the branch's lane
 #   app/scripts/staging.sh --branch <b> …   # follow another branch
 #
-# The branch lives in its own worktrees PLACE (`worktrees new <b> --no-tmux
+# The branch lives in its own Riverpup LANE (`riverpup new <b> --no-tmux
 # --no-install`, reused when it exists), never in the main checkout and never
 # in a raw `git worktree add`. An update is `git fetch origin` +
-# `git merge --ff-only origin/<b>`, refused when the place has local changes or
+# `git merge --ff-only origin/<b>`, refused when the lane has local changes or
 # local commits; a commit not built yet is bootstrapped (submodules, the app's
 # pnpm install under the pinned node) and built (`cargo build --release -p
-# worktrees-cli` in `worktrees run --slot gate`). `--app` then execs
-# `sandbox.sh --app` from the place, which isolates by branch on its own.
+# worktrees-cli` in `riverpup run --slot gate`). `--app` then execs
+# `sandbox.sh --app` from the lane, which isolates by branch on its own.
 #
 # The launchd agent only PULLS AND BUILDS. It never starts, stops or relaunches
 # an app: a sandbox app that is gone was closed by its human, and an automatic
-# relaunch is a loop. While a `--app` run holds the place (its lock is held by
+# relaunch is a loop. While a `--app` run holds the lane (its lock is held by
 # the app's own pid, through the exec, for the app's whole life) the agent
 # skips: a merge under a running `tauri dev` would rebuild and relaunch the
 # window by itself.
 #
 # Everything lives in main() so that a merge which rewrites THIS file while it
-# runs (it is in the place it updates, if you run that copy) cannot change the
+# runs (it is in the lane it updates, if you run that copy) cannot change the
 # lines bash has not read yet.
 set -euo pipefail
 
-LABEL_BASE="net.casadelvalle.worktrees.staging"
-# Lock, log and build marker. WORKTREES_STAGING_CACHE moves them (a test
+LABEL_BASE="com.riverpup.desktop.staging"
+# The label this agent had before Riverpup. --watch and --unwatch take the
+# branch's old agent down too.
+OLD_LABEL_BASE="net.casadelvalle.worktrees.staging"
+# Lock, log and build marker. RIVERPUP_STAGING_CACHE (or WORKTREES_STAGING_CACHE, until 1.10.0) moves them (a test
 # must not write into the real one); the agent is handed the same value.
-CACHE="${WORKTREES_STAGING_CACHE:-$HOME/.cache/worktrees/staging}"
+CACHE="${RIVERPUP_STAGING_CACHE:-${WORKTREES_STAGING_CACHE:-$HOME/.cache/riverpup/staging}}"
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "✗ $*"; exit 1; }
@@ -101,7 +104,7 @@ node_bin_dir() {
     v="$(node --version 2>/dev/null || true)"
     case "$v" in "v$want"|"v$want".*) best="$(dirname "$(command -v node)")" ;; esac
   fi
-  [ -n "$best" ] || die "no node $want (the place's .nvmrc): install it with \`nvm install $want\`"
+  [ -n "$best" ] || die "no node $want (the lane's .nvmrc): install it with \`nvm install $want\`"
   printf '%s\n' "$best"
 }
 
@@ -109,17 +112,17 @@ node_bin_dir() {
 update() {
   local fetch_ok=1 branch_now old new built=""
   if [ -z "$PLACE" ]; then
-    say "→ no place has '$BRANCH' checked out: creating one"
-    ( cd "$REPO" && worktrees new "$BRANCH" --no-tmux --no-install --no-attach ) >&2 \
-      || die "worktrees new $BRANCH failed (above)"
+    say "→ no lane has '$BRANCH' checked out: creating one"
+    ( cd "$REPO" && riverpup new "$BRANCH" --no-tmux --no-install --no-attach ) >&2 \
+      || die "riverpup new $BRANCH failed (above)"
     PLACE="$(place_of)"
-    [ -n "$PLACE" ] || die "worktrees new succeeded but no worktree has '$BRANCH' checked out"
+    [ -n "$PLACE" ] || die "riverpup new succeeded but no worktree has '$BRANCH' checked out"
   fi
-  [ "$PLACE" != "$REPO" ] || die "'$BRANCH' is checked out in the main checkout ($REPO); this script only follows a branch in its own place"
+  [ "$PLACE" != "$REPO" ] || die "'$BRANCH' is checked out in the main checkout ($REPO); this script only follows a branch in its own lane"
   say "→ $BRANCH in $PLACE"
 
   branch_now="$(g "$PLACE" symbolic-ref --quiet --short HEAD || true)"
-  [ "$branch_now" = "$BRANCH" ] || die "the place is on '${branch_now:-a detached HEAD}', not '$BRANCH'"
+  [ "$branch_now" = "$BRANCH" ] || die "the lane is on '${branch_now:-a detached HEAD}', not '$BRANCH'"
 
   if ! g "$PLACE" fetch --quiet origin; then
     [ "$MODE" = app ] || die "git fetch origin failed"
@@ -130,7 +133,7 @@ update() {
   local dirty
   dirty="$(g "$PLACE" status --porcelain --untracked-files=normal)"
   if [ -n "$dirty" ]; then
-    say "✗ the place has local changes, so it will not be updated:"
+    say "✗ the lane has local changes, so it will not be updated:"
     printf '%s\n' "$dirty" | head -20 | sed 's/^/    /' >&2
     die "commit, move or discard them in $PLACE (it follows origin/$BRANCH and holds no work of its own)"
   fi
@@ -140,9 +143,9 @@ update() {
     g "$PLACE" rev-parse --verify --quiet "refs/remotes/origin/$BRANCH" >/dev/null \
       || die "origin has no branch '$BRANCH'"
     if ! g "$PLACE" -c advice.diverging=false merge --ff-only --quiet "origin/$BRANCH" >&2; then
-      say "✗ cannot fast-forward to origin/$BRANCH: the place has commits origin does not:"
+      say "✗ cannot fast-forward to origin/$BRANCH: the lane has commits origin does not:"
       g "$PLACE" log --oneline "origin/$BRANCH..HEAD" | head -20 | sed 's/^/    /' >&2
-      die "push or drop them; this place only follows origin/$BRANCH"
+      die "push or drop them; this lane only follows origin/$BRANCH"
     fi
   fi
   new="$(g "$PLACE" rev-parse HEAD)"
@@ -156,7 +159,7 @@ update() {
   # Build what has not been built: a commit, not "HEAD moved", so a build that
   # failed last tick is tried again on the next one.
   if [ -f "$BUILT" ]; then built="$(cat "$BUILT")"; fi
-  if [ "$FORCE_BUILD" = 0 ] && [ "$built" = "$PLACE $new" ] && [ -x "$PLACE/target/release/worktrees" ] \
+  if [ "$FORCE_BUILD" = 0 ] && [ "$built" = "$PLACE $new" ] && [ -x "$PLACE/target/release/riverpup" ] \
      && [ -d "$PLACE/app/node_modules" ]; then
     say "  built already"
     return 0
@@ -171,7 +174,7 @@ update() {
   ( cd "$PLACE/app" && PATH="$nb:$PATH" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
       corepack pnpm install --frozen-lockfile ) >&2 || die "pnpm install failed (above)"
   say "→ cargo build --release -p worktrees-cli (slot gate)"
-  ( cd "$PLACE" && worktrees run --slot gate -- cargo build --release -p worktrees-cli ) >&2 \
+  ( cd "$PLACE" && riverpup run --slot gate -- cargo build --release -p worktrees-cli ) >&2 \
     || die "the build failed (above); the next update tries again"
   printf '%s %s\n' "$PLACE" "$new" > "$BUILT"
   say "  built $(g "$PLACE" rev-parse --short "$new")"
@@ -182,13 +185,13 @@ xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/
 
 watch() {
   [ "$(uname -s)" = Darwin ] || die "--watch is macOS only (launchd); not on Linux: run \`$0 --update\` from cron or a systemd timer yourself"
-  command -v worktrees >/dev/null 2>&1 || die "worktrees is not on PATH, and the agent runs it"
+  command -v riverpup >/dev/null 2>&1 || die "riverpup is not on PATH, and the agent runs it"
   local plist="$HOME/Library/LaunchAgents/$LABEL.plist" self env_xml="" k v
   self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   mkdir -p "$CACHE" "$HOME/Library/LaunchAgents"
   # launchd gives an agent a bare PATH (no cargo, no homebrew, no tmux): hand
   # it the one this was installed from, and the config dir if one is set.
-  for k in PATH XDG_CONFIG_HOME NVM_DIR CARGO_HOME RUSTUP_HOME WORKTREES_STAGING_CACHE; do
+  for k in PATH XDG_CONFIG_HOME NVM_DIR CARGO_HOME RUSTUP_HOME RIVERPUP_STAGING_CACHE WORKTREES_STAGING_CACHE; do
     v="$(eval "printf '%s' \"\${$k:-}\"")"
     if [ -n "$v" ]; then
       env_xml="$env_xml    <key>$k</key><string>$(xml "$v")</string>
@@ -222,6 +225,7 @@ $env_xml  </dict>
 </plist>
 EOF
   plutil -lint "$plist" >/dev/null || die "the generated plist does not parse: $plist"
+  unwatch_old
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$plist" || die "launchctl bootstrap failed for $plist"
   say "✓ $LABEL runs \`staging.sh --update\` for '$BRANCH' now and every 10 minutes"
@@ -239,6 +243,20 @@ unwatch() {
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$plist"
   say "✓ $LABEL removed (its log stays: $LOG)"
+  unwatch_old
+}
+
+# The same branch's agent under the label it had before Riverpup: it runs
+# `worktrees`, a program Riverpup does not use. Its log under
+# ~/.cache/worktrees/staging stays.
+unwatch_old() {
+  local old="$OLD_LABEL_BASE${LABEL#"$LABEL_BASE"}" plist
+  plist="$HOME/Library/LaunchAgents/$old.plist"
+  if [ -e "$plist" ] || launchctl print "gui/$(id -u)/$old" >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/$old" 2>/dev/null || true
+    rm -f "$plist"
+    say "✓ $old removed (the agent's label before Riverpup)"
+  fi
 }
 
 main() {
@@ -263,7 +281,7 @@ main() {
   BRANCH="${BRANCH#origin/}"
 
   # The repository: --repo, else the one this script sits in. Its MAIN
-  # checkout, found through the common dir, so a copy run from any place works.
+  # checkout, found through the common dir, so a copy run from any lane works.
   local start common
   start="${REPO:-$(cd "$(dirname "$0")" && pwd)}"
   [ -d "$start" ] || die "no such directory: $start"
@@ -290,7 +308,7 @@ main() {
 
   PLACE="$(place_of)"
   if [ "$MODE" = clean ]; then
-    [ -n "$PLACE" ] || die "no place has '$BRANCH' checked out: nothing to clean"
+    [ -n "$PLACE" ] || die "no lane has '$BRANCH' checked out: nothing to clean"
     exec "$PLACE/app/scripts/sandbox.sh" --clean
   fi
 

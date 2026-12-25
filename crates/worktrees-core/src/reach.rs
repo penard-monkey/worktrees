@@ -3,7 +3,7 @@
 //! §3, §5).
 //!
 //! **Off unless the user turns it on** (decided 2026-10-01). The level is the
-//! user-tier `cross_project` key (`~/.config/worktrees/config.toml`): `off`
+//! user-tier `cross_project` key (`~/.config/riverpup/config.toml`): `off`
 //! (the default), `read`, or `full`. A repo cannot set it — the key is in
 //! `projcfg`'s `USER_ONLY_KEYS`. A profile can NARROW it, never widen it: its
 //! launch passes `worktrees mcp --cross-project <level>`, and the effective
@@ -53,7 +53,7 @@ pub const KEY: &str = "cross_project";
 
 /// Where a user turns reach on — said in every refusal that is "it is off".
 pub const HOW_TO_ENABLE: &str =
-    "cross-project reach is off; the user turns it on with `cross_project = \"read\"` in ~/.config/worktrees/config.toml";
+    "cross-project reach is off; the user turns it on with `cross_project = \"read\"` in ~/.config/riverpup/config.toml";
 
 /// The user's own setting. An unknown value is `off`: a typo must never be
 /// read as consent.
@@ -65,7 +65,7 @@ pub fn level_from(raw: Option<&str>) -> Level {
     raw.and_then(Level::parse).unwrap_or(Level::Off)
 }
 
-/// Set the user's `cross_project` in `~/.config/worktrees/config.toml` — the
+/// Set the user's `cross_project` in `~/.config/riverpup/config.toml` — the
 /// user's act only (Settings, by hand). Edits the one top-level line in place,
 /// or adds it above the first `[table]`, leaving everything else byte for byte;
 /// refuses rather than guess on a layout it cannot edit safely. Sessions read
@@ -162,7 +162,7 @@ impl Reach {
                 "this session's profile turns cross-project reach off".to_string()
             })
         } else if me.is_none() {
-            Some("this repository is not a registered project, so it has no cross-project name (`worktrees projects add`)".to_string())
+            Some("this repository is not a registered project, so it has no cross-project name (`riverpup projects add`)".to_string())
         } else if me.as_ref().is_some_and(|m| m.private) {
             Some(format!("this project ('{}') is private, so it reaches no other project", me.as_ref().unwrap().name))
         } else {
@@ -215,7 +215,7 @@ impl Reach {
             return Ok(Addr::Local(slug.to_string()));
         }
         if let Some(why) = &self.why_off {
-            return Err(format!("{raw} names a place in another project, but {why}"));
+            return Err(format!("{raw} names a lane in another project, but {why}"));
         }
         self.other_project_in(registry, name).map(|entry| Addr::Foreign { entry, slug: slug.to_string() })
     }
@@ -235,14 +235,14 @@ impl Reach {
         let hits: Vec<&Entry> = registry.projects.iter().filter(|e| e.name == name).collect();
         match hits.as_slice() {
             [] => Err(format!("no registered project is named '{name}' (list_projects lists them)")),
-            [e] if e.private => Err(format!("'{name}' is private; its places cannot be reached from other projects")),
+            [e] if e.private => Err(format!("'{name}' is private; its lanes cannot be reached from other projects")),
             [e] => Ok((*e).clone()),
             // Names are unique by construction; two means a hand-edited file.
             // Names only, never roots: one of them may be private, and an
             // error is not an exception to §3.4.
             many => Err(format!(
                 "'{name}' is ambiguous: {} registered projects carry it. The user renames one with \
-                 `worktrees projects rename`.",
+                 `riverpup projects rename`.",
                 many.len()
             )),
         }
@@ -279,10 +279,10 @@ pub fn plan_drop(reg: &Registry, level: Level, from_root: &str, slug: &str, into
         return Err("cross-project reach is off — turn it on in Settings → Agent policy".into());
     }
     let Some(from) = from else {
-        return Err("that place's project is not registered, so it has no name to address it by".into());
+        return Err("that lane's project is not registered, so it has no name to address it by".into());
     };
     if from.private {
-        return Err(format!("'{}' is private; its places cannot be referenced from other projects", from.name));
+        return Err(format!("'{}' is private; its lanes cannot be referenced from other projects", from.name));
     }
     match reg.by_root(into_root) {
         None => Err("this session's project is not registered, so it reaches no other project".into()),
@@ -323,7 +323,7 @@ pub fn target(here: &crate::project::Project, reach: &Reach, registry: &Registry
             if places.iter().any(|p| p.slug == s) {
                 Ok(Target::Local(s))
             } else {
-                Err(format!("no such place: {s}"))
+                Err(format!("no such lane: {s}"))
             }
         }
         Addr::Foreign { entry, slug } => {
@@ -332,7 +332,7 @@ pub fn target(here: &crate::project::Project, reach: &Reach, registry: &Registry
                 .place_index()
                 .into_iter()
                 .find(|p| p.slug == slug)
-                .ok_or_else(|| format!("no such place: {}:{slug}", entry.name))?;
+                .ok_or_else(|| format!("no such lane: {}:{slug}", entry.name))?;
             // The hub-copy refusal is per TARGET (§5.4); a read is still
             // allowed there, exactly as it is locally.
             Ok(Target::Foreign { project, name: entry.name, place })
@@ -358,7 +358,7 @@ pub fn foreign_project(here_root: &str, reach: &Reach, registry: &Registry, name
     if project.main_root != entry.root {
         return Err(format!(
             "{}: the registered directory is no longer a repository's main checkout \
-             (`worktrees projects` lists it; the user can re-add or remove it)",
+             (`riverpup projects` lists it; the user can re-add or remove it)",
             entry.name
         ));
     }
@@ -370,7 +370,7 @@ pub fn foreign_project(here_root: &str, reach: &Reach, registry: &Registry, name
 pub fn consent_now(here_root: &str, registry: &Registry, entry: &Entry) -> Result<(), String> {
     match registry.by_root(&entry.root) {
         None => return Err(format!("'{}' is no longer a registered project", entry.name)),
-        Some(e) if e.private => return Err(format!("'{}' is private; its places cannot be reached from other projects", entry.name)),
+        Some(e) if e.private => return Err(format!("'{}' is private; its lanes cannot be reached from other projects", entry.name)),
         Some(_) => {}
     }
     match registry.by_root(here_root) {
@@ -428,11 +428,11 @@ mod tests {
         set_user_level_at(&p, Level::Full).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "ai_cmd = \"x\"\ncross_project = \"full\"\n[trust]\npi = []\n");
         // A comment block introducing the first table stays with it.
-        std::fs::write(&p, "ai_cmd = \"x\"\n\n# repos allowed to load pi resources\n# (see worktrees trust)\n[trust]\npi = []\n").unwrap();
+        std::fs::write(&p, "ai_cmd = \"x\"\n\n# repos allowed to load pi resources\n# (see riverpup trust)\n[trust]\npi = []\n").unwrap();
         set_user_level_at(&p, Level::Read).unwrap();
         assert_eq!(
             std::fs::read_to_string(&p).unwrap(),
-            "ai_cmd = \"x\"\n\ncross_project = \"read\"\n# repos allowed to load pi resources\n# (see worktrees trust)\n[trust]\npi = []\n"
+            "ai_cmd = \"x\"\n\ncross_project = \"read\"\n# repos allowed to load pi resources\n# (see riverpup trust)\n[trust]\npi = []\n"
         );
         // A broken file is refused, never rewritten.
         std::fs::write(&p, "this is = = not toml\n").unwrap();
@@ -446,11 +446,11 @@ mod tests {
         let g = reg();
         assert_eq!(plan_drop(&g, Level::Off, "/w/alpha", "lane", "/w/alpha", "claude").unwrap(), Drop::Token);
         // Same project into Codex/pi: an address, and no reach needed.
-        assert_eq!(plan_drop(&g, Level::Off, "/w/alpha", "lane", "/w/alpha", "codex").unwrap(), Drop::Address("place alpha:lane".into()));
-        assert_eq!(plan_drop(&g, Level::Off, "/w/elsewhere", "lane", "/w/elsewhere", "pi").unwrap(), Drop::Address("place lane".into()));
+        assert_eq!(plan_drop(&g, Level::Off, "/w/alpha", "lane", "/w/alpha", "codex").unwrap(), Drop::Address("lane alpha:lane".into()));
+        assert_eq!(plan_drop(&g, Level::Off, "/w/elsewhere", "lane", "/w/elsewhere", "pi").unwrap(), Drop::Address("lane lane".into()));
         // Across projects: an address, into any harness, with reach on.
         for h in ["claude", "codex", "pi"] {
-            assert_eq!(plan_drop(&g, Level::Read, "/w/beta", "lane", "/w/alpha", h).unwrap(), Drop::Address("place beta:lane".into()), "{h}");
+            assert_eq!(plan_drop(&g, Level::Read, "/w/beta", "lane", "/w/alpha", h).unwrap(), Drop::Address("lane beta:lane".into()), "{h}");
         }
         let refuse = |lvl, from, into| plan_drop(&g, lvl, from, "lane", into, "claude").unwrap_err();
         assert!(refuse(Level::Off, "/w/beta", "/w/alpha").contains("Settings"));

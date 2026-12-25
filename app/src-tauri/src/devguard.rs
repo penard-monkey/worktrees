@@ -35,7 +35,7 @@ use serde::Serialize;
 /// The one override: a developer who means to run an unbundled build as the
 /// real app (the real identifier, the default tmux server) sets this to `1`.
 /// It is logged at startup and named in the window's DEV marker.
-pub const ALLOW_REAL: &str = "WORKTREES_DEV_ALLOW_REAL";
+pub const ALLOW_REAL: &str = "RIVERPUP_DEV_ALLOW_REAL";
 
 /// What the process can see about itself, gathered once by `Facts::current`.
 #[derive(Debug, Clone)]
@@ -67,7 +67,7 @@ impl Facts {
             std::env::current_exe().unwrap_or_default(),
             cfg!(debug_assertions),
             unsafe { libc::getuid() },
-            |k| std::env::var_os(k),
+            |k| worktrees_core::envname::var_os(k),
         )
     }
 
@@ -160,8 +160,8 @@ fn is_default_tmpdir(tmpdir: Option<&Path>) -> bool {
 /// True when `exe` is the app inside an installed bundle:
 /// - macOS: `<x>.app/Contents/MacOS/<exe>` (the updater's relaunch spawns that
 ///   same path directly);
-/// - Linux: the .deb's `/usr/bin/worktrees-app`, or an AppImage's
-///   `$APPDIR/usr/bin/worktrees-app`.
+/// - Linux: the .deb's `/usr/bin/riverpup-app`, or an AppImage's
+///   `$APPDIR/usr/bin/riverpup-app`.
 ///
 /// Where, not how it was built, except that a debug build never counts. Both
 /// paths are compared RESOLVED: Linux's `current_exe()` is `/proc/self/exe`,
@@ -176,7 +176,7 @@ pub fn is_installed_bundle(exe: &Path, appdir: Option<&Path>, debug: bool) -> bo
     let resolved = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
     if cfg!(target_os = "macos") {
         // Either spelling: a link TO the executable resolves into its bundle,
-        // and a `worktrees.app` that is itself a link to a folder not named
+        // and a `Riverpup.app` that is itself a link to a folder not named
         // `*.app` has the shape only as written.
         is_mac_bundle(exe) || is_mac_bundle(&resolved)
     } else {
@@ -196,18 +196,18 @@ fn is_linux_install(exe: &Path, appdir: Option<&Path>) -> bool {
 }
 
 /// WHICH Linux install `exe` is, by the same rule as [`is_installed_bundle`]:
-/// `"deb"` for `/usr/bin/worktrees-app`, `"appimage"` for
-/// `$APPDIR/usr/bin/worktrees-app`, `None` for anything else. `exe` is
+/// `"deb"` for `/usr/bin/riverpup-app`, `"appimage"` for
+/// `$APPDIR/usr/bin/riverpup-app`, `None` for anything else. `exe` is
 /// already resolved; `appdir` is resolved here. Settings → Updates reads it
 /// (`app_build`), because tauri's `bundle_type()` is `None` on a binary the
 /// bundler did not patch.
 pub fn linux_install(exe: &Path, appdir: Option<&Path>) -> Option<&'static str> {
-    if exe == Path::new("/usr/bin/worktrees-app") {
+    if exe == Path::new("/usr/bin/riverpup-app") {
         return Some("deb");
     }
     appdir
         .filter(|d| {
-            d.is_absolute() && exe == d.canonicalize().unwrap_or_else(|_| d.to_path_buf()).join("usr/bin/worktrees-app")
+            d.is_absolute() && exe == d.canonicalize().unwrap_or_else(|_| d.to_path_buf()).join("usr/bin/riverpup-app")
         })
         .map(|_| "appimage")
 }
@@ -239,6 +239,10 @@ pub fn decide(f: &Facts, real_ident: &str, version: &str) -> Verdict {
     let mut why = Vec::new();
     if f.ident == real_ident {
         why.push(format!("it uses the real app's identifier, {real_ident} (its settings, its log, its engine)"));
+    } else if f.ident == worktrees_api::hostenv::LEGACY_APP_IDENT {
+        // The identifier before Riverpup's names the real dir, or a link to it
+        // once a release has moved it (`hostenv::adopt_legacy_config_dir`).
+        why.push(format!("it uses the real app's earlier identifier, {} (its settings, its log, its engine)", f.ident));
     }
     let socket = f.tmux_socket();
     if let Some(t) = &f.tmux {
@@ -270,7 +274,7 @@ pub fn decide(f: &Facts, real_ident: &str, version: &str) -> Verdict {
 /// The refusal, as the dialog and the log say it.
 pub fn refusal_text(exe: &Path, why: &[String]) -> String {
     format!(
-        "This build of worktrees ({}) is not an installed release, and it would run as your real app:\n\n{}\n\nIt stopped before reaching any engine or tmux session.\n\nTo test a build, run app/scripts/sandbox.sh --app: it gives the app its own identifier and its own tmux server. To run this build as your real app on purpose, start it with {ALLOW_REAL}=1.",
+        "This build of Riverpup ({}) is not an installed release, and it would run as your real app:\n\n{}\n\nIt stopped before reaching any engine or tmux session.\n\nTo test a build, run app/scripts/sandbox.sh --app: it gives the app its own identifier and its own tmux server. To run this build as your real app on purpose, start it with {ALLOW_REAL}=1.",
         exe.display(),
         why.iter().map(|w| format!("• {w}")).collect::<Vec<_>>().join("\n"),
     )
@@ -294,15 +298,15 @@ mod tests {
     use super::*;
     use std::ffi::{OsStr, OsString};
 
-    const REAL: &str = "net.casadelvalle.worktrees";
-    const SBX: &str = "net.casadelvalle.worktrees.sbx";
+    const REAL: &str = worktrees_api::hostenv::APP_IDENT;
+    const SBX: &str = "com.riverpup.desktop.sbx";
     const PRIVATE: &str = "/tmp/wt-sbx-501/branch";
 
     fn bundle_exe() -> &'static str {
         if cfg!(target_os = "macos") {
-            "/Applications/worktrees.app/Contents/MacOS/app"
+            "/Applications/Riverpup.app/Contents/MacOS/app"
         } else {
-            "/usr/bin/worktrees-app"
+            "/usr/bin/riverpup-app"
         }
     }
 
@@ -381,27 +385,27 @@ mod tests {
     fn an_installed_bundle_is_told_by_where_it_is() {
         if cfg!(target_os = "macos") {
             for p in [
-                "/Applications/worktrees.app/Contents/MacOS/app",
-                "/Users/x/Applications/worktrees.app/Contents/MacOS/app",
+                "/Applications/Riverpup.app/Contents/MacOS/app",
+                "/Users/x/Applications/Riverpup.app/Contents/MacOS/app",
             ] {
                 assert!(is_installed_bundle(Path::new(p), None, false), "{p}");
                 assert!(!is_installed_bundle(Path::new(p), None, true), "a debug build in a bundle: {p}");
             }
         } else {
-            assert!(is_installed_bundle(Path::new("/usr/bin/worktrees-app"), None, false));
+            assert!(is_installed_bundle(Path::new("/usr/bin/riverpup-app"), None, false));
         }
         let mount = Path::new("/tmp/.mount_worktrAbC");
-        assert!(is_linux_install(&mount.join("usr/bin/worktrees-app"), Some(mount)));
-        assert!(!is_linux_install(&mount.join("usr/bin/worktrees-app"), None));
-        assert!(!is_linux_install(&mount.join("usr/bin/worktrees-app"), Some(Path::new("/elsewhere"))));
-        assert_eq!(linux_install(Path::new("/usr/bin/worktrees-app"), None), Some("deb"));
-        assert_eq!(linux_install(&mount.join("usr/bin/worktrees-app"), Some(mount)), Some("appimage"));
-        assert_eq!(linux_install(Path::new("/usr/local/bin/worktrees-app"), Some(mount)), None);
+        assert!(is_linux_install(&mount.join("usr/bin/riverpup-app"), Some(mount)));
+        assert!(!is_linux_install(&mount.join("usr/bin/riverpup-app"), None));
+        assert!(!is_linux_install(&mount.join("usr/bin/riverpup-app"), Some(Path::new("/elsewhere"))));
+        assert_eq!(linux_install(Path::new("/usr/bin/riverpup-app"), None), Some("deb"));
+        assert_eq!(linux_install(&mount.join("usr/bin/riverpup-app"), Some(mount)), Some("appimage"));
+        assert_eq!(linux_install(Path::new("/usr/local/bin/riverpup-app"), Some(mount)), None);
         for p in [
             "/repo/target/debug/app",
             "/repo/target/release/app",
             "/repo/.worktrees/x/target/debug/app",
-            "/repo/target/release/worktrees-app",
+            "/repo/target/release/riverpup-app",
             "/Contents/MacOS/app",
             "/x/Contents/MacOS/app",
         ] {
@@ -416,9 +420,9 @@ mod tests {
         let d = scratch("appdir");
         let real = d.join("real/.mount_worktrX");
         std::fs::create_dir_all(real.join("usr/bin")).unwrap();
-        std::fs::write(real.join("usr/bin/worktrees-app"), "").unwrap();
+        std::fs::write(real.join("usr/bin/riverpup-app"), "").unwrap();
         std::os::unix::fs::symlink(d.join("real"), d.join("linked")).unwrap();
-        let exe = real.join("usr/bin/worktrees-app");
+        let exe = real.join("usr/bin/riverpup-app");
         assert!(is_linux_install(&exe, Some(&d.join("linked/.mount_worktrX"))));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -427,7 +431,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn a_bundle_started_through_a_link_is_still_installed() {
         let d = scratch("maclink");
-        let exe = d.join("worktrees.app/Contents/MacOS/app");
+        let exe = d.join("Riverpup.app/Contents/MacOS/app");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, "").unwrap();
         std::os::unix::fs::symlink(&exe, d.join("wt-app")).unwrap();
@@ -441,8 +445,8 @@ mod tests {
         let d = scratch("appislink");
         std::fs::create_dir_all(d.join("store/Contents/MacOS")).unwrap();
         std::fs::write(d.join("store/Contents/MacOS/app"), "").unwrap();
-        std::os::unix::fs::symlink(d.join("store"), d.join("worktrees.app")).unwrap();
-        assert!(is_installed_bundle(&d.join("worktrees.app/Contents/MacOS/app"), None, false));
+        std::os::unix::fs::symlink(d.join("store"), d.join("Riverpup.app")).unwrap();
+        assert!(is_installed_bundle(&d.join("Riverpup.app/Contents/MacOS/app"), None, false));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -474,6 +478,10 @@ mod tests {
         // The real identifier on a private server: the real settings and engine.
         let f = facts("/repo/target/debug/app", REAL, Some(PRIVATE));
         assert!(matches!(decide(&f, REAL, "1"), Verdict::Refuse(w) if w.len() == 1 && w[0].contains(REAL)));
+        // So is the identifier before Riverpup's, which leads to the same dir.
+        let old = worktrees_api::hostenv::LEGACY_APP_IDENT;
+        let f = facts("/repo/target/debug/app", old, Some(PRIVATE));
+        assert!(matches!(decide(&f, REAL, "1"), Verdict::Refuse(w) if w.len() == 1 && w[0].contains(old)));
     }
 
     #[test]
@@ -541,6 +549,6 @@ mod tests {
     #[test]
     fn the_refusal_names_both_ways_out() {
         let t = refusal_text(Path::new("/r/target/debug/app"), &["x".into()]);
-        assert!(t.contains("sandbox.sh --app") && t.contains("WORKTREES_DEV_ALLOW_REAL=1") && t.contains("/r/target/debug/app"), "{t}");
+        assert!(t.contains("sandbox.sh --app") && t.contains("RIVERPUP_DEV_ALLOW_REAL=1") && t.contains("/r/target/debug/app"), "{t}");
     }
 }

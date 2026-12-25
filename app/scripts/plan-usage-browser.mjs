@@ -37,7 +37,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
   'strip shows every provider window in stable order');
  assert(layout.labels.every(l=>l.width>0)); assert(layout.bars.every(w=>w===40)); assert(layout.button>=layout.inner); assert(layout.reached);
  results.push({engine,layout});
- for (const theme of ['tokyo-night','tokyo-day','catppuccin-mocha','catppuccin-latte','nord','gruvbox-dark','hecaton','hecaton-light']) {
+ for (const theme of ['tokyo-night','tokyo-day','catppuccin-mocha','catppuccin-latte','nord','gruvbox-dark','hecaton','hecaton-light','riverpup-dark','riverpup-light']) {
   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
   const contrast=await page.evaluate(()=>{
    function rgba(s) {
@@ -125,7 +125,7 @@ for (const [engine, type] of Object.entries({chromium, webkit})) {
  assert.equal((await meter.innerText()).trim(),'Usage ▾');
  await meter.click();
  assert.equal(await page.locator('[data-provider="codex"]').count(),0);
- assert.equal(await page.locator('[data-testid="usage-empty"]').innerText(),'No agent chosen under Settings → Agents → Plan usage is installed.');
+ assert.equal(await page.locator('[data-testid="usage-empty"]').innerText(),'No agent chosen under Settings → Agents → Usage is installed.');
  results.push({engine,missingCliOnly:'generic trigger and one line naming no provider'});
  await page.goto(baseURL+'/?codexUsage=ready');
  // `goto` resolves at `load`, which does NOT wait for main.tsx's `import("./App")`.
@@ -211,10 +211,10 @@ for(const [engine,type] of Object.entries({chromium,webkit})) {
  // Settings checkboxes actually save explicit false (not just injected fixtures).
  await page.setViewportSize({width:1280,height:800});await page.keyboard.press('Escape');
  await page.keyboard.press('Meta+,');
- // Agents → Plan usage, at Advanced (settings-reorg §3); a fresh blob opens in Beginner.
+ // Agents → Usage, at Advanced (settings-reorg §3); a fresh blob opens in Beginner.
  await page.locator('[data-testid=settings-mode] [data-mode=advanced]').click();
  await page.locator('.settings-cat[data-cat=agents]').click();
- const checkbox=page.getByLabel('Codex plan usage',{exact:true});
+ const checkbox=page.getByLabel('Codex usage',{exact:true});
  await checkbox.waitFor();await checkbox.uncheck();await page.waitForTimeout(500);
  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('wt-mock-ui-state')));
  assert.equal(saved.usage_codex,false);results.push({engine,checkboxPersistsFalse:true});

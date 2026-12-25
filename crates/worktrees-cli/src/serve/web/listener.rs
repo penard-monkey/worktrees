@@ -136,7 +136,7 @@ pub fn respond(status: StatusCode, ctype: &str, body: impl Into<Bytes>) -> Respo
 use hyper::header::HeaderName;
 
 fn refused(why: &'static str) -> Response<Body> {
-    let mut r = respond(StatusCode::FORBIDDEN, "text/plain; charset=utf-8", format!("worktrees: refused ({why})\n"));
+    let mut r = respond(StatusCode::FORBIDDEN, "text/plain; charset=utf-8", format!("riverpup: refused ({why})\n"));
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
@@ -215,7 +215,7 @@ async fn route(mut req: Request<Incoming>, access: Arc<WebAccess>) -> Response<B
 /// A file of the web root, or `index.html` for a path with no extension.
 pub fn static_file(root: Option<&Path>, path: &str) -> Response<Body> {
     let Some(root) = root else {
-        return respond(StatusCode::SERVICE_UNAVAILABLE, "text/plain; charset=utf-8", "worktrees: this serve has no web frontend (start it with --web-root or WORKTREES_WEB_ROOT)\n");
+        return respond(StatusCode::SERVICE_UNAVAILABLE, "text/plain; charset=utf-8", "riverpup: this serve has no web frontend (start it with --web-root or RIVERPUP_WEB_ROOT)\n");
     };
     let Some(rel) = safe_rel(path) else { return refused("path") };
     let rel = if rel.as_os_str().is_empty() || rel.extension().is_none() { PathBuf::from("index.html") } else { rel };

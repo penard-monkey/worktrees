@@ -30,7 +30,7 @@ export function agentSetupLabel(state: string | null): string {
     absent: "Not connected",
     stale: "Needs repair",
     foreign: "Name in use",
-    "cli-missing": "Worktrees CLI missing",
+    "cli-missing": "No riverpup CLI",
     disabled: "Disabled in pi",
     unreadable: "Config unreadable",
     "pi-missing": "pi not installed",
@@ -40,7 +40,7 @@ export function agentSetupLabel(state: string | null): string {
     "kimi-mutations": "Connected",
     "kimi-read-only": "Connected (read only)",
     "kimi-off": "Not connected",
-    "kimi-cli-missing": "Worktrees CLI missing",
+    "kimi-cli-missing": "No riverpup CLI",
     "kimi-kimi-missing": "kimi not installed",
   } as Record<string, string>)[state] ?? state;
 }
@@ -51,8 +51,8 @@ export function agentSetupLabel(state: string | null): string {
  *  `--model` (core harness.rs reads `config::default_model` for pi and kimi
  *  only). */
 function cliLine(h: Harness): string {
-  if (h === "pi" || h === "kimi") return `From a terminal, worktrees reads [model] ${h} in config.toml instead.`;
-  return `From a terminal, worktrees passes no model unless you give --model, so ${HARNESS_LABEL[h]} uses its own default.`;
+  if (h === "pi" || h === "kimi") return `From a terminal, Riverpup reads [model] ${h} in config.toml instead.`;
+  return `From a terminal, Riverpup passes no model unless you give --model, so ${HARNESS_LABEL[h]} uses its own default.`;
 }
 
 /** Module scope: one picker row, fed by its own catalog read. */
@@ -161,7 +161,7 @@ export function AgentsPage() {
             </button>
           ))}
         </div>
-        <div className="hint">Preselected for new worktrees when more than one agent is installed. Entering a place keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
+        <div className="hint">Preselected for new lanes when more than one agent is installed. Entering a lane keeps its running agent; this default applies when none is running. Switching agents closes the current session first.</div>
       </section>
     </Sec>
 
@@ -169,7 +169,7 @@ export function AgentsPage() {
       <section className="setting">
         <label>Default model</label>
         <div className="model-rows">{shown.map((h) => <ModelRow key={h} harness={h} />)}</div>
-        <div className="hint">Preselected in New worktree and Switch agent. The CLI's default leaves the choice to the agent. pi always needs one, or it asks each time.</div>
+        <div className="hint">Preselected in New lane and Switch agent. The CLI's default leaves the choice to the agent. pi always needs one, or it asks each time.</div>
       </section>
     </Sec>
 
@@ -194,7 +194,7 @@ export function AgentsPage() {
           Show a Chat | Terminal switch on each agent (preview)
         </label>
         <div className="hint">
-          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each place
+          Chat is the default for Claude, Codex and Kimi; pi opens on Terminal. Each lane
           remembers your choice. Chat shows recent turns, waiting prompts, and a message box.
           Terminal is one click away for tool output, diffs, and slash commands.
         </div>
@@ -207,25 +207,25 @@ export function AgentsPage() {
 
     <Sec id="wake-main">
       <section className="setting">
-        <label>Wake (main) for lanes</label>
+        <label>Wake (main) for workers</label>
         <label className="tier-toggle setting-check">
           <input type="checkbox" checked={settings.wake_main} data-testid="setting-wake-main"
             onChange={(e) => onChange({ wake_main: e.currentTarget.checked })} />
-          Tell an idle Claude in (main) when a lane has news
+          Tell an idle Claude in (main) when a worker has news
         </label>
         <div className="hint">
-          When a lane reports to (main), or a Codex, pi or Kimi lane stops without reporting,
-          worktrees types one line into (main)'s Claude once it is idle: how many messages and
-          from whom, and which lanes stopped. It never includes a message's words. Claude lanes
-          already tell (main) themselves. This works only while worktrees is running on this
-          computer, in the app or as <code>worktrees serve</code>.
+          When a worker reports to (main), or a Codex, pi or Kimi worker stops without reporting,
+          Riverpup sends one line to (main)'s Claude once it is idle. It lists the message count,
+          who sent them and which workers stopped. It never includes a message's words. Claude workers
+          already tell (main) themselves. This works only while Riverpup is running on this
+          computer, in the app or as <code>riverpup serve</code>.
         </div>
       </section>
     </Sec>
 
     <Sec id="connections">
       <section className="setting">
-        <label>Worktrees tools for agents</label>
+        <label>Riverpup tools for agents</label>
         <div className="hint">Every agent can be connected at the same time. Their setup is independent of the default agent.</div>
         <div className="conn-rows" data-testid="agent-connections">
           {shown.map((h) => (
@@ -241,14 +241,14 @@ export function AgentsPage() {
 
     <Sec id="plan-usage">
       <section className="setting">
-        <label>Plan usage</label>
+        <label>Usage</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_claude}
-          onChange={(e) => onChange({ usage_claude: e.target.checked })} /> Claude plan usage</label>
+          onChange={(e) => onChange({ usage_claude: e.target.checked })} /> Claude usage</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_codex}
-          onChange={(e) => onChange({ usage_codex: e.target.checked })} /> Codex plan usage{missingHint("codex")}</label>
+          onChange={(e) => onChange({ usage_codex: e.target.checked })} /> Codex usage{missingHint("codex")}</label>
         <label className="usage-setting-toggle"><input type="checkbox" checked={settings.usage_kimi}
-          onChange={(e) => onChange({ usage_kimi: e.target.checked })} /> Kimi plan usage{missingHint("kimi")}</label>
-        <div className="hint">Account limits use your existing CLI sign-ins. Turning a provider off stops its usage checks. Kimi's are read by starting kimi's own local server (<code>kimi web</code>) for one request, at most every two minutes. Where the meter sits is under Layout.</div>
+          onChange={(e) => onChange({ usage_kimi: e.target.checked })} /> Kimi usage{missingHint("kimi")}</label>
+        <div className="hint">Account limits use your existing CLI sign-ins. Turning an agent off stops its usage checks. Kimi's are read by starting kimi's own local server (<code>kimi web</code>) for one request, at most every two minutes. Where the meter sits is under Layout.</div>
       </section>
     </Sec>
 
@@ -264,7 +264,7 @@ export function AgentsPage() {
         <div className="ver-actions">
           <button className="ctrl sm" onClick={revealConfig} disabled={!aiConfig} {...hostOnly("Reveal in Finder")}>Reveal config file</button>
         </div>
-        <div className="hint">The CLI uses this command when you omit --ai, and <code>[model] pi</code> / <code>[model] kimi</code> in the same file for those two. The app uses Default agent and Default model above. Shell env vars (WORKTREES_AI_CMD) don't reach the GUI.</div>
+        <div className="hint">The CLI uses this command when you omit --ai, and <code>[model] pi</code> / <code>[model] kimi</code> in the same file for those two. The app uses Default agent and Default model above. Shell env vars (RIVERPUP_AI_CMD) don't reach the GUI.</div>
       </section>
     </Sec>
   </Page>;

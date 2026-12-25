@@ -136,7 +136,7 @@ export function HostsPanel({ onReport, onFail, manage = true }: { onReport: (m: 
         <div className="hosts-list">
           <div className="hosts-row">
             <span className="hosts-name">This machine</span>
-            <span className="hosts-meta">its own worktrees serve</span>
+            <span className="hosts-meta">its own riverpup serve</span>
             <button className="ctrl sm" disabled={chosen === null} onClick={() => void choose(null)}>
               {chosen === null ? "Driving" : "Drive this machine"}
             </button>
@@ -162,7 +162,7 @@ export function HostsPanel({ onReport, onFail, manage = true }: { onReport: (m: 
               {moving?.id === h.id && (
                 <div className="hosts-move" data-testid="hosts-move-form">
                   <div className="hint">
-                    On {h.name}, <code>worktrees serve remote status</code> shows its address code
+                    On {h.name}, <code>riverpup serve remote status</code> shows its address code
                     (<code>worktrees-addr:v1?…</code>). It is kept only if {h.name} answers there with the key this
                     machine paired with.
                   </div>
@@ -188,7 +188,7 @@ export function HostsPanel({ onReport, onFail, manage = true }: { onReport: (m: 
       {manage && <section className="setting" data-testid="hosts-pair">
         <label>Pair with a host to drive it</label>
         <div className="hint">
-          On the host, open a pairing window (Settings → Remote → Paired devices → Pair a device, or <code>worktrees serve pair</code>) and
+          On the host, open a pairing window (Settings → Remote → Paired devices → Pair a device, or <code>riverpup serve pair</code>) and
           copy the <code>worktrees-pair:v1?…</code> link it shows beside the QR — Universal Clipboard, AirDrop or a password
           manager. Only a private address (a LAN, Tailscale, a cable) is accepted, and it is checked before anything is dialled.
           A link someone sent you to read what they share goes in <b>Join with a link</b> above.

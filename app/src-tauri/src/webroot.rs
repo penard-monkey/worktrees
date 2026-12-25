@@ -5,7 +5,7 @@
 //! tailnet, and serve, a separate process, needs it as files. The app already
 //! carries it: tauri embeds `frontendDist` in the binary. So the app writes
 //! those assets out ONCE per build, into `<config dir>/web-root/<key>/`, and
-//! hands serve that folder as `WORKTREES_WEB_ROOT`, as it hands it the docs
+//! hands serve that folder as `RIVERPUP_WEB_ROOT`, as it hands it the docs
 //! viewer's bundle. Shipping `dist` a second time as a bundle resource would
 //! do the same at twice the size, and a resource glob that matches nothing
 //! fails every local build (`viewer/README`).

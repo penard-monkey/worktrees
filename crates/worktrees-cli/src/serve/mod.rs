@@ -18,7 +18,7 @@
 //! (`audit.jsonl`, which only `conn` writes), `budget` (what an authenticated
 //! client may cost) and `flight` (the reads concurrent callers share).
 
-mod audit;
+pub(crate) mod audit;
 mod budget;
 mod client;
 mod conn;
@@ -58,27 +58,27 @@ use worktrees_api::{host, Ctx};
 use worktrees_core::render::error_line;
 
 pub const USAGE: &str = "\
-usage: worktrees serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
+usage: riverpup serve [--config-dir DIR] [--port N] [--allow-origin ORIGIN]... [--owner app]
 
   --config-dir DIR      the app's config dir (default: the desktop app's own —
-                        ~/Library/Application Support/net.casadelvalle.worktrees
-                        on macOS, $XDG_CONFIG_HOME/net.casadelvalle.worktrees on Linux)
+                        ~/Library/Application Support/com.riverpup.desktop
+                        on macOS, $XDG_CONFIG_HOME/com.riverpup.desktop on Linux)
   --port N              listen on 127.0.0.1:N (default: an ephemeral port)
   --allow-origin ORIGIN also accept this Origin (DEV ONLY; repeatable; a flag,
                         never a config key, so a dev entry cannot ship)
   --web-root DIR        the app's built frontend, served by web access
-                        (`worktrees serve web --help`; else WORKTREES_WEB_ROOT)
+                        (`riverpup serve web --help`; else RIVERPUP_WEB_ROOT)
   --owner app           the desktop app started this serve and stops it when it
                         quits; recorded in serve.json so an app relaunched after
                         a crash adopts it instead of leaving it running unseen
 
 Writes <config-dir>/serve.json ({port, token, pid, version[, owner]}, mode 0600) and
-serves until SIGINT/SIGTERM. Logs to ~/.cache/worktrees/serve.log, and keeps an
+serves until SIGINT/SIGTERM. Logs to ~/.cache/riverpup/serve.log, and keeps an
 audit trail of what reached the socket in <config-dir>/audit.jsonl (mode 0600,
 hash-chained, rotated at 5 MiB, five files kept).
 
-       worktrees serve call | remote | pair …   (clients of a running serve;
-                                                `worktrees serve pair --help`)";
+       riverpup serve call | remote | pair …   (clients of a running serve;
+                                                `riverpup serve pair --help`)";
 
 pub struct Opts {
     pub config_dir: PathBuf,
@@ -89,7 +89,7 @@ pub struct Opts {
     /// never signals it.
     pub owner: Option<String>,
     /// The app's built frontend for the web listener (`web/`); else
-    /// `WORKTREES_WEB_ROOT`.
+    /// `RIVERPUP_WEB_ROOT`.
     pub web_root: Option<PathBuf>,
 }
 
@@ -137,17 +137,29 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
     Ok(Some(o))
 }
 
+/// The config dir to use for `dir`, after moving the one named by the
+/// identifier before Riverpup's (`hostenv::adopt_legacy_config_dir`), so a
+/// serve or a console client started from a terminal finds what the app kept
+/// there. Never in this crate's unit tests, which may name the default dir
+/// under the user's own `HOME`; the binary tests run it under a throwaway one.
+pub(crate) fn adopt_config_dir(dir: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(not(test))]
+    return worktrees_api::hostenv::adopt_legacy_config_dir(dir);
+    #[cfg(test)]
+    dir.to_path_buf()
+}
+
 // ── the log ──────────────────────────────────────────────────────────────────
 
-/// `~/.cache/worktrees/serve.log` — the CLI's cache location (inbox,
+/// `~/.cache/riverpup/serve.log` — the CLI's cache location (inbox,
 /// codex-usage and the plan hook already live there), one file per machine,
 /// single-slot rotation at ~1MB like the app's. The first line of every run
 /// is the `startup v…` line `host::boot` writes, which is what lets a reader
 /// tell WHICH binary wrote a log after an upgrade (AGENTS.md: a long-lived
 /// server outlives the CLI that replaced it on disk).
 fn log_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".cache/worktrees")
+    worktrees_core::userdirs::cache_root()
+        .unwrap_or_else(|| PathBuf::from(".cache").join(worktrees_core::userdirs::NAME))
 }
 
 fn log_file() -> PathBuf {
@@ -362,7 +374,7 @@ pub fn start_in(
 ) -> Result<Running, String> {
     // A serve a TEST starts runs in the test's process with the user's real
     // HOME: refuse its registry writes rather than let them land in their
-    // `~/.config/worktrees/projects.json` (`registry::forbid_real_writes`).
+    // `~/.config/riverpup/projects.json` (`registry::forbid_real_writes`).
     #[cfg(test)]
     worktrees_core::registry::forbid_real_writes();
     let clients = Arc::new(clients.budgeted(budgets));
@@ -483,7 +495,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     if let Some(code) = client::dispatch(args) {
         return code;
     }
-    let opts = match parse_args(args) {
+    let mut opts = match parse_args(args) {
         Ok(Some(o)) => o,
         Ok(None) => {
             println!("{USAGE}");
@@ -498,6 +510,16 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     // The preamble every engine process shares: log sink, panic hook, PATH,
     // locale, core's log, the startup line.
     host::boot(Arc::new(ServeLog));
+    // main moved the user's config and cache folders before anything read
+    // them; this is the log it could not be written to then.
+    for m in worktrees_core::userdirs::adopt_legacy() {
+        match m.level {
+            "info" => worktrees_api::log::info(&m.line),
+            "error" => worktrees_api::log::error(&m.line),
+            _ => worktrees_api::log::warn(&m.line),
+        }
+    }
+    opts.config_dir = adopt_config_dir(&opts.config_dir);
     let me = std::process::id();
     worktrees_api::log::info(&format!(
         "serve: pid={me} config_dir={} owner={}",
@@ -511,7 +533,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
     // port) is overwritten below.
     if let Some(other) = servefile::live_other(&opts.config_dir, me) {
         let msg = format!(
-            "another `worktrees serve` (pid {}, v{}) is already serving {} on 127.0.0.1:{}",
+            "another `riverpup serve` (pid {}, v{}) is already serving {} on 127.0.0.1:{}",
             other.pid, other.version, opts.config_dir.display(), other.port
         );
         worktrees_api::log::error(&format!("serve: {msg}"));
@@ -620,7 +642,7 @@ pub fn cmd_serve(args: &[String]) -> i32 {
         ));
         // The token is deliberately not printed: it is in the 0600 file and
         // nowhere else.
-        println!("worktrees serve: 127.0.0.1:{} · {}", running.port(), file.display());
+        println!("riverpup serve: 127.0.0.1:{} · {}", running.port(), file.display());
 
         // A serve the app started stops itself once no client has come back
         // for a while (`OWNED_IDLE_GRACE`), by the same way down as a signal.

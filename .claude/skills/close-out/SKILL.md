@@ -1,14 +1,14 @@
 ---
 name: close-out
-description: Session close-out ritual before /clear — archive the session (summary + planning tarball), sweep stragglers into the roadmap, verify nothing is left uncommitted, then park the place on a fresh branch. Use when the user says "close out", "wrap up the session", "archive this session", or wants to /clear and start a new thread in this repo.
+description: Session close-out ritual before /clear — archive the session (summary + planning tarball), sweep stragglers into the roadmap, verify nothing is left uncommitted, then park the lane on a fresh branch. Use when the user says "close out", "wrap up the session", "archive this session", or wants to /clear and start a new thread in this repo.
 ---
-<!-- worktrees:managed v1 sha=90bfffeda4620ef0 — written by `worktrees rules apply`; edit it and it stops updating -->
+<!-- worktrees:managed v3 sha=c5e5b2043970b052 — written by `riverpup rules apply`; edit it and it stops updating -->
 
 # Close-out ritual
 
-Run this top to bottom, from the place the work happened in (never from
+Run this top to bottom, from the lane the work happened in (never from
 `(main)`). Goal: a future session (or a human) can reconstruct how we got here
-from the committed archive alone, and the place is clean for a fresh branch +
+from the committed archive alone, and the lane is clean for a fresh branch +
 `/clear`.
 
 ## 0. Load project config
@@ -20,12 +20,12 @@ style, branch naming). Everything it does not mention keeps the default.
 | Setting | Default |
 | --- | --- |
 | archive dir | `docs/sessions/<YYYY-MM-DD>-<slug>/` |
-| scratch dir | `~/.cache/worktrees/<project>/<place>/` |
-| planning files | `.planning/<topic>/` or the place root: `task_plan.md`, `findings.md`, `progress.md` |
+| scratch dir | `~/.cache/riverpup/<project>/<lane>/` |
+| planning files | `.planning/<topic>/` or the lane root: `task_plan.md`, `findings.md`, `progress.md` |
 | roadmap | `ROADMAP.md` |
 | gates | whatever AGENTS.md / CLAUDE.md says to run before a PR |
 | merge | squash |
-| idle branch | `<place>-next` |
+| idle branch | `<lane>-next` |
 
 No config file and no `docs/` convention in the repo? Say so and propose the
 defaults before writing anything — do not invent a directory layout silently.
@@ -34,7 +34,7 @@ defaults before writing anything — do not invent a directory layout silently.
 
 - All feature/release work for the stream is merged: `git status`,
   `git log origin/<default>..HEAD`, `gh pr list --author @me`. Nothing open
-  from this place.
+  from this lane.
 - **Check the base is current BEFORE editing anything:**
 
   ```sh
@@ -46,22 +46,22 @@ defaults before writing anything — do not invent a directory layout silently.
   on a tree that is twelve commits and a release behind. If the left number is
   non-zero, branch off the fetched default branch first.
 - Gates green if any code changed since the last merge.
-- Lanes this place started are finished or handed back: `list_places` /
+- Workers this lane started are finished or handed back: `list_places` /
   `place_status`. Do not archive while one of them is still writing.
 
 ## 2. Scratch files → cache
 
 Scratch artifacts (screenshots, harness output, one-off scripts) leave the
 repository and go to the scratch dir. Create it if missing; move any strays out
-of the place. They are NOT committed. If the summary references one or two
+of the lane. They are NOT committed. If the summary references one or two
 pivotal screenshots, copying just those into the archive dir is allowed.
 
 ## 3. Session summary (committed)
 
 Create `<archive-dir>/summary.md` on a new branch off a freshly fetched default
-branch, in this place. Sections:
+branch, in this lane. Sections:
 
-- header list: date, place, branch(es), PR links, release tag, planning files
+- header list: date, lane, branch(es), PR links, release tag, planning files
   (or "none")
 - **What shipped** — with file paths
 - **Decisions** — each with the why
@@ -80,12 +80,12 @@ tar czf <archive-dir>/planning.tar.gz -C <planning-dir> task_plan.md findings.md
 rm <planning-dir>/{task_plan,findings,progress}.md
 ```
 
-Leave `.planning/brief.md` alone: it belongs to the place, not the session.
+Leave `.planning/brief.md` alone: it belongs to the lane, not the session.
 
 ## 5. Straggler sweep
 
 Look for work that got mentioned but not done: summary follow-ups, TODOs in the
-diff, half-finished branches and places (`list_places`, `git branch -a`),
+diff, half-finished branches and lanes (`list_places`, `git branch -a`),
 comments like "later" in touched files.
 
 ## 6. Roadmap
@@ -98,23 +98,23 @@ deliberately, not silently.
 
 One PR for the archive (+ roadmap + any AGENTS.md learnings): summary dir,
 tarball, roadmap. Title `chore: close out <slug> session`. Merge per the
-project's style (default: squash). A merge command run from a place may fail
+project's style (default: squash). A merge command run from a lane may fail
 AFTER the merge landed (its local checkout step finds the default branch
 checked out in `(main)`): check the PR's state before retrying.
 
-## 8. Park the place
+## 8. Park the lane
 
-After merge, park this place on its idle branch — never switch `(main)`:
+After merge, park this lane on its idle branch — never switch `(main)`:
 
 ```sh
 git fetch origin
-git checkout -B <place>-next origin/<default>
+git checkout -B <lane>-next origin/<default>
 git branch --unset-upstream    # the idle branch must not track the default branch
 git rev-list --left-right --count origin/<default>...HEAD   # expect 0 0
 ```
 
-Every place has its OWN idle branch: a branch checked out in two worktrees
+Every lane has its OWN idle branch: a branch checked out in two worktrees
 leaves one of them with a stale tree that reads as the inverse of everything
-that landed. Confirm `git status` is clean, then tell the user the place is
-ready and they can `/clear`. If the place is not coming back, remove it
-instead (`remove_worktree`, or `worktrees rm <slug>`).
+that landed. Confirm `git status` is clean, then tell the user the lane is
+ready and they can `/clear`. If the lane is not coming back, remove it
+instead (`remove_worktree`, or `riverpup rm <slug>`).

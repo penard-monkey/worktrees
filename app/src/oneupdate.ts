@@ -96,9 +96,9 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
   // A paired host with no name is still a paired host: `!== null`, never truthiness.
   if (i.remote !== null) {
     const name = i.remote || "the paired host";
-    const host = `${name} runs worktrees ${app ?? "(unknown)"}${cli ? `, its CLI ${cli}` : ""}`;
+    const host = `${name} runs Riverpup ${app ?? "(unknown)"}${cli ? `, its CLI ${cli}` : ""}`;
     return none(`This window drives ${name}: ${host}.`, [
-      `Updates are made where each app runs: open worktrees on ${name} to update it there, and update this computer's app${local ? ` (${local.version})` : ""} from a window that drives this computer. This window updates neither.`,
+      `Updates are made where each app runs: open Riverpup on ${name} to update it there, and update this computer's app${local ? ` (${local.version})` : ""} from a window that drives this computer. This window updates neither.`,
     ]);
   }
   if (!app || i.build === null) return none("Reading the installed versions…");
@@ -179,7 +179,7 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
   if (appMove) {
     const swap = local?.install === "appimage" ? "replaces this AppImage file"
       : local?.install === "deb" ? "installs the .deb with pkexec, which asks for your password,"
-      : "replaces worktrees.app";
+      : "replaces the app bundle";
     notes.push(cliMove
       ? `Update downloads and verifies the app first, then installs the CLI, then ${swap} and relaunches. If the download fails, nothing changes; if the CLI fails, the app is not touched.`
       : `Update downloads and verifies the app, then ${swap} and relaunches.`);
@@ -187,6 +187,13 @@ export function oneUpdate(i: OneUpdateIn): OneUpdate {
     notes.push("Only the CLI is installed; the app keeps running.");
   }
   return { tag: i.latest, steps, label: `Update to ${L}`, summary, notes, available: true, manual: false, pinnable };
+}
+
+/** The releases this app can put in its own place. A .deb of Riverpup's cannot
+ *  take one from before 1.0: that package is called `worktrees`, the two
+ *  conflict, and the updater's `dpkg -i` refuses it. README, Going back. */
+export function installable<R extends { tag: string }>(releases: R[], install: string | null): R[] {
+  return install === "deb" ? releases.filter((r) => !r.tag.startsWith("v0.")) : releases;
 }
 
 /** How a run ended, as the page reports it. */
@@ -251,7 +258,7 @@ export function runLine(end: RunEnd, tag: string, app: string, cli: string | nul
         ? `✗ The CLI is now ${L}, but the app could not be replaced: ${end.error}. The app is still ${app}. Update again to retry the app alone, or install it by hand below.`
         : `✗ The app could not be replaced: ${end.error}. Nothing changed: ${both}.`;
     case "relaunch-failed":
-      return `The app ${L} is installed, but it did not relaunch (${end.error}). Quit and reopen worktrees to run it.`;
+      return `The app ${L} is installed, but it did not relaunch (${end.error}). Quit and reopen Riverpup to run it.`;
     case "relaunching":
       return `✓ Installed ${L}. Relaunching…`;
     case "cli-done":

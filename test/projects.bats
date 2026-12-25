@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# The project registry (`~/.config/worktrees/projects.json`), through the
+# The project registry (`~/.config/riverpup/projects.json`), through the
 # compiled binary — cross-project proposal P0.
 #
 # `worktrees projects` is USER-GLOBAL and runs ahead of the git guard, like
@@ -10,7 +10,7 @@ load 'helpers/common'
 
 setup() { common_setup; }
 
-REG() { echo "$HOME/.config/worktrees/projects.json"; }
+REG() { echo "$HOME/.config/riverpup/projects.json"; }
 
 # A second repo beside $REPO, with the SAME basename, so the seeded names
 # collide the way two clones of one project do.

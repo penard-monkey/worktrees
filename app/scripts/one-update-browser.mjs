@@ -49,7 +49,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
     ["latest=v0.58.0&app=0.57.0&cli=0.57.0&appdev", "This is a development build of the app (0.57.0): it never updates itself.", false],
     ["latest=v0.58.0&app=0.57.0&cli=0.57.0&appinstall=other", "App 0.57.0, CLI 0.57.0; the latest release is 0.58.0.", false],
     ["offline&app=0.57.0&cli=0.56.0", "CLI 0.56.0, app 0.57.0: they differ, and the release feed can't be reached (offline?) to bring both to one release. Check again when you're online.", false],
-    ["latest=v0.58.0&app=0.57.0&cli=0.57.0&remote", "This window drives Studio: Studio runs worktrees 0.57.0, its CLI 0.57.0.", false],
+    ["latest=v0.58.0&app=0.57.0&cli=0.57.0&remote", "This window drives Studio: Studio runs Riverpup 0.57.0, its CLI 0.57.0.", false],
   ];
   for (const [q, want, hasButton] of states) {
     const p = await updates(browser, q);
@@ -145,7 +145,7 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
   // The bubble lights on a pure mismatch, and not on a linked CLI with a current app.
   p = await browser.newPage({ viewport: { width: 1120, height: 820 } });
   await p.goto(`${BASE}/?latest=v0.58.0&app=0.58.0&cli=0.57.0`);
-  ok(await p.locator("[data-testid=update-bubble]").waitFor({ timeout: 12_000 }).then(() => true, () => false), E("a mismatch alone announces Worktrees"));
+  ok(await p.locator("[data-testid=update-bubble]").waitFor({ timeout: 12_000 }).then(() => true, () => false), E("a mismatch alone announces Riverpup"));
   await p.close();
   await browser.close();
 }

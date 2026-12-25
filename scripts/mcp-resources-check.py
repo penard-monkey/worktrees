@@ -14,7 +14,7 @@ Exits non-zero on the first failed expectation.
 """
 import json, os, shutil, subprocess, sys, tempfile, threading, time
 
-BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "target/release/worktrees")
+BIN = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "target/release/riverpup")
 TMP = tempfile.mkdtemp(prefix="wt-mcp-check-")
 REPO = os.path.join(TMP, "repo")
 WAIT = 12.0  # generous: the watcher's period is ~2s plus a pid-derived jitter

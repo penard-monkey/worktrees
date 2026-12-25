@@ -20,8 +20,30 @@ jobs:
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
-  publish:
+  # What this release does to a Worktrees user who presses Update, on the very
+  # files about to be published: latest.json is what makes their app offer it,
+  # and nothing takes that back. Red while the update loses any of their data
+  # (settings, projects, profiles, chats, devices, passkeys, Claude apps).
+  update-check:
     needs: bundles
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # it reads the old tag's updater key
+      - uses: actions/download-artifact@v8
+        with: { name: release-dist, path: dist }
+      - name: tmux
+        run: command -v tmux || brew install tmux
+      - name: a Worktrees install updates to this release and keeps everything
+        run: |
+          T="$(uname -m | sed 's/^arm64$/aarch64/')-apple-darwin"
+          mkdir new
+          tar -xzf "dist/riverpup-app-$T.app.tar.gz" -C new
+          chmod +x "dist/riverpup-$T"
+          RELEASE_GATE=1 NEW_BIN="$PWD/dist/riverpup-$T" NEW_APP="$PWD/new/Riverpup.app" make update-check
+
+  publish:
+    needs: [bundles, update-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -31,5 +53,8 @@ jobs:
       - name: create GitHub release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/worktrees-* dist/checksums.txt dist/latest.json \
-            --repo "$GITHUB_REPOSITORY" --title "worktrees $GITHUB_REF_NAME" --notes-file dist/notes.md
+          # worktrees-* and latest.json are what the Worktrees app (0.63.0 and
+          # before) and its installers ask a release for.
+          gh release create "$GITHUB_REF_NAME" dist/riverpup-* dist/worktrees-* \
+            dist/latest.json dist/checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --title "Riverpup $GITHUB_REF_NAME" --notes-file dist/notes.md

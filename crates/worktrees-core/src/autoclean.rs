@@ -167,7 +167,7 @@ impl SubProblem {
         match self {
             SubProblem::Dirty { files } => format!("has {files} changed or untracked file{}", if *files == 1 { "" } else { "s" }),
             SubProblem::Head { head, recorded } => format!(
-                "is at {} where the place's HEAD records {}",
+                "is at {} where the lane's HEAD records {}",
                 head.as_deref().map_or("no commit", short),
                 recorded.as_deref().map_or("no commit", short)
             ),
@@ -257,7 +257,7 @@ impl Refusal {
             Refusal::Agent(_) => "something other than a shell runs in its session".into(),
             Refusal::Draft => "an agent there has an unsent draft".into(),
             Refusal::Terminal { open } => format!("{open} dock terminal{} open in it", if *open == 1 { " is" } else { "s are" }),
-            Refusal::Adopted { session } => format!("its live session {session} was adopted, not named by worktrees, and closing it would end that whole session"),
+            Refusal::Adopted { session } => format!("its live session {session} was adopted, not named by Riverpup, and closing it would end that whole session"),
             Refusal::Compose => "its project declares a compose stack, whose teardown deletes volumes".into(),
             Refusal::Locked => "it is locked (git worktree lock), and git removes a locked worktree only with two --force, which auto-clean never passes".into(),
             Refusal::Submodule { path, problem } => format!("submodule {path} {}", problem.why()),
@@ -407,10 +407,10 @@ const MAX_DEPTH: usize = 8;
 /// parents first. Populated is git's own test: `<path>/.git` exists.
 fn checked_out(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Sub>) -> Result<(), String> {
     if depth > MAX_DEPTH {
-        return Err(format!("submodules nest deeper than {MAX_DEPTH} under {}", if rel.is_empty() { "the place" } else { rel }));
+        return Err(format!("submodules nest deeper than {MAX_DEPTH} under {}", if rel.is_empty() { "the lane" } else { rel }));
     }
     let d = dir.to_string_lossy();
-    let names = gitlinks(&d).ok_or_else(|| format!("git could not list the submodules of {}", if rel.is_empty() { "the place" } else { rel }))?;
+    let names = gitlinks(&d).ok_or_else(|| format!("git could not list the submodules of {}", if rel.is_empty() { "the lane" } else { rel }))?;
     for name in names {
         let abs = dir.join(&name);
         if std::fs::symlink_metadata(abs.join(".git")).is_err() {
@@ -643,11 +643,10 @@ pub struct Cleaned {
     pub asked_by: Option<String>,
 }
 
-/// `~/.cache/worktrees`: the scratch cache the close-out ritual keeps a
-/// place's leftovers in (`<project>/<place>/`).
+/// `~/.cache/riverpup`: the scratch cache the close-out ritual keeps a
+/// lane's leftovers in (`<project>/<lane>/`).
 pub fn cache_root() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok().filter(|h| h.starts_with('/'))?;
-    Some(Path::new(&home).join(".cache/worktrees"))
+    crate::userdirs::cache_root()
 }
 
 /// Where `.planning/` of `slug` goes: `<cache>/<project>/<slug>/planning-<UTC
@@ -843,8 +842,8 @@ pub fn message_text(c: &Cleaned) -> String {
         ""
     };
     let who = match &c.asked_by {
-        Some(app) => format!("The connected app {app:?} asked to remove place {}, whose work is finished", c.slug),
-        None => format!("Auto-clean (beta) cleaned up place {}", c.slug),
+        Some(app) => format!("The connected app {app:?} asked to remove lane {}, whose work is finished", c.slug),
+        None => format!("Auto-clean (beta) cleaned up lane {}", c.slug),
     };
     format!(
         "{who}: PR #{pr} merged{merge}, and the branch {branch}'s tip was the PR's merged head ({head}). \
@@ -1083,7 +1082,7 @@ mod tests {
             pr: 12,
             head: TIP.into(),
             merge: Some("2222222222222222222222222222222222222222".into()),
-            kept: Kept::At(PathBuf::from("/h/.cache/worktrees/r/feat-x/planning-20261211-153000")),
+            kept: Kept::At(PathBuf::from("/h/.cache/riverpup/r/feat-x/planning-20261211-153000")),
             sessions: vec!["wt-feat-x".into()],
             warnings: vec![],
             message: Ok("id".into()),
@@ -1091,7 +1090,7 @@ mod tests {
             asked_by: None,
         };
         let t = message_text(&c);
-        for want in ["feat-x", "feat/x", "PR #12", "222222222222", "111111111111", "/h/.cache/worktrees/r/feat-x/planning-20261211-153000", "KEPT"] {
+        for want in ["feat-x", "feat/x", "PR #12", "222222222222", "111111111111", "/h/.cache/riverpup/r/feat-x/planning-20261211-153000", "KEPT"] {
             assert!(t.contains(want), "{want} in {t}");
         }
         assert!(t.len() < messages::MAX_TEXT);
@@ -1100,7 +1099,7 @@ mod tests {
         assert!(message_text(&Cleaned { kept: Kept::Link, ..c.clone() }).contains("was a link"));
         assert!(!t.contains("--force"));
         let asked = message_text(&Cleaned { asked_by: Some("Phone".into()), ..c.clone() });
-        assert!(asked.starts_with("The connected app \"Phone\" asked to remove place feat-x") && !asked.contains("beta"), "{asked}");
+        assert!(asked.starts_with("The connected app \"Phone\" asked to remove lane feat-x") && !asked.contains("beta"), "{asked}");
         assert!(message_text(&Cleaned { forced: true, ..c }).contains("with --force, because git removes no worktree with a checked-out submodule"));
     }
 

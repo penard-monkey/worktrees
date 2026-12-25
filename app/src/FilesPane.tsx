@@ -468,7 +468,7 @@ function FileTree({ root, openPath: rawOpen, revealToken, showIgnored, reloadTok
   if (denial && !entries) return <PrivacyCard denial={denial} onError={onError} />;
   if (err && !entries) return <div className="tree-note err-note">{err}</div>;
   if (!entries) return <div className="tree-note">loading…</div>;
-  if (!entries.length) return <div className="tree-note">empty worktree</div>;
+  if (!entries.length) return <div className="tree-note">empty lane</div>;
   // Keyed on the CANONICAL root the backend resolved, not the `root` prop: a
   // place path can run through a symlink, and the ghosts are filed under
   // resolved paths (as is every path `list_dir` returns).

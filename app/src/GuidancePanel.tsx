@@ -46,7 +46,7 @@ export type GuidanceStatus = {
   /** Hash of `skill_default` — the `agent-guidance-changed` offer's fingerprint. */
   skill_hash: string;
   skill_edit: GuidanceSkillEdit | null;
-  /** Where the edit lives (`~/.config/worktrees/guidance/SKILL.md`). */
+  /** Where the edit lives (`~/.config/riverpup/guidance/SKILL.md`). */
   edit_path: string;
   rules: string;
 };
@@ -55,16 +55,16 @@ function deliveryLine(h: GuidanceHarness): string {
   if (!h.installed) return "not installed";
   switch (h.state) {
     case "on":
-      return h.id === "claude" ? "gets the worktrees plugin (skill)"
+      return h.id === "claude" ? "gets the Riverpup plugin (skill)"
         : h.id === "pi" ? "gets the skill and the rule"
-        : h.id === "kimi" ? "gets the skill and the rule, as files in each place's .kimi-code/"
+        : h.id === "kimi" ? "gets the skill and the rule, as files in each lane's .kimi-code/"
         : "gets the rule";
     case "off":
       return "off";
     case "skipped":
       return `not given it: ${h.reason}`;
     case "unchecked":
-      return "decided the next time Worktrees launches it (it checks for your own developer_instructions first)";
+      return "decided the next time Riverpup launches it (it checks for your own developer_instructions first)";
   }
 }
 
@@ -203,7 +203,7 @@ export function GuidanceSection({ status, onStatus, onReport, offerPending = fal
   };
   return <section className="setting" data-testid="agent-guidance">
     <label>Agent guidance</label>
-    <div className="hint">In a worktrees-managed repo, agents launched from Worktrees are told to do their branch work in a place, and get a <code>worktrees</code> skill for the rest: handing work to another agent, messaging between places, finishing and releasing. The text ships with Worktrees and you can edit the skill; nothing is written to any agent's own settings.</div>
+    <div className="hint">In a managed repo, Riverpup tells agents it launches to do their branch work in a lane and gives them a <code>worktrees</code> skill for the rest: handing work to another agent, messaging between lanes, finishing and releasing. The text ships with Riverpup and you can edit the skill; nothing is written to any agent's own settings.</div>
     {!status ? <div className="hint">Checking…</div> : <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={status.settings.enabled}
         disabled={busy || status.enabled_origin?.source === "env"} data-testid="guidance-enabled"
@@ -237,10 +237,10 @@ export function GuardSection({ status, onStatus, onReport }: GuidanceProps) {
     {!status ? <div className="hint">Checking…</div> : <>
       <label className="tier-toggle setting-check"><input type="checkbox" checked={status.settings.guard} disabled={busy || !status.settings.enabled}
         data-testid="guard-toggle" onChange={(e) => void set(e.currentTarget.checked)} />Stop Claude from <code>git worktree add</code> and new branches in (main)</label>
-      <div className="hint">The guard refuses those two commands and tells Claude to use a place. An agent moving its own place to another branch is never refused. Switching it off applies to the next command. Off by default.</div>
+      <div className="hint">The guard refuses those two commands and tells Claude to use a lane. An agent moving its own lane to another branch is never refused. Switching it off applies to the next command. Off by default.</div>
       {!status.settings.enabled && <div className="hint" data-testid="guard-needs-guidance">The guard rides in the agent guidance, which is off: turn it on under Guidance first.</div>}
       {status.settings.guard && !status.guard_available && <div className="hint" data-testid="guard-unavailable">
-        The guard needs the Worktrees CLI, and none on your PATH has it (missing, or older than this app). Until you install or update it under Updates, Claude gets the skill without the guard.</div>}
+        The guard needs the riverpup CLI, and none on your PATH has it (missing, or older than this app). Until you install or update it under Updates, Claude gets the skill without the guard.</div>}
     </>}
   </section>;
 }

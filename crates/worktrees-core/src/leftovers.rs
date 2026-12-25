@@ -258,7 +258,7 @@ fn protected(procs: &[Proc], live_pane_pids: &HashSet<u32>, server: Option<u32>)
 fn is_serve(cmd: &str) -> bool {
     let mut w = cmd.split_whitespace();
     let bin = w.next().unwrap_or("");
-    Path::new(bin).file_name().is_some_and(|n| n == "worktrees") && w.next() == Some("serve")
+    Path::new(bin).file_name().and_then(|n| n.to_str()).is_some_and(crate::profile::is_cli_name) && w.next() == Some("serve")
 }
 
 /// Is `cwd` inside `root` (component-wise), and not under `except`?

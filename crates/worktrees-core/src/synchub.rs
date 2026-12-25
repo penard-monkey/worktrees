@@ -21,7 +21,7 @@
 //! left in `/Volumes`), a symlink (`Macintosh HD -> /`), the root filesystem,
 //! a `MNT_DONTBROWSE` mount (Time Machine's), and Time Machine's names.
 //!
-//! The chosen hubs live in `$XDG_CONFIG_HOME/worktrees/sync-hubs.json`, owned
+//! The chosen hubs live in `$XDG_CONFIG_HOME/riverpup/sync-hubs.json`, owned
 //! by the backend and written only with `fsx::write_atomic`. The CLI reads it
 //! too, BELOW `[sync] hub` (see `sync::resolve_hub`), so the app and the
 //! terminal agree on which drive "the hub" is. A chosen hub that is not
@@ -52,7 +52,7 @@ pub enum HubKind {
     Removable,
     Internal,
     Network,
-    /// A path the user configured (`[sync] hub`, `$WORKTREES_SYNC_HUB`) that is
+    /// A path the user configured (`[sync] hub`, `$RIVERPUP_SYNC_HUB`) that is
     /// not one of the volumes under `/Volumes`.
     Folder,
 }
@@ -181,13 +181,13 @@ pub fn candidates_from(stats: &[VolStat]) -> Vec<Volume> {
 }
 
 /// The test seam for every caller above core: a JSON array of `VolStat` in a
-/// file named by `$WORKTREES_SYNC_VOLUMES`, read INSTEAD of `/Volumes`. The bats
+/// file named by `$RIVERPUP_SYNC_VOLUMES`, read INSTEAD of `/Volumes`. The bats
 /// suite and the api's tests set it, so no test lists a real drive.
-const FAKE_ENV: &str = "WORKTREES_SYNC_VOLUMES";
+const FAKE_ENV: &str = "RIVERPUP_SYNC_VOLUMES";
 
 /// Every hub candidate mounted right now.
 pub fn volumes() -> Vec<Volume> {
-    if let Ok(p) = std::env::var(FAKE_ENV) {
+    if let Ok(p) = crate::envname::var(FAKE_ENV) {
         if !p.is_empty() {
             let stats: Vec<VolStat> = std::fs::read_to_string(&p)
                 .ok()
@@ -318,7 +318,7 @@ pub fn auto_pick(vols: &[Volume]) -> Result<PathBuf, String> {
             let others = vols.iter().filter(|v| v.kind != HubKind::Removable).count();
             if others > 0 {
                 Err(format!(
-                    "no removable drive mounted ({others} other volume{} — pick one with `worktrees sync hubs --choose NAME` or pass --hub PATH)",
+                    "no removable drive mounted ({others} other volume{} — pick one with `riverpup sync hubs --choose NAME` or pass --hub PATH)",
                     if others == 1 { "" } else { "s" }
                 ))
             } else {
@@ -332,7 +332,7 @@ pub fn auto_pick(vols: &[Volume]) -> Result<PathBuf, String> {
                 .collect::<Vec<_>>()
                 .join("\n");
             Err(format!(
-                "multiple removable drives:\n{list}\nambiguous — choose one with `worktrees sync hubs --choose NAME`, or pass --hub PATH"
+                "multiple removable drives:\n{list}\nambiguous — choose one with `riverpup sync hubs --choose NAME`, or pass --hub PATH"
             ))
         }
     }
@@ -467,7 +467,7 @@ pub fn primary(file: &HubsFile, vols: &[Volume]) -> Option<Result<PathBuf, Strin
             let name = file.remembered(id).map(|h| h.name.as_str()).unwrap_or(id.as_str());
             Err(format!(
                 "the chosen hub '{name}' is not connected — plug it in, choose another with \
-                 `worktrees sync hubs --choose NAME`, or pass --hub PATH"
+                 `riverpup sync hubs --choose NAME`, or pass --hub PATH"
             ))
         }
     })
@@ -485,7 +485,7 @@ pub struct HubRow {
     pub connected: bool,
     /// Position in the chosen list (0 = primary), or `None`.
     pub chosen: Option<usize>,
-    /// The `[sync] hub` / `$WORKTREES_SYNC_HUB` path — it overrides the choice.
+    /// The `[sync] hub` / `$RIVERPUP_SYNC_HUB` path — it overrides the choice.
     pub configured: bool,
     /// What auto-detect would pick (with nothing chosen or configured).
     pub auto: bool,
@@ -758,7 +758,7 @@ pub fn dashboard_with(
     }
     let default_error = match configured {
         Some(c) if !c.is_dir() => Some(format!(
-            "the configured hub {} ([sync] hub / $WORKTREES_SYNC_HUB) is not there",
+            "the configured hub {} ([sync] hub / $RIVERPUP_SYNC_HUB) is not there",
             c.display()
         )),
         Some(_) => None,
@@ -783,7 +783,7 @@ pub fn choose_in(file: &Path, vols: &[Volume], keys: &[String], now: i64) -> Res
             } else if f.remembered(k).is_some() {
                 k.clone()
             } else {
-                return Err(format!("no such hub: {k} (plug it in first — `worktrees sync hubs` lists them)"));
+                return Err(format!("no such hub: {k} (plug it in first — `riverpup sync hubs` lists them)"));
             };
             if !ids.contains(&id) {
                 ids.push(id);

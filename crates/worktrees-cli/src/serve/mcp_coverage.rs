@@ -103,7 +103,7 @@ const COVERAGE: &[(How, &[&str])] = &[
             "get_term_history_opts", "set_term_history_opts",
         ],
     ),
-    (Out("writing a file is a place's agent's work: brief one"), &["write_file", "init_write", "init_suggest", "disk_delete"]),
+    (Out("writing a file is a lane's agent's work: brief one"), &["write_file", "init_write", "init_suggest", "disk_delete"]),
     (Out("attaches a file from the app's own picker; a client that has a file sends its text"), &["agent_attach", "idea_attach", "workspace_attach"]),
     (
         Out("draws the app's chat and file views: tool input and output, pictures, link resolution"),

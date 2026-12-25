@@ -14,7 +14,7 @@
 //   3. no refetch: leaving the chat and coming back reads each image once;
 //   4. the scroll: an image that loads BELOW the fold holds a reader who has
 //      scrolled up to the pixel, and a reader at the bottom stays at it.
-// Screenshots land in WT_SHOTS (default ~/.cache/worktrees/worktrees/feat-chat-images).
+// Screenshots land in WT_SHOTS (default ~/.cache/riverpup/worktrees/feat-chat-images).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,7 +22,7 @@ const pw = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const { chromium, webkit } = pw.chromium ? pw : pw.default;
 
 const base = process.env.CHAT_IMAGE_URL ?? "http://localhost:1461";
-const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/worktrees/worktrees/feat-chat-images");
+const shots = process.env.WT_SHOTS ?? path.join(os.homedir(), ".cache/riverpup/worktrees/feat-chat-images");
 fs.mkdirSync(shots, { recursive: true });
 const only = process.argv.find((a) => a.startsWith("--engine="))?.slice(9);
 let failures = 0;
@@ -83,9 +83,9 @@ async function show(browserType, name) {
         "a remote image is never an <img> src, and nothing but data: URIs is loaded");
       const has = (re) => view.notes.some((n) => re.test(n));
       check(has(/remote image not loaded: Remote logo \(https:\/\/example\.com\/logo\.png\)/), "the remote image is a note");
-      check(has(/outside this place: \/etc\/secret\.png/), "an absolute path outside the place is a note naming it");
-      check(has(/outside this place: \.\.\/other\/secret\.png/), "a .. escape is a note naming it");
-      check(has(/image not shown — outside this place: shots\/linked\.png/), "a link out, refused by the host, shows the host's words");
+      check(has(/outside this lane: \/etc\/secret\.png/), "an absolute path outside the place is a note naming it");
+      check(has(/outside this lane: \.\.\/other\/secret\.png/), "a .. escape is a note naming it");
+      check(has(/image not shown — outside this lane: shots\/linked\.png/), "a link out, refused by the host, shows the host's words");
       check(has(/\[Notes\]/), "a text file is a note");
       await page.screenshot({ path: path.join(shots, `chat-images-${name}.png`) });
 
@@ -143,7 +143,7 @@ async function show(browserType, name) {
         reads: window.__mock.imageReads.slice(),
       }));
       const said = m.errs.join(" | ");
-      check(/in place ot-v1's tree, not \(main\)'s/.test(said) && !/not found/.test(said), `(main): an image in another place's tree says whose tree it is, never "not found" (${said.slice(0, 200)})`);
+      check(/in lane ot-v1's tree, not \(main\)'s/.test(said) && !/not found/.test(said), `(main): an image in another place's tree says whose tree it is, never "not found" (${said.slice(0, 200)})`);
       check(/only \(main\)'s own files/.test(said), "(main): and that its chat shows only its own files");
       check(m.reads.some((r) => r.endsWith("/app/shots/in-app.png")), `a reply from a subfolder of the place is asked for against that folder (${m.reads})`);
       check(m.reads.some((r) => r.endsWith("/.worktrees-attachments/agent/at-root.png")), "a reply with no cwd is asked for against the root");
@@ -167,9 +167,9 @@ async function show(browserType, name) {
       }));
       const row = (re) => m.rows.find((r) => re.test(r.sum));
       const wt = row(/section_x55_closed/), linked = row(/linked-shot/);
-      check(wt?.img && !/outside this place/.test(wt.text), `(main): a Read under .worktrees/ shows the transcript's picture, not a refusal (${JSON.stringify(wt)})`);
+      check(wt?.img && !/outside this lane/.test(wt.text), `(main): a Read under .worktrees/ shows the transcript's picture, not a refusal (${JSON.stringify(wt)})`);
       check(m.reads.includes("call:toolu_img_3") && !m.reads.some((r) => r.includes("/.worktrees/enclosure/")), "(main): it never asked read_place_image for that path (no round trip)");
-      check(linked?.img && !/outside this place/.test(linked.text), `the host disagrees (a link out the client called show): the call's picture is shown (${JSON.stringify(linked)})`);
+      check(linked?.img && !/outside this lane/.test(linked.text), `the host disagrees (a link out the client called show): the call's picture is shown (${JSON.stringify(linked)})`);
       check(m.reads.includes("call:toolu_img_4"), "the fallback asked for the call's picture by its call id");
       check(m.rows.some((r) => /preview\.png/.test(r.sum) && r.img), "a Read inside (main) still shows its own file");
       await page.screenshot({ path: path.join(shots, `chat-thumb-main-${name}.png`) });

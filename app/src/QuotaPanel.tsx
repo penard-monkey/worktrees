@@ -36,22 +36,22 @@ export function useQuota(onReport: (text: string) => void) {
 }
 export type Quota = ReturnType<typeof useQuota>;
 
-/** Settings → Agent policy → Plan limits. The refusal message names this path, so
+/** Settings → Agent policy → Usage limits. The refusal message names this path, so
  *  renaming the section means changing `quota::SETTINGS_PATH` too (quota-check.mjs). */
 export function QuotaSection({ q }: { q: Quota }) {
   const { s, busy, save } = q;
   const pct = s?.weekly_warn_pct ?? null;
   return <section className="setting" data-testid="quota-settings">
-    <label>Plan limits</label>
+    <label>Usage limits</label>
     {!s ? <div className="hint">Checking…</div> : <>
       <label className="tier-toggle setting-check">
         <input type="checkbox" data-testid="quota-gate" checked={s.gate} disabled={busy}
           onChange={(e) => save(e.currentTarget.checked, pct)} />
-        Don't start an agent on a nearly spent plan
+        Check usage limits before starting an agent
       </label>
       <div className="hint">
-        Before starting Claude or Codex, worktrees reads the plan's usage and refuses the launch when a
-        window is nearly spent. The worktree and its brief are still created, and Launch anyway overrides it once.
+        Before starting Claude or Codex, Riverpup checks whether a usage window is nearly spent.
+        If so, it creates the lane and saves its brief, then pauses the launch. Choose Launch anyway to override the check once.
       </div>
       {/* Hue in the glyph only, words in --txt-dim: `.hint`'s --txt-mute is
           2.2:1 in tokyo-day, too faint for the one line saying an edit did nothing. */}
@@ -75,13 +75,13 @@ export function QuotaThresholdSection({ q }: { q: Quota }) {
     {!s ? <div className="hint">Checking…</div> : <>
       <select data-testid="quota-pct" value={pct === null ? "" : String(pct)} disabled={busy || !s.gate}
         onChange={(e) => save(s.gate, e.currentTarget.value === "" ? null : +e.currentTarget.value)}>
-        <option value="">The provider's warning (default)</option>
+        <option value="">The agent's warning (default)</option>
         {options.map((n) => <option key={n} value={String(n)}>{n}% used</option>)}
       </select>
       <div className="hint">
-        Applies to weekly windows while the plan-limits check is on. The 5-hour window always uses the
-        provider's own warning; turn the check off to launch past it. The usage meter's colours always show
-        the provider's reading.
+        Applies to weekly windows while the usage check is on. The 5-hour window always uses the
+        agent's own warning; turn the check off to launch past it. The usage meter's colours always show
+        the agent's reading.
       </div>
     </>}
   </section>;

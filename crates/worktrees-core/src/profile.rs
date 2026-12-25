@@ -4,7 +4,7 @@
 //! Two locations, deliberately split (§8's rule: human files TOML, machine files
 //! JSON — and *config* is not *data*):
 //!
-//! - `~/.config/worktrees/profiles.json` — the DECLARATIONS. Small, JSON,
+//! - `~/.config/riverpup/profiles.json` — the DECLARATIONS. Small, JSON,
 //!   machine-written by the app, hand-editable in a pinch. Core reads it, so the
 //!   CLI (`worktrees open`) and the app resolve identically; the app must never
 //!   own this schema privately or the two binaries drift.
@@ -69,17 +69,12 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 // ── paths ────────────────────────────────────────────────────────────────────
 
-/// `$XDG_CONFIG_HOME/worktrees` (or `~/.config/worktrees`) — same root the user
-/// config lives in. Kept private and duplicated from `config.rs` rather than
-/// exported from it, because that module's copy is about the *user config* and
-/// this one is about *profile declarations*; a future move of either must not
-/// silently drag the other along.
+/// `$XDG_CONFIG_HOME/riverpup` (or `~/.config/riverpup`) — the root the user
+/// config lives in too. Both read [`crate::userdirs::config_root`]: the
+/// Riverpup rename moves the folder whole, and a file left on the old side of
+/// the link would be read by older builds only.
 fn config_root() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.config", home()));
-    PathBuf::from(base).join("worktrees")
+    crate::userdirs::config_root()
 }
 
 fn home() -> String {
@@ -92,18 +87,14 @@ pub fn config_root_pub() -> PathBuf {
     config_root()
 }
 
-/// `~/.config/worktrees/profiles.json`.
+/// `~/.config/riverpup/profiles.json`.
 pub fn profiles_path() -> PathBuf {
     config_root().join(PROFILES_FILE)
 }
 
 /// `$XDG_DATA_HOME/worktrees/profiles` (or `~/.local/share/worktrees/profiles`).
 pub fn profiles_data_root() -> PathBuf {
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.local/share", home()));
-    PathBuf::from(base).join("worktrees").join("profiles")
+    crate::userdirs::data_root().join("profiles")
 }
 
 /// The materialized `CLAUDE_CONFIG_DIR` for one profile. STABLE for the life of
@@ -307,11 +298,11 @@ pub struct Profiles {
 /// Which profile applies, as a pure function:
 ///
 /// ```text
-/// $WORKTREES_PROFILE > assignments[repo] > default_id > none
+/// $RIVERPUP_PROFILE > assignments[repo] > default_id > none
 /// ```
 ///
 /// `none` in any tier means "explicitly unprofiled" and stops the chain — the
-/// same escape-hatch spelling `ai_cmd` already uses, so `WORKTREES_PROFILE=none
+/// same escape-hatch spelling `ai_cmd` already uses, so `RIVERPUP_PROFILE=none
 /// worktrees open foo` gives you a plain session without editing config.
 ///
 /// An id that no longer exists resolves to `None` rather than erroring: a profile
@@ -334,7 +325,7 @@ pub fn resolve_profile_id_from(
 /// The profile in effect for a repo, if any.
 pub fn resolve_profile(repo_root: &str) -> Option<Profile> {
     let ps = read_lenient();
-    let env = std::env::var("WORKTREES_PROFILE").ok();
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     let id = resolve_profile_id_from(
         env.as_deref(),
@@ -351,7 +342,7 @@ pub fn resolve_profile(repo_root: &str) -> Option<Profile> {
 /// this it would read and parse the file a second time in the same tick, and the
 /// two reads could disagree if a save landed between them.
 pub fn resolve_profile_id_in(ps: &Profiles, repo_root: &str) -> Option<String> {
-    let env = std::env::var("WORKTREES_PROFILE").ok();
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     resolve_profile_id_from(
         env.as_deref(),
@@ -364,7 +355,7 @@ pub fn resolve_profile_id_in(ps: &Profiles, repo_root: &str) -> Option<String> {
 /// Live resolution for one repo root.
 pub fn resolve_profile_id(repo_root: &str) -> Option<String> {
     let ps = read_lenient();
-    let env = std::env::var("WORKTREES_PROFILE").ok();
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok();
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     resolve_profile_id_from(
         env.as_deref(),
@@ -796,11 +787,11 @@ impl AiLaunch {
 impl AiLaunch {
     /// Whether `worktrees codex-lane` runs this launch, given a CLI that has
     /// the helper: Codex's own executable, with the app-server not turned off
-    /// (`WORKTREES_CODEX_APPSERVER=0`, which the bats suite's fake Codex
+    /// (`RIVERPUP_CODEX_APPSERVER=0`, which the bats suite's fake Codex
     /// needs). `pane0_body_lane`'s rule, and `codexlane::drives`'s: which
     /// terminal a launch starts decides whether Codex can ask for folder trust.
     pub fn lane_eligible(&self) -> bool {
-        if std::env::var("WORKTREES_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
+        if crate::envname::var("RIVERPUP_CODEX_APPSERVER").is_ok_and(|v| v == "0") {
             return false;
         }
         let Some(adapter) = crate::harness::for_cmd(&self.cmd).filter(|_| !self.cmd.is_empty()) else { return false };
@@ -868,14 +859,10 @@ pub(crate) fn shell_quote(s: &str) -> String {
 // Every file is written temp-then-rename, because claude HOT-WATCHES its config
 // dir: a plain truncating write would expose a half-file to a running session.
 
-/// `$XDG_DATA_HOME/worktrees/skills` — the worktrees-owned skill store. Phase 7
+/// `$XDG_DATA_HOME/worktrees/skills` — the Riverpup-owned skill store. Phase 7
 /// owns installing into it; materialization only links out of it.
 pub fn skills_store_root() -> PathBuf {
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.local/share", home()));
-    PathBuf::from(base).join("worktrees").join("skills")
+    crate::userdirs::data_root().join("skills")
 }
 
 /// A skill name is a PATH COMPONENT — `<dir>/skills/<name>` and
@@ -1017,8 +1004,14 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
         }
     }
     if p.worktrees_mcp {
+        // Ours goes under the name the user's own registration has
+        // (`mcpsetup::stanza_key`), so tools keep one name across sessions;
+        // an inherited copy of ours under another name would run the same
+        // tools twice.
+        let key = crate::mcpsetup::stanza_key(&user);
         match paths.worktrees_bin.clone().filter(|b| b.is_absolute()) {
             Some(bin) => {
+                servers.retain(|k, v| *k == key || !crate::mcpsetup::is_ours(v));
                 let mut args: Vec<&str> = if p.worktrees_mcp_mutations { vec!["mcp", "--mutations"] } else { vec!["mcp"] };
                 // Only a value the server understands is passed; anything else
                 // would be read there as `off` anyway (it fails closed), but a
@@ -1027,7 +1020,7 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
                     args.extend(["--cross-project", l.as_str()]);
                 }
                 servers.insert(
-                    "worktrees".to_string(),
+                    key,
                     serde_json::json!({
                         "type": "stdio",
                         "command": bin.to_string_lossy(),
@@ -1038,7 +1031,7 @@ pub fn materialize_with(paths: &MatPaths, p: &Profile, worktree: &str, repo_root
             // Resolved at materialize time, not baked in: the CLI may be
             // installed, moved or absent independently of the app bundle.
             None => out.warnings.push(
-                "profile asks for the worktrees MCP server but no `worktrees` binary was found — skipping it".into(),
+                "profile asks for the riverpup MCP server but no `riverpup` binary was found — skipping it".into(),
             ),
         }
     }
@@ -1284,12 +1277,27 @@ fn global_mcp_servers(user: &serde_json::Value) -> Map<String, serde_json::Value
     user.get("mcpServers").and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
-/// Absolute path to a `worktrees` binary for the MCP stanza. Resolved fresh on
+/// The CLI's executable name.
+pub const CLI_NAME: &str = "riverpup";
+
+/// Its name before Riverpup. install.sh and `make install` keep it beside
+/// [`CLI_NAME`], linked to it, through 1.x, and the MCP registrations, hooks
+/// and pane commands written before 1.0 name it.
+pub const LEGACY_CLI_NAME: &str = "worktrees";
+
+/// Whether `name`, an executable's file name, is one the CLI answers to:
+/// what "a command that runs our CLI" means for every config we read back
+/// (MCP registrations, a `serve` process).
+pub fn is_cli_name(name: &str) -> bool {
+    name == CLI_NAME || name == LEGACY_CLI_NAME
+}
+
+/// Absolute path to the CLI binary for the MCP stanza. Resolved fresh on
 /// every materialization — an absolute path baked into a profile goes stale the
 /// moment the binary moves or the profile is carried to another machine.
 pub fn worktrees_bin() -> Option<PathBuf> {
     worktrees_bin_in(
-        std::env::var_os("WORKTREES_CLI_BIN").map(PathBuf::from),
+        crate::envname::var_os("RIVERPUP_CLI_BIN").map(PathBuf::from),
         std::env::current_exe().ok(),
         std::env::var("PATH").ok().as_deref(),
     )
@@ -1307,13 +1315,23 @@ fn worktrees_bin_in(over: Option<PathBuf>, exe: Option<PathBuf>, path: Option<&s
         return Some(bin);
     }
     if let Some(exe) = exe {
-        if exe.file_name().and_then(|s| s.to_str()) == Some("worktrees") && !is_bundled_cli(&exe) {
+        let name = exe.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if is_cli_name(name) && !is_bundled_cli(&exe) {
+            // Run as `worktrees`, the name kept beside `riverpup`: what is
+            // written down names `riverpup`, which outlives the old name.
+            if name == LEGACY_CLI_NAME {
+                if let Some(new) = exe.parent().map(|d| d.join(CLI_NAME)).filter(|p| is_exec(p)) {
+                    return Some(new);
+                }
+            }
             return Some(exe);
         }
     }
     // The app links core in-process, so current_exe() is the app bundle; serve
-    // runs as the bundle's CLI. Either way, whatever `worktrees` is on PATH.
-    on_path(path, "worktrees").find(|c| !is_bundled_cli(c))
+    // runs as the bundle's CLI. Either way, the CLI on PATH, by either name.
+    on_path(path, CLI_NAME)
+        .chain(on_path(path, LEGACY_CLI_NAME))
+        .find(|c| !is_bundled_cli(c))
 }
 
 /// True for the CLI an app bundle carries for its own use (`sidecar.sh`):
@@ -1469,7 +1487,7 @@ pub struct ProfilesInfo {
 /// Gather it. `repo_root` may be empty for a global-only view.
 pub fn info_for(repo_root: &str) -> ProfilesInfo {
     let ps = read_lenient();
-    let env = std::env::var("WORKTREES_PROFILE").ok().filter(|s| !s.is_empty());
+    let env = crate::envname::var("RIVERPUP_PROFILE").ok().filter(|s| !s.is_empty());
     let known: Vec<String> = ps.profiles.keys().cloned().collect();
     let assigned = ps.assignments.get(repo_root).cloned();
     let effective = resolve_profile_id_from(
@@ -1821,7 +1839,7 @@ mod tests {
     #[test]
     fn none_is_an_explicit_opt_out_that_stops_the_chain() {
         let known = vec!["a".to_string()];
-        // `WORKTREES_PROFILE=none worktrees open foo` = a plain session, even
+        // `RIVERPUP_PROFILE=none worktrees open foo` = a plain session, even
         // though both the project and the global default name a profile.
         assert_eq!(resolve_profile_id_from(Some("none"), Some("a"), Some("a"), &known), None);
         assert_eq!(resolve_profile_id_from(None, Some("none"), Some("a"), &known), None);
@@ -2426,31 +2444,70 @@ mod tests {
         let p = Profile { id: "work".into(), name: "W".into(), worktrees_mcp: true, ..Default::default() };
         let out = materialize_with(&paths, &p, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/worktrees"));
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/worktrees"));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp"]));
 
         // the mutating tools are opt-in — an orchestrator's profile needs them
         let pm = Profile { worktrees_mcp_mutations: true, ..p.clone() };
         let out = materialize_with(&paths, &pm, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations"]));
 
         // a profile may narrow cross-project reach; the server takes the lower
         let pn = Profile { worktrees_mcp_cross_project: Some("off".into()), ..pm.clone() };
         let out = materialize_with(&paths, &pn, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations", "--cross-project", "off"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations", "--cross-project", "off"]));
         let pj = Profile { worktrees_mcp_cross_project: Some("junk".into()), ..pm.clone() };
         let out = materialize_with(&paths, &pj, "/w", "/repo").unwrap();
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert_eq!(mcp["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp", "--mutations"]));
+        assert_eq!(mcp["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp", "--mutations"]));
 
         // unresolvable → warn and carry on, never a failed launch
         paths.worktrees_bin = None;
         let out = materialize_with(&paths, &p, "/w", "/repo").unwrap();
-        assert!(out.warnings.iter().any(|w| w.contains("no `worktrees` binary")), "{:?}", out.warnings);
+        assert!(out.warnings.iter().any(|w| w.contains("no `riverpup` binary")), "{:?}", out.warnings);
         let mcp: serde_json::Value = serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap();
-        assert!(mcp["mcpServers"].get("worktrees").is_none());
+        assert!(mcp["mcpServers"].get("riverpup").is_none());
+    }
+
+    #[test]
+    fn the_stanza_takes_the_name_the_users_own_registration_has() {
+        let t = tmp("wtmcpkey");
+        let mut paths = paths_in(&t.0);
+        paths.worktrees_bin = Some(PathBuf::from("/opt/bin/riverpup"));
+        let theirs = serde_json::json!({ "command": "npx", "args": ["other"] });
+        let old = serde_json::json!({ "command": "/old/bin/worktrees", "args": ["mcp"] });
+        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": old, "other": theirs } }), &[]);
+        let mcp_of = |p: &Profile| -> serde_json::Value {
+            let out = materialize_with(&paths, p, "/w", "/repo").unwrap();
+            serde_json::from_str(&read(out.mcp.as_ref().unwrap())).unwrap()
+        };
+        // Not renamed yet: ours keeps the old name, so the session's tools are
+        // the ones its permission rules name.
+        let strict = Profile { id: "s".into(), name: "S".into(), worktrees_mcp: true, ..Default::default() };
+        let mcp = mcp_of(&strict);
+        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/riverpup"));
+        assert!(mcp["mcpServers"].get("riverpup").is_none());
+        // Inheriting: the user's copy is replaced by ours under the same key,
+        // and the other servers stay.
+        let inherit = Profile { inherit_global_mcp: true, ..strict.clone() };
+        let mcp = mcp_of(&inherit);
+        assert_eq!(mcp["mcpServers"]["worktrees"]["command"], serde_json::json!("/opt/bin/riverpup"));
+        assert_eq!(mcp["mcpServers"]["other"], theirs);
+        assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 2);
+        // Registered under both names: one server, the new name.
+        let new = serde_json::json!({ "command": "/new/bin/riverpup", "args": ["mcp"] });
+        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": old, "riverpup": new, "other": theirs } }), &[]);
+        let mcp = mcp_of(&inherit);
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
+        assert!(mcp["mcpServers"].get("worktrees").is_none(), "{mcp}");
+        assert_eq!(mcp["mcpServers"]["other"], theirs);
+        // Someone else's server on the old name is theirs: ours is `riverpup`.
+        user_json(&paths, serde_json::json!({ "mcpServers": { "worktrees": theirs } }), &[]);
+        let mcp = mcp_of(&inherit);
+        assert_eq!(mcp["mcpServers"]["worktrees"], theirs);
+        assert_eq!(mcp["mcpServers"]["riverpup"]["command"], serde_json::json!("/opt/bin/riverpup"));
     }
 
     /// An executable `worktrees` at `rel` under `root`.
@@ -2511,6 +2568,28 @@ mod tests {
     }
 
     #[test]
+    fn the_cli_answers_to_both_names_and_what_is_written_names_riverpup() {
+        assert!(is_cli_name("riverpup") && is_cli_name("worktrees"));
+        assert!(!is_cli_name("worktrees-app") && !is_cli_name("Riverpup") && !is_cli_name(""));
+        let t = tmp("names");
+        // install.sh's layout: the binary, and the old name linked beside it.
+        let new = exe_at(&t.0, "home/.local/bin/riverpup");
+        let old = new.parent().unwrap().join("worktrees");
+        std::os::unix::fs::symlink("riverpup", &old).unwrap();
+        let path = format!("{}:/usr/bin", new.parent().unwrap().display());
+        // Run as either name, the one written down is riverpup.
+        assert_eq!(worktrees_bin_in(None, Some(new.clone()), Some(&path)), Some(new.clone()));
+        assert_eq!(worktrees_bin_in(None, Some(old.clone()), Some(&path)), Some(new.clone()));
+        // A `worktrees` with no riverpup beside it (a release before Riverpup's) is itself.
+        let lone = exe_at(&t.0, "opt/bin/worktrees");
+        assert_eq!(worktrees_bin_in(None, Some(lone.clone()), Some(&path)), Some(lone.clone()));
+        // From PATH (the app, serve): riverpup on any entry before worktrees on any.
+        let only_old = format!("{}:{}", lone.parent().unwrap().display(), new.parent().unwrap().display());
+        assert_eq!(worktrees_bin_in(None, None, Some(&only_old)), Some(new.clone()));
+        assert_eq!(worktrees_bin_in(None, None, Some(&lone.parent().unwrap().display().to_string())), Some(lone));
+    }
+
+    #[test]
     fn a_bundled_cli_is_told_apart_by_where_it_is() {
         for p in [
             "/Applications/worktrees.app/Contents/MacOS/worktrees",
@@ -2552,7 +2631,7 @@ mod tests {
             (&b["linux"]["appimage"]["files"], "/tmp/.mount_worktrAbC123"),
         ] {
             for (dest, src) in files.as_object().expect("a `files` table") {
-                if src == "binaries/worktrees" {
+                if src == "binaries/riverpup" {
                     let at = Path::new(root).join(dest.trim_start_matches('/'));
                     assert!(is_bundled_cli(&at), "{} is not recognised as the bundle's CLI", at.display());
                     seen += 1;
@@ -2690,7 +2769,7 @@ mod tests {
     #[test]
     fn info_reports_the_effective_choice_and_the_env_override() {
         // The picker must not present a choice that has no effect: with
-        // WORKTREES_PROFILE set, the chain is already decided elsewhere.
+        // RIVERPUP_PROFILE set, the chain is already decided elsewhere.
         let known = vec!["a".to_string(), "b".to_string()];
         assert_eq!(
             resolve_profile_id_from(Some("a"), Some("b"), None, &known).as_deref(),

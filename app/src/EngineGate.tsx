@@ -22,6 +22,7 @@ import { readShares, sharesHere, useShares, watchShares } from "./shares";
 import { useGroupChat } from "./betaLive";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { engineState, invoke, notGranted, onEngineState, reconnectEngine, remoteHost, type EngineState } from "./ipc";
+import { dismissFolderNotes, readFolderNotes, useFolderNotes } from "./folderNotes";
 import { dismissAlert, labelOf, openRemoteSettings, useRemote, watchRemote } from "./remoteStore";
 import { dismissMcpAsk, reviewMcpAsks, useMcpAsks, watchMcpAsks, type McpAsk } from "./mcpAsks";
 import { alertText, remoteNoticeWords, type RemoteStatus } from "./devices";
@@ -30,7 +31,7 @@ import "./EngineGate.css";
 import "./RemoteAccess.css";
 
 /** Where serve logs: the place that says why it would not start. */
-const SERVE_LOG = "~/.cache/worktrees/serve.log";
+const SERVE_LOG = "~/.cache/riverpup/serve.log";
 
 /** The engine state, live. `gen` 0 everywhere but the engine door. */
 export function useEngine(): EngineState {
@@ -103,14 +104,16 @@ export function RemoteLayer() {
   // Join asks and share requests both reach the corner (a request used to
   // show only in its lane's bar, unseen unless that lane was open).
   const asks = groupChat && (shares.asked.length > 0 || shares.requests.length > 0) && sharesHere();
+  const folders = useFolderNotes();
   const mcp = useMcpAsks();
-  const shown = onConsole && (alerts.length > 0 || asks || mcp.length > 0);
+  const shown = onConsole && (alerts.length > 0 || asks || folders.length > 0 || mcp.length > 0);
   const at = useClearCorner(shown);
   return (
     <>
       <RemoteWatch groupChat={groupChat} />
       {shown && (
         <div className="remote-corner" style={{ bottom: at.bottom, right: at.right }}>
+          {folders.length > 0 && <FolderAlert />}
           {alerts.length > 0 && <RemoteAlerts />}
           {mcp.length > 0 && <McpAsks asks={mcp} />}
           {groupChat && <ShareAlerts />}
@@ -122,6 +125,7 @@ export function RemoteLayer() {
 
 function RemoteWatch({ groupChat }: { groupChat: boolean }) {
   useEffect(() => watchRemote(), []);
+  useEffect(() => { void readFolderNotes(); }, []);
   useEffect(() => watchMcpAsks(), []);
   // Group chat (beta): shares:changed is heard only while the switch is on,
   // and unheard the moment it goes off.
@@ -158,6 +162,23 @@ export function RemoteNotice({ st }: { st: RemoteStatus }) {
         <span className="remote-notice-txt">{remoteNoticeWords(st)}</span>
       </span>
     </button>
+  );
+}
+
+/** Two folders held the person's data when this app first started, and one of
+ *  them is in use (dirmove.rs). Settings → Data & privacy names both. */
+function FolderAlert() {
+  return (
+    <div className="ra-alerts ra" aria-live="polite">
+      <div className="ra-alert" role="status" data-alert="folders">
+        <span className="ra-dot warn" aria-hidden />
+        <span className="ra-alert-txt">Two folders held Riverpup&apos;s data, and one is in use. If a project or a setting is missing, it is in the other.</span>
+        <span className="ra-alert-acts">
+          <button className="ctrl sm" onClick={() => { dismissFolderNotes(); openRemoteSettings("data"); }}>Review</button>
+          <button className="ra-alert-x" aria-label="Dismiss" title="Dismiss" onClick={dismissFolderNotes}>×</button>
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -271,7 +292,7 @@ function EngineBoot({ st, extra }: { st: EngineState; extra?: ReactNode }) {
       <div className="engine-boot-card" role={down ? "alert" : "status"}>
         <div className="engine-title">
           <span className={`engine-dot ${down ? "down" : "starting"}`} aria-hidden />{" "}
-          {host ? `worktrees could not reach ${host} yet` : down ? "worktrees could not start its engine" : "worktrees could not reach its engine yet"}
+          {host ? `Riverpup could not reach ${host} yet` : down ? "Riverpup could not start its engine" : "Riverpup could not reach its engine yet"}
         </div>
         <p className="engine-why">{st.reason ?? ""}</p>
         {!down && (

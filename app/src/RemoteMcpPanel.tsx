@@ -1,6 +1,6 @@
 // Settings → Remote → Remote MCP (docs/proposals/remote-mcp.md §7): the
 // address Claude's apps connect to, and who may use it. Every act is a console
-// row (`remote_mcp_*`), the same ones `worktrees serve mcp …` drives, and the
+// row (`remote_mcp_*`), the same ones `riverpup serve mcp …` drives, and the
 // state shown is `remote_mcp_status` as serve last answered it.
 //
 // What a client may do is chosen HERE, before it connects: the public page only
@@ -50,7 +50,7 @@ export type McpRemoval = {
   was?: string | null;
 };
 
-const KIND = { place: "the worktree", idea: "the idea", workspace: "the workspace" };
+const KIND = { place: "the lane", idea: "the idea", workspace: "the workspace" };
 
 /** Whether it can go as it is: serve refuses a place whose commits would be
  *  lost with it, so Remove is not offered. */
@@ -269,7 +269,7 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
           {(st.kept ?? []).length > 0 && (
             <div className="ra-dev" data-testid="mcp-kept">
               <div className="ra-dev-head"><span className="ra-dev-name">Kept</span></div>
-              <div className="ra-note">The app that asked may not ask about these again for a day, unless a worktree’s commit or files change. You can remove them yourself at any time.</div>
+              <div className="ra-note">The app that asked may not ask about these again for a day, unless a lane’s commit or files change. You can remove them yourself at any time.</div>
               {st.kept.map((k) => (
                 <div key={k.id} className="ver-actions" data-kept={k.id}>
                   <span className="ra-note">Kept for {k.app}: {KIND[k.kind]} {k.name}</span>
@@ -302,12 +302,12 @@ export function RemoteMcpSection({ onReport }: { onReport: (msg: string) => void
               <label className="ra-field"><span className="ra-field-l">Name</span>
                 <input className="ra-name-input" value={form.name} maxLength={60} placeholder="Claude on my phone" onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} /></label>
               <div className="ra-caps">
-                <div className="ra-field-l">It can see your projects, places, chats, ideas and plans. Let it also</div>
+                <div className="ra-field-l">It can see your projects, lanes, chats, ideas and plans. Let it also</div>
                 {CAN.map(([cap, label]) => (
                   <label key={cap} className="ra-check"><input type="checkbox" checked={form.can.includes(cap)} onChange={() => setForm({ ...form, can: flip(form.can, cap) })} /><span>{label}</span></label>
                 ))}
                 <label className="ra-check"><input type="checkbox" checked={form.removes} onChange={() => setForm({ ...form, removes: !form.removes })} />
-                  <span>Ask to remove worktrees, ideas and workspaces. You say yes here each time; only a lane whose pull request merged goes without asking</span></label>
+                  <span>Ask to remove lanes, ideas and workspaces. You say yes here each time; only a lane whose pull request merged goes without asking</span></label>
               </div>
               <div className="ra-field-l">In</div>
               <label className="ra-check"><input type="radio" name="mcp-projects" checked={form.only === null} onChange={() => setForm({ ...form, only: null })} /><span>Every project, and those you add later</span></label>

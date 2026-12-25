@@ -98,7 +98,7 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
     git("init", "-q");
     git("-c", "user.email=s@s", "-c", "user.name=s", "commit", "-q", "--allow-empty", "-m", "x");
     git("checkout", "-q", "-b", "+++");
-    const other = path.join(t, "home/.cache/worktrees/sandbox/other-branch");
+    const other = path.join(t, "home/.cache/riverpup-dev/sandbox/other-branch");
     fs.mkdirSync(other, { recursive: true });
     fs.mkdirSync(path.join(t, "bin"));
     fs.writeFileSync(path.join(t, "bin/tmux"), `#!/bin/sh\necho "$@" >> "${t}/tmux.log"\nexit 1\n`, { mode: 0o755 });
@@ -140,7 +140,7 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
     return { body, createElement: el, getElementById: (id) => byId.get(id) ?? null };
   };
   const text = (e) => e.textContent + e.children.map(text).join("");
-  const sbx = { version: "9.9.9", ident: "net.casadelvalle.worktrees.sbx", tmux: "/tmp/wt-sbx-501/x/tmux-501/default", allow_real: false };
+  const sbx = { version: "9.9.9", ident: "com.riverpup.desktop.sbx", tmux: "/tmp/wt-sbx-501/x/tmux-501/default", allow_real: false };
   {
     const doc = mkdoc();
     await mod.mountDevMarker(async () => sbx, doc);

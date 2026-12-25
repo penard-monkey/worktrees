@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn a_shell_line_is_one_clean_command_after_its_bang() {
         assert!(is_shell("!") && is_shell(" ! ") && !is_shell("!ls") && !is_shell("/x") && !is_shell(""));
-        assert_eq!(shell_line("worktrees trust codex"), Ok("!worktrees trust codex".into()));
+        assert_eq!(shell_line("riverpup trust codex"), Ok("!riverpup trust codex".into()));
         assert_eq!(shell_line("  git status  "), Ok("!git status".into()));
         for lead in ["/usr/bin/true", "# a comment", "!echo x", "@here", "ls @{u}"] {
             assert_eq!(shell_line(lead), Ok(format!("!{lead}")), "{lead}");

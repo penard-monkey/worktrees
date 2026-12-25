@@ -305,7 +305,7 @@ fn item_of(f: &Files, reg: &registry::Registry, plan: &str, line: usize, title: 
     let mut replace = false;
     if let Some(had) = &it.place {
         if !gone(reg, had) {
-            return Err(format!("“{title}” already has a place: {} in {}", had.slug, had.project));
+            return Err(format!("“{title}” already has a lane: {} in {}", had.slug, had.project));
         }
         replace = true;
     } else if it.started.as_deref().is_some_and(|s| !s.is_empty()) {
@@ -351,7 +351,7 @@ pub fn start_in(f: &Files, r: &Start, create: impl FnOnce(&Start) -> Result<CmdR
     let p = Project::discover(Path::new(&r.root)).map_err(|e| e.msg)?;
     if let Some(holder) = p.wt_for_branch(&branch) {
         let slug = holder.rsplit('/').next().unwrap_or_default().to_string();
-        return Err(format!("the branch {branch} is already in the place {slug}: link that place to the item instead"));
+        return Err(format!("the branch {branch} is already in the lane {slug}: link that lane to the item instead"));
     }
     if p.wt_branch(&p.main_root) == branch {
         return Err(format!("the branch {branch} is checked out in the main checkout: give the item its own branch"));
@@ -359,7 +359,7 @@ pub fn start_in(f: &Files, r: &Start, create: impl FnOnce(&Start) -> Result<CmdR
     let slug = safe_arg(&p.resolve_new_slug(&branch, None), "slug")?;
     let dir = p.place_dir(&slug);
     if Path::new(&dir).exists() {
-        return Err(format!("there is a place named {slug} already: link it to the item, or give the item another branch"));
+        return Err(format!("there is a lane named {slug} already: link it to the item, or give the item another branch"));
     }
     let result = create(&Start { branch, ..r.clone() })?;
     let slug = result.slug.clone().unwrap_or(slug);
@@ -374,8 +374,8 @@ pub fn start_in(f: &Files, r: &Start, create: impl FnOnce(&Start) -> Result<CmdR
         Ok(d) => (Some(d), None),
         Err(e) => {
             let line = started.text().map(|t| format!("started: {t}")).unwrap_or_default();
-            applog("warn", &format!("plan_start {}: place {} made, its line not written: {e}", r.plan, started.slug));
-            (None, Some(format!("The place was made, but the plan could not be written: {e}. Its line is `{line}`.")))
+            applog("warn", &format!("plan_start {}: lane {} made, its line not written: {e}", r.plan, started.slug));
+            (None, Some(format!("The lane was made, but the plan could not be written: {e}. Its line is `{line}`.")))
         }
     };
     Ok(StartDone { result, started: Some(started), doc, plan_error })
@@ -391,7 +391,7 @@ pub fn link_place_in(f: &Files, plan: &str, line: usize, title: &str, root: &str
     let (_, _, replace) = item_of(f, &reg, plan, line, title, expected_mtime)?;
     let p = Project::discover(Path::new(&e.root)).map_err(|e| e.msg)?;
     if slug != "(main)" && !p.is_registered(&p.place_dir(&slug)) {
-        return Err(format!("no place named {slug} in {}", e.name));
+        return Err(format!("no lane named {slug} in {}", e.name));
     }
     let s = Started { project: e.root.clone(), slug, at: reader::when(worktrees_core::sysclock::now_epoch()) };
     ideas::plan_started_at(&f.ideas, plan, line, title, &s, replace, expected_mtime)
@@ -518,8 +518,8 @@ pub fn own_item_in(f: &Files, root: &str, plan: &str, line: usize, title: &str) 
 fn free(it: &OwnItem) -> Result<(), String> {
     match it.state {
         "started" => Err(match &it.place {
-            Some(slug) => format!("“{}” already has a place: {slug}", it.title),
-            None => format!("“{}” already has a place", it.title),
+            Some(slug) => format!("“{}” already has a lane: {slug}", it.title),
+            None => format!("“{}” already has a lane", it.title),
         }),
         "unreadable" => Err(format!("“{}” has a `started:` line that cannot be read: fix or remove it in the plan first", it.title)),
         _ => Ok(()),
@@ -927,7 +927,7 @@ mod tests {
         // A branch that is another place's.
         let dir = Path::new(&root);
         git(dir, &["worktree", "add", "-q", "-b", "feat/role", ".worktrees/holder"]);
-        assert!(no(role.clone()).contains("already in the place holder"));
+        assert!(no(role.clone()).contains("already in the lane holder"));
         git(dir, &["worktree", "remove", "--force", ".worktrees/holder"]);
         git(dir, &["branch", "-D", "feat/role"]);
         // A create that made nothing leaves the plan as it was.
@@ -949,13 +949,13 @@ mod tests {
         let v = read_in(&f, &pid).unwrap();
         assert_eq!(v.work_states[0].place_root.as_deref(), Some(root.as_str()));
         // Started: neither a second Start nor another place replaces it…
-        assert!(no(Start { expected_mtime: None, ..role.clone() }).contains("already has a place"));
+        assert!(no(Start { expected_mtime: None, ..role.clone() }).contains("already has a lane"));
         git(dir, &["worktree", "add", "-q", "-b", "o", ".worktrees/other"]);
-        assert!(link_place_in(&f, &pid, role.line, "Role", &root, "other", None).unwrap_err().contains("already has a place"));
+        assert!(link_place_in(&f, &pid, role.line, "Role", &root, "other", None).unwrap_err().contains("already has a lane"));
         // …until it is gone; its line is kept until then.
         git(dir, &["worktree", "remove", "--force", ".worktrees/feat-role"]);
         assert!(ideas::read_at(&f.ideas, &pid).unwrap().content.contains("feat-role · "), "the line outlives the place");
-        for (slug, words) in [("-x", "slug"), ("nope", "no place named nope")] {
+        for (slug, words) in [("-x", "slug"), ("nope", "no lane named nope")] {
             assert!(link_place_in(&f, &pid, role.line, "Role", &root, slug, None).unwrap_err().contains(words), "{slug}");
         }
         let d3 = link_place_in(&f, &pid, role.line, "Role", &root, "other", None).unwrap();
@@ -1022,7 +1022,7 @@ mod tests {
             start_own_in(&f, &start(&p1, "Moved", "moved"), never).unwrap_err(),
             link_own_in(&f, &mine, &p1, line(&p1, "Moved"), "Moved", "(main)").unwrap_err(),
         ] {
-            assert!(e.contains("already has a place") && !e.contains(&theirs) && !e.contains("there"), "{e}");
+            assert!(e.contains("already has a lane") && !e.contains(&theirs) && !e.contains("there"), "{e}");
         }
 
         // Its own item: started through `start_in`, the line written, and then
@@ -1037,11 +1037,11 @@ mod tests {
         assert_eq!(out.started.map(|s| s.slug), Some("ours".into()));
         let now = own_items_in(&f, &mine).unwrap().into_iter().find(|i| i.title == "Ours").unwrap();
         assert_eq!((now.state, now.place.as_deref()), ("started", Some("ours")));
-        assert!(start_own_in(&f, &start(&p1, "Ours", "ours"), never).unwrap_err().contains("already has a place: ours"));
-        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Ours"), "Ours", "(main)").unwrap_err().contains("already has a place: ours"));
+        assert!(start_own_in(&f, &start(&p1, "Ours", "ours"), never).unwrap_err().contains("already has a lane: ours"));
+        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Ours"), "Ours", "(main)").unwrap_err().contains("already has a lane: ours"));
         // A link: a place of this project, recorded as the proposed item's.
         git(dir, &["worktree", "add", "-q", "-b", "asked", ".worktrees/asked"]);
-        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Asked"), "Asked", "nope").unwrap_err().contains("no place named nope"));
+        assert!(link_own_in(&f, &mine, &p1, line(&p1, "Asked"), "Asked", "nope").unwrap_err().contains("no lane named nope"));
         let doc = link_own_in(&f, &mine, &p1, line(&p1, "Asked"), "Asked", "asked").unwrap();
         assert!(doc.content.contains(&format!("started: {mine} · asked · ")), "{}", doc.content);
         assert_eq!(text(&p2), t2, "the other plan is untouched");

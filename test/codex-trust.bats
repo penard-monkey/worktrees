@@ -19,7 +19,7 @@ codex_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~codex")"; }
   [ "$status" -eq 5 ]
   grep -qF 'folder-trust prompt' <<<"$output"
   grep -qF "$REPO" <<<"$output"
-  grep -qF "worktrees open 'trust-new' --ai codex" <<<"$output"
+  grep -qF "riverpup open 'trust-new' --ai codex" <<<"$output"
   [ -f "$REPO/.worktrees/trust-new/.planning/brief.md" ]
   ! tmux_session_exists 'repo-trust-new~agent~codex' || false
   cmp "$CODEX_HOME/config.toml" "$BATS_TEST_TMPDIR/before"
@@ -59,10 +59,10 @@ codex_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~codex")"; }
   unset WORKTREES_AI_CMD
   run_wt new trust-retry --ai codex --brief 'do the work'
   [ "$status" -eq 5 ]
-  local retry="worktrees open trust-retry --ai codex --force --brief $REPO/.worktrees/trust-retry/.planning/brief.md"
+  local retry="riverpup open trust-retry --ai codex --force --brief $REPO/.worktrees/trust-retry/.planning/brief.md"
   grep -qF -- "$retry" <<<"$output"
   # Run exactly that (the binary under test, from the repo).
-  run bash -c 'cd "$1" && shift && "$@" --no-attach' _ "$REPO" "$WT_BIN" ${retry#worktrees }
+  run bash -c 'cd "$1" && shift && "$@" --no-attach' _ "$REPO" "$WT_BIN" ${retry#riverpup }
   [ "$status" -eq 0 ]
   tmux_session_exists 'repo-trust-retry~agent~codex'
   ! tmux_session_exists 'repo-trust-retry' || false
@@ -85,13 +85,13 @@ codex_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~codex")"; }
   unset WORKTREES_AI_CMD
   run_wt new trust-me --ai codex --model astra --effort xhigh --brief 'do the work'
   [ "$status" -eq 5 ]
-  local retry="worktrees open 'trust-me' --ai codex --model 'astra' --effort 'xhigh'"
+  local retry="riverpup open 'trust-me' --ai codex --model 'astra' --effort 'xhigh'"
   grep -qF -- "then: $retry." <<<"$output"
-  grep -qF -- "worktrees open trust-me --ai codex --model 'astra' --effort 'xhigh' --force --brief $REPO/.worktrees/trust-me/.planning/brief.md" <<<"$output"
+  grep -qF -- "riverpup open trust-me --ai codex --model 'astra' --effort 'xhigh' --force --brief $REPO/.worktrees/trust-me/.planning/brief.md" <<<"$output"
   # Follow it: allow the repo, then run the retry exactly as printed.
   run_wt trust codex
   [ "$status" -eq 0 ]
-  run bash -c "cd '$REPO' && '$WT_BIN' ${retry#worktrees } --no-attach"
+  run bash -c "cd '$REPO' && '$WT_BIN' ${retry#riverpup } --no-attach"
   [ "$status" -eq 0 ]
   c="$(codex_cmd trust-me)"
   grep -qF -- " -m 'astra' " <<<"$c"
@@ -106,12 +106,12 @@ codex_cmd() { unq "$(tmux_pane0_cmd "repo-$1~agent~codex")"; }
   run_wt new trust-off --brief 'do the work'
   [ "$status" -eq 5 ]
   grep -qF 'Settings → Policy → Codex folder trust' <<<"$output"
-  grep -qF 'worktrees trust codex' <<<"$output"
+  grep -qF 'riverpup trust codex' <<<"$output"
   grep -qF 'it will wait at that prompt' <<<"$output"
   run_wt trust codex
   [ "$status" -eq 0 ]
   grep -qF 'now allowed' <<<"$output"
-  grep -qF 'codex = [' "$XDG_CONFIG_HOME/worktrees/config.toml"
+  grep -qF 'codex = [' "$XDG_CONFIG_HOME/riverpup/config.toml"
   run_wt trust
   grep -qF "codex allowed: $(cd "$REPO" && pwd -P)" <<<"$output"
   # Allowed: the same lane launches, with ONE per-run -c in its argv.

@@ -35,7 +35,7 @@ pub const EXIT_TIMEOUT: i32 = crate::slots::EXIT_TIMEOUT;
 /// reach, or the caller's own place.
 pub const EXIT_REFUSED: i32 = 2;
 
-pub const USAGE: &str = "usage: worktrees wait <slug> [--until idle|message] [--timeout <secs>]";
+pub const USAGE: &str = "usage: riverpup wait <slug> [--until idle|message] [--timeout <secs>]";
 
 /// Poll `check` every `step_ms` until it answers or `timeout_ms` has passed —
 /// a wait's loop, with the clock and the sleep injected so a test runs it on
@@ -163,7 +163,7 @@ pub fn sender_filter(here: &Project, reach: &Reach, registry: &Registry, raw: &s
         Some((n, s)) if !n.is_empty() && !s.is_empty() => crate::argv::safe_arg(raw, "slug").map(Some),
         _ => match reach::target(here, reach, registry, raw)? {
             Target::Local(s) => Ok(Some(s)),
-            Target::Foreign { name, place, .. } => Err(format!("{name}:{} is in another project; this tool works on this project's places only", place.slug)),
+            Target::Foreign { name, place, .. } => Err(format!("{name}:{} is in another project; this tool works on this project's lanes only", place.slug)),
         },
     }
 }
@@ -227,11 +227,11 @@ pub fn parse(args: &[String]) -> Result<WaitArgs, String> {
     }
     pos.extend(after.iter().cloned());
     if pos.len() > 1 {
-        return Err(format!("one place at a time, not {}", pos.len()));
+        return Err(format!("one lane at a time, not {}", pos.len()));
     }
     let slug = pos.pop().filter(|s| !s.trim().is_empty());
     if until == Until::Idle && slug.is_none() {
-        return Err("which place? `--until idle` needs a <slug>".into());
+        return Err("which lane? `--until idle` needs a <slug>".into());
     }
     Ok(WaitArgs { slug, until, timeout })
 }
@@ -307,7 +307,7 @@ pub fn run(project: &Project, here: &Path, reach: &Reach, registry: &Registry, w
             };
             if foreign.is_none() && project.place_containing(here).is_ok_and(|me| me.slug == target) {
                 return Outcome::Refused(format!(
-                    "{target} is your own place: wait on another place's agent, or use --until message"
+                    "{target} is your own lane: wait on another lane's agent, or use --until message"
                 ));
             }
             let (watched, addr) = match &foreign {
@@ -467,7 +467,7 @@ mod tests {
         for (bad, why) in [
             (&["--until", "idle"][..], "needs a <slug>"),
             (&[][..], "needs a <slug>"),
-            (&["a", "b"][..], "one place at a time"),
+            (&["a", "b"][..], "one lane at a time"),
             (&["lane", "--until", "soon"][..], "idle or message"),
             (&["lane", "--timeout", "-1"][..], "whole seconds"),
             (&["lane", "--timeout", "1.5"][..], "whole seconds"),
@@ -490,7 +490,7 @@ mod tests {
         let one = mail_line("(main)", &[m("lane-a", "SECRET-WORDS")], 9);
         assert_eq!(one, "message: 1 unread message for (main) from lane-a (after 9s); call messages to read it");
         let two = mail_line("(main)", &[m("lane-a", "SECRET"), m("x\ny", "SECRET")], 0);
-        assert!(two.contains("2 unread messages for (main) from lane-a, a place") && !two.contains("SECRET"), "{two}");
+        assert!(two.contains("2 unread messages for (main) from lane-a, a lane") && !two.contains("SECRET"), "{two}");
         assert_eq!((Outcome::Met(String::new()).code(), Outcome::Timeout(String::new()).code(), Outcome::Refused(String::new()).code()), (0, 75, 2));
     }
 }

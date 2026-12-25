@@ -87,7 +87,7 @@ function stepOf(t: ChatTarget | "bad", k: Known): Step {
     if (!p) return say("That link names a project this host does not have.");
     if (!p.ok) return say("The project that link names could not be read on the host just now.");
     const pl = p.places.find((x) => x.slug === t.slug);
-    if (!pl) return say("The place that link names is gone: it was probably cleaned up.");
+    if (!pl) return say("The lane that link names is gone: it was probably cleaned up.");
     return { do: "place", root: p.root, slug: pl.slug, name: `${nameOf(p)} / ${pl.slug}` };
   }
   if (!k.chatsOn) return say("That link names a workspace chat, and workspace chats are off on this host.");

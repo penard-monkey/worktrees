@@ -106,9 +106,9 @@ export function Chrome({ meta, nav }: { meta: Meta | null; nav: React.ReactNode 
       <header className="chrome chrome-unknown" data-chrome="1" ref={host}>
         <div className="chrome-row">
           <span className="chrome-dot" data-state="unknown" />
-          <span className="chrome-place">place unknown</span>
+          <span className="chrome-place">lane unknown</span>
           <span className="chrome-warn">
-            this response carried no <code>meta</code> — nothing here can tell you which worktree you are reading
+            this response carried no <code>meta</code> — nothing here can tell you which lane you are reading
           </span>
         </div>
         <div className="chrome-row chrome-nav">{nav}</div>
@@ -130,7 +130,7 @@ export function Chrome({ meta, nav }: { meta: Meta | null; nav: React.ReactNode 
     <header className="chrome" data-chrome="1" data-state={state} ref={host}>
       <div className="chrome-row">
         <span className="chrome-dot" data-state={state} />
-        <span className="chrome-place" title="the place (worktree) these documents come from">{meta.place}</span>
+        <span className="chrome-place" title="the lane (worktree) these documents come from">{meta.place}</span>
         <span className="chrome-sep">·</span>
         <span className="chrome-branch">{meta.branch}</span>
         <span className="chrome-sep">·</span>

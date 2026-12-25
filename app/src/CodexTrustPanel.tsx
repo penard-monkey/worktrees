@@ -5,7 +5,7 @@
 // (core `trust::codex_launch_trust`), so nothing is saved, a plain `codex` run
 // outside worktrees is unaffected, and a revoke applies at the next launch.
 //
-// The allowance is `[trust] codex` in ~/.config/worktrees/config.toml — the
+// The allowance is `[trust] codex` in ~/.config/riverpup/config.toml — the
 // user's act, from here or `worktrees trust codex`. Off for every repo by
 // default, and the write is console-only: no agent and no paired device sets it.
 
@@ -35,7 +35,7 @@ export type CodexTrustStatus = {
 /** What decided the trust of a Codex lane in the repo in focus, in words. */
 export function codexTrustText(t: CodexLaunchTrust, ownTrusted: boolean | null): string {
   switch (t.source) {
-    case "allowance": return "Allowed below: Codex lanes here start trusted, for that launch only.";
+    case "allowance": return "Allowed below: Codex workers here start trusted, for that launch only.";
     case "unspellable": return `Allowed, but not trusted: ${t.reason ?? "this path cannot be passed to Codex safely"}.`;
     default: return ownTrusted
       ? "Codex's own config already trusts this repo; nothing is passed."
@@ -70,7 +70,7 @@ export function CodexTrustSection({ status, allow }: {
   return (
     <section className="setting" data-testid="codex-trust">
       <label>Codex folder trust</label>
-      <div className="hint">Codex asks to trust every repo it has not seen, and a lane cannot answer for you. Turning a repo on makes its Codex lanes start trusted: Codex then reads the repo's <code>AGENTS.md</code> and <code>.codex/</code> config and runs without its folder prompt — so code the repo ships runs inside Codex with no question. Off for every repo until you turn it on.</div>
+      <div className="hint">Codex asks to trust every repo it has not seen, and a worker cannot answer for you. Turning a repo on makes its Codex workers start trusted: Codex then reads the repo's <code>AGENTS.md</code> and <code>.codex/</code> config and runs without its folder prompt — so code the repo ships runs inside Codex with no question. Off for every repo until you turn it on.</div>
       {status?.launch && <div className="hint" data-testid="codex-trust-source"><b>This repo:</b> {codexTrustText(status.launch, status.own_trusted)}</div>}
       {!status ? <div className="hint">reading…</div> : status.projects.length === 0
         ? <div className="hint">No registered projects yet.</div>
@@ -79,7 +79,7 @@ export function CodexTrustSection({ status, allow }: {
             <label key={p.root} className="tier-toggle setting-check" data-project={p.name}>
               <input type="checkbox" data-testid="codex-allow" checked={p.allowed}
                 onChange={(e) => allow(p.root, e.currentTarget.checked)} />
-              <span><b>{p.name}</b> — start Codex lanes trusted</span>
+              <span><b>{p.name}</b> — start Codex workers trusted</span>
             </label>
           ))}
         </div>}
@@ -91,7 +91,7 @@ export function CodexTrustSection({ status, allow }: {
               onClick={() => arm.confirm(r, () => allow(r, false))}>{arm.armed === r ? "Revoke — sure?" : "Revoke"}</button></div>
         ))}</div>
       </>}
-      <div className="hint">Kept in ~/.config/worktrees/config.toml as [trust] codex. It trusts each launch only and is never written into Codex's own <code>~/.codex/config.toml</code>, so it does not reach a Codex you run by hand; turning a repo off applies at its next launch. Also: <code>worktrees trust codex [--revoke]</code>, and <code>worktrees doctor --codex</code> says what a launch would do. Only you can change this: no agent and no paired device can.</div>
+      <div className="hint">Kept in ~/.config/riverpup/config.toml as [trust] codex. It trusts each launch only and is never written into Codex's own <code>~/.codex/config.toml</code>, so it does not reach a Codex you run by hand; turning a repo off applies at its next launch. Also: <code>riverpup trust codex [--revoke]</code>, and <code>riverpup doctor --codex</code> says what a launch would do. Only you can change this: no agent and no paired device can.</div>
     </section>
   );
 }

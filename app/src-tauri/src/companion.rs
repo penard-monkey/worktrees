@@ -139,7 +139,7 @@ pub fn beta(ui_state: Option<&serde_json::Value>) -> bool {
 
 /// Does a companion that was open at the last quit come back at launch? Only
 /// with Restore window on (winstate.rs) AND the beta on, both as
-/// `ui-state.json` in `dir` says now. `WORKTREES_OPEN_COMPANION` is not this
+/// `ui-state.json` in `dir` says now. `RIVERPUP_OPEN_COMPANION` is not this
 /// rule's: lib.rs honours it in a debug build whatever the file says.
 pub fn reopens_at_launch(dir: &Path, was_open: bool) -> bool {
     let ui = winstate::ui_state_in(dir);

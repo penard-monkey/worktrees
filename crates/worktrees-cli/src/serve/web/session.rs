@@ -13,7 +13,7 @@
 //! **Enrollment** (the owner's choice of 2026-12-21: the link alone is never
 //! enough):
 //!
-//! 1. The console (`worktrees serve web enroll`, or Settings → Web access →
+//! 1. The console (`riverpup serve web enroll`, or Settings → Web access →
 //!    Add a passkey) issues a link: `https://<host>/#enroll=<secret>`. The
 //!    secret is in the FRAGMENT, which a browser never sends in a request,
 //!    and is good for [`ENROLL_TTL`] and ONE attempt.

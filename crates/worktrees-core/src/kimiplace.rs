@@ -30,12 +30,14 @@
 
 use std::path::{Path, PathBuf};
 
-/// The server's name in `mcpServers`; kimi names its tools `mcp__worktrees__*`.
-pub const SERVER_KEY: &str = "worktrees";
+/// The server's name in `mcpServers`; kimi names its tools `mcp__riverpup__*`.
+/// The file is ours and rewritten at each launch, so a lane written under the
+/// old name, `worktrees`, takes the new one at its next kimi launch.
+pub const SERVER_KEY: &str = crate::mcpsetup::SERVER_KEY;
 /// The mark in our `mcp.json` (its `"//"` key) and the start of AGENTS.md's.
 pub const MARK: &str = "written by worktrees for this place";
 /// What the server is told about its client.
-pub const PROVIDER_ENV: (&str, &str) = ("WORKTREES_MCP_PROVIDER", "kimi");
+pub const PROVIDER_ENV: (&str, &str) = ("RIVERPUP_MCP_PROVIDER", "kimi");
 
 const DIR: &str = ".kimi-code";
 const SKILL_DIR: &str = "skills/worktrees";
@@ -85,7 +87,7 @@ impl McpMode {
     }
 }
 
-/// `$WORKTREES_KIMI_MCP` > `kimi_mcp` in the user config > off. Off by
+/// `$RIVERPUP_KIMI_MCP` > `kimi_mcp` in the user config > off. Off by
 /// default, like every other harness's server: `worktrees mcp --install --ai
 /// kimi` is the act that turns it on (mutating unless `--read-only`).
 pub fn mcp_mode() -> McpMode {
@@ -94,10 +96,10 @@ pub fn mcp_mode() -> McpMode {
         .unwrap_or(McpMode::Off)
 }
 
-/// `$WORKTREES_KIMI_MCP`, when it is set to one of the three words — it then
+/// `$RIVERPUP_KIMI_MCP`, when it is set to one of the three words — it then
 /// decides, whatever the config says.
 fn env_mode() -> Option<McpMode> {
-    std::env::var("WORKTREES_KIMI_MCP").ok().as_deref().and_then(McpMode::parse)
+    crate::envname::var("RIVERPUP_KIMI_MCP").ok().as_deref().and_then(McpMode::parse)
 }
 
 /// Our `mcp.json` for a place, pointing at `worktrees_bin`.
@@ -204,7 +206,7 @@ fn real_file(wt: &str, rel: &str) -> bool {
 /// repo that pointed our writes elsewhere can still be found once the
 /// launch's own output is gone.
 fn refused(what: &str, why: &str) -> String {
-    let w = format!("{what}: {why} — worktrees does not write through it, so kimi launches without it");
+    let w = format!("{what}: {why} — Riverpup does not write through it, so kimi launches without it");
     crate::logsink::log("warn", &format!("kimiplace: {w}"));
     w
 }
@@ -235,7 +237,7 @@ fn sync_file(wt: &str, rel: &str, want: Option<&str>, ours: impl Fn(&str) -> boo
     if foreign {
         return want.map(|_| {
             format!(
-                "{what}: {} is the repo's own{} — worktrees does not overwrite it, so kimi launches without it",
+                "{what}: {} is the repo's own{} — Riverpup does not overwrite it, so kimi launches without it",
                 path.display(),
                 if tracked { " (tracked)" } else { "" }
             )
@@ -285,7 +287,7 @@ pub fn sync(wt: &str, git_common: &str, want: &Want) -> Vec<String> {
     } else if !ours || skill_tracked {
         if want.skill.is_some() {
             warn.push(format!(
-                "kimi skill: {} is the repo's own — worktrees does not overwrite it, so kimi launches without the worktrees skill",
+                "kimi skill: {} is the repo's own — Riverpup does not overwrite it, so kimi launches without the worktrees skill",
                 dir.display()
             ));
         }
@@ -310,7 +312,7 @@ pub fn sync(wt: &str, git_common: &str, want: &Want) -> Vec<String> {
         let places = worktree_dirs(wt);
         if !places.is_empty() && places.iter().all(|w| !ours_present(w)) {
             if let Err(e) = prune_excluded(git_common) {
-                warn.push(format!("could not remove worktrees' kimi lines from info/exclude: {e}"));
+                warn.push(format!("could not remove Riverpup's kimi lines from info/exclude: {e}"));
             }
         }
     }
@@ -325,7 +327,7 @@ pub fn sync(wt: &str, git_common: &str, want: &Want) -> Vec<String> {
         };
         if real_file(wt, rel) && !mine && !is_tracked(rel) && hidden_by_us(wt, rel) {
             warn.push(format!(
-                "{} is yours, but worktrees' line in {}/info/exclude hides it from git status and git add — \
+                "{} is yours, but Riverpup's line in {}/info/exclude hides it from git status and git add — \
                  `git add -f` it to keep it",
                 path.display(),
                 git_common
@@ -441,7 +443,7 @@ pub struct Status {
     pub worktrees_bin: Option<String>,
     /// Where it lands: each place's own file, written at launch.
     pub file: &'static str,
-    /// `env` while `$WORKTREES_KIMI_MCP` decides (a change from Settings
+    /// `env` while `$RIVERPUP_KIMI_MCP` decides (a change from Settings
     /// cannot take effect then), else `config`.
     pub source: &'static str,
     pub config_path: String,
@@ -463,7 +465,7 @@ pub fn status() -> Status {
         mode,
         kimi_bin,
         worktrees_bin,
-        file: "<place>/.kimi-code/mcp.json",
+        file: "<lane>/.kimi-code/mcp.json",
         source: if env_mode().is_some() { "env" } else { "config" },
         config_path: crate::config::config_toml_path().to_string_lossy().into_owned(),
     }
@@ -526,7 +528,8 @@ fn set_mode_guarded(env: Option<McpMode>, path: &Path, mode: McpMode) -> Result<
     // nothing — the setting reads the env first. Refuse, and say why.
     if let Some(e) = env {
         return Err(format!(
-            "WORKTREES_KIMI_MCP={} is set in this process's environment and decides kimi's tools; unset it to change them here",
+            "{}={} is set in this process's environment and decides kimi's tools; unset it to change them here",
+            crate::envname::which("RIVERPUP_KIMI_MCP").unwrap_or_else(|| "RIVERPUP_KIMI_MCP".into()),
             e.as_str()
         ));
     }
@@ -573,12 +576,12 @@ mod tests {
         let s = render_mcp("/x/worktrees", true);
         assert!(is_ours(&s));
         let v: serde_json::Value = serde_json::from_str(&s).unwrap();
-        let e = &v["mcpServers"]["worktrees"];
+        let e = &v["mcpServers"]["riverpup"];
         assert_eq!(e["command"], "/x/worktrees");
         assert_eq!(e["args"], serde_json::json!(["mcp", "--mutations"]));
-        assert_eq!(e["env"]["WORKTREES_MCP_PROVIDER"], "kimi");
+        assert_eq!(e["env"]["RIVERPUP_MCP_PROVIDER"], "kimi");
         let ro: serde_json::Value = serde_json::from_str(&render_mcp("/x/worktrees", false)).unwrap();
-        assert_eq!(ro["mcpServers"]["worktrees"]["args"], serde_json::json!(["mcp"]));
+        assert_eq!(ro["mcpServers"]["riverpup"]["args"], serde_json::json!(["mcp"]));
         assert!(!is_ours(r#"{"mcpServers":{"worktrees":{"command":"/x/worktrees"}}}"#), "no mark, not ours");
         assert!(!is_ours("{not json"));
     }
@@ -754,7 +757,7 @@ mod tests {
         assert!(sync(&wt, &common, &Want { mcp: None, agents: None, skill: None }).is_empty(), "off says nothing");
         assert_eq!(entries(&outside), ["AGENTS.md", "mcp.json", "skills"]);
         assert_eq!(entries(&outside.join("skills/worktrees")), [SKILL_MARK, "SKILL.md"]);
-        assert!(!ours_present(&wt), "what is behind the link is not this place's");
+        assert!(!ours_present(&wt), "what is behind the link is not this lane's");
         let _ = std::fs::remove_dir_all(place.parent().unwrap());
     }
 
@@ -816,7 +819,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("config.toml");
         let e = set_mode_guarded(Some(McpMode::Off), &p, McpMode::Mutations).unwrap_err();
-        assert!(e.contains("WORKTREES_KIMI_MCP=off"), "{e}");
+        assert!(e.contains("RIVERPUP_KIMI_MCP=off"), "{e}");
         assert!(!p.exists(), "nothing was written");
         assert_eq!(set_mode_guarded(None, &p, McpMode::Mutations), Ok(true));
         let _ = std::fs::remove_dir_all(&d);

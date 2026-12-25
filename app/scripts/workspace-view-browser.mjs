@@ -26,7 +26,7 @@
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.IDEAS_MOCK_URL ?? "http://localhost:1466";
 const SHOTS = process.env.IDEAS_SCREENSHOTS;
-const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light"];
+const THEMES = ["tokyo-night", "tokyo-day", "catppuccin-mocha", "catppuccin-latte", "nord", "gruvbox-dark", "hecaton", "hecaton-light", "riverpup-dark", "riverpup-light"];
 const JELLY = "01JC8Z4K3M9QX2T7VB00000901", GPU = "01JC8Z4K3M9QX2T7VB00000902";
 const BODY = `# Plan: Jellyfin
 
@@ -150,7 +150,7 @@ async function frame(page, tag, name) {
   ok(await page.locator("[data-testid=ws-attention]").evaluateAll((a) => a.map((x) => x.dataset.kind).join()) === "chat", `${tag} a chat waits, and nothing else needs anybody: one attention line`);
   ok(!(await page.$("[data-testid=ws-ov-card-work], [data-testid=ws-ov-card-plan], [data-testid=ws-ov-plan], [data-testid=ws-ov-link-plan], [data-testid=ws-ov-make-plan]")), `${tag} no Work or Plan card, and no plan act`);
   await tab(page, "overview");
-  ok(await page.locator("[data-testid=ws-ov-here]").count() === 3 && /\d+ places?/.test(await page.locator("[data-testid=ws-ov-here]").first().innerText()), `${tag} its projects, with their places`);
+  ok(await page.locator("[data-testid=ws-ov-here]").count() === 3 && /\d+ lanes?/.test(await page.locator("[data-testid=ws-ov-here]").first().innerText()), `${tag} its projects, with their lanes`);
   const gone = page.locator("[data-testid=ws-ov-here]:not([data-registered])");
   ok(/not registered/.test(await gone.innerText()), `${tag} one that left the registry says so`);
   await gone.locator("[data-testid=ws-ov-take-out]").click();

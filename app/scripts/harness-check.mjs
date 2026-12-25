@@ -61,14 +61,27 @@ const app = read("../src/App.tsx");
 const rl = app.slice(app.indexOf("function refusalLine("), app.indexOf("\n}\n", app.indexOf("function refusalLine(")) + 3);
 const rjs = (await transformWithEsbuild(`${rl}\nexport { refusalLine };`, "rl.ts", { loader: "ts", format: "esm" })).code;
 const { refusalLine } = await import("data:text/javascript;base64," + Buffer.from(rjs).toString("base64"));
-const out = "═══ Worktree for 'feat' ═══\nCreating new branch 'feat' off 'main'.\nbrief: .planning/brief.md\n" +
-  "lm-dead's host http://h/v1 did not answer within 3s — pi was not started. The place is ready; to launch anyway: worktrees open feat --force";
+const out = "═══ Lane for 'feat' ═══\nCreating new branch 'feat' off 'main'.\nbrief: .planning/brief.md\n" +
+  "lm-dead's host http://h/v1 did not answer within 3s — pi was not started. The lane is ready; to launch anyway: riverpup open feat --force";
 eq("the dialog shows the refusal, not the steps before it", refusalLine(out), "lm-dead's host http://h/v1 did not answer within 3s — pi was not started");
 eq("with no marker, the last line core wrote", refusalLine("a\nb\nsomething else."), "something else");
 // The quota gate's line has no "not started" and speaks to an agent caller;
 // the dialog keeps the reason and the alternative, drops the agent's instruction.
 eq("a spent window: reason kept, agent instruction dropped",
-  refusalLine("═══ Worktree for 'feat' ═══\nbrief: .planning/brief.md\nClaude is at 92% of its 5h window, resets in 1h — not starting another agent on it. Another agent is available here: Codex. Ask the user before overriding: this spends an allowance they are nearly out of. The place is ready; to launch anyway: worktrees open feat --force"),
+  refusalLine("═══ Lane for 'feat' ═══\nbrief: .planning/brief.md\nClaude is at 92% of its 5h window, resets in 1h — not starting another agent on it. Another agent is available here: Codex. Ask the user before overriding: this spends an allowance they are nearly out of. The lane is ready; to launch anyway: riverpup open feat --force"),
   "Claude is at 92% of its 5h window, resets in 1h — not starting another agent on it. Another agent is available here: Codex");
+
+// The pair: core's launch-anyway line (ops.rs `soft_refusal`) must start with
+// the marker refusalLine splits on, or the dialog shows the CLI's instruction.
+const ops = read("../../crates/worktrees-core/src/ops.rs");
+const marker = (rl.match(/split\("\. ([^"]+)"\)/) ?? [])[1];
+// Core says "place", as the phone reads it; ipc.ts rewords it on the way in.
+const hw = (await transformWithEsbuild(read("../src/hostwords.ts"), "hostwords.ts", { loader: "ts", format: "esm" })).code;
+const { hostWords } = await import("data:text/javascript;base64," + Buffer.from(hw).toString("base64"));
+const anyway = [...ops.matchAll(/"(The \w+ is ready[^"]*)"/g)].map((m) => hostWords(m[1]));
+eq("refusalLine splits on a marker", typeof marker, "string");
+eq("core has both launch-anyway lines", anyway.length, 2);
+for (const a of anyway) eq(`core's "${a.slice(0, 30)}…" starts with refusalLine's marker`, a.startsWith(marker), true);
+eq("the dialog drops core's real tail", refusalLine(`x — pi was not started. ${anyway[1]}: riverpup open feat --force`), "x — pi was not started");
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
