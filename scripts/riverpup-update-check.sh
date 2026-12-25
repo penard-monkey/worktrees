@@ -91,8 +91,12 @@ if [ -z "${RPUPD_T:-}" ]; then
   T="$(mktemp -d /private/tmp/rpupd.XXXXXX)" || die "mktemp failed"   # the resolved name: the engine lists a project by it
   case "$T" in /private/tmp/rpupd.*) ;; *) die "unexpected temp dir $T" ;; esac
   export RPUPD_T="$T" NEW_REL NEW_BIN NEW_VER OLD_REL OLD_TAG ONLY NEW_APP="${NEW_APP:-}"
+  # sh-thd: macOS's own bash (3.2) writes each here-document to a file in /tmp,
+  # whatever TMPDIR says, once the folder itself looks writable to it. Nothing
+  # else can be made there.
   PROFILE="(version 1)(allow default)
     (deny file-write*)
+    (allow file-write* (literal \"/private/tmp\") (regex #\"^/private/tmp/sh-thd-[0-9]+\$\"))
     (allow file-write* (subpath \"$T\") (subpath \"/private/var/folders\") (subpath \"/dev\"))
     (deny network-outbound (remote tcp \"*:443\") (remote tcp \"*:80\"))
     (allow process-exec (literal \"/bin/ps\") (with no-sandbox))
