@@ -40,11 +40,11 @@ want("no refusal", portTaken(null), null);
 want("443 maps to another program", portTaken("Tailscale Serve already maps HTTPS port 443 to http://127.0.0.1:9"), 443);
 want("443 used otherwise", portTaken("Tailscale Serve already uses HTTPS port 443 for something else"), 443);
 want("443 is on the internet", portTaken("HTTPS port 443 is public (Tailscale Funnel); web access takes a port only the tailnet reaches"), 443);
-want("a program listens on 8443", portTaken("HTTPS port 8443 is already in use by another program on this computer"), 8443);
+want("something listens on 8443", portTaken("HTTPS port 8443 is already in use by another program on this computer or by Tailscale itself: wait a moment and try again, or choose another port"), 8443);
 want("another refusal", portTaken("Tailscale is not connected here (state NeedsLogin)"), null);
 const web = fileURLToPath(new URL("../../crates/worktrees-cli/src/serve/web/", import.meta.url));
 const rs = fs.readdirSync(web).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(web + f, "utf8")).join("\n");
-want("serve still says it that way", /Tailscale Serve already maps HTTPS port \{/.test(rs) && /Tailscale Serve already uses HTTPS port \{/.test(rs) && /"HTTPS port \{https_port\} is public \(/.test(rs) && /"HTTPS port \{https_port\} is already in use by/.test(rs), true);
+want("serve still says it that way", /Tailscale Serve already maps HTTPS port \{/.test(rs) && /Tailscale Serve already uses HTTPS port \{/.test(rs) && /"HTTPS port \{https_port\} is public \(/.test(rs) && /"HTTPS port \{https_port\} is already in use by another program on this computer or by Tailscale itself/.test(rs), true);
 const panel = fs.readFileSync(fileURLToPath(new URL("../src/WebAccessPanel.tsx", import.meta.url)), "utf8");
 want("the panel sends the port", /act\("web_enable", \{ login, https_port: port \}/.test(panel), true);
 

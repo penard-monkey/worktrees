@@ -1584,6 +1584,7 @@ commands! { cx, a;
     remote_mcp_connect: HostConsole => mcp(cx)?.connect(a.get("name")?, a.get("client")?, a.get("can")?, a.get("projects")?, a.get("removes")?),
     remote_mcp_connect_cancel: HostConsole => ok(mcp(cx)?.connect_cancel()),
     remote_mcp_client_remove: HostConsole => mcp(cx)?.client_remove(a.get("id")?),
+    remote_mcp_clients_remove_all: HostConsole => mcp(cx)?.clients_remove_all(),
     // ── named workspaces (idea board phase 2, `workspaces.json`) ──
     // Lists of references to registered projects. Console, by the owner's
     // decision of 2026-11-08: nothing a paired device or an agent reaches —
@@ -1775,7 +1776,7 @@ mod tests {
     fn the_table_has_every_command_once() {
         let names: HashSet<&str> = TABLE.iter().map(|r| r.name).collect();
         assert_eq!(names.len(), TABLE.len(), "a command is listed twice");
-        assert_eq!(TABLE.len(), 354, "the table has 354 commands");
+        assert_eq!(TABLE.len(), 355, "the table has 355 commands");
     }
 
     /// The client-local set, spelled out: these must never run on the host.
@@ -2207,7 +2208,7 @@ mod tests {
     /// `shares_all`, `guests_list`, `guest_remove`, `owner_set_name`) and the
     /// four `guest` rows (`GUEST_ROWS`), the capability's first, the thread's
     /// two `guest` rows (`thread_read`, `thread_post`) and PR C's two
-    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data); and web access's eight (console: `web_status`, `web_enable`, `web_disable`, `web_enroll`, `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`, `web_sign_out_all`); and the MCP endpoint's six (console: `remote_mcp_*`). A row that moves group
+    /// (`shared_turns`, `shared_tool_call`), then `shared_image` and `shared_call_image`; lane children's `set_place_under` (`write`); Kimi's permission mode's `get_kimi_permissions` (`read`) and `set_kimi_permissions` (console); and `commit_identities` (console: other projects' identities and the global one are personal data); and web access's eight (console: `web_status`, `web_enable`, `web_disable`, `web_enroll`, `web_enroll_decide`, `web_enroll_cancel`, `web_passkey_remove`, `web_sign_out_all`); and the MCP endpoint's seven (console: `remote_mcp_*`). A row that moves group
     /// fails here until the count (and the proposal's table) move with it.
     #[test]
     fn every_row_has_one_base_group_and_the_counts_are_section_3_4s() {
@@ -2224,7 +2225,7 @@ mod tests {
             *groups.entry(g).or_default() += 1;
         }
         let want: BTreeMap<&str, usize> = [
-            ("read", 77), ("write", 25), ("admin", 42), ("console", 165), ("stream", 10), ("instruct", 9), ("answer", 2),
+            ("read", 77), ("write", 25), ("admin", 42), ("console", 166), ("stream", 10), ("instruct", 9), ("answer", 2),
             ("client-local", 6), ("loopback-only", 1), ("own", 7), ("guest", 10),
         ]
         .into();

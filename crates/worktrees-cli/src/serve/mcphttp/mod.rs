@@ -32,6 +32,7 @@
 
 pub mod access;
 pub mod book;
+mod clock;
 pub mod desks;
 pub mod door;
 pub mod http;
@@ -81,6 +82,8 @@ pub struct Host {
     pub book: Arc<book::Book>,
     /// Where a client signs in.
     pub desk: oauth::Desk,
+    /// Held while a client is let in, and while the owner takes away.
+    entry: Mutex<()>,
     keys: Arc<Passkeys>,
     /// The name it has on the internet; without one nobody can sign in.
     front: Mutex<Option<door::Front>>,
@@ -106,9 +109,27 @@ fn rpc_err(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
+/// What a passkey approved here ends with it (`web::Approvals`).
+impl super::web::Approvals for Host {
+    fn by(&self, passkey: &str) -> Vec<String> {
+        self.book.list().into_iter().filter(|r| r.signed_in && r.passkey == passkey).map(|r| r.name).collect()
+    }
+
+    fn end(&self, passkey: &str) -> Result<Vec<String>, String> {
+        // A book that cannot be read lets nobody in: `end_orphans` sees to it
+        // once it can be.
+        if self.book.error().is_some() {
+            return Ok(Vec::new());
+        }
+        let gone = self.book.sign_out_by(|p| p == passkey)?;
+        self.ended(&gone);
+        Ok(gone.into_iter().map(|(_, name)| name).collect())
+    }
+}
+
 impl Host {
     pub fn new(ctx: Ctx, clients: Arc<Clients>, audit: Arc<Audit>, book: Arc<book::Book>, keys: Arc<Passkeys>, registry_file: PathBuf) -> Host {
-        Host { ctx, clients, audit, book, desk: Default::default(), keys, front: Mutex::default(), registry_file, sessions: Mutex::default(), waits: AtomicUsize::new(0), paged: Default::default() }
+        Host { ctx, clients, audit, book, desk: Default::default(), entry: Mutex::default(), keys, front: Mutex::default(), registry_file, sessions: Mutex::default(), waits: AtomicUsize::new(0), paged: Default::default() }
     }
 
     /// Open every client's address on the message bus, or close them all: while
@@ -134,7 +155,7 @@ impl Host {
 
     /// `POST /oauth/token`: a pair for a code or for a refresh token, or
     /// RFC 6749 §5.2's word for why not.
-    fn token(&self, f: &oauth::Form, base: &str, now: std::time::Instant) -> Result<book::Tokens, &'static str> {
+    fn token(&self, f: &oauth::Form, base: &str, now: clock::Moment) -> Result<book::Tokens, &'static str> {
         match f.get("grant_type").map(String::as_str) {
             Some("authorization_code") => {
                 let yes = self.desk.redeem(f, base, now).map_err(|d| {
@@ -146,12 +167,12 @@ impl Host {
                     }
                     d.error
                 })?;
-                let (id, t) = self.admit(yes).map_err(|e| {
+                self.admit(f, yes).map_err(|e| {
                     worktrees_api::log::warn(&format!("serve: remote MCP: a client could not be let in: {e}"));
-                    "temporarily_unavailable"
-                })?;
-                self.desk.redeemed(f, &id);
-                Ok(t)
+                    // Whatever it was, this code is spent: asking again with
+                    // it cannot work, and signing in anew can.
+                    "invalid_grant"
+                })
             }
             Some("refresh_token") => {
                 if !oauth::resource_ok(f, base) {
@@ -172,15 +193,42 @@ impl Host {
     /// Let in the client the owner approved. It gets an address of its own on
     /// the message bus (`core::clientinbox`), so it is nobody's `(main)`; one
     /// that signs in again keeps its id, its address and its mail.
-    fn admit(&self, yes: oauth::Yes) -> Result<(DeviceId, book::Tokens), String> {
+    ///
+    /// Not while the owner takes something away, and not after it: `entry` is
+    /// held here and there, and what was taken voids the code (`Desk::stands`).
+    fn admit(&self, f: &oauth::Form, yes: oauth::Yes) -> Result<book::Tokens, String> {
+        let _entry = self.entry.lock().unwrap();
+        if !self.desk.stands(f) {
+            return Err("what was approved was taken back".into());
+        }
+        let (id, t) = self.let_in(yes)?;
+        self.desk.redeemed(f, &id);
+        Ok(t)
+    }
+
+    fn let_in(&self, yes: oauth::Yes) -> Result<(DeviceId, book::Tokens), String> {
         let o = yes.offer;
+        let again = o.id.is_some();
         let id = o.id.unwrap_or_else(book::new_id);
         let root = self.ctx.workspaces_dir();
         let had = self.book.address(&id);
+        if again && had.is_none() {
+            return Err("it was removed after it was approved".into());
+        }
         let address = clientinbox::open_at(root, had.as_ref().map_or(o.name.as_str(), |a| a.name()), id.as_str())?;
         let a = book::Approved { name: o.name.clone(), grant: o.grant, removes: o.removes, passkey: yes.passkey.clone(), client_id: yes.client_id };
         match self.book.sign_in(&id, address.clone(), a) {
             Ok(t) => {
+                // Asked once it is in the book: a passkey removed before this
+                // is seen here, and one removed after it finds the client.
+                if !self.keys.ids().is_ok_and(|k| k.contains(&yes.passkey)) {
+                    if had.is_none() {
+                        self.put_out(&id)?;
+                    } else {
+                        self.book.sign_out(&id)?;
+                    }
+                    return Err("the passkey that approved it is no longer enrolled".into());
+                }
                 let at = address.text();
                 self.audit.mcp("signed_in", json!({ "client": id.as_str(), "name": o.name, "address": at, "passkey": yes.passkey, "again": had.is_some() }));
                 Ok((id, t))
@@ -205,10 +253,56 @@ impl Host {
 
     /// Put one out: its token is nothing, and no lane reaches its address.
     pub fn disconnect(&self, id: &DeviceId) -> Result<(), String> {
+        let _entry = self.entry.lock().unwrap();
+        self.put_out(id)
+    }
+
+    fn put_out(&self, id: &DeviceId) -> Result<(), String> {
         let a = self.book.revoke(id)?.ok_or("no such client")?;
-        clientinbox::close_at(self.ctx.workspaces_dir(), &a, id.as_str());
-        self.audit.mcp("removed", json!({ "client": id.as_str() }));
+        self.desk.forget(id);
+        self.gone(id, &a);
         Ok(())
+    }
+
+    /// Put every one out, and whoever is on the way in.
+    pub fn disconnect_all(&self) -> Result<(), String> {
+        let _entry = self.entry.lock().unwrap();
+        self.desk.shut();
+        for (id, a) in self.book.revoke_all()? {
+            self.gone(&id, &a);
+        }
+        Ok(())
+    }
+
+    /// Take from a client what `grant` and `removes` leave out, and void what
+    /// it was approved for before. Whether anything went.
+    pub fn narrow(&self, id: &DeviceId, grant: &worktrees_core::authz::Grant, removes: bool) -> Result<bool, String> {
+        let _entry = self.entry.lock().unwrap();
+        let took = self.book.narrow(id, grant, removes)?;
+        if took {
+            self.desk.forget(id);
+            self.audit.mcp("narrowed", json!({ "client": id.as_str(), "grant": self.book.grant(id), "removes": self.book.removes(id) }));
+        }
+        Ok(took)
+    }
+
+    fn gone(&self, id: &DeviceId, a: &clientinbox::ClientAddress) {
+        clientinbox::close_at(self.ctx.workspaces_dir(), a, id.as_str());
+        self.audit.mcp("removed", json!({ "client": id.as_str() }));
+    }
+
+    /// Sign out every client whose passkey is not enrolled any more: one
+    /// removed while a write failed.
+    fn end_orphans(&self) -> Result<(), String> {
+        let gone = self.keys.ids().and_then(|k| self.book.sign_out_by(|p| !k.contains(p))).map_err(|e| format!("which passkeys the clients were approved with could not be checked: {e}"))?;
+        self.ended(&gone);
+        Ok(())
+    }
+
+    fn ended(&self, gone: &[(DeviceId, String)]) {
+        for (id, _) in gone {
+            self.audit.mcp("signed_out", json!({ "client": id.as_str(), "why": "the passkey that approved it was removed" }));
+        }
     }
 
     /// The client's session, and those of clients that are gone dropped.
@@ -248,8 +342,9 @@ impl Host {
         conn::run(&call, &s.au, cmd, &Args(args))
     }
 
-    /// Whether an act of a client's can be recorded now.
-    fn recorded(&self) -> Result<(), Value> {
+    /// Whether an act of a client's can be recorded now. Asked by `run`, and
+    /// by each tool that acts through no row and makes its own record.
+    pub(super) fn recorded(&self) -> Result<(), Value> {
         if self.audit.healthy() {
             return Ok(());
         }
