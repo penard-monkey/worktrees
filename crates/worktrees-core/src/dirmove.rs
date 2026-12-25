@@ -187,7 +187,7 @@ const DATA_FILES: &[&str] = &[
 
 /// What else a person would miss, files and folders: named when a folder is
 /// set aside ([`notes`]), and no help in telling which folder was in use,
-/// because a first start writes several of them.
+/// because an engine makes several of them by itself.
 const ALSO_THEIRS: &[&str] = &[
     // The config folder.
     "project-requests.json",
@@ -218,12 +218,13 @@ const ALSO_THEIRS: &[&str] = &[
 /// How much a file or folder says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Content {
-    /// Missing, empty, or an empty `{}` or `[]`: anything may take its place.
+    /// Missing, empty, an empty `{}` or `[]`, or a registry with no projects:
+    /// anything may take its place.
     Nothing,
     /// It parses and has a key, all of them off, zero or empty. A switch
     /// turned off is a choice, so it is never replaced or left out in silence;
-    /// but a program's first start writes such files too, so it does not show
-    /// which folder the person was using.
+    /// but a program can leave such a file with nothing of theirs in it, so it
+    /// does not show which folder the person was using.
     Written,
     /// A person's.
     Data,
@@ -258,6 +259,9 @@ fn content(p: &Path) -> Content {
         return match serde_json::from_str::<serde_json::Value>(&text) {
             Ok(serde_json::Value::Object(o)) if o.is_empty() => Content::Nothing,
             Ok(serde_json::Value::Array(a)) if a.is_empty() => Content::Nothing,
+            // The registry's own empty shell, and no other file's: opening to
+            // no projects would look like everything was lost.
+            Ok(v) if p.ends_with(crate::registry::FILE) && v["projects"].as_array().is_some_and(|a| a.is_empty()) => Content::Nothing,
             Ok(v) if !says_something(&v) => Content::Written,
             _ => Content::Data,
         };
@@ -271,8 +275,8 @@ fn has_a_file(dir: &Path) -> bool {
     entries.flatten().any(|e| if real_dir(&e.path()) { has_a_file(&e.path()) } else { true })
 }
 
-/// Whether a value is more than what a program writes on its first start: an
-/// empty list, a version number, a switch that is off.
+/// Whether a value is more than an empty list, a version number or a switch
+/// that is off.
 fn says_something(v: &serde_json::Value) -> bool {
     match v {
         serde_json::Value::Array(a) => !a.is_empty(),
@@ -446,8 +450,8 @@ fn settle(legacy: &Path, new: &Path, target: &Path, keep: Keep, fs: &Steps) -> A
     Adopted::Settled { old_won, brought, aside: (!gone).then_some(aside), clash }
 }
 
-/// A file that is empty in `to` (nothing, `{}` or `[]`) and is not in `from`
-/// changes places with it. One with any key in it was somebody's choice.
+/// A file that says [`Content::Nothing`] in `to` and is not in `from`
+/// changes places with it. Any other was somebody's choice.
 fn fill_empty(from: &Path, to: &Path, fs: &Steps) -> usize {
     DATA_FILES
         .iter()
@@ -1022,6 +1026,29 @@ mod tests {
         assert_eq!(read(new.join("projects.json")), "[1]");
         assert_eq!(read(new.join("workspaces.json")), "[3]");
         assert!(notes(&old, &new).is_empty(), "nothing with data was left out");
+    }
+
+    /// A registry with no projects is what removing the last one leaves, and
+    /// opening to it would look like everything was lost. The registry alone:
+    /// any other file with a key in it stays.
+    #[test]
+    fn a_registry_with_no_projects_is_filled_from_the_other_folder() {
+        const REAL: &str = r#"{"version":1,"projects":[{"root":"/r","name":"r"}]}"#;
+        for (file, theirs, empty, filled) in [
+            ("projects.json", REAL, r#"{"version":1,"projects":[]}"#, true),
+            ("projects.json", REAL, r#"{"version":1}"#, false),
+            ("projects.json", REAL, r#"{"version":1,"projects":null}"#, false),
+            ("workspaces.json", r#"{"workspaces":[{"id":"a"}]}"#, r#"{"version":1,"workspaces":[]}"#, false),
+            ("planning.json", r#"{"projects":["x"]}"#, r#"{"projects":[]}"#, false),
+        ] {
+            let (_t, old, new) = old_install("registry");
+            fs::write(old.join(file), theirs).unwrap();
+            taken(&new, &[(file, empty), ("projects.json", if file == "projects.json" { empty } else { "[1]" }), ("skills.json", r#"{"a":"b"}"#)]);
+            late(&new.join("skills.json"));
+            assert!(matches!(adopt(&old, &new, Keep::Each), Adopted::Settled { old_won: false, .. }), "{file} {empty}");
+            assert_eq!(read(new.join(file)), if filled { theirs } else { empty }, "{file}");
+            assert_eq!(notes(&old, &new).is_empty(), filled, "{file} {empty}: said unless it was filled in");
+        }
     }
 
     /// A person's own link at the old path (a dotfiles repository), with the
