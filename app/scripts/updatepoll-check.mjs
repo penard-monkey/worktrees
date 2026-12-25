@@ -247,6 +247,8 @@ function rig({ visible = true } = {}) {
 {
   const app = fs.readFileSync(fileURLToPath(new URL("../src/App.tsx", import.meta.url)), "utf8");
   ok(/from "\.\/updatepoll"/.test(app), "App imports updatepoll");
+  // A missing CLI is an Update to offer (the dot), never news of a release: #770 lost this.
+  ok(/updateNews\(\{ release: upd\?\.latest, worktreesNewer: oneUpd\.available && \(appStale \|\| cliStale\),/.test(app), "the bubble needs something installed to be behind");
   ok(!/setTimeout\(checkUpdate,\s*3000\)/.test(app), "the launch-only setTimeout(checkUpdate, 3000) is gone");
   const eff = app.match(/useEffect\(\(\) => \{\s*if \(!settings\.update_auto_check\) return;[\s\S]*?\}, \[([^\]]*)\]\);/);
   ok(!!eff && /startUpdatePoll\(/.test(eff[0]), "the poll starts inside the effect gated on update_auto_check");

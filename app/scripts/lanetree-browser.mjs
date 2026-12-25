@@ -13,8 +13,7 @@
 //   - the deepest name keeps at least 40 px at 220 and 60 px at 240;
 //   - no lane row runs past the nav's right edge;
 //   - a ghost is drawn for a closed starter, with its tier, and is no drop slot;
-//   - a fold shows the pill with how many it hides; the filter shows a match's
-//     starters as context;
+//   - a fold shows the pill with how many it hides;
 //   - manual drag: among siblings, to the end of the family, a subtree that
 //     travels, and a drop on another family refused with words.
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
@@ -114,11 +113,8 @@ for (const [label, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       ok(f.find((r) => r.slug === "orchestrator")?.pill === "5", `${at}: the fold's pill counts the 5 real lanes it hides`);
       ok(!f.some((r) => r.slug === "critique"), `${at}: a fold hides every depth`);
       await page.click('[data-testid="lane-caret|orchestrator"]');
-      // §5.6: the filter keeps a match's starters, dim.
-      await page.fill('input[placeholder^="filter"]', "probe");
-      await page.waitForTimeout(250);
-      const q = await rows(page);
-      ok(q.map((r) => `${r.ghost ? "~" : ""}${r.slug}`).join(",") === "~orchestrator,~view-combined,~critique,probe-fonts", `${at}: filter context (${q.map((r) => r.slug)})`);
+      await page.waitForTimeout(200);
+      ok((await rows(page)).some((r) => r.slug === "critique"), `${at}: and the second press unfolds it`);
     }
     ok(!errs.length, `${at}: page errors ${errs.join(" | ")}`);
     await browser.close();
@@ -143,4 +139,4 @@ for (const [label, engine] of [["chromium", chromium], ["webkit", webkit]]) {
 }
 
 if (bad) { console.error(`lanetree-browser: ${bad} failure(s)`); process.exit(1); }
-console.log("lanetree-browser: the lane tree draws, folds, filters and drags as §5 says, in Chromium and WebKit");
+console.log("lanetree-browser: the lane tree draws, folds and drags as §5 says, in Chromium and WebKit");

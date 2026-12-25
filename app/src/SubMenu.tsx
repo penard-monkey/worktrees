@@ -8,7 +8,9 @@
 //
 // The rules, each from a way a hover menu goes wrong:
 //  - It opens after OPEN_MS on the row, so a pointer passing over it on the way
-//    to another row does not flash it open.
+//    to another row does not flash it open. Only a pointer that MOVED on it: a
+//    menu opened with a key can land under a pointer at rest, the engine sends
+//    `pointerenter` for that, and the list took the arrow keys from the menu.
 //  - Resting on ANOTHER row of the parent menu closes it after CLOSE_MS, and
 //    reaching the list first cancels that: a diagonal move from the row to the
 //    list crosses a neighbour for a moment and must not lose the list.
@@ -21,7 +23,8 @@
 //    containing block of anything fixed inside it.
 //  - Escape closes the list alone (it is above the parent on useEscape's
 //    stack) and gives the row its focus back; a keyboard open focuses the
-//    list's first item.
+//    list's first item. Closed by a key (Escape, ←), it stays shut under a
+//    pointer still on the row until that comes to the row anew.
 //  - The parent's `.menu-catch` still takes every click outside both, so the
 //    list needs no dismissal path of its own: an item's own handler closes the
 //    whole menu, which unmounts this.
@@ -48,11 +51,16 @@ export function SubMenu({ label, testId, track, disabled, children }: {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
+  /** What the timer is about to do; null when none runs. */
+  const due = useRef<boolean | null>(null);
+  const hold = () => { window.clearTimeout(timer.current); due.current = null; };
+  /** Closed by a key since the pointer last came to the row. */
+  const shut = useRef(false);
   const later = (next: boolean, ms: number) => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setOpen(next), ms);
+    hold();
+    due.current = next;
+    timer.current = window.setTimeout(() => { due.current = null; setOpen(next); }, ms);
   };
-  const hold = () => window.clearTimeout(timer.current);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   // Resting on another row of the PARENT menu closes the list. A native
@@ -101,7 +109,7 @@ export function SubMenu({ label, testId, track, disabled, children }: {
     listRef.current?.querySelector<HTMLButtonElement>(".pop-item:not(:disabled)")?.focus({ preventScroll: true });
   }, [open, pos]);
 
-  const back = () => { hold(); setOpen(false); rowRef.current?.focus({ preventScroll: true }); };
+  const back = () => { hold(); shut.current = true; setOpen(false); rowRef.current?.focus({ preventScroll: true }); };
   useEscape(back, open);
   useMenuKeys(listRef, back, { active: open, left: back });
 
@@ -116,7 +124,8 @@ export function SubMenu({ label, testId, track, disabled, children }: {
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        onPointerEnter={() => later(true, OPEN_MS)}
+        onPointerEnter={() => { shut.current = false; }}
+        onPointerMove={() => { if (open) hold(); else if (!shut.current && due.current !== true) later(true, OPEN_MS); }}
         onClick={(e) => { hold(); if (e.detail === 0) focusFirst.current = true; setOpen(true); }}
       >
         <span className="sub-label">{label}</span>

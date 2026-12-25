@@ -61,7 +61,8 @@ export type OneUpdate = {
   summary: string;
   /** Why a half is left, and how Update goes about it. */
   notes: string[];
-  /** Lights the "update available" tag, the badge and the bubble. */
+  /** Lights the "update available" tag and the badge. The bubble also asks that
+   *  something installed is behind (App.tsx). */
   available: boolean;
   /** The by-hand route is the way forward: open it. */
   manual: boolean;

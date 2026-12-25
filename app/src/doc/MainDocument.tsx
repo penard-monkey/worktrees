@@ -8,7 +8,7 @@
 // stays mounted and is hidden: `shown` false is a save point, and a text that
 // cannot be saved (a conflict, a removal) waits there with its banner until the
 // person is back.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "../ipc";
 import { DocNotice, DocumentPane } from "./DocumentPane";
 import type { DocAct } from "./DocParts";
@@ -157,7 +157,11 @@ export function MainDocument(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the one asked for is the trigger
   }, [target.source, target.name, again]);
 
-  useEffect(() => {
+  // A LAYOUT effect: a dependency that moves (`doc.begin` does on every render)
+  // clears and sets this again, and between the two a passive effect of the same
+  // commit read `null`: a fold landing asked `editing()` and put its diff over
+  // the text being edited.
+  useLayoutEffect(() => {
     const api = props.api;
     api.current = {
       selection: () => {

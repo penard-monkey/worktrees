@@ -4056,7 +4056,9 @@ function App() {
   // bubble re-appearing when you close the sheet you opened to read the same
   // news would be the nag this is built not to be.
   const [gearEl, setGearEl] = useState<HTMLButtonElement | null>(null);
-  const bubble = updateNews({ release: upd?.latest, worktreesNewer: oneUpd.available,
+  // A missing CLI is an Update the page offers and the dot carries, not news of a
+  // release: the bubble asks that something installed is behind it.
+  const bubble = updateNews({ release: upd?.latest, worktreesNewer: oneUpd.available && (appStale || cliStale),
     harnesses: upd?.harnesses ?? [], dismissed: settings.update_dismissed || undefined });
   const dismissBubble = useCallback((key: string) => {
     updateSettings({ update_dismissed: key });

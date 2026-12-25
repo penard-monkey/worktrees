@@ -75,6 +75,47 @@ async function chat(page, tag) {
 
 async function nav(page, tag) {
   await boot(page);
+  // The pointer rests where the menu's cascading row lands: a menu opened with a
+  // key is walked by its keys, and that row's list stays shut (SubMenu.tsx).
+  await page.locator("[data-testid=ws-menu]").first().focus();
+  await press(page, "Enter");
+  const r = await page.locator("[data-testid=ws-add-project]").boundingBox();
+  await press(page, "Escape");
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.waitForTimeout(300);
+  await press(page, "Enter");
+  await page.waitForTimeout(300);
+  ok(await menus(page) === 1, `${tag} a pointer at rest under the menu opens no list`);
+  await press(page, "ArrowDown", "ArrowDown", "ArrowDown");
+  ok(await menus(page) === 1 && (await focused(page)).id === "ws-add-new-project", `${tag} …and ↓ walks past its row (${(await focused(page)).id})`);
+  await page.mouse.move(r.x + r.width / 2 + 6, r.y + r.height / 2);
+  ok(await until(page, () => !!document.querySelector(".ctx-flyout")), `${tag} a pointer that moves on the row opens it`);
+  // Closed by a key, it stays closed while the pointer stays on the row.
+  const lists = () => page.evaluate(() => document.querySelectorAll(".ctx-flyout").length);
+  const at = (dx) => page.mouse.move(r.x + r.width / 2 + dx, r.y + r.height / 2);
+  const nudge = async () => { for (const dx of [8, 10, 12]) { await at(dx); await page.waitForTimeout(60); } await page.waitForTimeout(400); };
+  await press(page, "Escape");
+  await nudge();
+  ok(await lists() === 0 && await menus(page) === 1, `${tag} closed with Escape, moving on the row does not reopen it`);
+  await press(page, "ArrowRight");
+  ok(await until(page, () => !!document.querySelector(".ctx-flyout")), `${tag} …→ does`);
+  await press(page, "ArrowLeft");
+  await nudge();
+  ok(await lists() === 0 && await menus(page) === 1, `${tag} closed with ←, the same`);
+  await page.mouse.down(); await page.mouse.up();
+  ok(await until(page, () => !!document.querySelector(".ctx-flyout")), `${tag} …a click opens it`);
+  await press(page, "Escape");
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height * 1.5);
+  await page.waitForTimeout(60);
+  await at(0); await at(4);
+  ok(await until(page, () => !!document.querySelector(".ctx-flyout")), `${tag} …and so does coming back to the row`);
+  // Closed by a key from inside the list: the row opens on the first visit after.
+  const l = await page.locator(".ctx-flyout").boundingBox();
+  await page.mouse.move(l.x + l.width / 2, l.y + l.height / 2, { steps: 4 });
+  await press(page, "Escape");
+  await at(0); await at(4);
+  ok(await until(page, () => !!document.querySelector(".ctx-flyout")), `${tag} closed with the pointer in the list, the row opens it again`);
+  await press(page, "Escape", "Escape");
   await menu(page, tag, "a workspace's menu", "[data-testid=ws-menu]");
   await page.locator("[data-testid=ws-name]", { hasText: "Everything" }).first().click();
   await page.waitForSelector("[data-testid=ws-frame-menu]");
@@ -98,17 +139,17 @@ async function nav(page, tag) {
 async function place(page, tag) {
   await boot(page);
   const row = page.locator("[data-testid=ws-group] li.row[data-slug]").nth(1);
-  await page.locator(".nav-filter, [data-testid=nav-filter], input[placeholder*='filter']").first().focus();
   await row.click({ button: "right" });
   await until(page, () => !!document.querySelector(".ctxmenu"));
-  const had = await focused(page);
-  ok(!had.inMenu, `${tag} opened with the pointer, the focus stays where it was`);
+  // The press itself focuses the row (it takes Enter); the menu takes nothing.
+  const kept = () => row.evaluate((e) => e === document.activeElement);
+  ok(await kept(), `${tag} opened with the pointer, the focus stays on the row`);
   ok(await page.evaluate(() => document.querySelector(".ctxmenu").getAttribute("role") === "menu"), `${tag} it is a menu`);
   await press(page, "ArrowDown");
   const a = await focused(page);
   ok(a.inMenu, `${tag} ↓ goes into it (${a.text})`);
   await press(page, "Escape");
-  ok(await menus(page) === 0 && (await focused(page)).tag === had.tag, `${tag} Escape closes it, the focus is where it was`);
+  ok(await menus(page) === 0 && await kept(), `${tag} Escape closes it, the focus is on the row`);
   // By pointer alone, as ever.
   await row.click({ button: "right" });
   await until(page, () => !!document.querySelector(".ctxmenu"));
