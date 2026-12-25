@@ -270,6 +270,23 @@ becomes public with it. So:
    the exact-origin check needs the new port.
 3. The check runs again at boot and every 30 s. If the public mapping points
    anywhere but the MCP listener, serve turns remote MCP off and says so.
+4. The listener is on a loopback port the OS hands to nobody by default. An
+   HTTPS port that is in use is refused, as for web access, after two seconds
+   in which it may come free: Tailscale itself may hold it just after a mapping
+   is gone. That is asked before anything is stopped, so what serves goes on. A
+   change that is refused later, such as a Funnel the tailnet's policy forbids,
+   has stopped it: the old address is started again, after a short break.
+5. `serve-mcp-mapping.json` names the mapping before it is made. Until
+   Tailscale is seen without it, serve holds the loopback port and answers
+   nobody there; "removed" is believed once the mapping is no longer listed.
+   After a crash the address stays public until worktrees starts again: that
+   start removes the mapping, on or off, only if it is still the one worktrees
+   made. By hand: `tailscale funnel --https=443 off`, with its port, or
+   `tailscale serve --https=443 off` for an address of the tailnet only.
+
+A foreground `tailscale funnel` was considered, since its mapping ends with
+the command. The command is a process of its own: it outlives a killed serve
+unless something else watches for that, so it would not cover a crash either.
 
 Nothing here is switched on until the owner does it.
 
@@ -316,8 +333,16 @@ address, and the phone may not be on the tailnet at that moment.
 3. **You approve with your web edition passkey.** The page is on the same host
    name, so the browser can offer it there. The passkey signs this one request
    (client, permissions, projects, return address). It opens no web session,
-   and the public listener never sets the web UI's cookie. Five refused passkeys
-   shut the door.
+   and the public listener never sets the web UI's cookie.
+4. **Strangers are limited.** Many sign-in requests at once can still push one
+   out, yours included: it is told "busy: try again", and trying again works
+   once there is room. While the door is open anyone can ask and register, so
+   serve keeps no list of either: an ask, a registration and a
+   challenge are sealed with the door's key, handed out and read back. A refused
+   passkey does not shut the door, and the audit log hears of five per door.
+   The page is never told which passkeys are enrolled, or whether any is; the
+   browser offers the ones it holds, so a security key that cannot store a
+   passkey can sign in to the web edition and not approve here.
 
 There is no code to type in place of the passkey: talking to agents, answering
 and removing are only for a grant a passkey approved. A passkey is added on the
@@ -331,6 +356,12 @@ expire, and it says nothing about who holds it.
 A client is a new kind of device to `authz`: a grant of capabilities and
 projects, read on every request, so narrowing or revoking applies to the next
 call. §3.2's groups are its scopes.
+
+- **What you take away goes at once**, without a passkey, and an approval not
+  used yet does not bring it back. What you add waits for one.
+- **Removing a passkey signs out the clients it approved**, before the passkey
+  goes. If they cannot be signed out, the passkey stays and the error says so.
+  They keep their record and address, and need another passkey to come back.
 
 - A lane it starts is stamped with the client, shows that in the UI, and
   reaches no more projects than the client does.
@@ -363,10 +394,10 @@ that test.
 
 | Threat | What stops it | What is left |
 |---|---|---|
-| **A leaked token** | 1-hour life, bound to one address, hashed at rest; refresh reuse revokes; rate limits; revoke in one click; every call audited | Up to an hour of that client's permissions. With **Run lanes** that is close to a shell: an agent it briefs runs code on the Mac as you. |
+| **A leaked token** | 1-hour life, bound to one address, hashed at rest; refresh reuse revokes; revoke in one click; every call audited | Up to an hour of that client's permissions. With **Run lanes** that is close to a shell: an agent it briefs runs code on the Mac as you. |
 | **Text in a repository, chat or idea that instructs Claude** | Such text is labelled as data; host administration has no tool; answering and removal are permissions of their own, off unless ticked, and removal asks for a confirmation each time | Labels do not bind a model. A client that can read everything and also browse the web could be led to send what it read elsewhere. Granting fewer projects is the real limit. |
 | **A client starts agents all day** | The device start budget per hour and the lane cap, with the client's own numbers | It can spend quota up to them |
-| **A stranger finds the address** | No answer without a token; sign-in closed unless you opened it; small bodies, short timeouts, a connection cap apart from the app's | They learn that an MCP server is there; Funnel's bandwidth limits are Tailscale's |
+| **A stranger finds the address** | No answer without a token; sign-in closed unless you opened it; small bodies, short timeouts, a connection cap apart from the app's; at most 16 sign-in requests waiting, the oldest given up first, and 4 answered at once | They learn that an MCP server is there; Funnel's bandwidth limits are Tailscale's |
 | **The web UI gets published by mistake** | A listener with no route to it, plus §4.2's checks | Someone running `tailscale funnel` by hand on the web port |
 | **Revoked too late** | Calls stop at once | Lanes already started keep running; revoking offers to list and close them |
 
@@ -375,10 +406,10 @@ that test.
 ## 7. The setting
 
 Settings → Remote → **Remote MCP**, beside Web access, off by default, console
-only, and `worktrees serve mcp on|off|status|connect|cancel|remove`. Turning it
+only, and `worktrees serve mcp on|off|status|connect|cancel|remove|remove-all`. Turning it
 on says who can reach the address: this tailnet, or the internet. It shows the
 address to paste into Claude, and each client with its permissions, projects,
-last use, **Change** and **Remove**. Turning it off closes the listener, removes
+last use, **Change** and **Remove**, and **Remove all**. Turning it off closes the listener, removes
 the mapping it made, and keeps the clients for the next time. State is in
 `serve-mcp.json` and `mcp-clients.json`, 0600.
 

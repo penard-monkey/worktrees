@@ -83,11 +83,11 @@ fn rig_with(tag: &str, agent: Option<Arc<dyn worktrees_api::agents::AgentIo>>) -
     };
     let (audit, _) = Audit::open(&dir.join("cfg"), None, Fleet::of(&reg));
     let host = Arc::new(Host::new(ctx, clients, audit, Arc::new(book::Book::open(&dir.join("cfg"))), Arc::new(super::super::web::file::Passkeys::new(dir.join("cfg"))), file));
-    let bound = http::bind(host.clone(), 0, rt.handle()).unwrap();
+    let bound = http::bind(host.clone(), 0, false, rt.handle()).unwrap();
     Rig { dir, alpha, beta, client, host, bound, _rt: rt }
 }
 
-fn grant(caps: &[Capability], projects: Projects) -> Grant {
+pub(super) fn grant(caps: &[Capability], projects: Projects) -> Grant {
     Grant { capabilities: Caps::of(caps), projects }
 }
 
@@ -97,7 +97,7 @@ impl Rig {
     }
 
     /// A client whose grant the owner approved with a passkey.
-    fn approve(&self, caps: &[Capability], projects: Projects) -> (DeviceId, String) {
+    pub(super) fn approve(&self, caps: &[Capability], projects: Projects) -> (DeviceId, String) {
         self.host.connect("Duet", grant(caps, projects), book::Approval::Passkey { removes: false }).unwrap()
     }
 
@@ -606,9 +606,10 @@ fn a_client_acts_only_while_the_audit_log_takes_its_record() {
     // The write that is lost.
     let _ = g.tool(&t, "set_note", json!({ "place": "alpha:lane", "note": "one" }));
     assert!(!g.host.audit.healthy());
-    for (tool, a) in [("message_agent", json!({ "place": "alpha:lane", "text": "hi" })), ("set_note", json!({ "place": "alpha:lane", "note": "two" }))] {
+    for (tool, a) in [("message_agent", json!({ "place": "alpha:lane", "text": "hi" })), ("set_note", json!({ "place": "alpha:lane", "note": "two" })), ("report", json!({ "place": "alpha:(main)", "text": "unrecorded" }))] {
         assert!(g.tool(&t, tool, a).unwrap_err().contains("audit log"), "{tool}");
     }
+    assert!(g.log_of(&g.alpha).is_empty(), "no message was filed");
     assert!(agent.untouched());
     assert_ne!(store::read_lenient(&g.alpha).places["lane"].note.as_deref(), Some("two"));
     assert!(g.tool(&t, "place_status", json!({ "place": "alpha:lane" })).is_ok());

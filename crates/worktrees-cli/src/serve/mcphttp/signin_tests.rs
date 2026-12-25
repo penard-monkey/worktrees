@@ -68,7 +68,7 @@ impl Door {
     }
     /// Open the door, ask, and give the ask's id out of the page.
     fn ask(&self, o: Offer) -> String {
-        self.g.host.desk.open(o, std::time::Instant::now());
+        self.g.host.desk.open(o, super::clock::Moment::now());
         let (code, _, html) = self.get(&authorize());
         assert_eq!(code, 200, "{html}");
         html.split_once("data-ask=\"").unwrap().1.split_once('"').unwrap().0.to_string()
@@ -78,7 +78,7 @@ impl Door {
         let ask = self.ask(o);
         let (code, b) = self.page("begin", json!({ "ask": ask }));
         assert_eq!(code, 200, "{b}");
-        assert_eq!((&b["rp_id"], b["allow"].as_array().unwrap().len()), (&json!(NAME), 1));
+        assert_eq!((&b["rp_id"], &b["allow"]), (&json!(NAME), &json!([])));
         let ch = unb64url(b["challenge"].as_str().unwrap()).unwrap();
         let (code, b) = self.page("finish", self.signed(&ask, &ch, BASE));
         assert_eq!(code, 200, "{b}");
@@ -95,6 +95,13 @@ impl Door {
         let mut k = self.key.borrow_mut();
         let (cd, ad, sig) = k.get(challenge, origin, NAME, HERE, false);
         json!({ "ask": ask, "credential": b64url(&k.credential), "client_data_json": b64url(&cd), "authenticator_data": b64url(&ad), "signature": b64url(&sig) })
+    }
+    /// Web access over the same files, whose row removes a passkey.
+    fn web(&self) -> std::sync::Arc<super::super::web::WebAccess> {
+        let h = &self.g.host;
+        let w = super::super::web::WebAccess::new(self.g.dir.join("cfg"), h.ctx.clone(), h.clients.clone(), h.audit.clone(), std::sync::Arc::new(super::access_tests::Net::default()), self.g.rt());
+        w.set_approvals(h.clone());
+        w
     }
     fn events(&self) -> Vec<Value> {
         let log = std::fs::read_to_string(self.g.dir.join("cfg/audit.jsonl")).unwrap();
@@ -174,12 +181,10 @@ fn only_a_passkey_enrolled_here_that_signed_this_ask_on_this_page_lets_in() {
     assert_eq!(d.page("finish", thief).0, 401);
     let ch = begin(&ask);
     assert_eq!(d.page("finish", d.signed(&ask, &ch, "https://host.tail0.ts.net:8443")).0, 401);
-    begin(&ask);
-    assert_eq!(d.page("finish", d.signed(&ask, &[7; 32], BASE)).0, 401);
-    // The right one, without a new challenge.
-    assert_eq!(d.page("finish", d.signed(&ask, &ch, BASE)).0, 410);
+    // A challenge that was never given out is not even looked at.
+    assert_eq!(d.page("finish", d.signed(&ask, &[7; 32], BASE)).0, 410);
     assert!(d.g.host.book.list().is_empty());
-    assert_eq!(d.events().iter().filter(|e| e["event"] == "approve_refused").count(), 3);
+    assert_eq!(d.events().iter().filter(|e| e["event"] == "approve_refused").count(), 2);
     // One enrolled for another name of this computer's is unknown here.
     let keys = &d.g.host.keys;
     let on = |name: &str| keys.update(|f| { f.passkeys[0].rp_id = name.into(); Ok(()) }).unwrap();
@@ -227,7 +232,7 @@ fn a_stranger_finds_a_shut_door() {
 fn the_page_says_what_is_signed_and_runs_nothing_it_was_sent() {
     let d = door("page");
     let caps = [Capability::Read, Capability::Instruct, Capability::Answer];
-    d.g.host.desk.open(Offer { name: "<b>Duet</b>".into(), id: None, grant: Grant { capabilities: Caps::of(&caps), projects: Projects::only(["/secret/alpha"]) }, removes: true }, std::time::Instant::now());
+    d.g.host.desk.open(Offer { name: "<b>Duet</b>".into(), id: None, grant: Grant { capabilities: Caps::of(&caps), projects: Projects::only(["/secret/alpha"]) }, removes: true }, super::clock::Moment::now());
     let body = json!({ "redirect_uris": ["http://localhost:3118/callback"], "client_name": "<script>x</script>" }).to_string();
     let (code, _, b) = d.post("/oauth/register", "application/json", "", &body);
     assert_eq!(code, 201);
@@ -261,4 +266,265 @@ fn a_stolen_code_or_refresh_token_signs_the_client_out() {
     // Removed: gone from the list, and its address with it.
     d.g.host.disconnect(&row.id).unwrap();
     assert!(d.g.host.book.list().is_empty() && d.g.host.disconnect(&row.id).is_err());
+}
+
+/// The passkey is what let them in: without it they are out, and one that was
+/// approved with another stays.
+#[test]
+fn a_removed_passkey_ends_the_apps_it_approved() {
+    let d = door("unkey");
+    let (access, refresh, _) = d.sign_in(offer(None));
+    let id = d.g.host.book.list()[0].id.clone();
+    let other = d.g.saved_client();
+    let web = d.web();
+    assert_eq!(web.status_value()["passkeys"][0]["approved"], json!(["Claude Duet"]));
+    assert!(web.passkey_remove("pk9".into()).is_err() && d.g.host.book.live(&id));
+
+    let st = web.passkey_remove("pk1".into()).unwrap();
+    assert_eq!((&st["signed_out"], &st["passkeys"]), (&json!(["Claude Duet"]), &json!([])));
+    assert!(d.g.host.book.who(&access).is_none() && !d.g.host.book.live(&id) && d.g.host.book.live(&other));
+    assert_eq!(d.token(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", CLIENT)]).0, 400);
+    assert_eq!(d.events().iter().filter(|e| e["event"] == "signed_out" && e["client"] == id.as_str()).count(), 1);
+    // Its record stays, to be approved again; so does its address.
+    assert!(d.g.host.book.address(&id).is_some());
+}
+
+/// A code is good for a minute after the approval: not past its passkey.
+#[test]
+fn a_code_dies_with_the_passkey_that_approved_it() {
+    let d = door("unkey-code");
+    let ask = d.ask(offer(None));
+    let ch = unb64url(d.page("begin", json!({ "ask": ask })).1["challenge"].as_str().unwrap()).unwrap();
+    let (_, b) = d.page("finish", d.signed(&ask, &ch, BASE));
+    let q = form(b["to"].as_str().unwrap().split_once('?').unwrap().1).unwrap();
+    d.web().passkey_remove("pk1".into()).unwrap();
+    let (code, t) = d.token(&trade(&q["code"]));
+    assert!(code != 200 && t["access_token"].is_null(), "{t}");
+    assert!(d.g.host.book.list().is_empty(), "nobody was let in");
+}
+
+/// If they cannot be signed out the passkey stays too, and the owner is told.
+#[test]
+fn a_passkey_stays_while_what_it_approved_cannot_be_ended() {
+    let d = door("unkey-disk");
+    d.sign_in(offer(None));
+    let p = d.g.dir.join("cfg").join(super::book::FILE);
+    std::fs::remove_file(&p).unwrap();
+    std::fs::create_dir(&p).unwrap();
+    let e = d.web().passkey_remove("pk1".into()).unwrap_err();
+    assert!(e.starts_with("nothing was removed"), "{e}");
+    assert_eq!(d.g.host.keys.ids().unwrap().len(), 1);
+}
+
+/// Nor does an approval of before it come in with what was taken since.
+#[test]
+fn a_code_does_not_bring_back_what_was_taken() {
+    let d = door("narrow-code");
+    let (access, _, _) = d.sign_in(offer(None));
+    let id = d.g.host.book.list()[0].id.clone();
+    let ask = d.ask(offer(Some(id.clone())));
+    let ch = unb64url(d.page("begin", json!({ "ask": ask })).1["challenge"].as_str().unwrap()).unwrap();
+    let (_, b) = d.page("finish", d.signed(&ask, &ch, BASE));
+    let q = form(b["to"].as_str().unwrap().split_once('?').unwrap().1).unwrap();
+    let a = super::access::McpAccess::new(d.g.dir.join("cfg"), d.g.host.clone(), std::sync::Arc::new(super::access_tests::Net::default()), d.g.rt());
+    let st = a.connect(None, Some(id.as_str().into()), vec![Capability::Read], None, false).unwrap();
+    assert_eq!(st["clients"][0]["can"], json!(["read"]));
+    assert_eq!(d.token(&trade(&q["code"])).0, 400);
+    assert!(d.g.host.book.who(&access).is_some() && !d.g.host.book.grant(&id).allows(Capability::Write));
+    assert_eq!(d.events().iter().filter(|e| e["event"] == "narrowed").count(), 1);
+}
+
+#[test]
+fn a_code_does_not_bring_back_a_client_that_was_removed() {
+    let d = door("removed-code");
+    d.sign_in(offer(None));
+    let id = d.g.host.book.list()[0].id.clone();
+    let code = || {
+        let ask = d.ask(offer(Some(id.clone())));
+        let ch = unb64url(d.page("begin", json!({ "ask": ask })).1["challenge"].as_str().unwrap()).unwrap();
+        let (_, b) = d.page("finish", d.signed(&ask, &ch, BASE));
+        form(b["to"].as_str().unwrap().split_once('?').unwrap().1).unwrap()["code"].clone()
+    };
+    let (first, second) = (code(), code());
+    d.g.host.disconnect(&id).unwrap();
+    assert_eq!(d.token(&trade(&first)).0, 400);
+    d.g.host.disconnect_all().unwrap();
+    assert_ne!(d.token(&trade(&second)).0, 200);
+    assert!(d.g.host.book.list().is_empty());
+    // Nor one approved while it was being removed.
+    let late = code();
+    assert_ne!(d.token(&trade(&late)).0, 200);
+    assert!(d.g.host.book.list().is_empty());
+}
+
+impl Door {
+    fn code(&self, o: Offer) -> String {
+        let ask = self.ask(o);
+        let ch = unb64url(self.page("begin", json!({ "ask": ask })).1["challenge"].as_str().unwrap()).unwrap();
+        let (_, b) = self.page("finish", self.signed(&ask, &ch, BASE));
+        form(b["to"].as_str().unwrap().split_once('?').unwrap().1).unwrap()["code"].clone()
+    }
+    fn trading(&self, code: &str) -> (super::oauth::Form, super::oauth::Yes) {
+        let f: super::oauth::Form = trade(code).into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let yes = self.g.host.desk.redeem(&f, BASE, super::clock::Moment::now()).unwrap_or_else(|d| panic!("{}", d.error));
+        (f, yes)
+    }
+}
+
+/// What the owner takes away while a code is being traded stays away.
+#[test]
+fn nobody_is_let_in_past_what_was_taken_meanwhile() {
+    let d = door("trading");
+    let h = &d.g.host;
+    let (f, yes) = d.trading(&d.code(offer(None)));
+    h.disconnect_all().unwrap();
+    assert!(h.admit(&f, yes).is_err() && h.book.list().is_empty());
+
+    d.sign_in(offer(None));
+    let id = h.book.list()[0].id.clone();
+    let (f, yes) = d.trading(&d.code(offer(Some(id.clone()))));
+    let less = Grant { capabilities: Caps::of(&[Capability::Read]), projects: Projects::All };
+    assert!(h.narrow(&id, &less, false).unwrap());
+    assert!(h.admit(&f, yes).is_err() && !h.book.grant(&id).allows(Capability::Write));
+
+    // Another's is not touched.
+    let (f, yes) = d.trading(&d.code(offer(None)));
+    h.disconnect(&id).unwrap();
+    assert!(h.admit(&f, yes).is_ok() && h.book.list().len() == 1);
+}
+
+/// A code that comes back signs its client out once: it costs no more after.
+#[test]
+fn a_code_that_comes_back_again_and_again_does_nothing_more() {
+    let d = door("replay");
+    let (_, _, code) = d.sign_in(offer(None));
+    assert_eq!(d.token(&trade(&code)).0, 400);
+    let id = d.g.host.book.list()[0].id.clone();
+    let (access, _, _) = d.sign_in(offer(Some(id)));
+    let file = d.g.dir.join("cfg").join(super::book::FILE);
+    let (was, said) = (std::fs::read(&file).unwrap(), d.events().len());
+    for _ in 0..5 {
+        assert_eq!(d.token(&trade(&code)).0, 400);
+    }
+    assert!(d.g.host.book.who(&access).is_some(), "who signed in since stays");
+    assert_eq!((std::fs::read(&file).unwrap(), d.events().len()), (was, said));
+}
+
+/// The second look at what a passkey approved is not passed over in silence,
+/// and the rest of the removal is done all the same.
+#[test]
+fn a_passkey_removal_says_what_it_could_not_end() {
+    struct Once(std::sync::atomic::AtomicBool);
+    impl super::super::web::Approvals for Once {
+        fn by(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+        fn end(&self, _: &str) -> Result<Vec<String>, String> {
+            if self.0.swap(true, std::sync::atomic::Ordering::SeqCst) { Err("disk".into()) } else { Ok(Vec::new()) }
+        }
+    }
+    let d = door("unkey-late");
+    let h = &d.g.host;
+    let w = super::super::web::WebAccess::new(d.g.dir.join("cfg"), h.ctx.clone(), h.clients.clone(), h.audit.clone(), std::sync::Arc::new(super::access_tests::Net::default()), d.g.rt());
+    w.set_approvals(std::sync::Arc::new(Once(false.into())));
+    let e = w.passkey_remove("pk1".into()).unwrap_err();
+    assert!(e.contains("was removed, but"), "{e}");
+    assert!(h.keys.ids().unwrap().is_empty());
+    assert!(std::fs::read_to_string(d.g.dir.join("cfg/audit.jsonl")).unwrap().contains("passkey_removed"));
+}
+
+/// Past the most there may be, one more is closed unanswered; room that comes
+/// free is given to the next.
+#[test]
+fn there_are_only_so_many_connections_at_once() {
+    use std::io::{Read, Write};
+    let d = door("cap");
+    let open = || std::net::TcpStream::connect(("127.0.0.1", d.g.port())).unwrap();
+    let answered = |mut c: std::net::TcpStream| {
+        c.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let _ = write!(c, "GET /none HTTP/1.1\r\nHost: {NAME}\r\nConnection: close\r\n\r\n");
+        let mut b = Vec::new();
+        let _ = c.read_to_end(&mut b);
+        b.starts_with(b"HTTP/1.1 ")
+    };
+    let mut held: Vec<_> = (0..super::http::CONNECTIONS_MAX).map(|_| open()).collect();
+    assert!(!answered(open()), "one more than there may be");
+    // All the others are held, not closed.
+    assert!(answered(held.pop().unwrap()));
+    let t = std::time::Instant::now();
+    while !answered(open()) {
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "room that is free is not given");
+    }
+}
+
+/// The page says the same whatever is enrolled here, and of a passkey it does
+/// not know as of one it refuses.
+#[test]
+fn which_passkeys_there_are_is_not_told() {
+    let d = door("probe");
+    let ask = d.ask(offer(None));
+    let begin = || d.page("begin", json!({ "ask": ask })).1;
+    let finish = |edit: &dyn Fn(&mut Value)| {
+        let ch = unb64url(begin()["challenge"].as_str().unwrap()).unwrap();
+        let mut b = d.signed(&ask, &ch, BASE);
+        edit(&mut b);
+        let (code, head, body) = d.post("/oauth/approve/finish", "application/json", &format!("Origin: {BASE}\r\n"), &b.to_string());
+        let head: Vec<String> = head.lines().filter(|l| !l.starts_with("date:")).map(String::from).collect();
+        (code, head, body)
+    };
+    // One enrolled here with a bad signature, and one nobody enrolled.
+    let refused = finish(&|b| b["signature"] = json!(b64url(b"no")));
+    assert_eq!(refused.0, 401);
+    assert_eq!(finish(&|b| b["credential"] = json!(b64url(b"another"))), refused);
+    let first = |mut b: Value| { b["challenge"] = json!(null); b };
+    let known = first(begin());
+    // Nobody is enrolled, and who is cannot be read.
+    d.g.host.keys.update(|f| { f.passkeys.clear(); Ok(()) }).unwrap();
+    assert_eq!((finish(&|_| ()), first(begin())), (refused.clone(), known.clone()));
+    std::fs::write(d.g.dir.join("cfg").join(super::super::web::file::PASSKEYS), "{").unwrap();
+    assert_eq!((finish(&|_| ()), first(begin())), (refused, known));
+}
+
+/// A code is spent once it is traded, also when the disk then refuses the
+/// client: it is told so, and a new sign-in works.
+#[test]
+fn a_client_the_disk_refused_is_told_to_sign_in_again() {
+    let d = door("disk");
+    let code = d.code(offer(None));
+    let p = d.g.dir.join("cfg").join(super::book::FILE);
+    let _ = std::fs::remove_file(&p);
+    std::fs::create_dir(&p).unwrap();
+    for _ in 0..2 {
+        let (status, e) = d.token(&trade(&code));
+        assert_eq!((status, &e["error"]), (400, &json!("invalid_grant")));
+    }
+    std::fs::remove_dir(&p).unwrap();
+    d.sign_in(offer(None));
+    assert_eq!(d.g.host.book.list().len(), 1);
+}
+
+/// Strangers who send half a message and wait hold a few connections, the
+/// oldest given up for the newest, and never a signed-in client's.
+#[test]
+fn slow_strangers_do_not_keep_a_signed_in_client_out() {
+    use std::io::{Read, Write};
+    let d = door("slow");
+    let (access, _, _) = d.sign_in(offer(None));
+    let slow: Vec<_> = (0..40)
+        .map(|_| {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", d.g.port())).unwrap();
+            write!(s, "POST /oauth/token HTTP/1.1\r\nHost: {NAME}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 9\r\n\r\na=").unwrap();
+            s
+        })
+        .collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let t = std::time::Instant::now();
+    assert!(d.g.tool(&access, "overview", json!({ "project": "alpha" })).is_ok());
+    assert_eq!(d.token(&trade("00")).0, 400, "and one more finds its way in");
+    assert!(t.elapsed() < std::time::Duration::from_secs(5), "it waited for them: {:?}", t.elapsed());
+    let mut said = [0; 12];
+    let mut first = &slow[0];
+    first.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    first.read_exact(&mut said).unwrap();
+    assert_eq!(&said, b"HTTP/1.1 503");
 }
