@@ -120,6 +120,8 @@ export type WorkbenchProps = {
   dockShown: boolean;
   gripProps: (g: Grip) => { className: string; "data-grip": Grip; title: string; "aria-label": string; onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => void; onPointerUp: () => void; onPointerCancel: () => void; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; };
   setChatView: (key: string, provider: Harness, on: boolean) => void;
+  /** The place a chat link opened: its chat shows, whatever its own view. */
+  linkedChat?: string | null;
   engineGen: number;
   termVersion: number;
   termFocus: number;
@@ -266,6 +268,7 @@ export function Workbench({
   dockShown,
   gripProps,
   setChatView,
+  linkedChat,
   engineGen,
   termVersion,
   termFocus,
@@ -713,7 +716,7 @@ export function Workbench({
                   <div className="agent-grid">
                     {([planProvider] as const).filter((provider) => selectedAgents?.[provider].up).map((provider) => {
                       const viewKey = sel.repo + "|" + sel.slug;
-                      const chatOn = settingsReady && settings.chat_view && agentViewFor(settings, viewKey, provider) === "chat";
+                      const chatOn = settingsReady && settings.chat_view && (linkedChat === viewKey || agentViewFor(settings, viewKey, provider) === "chat");
                       return (
                       <div className="agent-cell" key={provider} onFocusCapture={() => setActiveProvider(provider)}>
                         <div className="agent-label">

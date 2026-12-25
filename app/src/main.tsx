@@ -127,6 +127,9 @@ async function boot() {
       if (caps) setHostSendCaps(JSON.parse(caps));
       if (remote === "noadmin") setRemoteGrant(["read", "write", "stream"]);
     }
+    // `?web`: a browser's page, as the web edition is (a phone's width, a
+    // `#chat=` link).
+    if (new URLSearchParams(window.location.search).has("web")) (await import("./ipc")).markBrowser();
     // `?slowengine[=ms]`: the app's boot over the mock — an engine door whose
     // first connect takes that long, so a call that cannot wait for it is
     // refused here exactly as it is in the app. Its socket is the mock itself.
@@ -211,7 +214,8 @@ async function boot() {
     // `wss://<this host>/__worktrees/ws`, keyed by the session's token.
     const { signedIn, sessionToken, webLocal, withStepUp, WebError, ERR_SIGNED_OUT, WS_PATH } = await import("./webdoor");
     await signedIn(document.getElementById("root") as HTMLElement);
-    const { engineDoor, openDoor, setAway } = await import("./ipc");
+    const { engineDoor, markBrowser, openDoor, setAway } = await import("./ipc");
+    markBrowser();
     setAway("this page runs in a browser on another machine, which cannot open the host's files");
     const { connectSocket } = await import("./ipcws");
     const door = engineDoor(
