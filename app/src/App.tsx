@@ -5995,11 +5995,9 @@ function App() {
     const dock = o.dock ?? (o.chat === undefined ? "panel" : "keep");
     if (dock !== "keep") {
       updatePanels({ dock_open: true }, { id, terminal: dock === "terminal" });
-    } else if (o.chat && !settings.place_panels?.[wsDockKey(id)]) {
+    } else if (o.chat && !isPhone() && !settings.place_panels?.[wsDockKey(id)]) {
       updatePanels({ dock_open: true }, { id, terminal: false });
     }
-    // On a phone a panel is the whole page, so it would cover the chat asked for.
-    if (o.chat && isPhone()) setPhonePanel(null);
     // The workspace already behind Disk, picked again: Disk gives way, as it
     // does to any other pick (the `[wsOpen]` effect sees no change here).
     if (!navApplying.current) closeDisk();
@@ -6020,7 +6018,10 @@ function App() {
   /** A workspace's name: its Overview, in the whole room. */
   const openWsOverview = (id: string) => { void showWsRef.current(id, "overview", { chat: null }); };
   /** A chat, in the middle. The documents keep their tab. */
-  const openChatHere = (id: string, conv: string) => void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  const openChatHere = (id: string, conv: string) => {
+    setPhonePanel(null); // on a phone a panel is the whole page: it would cover the chat asked for
+    void showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: conv });
+  };
   /** The same, unless the chat is out in a pane window: then its window comes
    *  forward and main is left as it was (§4.3 rule 2). */
   const openChat = (id: string, conv: string): undefined => {
@@ -6060,9 +6061,10 @@ function App() {
     startingChat.current = true;
     try {
       if (!(await docSaved(id))) return;
-      const dock = settings.place_panels?.[wsDockKey(id)] ? "keep" : "panel";
+      const dock = settings.place_panels?.[wsDockKey(id)] || isPhone() ? "keep" : "panel";
       if (!(await showWs(id, wsShown?.id === id ? wsTabNow : "memory", { chat: null, dock }))) return;
     } finally { startingChat.current = false; }
+    setPhonePanel(null);
     setWsStart({ ws: id, why: null, tidy });
     const got = await wsChats.start(id, tidy, tidy ? undefined : pick ?? chatPick(id));
     // A workspace's first chat makes its memory.
@@ -8351,34 +8353,35 @@ function App() {
   // link as `hashchange`. It selects, as a click on the row does, and no more.
   const [chatLink, setChatLink] = useState<ChatTarget | "bad" | null>(() => (inBrowser() ? chatTarget(window.location.hash) : null));
   const cameByLink = useRef(chatLink !== null);
-  /** Links followed in this open page, as the browser's own entries count them
-   *  (`history.state.chatLink`), and where the window was before each. */
+  /** Links followed in a page that was open already. Each leaves the browser an
+   *  entry with the same address as the one before it, so its Back and Forward
+   *  would do nothing: `history.state` says how many links in it is, what the
+   *  link was (`to`), and where the window was before each (`from`). */
+  type LinkFrom = { loc: Loc; panel: Settings["dock_tab"] | null } | null;
   const linkPushed = useRef(false);
   const linkDepth = useRef(Number(window.history.state?.chatLink ?? 0));
-  const linkFrom = useRef<(Loc | null)[]>([]);
+  const linkFrom = useRef<LinkFrom[]>(window.history.state?.from ?? []);
   useEffect(() => {
     if (!inBrowser()) return;
     const on = () => { const t = chatTarget(window.location.hash); if (t) { linkPushed.current = true; setChatLink(t); } };
-    // Following a link there leaves the browser an entry with the same address
-    // as the one before it, so its Back would do nothing: it goes to where the
-    // window was when the link came. A new link is a `popstate` too, with its hash.
+    // A new link is a `popstate` too, with its hash.
     const back = () => {
       if (window.location.hash) return;
-      const to = Number(window.history.state?.chatLink ?? 0), from = linkFrom.current[to + 1];
-      const back = to < linkDepth.current;
+      const st = window.history.state, was = linkDepth.current, to = Number(st?.chatLink ?? 0);
       linkDepth.current = to;
-      if (!back || !from) return;
+      if (to > was) { linkFrom.current = st.from; setChatLink(chatTarget(st.to)); return; }
+      const from = linkFrom.current[to + 1];
+      if (to === was || !from || !navAlive(from.loc)) return;
       hideNav();
-      setPhonePanel(null);
+      setPhoneMore(false);
+      setPhonePanel(from.panel);
       setNotice("");
       // The entry it was then, or the last one of that place: a dock tab opened
       // just before may have been amended or folded into the next entry since.
-      const all = histRef.current.entries, exact = all.map(locKey).lastIndexOf(locKey(from));
-      const i = exact >= 0 ? exact : all.map(whereKey).lastIndexOf(whereKey(from));
-      if (i >= 0 ? navAlive(all[i]) : navAlive(from) && !!from.place) {
-        if (i >= 0) navGo(i);
-        else setSel(from.place);
-      }
+      const all = histRef.current.entries, exact = all.map(locKey).lastIndexOf(locKey(from.loc));
+      const i = exact >= 0 ? exact : all.map(whereKey).lastIndexOf(whereKey(from.loc));
+      if (i >= 0 && navAlive(all[i])) navGo(i);
+      else navGo(null, from.loc); // reloaded since: this page's own history starts later
     };
     window.addEventListener("hashchange", on);
     window.addEventListener("popstate", back);
@@ -8398,9 +8401,16 @@ function App() {
     });
     if (step.do === "wait") return;
     setChatLink(null);
-    if (linkPushed.current) linkFrom.current[++linkDepth.current] = navLocRef.current ?? histRef.current.entries[histRef.current.index] ?? null;
+    let entry = window.history.state;
+    if (linkPushed.current) {
+      const loc = navLocRef.current ?? histRef.current.entries[histRef.current.index];
+      const n = ++linkDepth.current;
+      linkFrom.current = linkFrom.current.slice(0, n);
+      linkFrom.current[n] = loc ? { loc, panel: phonePanelRef.current } : null;
+      entry = { chatLink: n, to: window.location.hash, from: linkFrom.current };
+    }
     linkPushed.current = false;
-    history.replaceState(linkDepth.current ? { chatLink: linkDepth.current } : null, "", window.location.pathname + window.location.search);
+    window.history.replaceState(entry, "", window.location.pathname + window.location.search);
     hideNav();
     setPhoneMore(false);
     if (step.do === "place") { selectHere(step.root, step.slug); setLinkedChat(placeKey(step.root, step.slug)); }
@@ -8618,8 +8628,9 @@ function App() {
     window.addEventListener("pointerdown", take, true);
     return () => window.removeEventListener("pointerdown", take, true);
   }, [endApplying]);
-  const navGo = useCallback((i: number) => {
-    const loc = histRef.current.entries[i];
+  /** `null`: to `to`, a location this page's history does not hold. */
+  const navGo = useCallback((i: number | null, to?: Loc) => {
+    const loc = i === null ? to : histRef.current.entries[i];
     if (!loc || i === histRef.current.index) return;
     // Back to another tab of the workspace on screen is a change of tab: its
     // document is left first, and one that cannot be saved stays, with nothing
@@ -8631,9 +8642,9 @@ function App() {
     } else navApply(i, loc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const navApply = useCallback((i: number, loc: Loc) => {
-    if (histRef.current.entries[i] !== loc) return;
-    commitHist((h) => goToNav(h, i));
+  const navApply = useCallback((i: number | null, loc: Loc) => {
+    if (i !== null && histRef.current.entries[i] !== loc) return;
+    commitHist((h) => (i === null ? recordNav(h, loc, Date.now()) : goToNav(h, i)));
     endApplying();
     navApplyGen.current++; // any answer still out belongs to the entry being left
     setNavMenu(null);
@@ -8656,8 +8667,10 @@ function App() {
       const w = loc.ws;
       const from = navLocRef.current?.ws;
       const samePanel = from?.id === w.id && from.tab === w.tab && from.terminal === w.terminal;
+      // On a phone a panel covers the page, and which one was up is no part of
+      // an entry: a link's Back puts it back itself.
       void showWsRef.current(w.id, w.tab, {
-        doc: w.doc, chat: w.chat ?? null, dock: samePanel ? "keep" : w.terminal ? "terminal" : "panel",
+        doc: w.doc, chat: w.chat ?? null, dock: samePanel || isPhone() ? "keep" : w.terminal ? "terminal" : "panel",
       }).then((ok) => {
         // A memory file's History, put back as the entry has it, once the
         // file is the one shown and while this apply is still the one running.
