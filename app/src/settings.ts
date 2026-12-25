@@ -943,11 +943,13 @@ export function applySettings(s: Settings) {
   root.dataset.dockSide = s.dock_side === "left" ? "left" : "right";
 }
 
+/** What an install from before Riverpup's themes is drawn in when its file names none. */
+const LEGACY_THEMES = { theme: "tokyo-night", theme_light: "tokyo-day", theme_dark: "tokyo-night" } as const;
 // Older installs can have theme:"dark", no theme, or System without a pair.
 // Preserve their original fallback even when the fresh-install defaults change.
 function normalizeTheme(t: unknown): ThemeSetting {
   if (t === "system" || THEMES.some((x) => x.id === t)) return t as ThemeSetting;
-  return "tokyo-night";
+  return LEGACY_THEMES.theme;
 }
 // System-pair pickers only accept a theme of the right appearance.
 function normalizePair(t: unknown, appearance: "light" | "dark", fallback: ThemeId): ThemeId {
@@ -1057,8 +1059,8 @@ export async function readSettings(): Promise<{ settings: Settings; save: boolea
     s.chat_default_v1 = true;
     if (!fresh) {
       s.theme = normalizeTheme(raw.theme);
-      s.theme_light = normalizePair(raw.theme_light, "light", "tokyo-day");
-      s.theme_dark = normalizePair(raw.theme_dark, "dark", "tokyo-night");
+      s.theme_light = normalizePair(raw.theme_light, "light", LEGACY_THEMES.theme_light);
+      s.theme_dark = normalizePair(raw.theme_dark, "dark", LEGACY_THEMES.theme_dark);
     }
     // Same reason as the themes above: these two are read straight into the
     // render (`doneBounds` → an inline opacity), so a hand-edited or truncated
@@ -1192,7 +1194,10 @@ async function drain(): Promise<void> {
         // The file has always held every default, and a later build tells an old
         // install from a new one by that. The default, never this window's own
         // value: one another window removed would come back.
-        for (const [k, v] of Object.entries(copy(DEFAULTS))) if (!(k in next)) next[k] = v;
+        // A file with settings and no theme is an existing install's, which
+        // keeps the colours from before Riverpup's were the default.
+        const fill = Object.keys(disk).length ? { ...DEFAULTS, ...LEGACY_THEMES } : DEFAULTS;
+        for (const [k, v] of Object.entries(copy(fill))) if (!(k in next)) next[k] = v;
         const was = disk;
         await invoke("set_settings", { settings: next, was });
         disk = next;

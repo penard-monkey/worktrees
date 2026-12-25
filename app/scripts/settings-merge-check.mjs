@@ -163,6 +163,19 @@ for (const order of ["Mac first", "phone first"]) {
   eq("a save that cannot be written down does not stop the next one", host.file.term_size, 12);
 }
 {
+  // A new install is Riverpup's colours. One that has settings and no theme in
+  // them is an existing one, and a save must not write the new default into it.
+  host.file = null;
+  const fresh = await open();
+  await fresh.set({ term_size: 15 });
+  eq("a new install's file has Riverpup's themes", pick("theme", "theme_light", "theme_dark"), { theme: "riverpup-dark", theme_light: "riverpup-light", theme_dark: "riverpup-dark" });
+  for (const k of ["theme", "theme_light", "theme_dark"]) delete host.file[k];
+  const w = await open();
+  const drawn = Object.fromEntries(["theme", "theme_light", "theme_dark"].map((k) => [k, w.s[k]]));
+  await w.set({ term_size: 16 });
+  eq("an existing install with no theme written down keeps the one it is drawn in", pick("theme", "theme_light", "theme_dark"), drawn);
+}
+{
   // Down to an older build and back: its loader is run on what this one wrote.
   // 0.63.0's source where the tag is here (a CI checkout has none).
   const old = (f) => { try { return execFileSync("git", ["show", `v0.63.0:app/src/${f}`], { cwd: url("."), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
@@ -175,7 +188,10 @@ for (const order of ["Mac first", "phone first"]) {
   if (files.every(Boolean)) {
     const before = structuredClone(host.file);
     const older = await open(await load(...files));
-    eq("0.63.0 reads it: every key it knows has the value written", Object.keys(older.S.DEFAULTS).filter((k) => k in before && !isDeepStrictEqual(JSON.parse(JSON.stringify(older.s[k] ?? null)), before[k] ?? null)), []);
+    // Riverpup's own themes it has never heard of: it draws its own pair instead.
+    const read = (k) => [older.s[k], before[k]].map((v) => JSON.parse(JSON.stringify(v ?? null)));
+    eq("0.63.0 reads it: every key it knows has the value written, but Riverpup's themes", Object.keys(older.S.DEFAULTS).filter((k) => k in before && !isDeepStrictEqual(...read(k))).map((k) => [k, ...read(k)]),
+      [["theme_light", "tokyo-day", "riverpup-light"], ["theme_dark", "tokyo-night", "riverpup-dark"]]);
     await older.set({ term_size: 11 });
     const back = await open();
     eq("…and what it saves reads back here", [back.s.term_size, back.s.theme, back.s.a_newer_builds_key], [11, "gruvbox-dark", { x: 1 }]);

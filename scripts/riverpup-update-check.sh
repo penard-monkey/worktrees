@@ -642,6 +642,22 @@ s_cli() {
   start_serve "$APP/Contents/MacOS/worktrees" "$O/old-serve-2.out" --config-dir "$OLD_APP" --owner app
   check "and starts again on the same data" wait_for 60 answers "$O/old-cli"
   engine_has_all "$O/old-cli" "the old app, reopened"
+  # Both on one machine, taking turns on one settings file. A window of
+  # Riverpup's open all the while still holds the file as it was.
+  "$O/old-cli" serve call set_settings '{"settings":{"theme":"nord","rehearsal_mark":"kept","by":"worktrees"}}' > "$O/turn-1.out" 2>&1
+  stop_serve "$SERVE_PID"
+  start_serve "$RP" "$O/turn-serve.out"
+  check "then Riverpup's engine starts on the same data" wait_for 60 answers "$RP"
+  "$RP" serve call set_settings '{"settings":{"theme":"latte"},"was":{"theme":"nord","rehearsal_mark":"kept"}}' > "$O/turn-2.out" 2>&1
+  check "a save made before the old app's own is refused" has settings-changed "$O/turn-2.out"
+  "$RP" serve call get_settings > "$O/turn-3.out" 2>&1
+  check "and the old app's is whole" json "$O/turn-3.out" 'v == {"theme":"nord","rehearsal_mark":"kept","by":"worktrees"}'
+  "$RP" serve call set_settings '{"settings":{"theme":"latte","rehearsal_mark":"kept","by":"riverpup"},"was":{"theme":"nord","rehearsal_mark":"kept","by":"worktrees"}}' > "$O/turn-4.out" 2>&1
+  stop_serve "$SERVE_PID"
+  start_serve "$APP/Contents/MacOS/worktrees" "$O/old-serve-3.out" --config-dir "$OLD_APP" --owner app
+  wait_for 60 answers "$O/old-cli"
+  "$O/old-cli" serve call get_settings > "$O/turn-5.out" 2>&1
+  check "one made over it is kept, and the old app reads it" json "$O/turn-5.out" 'v == {"theme":"latte","rehearsal_mark":"kept","by":"riverpup"}'
   stop_serve "$SERVE_PID"
   check "running it a second time is fine" rerun
 }
