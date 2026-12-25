@@ -1678,7 +1678,8 @@ impl Server {
             t.push(tool(
                 "remove_worktree",
                 "DESTRUCTIVE. Remove a worktree directory and its tmux session. Requires \
-                 confirm: true. Uncommitted work in that worktree is lost.",
+                 confirm: true. Uncommitted work in that worktree is lost. Refused where it \
+                 has no branch and commits that nothing else has.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {

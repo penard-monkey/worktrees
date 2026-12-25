@@ -134,6 +134,32 @@ fn remove_place_refuses_a_flag_shaped_slug() {
     let _ = std::fs::remove_dir_all(&cfg);
 }
 
+/// What the app's Remove gets for a detached place with a commit of its own:
+/// a refusal it can show, and, forced, the commit's id among the warnings.
+#[test]
+fn remove_place_says_what_a_detached_place_would_lose() {
+    let dir = repo("rm-loose", true);
+    let cfg = repo("rm-loose-cfg", false);
+    let ctx = Ctx::new(cfg.clone(), Arc::new(NoWindow));
+    let git = |at: &PathBuf, args: &[&str]| {
+        let o = Command::new("git").args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-C"]).arg(at).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}");
+        String::from_utf8(o.stdout).unwrap().trim().to_string()
+    };
+    let lane = dir.join(".worktrees/loose");
+    git(&dir, &["worktree", "add", "-q", "--detach", ".worktrees/loose"]);
+    git(&lane, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    let id = git(&lane, &["rev-parse", "HEAD"]);
+    let remove = |force| worktrees_api::prefs::remove_place(&ctx, s(&dir), "loose".into(), false, force, &ctx.shells).unwrap();
+    let r = remove(false);
+    assert!(!r.ok && r.output.contains("1 commit would be lost") && lane.is_dir(), "{}", r.output);
+    let r = remove(true);
+    assert!(r.ok && !lane.exists(), "{}", r.output);
+    assert!(r.warnings.iter().any(|w| w.contains(" had commits that nothing else has") && w.contains(&id)), "{:?}", r.warnings);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&cfg);
+}
+
 /// `--all` is the widening case: one place became every place, `--force`
 /// included, and the result came back OK.
 #[test]

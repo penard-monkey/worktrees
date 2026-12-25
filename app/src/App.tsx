@@ -361,6 +361,9 @@ const EXIT_NEEDS_CONFIRM = 4;
 /// "tmux did not list" line): the only ones a Close or Remove shows as a
 /// notice. Words from `crates/worktrees-core/src/leftovers.rs`.
 const isLeftoverWarning = (w: string) => w.includes(" still running from ") || w.startsWith("tmux did not list its live panes");
+/// What a forced Remove says of a place whose commits went with it: the id to
+/// get them back by. Words from `ops.rs::keep_commits`.
+const isLostWarning = (w: string) => w.includes(" commits that nothing else has");
 /** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
  *  host, a nearly spent plan window); offer "Launch anyway". */
 const EXIT_LAUNCH_REFUSED = 5;
@@ -2136,9 +2139,11 @@ function SyncPopover({ status, root, onOpen, onHubs }: {
  *  - **ahead** (project.rs:359-373) — divergence from the repo's BASE ref, NOT
  *    `@{u}`. A fully-pushed unmerged branch still counts, so "not pushed to
  *    origin" would be false; it says "not in the base branch".
- *  - **no branch** (detached) — nothing holds those commits once the tree goes,
- *    so the reassurance flips to a warning. `ops.rs:999` clears the branch for a
- *    detached tree, and `del_branch` then no-ops (ops.rs:1054 needs a name).
+ *  - **no branch** (detached) — core REFUSES unless `--force` when the place
+ *    has commits that no branch, tag or remote has (`ops.rs::keep_commits`).
+ *    `ahead` is not that count (another branch may have them), so it only says
+ *    when to OFFER force; the refusal gives the number and the way to keep
+ *    them. `del_branch` no-ops here (it needs a name).
  *  - **live tmux session** (ops.rs:1040) — genuinely killed. That one is a ⚠.
  *
  *  Module scope (CLAUDE.md): App re-renders on every 3s refresh tick, and a
@@ -2155,15 +2160,18 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
   const [delBranch, setDelBranch] = useState(false);
   const [force, setForce] = useState(false);
   useEscape(() => { if (!busy) onClose(); });
-  // The force checkbox only RENDERS while the place is dirty, but `force` is
+  // No branch, and commits past the base branch (or git did not say): core may
+  // refuse, and one `--force` takes these and the files alike.
+  const loose = !!place.detached && place.ahead !== 0;
+  // The force checkbox only RENDERS while there is something to discard, but `force` is
   // this component's state and the component stays mounted across refresh ticks
   // — so a tree that gets committed underneath an open dialog would hide the
   // checkbox while keeping the flag set, unturnoffable, and (with the branch box
   // also ticked) silently upgrade `git branch -d` to `-D`. Clearing it with the
   // control that expresses it keeps the two in step. If the tree goes dirty
   // again the box comes back UNCHECKED, which is the honest default for files
-  // it was never ticked for.
-  useEffect(() => { if (!place.dirty) setForce(false); }, [place.dirty]);
+  // it was never ticked for. The same for commits: what it discards changed.
+  useEffect(() => { setForce(false); }, [place.dirty, loose]);
   const dirtyN = place.dirty ? (place.dirty_files ?? 0) : 0;
   const files = dirtyN > 0 ? `${dirtyN} uncommitted ${dirtyN === 1 ? "file" : "files"}` : "uncommitted changes";
   const ahead = place.ahead ?? 0;
@@ -2204,7 +2212,8 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
             !place.branch ? (
               <div className="sync-live" data-testid="rm-note">
                 ⚠ {ahead} {ahead === 1 ? "commit is" : "commits are"} not in the base branch, and this
-                worktree is on a detached HEAD — no branch keeps them once it is removed.
+                worktree has no branch — the remove is refused if nothing else has them, unless you
+                discard them.
               </div>
             ) : forceDeletesBranch ? (
               <div className="sync-live" data-testid="rm-note">
@@ -2227,11 +2236,12 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
           <div className="rm-warn" data-testid="rm-warn">
             This deletes the worktree directory from disk. <b>It cannot be undone.</b>
           </div>
-          {place.dirty && (
+          {(place.dirty || loose) && (
             <label className="sync-opt">
               <input type="checkbox" data-testid="rm-force" checked={force} disabled={busy}
                 onChange={(e) => setForce(e.currentTarget.checked)} />
-              discard {files} <span className="rm-opt-note">(--force)</span>
+              discard {[place.dirty && files, loose && "commits that only this worktree has"].filter(Boolean).join(" and ")}
+              {" "}<span className="rm-opt-note">(--force)</span>
             </label>
           )}
           {place.branch && (
@@ -6913,7 +6923,7 @@ function App() {
    *  remove still succeeds.
    *
    *  `force` is the ONLY way a dirty tree is removed at all (ops.rs:1014 refuses
-   *  without it) — but it is NOT scoped to the working tree. ops.rs:1055 reads
+   *  without it), or one with commits that only it has — but it is NOT scoped to the working tree. ops.rs:1055 reads
    *  the same flag to pick `-D` over `-d`, so force+delBranch force-deletes an
    *  unmerged branch. Nothing here can separate them (core takes one `--force`),
    *  so RemoveDialog says which of the two the tick is buying. Neither flag is
@@ -6936,7 +6946,9 @@ function App() {
         if (sel?.repo === repo && sel?.slug === slug) setSel(null);
         setRm(null);
         // What the place left running (core's `leftovers`): said, never killed here.
-        if (r.warnings?.some(isLeftoverWarning)) setNotice(r.warnings.filter(isLeftoverWarning).join(" · "));
+        // And the id of commits that went with it, the one way back to them.
+        const said = (r.warnings ?? []).filter((w) => isLeftoverWarning(w) || isLostWarning(w));
+        if (said.length) setNotice(said.join(" · "));
       } else {
         setRmErr(r?.output?.trim() || `remove failed${r ? ` (exit ${r.code})` : ""}`);
       }

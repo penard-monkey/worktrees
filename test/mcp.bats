@@ -1108,3 +1108,14 @@ ideas_in() {
   grep -qF '"tools":[]' <<<"$output"
   grep -qF 'unknown tool: ideas_list' <<<"$output"
 }
+
+@test "remove_worktree refuses a place whose commits nothing else has" {
+  run_wt new loose --no-attach
+  [ "$status" -eq 0 ]
+  wt="$REPO/.worktrees/loose"
+  ( cd "$wt" && git switch -q --detach && git commit -q --allow-empty -m work )
+  mcp --mutations '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_worktree","arguments":{"slug":"loose","confirm":true}}}'
+  grep -qF '"isError":true' <<<"$output"
+  grep -qF "1 commit would be lost" <<<"$output"
+  [ -d "$wt" ]
+}
