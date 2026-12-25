@@ -1178,7 +1178,10 @@ pub(super) fn remove(h: &Host, s: &Session, at: &At) -> Result<Value, String> {
 
 fn stop(h: &Host, s: &Session, a: &Value) -> Result<Value, String> {
     let at = Reach::of(h, s).who(h, text(a, "place")?)?;
-    let v = at.run(h, s, "interrupt", named(&at, a, json!({}))?)?;
+    let v = at.run(h, s, "interrupt", named(&at, a, json!({}))?).map_err(|e| match &at {
+        Who::Lane(l) => worktrees_api::agents::which_to_stop(&h.ctx, &l.project.main_root, &l.place.slug, e),
+        Who::Desk(_) => e,
+    })?;
     Ok(about(&at, &v, &["interrupted", "unconfirmed", "restored", "cleared", "harness", "note"]))
 }
 

@@ -1747,15 +1747,37 @@ fn activity_in(io: &dyn AgentIo, at: &Locus, session: Option<&str>) -> Result<ac
     }
 }
 
+/// The end of a Stop's refusal where several run and it named none: for a
+/// person, who has no session to give.
+const STOP_ELSEWHERE: &str = "This app did not say which one to stop: stop it from its chat in the Mac app or the browser.";
+
+/// That refusal for a caller that can pass a `session` (an MCP client), as
+/// [`which_agent`]. Any other refusal comes back as it is.
+pub fn which_to_stop(ctx: &Ctx, repo: &str, slug: &str, refusal: String) -> String {
+    if !refusal.ends_with(STOP_ELSEWHERE) {
+        return refusal;
+    }
+    let here: Vec<Lane> = place_agents(ctx, repo, slug).into_iter().filter(|l| stops(l.harness)).collect();
+    if here.len() > 1 { which_agent(&here, "stop") } else { refusal }
+}
+
 /// Refused: a caller named no agent where several run, and any pick could be
 /// the wrong one. Says who, and each one's `session`.
 pub fn which_agent(lanes: &[Lane], act: &str) -> String {
-    let label = |l: &Lane| harness::by_id(l.harness).map_or(l.harness, |a| a.provider().label);
-    let names: Vec<&str> = lanes.iter().map(label).collect();
+    let ids: Vec<String> = lanes.iter().map(|l| format!("{} is {}", lane_label(l), l.session)).collect();
+    format!("{}, so say which one to {act}, by its session: {}", all_run(lanes), ids.join(", "))
+}
+
+fn lane_label(l: &Lane) -> &'static str {
+    harness::by_id(l.harness).map_or(l.harness, |a| a.provider().label)
+}
+
+/// "Claude and Codex both run in this place".
+fn all_run(lanes: &[Lane]) -> String {
+    let names: Vec<&str> = lanes.iter().map(lane_label).collect();
     let (last, rest) = names.split_last().unwrap_or((&"", &[]));
-    let ids: Vec<String> = lanes.iter().map(|l| format!("{} is {}", label(l), l.session)).collect();
     let all = if lanes.len() == 2 { "both" } else { "all" };
-    format!("{} and {last} {all} run in this place, so say which one to {act}, by its session: {}", rest.join(", "), ids.join(", "))
+    format!("{} and {last} {all} run in this place", rest.join(", "))
 }
 
 fn not_running(session: &str) -> String {
@@ -2067,7 +2089,7 @@ pub(crate) fn interrupt_at(ctx: &Ctx, at: &Locus, session: Option<&str>) -> Resu
     // named none (an older page, the iPhone app) may show the other one.
     let could: Vec<Lane> = lanes.iter().filter(|l| stops(l.harness)).cloned().collect();
     if session.is_none() && could.len() > 1 {
-        return Err(which_agent(&could, "stop"));
+        return Err(format!("{}. {STOP_ELSEWHERE}", all_run(&could)));
     }
     // A Codex lane on its own app-server stops through it (`turn/interrupt`),
     // proved by its thread's status; its screen is never read or pressed.
@@ -5859,7 +5881,7 @@ mod tests {
         // Naming none stops neither, whichever works: it may show the other.
         let (fake, ctx, repo) = two("two-stop-any", calm(), works());
         let no = agent_interrupt(&ctx, repo, "lane".into(), None).unwrap_err();
-        assert!(no.contains("Claude and Codex both run") && no.contains(SHOWN) && no.contains(OTHER), "{no}");
+        assert!(no.contains("Claude and Codex both run") && no.contains("the Mac app or the browser") && !no.contains(SHOWN), "a person cannot pass a session: {no}");
         assert_eq!(fake.keys(), vec![]);
         // One that could be stopped, beside one that never can: as before.
         let fake = Arc::new(Fake::with(vec![("codex", OTHER, works()), ("pi", "repo-lane~agent~pi", calm())]));

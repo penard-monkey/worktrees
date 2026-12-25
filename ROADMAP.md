@@ -5,6 +5,18 @@ the session summary that spawned it (see docs/sessions/). Groomed during the
 close-out ritual (the repo's `/close-out` skill, `.claude/skills/close-out`;
 this repo's settings in `.claude/close-out.md`).
 
+- **A chat link on a real phone (#825).** Not tried: real Tailscale Serve, Face
+  ID and the on-screen keyboard in Safari, a link tapped inside another app
+  (Face ID may not work there), an agent's reply after such an answer, and a
+  workspace chat's link against a real serve.
+  _From: [2026-12-25 chat-links](docs/sessions/2026-12-25-chat-links/summary.md)_
+- **Two agents in one place: what is left (#835).**
+  - The iPhone app sends no `session`, so its Stop is refused there. It should
+    send the session of the chat it shows, and draw no other agent's prompt.
+  - "Busy" is per place. The chat shown can say "working" when only the other
+    agent works; its Stop is then refused with the reason.
+  - The sheet that switches agents names one agent, and closes every other one.
+  _From: [2026-12-25 chat-links](docs/sessions/2026-12-25-chat-links/summary.md)_
 - **Remote MCP: what nobody has tried yet (#822, #831, #832).** It was driven
   with the official MCP client on loopback, a stand-in for Tailscale and a
   software passkey. Still to do, with the owner:

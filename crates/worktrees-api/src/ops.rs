@@ -1049,16 +1049,24 @@ pub fn open_place(
 /// `keep_agent`: one of the agents running in a place goes on and the ones
 /// named in `closes` are closed. A row of its own, not an argument of
 /// `open_place`: a host without it answers `unknown command` and does nothing,
-/// where one that ignored an argument would start or close an agent.
-pub fn keep_agent(repo: String, slug: String, provider: String, closes: Vec<String>) -> Result<CmdResult, String> {
+/// where one that ignored an argument would start or close an agent. The answer
+/// is a [`CmdResult`] and `closed`, the agents it closed (the audit log's too).
+pub fn keep_agent(repo: String, slug: String, provider: String, closes: Vec<String>) -> Result<serde_json::Value, String> {
+    let answer = |r: CmdResult, closed: Vec<&str>| {
+        let mut v = serde_json::to_value(r).unwrap_or_default();
+        v["closed"] = serde_json::json!(closed);
+        v
+    };
     let slug = match argv::safe_arg(&slug, "slug") {
         Ok(s) => s,
-        Err(msg) => return Ok(refused("keep", &repo, msg)),
+        Err(msg) => return Ok(answer(refused("keep", &repo, msg), Vec::new())),
     };
     for h in closes.iter().chain([&provider]) {
         known_harness(h)?;
     }
-    run_op(&format!("keep {slug} {provider}, close {}", closes.join(",")), &repo, |p, ui| ops::keep_agent(p, ui, &slug, &provider, &closes))
+    let mut closed = Vec::new();
+    let r = run_op(&format!("keep {slug} {provider}, close {}", closes.join(",")), &repo, |p, ui| ops::keep_agent(p, ui, &slug, &provider, &closes, &mut closed))?;
+    Ok(answer(r, closed))
 }
 
 /// [`open_place`], with a brief: `open --brief`'s own path in core, which

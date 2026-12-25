@@ -400,21 +400,21 @@ fn unasked(provider: &str) -> String {
     format!("{} is running here now, which was not on screen. Nothing was closed or started: look at the place again, then choose.", label_of(provider))
 }
 
-/// The sessions [`keep_agent`] closes, or why it closes none. `here`: the
+/// The sessions [`keep_agent`] closes, and whose each is, or why it closes none. `here`: the
 /// agents live in the place; `ours`: a session name worktrees gives the place.
-fn keep_plan(here: &[(String, &'static str)], keep: &str, closes: &[String], ours: impl Fn(&str) -> bool) -> Result<Vec<String>, String> {
+fn keep_plan(here: &[(String, &'static str)], keep: &str, closes: &[String], ours: impl Fn(&str) -> bool) -> Result<Vec<(String, &'static str)>, String> {
     if !here.iter().any(|(_, p)| *p == keep) {
         return Err(format!("{} is not running here any more. Nothing was closed or started.", label_of(keep)));
     }
     let mut out = Vec::new();
     for (name, provider) in here.iter().filter(|(_, p)| *p != keep) {
-        if !closes.iter().any(|c| c == provider) {
-            return Err(unasked(provider));
-        }
         if !ours(name) {
             return Err(format!("{} runs in tmux session '{name}', which worktrees did not start: close it there. Nothing was closed.", label_of(provider)));
         }
-        out.push(name.clone());
+        if !closes.iter().any(|c| c == provider) {
+            return Err(unasked(provider));
+        }
+        out.push((name.clone(), *provider));
     }
     Ok(out)
 }
@@ -422,8 +422,9 @@ fn keep_plan(here: &[(String, &'static str)], keep: &str, closes: &[String], our
 /// Keep `keep`, which must be running, and close the agents in `closes`: the
 /// person's choice where two run in one place. It never starts one, and an
 /// agent that appeared since they chose stops it. Under the launch's own lock,
-/// so no `open` changes the agents between the look and the close.
-pub fn keep_agent(p: &Project, ui: &mut dyn Ui, slug: &str, keep: &str, closes: &[String]) -> i32 {
+/// so no `open` changes the agents between the look and the close. `closed`
+/// gets the provider of each one it closed.
+pub fn keep_agent(p: &Project, ui: &mut dyn Ui, slug: &str, keep: &str, closes: &[String], closed: &mut Vec<&'static str>) -> i32 {
     let _lock = match lock_agent_switch(&p.main_root) {
         Ok(f) => f,
         Err(e) => { ui.error(&e); return 1; }
@@ -437,12 +438,13 @@ pub fn keep_agent(p: &Project, ui: &mut dyn Ui, slug: &str, keep: &str, closes: 
         Ok(c) => c,
         Err(why) => { ui.error(&why); return 1; }
     };
-    for name in close {
+    for (name, provider) in close {
         tmux::kill_session(&name);
         if tmux::session_exists(&name) {
             ui.error(&format!("could not close the other agent session '{name}'"));
             return 1;
         }
+        closed.push(provider);
         ui.info(&format!("closed the other agent session '{name}'; {} goes on", label_of(keep)));
     }
     0
@@ -664,14 +666,16 @@ pub fn launch(p: &Project, ui: &mut dyn Ui, wt: &str, session_in: &str, install_
         if let Some(panes) = tmux::PaneList::fetch() {
             let may_close = ui.may_close();
             for (name, provider) in panes.agents_in(wt, exclude) {
-                if provider != selected.id && may_close.as_ref().is_some_and(|known| !known.iter().any(|k| k == provider)) {
-                    ui.error(&unasked(provider));
-                    return 1;
-                }
                 if provider != selected.id && name != canonical && !managed.contains(&name) {
                     ui.error(&format!(
                         "{provider} is running in adopted tmux session '{name}'; close that session explicitly before switching to {ai_word}"
                     ));
+                    return 1;
+                }
+                // After the adopted one: no page shows that, so "look again"
+                // would be no help.
+                if provider != selected.id && may_close.as_ref().is_some_and(|known| !known.iter().any(|k| k == provider)) {
+                    ui.error(&unasked(provider));
                     return 1;
                 }
             }
@@ -5030,8 +5034,8 @@ mod tests {
         let plan = |h: &[(String, &'static str)], keep: &str, closes: &[&str]| {
             keep_plan(h, keep, &closes.iter().map(|c| c.to_string()).collect::<Vec<_>>(), |n| n.starts_with("r-lane"))
         };
-        assert_eq!(plan(&two, "claude", &["codex"]), Ok(vec!["r-lane~agent~codex".to_string()]));
-        assert_eq!(plan(&two, "codex", &["claude"]), Ok(vec!["r-lane".to_string()]));
+        assert_eq!(plan(&two, "claude", &["codex"]), Ok(vec![two[1].clone()]));
+        assert_eq!(plan(&two, "codex", &["claude"]), Ok(vec![two[0].clone()]));
         assert!(plan(&two[1..], "claude", &["codex"]).unwrap_err().starts_with("Claude is not running here any more"));
         let mut three = two.clone();
         three.push(("r-lane~agent~pi".into(), "pi"));
