@@ -2648,6 +2648,9 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
         }
     };
     let alone = reg.as_ref().map(|r| Alone::of(p, r)).filter(|a| !a.none());
+    // git deletes a submodule's repository with the place, and the place's own
+    // status says nothing of what only that one has.
+    let sub = reg.as_ref().filter(|r| r.link == Link::Good).and_then(|_| crate::autoclean::submodule_loss(&path));
     // Resolved BEFORE the prompt, not at kill time: the prompt names what will
     // actually die, and after a prefix change (§5) that is not always the
     // canonical name. Falls back to the canonical name for display when nothing
@@ -2678,7 +2681,10 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
         if let (Some(a), Some(why)) = (&alone, alone.as_ref().and_then(|a| crate::unheld::would_lose(a.count))) {
             refuse_unheld(p, ui, &slug, a, &why, "remove", "lose them");
         }
-        if alone.is_some() || dirty.as_ref().is_none_or(|d| !d.is_empty()) {
+        if let Some(why) = &sub {
+            refuse_submodule(ui, &slug, why);
+        }
+        if alone.is_some() || sub.is_some() || dirty.as_ref().is_none_or(|d| !d.is_empty()) {
             ui.force_would();
             return Err(1);
         }
@@ -2703,6 +2709,9 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
             Some(Some(n)) => ui.plain(&format!("{n} commit{} that nothing else has would go with it.", if n == 1 { "" } else { "s" })),
             Some(None) => ui.plain("git could not say whether commits that nothing else has would go with it."),
             None => {}
+        }
+        if let Some(why) = &sub {
+            ui.plain(&format!("What only its submodule has would go with it: {why}."));
         }
         if !ui.confirm("Proceed? [y/N] ") {
             ui.info(&format!("Skipped {slug}."));
@@ -2780,6 +2789,13 @@ fn refuse_unheld(p: &Project, ui: &mut dyn Ui, slug: &str, alone: &Alone, why: &
     }
 }
 
+/// Say what a place's submodule has that goes with the place. Forced, there is
+/// no way back to it: its repository is deleted.
+fn refuse_submodule(ui: &mut dyn Ui, slug: &str, why: &str) {
+    ui.warn(&format!("'{slug}': {why}."));
+    ui.error("Refusing to remove. Push what the submodule has first, or pass --force to lose it.");
+}
+
 /// Say that git cannot read the place's files, and how to repair it.
 fn say_unread(p: &Project, ui: &mut dyn Ui, slug: &str, r: &Registered) {
     ui.warn(&format!("'{slug}': git cannot read its changes{}.", match r.link {
@@ -2829,6 +2845,10 @@ pub(crate) fn remove_tree(p: &Project, ui: &mut dyn Ui, wt: &str) -> Result<Vec<
             let alone = r.map(|r| Alone::of(p, &r)).filter(|a| !a.none());
             if let Some(a) = &alone {
                 refuse_unheld(p, ui, &slug, a, &crate::unheld::would_lose(a.count).unwrap_or_default(), "remove", "lose them");
+                return Err(1);
+            }
+            if let Some(why) = crate::autoclean::submodule_loss(wt) {
+                refuse_submodule(ui, &slug, &why);
                 return Err(1);
             }
         }
@@ -6100,6 +6120,55 @@ mod tests {
             assert!(rc == 1 && out.contains("worktree repair"), "{out}");
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Removing a place deletes the repositories of its submodules. What only
+    /// they have is not in the place's own status.
+    #[test]
+    fn rm_keeps_a_place_whose_submodule_has_something_of_its_own() {
+        for what in ["a branch", "recorded by the place", "a stash", "unreadable", "nothing"] {
+            let base = scratch_repo("rm-sub");
+            let lib = scratch_repo("rm-sub-lib");
+            git_in(&base, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.to_str().unwrap(), "lib"]);
+            git_in(&base, &["commit", "-q", "-m", "lib"]);
+            git_in(&base, &["worktree", "add", "-q", "-b", "lane", ".worktrees/lane"]);
+            let wt = base.join(".worktrees/lane");
+            git_in(&wt, &["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"]);
+            let sub = wt.join("lib");
+            match what {
+                "a branch" => {
+                    git_in(&sub, &["switch", "-q", "-c", "work"]);
+                    git_in(&sub, &["commit", "-q", "--allow-empty", "-m", "own"]);
+                    git_in(&sub, &["switch", "-q", "--detach", "HEAD~1"]);
+                }
+                "recorded by the place" => {
+                    git_in(&sub, &["commit", "-q", "--allow-empty", "-m", "own"]);
+                    git_in(&wt, &["commit", "-q", "-a", "-m", "bump"]);
+                }
+                "a stash" => {
+                    std::fs::write(sub.join("f"), "x").unwrap();
+                    git_in(&sub, &["add", "f"]);
+                    git_in(&sub, &["stash", "-q"]);
+                }
+                "unreadable" => std::fs::write(base.join(".git/worktrees/lane/modules/stray"), "x").unwrap(),
+                _ => {}
+            }
+            let clean = git::git_out(wt.to_str().unwrap(), &["status", "--porcelain"]);
+            assert_eq!(clean.as_deref(), Some(""), "{what}: the fixture");
+            let p = Project::discover(&base).unwrap();
+            if what != "nothing" {
+                let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "lane"]);
+                assert!(rc == 1 && sub.join(".git").exists(), "{what}: {out}");
+                assert!(out.contains("submodule") && out.contains("--force"), "{what}: {out}");
+                let mut ui = crate::ui::CaptureUi::default();
+                assert!(remove_tree(&p, &mut ui, wt.to_str().unwrap()).is_err() && wt.is_dir(), "{what}: {:?}", ui.lines);
+            }
+            let args: &[&str] = if what == "nothing" { &["-y", "lane"] } else { &["-y", "--force", "lane"] };
+            let (rc, out) = run_cmd(&p, cmd_rm, args);
+            assert!(rc == 0 && !wt.exists(), "{what}: {out}");
+            let _ = std::fs::remove_dir_all(&base);
+            let _ = std::fs::remove_dir_all(&lib);
+        }
     }
 
     /// The removal behind the review place (`review::retire`), which asks

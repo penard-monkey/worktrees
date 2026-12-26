@@ -487,6 +487,15 @@ fn sub_gitdir(abs: &Path) -> Option<PathBuf> {
     Some(abs.join(target))
 }
 
+/// [`submodule_problem`] of a place, in words: why its removal is refused.
+/// One git cannot read counts, for its repository goes all the same.
+pub fn submodule_loss(dir: &str) -> Option<String> {
+    submodule_problem(dir, admin_dir(dir).as_deref()).map(|(path, what)| {
+        let name = if path.is_empty() { "a submodule".to_string() } else { format!("submodule {path}") };
+        format!("{name} {}", what.why())
+    })
+}
+
 /// What a forced removal of the worktree at `dir` would lose in a submodule:
 /// the first, as `(path, what)`. Every checked-out submodule (nested too)
 /// must be at the commit the place's HEAD records, hold no file of its own,

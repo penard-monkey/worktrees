@@ -1126,7 +1126,8 @@ pub(super) fn ignored(path: &str) -> Option<String> {
 /// `remove_place` has too: asked here first, before anything waits for the
 /// owner or is copied.
 pub(super) fn all_held(at: &At) -> Result<(), String> {
-    may_lose(worktrees_core::unheld::count(&at.project, at.dir()))
+    may_lose(worktrees_core::unheld::count(&at.project, at.dir()))?;
+    autoclean::submodule_loss(at.dir()).map_or(Ok(()), |why| Err(format!("nothing was removed: {why}. Its agent can push it")))
 }
 
 /// [`all_held`], of a count already read.

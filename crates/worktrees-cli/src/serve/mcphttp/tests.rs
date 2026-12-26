@@ -1133,6 +1133,20 @@ fn commits_only_a_place_holds_are_not_removed_with_it() {
     assert!(!lane.exists());
 }
 
+/// Nor one whose submodule has commits of its own: the owner is not asked.
+#[test]
+fn a_place_with_commits_only_its_submodule_has_is_not_removed() {
+    let g = rig("rm-sub");
+    let (_, t) = remover(&g, Projects::All);
+    let (alpha, lane) = (Path::new(&g.alpha), Path::new(&g.alpha).join(".worktrees/lane"));
+    git(&lane, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", alpha.to_str().unwrap(), "lib"]);
+    git(&lane.join("lib"), &["commit", "-q", "--allow-empty", "-m", "own"]);
+    git(&lane, &["add", "lib"]);
+    git(&lane, &["commit", "-q", "-m", "lib"]);
+    let e = g.tool(&t, "remove_worktree", json!({ "place": "alpha:lane" })).unwrap_err();
+    assert!(e.contains("submodule lib") && lane.exists() && g.host.removals_waiting().is_empty(), "{e}");
+}
+
 /// One that breaks partway, or that Remote MCP is turned off under, ends all
 /// the same: nothing is left "being removed", nor comes back to wait.
 #[test]
