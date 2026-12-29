@@ -44,7 +44,9 @@ try:
 
     proc = subprocess.Popen([BIN, "mcp"], cwd=guard(REPO), stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, bufsize=1)
+                            text=True, bufsize=1,
+                            # Claude Code sets it, and the server follows it before its cwd.
+                            env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
     lines, bad = [], []
     def reader():
         for raw in proc.stdout:

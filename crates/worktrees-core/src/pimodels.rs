@@ -24,6 +24,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::choice::{ModelMeta, ModelOption, ModelRef, Reason};
+use crate::pihosts::{ApiKey, Keys, Owned};
 
 /// One row of `pi --list-models`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -346,9 +347,13 @@ pub fn effective_declared() -> Vec<Declared> {
 pub enum Reach {
     /// It answered with a model list.
     Served(Vec<String>),
-    /// It answered, but not with a list we can read (an auth wall, a 404):
-    /// the host is up, and which models it serves is unknown.
+    /// It answered, but not with a list we can read (a 404, or a 403, which a
+    /// key allowed to chat but not to list models gets): the host is up, and
+    /// which models it serves is unknown.
     Up,
+    /// It answered 401 to the key pi will send. A request with no key that is
+    /// refused is `Up`: pi has a key of its own that worktrees does not know.
+    Denied,
     /// No answer within the deadline, or the connection was refused.
     Down,
 }
@@ -358,20 +363,35 @@ pub enum Reach {
 /// first turn on a spinner for minutes with nothing written. So worktrees asks
 /// the host itself, from the app/CLI process (never the pane), with a short
 /// deadline. `curl`, not an HTTP crate: same shell-out rule as git and tmux,
-/// and no credentials are sent — an `apiKey` in models.json may be a
-/// `!command`, which is never evaluated here.
-pub fn probe_now(base_url: &str) -> Reach {
+/// and pi's own credentials are never sent — an `apiKey` in models.json may be
+/// a `!command`, which is never evaluated here. `key` is one the user gave
+/// worktrees for this address, or the placeholder pi will send
+/// ([`crate::pihosts::sent_key`]); it goes on curl's stdin, because an argv is
+/// readable by every process on the host.
+pub fn probe_now(base_url: &str, key: Option<&ApiKey>) -> Reach {
     let Some(url) = probe_url(base_url) else { return Reach::Down };
     let mut cmd = crate::childenv::command("curl");
     // `--url`, never a bare positional: the value is from a file pi reads and
     // worktrees does not own, and a positional starting with `-` is an option.
-    cmd.args(["-s", "-m", "3", "--connect-timeout", "2", "-o", "-", "-w", "\n%{http_code}", "--url", &url]);
-    let Ok(out) = crate::proc::run_deadline(cmd, 4) else { return Reach::Down };
+    // `-q` first: a `~/.curlrc` is not pi's, and could log or proxy the key.
+    // `-g`: brackets in the URL are not a pattern of several hosts.
+    cmd.args(["-q", "-g", "-s", "-m", "3", "--connect-timeout", "2", "-o", "-", "-w", "\n%{http_code}", "--url", &url]);
+    let out = match key {
+        Some(k) => {
+            cmd.args(["-H", "@-"]);
+            crate::proc::run_deadline_stdin(cmd, k.header().into_bytes(), 4)
+        }
+        None => crate::proc::run_deadline(cmd, 4),
+    };
+    let Ok(out) = out else { return Reach::Down };
     let text = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
         return Reach::Down;
     }
-    parse_models_reply(&text)
+    match parse_models_reply(&text) {
+        Reach::Denied if key.is_none() => Reach::Up,
+        r => r,
+    }
 }
 
 /// `<baseUrl>/models`, or `None` for anything but a plain http(s) URL — a
@@ -391,6 +411,9 @@ pub fn parse_models_reply(text: &str) -> Reach {
     if code == 0 {
         return Reach::Down;
     }
+    if code == 401 {
+        return Reach::Denied;
+    }
     if code != 200 {
         return Reach::Up;
     }
@@ -401,29 +424,38 @@ pub fn parse_models_reply(text: &str) -> Reach {
 }
 
 pub const REACH_TTL: Duration = Duration::from_secs(60);
-static REACH: Mutex<Option<HashMap<String, (Instant, Reach)>>> = Mutex::new(None);
+type Asked = (String, Option<ApiKey>);
+static REACH: Mutex<Option<HashMap<Asked, (Instant, Reach)>>> = Mutex::new(None);
 
-/// `probe_now`, cached per `baseUrl` for `REACH_TTL` and shared by every lane
-/// — the app's poll re-lists every 30s, and one host serves many lanes.
-pub fn probe(base_url: &str) -> Reach {
+/// `probe_now`, cached per `baseUrl` and key for `REACH_TTL` and shared by
+/// every lane — the app's poll re-lists every 30s, and one host serves many
+/// lanes.
+pub fn probe(base_url: &str, key: Option<&ApiKey>) -> Reach {
+    let asked: Asked = (base_url.to_string(), key.cloned());
     {
         let g = REACH.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, r)) = g.as_ref().and_then(|m| m.get(base_url)) {
+        if let Some((at, r)) = g.as_ref().and_then(|m| m.get(&asked)) {
             if at.elapsed() < REACH_TTL {
                 return r.clone();
             }
         }
     }
-    let r = probe_now(base_url);
+    let r = probe_now(base_url, key);
     let mut g = REACH.lock().unwrap_or_else(|e| e.into_inner());
-    g.get_or_insert_with(HashMap::new).insert(base_url.to_string(), (Instant::now(), r.clone()));
+    g.get_or_insert_with(HashMap::new).insert(asked, (Instant::now(), r.clone()));
     r
+}
+
+/// What `backend` (as [`effective_declared`] names it) answers pi.
+fn probe_backend(own: &Owned, keys: &Keys, backend: &str, base_url: &str) -> Reach {
+    probe(base_url, crate::pihosts::sent_key(own, keys, backend, base_url).as_ref())
 }
 
 /// The reason a model on a declared backend cannot run, from its host.
 pub fn reach_reason(reach: &Reach, model: &str) -> Option<Reason> {
     match reach {
         Reach::Down => Some(Reason::EndpointUnreachable),
+        Reach::Denied => Some(Reason::NoCredentials),
         Reach::Served(ids) if !ids.iter().any(|i| i == model) => Some(Reason::NotServed),
         _ => None,
     }
@@ -436,11 +468,16 @@ pub fn launch_reason(model: &str) -> Option<(Reason, String)> {
     let (backend, id) = model.split_once('/')?;
     let d = effective_declared().into_iter().find(|d| d.backend == backend)?;
     let url = d.base_url?;
-    let reason = reach_reason(&probe(&url), id.split(':').next().unwrap_or(id))?;
+    let own = crate::pihosts::read().unwrap_or_default();
+    let keys = crate::pihosts::read_keys().unwrap_or_default();
+    let reason = reach_reason(&probe_backend(&own, &keys, backend, &url), id.split(':').next().unwrap_or(id))?;
     let why = match reason {
         Reason::EndpointUnreachable => format!("{backend}'s host {url} did not answer within 3s"),
         Reason::NotServed => format!("{backend}'s host {url} is up but does not serve '{id}' (not loaded?)"),
-        Reason::NoCredentials => format!("{backend} is not signed in"),
+        Reason::NoCredentials if keys.get(backend, &url).is_some() => {
+            format!("{backend}'s host {url} refused the API key saved for it; replace it in Settings → pi → Models")
+        }
+        Reason::NoCredentials => format!("{backend}'s host {url} needs an API key; add it in Settings → pi → Models"),
     };
     Some((reason, why))
 }
@@ -455,14 +492,14 @@ pub fn merge_options(
     declared: &[Declared],
     default: Option<(String, String)>,
     auth: &dyn Fn(&str) -> Option<Option<String>>,
-    reach: &dyn Fn(&str) -> Reach,
+    reach: &dyn Fn(&str, &str) -> Reach,
 ) -> Vec<ModelOption> {
     let base = |b: &str| declared.iter().find(|d| d.backend == b).and_then(|d| d.base_url.clone());
-    let mut reach_by_url: HashMap<String, Reach> = HashMap::new();
+    let mut reach_by_backend: HashMap<String, Reach> = HashMap::new();
     let mut out: Vec<ModelOption> = Vec::new();
     for l in listed {
         let reason = base(&l.backend).and_then(|u| {
-            let r = reach_by_url.entry(u.clone()).or_insert_with(|| reach(&u));
+            let r = reach_by_backend.entry(l.backend.clone()).or_insert_with(|| reach(&l.backend, &u));
             reach_reason(r, &l.model)
         });
         out.push(ModelOption {
@@ -548,18 +585,19 @@ fn catalog() -> (Vec<ModelOption>, Option<String>) {
     let declared = effective_declared();
     // pi's `auth check` ignores `-e`: it calls a worktrees host
     // `provider_not_found`, so it is never asked about one.
-    let own: Vec<String> = crate::pihosts::read().map(|o| o.hosts.keys().cloned().collect()).unwrap_or_default();
+    let own = crate::pihosts::read().unwrap_or_default();
+    let keys = crate::pihosts::read_keys().unwrap_or_default();
     let default = default_model();
     // Only providers pi did NOT list are asked about, all at once, under ONE
     // deadline: a picker waits on this, and N serial checks at 5s each is a
     // dialog that opens N×5s late. A check still running at the deadline is
     // simply unanswered (the row still says it is unusable).
     let mut unlisted: Vec<String> = declared.iter().map(|d| d.backend.clone()).chain(default.iter().map(|(b, _)| b.clone())).collect();
-    unlisted.retain(|b| !listed.iter().any(|l| &l.backend == b) && !own.contains(b));
+    unlisted.retain(|b| !listed.iter().any(|l| &l.backend == b) && !own.hosts.contains_key(b));
     unlisted.dedup();
     let answers = auth_checks(&unlisted, AUTH_DEADLINE);
     let auth = |b: &str| answers.get(b).cloned().flatten();
-    let v = merge_options(&listed, &declared, default, &auth, &probe);
+    let v = merge_options(&listed, &declared, default, &auth, &|b, u| probe_backend(&own, &keys, b, u));
     *CATALOG.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), v.clone(), load_error.clone()));
     (v, load_error)
 }
@@ -576,8 +614,11 @@ pub struct HostView {
     /// A worktrees host that replaces pi's host of the same id; or, on pi's
     /// host, that worktrees replaces it (for pi worktrees starts only).
     pub overridden: bool,
+    /// worktrees has an API key saved for it (never the key).
+    pub own_key: bool,
     /// `served` (its `/models` answered with a list), `up` (it answered, not
-    /// with a list we read), `down`, or `unprobed` (no http(s) `baseUrl`: a
+    /// with a list we read), `denied` (it needs a key, or refused the saved
+    /// one; only where pi would send no other), `down`, or `unprobed` (no http(s) `baseUrl`: a
     /// built-in provider's endpoint is pi's business).
     pub reach: &'static str,
     /// Ids the host's `/models` lists that this host does not declare —
@@ -618,9 +659,15 @@ pub fn served_undeclared(served: &[String], declared: &[HostModel]) -> Vec<Strin
     out
 }
 
-/// Join worktrees' hosts and pi's with each one's reachability. Pure: `reach`
-/// is passed in, asked once per distinct `baseUrl`.
-pub fn host_views(own: Vec<Host>, pi: Vec<Host>, reach: &dyn Fn(&str) -> Option<Reach>) -> Vec<HostView> {
+/// Join worktrees' hosts and pi's with each one's reachability. Pure:
+/// `own_key` says which of worktrees' hosts have a saved key, and `reach` is
+/// asked for a host and whether it is worktrees'.
+pub fn host_views(
+    own: Vec<Host>,
+    pi: Vec<Host>,
+    own_key: &dyn Fn(&Host) -> bool,
+    reach: &dyn Fn(&Host, bool) -> Option<Reach>,
+) -> Vec<HostView> {
     let own_ids: Vec<String> = own.iter().map(|h| h.backend.clone()).collect();
     let pi_ids: Vec<String> = pi.iter().map(|h| h.backend.clone()).collect();
     let tagged = own
@@ -635,16 +682,19 @@ pub fn host_views(own: Vec<Host>, pi: Vec<Host>, reach: &dyn Fn(&str) -> Option<
         }));
     tagged
         .map(|(h, origin, overridden)| {
-            let r = h.base_url.as_deref().filter(|u| probe_url(u).is_some()).map(|u| reach(u));
+            let ours = origin == "worktrees";
+            let own_key = ours && own_key(&h);
+            let r = h.base_url.as_deref().filter(|u| probe_url(u).is_some()).map(|_| reach(&h, ours));
             let (reach, served_undeclared) = match r {
                 None => ("unprobed", Vec::new()),
                 Some(None) | Some(Some(Reach::Down)) => ("down", Vec::new()),
+                Some(Some(Reach::Denied)) => ("denied", Vec::new()),
                 Some(Some(Reach::Up)) => ("up", Vec::new()),
                 Some(Some(Reach::Served(ids))) => ("served", served_undeclared(&ids, &h.models)),
             };
             let (served_undeclared, served_unusable): (Vec<String>, Vec<String>) =
                 served_undeclared.into_iter().partition(|id| crate::choice::validate_model(id).is_ok());
-            HostView { host: h, origin, overridden, reach, served_undeclared, served_unusable }
+            HostView { host: h, origin, overridden, own_key, reach, served_undeclared, served_unusable }
         })
         .collect()
 }
@@ -684,8 +734,10 @@ pub fn hosts() -> Hosts {
             Vec::new()
         }
     };
+    let mut owned = Owned::default();
     let own = match crate::pihosts::read_at(&own_path) {
         Ok(o) => {
+            owned = o.clone();
             let bad: Vec<String> = o.entries().into_iter().filter_map(|(id, h)| h.err().map(|e| format!("{id}: {e}"))).collect();
             if !bad.is_empty() {
                 out.own_problem = Some(format!("left out: {}", bad.join("; ")));
@@ -697,13 +749,24 @@ pub fn hosts() -> Hosts {
             Vec::new()
         }
     };
-    let mut urls: Vec<String> =
-        own.iter().chain(pi.iter()).filter_map(|h| h.base_url.clone()).filter(|u| probe_url(u).is_some()).collect();
-    urls.sort();
-    urls.dedup();
-    let answers = gather(&urls, Duration::from_secs(5), probe);
+    let keys = crate::pihosts::read_keys_at(&crate::pihosts::keys_path(&own_path)).unwrap_or_else(|why| {
+        out.own_problem = Some(out.own_problem.take().map_or(why.clone(), |p| format!("{p}; {why}")));
+        Keys::default()
+    });
+    let ask = |h: &Host, ours: bool| -> Option<Asked> {
+        let u = h.base_url.clone().filter(|u| probe_url(u).is_some())?;
+        let key = if ours { crate::pihosts::sent_key(&owned, &keys, &h.backend, &u) } else { None };
+        Some((u, key))
+    };
+    let asks: std::collections::HashSet<Asked> =
+        own.iter().filter_map(|h| ask(h, true)).chain(pi.iter().filter_map(|h| ask(h, false))).collect();
+    let asks: Vec<Asked> = asks.into_iter().collect();
+    let answers = gather(&asks, Duration::from_secs(5), |(u, k): &Asked| probe(u, k.as_ref()));
     out.load_error = load_error();
-    out.hosts = host_views(own, pi, &|u| answers.get(u).cloned());
+    let saved = |h: &Host| h.base_url.as_deref().is_some_and(|u| keys.get(&h.backend, u).is_some());
+    out.hosts = host_views(own, pi, &saved, &|h, ours| {
+        ask(h, ours).and_then(|a| answers.get(&a).cloned())
+    });
     out
 }
 
@@ -721,7 +784,7 @@ pub const AUTH_DEADLINE: Duration = Duration::from_secs(5);
 /// `deadline` overall. A backend with no answer by then maps to `None`.
 fn auth_checks(backends: &[String], deadline: Duration) -> HashMap<String, Option<Option<String>>> {
     let secs = deadline.as_secs().max(1);
-    gather(backends, deadline, move |b| {
+    gather(backends, deadline, move |b: &String| {
         run_pi(&["auth", "check", "--provider", b, "--json", "--no-refresh"], secs, false)
             .and_then(|o| parse_auth_check(&String::from_utf8_lossy(&o.stdout)))
     })
@@ -729,11 +792,11 @@ fn auth_checks(backends: &[String], deadline: Duration) -> HashMap<String, Optio
 
 /// `check` for every key, concurrently, collecting what answered within
 /// `deadline` of the start — the bound is on the WHOLE set.
-fn gather<R: Send + 'static>(
-    keys: &[String],
+fn gather<K: Clone + Eq + std::hash::Hash + Send + 'static, R: Send + 'static>(
+    keys: &[K],
     deadline: Duration,
-    check: impl Fn(&str) -> R + Send + Sync + 'static,
-) -> HashMap<String, R> {
+    check: impl Fn(&K) -> R + Send + Sync + 'static,
+) -> HashMap<K, R> {
     let check = std::sync::Arc::new(check);
     let (tx, rx) = std::sync::mpsc::channel();
     for b in keys {
@@ -989,28 +1052,32 @@ mod tests {
     #[test]
     fn a_host_view_says_what_it_serves_that_is_not_declared() {
         let h = parse_hosts(COMMENTED).unwrap();
-        let served = |u: &str| match u {
+        let none = |_: &Host| false;
+        let served = |h: &Host, _: bool| match h.base_url.as_deref().unwrap() {
             "http://h:1234/v1" => {
                 Some(Reach::Served(vec!["qwen3-coder-next".into(), "new-one".into(), "new-one".into(), "qwen3@q4_k_m".into()]))
             }
             _ => Some(Reach::Down),
         };
-        let v = host_views(vec![], h.clone(), &served);
+        let v = host_views(vec![], h.clone(), &none, &served);
         assert_eq!((v[0].reach, v[0].served_undeclared.clone()), ("served", vec!["new-one".to_string()]));
         assert_eq!(v[0].served_unusable, ["qwen3@q4_k_m"], "an id no declare can take has no Declare");
         assert_eq!((v[1].reach, v[1].served_undeclared.len()), ("down", 0));
         assert!(v.iter().all(|x| x.origin == "pi" && !x.overridden));
         let mut built_in = h[0].clone();
         built_in.base_url = None;
-        assert_eq!(host_views(vec![], vec![built_in], &|_| panic!("not probed"))[0].reach, "unprobed");
-        assert_eq!(host_views(vec![], h.clone(), &|_| Some(Reach::Up))[0].reach, "up");
-        assert_eq!(host_views(vec![], h.clone(), &|_| None)[0].reach, "down", "no answer by the deadline is down");
+        assert_eq!(host_views(vec![], vec![built_in], &none, &|_, _| panic!("not probed"))[0].reach, "unprobed");
+        assert_eq!(host_views(vec![], h.clone(), &none, &|_, _| Some(Reach::Up))[0].reach, "up");
+        assert_eq!(host_views(vec![], h.clone(), &none, &|_, _| None)[0].reach, "down", "no answer by the deadline is down");
         // Ours first; an override is marked on both rows.
         let mut ours = h[0].clone();
         ours.models.truncate(1);
-        let both = host_views(vec![ours], h, &served);
+        let both = host_views(vec![ours.clone()], h.clone(), &none, &served);
         assert_eq!(both.iter().map(|x| (x.origin, x.host.backend.as_str(), x.overridden)).collect::<Vec<_>>(),
             [("worktrees", "lm-studio", true), ("pi", "lm-studio", true), ("pi", "ollama", false)]);
+        let keyed = host_views(vec![ours], h, &|_| true, &|_, _| Some(Reach::Denied));
+        assert_eq!(keyed.iter().map(|x| (x.reach, x.own_key)).collect::<Vec<_>>(), [("denied", true), ("denied", false), ("denied", false)],
+            "a saved key is ours alone");
         let json = serde_json::to_value(&v[0]).unwrap();
         assert_eq!(json["has_key"], true, "flattened");
         assert!(json.get("apiKey").is_none() && !json.to_string().contains("security"));
@@ -1041,19 +1108,50 @@ mod tests {
     #[test]
     fn a_host_reply_reads_as_served_up_or_down() {
         assert_eq!(parse_models_reply("{\"data\":[{\"id\":\"a\"},{\"id\":\"b\"}]}\n200"), Reach::Served(vec!["a".into(), "b".into()]));
-        assert_eq!(parse_models_reply("unauthorized\n401"), Reach::Up);
+        assert_eq!(parse_models_reply("unauthorized\n401"), Reach::Denied);
+        assert_eq!(parse_models_reply("no\n403"), Reach::Up, "a key that may chat but not list");
+        assert_eq!(parse_models_reply("no\n404"), Reach::Up);
+        assert_eq!(reach_reason(&Reach::Denied, "a"), Some(Reason::NoCredentials));
         assert_eq!(parse_models_reply("\n000"), Reach::Down);
         assert_eq!(parse_models_reply(""), Reach::Down);
         assert_eq!(reach_reason(&Reach::Down, "a"), Some(Reason::EndpointUnreachable));
         assert_eq!(reach_reason(&Reach::Served(vec!["a".into()]), "b"), Some(Reason::NotServed));
         assert_eq!(reach_reason(&Reach::Served(vec!["a".into()]), "a"), None);
-        assert_eq!(reach_reason(&Reach::Up, "a"), None, "an auth wall is a live host");
+        assert_eq!(reach_reason(&Reach::Up, "a"), None, "which models it serves is unknown");
         assert_eq!(probe_url("http://h:1234/v1/").as_deref(), Some("http://h:1234/v1/models"));
         assert_eq!(probe_url("https://api.x/v1").as_deref(), Some("https://api.x/v1/models"));
         for bad in ["file:///etc/passwd", "-o/tmp/x", "http://h/v1 -o /tmp/x", "ftp://h", "", "gopher://h"] {
             assert_eq!(probe_url(bad), None, "{bad}");
-            assert_eq!(probe_now(bad), Reach::Down, "{bad} is never fetched");
+            assert_eq!(probe_now(bad, None), Reach::Down, "{bad} is never fetched");
         }
+    }
+
+    /// A real request: the host gets exactly the key, curl's argv never does,
+    /// and a refusal counts only when a key was sent.
+    #[test]
+    fn a_probe_sends_the_key_it_is_given_and_a_refusal_counts_only_then() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let (mut b, mut got) = ([0u8; 4096], Vec::new());
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = s.read(&mut b).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&b[..n]);
+                }
+                let ok = String::from_utf8_lossy(&got).lines().any(|l| l == "Authorization: Bearer sk-$HOME\"'x");
+                let (code, body) = if ok { ("200 OK", r#"{"data":[{"id":"m"}]}"#) } else { ("401 Unauthorized", "no") };
+                let _ = write!(s, "HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        assert_eq!(probe_now(&url, Some(&ApiKey("sk-$HOME\"'x".into()))), Reach::Served(vec!["m".into()]));
+        assert_eq!(probe_now(&url, Some(&ApiKey("wrong".into()))), Reach::Denied);
+        assert_eq!(probe_now(&url, None), Reach::Up, "pi has a key of its own");
     }
 
     #[test]
@@ -1067,7 +1165,7 @@ mod tests {
         let auth = |_: &str| Some(Some("credentials_not_configured".to_string()));
         let rows = |reach: Reach| {
             let r = reach.clone();
-            merge_options(&listed, &declared, default.clone(), &auth, &move |_| r.clone())
+            merge_options(&listed, &declared, default.clone(), &auth, &move |_, _| r.clone())
         };
         let up = rows(Reach::Served(vec!["qwen3.6-27b".into()]));
         assert_eq!(up.len(), 3);

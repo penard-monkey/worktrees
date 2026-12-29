@@ -199,7 +199,8 @@ const PI_MODELS = [
 // pi's model hosts (`pi_hosts`, `pi_host_edit`). pi's own models.json is
 // fixed; worktrees' hosts live in `mockOwnHosts`. `?pihosts=dead` makes
 // lm-studio stop answering; `?pihosts=undeclared` has it serve two models
-// nobody declared; `?pihosts=broken` makes pi refuse its models.json.
+// nobody declared; `?pihosts=broken` makes pi refuse its models.json. A host on
+// port 8000 (oMLX) refuses any key but `sk-good`.
 type MockHostModel = { id: string; name: null; context_window: number | null; max_tokens: number | null; reasoning: null; images: null };
 const mhm = (id: string, context_window: number | null = null, max_tokens: number | null = null): MockHostModel =>
   ({ id, name: null, context_window, max_tokens, reasoning: null, images: null });
@@ -207,25 +208,30 @@ const MOCK_PI_HOSTS = [
   { backend: "lm-studio", base_url: "http://100.64.0.7:1234/v1", api: "openai-completions", has_key: true, models: [mhm("qwen3.6-27b")] },
   { backend: "lm-dead", base_url: "http://10.0.0.9:1234/v1", api: "openai-completions", has_key: true, models: [mhm("qwen3-coder-30b", 262144, 32768)] },
 ];
-const mockOwnHosts = new Map<string, { base_url: string; api: string; override: boolean; models: MockHostModel[] }>();
+const mockOwnHosts = new Map<string, { base_url: string; api: string; override: boolean; models: MockHostModel[]; key?: string }>();
 const piHostsSwitch = () => new URLSearchParams(location.search).get("pihosts");
+const piHostDenied = (backend: string) => {
+  const h = mockOwnHosts.get(backend);
+  return !!h && (!h.override || !!h.key) && /:8000(\/|$)/.test(h.base_url) && h.key !== "sk-good";
+};
 const piHostReach = (backend: string): string =>
-  backend === "lm-dead" || (backend === "lm-studio" && piHostsSwitch() === "dead") ? "down" : "served";
+  piHostDenied(backend) ? "denied" : backend === "lm-dead" || (backend === "lm-studio" && piHostsSwitch() === "dead") ? "down" : "served";
 const mockServed = (backend: string): string[] =>
+  /:8000(\/|$)/.test(mockOwnHosts.get(backend)?.base_url ?? "") ? ["Qwen3.8-27B-MLX-4bit"] :
   backend === "lm-studio" && piHostsSwitch() === "undeclared" ? ["qwen3.6-27b", "qwen3-coder-next", "gemma-4-12b", "qwen3-coder-next@q4_k_m"] : [];
 function mockPiHosts() {
   const own = [...mockOwnHosts.entries()].map(([backend, h]) => ({
     backend, base_url: h.base_url, api: h.api, has_key: true, models: h.models.map((m) => ({ ...m })),
-    origin: "worktrees", overridden: h.override,
+    origin: "worktrees", overridden: h.override, own_key: !!h.key,
   }));
-  const pi = MOCK_PI_HOSTS.map((h) => ({ ...h, models: h.models.map((m) => ({ ...m })), origin: "pi", overridden: mockOwnHosts.has(h.backend) }));
+  const pi = MOCK_PI_HOSTS.map((h) => ({ ...h, models: h.models.map((m) => ({ ...m })), origin: "pi", overridden: mockOwnHosts.has(h.backend), own_key: false }));
   return {
     path: "/Users/demo/.pi/agent/models.json", file: "ok",
     problem: null, load_error: piHostsSwitch() === "broken" ? "Invalid models.json schema:\n  - providers.lm-studio.apiKey: must not have fewer than 1 characters" : null,
     own_path: "/Users/demo/.config/worktrees/pi-models.json", own_problem: null,
     hosts: [...own, ...pi].map((h) => {
       const reach = piHostReach(h.backend);
-      const served = reach === "down" ? [] : mockServed(h.backend);
+      const served = reach === "down" || reach === "denied" ? [] : mockServed(h.backend);
       const undeclared = served.filter((s) => !h.models.some((m) => m.id === s));
       const ok = (s: string) => /^[A-Za-z0-9._/:-]+$/.test(s) && !s.startsWith("-");
       return { ...h, reach, served_undeclared: undeclared.filter(ok), served_unusable: undeclared.filter((s) => !ok(s)) };
@@ -238,9 +244,9 @@ function mockPiModels() {
   const rows: { model: { harness: string; backend: string; model: string; label: null }; ready: boolean; reason: string | null;
     source: string; meta: Record<string, unknown> }[] = PI_MODELS.filter((o) => !mockOwnHosts.has(o.model.backend ?? ""));
   for (const [backend, h] of own) for (const m of h.models) {
-    const down = piHostReach(backend) === "down";
+    const down = piHostReach(backend) === "down", denied = piHostDenied(backend);
     const k = (n: number | null, d: number) => `${Math.round((n ?? d) / 100) / 10}K`;
-    rows.unshift({ model: { harness: "pi", backend, model: m.id, label: null }, ready: !down, reason: down ? "endpoint_unreachable" : null,
+    rows.unshift({ model: { harness: "pi", backend, model: m.id, label: null }, ready: !down && !denied, reason: denied ? "no_credentials" : down ? "endpoint_unreachable" : null,
       source: "pi-list-models", meta: { context: k(m.context_window, 128000), max_out: k(m.max_tokens, 16384), thinking: false, images: false } });
   }
   return rows;
@@ -251,13 +257,15 @@ function mockPiHostEdit(e: Record<string, unknown>) {
   const okUrl = (s: string) => /^https?:\/\/[^\s@/?#]+/.test(s) && !/[?#\s]/.test(s);
   const count = (v: unknown) => (v == null ? null : Number(v));
   const own = mockOwnHosts.get(id);
+  const key = e.key == null ? undefined : String(e.key).trim();
+  if (key !== undefined && !/^[!-~]+$/.test(key)) throw "the API key must be one word of plain characters, with no spaces";
   switch (e.op) {
     case "add":
       if (!okId(id)) throw `host '${id}' may contain only letters, digits and . _ : -`;
       if (!okUrl(String(e.base_url))) throw "the base URL must start with http:// or https://";
       if (mockOwnHosts.has(id)) throw `worktrees already has a host named ${id}`;
       if (MOCK_PI_HOSTS.some((h) => h.backend === id)) throw `pi's own config declares ${id}; use "Override in worktrees" on it instead`;
-      mockOwnHosts.set(id, { base_url: String(e.base_url).replace(/\/+$/, ""), api: String(e.api ?? "openai-completions"), override: false, models: [] });
+      mockOwnHosts.set(id, { base_url: String(e.base_url).replace(/\/+$/, ""), api: String(e.api ?? "openai-completions"), override: false, models: [], key });
       return null;
     case "override": {
       const h = MOCK_PI_HOSTS.find((x) => x.backend === id);
@@ -269,8 +277,13 @@ function mockPiHostEdit(e: Record<string, unknown>) {
   if (!own) throw `worktrees has no host named ${id}`;
   const model = String(e.model ?? "");
   switch (e.op) {
+    case "set_key":
+      if (key === undefined && !own.key) throw `${id} has no saved API key`;
+      own.key = key;
+      return null;
     case "set_url":
       if (!okUrl(String(e.base_url))) throw "the base URL must start with http:// or https://";
+      if (new URL(String(e.base_url)).origin !== new URL(own.base_url).origin) own.key = undefined;
       own.base_url = String(e.base_url).replace(/\/+$/, "");
       return null;
     case "remove": mockOwnHosts.delete(id); return null;

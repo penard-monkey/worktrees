@@ -3088,7 +3088,7 @@ body.dragging .menu-catch { pointer-events: none; }
 .setting > label.sub { color: var(--txt-dim); font-weight: var(--fw-body); margin-top: var(--s2); }
 .setting .val { color: var(--txt-dim); font-weight: var(--fw-body); float: right; }
 .setting input[type="range"] { width: 100%; accent-color: var(--accent); }
-.setting input[type="text"], .setting input[type="number"], .setting select {
+.setting input[type="text"], .setting input[type="password"], .setting input[type="number"], .setting select {
   background: var(--bg-field); border: 1px solid var(--line-field); border-radius: var(--r-sm);
   padding: var(--s2); font-size: var(--fs-label); color: var(--txt); outline: none;
 }
@@ -4184,7 +4184,7 @@ body.dragging .ws-h { cursor: grabbing; }
 .pi-host-meta { color: var(--txt-dim); font-size: var(--fs-meta); }
 .pi-host-acts { display: inline-flex; gap: var(--s1); margin-left: auto; }
 .pi-host-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.pi-host-form input[type="text"] { flex: 1 1 10em; min-width: 0; }
+.pi-host-form input:is([type="text"], [type="password"]) { flex: 1 1 10em; min-width: 0; }
 .pi-host-form input[type="number"] { width: 9em; }
 /* Phase S: an idea conversation waits on the person — the lightbulb's dot. */
 .rail-icon.rail-waiting { position: relative; }
@@ -4336,6 +4336,7 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
    DISABLED field drops the fill and the contrast and shows not-allowed, so the
    two states cannot be mistaken (fieldlook-browser.mjs measures both). */
 .setting input[type="text"]:focus,
+.setting input[type="password"]:focus,
 .setting input[type="number"]:focus,
 .setting select:focus,
 .setting textarea:focus,
@@ -4349,6 +4350,7 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
   border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0;
 }
 .setting input[type="text"]::placeholder,
+.setting input[type="password"]::placeholder,
 .setting input[type="number"]::placeholder,
 .setting select::placeholder,
 .setting textarea::placeholder,
@@ -4360,6 +4362,7 @@ section.wsf { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-d
 .termtab-rename::placeholder,
 .settings-search-input::placeholder { color: var(--txt-dim); opacity: 1; }
 .setting input[type="text"]:disabled,
+.setting input[type="password"]:disabled,
 .setting input[type="number"]:disabled,
 .setting select:disabled,
 .setting textarea:disabled,

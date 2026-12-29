@@ -7,15 +7,33 @@
 // does nothing on a pi without `registerProvider` (before 0.50.0).
 //
 // The file is worktrees' own schema, not pi's: no host in it carries a key.
-// A host worktrees added gets its own id as a placeholder key, because pi
-// lists no provider without one; an `override` of a host pi's models.json
-// declares gets none, so pi resolves that host's key as it always does.
+// The keys the user gave worktrees are in a second file, each for one address
+// and used only while the host still has that address. Without one, a host
+// worktrees added gets its own id as a placeholder key, because pi lists no
+// provider without a key; an `override` of a host pi's models.json declares
+// gets none, so pi resolves that host's key as it always does.
 import { readFileSync } from "node:fs";
 
 const DATA = __DATA__;
+const KEYS = __KEYS__;
 
 function warn(msg) {
   try { console.error(`worktrees models: ${msg}`); } catch { /* nothing */ }
+}
+
+// pi reads a key as a template: a leading `!` RUNS the rest as a command and
+// `$NAME` is an environment variable. A key the user typed is neither.
+const literal = (k) => k.replace(/\$/g, "$$$$").replace(/^!/, "$!");
+
+function savedKeys() {
+  try {
+    const k = JSON.parse(readFileSync(KEYS, "utf8")).keys;
+    return k && typeof k === "object" ? k : {};
+  } catch (e) {
+    // The parse error is not printed: it can quote the file.
+    if (!e || e.code !== "ENOENT") warn(`cannot read ${KEYS}; hosts that need a key will refuse pi`);
+    return {};
+  }
 }
 
 const count = (v, dflt) => (Number.isInteger(v) && v > 0 ? v : dflt);
@@ -53,6 +71,7 @@ export default function worktreesModels(pi) {
       return;
     }
     const hosts = data && typeof data.hosts === "object" && !Array.isArray(data.hosts) ? data.hosts : {};
+    const keys = savedKeys();
     for (const [id, h] of Object.entries(hosts)) {
       try {
         if (!h || typeof h.baseUrl !== "string" || !/^https?:\/\//.test(h.baseUrl)) {
@@ -67,7 +86,9 @@ export default function worktreesModels(pi) {
           continue;
         }
         const p = { baseUrl: h.baseUrl, api: typeof h.api === "string" && h.api ? h.api : "openai-completions", models };
-        if (h.override !== true) p.apiKey = id;
+        const own = Object.hasOwn(keys, id) ? keys[id] : null;
+        if (own && own.baseUrl === h.baseUrl && typeof own.key === "string" && own.key) p.apiKey = literal(own.key);
+        else if (h.override !== true) p.apiKey = id;
         pi.registerProvider(id, p);
       } catch (e) {
         warn(`host ${id}: ${(e && e.message) || e}`);

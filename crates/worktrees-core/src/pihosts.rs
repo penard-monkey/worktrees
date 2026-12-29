@@ -16,8 +16,13 @@
 //!   its own, and it starts as a copy of pi's model list ([`override_host`]),
 //!   or declaring one extra model would hide the others.
 //! - A provider with no key is not listed, so a host worktrees ADDS gets its
-//!   own id as a placeholder key — in the extension, not in this file: no row
-//!   accepts a key and this file never holds one.
+//!   own id as a placeholder key when the user gave none — in the extension,
+//!   not in this file.
+//! - A key the user gives (oMLX and other servers refuse a request without
+//!   one) is in [`KEYS_FILE`], never in this file: `0600`, read by the
+//!   extension and by the host's probe, and never answered to a client, logged
+//!   or put on a command line. It is bound to the base URL it was given for
+//!   ([`Keys::get`]), so an address changed by hand never receives it.
 //! - `pi auth check` ignores `-e`: it calls our hosts `provider_not_found`, so
 //!   the catalog never asks it about them.
 //! - A RESUME without `-e` silently starts on another model when the session's
@@ -36,6 +41,8 @@ use serde::{Deserialize, Serialize};
 use crate::pimodels::{Host, HostModel};
 
 pub const FILE: &str = "pi-models.json";
+/// The keys, beside [`FILE`] and `0600`.
+pub const KEYS_FILE: &str = "pi-model-keys.json";
 const EXT_FILE: &str = "worktrees-models.js";
 const EXT_SOURCE: &str = include_str!("pihosts_ext.js");
 
@@ -43,6 +50,110 @@ const EXT_SOURCE: &str = include_str!("pihosts_ext.js");
 /// the CLI, serve and the MCP server build one view.
 pub fn data_path() -> PathBuf {
     crate::profile::config_root_pub().join(FILE)
+}
+
+/// The keys file that goes with the hosts file at `hosts`.
+pub fn keys_path(hosts: &Path) -> PathBuf {
+    hosts.with_file_name(KEYS_FILE)
+}
+
+// ── keys ─────────────────────────────────────────────────────────────────────
+
+/// A host's API key. `Debug` never prints it, so an edit can be logged.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ApiKey(pub(crate) String);
+
+impl std::fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<key>")
+    }
+}
+
+impl ApiKey {
+    /// What a user pasted, trimmed: visible ASCII only, because it goes into a
+    /// header line. The refusal never quotes it.
+    pub fn parse(&self) -> Result<ApiKey, String> {
+        let k = self.0.trim();
+        if k.is_empty() {
+            return Err("the API key is empty".into());
+        }
+        if k.len() > 4096 || !k.chars().all(|c| c.is_ascii_graphic()) {
+            return Err("the API key must be one word of plain characters, with no spaces".into());
+        }
+        Ok(ApiKey(k.to_string()))
+    }
+
+    /// The header a request to the host carries. For a child's stdin only.
+    pub fn header(&self) -> String {
+        format!("Authorization: Bearer {}\n", self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedKey {
+    /// The base URL the key was given for, as the hosts file spells it.
+    base_url: String,
+    key: ApiKey,
+}
+
+/// [`KEYS_FILE`]: host id → its key.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keys {
+    #[serde(default = "one")]
+    version: u32,
+    #[serde(default)]
+    keys: std::collections::BTreeMap<String, SavedKey>,
+}
+
+impl Keys {
+    /// `id`'s key, if it was given for exactly this address.
+    pub fn get(&self, id: &str, base_url: &str) -> Option<&ApiKey> {
+        self.keys.get(id).filter(|k| k.base_url == base_url).map(|k| &k.key)
+    }
+}
+
+/// The keys at `path`: none when the file does not exist. The reason it cannot
+/// be used never quotes it.
+pub fn read_keys_at(path: &Path) -> Result<Keys, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} is not valid (line {})", path.display(), e.line())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Keys { version: 1, ..Default::default() }),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+pub fn read_keys() -> Result<Keys, String> {
+    read_keys_at(&keys_path(&data_path()))
+}
+
+/// The key pi will send for worktrees' host `id`, as the extension sets it:
+/// the saved one, else the id as a placeholder. `None` for an override with no
+/// saved key: pi then uses its own, which worktrees does not know.
+pub fn sent_key(o: &Owned, k: &Keys, id: &str, base_url: &str) -> Option<ApiKey> {
+    let h = o.get(id).filter(|h| h.base_url == base_url)?;
+    k.get(id, base_url).cloned().or_else(|| (!h.r#override).then(|| ApiKey(id.to_string())))
+}
+
+/// Save (or, with `None`, forget) the key of worktrees' host `id`.
+pub fn set_key(o: &Owned, k: &mut Keys, id: &str, key: Option<&ApiKey>) -> Result<(), String> {
+    let h = o.get(id).ok_or_else(|| format!("worktrees has no host named {id}"))?;
+    match key {
+        Some(key) => {
+            k.keys.insert(id.to_string(), SavedKey { base_url: h.base_url, key: key.parse()? });
+        }
+        None => {
+            k.keys.remove(id).ok_or_else(|| format!("{id} has no saved API key"))?;
+        }
+    }
+    Ok(())
+}
+
+/// `scheme://host:port`, lower case: who a request to `url` goes to.
+fn origin(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    format!("{scheme}://{}", rest.split('/').next().unwrap_or("")).to_ascii_lowercase()
 }
 
 // ── the file ─────────────────────────────────────────────────────────────────
@@ -230,6 +341,16 @@ static EDIT: Mutex<()> = Mutex::new(());
 /// MCP server). A hand edit takes no lock, which is what the compare before
 /// the swap is for.
 pub fn edit_at<R>(path: &Path, f: impl FnOnce(&mut Owned) -> Result<R, String>) -> Result<R, String> {
+    edit_with_keys_at(path, |o, _| f(o))
+}
+
+/// [`edit_at`], with the keys file beside it under the same lock. A key whose
+/// host is gone goes with it, a host removed by hand included: that is why the
+/// sweep runs before `f` too, or a host added again would get the old key.
+///
+/// A keys file that cannot be read stops only an edit that would change a key:
+/// it may hold the only copy of one, so it is never replaced.
+pub fn edit_with_keys_at<R>(path: &Path, f: impl FnOnce(&mut Owned, &mut Keys) -> Result<R, String>) -> Result<R, String> {
     use std::os::fd::AsRawFd;
     if path == data_path() && crate::registry::real_writes_forbidden() {
         return Err(format!("refused: a test reached the user's real {} — use edit_at with a temp path", FILE));
@@ -252,12 +373,30 @@ pub fn edit_at<R>(path: &Path, f: impl FnOnce(&mut Owned) -> Result<R, String>) 
     let before = std::fs::read(path).ok();
     let mut owned = read_at(path)?;
     owned.version = 1;
-    let r = f(&mut owned)?;
+    let keys_path = keys_path(path);
+    let (saved, unreadable) = match read_keys_at(&keys_path) {
+        Ok(k) => (k, None),
+        Err(why) => (Keys::default(), Some(why)),
+    };
+    let mut keys = saved.clone();
+    keys.keys.retain(|id, _| owned.hosts.contains_key(id));
+    let r = f(&mut owned, &mut keys)?;
+    keys.keys.retain(|id, _| owned.hosts.contains_key(id));
+    if let Some(why) = unreadable.filter(|_| keys != saved) {
+        return Err(format!("{why}. Repair or delete that file, then add the key again."));
+    }
     let bytes = serde_json::to_vec_pretty(&owned).map_err(|e| e.to_string())?;
     if std::fs::read(path).ok() != before {
         return Err(format!("{} changed while it was being edited; nothing was written. Try again.", path.display()));
     }
     crate::fsx::write_atomic(path, &bytes, None).map_err(|e| format!("{}: {e}", path.display()))?;
+    if keys != saved {
+        use std::os::unix::fs::PermissionsExt;
+        keys.version = 1;
+        let bytes = serde_json::to_vec_pretty(&keys).map_err(|_| "could not write the API keys".to_string())?;
+        crate::fsx::write_atomic(&keys_path, &bytes, Some(std::fs::Permissions::from_mode(0o600)))
+            .map_err(|e| format!("the host was changed, but its API key was not saved: {}: {e}", keys_path.display()))?;
+    }
     drop(lock);
     Ok(r)
 }
@@ -312,8 +451,19 @@ fn host_mut(o: &mut Owned, id: &str, f: impl FnOnce(&mut OwnedHost) -> Result<()
     o.put(id, &h)
 }
 
-pub fn set_base_url(o: &mut Owned, id: &str, base_url: &str) -> Result<(), String> {
+/// Change a host's address. Its saved key moves along only while the new
+/// address is the same server (scheme, host and port); for any other it is
+/// forgotten, so a key never reaches a server it was not given for.
+pub fn set_base_url(o: &mut Owned, k: &mut Keys, id: &str, base_url: &str) -> Result<(), String> {
     let url = validate_base_url(base_url)?;
+    let old = o.get(id).ok_or_else(|| format!("worktrees has no host named {id}"))?.base_url;
+    if let Some(s) = k.keys.get_mut(id) {
+        if s.base_url == old && origin(&old) == origin(&url) {
+            s.base_url = url.clone();
+        } else {
+            k.keys.remove(id);
+        }
+    }
     host_mut(o, id, |h| {
         h.base_url = url;
         Ok(())
@@ -379,8 +529,8 @@ pub fn remove_model(o: &mut Owned, id: &str, model: &str) -> Result<(), String> 
 /// The extension's source for a data file at `data`: the static code with the
 /// path set as a JSON string literal.
 pub fn ext_source(data: &Path) -> String {
-    let lit = serde_json::to_string(&data.to_string_lossy()).unwrap_or_else(|_| "\"\"".into());
-    EXT_SOURCE.replacen("__DATA__", &lit, 1)
+    let lit = |p: &Path| serde_json::to_string(&p.to_string_lossy()).unwrap_or_else(|_| "\"\"".into());
+    EXT_SOURCE.replacen("__DATA__", &lit(data), 1).replacen("__KEYS__", &lit(&keys_path(data)), 1)
 }
 
 /// Write the extension under `dir`, in a directory named by a hash of its
@@ -472,7 +622,7 @@ mod tests {
         update_model(&mut o, "box", "qwen3:8b", &ModelFields { context_window: None, max_tokens: Some(4096) }).unwrap();
         let h = o.get("box").unwrap();
         assert_eq!((h.models[0].context_window, h.models[0].max_tokens), (None, Some(4096)));
-        set_base_url(&mut o, "box", "http://other:2/v1").unwrap();
+        set_base_url(&mut o, &mut Keys::default(), "box", "http://other:2/v1").unwrap();
         let json = serde_json::to_string(&o).unwrap();
         assert!(!json.contains("apiKey") && !json.contains("override"), "{json}");
         remove_model(&mut o, "box", "qwen3:8b").unwrap();
@@ -529,6 +679,76 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn a_key_is_kept_apart_private_and_only_for_the_server_it_was_given_for() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("keys");
+        let p = d.join(FILE);
+        let kp = keys_path(&p);
+        let secret = "sk-very-secret";
+        let key = ApiKey(format!("  {secret}\n"));
+        let get = |url: &str| read_keys_at(&kp).unwrap().get("omlx", url).cloned();
+        edit_with_keys_at(&p, |o, k| {
+            add_host(o, "omlx", "http://h:8000/v1", "openai-completions", &[])?;
+            set_key(o, k, "omlx", Some(&key))
+        })
+        .unwrap();
+        assert_eq!(get("http://h:8000/v1"), Some(ApiKey(secret.into())), "trimmed");
+        assert_eq!(get("http://evil:8000/v1"), None, "an address changed by hand gets no key");
+        assert_eq!(std::fs::metadata(&kp).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(!std::fs::read_to_string(&p).unwrap().contains(secret), "never in the hosts file");
+        assert!(!format!("{key:?}{:?}", read_keys_at(&kp).unwrap()).contains(secret), "never in a log line");
+        // The same server keeps it, another one does not.
+        edit_with_keys_at(&p, |o, k| set_base_url(o, k, "omlx", "http://H:8000/v2")).unwrap();
+        assert!(get("http://H:8000/v2").is_some());
+        for other in ["http://h:8001/v2", "https://h:8001/v2", "https://g:8001/v2"] {
+            edit_with_keys_at(&p, |o, k| set_key(o, k, "omlx", Some(&key))).unwrap();
+            edit_with_keys_at(&p, |o, k| set_base_url(o, k, "omlx", other)).unwrap();
+            assert_eq!(get(other), None, "{other}");
+        }
+        // A key goes with its host, and a host added again starts without one.
+        edit_with_keys_at(&p, |o, k| set_key(o, k, "omlx", Some(&key))).unwrap();
+        edit_at(&p, |o| remove_host(o, "omlx")).unwrap();
+        assert!(!std::fs::read_to_string(&kp).unwrap().contains(secret));
+        // Refusals write nothing and never quote the key.
+        edit_at(&p, |o| add_host(o, "omlx", "http://h:8000/v1", "openai-completions", &[])).unwrap();
+        for bad in ["", "  ", "sk secret", "sk\nX-Evil: 1", "clé-secret"] {
+            let e = edit_with_keys_at(&p, |o, k| set_key(o, k, "omlx", Some(&ApiKey(bad.into())))).unwrap_err();
+            assert!(!e.contains("secret") && !e.contains("Evil"), "{e}");
+        }
+        assert!(edit_with_keys_at(&p, |o, k| set_key(o, k, "nope", Some(&key))).is_err());
+        assert!(edit_with_keys_at(&p, |o, k| set_key(o, k, "omlx", None)).is_err(), "none to forget");
+        // A host removed by hand and added again starts without its old key.
+        edit_with_keys_at(&p, |o, k| set_key(o, k, "omlx", Some(&key))).unwrap();
+        std::fs::write(&p, r#"{"version":1,"hosts":{}}"#).unwrap();
+        edit_at(&p, |o| add_host(o, "omlx", "http://h:8000/v1", "openai-completions", &[])).unwrap();
+        assert_eq!(get("http://h:8000/v1"), None);
+        // A broken keys file is kept, says what to do, and stops no other edit.
+        let broken = format!("{{\"keys\": {secret}");
+        std::fs::write(&kp, &broken).unwrap();
+        let e = edit_with_keys_at(&p, |o, k| set_key(o, k, "omlx", Some(&key))).unwrap_err();
+        assert!(e.contains("Repair or delete") && !e.contains(secret), "{e}");
+        edit_at(&p, |o| remove_host(o, "omlx")).unwrap();
+        assert_eq!(std::fs::read_to_string(&kp).unwrap(), broken);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_key_pi_will_send_is_known_except_for_an_override_without_one() {
+        let (mut o, mut k) = (Owned::default(), Keys::default());
+        let u = "http://h:1234/v1";
+        add_host(&mut o, "box", u, "openai-completions", &[]).unwrap();
+        override_host(&mut o, &pi_lms()).unwrap();
+        assert_eq!(sent_key(&o, &k, "box", u), Some(ApiKey("box".into())), "the placeholder");
+        assert_eq!(sent_key(&o, &k, "lm-studio", u), None, "pi's own");
+        assert_eq!(sent_key(&o, &k, "elsewhere", u), None);
+        for id in ["box", "lm-studio"] {
+            set_key(&o, &mut k, id, Some(&ApiKey("sk".into()))).unwrap();
+            assert_eq!(sent_key(&o, &k, id, u), Some(ApiKey("sk".into())));
+        }
+        assert_eq!(sent_key(&o, &k, "box", "http://other/v1"), None, "only for its own address");
+    }
+
     /// Two engines with different data files (a scratch serve's own
     /// XDG_CONFIG_HOME beside the user's), or two builds, must never write
     /// one path: a pi that loads it a moment after its launch line was built
@@ -553,7 +773,8 @@ mod tests {
         let f = materialize_at(&d, &data).unwrap();
         let src = std::fs::read_to_string(&f).unwrap();
         assert!(src.contains(r#"const DATA = "#) && src.contains(&serde_json::to_string(&data.to_string_lossy()).unwrap()));
-        assert!(!src.contains("__DATA__"));
+        assert!(!src.contains("__DATA__") && !src.contains("__KEYS__"));
+        assert!(src.contains(&serde_json::to_string(&d.join(KEYS_FILE).to_string_lossy()).unwrap()), "and its keys file");
         std::fs::write(&f, "tampered").unwrap();
         materialize_at(&d, &data).unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), src, "not trusted because it exists");
