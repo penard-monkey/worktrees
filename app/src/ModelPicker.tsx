@@ -49,7 +49,7 @@ export function EffortPicker({ levels, dflt, value, onChange, testid, disabled }
 }
 
 export const REASON_TEXT: Record<ModelReason, string> = {
-  no_credentials: "not signed in",
+  no_credentials: "needs sign-in or an API key",
   endpoint_unreachable: "host not answering",
   not_served: "not loaded on its host",
 };
