@@ -479,31 +479,14 @@ fn only_here(gitdir: &Path, held: Option<&str>) -> Result<Option<String>, String
 
 /// Whether git fetched the commit `pin` into the repository `gitdir` by its
 /// id, which is how `git submodule update` gets one that no branch of the
-/// remote reaches. Its log says so: every line that arrives at the commit is
-/// the checkout of that id. One made here has a line of its own, and git drops
-/// the oldest lines first, so a log that does not go back to the clone proves
-/// nothing. Nor does one beside worktrees with logs of their own.
+/// remote reaches. `FETCH_HEAD` says so, until the next fetch: a commit made
+/// here is never in it. The reflog is no such proof: `git gc` drops the line of
+/// the commit and keeps those of the checkouts around it.
 fn fetched_by_id(gitdir: &Path, pin: &str) -> bool {
-    fn logs(dir: &Path, out: &mut Vec<String>) -> Option<()> {
-        for e in std::fs::read_dir(dir).ok()? {
-            let e = e.ok()?;
-            if e.file_type().ok()?.is_dir() {
-                logs(&e.path(), out)?;
-            } else {
-                out.push(String::from_utf8_lossy(&std::fs::read(e.path()).ok()?).into_owned());
-            }
-        }
-        Some(())
-    }
-    let head = std::fs::read(gitdir.join("logs/HEAD")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let from_the_clone = head.lines().next().is_some_and(|l| l.starts_with("0000000") && l.split_once('\t').is_some_and(|(_, m)| m.starts_with("clone: ")));
-    let mut all = Vec::new();
-    if !from_the_clone || gitdir.join("worktrees").exists() || logs(&gitdir.join("logs"), &mut all).is_none() {
-        return false;
-    }
-    let by_id = format!(" to {pin}");
-    let mut arrivals = all.iter().flat_map(|t| t.lines()).filter(|l| l.split(' ').nth(1) == Some(pin)).peekable();
-    arrivals.peek().is_some() && arrivals.all(|l| l.split_once('\t').is_some_and(|(_, m)| m.starts_with("checkout: moving from ") && m.ends_with(&by_id)))
+    let from = format!("'{pin}' of ");
+    std::fs::read_to_string(gitdir.join("FETCH_HEAD")).is_ok_and(|text| {
+        text.lines().any(|l| l.starts_with(pin) && l.rsplit('\t').next().and_then(|m| m.strip_prefix(&from)).is_some_and(|url| url != "."))
+    })
 }
 
 /// The repository a checked-out submodule's `.git` names: the folder itself,

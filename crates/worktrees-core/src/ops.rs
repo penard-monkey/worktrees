@@ -6213,7 +6213,7 @@ mod tests {
     /// here and pinned is not that, also once git has dropped the log of it.
     #[test]
     fn rm_takes_a_submodule_pinned_to_a_commit_it_fetched() {
-        for what in ["fetched", "made here", "made here, its log trimmed", "made here on a branch"] {
+        for what in ["fetched", "made here", "made here, git dropped its log", "made here on a branch"] {
             let base = scratch_repo("rm-pin");
             let lib = scratch_repo("rm-pin-lib");
             git_in(&lib, &["config", "uploadpack.allowAnySHA1InWant", "true"]);
@@ -6236,14 +6236,11 @@ mod tests {
                 git_in(&wt, &["commit", "-q", "-a", "-m", "bump"]);
                 let id = git::git_out(sub.to_str().unwrap(), &["rev-parse", "HEAD"]).unwrap();
                 git_in(&sub, &["checkout", "-q", "HEAD~1"]);
-                git_in(&sub, &["checkout", "-q", id.trim()]);
-                if what.contains("trimmed") {
-                    let log = base.join(".git/worktrees/lane/modules/lib/logs/HEAD");
-                    let text = std::fs::read_to_string(&log).unwrap();
-                    let last = text.lines().last().unwrap();
-                    assert!(last.contains("checkout: moving from"), "the fixture: {text}");
-                    std::fs::write(&log, format!("{last}\n")).unwrap();
+                if what.contains("log") {
+                    // As `git gc` does, a month on.
+                    git_in(&sub, &["reflog", "expire", "--expire=never", "--expire-unreachable=now", "--all"]);
                 }
+                git_in(&sub, &["checkout", "-q", id.trim()]);
             }
             assert_eq!(git::git_out(wt.to_str().unwrap(), &["status", "--porcelain"]).as_deref(), Some(""), "{what}: the fixture");
             let p = Project::discover(&base).unwrap();
