@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- **Removing a worktree also counts commits in the middle of a rebase or a bisect.** The refusal says so, and names each commit to put on a branch. When you force it, the command that brings the commits back is said after the removal, not before you answer.
+- **A worktree is not removed when git cannot say what is in it.** That is one whose `.git` file is missing, one git has at another path because the project was moved, or any at all while git cannot list them. The first two say how to repair them, and can be forced; `worktrees switch` refuses them too. Removing one worktree leaves what git knows of the others alone. The same worktree under another spelling of its name (`Fix-X` for `fix-x`) is found, and not taken for a leftover folder. A copy of a worktree with changes of its own needs `--force` as well.
+- **A locked worktree keeps its session when you ask to remove it.** The refusal comes first, with the command that unlocks it, and `worktrees rm` fails whenever the worktree could not be removed.
+- **Removing a worktree does not lose what only its submodule has.** That is commits not pushed from there, a stash, or a submodule git cannot read. Remove, `worktrees rm`, MCP and `rules land` refuse and name the submodule; forcing it still removes them, and nothing brings them back.
+- **`worktrees new` works again for a worktree whose folder you deleted by hand.** If only that worktree had commits, it says how to keep them first.
+- **`worktrees switch` does not leave commits behind that nothing else has.** From a worktree with no branch it refuses, and says how to put them on one; `--force` still switches.
+- **`worktrees rules land` keeps commits made after the pull request merged.** It deletes the branch only when the merged pull request had everything on it.
+
 ## [0.64.0] - 2026-12-25
 
 Update to this version before you turn Remote MCP on.
@@ -23,13 +33,6 @@ Update to this version before you turn Remote MCP on.
 
 - **Removing a worktree that has no branch no longer loses its commits without a word.** If nothing else has them, Remove, `worktrees rm` and MCP `remove_worktree` refuse, say how many there are and how to put them on a branch. Forcing it still removes the worktree, and names the last commit so you can get it back until git deletes it.
 - **Opening a place no longer closes agents that are working.** In a place where two agents run, picking it while your default agent was neither of them closed both and started a third. Now nothing is closed or started: a line says who else runs there, shows the other one, and lets you keep only one. Only agents you were shown are closed: if one stopped or another started meanwhile, nothing happens and the page says so. Picking a place still leaves only your default agent there when it is one of the two, but only as you pick it, not later. A link, a restart or Back never closes an agent either.
-- **Removing a worktree also counts commits in the middle of a rebase or a bisect.** The refusal says so, and names each commit to put on a branch. When you force it, the command that brings the commits back is said after the removal, not before you answer.
-- **A worktree is not removed when git cannot say what is in it.** That is one whose `.git` file is missing, one git has at another path because the project was moved, or any at all while git cannot list them. The first two say how to repair them, and can be forced; `worktrees switch` refuses them too. Removing one worktree leaves what git knows of the others alone. The same worktree under another spelling of its name (`Fix-X` for `fix-x`) is found, and not taken for a leftover folder. A copy of a worktree with changes of its own needs `--force` as well.
-- **A locked worktree keeps its session when you ask to remove it.** The refusal comes first, with the command that unlocks it, and `worktrees rm` fails whenever the worktree could not be removed.
-- **Removing a worktree does not lose what only its submodule has.** That is commits not pushed from there, a stash, or a submodule git cannot read. Remove, `worktrees rm`, MCP and `rules land` refuse and name the submodule; forcing it still removes them, and nothing brings them back.
-- **`worktrees new` works again for a worktree whose folder you deleted by hand.** If only that worktree had commits, it says how to keep them first.
-- **`worktrees switch` does not leave commits behind that nothing else has.** From a worktree with no branch it refuses, and says how to put them on one; `--force` still switches.
-- **`worktrees rules land` keeps commits made after the pull request merged.** It deletes the branch only when the merged pull request had everything on it.
 - **An answer or Stop goes to the agent whose chat you are in.** Where two agents run in one place, one agent's question could appear in the other's chat, and Stop could reach the other one. Each chat now shows, answers and stops only its own agent, and says when the other is waiting for you. A Stop that does not say which agent it means, as an older page or the iPhone app may send, is refused where two run.
 - **Removing a passkey also signs out the Claude apps it approved.** The confirmation names them. If they cannot be signed out, nothing is removed and Settings says so.
 - **Taking a permission or a project away from a Claude app works from its next call.** What you add still waits for your passkey.
