@@ -339,7 +339,7 @@ function withEntry<T>(rec: Record<string, T>, key: string, v: T | null): Record<
  *  the user's word, and the string is the session that would die. Not a failure
  *  — a question, so it must never reach the error banner. */
 type DirProbe = { exists: boolean; is_git: boolean; has_commits: boolean; plan_suggested?: boolean };
-type CmdResult = { ok: boolean; code: number; output: string; slug?: string | null; needs_confirm?: string | null; warnings?: string[] };
+type CmdResult = { ok: boolean; code: number; output: string; slug?: string | null; needs_confirm?: string | null; warnings?: string[]; needs_force?: boolean; lost?: string[] };
 /** Last known `doctor` state for one project root. `slugs` decorates rows,
  * `issues` is the project-level count (placeless findings included, so it equals
  * the sheet's Health badge), `error` means the last run did not produce a report
@@ -361,9 +361,6 @@ const EXIT_NEEDS_CONFIRM = 4;
 /// "tmux did not list" line): the only ones a Close or Remove shows as a
 /// notice. Words from `crates/worktrees-core/src/leftovers.rs`.
 const isLeftoverWarning = (w: string) => w.includes(" still running from ") || w.startsWith("tmux did not list its live panes");
-/// What a forced Remove says of a place whose commits went with it: the id to
-/// get them back by. Words from `ops.rs::keep_commits`.
-const isLostWarning = (w: string) => w.includes(" commits that nothing else has");
 /** `diag::EXIT_LAUNCH_REFUSED`: an advisory refused the launch (a dead model
  *  host, a nearly spent plan window); offer "Launch anyway". */
 const EXIT_LAUNCH_REFUSED = 5;
@@ -2140,29 +2137,32 @@ function SyncPopover({ status, root, onOpen, onHubs }: {
  *    `@{u}`. A fully-pushed unmerged branch still counts, so "not pushed to
  *    origin" would be false; it says "not in the base branch".
  *  - **no branch** (detached) — core REFUSES unless `--force` when the place
- *    has commits that no branch, tag or remote has (`ops.rs::keep_commits`).
+ *    has commits that no branch, tag or remote has (`unheld.rs`).
  *    `ahead` is not that count (another branch may have them), so it only says
  *    when to OFFER force; the refusal gives the number and the way to keep
- *    them. `del_branch` no-ops here (it needs a name).
+ *    them. Where git could not say, nothing is claimed here: force is offered
+ *    once a refusal has asked for it. `del_branch` no-ops here (it needs a name).
  *  - **live tmux session** (ops.rs:1040) — genuinely killed. That one is a ⚠.
  *
  *  Module scope (CLAUDE.md): App re-renders on every 3s refresh tick, and a
  *  component defined inside it would remount — resetting the checkboxes
  *  mid-read, including a `force` the user had just ticked. */
-function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
+function RemoveDialog({ place, busy, error, asked, onConfirm, onClose }: {
   place: Place;
   busy: boolean;
   /** The backend's refusal, verbatim. Stays on screen with the dialog open. */
   error: string;
+  /** A refusal asked for force, which nothing in `place` said it would. */
+  asked: boolean;
   onConfirm: (opts: { delBranch: boolean; force: boolean }) => void;
   onClose: () => void;
 }) {
   const [delBranch, setDelBranch] = useState(false);
   const [force, setForce] = useState(false);
   useEscape(() => { if (!busy) onClose(); });
-  // No branch, and commits past the base branch (or git did not say): core may
+  // No branch, and commits past the base branch: core may
   // refuse, and one `--force` takes these and the files alike.
-  const loose = !!place.detached && place.ahead !== 0;
+  const loose = !!place.detached && (place.ahead ?? 0) > 0;
   // The force checkbox only RENDERS while there is something to discard, but `force` is
   // this component's state and the component stays mounted across refresh ticks
   // — so a tree that gets committed underneath an open dialog would hide the
@@ -2236,11 +2236,11 @@ function RemoveDialog({ place, busy, error, onConfirm, onClose }: {
           <div className="rm-warn" data-testid="rm-warn">
             This deletes the worktree directory from disk. <b>It cannot be undone.</b>
           </div>
-          {(place.dirty || loose) && (
+          {(place.dirty || loose || asked) && (
             <label className="sync-opt">
               <input type="checkbox" data-testid="rm-force" checked={force} disabled={busy}
                 onChange={(e) => setForce(e.currentTarget.checked)} />
-              discard {[place.dirty && files, loose && "commits that only this worktree has"].filter(Boolean).join(" and ")}
+              discard {[place.dirty && files, loose && "any commits that only this worktree has"].filter(Boolean).join(" and ") || "whatever only this worktree has"}
               {" "}<span className="rm-opt-note">(--force)</span>
             </label>
           )}
@@ -3457,6 +3457,10 @@ function App() {
   const [rm, setRm] = useState<{ repo: string; slug: string } | null>(null);
   const [rmBusy, setRmBusy] = useState(false);
   const [rmErr, setRmErr] = useState("");
+  /** A refusal said `force` would pass it (`needs_force`), where the place as
+   *  listed did not show why. Kept until the dialog closes. */
+  const [rmForce, setRmForce] = useState(false);
+  useEffect(() => { if (!rm) setRmForce(false); }, [rm]);
   /** Removing a PROJECT whose places have live sessions (RemoveProjectDialog):
    *  the list core gave when the remove was confirmed. */
   const [rmProj, setRmProj] = useState<{ root: string; name: string; sessions: LiveSession[] } | null>(null);
@@ -6947,9 +6951,10 @@ function App() {
         setRm(null);
         // What the place left running (core's `leftovers`): said, never killed here.
         // And the id of commits that went with it, the one way back to them.
-        const said = (r.warnings ?? []).filter((w) => isLeftoverWarning(w) || isLostWarning(w));
+        const said = (r.warnings ?? []).filter(isLeftoverWarning).concat(r.lost ?? []);
         if (said.length) setNotice(said.join(" · "));
       } else {
+        if (r?.needs_force) setRmForce(true);
         setRmErr(r?.output?.trim() || `remove failed${r ? ` (exit ${r.code})` : ""}`);
       }
     } finally {
@@ -10954,6 +10959,7 @@ function App() {
           place={rmPlace}
           busy={rmBusy}
           error={rmErr}
+          asked={rmForce}
           onConfirm={doRemove}
           onClose={() => { setRm(null); setRmErr(""); }}
         />

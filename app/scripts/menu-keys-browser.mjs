@@ -42,6 +42,9 @@ async function menu(page, tag, what, trigger, { open = "Enter" } = {}) {
   await press(page, "Home");
   const home = await focused(page);
   await press(page, "End");
+  // Its ring is the app's own, inside the row: WebKit leaves its native one unpainted at a clipped, rounded corner, and a screenshot here would not show that.
+  const ring = await page.evaluate(() => { const e = document.activeElement, c = getComputedStyle(e); return { own: !e.matches(".pop-item") || (c.outlineStyle === "solid" && parseFloat(c.outlineOffset) <= -parseFloat(c.outlineWidth)), said: `${c.outline} ${c.outlineOffset}` }; });
+  ok(ring.own, `${tag} ${what}: the last one's focus ring is drawn inside it (${ring.said})`);
   ok(home.text === a.text && (await focused(page)).text === last.text, `${tag} ${what}: it wraps, Home and End are its ends (${last.text})`);
   await press(page, "Escape");
   ok(await menus(page) === 0 && await t.evaluate((e) => e === document.activeElement), `${tag} ${what}: Escape closes it, the focus is on what opened it`);

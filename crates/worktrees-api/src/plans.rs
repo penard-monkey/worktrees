@@ -888,7 +888,7 @@ mod tests {
     }
 
     fn done(ok: bool, code: i32, slug: Option<&str>) -> CmdResult {
-        CmdResult { ok, code, output: String::new(), slug: slug.map(str::to_string), needs_confirm: None, warnings: vec![] }
+        CmdResult { ok, code, output: String::new(), slug: slug.map(str::to_string), needs_confirm: None, needs_force: false, lost: Vec::new(), warnings: vec![] }
     }
 
     /// Phase 5, through the bodies with a scripted create: the item's state,

@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- **Removing a worktree also counts commits in the middle of a rebase or a bisect.** The refusal says so, and names each commit to put on a branch. When you force it, the command that brings the commits back is said after the removal, not before you answer.
+- **A worktree is not removed when git cannot say what is in it.** That is one whose `.git` file is missing, one git has at another path because the project was moved, or any at all while git cannot list them. The first two say how to repair them, and can be forced; `worktrees switch` refuses them too. Removing one worktree leaves what git knows of the others alone. The same worktree under another spelling of its name (`Fix-X` for `fix-x`) is found, and not taken for a leftover folder. A copy of a worktree with changes of its own needs `--force` as well.
+- **A locked worktree keeps its session when you ask to remove it.** The refusal comes first, with the command that unlocks it, and `worktrees rm` fails whenever the worktree could not be removed.
+- **Removing a worktree does not lose what only its submodule has.** That is commits not pushed from there, a stash, or a submodule git cannot read. Remove, `worktrees rm`, MCP and `rules land` refuse and name the submodule; forcing it still removes them, and nothing brings them back.
+- **A worktree whose folder you deleted by hand no longer keeps its branch in use.** `worktrees rm` clears it, and `worktrees new` makes it again. If only that worktree had commits, both say how to keep them first. If the folder was only renamed, they say how to tell git.
+- **`worktrees switch` does not leave commits behind that nothing else has.** From a worktree with no branch it refuses, and says how to put them on one; `--force` still switches.
+- **`worktrees rules land` keeps commits made after the pull request merged.** It deletes the branch only when the merged pull request had everything on it.
+- **The last row of a menu shows when the arrow keys reach it.** On a Mac, a right-click menu's bottom row, often the red Remove, had the focus with nothing drawn around it.
+- **Web access has its page from the first launch.** On a new account with no `~/.config` folder yet, as on some Linux systems, the app could not write the page and had none to serve until it was started again.
+
 ## [0.64.0] - 2026-12-25
 
 Update to this version before you turn Remote MCP on.

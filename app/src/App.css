@@ -1157,6 +1157,12 @@ html[data-guides="off"] .kids > .places::after { display: none; }
 .pop-dim { color: var(--txt-mute); }
 .pop-item.danger { color: var(--danger); }
 .pop-item.danger.armed { background: color-mix(in srgb, var(--danger) 18%, transparent); font-weight: var(--fw-bold); }
+/* A ring of our own, INSIDE the row. WebKit does not paint its native one
+   (`outline: auto`) on a row beside a rounded corner of a box that clips, so a
+   `.ctxmenu`'s last row, usually its Remove, had the focus and showed nothing
+   (macOS 27.0 and 27.2). A Playwright screenshot repaints and shows it. */
+.pop-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pop-item.armed:focus-visible { outline-color: var(--txt-hi); }
 
 /* right-click context menu (shares .pop-item / .pop-hint with the popovers) */
 .ctxmenu {

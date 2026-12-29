@@ -19,6 +19,13 @@ pub trait Ui {
     fn warn_aside(&mut self, msg: &str) {
         self.warn(msg);
     }
+    /// The warning that names commits a removal or a switch took from the last
+    /// thing that had them. A caller shows it even when the op succeeded.
+    fn lost(&mut self, msg: &str) {
+        self.warn(msg);
+    }
+    /// The removal just refused would go with `--force`.
+    fn force_would(&mut self) {}
     fn header(&mut self, msg: &str);
     /// A pre-formatted line (may already contain color/indent), like bash `echo`.
     fn plain(&mut self, msg: &str);
@@ -149,6 +156,10 @@ pub struct CaptureUi {
     pub launched_by: Option<crate::store::LaunchedBy>,
     /// What `Ui::started_from` answers: set only by an MCP `create_worktree`.
     pub started_from: StartedFrom,
+    /// What `Ui::lost` was given.
+    pub lost: Vec<String>,
+    /// `Ui::force_would` was called.
+    pub needs_force: bool,
     /// What `Ui::may_close` answers.
     pub may_close: Option<Vec<String>>,
 }
@@ -179,6 +190,13 @@ impl Ui for CaptureUi {
     fn error(&mut self, msg: &str) {
         self.errored = true;
         self.push(Severity::Error, msg);
+    }
+    fn lost(&mut self, msg: &str) {
+        self.lost.push(msg.to_string());
+        self.warn(msg);
+    }
+    fn force_would(&mut self) {
+        self.needs_force = true;
     }
     fn header(&mut self, msg: &str) {
         self.push(Severity::Info, msg);

@@ -143,7 +143,7 @@ fn state_of(h: &Host, s: &Session, what: &What) -> Result<Value, String> {
             let dir = at.dir();
             json!({
                 "kind": "place", "name": at.address, "branch": at.branch(), "tip": autoclean::tip_of(dir), "born": birth(&at),
-                "uncommitted": autoclean::dirty_files(dir), "unheld": worktrees_core::git::unheld(dir), "ignored": tools::ignored(dir), "agent": at.agent(),
+                "uncommitted": autoclean::dirty_files(dir), "unheld": worktrees_core::unheld::count(&at.project, dir), "ignored": tools::ignored(dir), "agent": at.agent(),
             })
         }
         What::Idea(id) => {
@@ -192,7 +192,7 @@ impl Host {
                 Some(_) => return Err("nothing was removed: the place has uncommitted changes. Its agent can commit them, or the user can remove it in the app".into()),
                 None => return Err("nothing was removed: git could not say whether the place has uncommitted changes".into()),
             }
-            tools::all_held(at.dir())?;
+            tools::all_held(&at)?;
             lane = Some(at);
         }
         let state = state_of(self, s, &what)?;

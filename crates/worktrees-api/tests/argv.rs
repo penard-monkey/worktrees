@@ -153,9 +153,10 @@ fn remove_place_says_what_a_detached_place_would_lose() {
     let remove = |force| worktrees_api::prefs::remove_place(&ctx, s(&dir), "loose".into(), false, force, &ctx.shells).unwrap();
     let r = remove(false);
     assert!(!r.ok && r.output.contains("1 commit would be lost") && lane.is_dir(), "{}", r.output);
+    assert!(r.needs_force && r.lost.is_empty());
     let r = remove(true);
     assert!(r.ok && !lane.exists(), "{}", r.output);
-    assert!(r.warnings.iter().any(|w| w.contains(" had commits that nothing else has") && w.contains(&id)), "{:?}", r.warnings);
+    assert!(!r.needs_force && r.lost.iter().any(|w| w.contains(" had 1 commit that nothing else has") && w.contains(&id)), "{:?}", r.warnings);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&cfg);
 }
