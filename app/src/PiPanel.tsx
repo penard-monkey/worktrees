@@ -105,7 +105,9 @@ export type PiHostModel = { id: string; name: string | null; context_window: num
 export type PiHost = {
   backend: string; base_url: string | null; api: string | null; has_key: boolean; models: PiHostModel[];
   origin: "pi" | "worktrees"; overridden: boolean;
-  reach: "served" | "up" | "down" | "unprobed"; served_undeclared: string[];
+  reach: "served" | "up" | "denied" | "down" | "unprobed"; served_undeclared: string[];
+  /** worktrees has an API key saved for it. Absent from an older host. */
+  own_key?: boolean;
   /** Served ids no declare can take (an `@` quantization variant). Absent from
    *  an older host. */
   served_unusable?: string[];
@@ -114,9 +116,11 @@ export type PiHosts = {
   path: string; file: "missing" | "ok" | "unreadable"; problem: string | null; load_error: string | null;
   own_path: string; own_problem: string | null; hosts: PiHost[];
 };
-/** `pi_host_edit`'s argument (api `PiHostEdit`). No variant carries a key. */
+/** `pi_host_edit`'s argument (api `PiHostEdit`). A `key` goes in and never
+ *  comes back: a host's row says only that it has one (`own_key`). */
 export type PiHostEdit =
-  | { op: "add"; id: string; base_url: string; api?: string }
+  | { op: "add"; id: string; base_url: string; api?: string; key?: string }
+  | { op: "set_key"; id: string; key?: string }
   | { op: "set_url"; id: string; base_url: string }
   | { op: "remove"; id: string }
   | { op: "override"; id: string }
@@ -164,7 +168,7 @@ const fmtTokens = (n: number | null, dflt: number) => {
   return n == null ? `${s} (pi's default)` : s;
 };
 const REACH_TEXT: Record<PiHost["reach"], string> = {
-  served: "answering", up: "answering (its model list is not readable)", down: "not answering", unprobed: "pi's built-in endpoint",
+  served: "answering", up: "answering (its model list is not readable)", denied: "needs an API key", down: "not answering", unprobed: "pi's built-in endpoint",
 };
 /** The places whose live pi runs on `host` (or `host/model`), from the same
  *  snapshot the nav draws: read when a remove is ARMED, so the confirm can say
@@ -197,7 +201,8 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
 }) {
   const { hosts, busy, edit } = usePiHosts(reloadModels, onFail);
   const arm = useArmed<string>();
-  const [adding, setAdding] = useState({ id: "", url: "http://127.0.0.1:1234/v1", api: "openai-completions" });
+  const [adding, setAdding] = useState({ id: "", url: "http://127.0.0.1:1234/v1", api: "openai-completions", key: "" });
+  const [keyEdit, setKeyEdit] = useState<{ id: string; key: string } | null>(null);
   const [urlEdit, setUrlEdit] = useState<{ id: string; url: string } | null>(null);
   const [modelEdit, setModelEdit] = useState<{ id: string; model: string; ctx: string; max: string } | null>(null);
   const [users, setUsers] = useState<{ key: string; places: string[] } | null>(null);
@@ -223,18 +228,26 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
     return (
       <div className="pi-host" key={key} data-testid="pi-host" data-origin={h.origin}>
         <div className="pi-host-head">
-          <span className={"pi-dot" + (h.reach === "served" || h.reach === "up" ? " ok" : h.reach === "down" ? " bad" : "")} aria-hidden="true" />
+          <span className={"pi-dot" + (h.reach === "served" || h.reach === "up" ? " ok" : h.reach === "down" || h.reach === "denied" ? " bad" : "")} aria-hidden="true" />
           <b>{h.backend}</b>
           <span className="pi-host-tag">{ours ? (h.overridden ? "overridden in worktrees" : "worktrees") : shadow ? "pi's config · replaced by worktrees" : "pi's config"}</span>
-          {!shadow && <span className="pi-host-state">{REACH_TEXT[h.reach]}</span>}
+          {!shadow && <span className="pi-host-state">{h.reach === "denied" && h.own_key ? "refused the API key" : REACH_TEXT[h.reach]}</span>}
         </div>
         {urlEdit?.id === h.backend && ours ? (
           <div className="pi-host-form">
             <input type="text" aria-label={`${h.backend} base URL`} value={urlEdit.url} onChange={(e) => setUrlEdit({ ...urlEdit, url: e.target.value })} />
             <button className="ctrl sm" disabled={busy} onClick={() => void edit({ op: "set_url", id: h.backend, base_url: urlEdit.url }).then((ok) => ok && setUrlEdit(null))}>Save</button>
             <button className="ctrl sm" onClick={() => setUrlEdit(null)}>Cancel</button>
+            {h.own_key && <div className="hint">Its API key stays only while the server and port do. For another one, enter the key again.</div>}
           </div>
-        ) : h.base_url && <div className="ver-row"><code>{h.base_url}</code>{h.api && <> · {h.api}</>}</div>}
+        ) : h.base_url && <div className="ver-row"><code>{h.base_url}</code>{h.api && <> · {h.api}</>}{h.own_key && <> · API key saved</>}</div>}
+        {ours && keyEdit?.id === h.backend && (
+          <form className="pi-host-form" onSubmit={(e) => { e.preventDefault(); if (keyEdit.key.trim() && !busy) void edit({ op: "set_key", id: h.backend, key: keyEdit.key.trim() }).then((ok) => ok && setKeyEdit(null)); }}>
+            <input type="password" autoComplete="off" autoFocus aria-label={`${h.backend} API key`} placeholder="API key" value={keyEdit.key} onChange={(e) => setKeyEdit({ ...keyEdit, key: e.target.value })} />
+            <button type="submit" className="ctrl sm" data-testid="pi-key-save" disabled={busy || !keyEdit.key.trim()}>Save</button>
+            <button type="button" className="ctrl sm" onClick={() => setKeyEdit(null)}>Cancel</button>
+          </form>
+        )}
         {!shadow && <div className="ver-rows">
           {h.models.length === 0 && <div className="hint">No models declared{ours ? " yet: pi will not list this host until one is." : "."}</div>}
           {h.models.map((m) => {
@@ -281,6 +294,9 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
         </div>}
         {(ours || (!h.overridden && h.base_url)) && <div className="ver-actions">
           {ours && urlEdit?.id !== h.backend && <button className="ctrl sm" onClick={() => setUrlEdit({ id: h.backend, url: h.base_url ?? "" })}>Edit URL</button>}
+          {ours && keyEdit?.id !== h.backend && <button className="ctrl sm" data-testid="pi-key-edit" onClick={() => setKeyEdit({ id: h.backend, key: "" })}>{h.own_key ? "Replace key" : "Add API key"}</button>}
+          {ours && h.own_key && <button className={"ctrl sm danger" + (arm.armed === `k:${h.backend}` ? " armed" : "")} disabled={busy} data-testid="pi-key-remove"
+            onClick={() => arm.confirm(`k:${h.backend}`, () => void edit({ op: "set_key", id: h.backend }))}>{arm.armed === `k:${h.backend}` ? "Remove key — sure?" : "Remove key"}</button>}
           {ours && <button className={"ctrl sm danger" + (arm.armed === `h:${h.backend}` ? " armed" : "")} disabled={busy} data-testid="pi-host-remove"
             onClick={() => removeClick(`h:${h.backend}`, h.backend, undefined, () => void edit({ op: "remove", id: h.backend }))}>
             {arm.armed === `h:${h.backend}` ? (h.overridden ? "Remove override — sure?" : "Remove host — sure?") : (h.overridden ? "Remove override" : "Remove host")}</button>}
@@ -294,7 +310,7 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
           <div className="hint">{dflt} is your default model.</div>}
         {usedBy(`h:${h.backend}`)}
         {arm.armed?.startsWith(`m:${h.backend}/`) && usedBy(arm.armed)}
-        {ours && h.overridden && <div className="hint">Its models now come from worktrees: a later edit to this host in pi's own config does not reach the pi that worktrees starts. It still uses pi's key; worktrees never copies one.</div>}
+        {ours && h.overridden && <div className="hint">Its models now come from worktrees: a later edit to this host in pi's own config does not reach the pi that worktrees starts. {h.own_key ? "It uses the API key saved here, not pi's." : "It still uses pi's key; worktrees never copies one."}</div>}
       </div>
     );
   };
@@ -314,10 +330,11 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
           <select aria-label="API" value={adding.api} onChange={(e) => setAdding({ ...adding, api: e.target.value })}>
             {PI_HOST_APIS.map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
+          <input type="password" autoComplete="off" aria-label="API key" placeholder="API key (if it needs one)" value={adding.key} onChange={(e) => setAdding({ ...adding, key: e.target.value })} />
           <button className="ctrl sm" data-testid="pi-host-add" disabled={busy || !adding.id.trim() || !adding.url.trim()}
-            onClick={() => void edit({ op: "add", id: adding.id.trim(), base_url: adding.url.trim(), api: adding.api }).then((ok) => ok && setAdding({ ...adding, id: "" }))}>Add</button>
+            onClick={() => void edit({ op: "add", id: adding.id.trim(), base_url: adding.url.trim(), api: adding.api, ...(adding.key.trim() ? { key: adding.key.trim() } : {}) }).then((ok) => ok && setAdding({ ...adding, id: "", key: "" }))}>Add</button>
         </div>
-        <div className="hint">For a local server that needs no key (LM Studio, Ollama, vLLM, llama.cpp). Then declare the models it serves. A host that needs a key belongs in pi's own config (<code>pi auth</code>); override it here to change its models.</div>
+        <div className="hint">For an OpenAI-compatible server: LM Studio, oMLX, Ollama, vLLM, llama.cpp. Then declare the models it serves. A key is kept in a private file on this computer and is sent only to its host.</div>
       </>}
       {others.length > 0 && <>
         <label className="sub">Other providers</label>

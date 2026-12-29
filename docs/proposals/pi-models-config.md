@@ -55,7 +55,7 @@ prefill is an addition for later.
 - **The data file** is `$XDG_CONFIG_HOME/worktrees/pi-models.json`, the
   registry's directory, so the CLI, serve and the MCP server build one view.
   Its schema is worktrees' own (`pihosts::Owned`): hosts with `baseUrl`,
-  `api`, `override` and models — and no key, ever. Edits go through
+  `api`, `override` and models — and no key. Edits go through
   `pihosts::edit_at`: one lock, `fsx::write_atomic`, and a refusal when the
   file changed on disk between the read and the swap or does not parse.
 - **The extension** (`pihosts_ext.js`) is static code with the data file's
@@ -76,7 +76,20 @@ prefill is an addition for later.
   worktrees" copies one of pi's hosts — its models, never its key — because
   declaring one extra model on a bare override would hide the rest; "Remove
   override" hands it back. Writes are one `HostConsole` row, `pi_host_edit`,
-  whose argument has no key field and refuses one by name.
+  whose argument refuses an unknown field by name.
+- **Keys** (added 2026-12-29: oMLX refuses a request without one). The user
+  types a key for a host in Settings; it is saved in `pi-model-keys.json`
+  beside the data file, `0600`, bound to the base URL it was given for. An
+  edit that moves the host to another scheme, host or port forgets it, and an
+  address changed by hand does not match it, so a key never reaches a server
+  it was not given for. The extension passes it to pi escaped, because pi runs
+  a key that starts with `!` and expands `$NAME`. The probe sends it on curl's
+  stdin, never its argv. Nothing answers it back (`own_key` is a boolean), and
+  its `Debug` hides it from the log. An override with no key of its own keeps
+  pi's. The probe sends the key pi will send (the saved one, or the
+  placeholder), so a 401 is `denied` and the page and a launch say the key is
+  missing or refused. A 403 stays `up`: a key may chat and not list models.
+  Where the key is pi's own, the probe sends none and a refusal stays `up`.
 
 ## What the user gives up
 

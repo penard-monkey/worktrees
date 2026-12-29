@@ -1720,12 +1720,15 @@ pub fn pi_hosts() -> Result<worktrees_core::pimodels::Hosts, String> {
     Ok(worktrees_core::pimodels::hosts())
 }
 
-/// One change to worktrees' own pi hosts. No variant takes a key, and an
-/// unknown field (an `apiKey`, say) is refused rather than ignored.
+/// One change to worktrees' own pi hosts. An unknown field is refused rather
+/// than ignored. A key is an [`ApiKey`](worktrees_core::pihosts::ApiKey), whose
+/// `Debug` hides it: `pi_host_edit` logs the whole edit.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PiHostEdit {
-    Add { id: String, base_url: String, api: Option<String> },
+    Add { id: String, base_url: String, api: Option<String>, key: Option<worktrees_core::pihosts::ApiKey> },
+    /// Save the host's API key, or forget it (no `key`).
+    SetKey { id: String, key: Option<worktrees_core::pihosts::ApiKey> },
     SetUrl { id: String, base_url: String },
     /// A worktrees host, or an override (pi's own host then applies again).
     Remove { id: String },
@@ -1741,9 +1744,13 @@ pub enum PiHostEdit {
 pub fn pi_host_edit_at(path: &Path, pi: &[worktrees_core::pimodels::Host], edit: PiHostEdit) -> Result<(), String> {
     use worktrees_core::pihosts::{self as ph, ModelFields};
     let pi_ids: Vec<String> = pi.iter().map(|h| h.backend.clone()).collect();
-    ph::edit_at(path, |o| match &edit {
-        PiHostEdit::Add { id, base_url, api } => ph::add_host(o, id, base_url, api.as_deref().unwrap_or("openai-completions"), &pi_ids),
-        PiHostEdit::SetUrl { id, base_url } => ph::set_base_url(o, id, base_url),
+    ph::edit_with_keys_at(path, |o, k| match &edit {
+        PiHostEdit::Add { id, base_url, api, key } => {
+            ph::add_host(o, id, base_url, api.as_deref().unwrap_or("openai-completions"), &pi_ids)?;
+            key.as_ref().map_or(Ok(()), |key| ph::set_key(o, k, id, Some(key)))
+        }
+        PiHostEdit::SetKey { id, key } => ph::set_key(o, k, id, key.as_ref()),
+        PiHostEdit::SetUrl { id, base_url } => ph::set_base_url(o, k, id, base_url),
         PiHostEdit::Remove { id } => ph::remove_host(o, id),
         PiHostEdit::Override { id } => {
             let h = pi.iter().find(|h| &h.backend == id).ok_or_else(|| format!("pi's config declares no host named {id}"))?;
@@ -1760,7 +1767,7 @@ pub fn pi_host_edit_at(path: &Path, pi: &[worktrees_core::pimodels::Host], edit:
 }
 
 /// Settings → pi → Models' one write: the host's user's act (a `HostConsole`
-/// row — a base URL is where prompts and code go). Drops the catalog cache
+/// row — a base URL is where prompts and code go, and a key is a secret). Drops the catalog cache
 /// after, so the picker and the dots re-read.
 pub fn pi_host_edit(edit: PiHostEdit) -> Result<(), String> {
     let pi = std::fs::read_to_string(worktrees_core::pimodels::models_json_path())
@@ -1782,10 +1789,10 @@ mod pi_host_tests {
     use super::*;
 
     #[test]
-    fn an_edit_takes_no_key_and_lands_in_the_given_file() {
+    fn an_edit_lands_in_the_given_file_and_its_key_only_in_the_keys_file() {
         let bad: Result<PiHostEdit, _> =
             serde_json::from_value(serde_json::json!({"op": "add", "id": "box", "base_url": "http://h:1/v1", "apiKey": "sk"}));
-        assert!(bad.unwrap_err().to_string().contains("apiKey"), "a key is refused by name");
+        assert!(bad.unwrap_err().to_string().contains("apiKey"), "an unknown field is refused by name");
         let d = std::env::temp_dir().join(format!("wt-api-pihosts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let p = d.join(worktrees_core::pihosts::FILE);
@@ -1795,7 +1802,19 @@ mod pi_host_tests {
         pi_host_edit_at(&p, &pi, e(serde_json::json!({"op": "declare", "id": "box", "model": "m", "context_window": 32768}))).unwrap();
         pi_host_edit_at(&p, &pi, e(serde_json::json!({"op": "override", "id": "lm-studio"}))).unwrap();
         assert!(pi_host_edit_at(&p, &pi, e(serde_json::json!({"op": "add", "id": "lm-studio", "base_url": "http://x/v1"}))).is_err());
+        let keyed = e(serde_json::json!({"op": "add", "id": "omlx", "base_url": "http://h:3/v1", "key": "sk-typed"}));
+        assert!(!format!("{keyed:?}").contains("sk-typed"), "the edit is logged");
+        pi_host_edit_at(&p, &pi, keyed).unwrap();
+        let bad = e(serde_json::json!({"op": "add", "id": "two", "base_url": "http://h:4/v1", "key": "a b"}));
+        assert!(pi_host_edit_at(&p, &pi, bad).is_err(), "a bad key adds no host");
+        let keys = || worktrees_core::pihosts::read_keys_at(&worktrees_core::pihosts::keys_path(&p)).unwrap();
+        assert!(keys().get("omlx", "http://h:3/v1").is_some());
+        pi_host_edit_at(&p, &pi, e(serde_json::json!({"op": "set_key", "id": "omlx"}))).unwrap();
+        assert!(keys().get("omlx", "http://h:3/v1").is_none(), "no key forgets it");
+        pi_host_edit_at(&p, &pi, e(serde_json::json!({"op": "set_key", "id": "omlx", "key": "sk-typed"}))).unwrap();
+        assert!(keys().get("omlx", "http://h:3/v1").is_some());
         let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.contains("sk-typed") && !text.contains("\"two\""), "{text}");
         assert!(text.contains("\"box\"") && text.contains("\"override\": true") && !text.contains("secret"), "{text}");
         let _ = std::fs::remove_dir_all(&d);
     }

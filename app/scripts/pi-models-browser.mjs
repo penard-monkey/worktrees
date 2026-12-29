@@ -68,6 +68,35 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   const box = await host(page, "worktrees", "box");
   ok(box?.tag === "worktrees" && box.models.length === 0, `[${name}] an added host is worktrees', with no models yet`);
 
+  // A host that needs a key says so, and works once it has the right one.
+  await page.fill("[aria-label='host name']", "omlx");
+  await page.fill("[aria-label='base URL']", "http://127.0.0.1:8000/v1");
+  await page.click("[data-testid=pi-host-add]");
+  const state = (want) => page.waitForSelector(inHost("worktrees", "omlx", `.pi-host-state:text-is("${want}")`), { timeout: 3000 }).then(() => true, () => false);
+  ok(await state("needs an API key") && (await host(page, "worktrees", "omlx"))?.bad, `[${name}] a host with no key says it needs one`);
+  const typeKey = async (k) => {
+    await page.click(inHost("worktrees", "omlx", "[data-testid=pi-key-edit]"));
+    await page.fill("[aria-label='omlx API key']", k);
+    await page.press("[aria-label='omlx API key']", "Enter");
+  };
+  await typeKey("sk-wrong");
+  ok(await state("refused the API key"), `[${name}] a wrong key is said to be refused`);
+  await typeKey("sk-good");
+  ok(await state("answering"), `[${name}] the right key answers`);
+  ok((await host(page, "worktrees", "omlx"))?.undeclared.join() === "Qwen3.8-27B-MLX-4bit", `[${name}] …and its models are offered`);
+  ok(!(await page.content()).includes("sk-good"), `[${name}] …and the key is nowhere on the page`);
+  await page.click(inHost("worktrees", "omlx", "[data-testid=pi-key-remove]"));
+  ok(await state("answering"), `[${name}] one click does not remove a key`);
+  await page.click(inHost("worktrees", "omlx", "[data-testid=pi-key-remove]"));
+  ok(await state("needs an API key"), `[${name}] two clicks do`);
+  // With the key in the add form.
+  await page.fill("[aria-label='host name']", "omlx2");
+  await page.fill("[aria-label='API key']", "sk-good");
+  await page.click("[data-testid=pi-host-add]");
+  ok(await page.waitForSelector(inHost("worktrees", "omlx2", "[data-testid=pi-declare]"), { timeout: 3000 }).then(() => true, () => false), `[${name}] a host added with its key serves its models at once`);
+  ok(await page.inputValue("[aria-label='API key']") === "", `[${name}] …and the form forgets the key`);
+  await page.fill("[aria-label='base URL']", "http://127.0.0.1:1234/v1");
+
   // Override pi's lm-studio, declare a served model, and the picker follows.
   await page.click(inHost("pi", "lm-studio", "[data-testid=pi-host-override]"));
   await page.waitForSelector(inHost("worktrees", "lm-studio", "[data-testid=pi-declare]"));

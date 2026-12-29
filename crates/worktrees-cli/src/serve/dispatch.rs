@@ -1140,8 +1140,8 @@ commands! { cx, a;
     agent_models: Engine [read, global] => project::agent_models(a.get("harness")?),
     pi_status: Engine [read, opt_project(repo, Free)] => project::pi_status(a.get("repo")?),
     // pi's model hosts (docs/proposals/pi-models-config.md). The read answers
-    // `has_key` as a boolean only; the edit is console-only — a base URL is
-    // where a lane's prompts and code go — and no edit takes a key.
+    // `has_key` and `own_key` as booleans only; the edit is console-only — a
+    // base URL is where a lane's prompts and code go, and it can carry a key.
     pi_hosts: Engine [read, global] => project::pi_hosts(),
     pi_host_edit: HostConsole => project::pi_host_edit(a.get("edit")?),
     kimi_status: Engine [read, opt_project(repo, Free)] => project::kimi_status(a.get("repo")?),
