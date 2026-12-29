@@ -52,6 +52,31 @@ fn named_by(admin: &Path) -> Option<PathBuf> {
     first_line(&admin.join("gitdir")).map(|t| admin.join(t))
 }
 
+/// `p` with its `..`s resolved. It need not be there: its folder is what is
+/// asked, and where that is gone too the `..`s go by name.
+fn settled(p: &Path) -> PathBuf {
+    if let (Some(dir), Some(name)) = (p.parent().and_then(|d| std::fs::canonicalize(d).ok()), p.file_name()) {
+        return dir.join(name);
+    }
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The admin folder's name in the `.git` file of the folder `dir`.
+fn admin_named_in(dir: &Path) -> Option<std::ffi::OsString> {
+    let text = first_line(&dir.join(".git"))?;
+    Some(Path::new(text.strip_prefix("gitdir:")?.trim()).file_name()?.to_owned())
+}
+
 fn id_of(p: &Path) -> Option<(u64, u64)> {
     std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
@@ -75,7 +100,7 @@ impl Registered {
             let admin = admins(p).into_iter().find(|a| {
                 let named = named_by(a);
                 let Some(d) = named.as_deref().and_then(Path::parent) else { return false };
-                d == Path::new(path) || (here.is_some() && id_of(d) == here)
+                d == Path::new(path) || settled(d) == settled(Path::new(path)) || (here.is_some() && id_of(d) == here)
             });
             return Ok(Some(Registered { path: path.clone(), head: head.clone(), branch: branch.clone(), admin, link }));
         }
@@ -89,6 +114,14 @@ impl Registered {
     /// `git worktree remove` stops at a lock even when forced once.
     pub fn locked(&self) -> bool {
         self.admin.as_ref().is_some_and(|a| a.join("locked").exists())
+    }
+
+    /// Where the folder went, for one renamed by hand beside the others: the
+    /// `.git` file in it still names this registration.
+    pub fn moved_to(&self, p: &Project) -> Option<PathBuf> {
+        let id = self.admin.as_ref()?.file_name()?;
+        let dirs = std::fs::read_dir(p.wt_root_dir()).ok()?;
+        dirs.flatten().map(|e| e.path()).find(|d| d != Path::new(&self.path) && admin_named_in(d).as_deref() == Some(id))
     }
 
     /// Delete the folder and this registration, and no other: never `git
@@ -131,8 +164,7 @@ fn admins(p: &Project) -> Vec<PathBuf> {
 /// and the path git has for that one is not there. Where it is, `dir` is a
 /// copy of a place, and not the place.
 fn moved(p: &Project, dir: &str) -> Option<PathBuf> {
-    let text = first_line(&Path::new(dir).join(".git"))?;
-    let id = Path::new(text.strip_prefix("gitdir:")?.trim()).file_name()?.to_owned();
+    let id = admin_named_in(Path::new(dir))?;
     let admin = Path::new(&p.git_common).join("worktrees").join(id);
     (!named_by(&admin)?.exists()).then_some(admin)
 }

@@ -465,13 +465,45 @@ pub fn module_repos(root: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result
 }
 
 /// A commit reachable in the repository `gitdir` (HEAD, every local branch,
-/// the stash) and from no remote-tracking branch or tag: one that only it has.
-fn only_here(gitdir: &Path) -> Result<Option<String>, String> {
-    let out = git::git(&gitdir.to_string_lossy(), &["--git-dir=.", "rev-list", "-n", "1", "--all", "--not", "--remotes", "--tags"]).map_err(|e| e.to_string())?;
+/// the stash) and from no remote-tracking branch or tag, nor from `held`: one
+/// that only it has.
+fn only_here(gitdir: &Path, held: Option<&str>) -> Result<Option<String>, String> {
+    let mut args = vec!["--git-dir=.", "rev-list", "-n", "1", "--all", "--not", "--remotes", "--tags"];
+    args.extend(held);
+    let out = git::git(&gitdir.to_string_lossy(), &args).map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(git::why(&out));
     }
     Ok(String::from_utf8_lossy(&out.stdout).split_whitespace().next().map(String::from))
+}
+
+/// Whether git fetched the commit `pin` into the repository `gitdir` by its
+/// id, which is how `git submodule update` gets one that no branch of the
+/// remote reaches. Its log says so: every line that arrives at the commit is
+/// the checkout of that id. One made here has a line of its own, and git drops
+/// the oldest lines first, so a log that does not go back to the clone proves
+/// nothing. Nor does one beside worktrees with logs of their own.
+fn fetched_by_id(gitdir: &Path, pin: &str) -> bool {
+    fn logs(dir: &Path, out: &mut Vec<String>) -> Option<()> {
+        for e in std::fs::read_dir(dir).ok()? {
+            let e = e.ok()?;
+            if e.file_type().ok()?.is_dir() {
+                logs(&e.path(), out)?;
+            } else {
+                out.push(String::from_utf8_lossy(&std::fs::read(e.path()).ok()?).into_owned());
+            }
+        }
+        Some(())
+    }
+    let head = std::fs::read(gitdir.join("logs/HEAD")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let from_the_clone = head.lines().next().is_some_and(|l| l.starts_with("0000000") && l.split_once('\t').is_some_and(|(_, m)| m.starts_with("clone: ")));
+    let mut all = Vec::new();
+    if !from_the_clone || gitdir.join("worktrees").exists() || logs(&gitdir.join("logs"), &mut all).is_none() {
+        return false;
+    }
+    let by_id = format!(" to {pin}");
+    let mut arrivals = all.iter().flat_map(|t| t.lines()).filter(|l| l.split(' ').nth(1) == Some(pin)).peekable();
+    arrivals.peek().is_some() && arrivals.all(|l| l.split_once('\t').is_some_and(|(_, m)| m.starts_with("checkout: moving from ") && m.ends_with(&by_id)))
 }
 
 /// The repository a checked-out submodule's `.git` names: the folder itself,
@@ -490,9 +522,29 @@ fn sub_gitdir(abs: &Path) -> Option<PathBuf> {
 /// [`submodule_problem`] of a place, in words: why its removal is refused.
 /// One git cannot read counts, for its repository goes all the same.
 pub fn submodule_loss(dir: &str) -> Option<String> {
-    submodule_problem(dir, admin_dir(dir).as_deref()).map(|(path, what)| {
-        let name = if path.is_empty() { "a submodule".to_string() } else { format!("submodule {path}") };
-        format!("{name} {}", what.why())
+    problem_in(dir, admin_dir(dir).as_deref(), true).map(in_words)
+}
+
+fn in_words((path, what): (String, SubProblem)) -> String {
+    let name = if path.is_empty() { "a submodule".to_string() } else { format!("submodule {path}") };
+    format!("{name} {}", what.why())
+}
+
+/// [`submodule_loss`] of a place whose folder is gone: the repositories its
+/// admin folder still has.
+pub fn modules_loss(admin: &Path) -> Option<String> {
+    let root = admin.join("modules");
+    let mut found = Vec::new();
+    if let Err(e) = module_repos(&root, 0, &mut found) {
+        return Some(in_words(("modules".into(), SubProblem::Unread(e))));
+    }
+    found.into_iter().find_map(|g| {
+        let name = g.strip_prefix(&root).unwrap_or(&g).to_string_lossy().into_owned();
+        match only_here(&g, None) {
+            Ok(None) => None,
+            Ok(Some(commit)) => Some(in_words((name, SubProblem::Commits { commit }))),
+            Err(e) => Some(in_words((name, SubProblem::Unread(e)))),
+        }
     })
 }
 
@@ -504,6 +556,13 @@ pub fn submodule_loss(dir: &str) -> Option<String> {
 /// first, so a nested submodule that moved is named rather than its parent's
 /// status.
 pub fn submodule_problem(dir: &str, admin: Option<&Path>) -> Option<(String, SubProblem)> {
+    problem_in(dir, admin, false)
+}
+
+/// `fetched_pins`: a recorded commit that git fetched by its id is no commit of
+/// the submodule's own. Only for a removal someone asks for: auto-clean leaves
+/// such a place alone.
+fn problem_in(dir: &str, admin: Option<&Path>, fetched_pins: bool) -> Option<(String, SubProblem)> {
     let mut subs = Vec::new();
     if let Err(e) = checked_out(Path::new(dir), "", 0, &mut subs) {
         return Some((String::new(), SubProblem::Unread(e)));
@@ -518,10 +577,10 @@ pub fn submodule_problem(dir: &str, admin: Option<&Path>) -> Option<(String, Sub
             return Some((s.rel.clone(), SubProblem::Head { head, recorded: s.recorded.clone() }));
         }
     }
-    let mut repos: Vec<(String, PathBuf)> = Vec::new();
+    let mut repos: Vec<(String, PathBuf, Option<&str>)> = Vec::new();
     for s in &subs {
         match sub_gitdir(&s.abs) {
-            Some(g) => repos.push((s.rel.clone(), g)),
+            Some(g) => repos.push((s.rel.clone(), g, s.recorded.as_deref())),
             None => return Some((s.rel.clone(), SubProblem::Unread("its .git names no repository".into()))),
         }
     }
@@ -532,15 +591,16 @@ pub fn submodule_problem(dir: &str, admin: Option<&Path>) -> Option<(String, Sub
         }
         for g in found {
             let name = g.strip_prefix(m).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| g.to_string_lossy().into_owned());
-            repos.push((name, g));
+            repos.push((name, g, None));
         }
     }
     let mut seen = std::collections::HashSet::new();
-    for (name, g) in repos {
+    for (name, g, pin) in repos {
         if !seen.insert(std::fs::canonicalize(&g).unwrap_or_else(|_| g.clone())) {
             continue;
         }
-        match only_here(&g) {
+        let held = pin.filter(|pin| fetched_pins && fetched_by_id(&g, pin));
+        match only_here(&g, held) {
             Ok(None) => {}
             Ok(Some(commit)) => return Some((name, SubProblem::Commits { commit })),
             Err(e) => return Some((name, SubProblem::Unread(e))),

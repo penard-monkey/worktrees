@@ -1613,6 +1613,10 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
     // the last thing to name its commits.
     if !Path::new(&wt).exists() {
         if let Ok(Some(r)) = Registered::at(p, &wt) {
+            if let Some(now) = r.moved_to(p) {
+                refuse_moved(p, ui, &slug, &now, "created");
+                return 1;
+            }
             let alone = Alone::of(p, &r);
             if let Some(why) = crate::unheld::would_lose(alone.count) {
                 refuse_unheld(p, ui, &slug, &alone, &format!("its folder is gone, and {why}"), "create it again", "");
@@ -1620,6 +1624,10 @@ pub fn cmd_new(p: &Project, ui: &mut dyn Ui, args: &[String]) -> i32 {
             }
             if r.locked() {
                 ui.error(&format!("'{slug}' is locked (git worktree lock), and its folder is not there — nothing was created."));
+                return 1;
+            }
+            if let Some(why) = r.admin.as_deref().and_then(crate::autoclean::modules_loss) {
+                ui.error(&format!("The folder of '{slug}' is gone, and {why} — nothing was created. To let that go: worktrees rm --force {slug}"));
                 return 1;
             }
             if let Err(e) = r.remove(p) {
@@ -2611,7 +2619,10 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
         ui.error(&format!("Invalid worktree name '{name}'."));
         return Err(1);
     }
-    if !Path::new(&path).is_dir() {
+    let here = Path::new(&path).is_dir();
+    // Deleted by hand, git still has it, and its branch in use with it.
+    let gone_by_hand = !here && std::fs::symlink_metadata(&path).is_err();
+    if !here && !gone_by_hand {
         ui.error(&format!("No worktree '{slug}' under .worktrees/ (looked for {path})"));
         return Err(1);
     }
@@ -2624,6 +2635,17 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
             return Err(1);
         }
     };
+    if gone_by_hand {
+        let Some(r) = &reg else {
+            ui.error(&format!("No worktree '{slug}' under .worktrees/ (looked for {path})"));
+            return Err(1);
+        };
+        if let Some(now) = r.moved_to(p) {
+            refuse_moved(p, ui, &slug, &now, "removed");
+            return Err(1);
+        }
+        ui.info(&format!("the folder of '{slug}' is gone already; git still has the worktree registered"));
+    }
     // As git spells it: `rm Feat-X` finds `feat-x` on a disk that ignores case.
     let (slug, path) = match &reg {
         Some(r) if r.path != path => (basename(&r.path), r.path.clone()),
@@ -2640,17 +2662,22 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // a good link is asked: a git in the place would else answer for the
     // project around it.
     let dirty = match &reg {
+        Some(_) if gone_by_hand => Some(String::new()),
         Some(r) if r.link == Link::Good => git::git_out(&path, &["status", "--porcelain"]),
         Some(_) => None,
         None => {
-            ui.warn(&format!("'{slug}' is not a registered worktree (stale dir) — will plain-delete it."));
+            ui.warn(&format!("'{slug}' is not a registered worktree (stale dir)."));
             crate::unheld::changes_in_stray(&path)
         }
     };
     let alone = reg.as_ref().map(|r| Alone::of(p, r)).filter(|a| !a.none());
     // git deletes a submodule's repository with the place, and the place's own
     // status says nothing of what only that one has.
-    let sub = reg.as_ref().filter(|r| r.link == Link::Good).and_then(|_| crate::autoclean::submodule_loss(&path));
+    let sub = match &reg {
+        Some(r) if gone_by_hand => r.admin.as_deref().and_then(crate::autoclean::modules_loss),
+        Some(r) if r.link == Link::Good => crate::autoclean::submodule_loss(&path),
+        _ => None,
+    };
     // Resolved BEFORE the prompt, not at kill time: the prompt names what will
     // actually die, and after a prefix change (§5) that is not always the
     // canonical name. Falls back to the canonical name for display when nothing
@@ -2723,7 +2750,9 @@ fn remove_one(p: &Project, ui: &mut dyn Ui, name: &str, del_branch: bool, force:
     // session dies. Anything after the `worktree remove` below is too late: the
     // directory (and the compose file, and `.worktree.env` naming the project)
     // is gone, and the containers are orphaned under a name nothing records.
-    compose_down(p, ui, &slug, &path);
+    if here {
+        compose_down(p, ui, &slug, &path);
+    }
 
     // The pre-kill process tree, for the leftover report (see `close_one`).
     let sidecars = own_sidecars(p, &slug);
@@ -2787,6 +2816,14 @@ fn refuse_unheld(p: &Project, ui: &mut dyn Ui, slug: &str, alone: &Alone, why: &
         let or = if lose.is_empty() { String::new() } else { format!(", or pass --force to {act} anyway") };
         ui.error(&format!("Refusing to {act}. Look at the place first{or}."));
     }
+}
+
+/// Say that the place's folder is at `now`: git has it at the old path until
+/// it is told, and `now` works by that registration.
+fn refuse_moved(p: &Project, ui: &mut dyn Ui, slug: &str, now: &Path, act: &str) {
+    let root = crate::profile::shell_quote(&p.main_root);
+    let now = now.display().to_string();
+    ui.error(&format!("The folder of '{slug}' is at {now} now — nothing was {act}. Tell git first: git -C {root} worktree repair {}", crate::profile::shell_quote(&now)));
 }
 
 /// Say what a place's submodule has that goes with the place. Forced, there is
@@ -6168,6 +6205,112 @@ mod tests {
             assert!(rc == 0 && !wt.exists(), "{what}: {out}");
             let _ = std::fs::remove_dir_all(&base);
             let _ = std::fs::remove_dir_all(&lib);
+        }
+    }
+
+    /// A pin that no branch of the submodule's remote reaches was fetched by
+    /// its id: nobody made it here, and there is nothing to push. A commit made
+    /// here and pinned is not that, also once git has dropped the log of it.
+    #[test]
+    fn rm_takes_a_submodule_pinned_to_a_commit_it_fetched() {
+        for what in ["fetched", "made here", "made here, its log trimmed", "made here on a branch"] {
+            let base = scratch_repo("rm-pin");
+            let lib = scratch_repo("rm-pin-lib");
+            git_in(&lib, &["config", "uploadpack.allowAnySHA1InWant", "true"]);
+            git_in(&lib, &["commit", "-q", "--allow-empty", "-m", "pinned"]);
+            git_in(&base, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &format!("file://{}", lib.display()), "lib"]);
+            git_in(&base, &["commit", "-q", "-m", "lib"]);
+            // Upstream rewrote its branch: the pin is on none now.
+            git_in(&lib, &["reset", "-q", "--hard", "HEAD~1"]);
+            git_in(&base, &["worktree", "add", "-q", "-b", "lane", ".worktrees/lane"]);
+            let wt = base.join(".worktrees/lane");
+            git_in(&wt, &["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"]);
+            let sub = wt.join("lib");
+            let own = git::git_out(sub.to_str().unwrap(), &["rev-list", "-n", "1", "--all", "--not", "--remotes", "--tags"]).unwrap();
+            assert!(!own.trim().is_empty(), "the fixture: no remote branch has the pin");
+            if what != "fetched" {
+                if what.ends_with("branch") {
+                    git_in(&sub, &["switch", "-q", "-c", "work"]);
+                }
+                git_in(&sub, &["commit", "-q", "--allow-empty", "-m", "own"]);
+                git_in(&wt, &["commit", "-q", "-a", "-m", "bump"]);
+                let id = git::git_out(sub.to_str().unwrap(), &["rev-parse", "HEAD"]).unwrap();
+                git_in(&sub, &["checkout", "-q", "HEAD~1"]);
+                git_in(&sub, &["checkout", "-q", id.trim()]);
+                if what.contains("trimmed") {
+                    let log = base.join(".git/worktrees/lane/modules/lib/logs/HEAD");
+                    let text = std::fs::read_to_string(&log).unwrap();
+                    let last = text.lines().last().unwrap();
+                    assert!(last.contains("checkout: moving from"), "the fixture: {text}");
+                    std::fs::write(&log, format!("{last}\n")).unwrap();
+                }
+            }
+            assert_eq!(git::git_out(wt.to_str().unwrap(), &["status", "--porcelain"]).as_deref(), Some(""), "{what}: the fixture");
+            let p = Project::discover(&base).unwrap();
+            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "lane"]);
+            if what == "fetched" {
+                assert!(rc == 0 && !wt.exists(), "{what}: {out}");
+            } else {
+                assert!(rc == 1 && sub.join(".git").exists() && out.contains("submodule"), "{what}: {out}");
+            }
+            let _ = std::fs::remove_dir_all(&base);
+            let _ = std::fs::remove_dir_all(&lib);
+        }
+    }
+
+    /// git keeps a place whose folder was deleted by hand, and its branch in
+    /// use with it. `rm` clears it, by the same rules as one that is there.
+    #[test]
+    fn rm_clears_a_place_whose_folder_is_gone() {
+        for how in ["plain", "relative paths", "commits", "locked", "moved", "submodule"] {
+            let (base, wt, p, head) = loose_place("rm-gone");
+            let entry = base.join(".git/worktrees/loose");
+            if how != "commits" {
+                git_in(&base, &["branch", "kept", &head]);
+                git_in(&wt, &["switch", "-q", "kept"]);
+            }
+            let kept = base.join(".worktrees/renamed");
+            match how {
+                "locked" => git_in(&base, &["worktree", "lock", ".worktrees/loose"]),
+                "relative paths" => std::fs::write(entry.join("gitdir"), "../../../.worktrees/loose/.git\n").unwrap(),
+                "submodule" => {
+                    let m = entry.join("modules/lib");
+                    std::fs::create_dir_all(&m).unwrap();
+                    git_in(&m, &["init", "-q", "--bare"]);
+                    let tree = git::git_out(m.to_str().unwrap(), &["--git-dir=.", "write-tree"]).unwrap();
+                    git_in(&m, &["--git-dir=.", "update-ref", "refs/heads/work", &{
+                        let o = Command::new("git").args(["-c", "user.email=t@t", "-c", "user.name=t", "-C"]).arg(&m).args(["--git-dir=.", "commit-tree", "-m", "own", tree.trim()]).output().unwrap();
+                        String::from_utf8(o.stdout).unwrap().trim().to_string()
+                    }]);
+                }
+                _ => {}
+            }
+            if how == "moved" {
+                std::fs::rename(&wt, &kept).unwrap();
+            } else {
+                std::fs::remove_dir_all(&wt).unwrap();
+            }
+            if how == "moved" || how == "submodule" {
+                // `new` has the same place in front of it.
+                let (rc, out) = run_cmd(&p, cmd_new, &["--no-tmux", "--no-install", "--no-fetch", "loose"]);
+                assert!(rc != 0 && entry.join("HEAD").exists(), "{how}: {out}");
+            }
+            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "loose"]);
+            if how == "plain" || how == "relative paths" {
+                assert!(rc == 0 && !entry.exists(), "{how}: {out}");
+                git_in(&base, &["branch", "-D", "kept"]);
+            } else {
+                assert!(rc == 1 && entry.join("HEAD").exists(), "{how}: {out}");
+                let says = match how { "commits" => head.as_str(), "locked" => "locked", "moved" => "worktree repair", _ => "submodule" };
+                assert!(out.contains(says), "{how}: {out}");
+                let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "--force", "loose"]);
+                let goes = how == "commits" || how == "submodule";
+                assert!((rc == 0) == goes && entry.exists() != goes, "{how}, forced: {out}");
+                assert!(how != "moved" || kept.join(".git").exists());
+            }
+            let (rc, out) = run_cmd(&p, cmd_rm, &["-y", "never-was"]);
+            assert!(rc == 1 && out.contains("No worktree"), "{out}");
+            let _ = std::fs::remove_dir_all(&base);
         }
     }
 

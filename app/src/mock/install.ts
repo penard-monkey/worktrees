@@ -7613,7 +7613,7 @@ Phase 3: Frontend pane and mock harness
       }
       if (args.yes && r.name === "acme:loose") {
         Object.assign(r, { seen: "d2", unheld: 2 });
-        throw "nothing was removed: the place has no branch, and 2 commits would be lost with it. Its agent can put them on a branch";
+        throw "nothing was removed: 2 commits would be lost with the place: no branch, tag or remote has them. Its agent can put them on a branch";
       }
       mockRemoteMcp.removals = mockRemoteMcp.removals.filter((x) => x !== r);
       if (!args.yes) mockRemoteMcp.kept.unshift({ id: r.id, app: r.app, kind: r.kind, name: r.name, ends_in: 86400 });

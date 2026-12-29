@@ -2376,6 +2376,9 @@ fn the_agents_server_hands_out_the_address_serve_answers_on() {
     let run = |args: &[&str], tmux: &Path| {
         let mut c = Command::new(bin());
         c.args(args).current_dir(&repo).env("HOME", sb.root.join("home")).env("XDG_CONFIG_HOME", sb.root.join("xdg"));
+        // Claude Code gives it to every command it runs, and `mcp` goes by it
+        // before the folder it is started in.
+        c.env_remove("CLAUDE_PROJECT_DIR");
         c.env("SHELL", "/bin/sh").env_remove("TMUX").env("TMUX_TMPDIR", tmux).stdin(Stdio::null());
         c
     };
