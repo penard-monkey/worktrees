@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - **The last row of a menu shows when the arrow keys reach it.** On a Mac, a right-click menu's bottom row, often the red Remove, had the focus with nothing drawn around it.
 - **Web access has its page from the first launch.** On a new account with no `~/.config` folder yet, as on some Linux systems, the app could not write the page and had none to serve until it was started again.
 - **On Linux, another program on the computer can no longer cut the app off from the desktop.** One odd D-Bus message could stop its notifications and links from opening until a restart (RUSTSEC-2026-0724, fixed by updating zbus).
+- **A project the app cannot read is no longer called "repo gone".** When macOS blocks the folder (an update can cause that) or git cannot read it, the list says "can't open", with the reason and what to do under it. "Repo gone" now means the folder is not there. (#846)
 
 ## [0.64.0] - 2026-12-25
 

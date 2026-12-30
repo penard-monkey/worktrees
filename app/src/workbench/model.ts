@@ -1,3 +1,4 @@
+import type { Denial } from "../PrivacyCard";
 import type { DocTarget } from "../doc/source";
 import { type Harness } from "../harness";
 import { type UnreportedFinish } from "../lanemark";
@@ -148,7 +149,11 @@ export type Stray = { path: string; branch: string | null; slug: string };
 
 export type Snapshot = { repo: string; prefix: string; places: Place[]; unborn?: boolean; strays?: Stray[] };
 
-export type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null; name?: string | null; private?: boolean };
+export type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null; name?: string | null; private?: boolean;
+  /** With `ok: false`: the folder is not there. Absent, it could not be opened (or the host is too old to say which). */
+  missing?: boolean;
+  /** With `ok: false`: macOS refuses the folder (`macprivacy::Denial`). */
+  denial?: Denial | null };
 
 export type Workspace = { projects: ProjectView[] };
 

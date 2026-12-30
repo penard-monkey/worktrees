@@ -3521,6 +3521,13 @@ async function mockInvoke(cmd: string, args: Args = {}): Promise<unknown> {
   switch (cmd) {
     case "list_workspace":
       await sleep(mockListDelayMs);
+      // `?unreadable=macos|git`: the broken project's folder is there after all,
+      // and macOS refuses it, or git cannot read it (#846).
+      if (mockQuery.has("unreadable")) for (const p of ws.projects) if (!p.ok) {
+        p.missing = false;
+        p.error = "Not inside a git repository.";
+        if (mockQuery.get("unreadable") === "macos") { (window as any).__mock.denyFolder(p.root); p.denial = fsDenied.get(p.root) ?? null; }
+      }
       // `?strays=N` puts N worktrees "registered outside .worktrees/" on the
       // FIRST project. Backend parity: the real snapshot carries these on every
       // `ls --json` (see `Project::stray_worktrees`), and the app reads them

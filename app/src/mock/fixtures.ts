@@ -59,7 +59,7 @@ export type Place = {
 };
 export type Stray = { path: string; branch: string | null; slug: string };
 export type Snapshot = { repo: string; prefix: string; places: Place[]; unborn?: boolean; strays?: Stray[] };
-export type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null };
+export type ProjectView = { root: string; ok: boolean; error: string | null; snapshot: Snapshot | null; missing?: boolean; denial?: { area: string; label: string; path: string; pane: string; reset_command: string } | null };
 export type Workspace = { projects: ProjectView[] };
 
 /** The fixture workspace's "now" — the WALL CLOCK, never a frozen date. Every
@@ -356,6 +356,7 @@ function brokenRepo(): ProjectView {
     ok: false,
     error: "not a git repository (or any parent up to mount point)",
     snapshot: null,
+    missing: true,
   };
 }
 
