@@ -746,6 +746,9 @@ fn in_child(name: &str) -> Option<String> {
     let fake = "printf '#!/bin/sh\\n[ \"$1\" = --version ] && echo 2.1.350 && exit\\n[ \"$1\" = --help ] && echo --session-id && exit\\nexec sleep 300\\n' > \"$1\" && chmod 755 \"$1\"";
     let ok = worktrees_core::childenv::command("sh").args(["-c", fake, "sh"]).arg(bin.join("claude")).status().unwrap();
     assert!(ok.success());
+    // Whatever this machine has free: a launch is refused below the limit.
+    std::fs::create_dir_all(home.join("config/worktrees")).unwrap();
+    std::fs::write(home.join("config/worktrees/config.toml"), "[limits]\nmin_free_memory_pct = 0\nmax_swap_used_pct = 0\n").unwrap();
     // Short: a socket's path has 104 bytes on macOS.
     let sockets = format!("/tmp/wt-mcp-{}", worktrees_core::ulid::new());
     std::fs::create_dir(&sockets).unwrap();
