@@ -43,6 +43,7 @@ import { JoinDialog } from "./JoinHost";
 import { insertReference } from "./chat";
 
 import { type DockAt } from "./FilesPane";
+import { PrivacyCard } from "./PrivacyCard";
 import { FeedbackRailButton } from "./FeedbackSection";
 import { KeepAwakeRailButton } from "./KeepAwake";
 import { RELEASES_URL, SettingsSheet } from "./SettingsSheet";
@@ -9537,6 +9538,10 @@ function App() {
       </ul>
     );
 
+    // Gone means the folder is not there; anything else is a repo that exists (#846).
+    const gone = pv.ok ? null
+      : pv.missing ? `there is no folder at ${pv.root}`
+      : pv.denial ? `macOS is blocking ${pv.denial.label}` : pv.error;
     return (
       <div className="project" data-project-root={pv.root} data-drop="project" data-ws-row={inWs ? pv.root : undefined}>
         <div
@@ -9551,9 +9556,9 @@ function App() {
             <span className="caret" onClick={toggle}>{open ? <Icons.ChevronDown size={11} /> : <Icons.ChevronRight size={11} />}</span>
             {pv.ok
               ? <span className={"picon" + (rollup ? " " + rollup : "")} title={rollup === "busy" ? "a session is working" : rollup === "waiting" ? "a session needs input" : rollup === "done" ? (rollupUnread ? "a session finished — not seen yet" : "a session just finished") : undefined}><FolderIcon /></span>
-              : <span className="rollup broken" title="repo gone">⊘</span>}
+              : <span className="rollup broken" title={gone ?? undefined}>⊘</span>}
             <span className="pname" title={pv.root} onClick={toggle}>{basename(pv.root)}</span>
-            {pv.ok ? <span className="pcount">{places.length}</span> : <span className="pgone">repo gone</span>}
+            {pv.ok ? <span className="pcount">{places.length}</span> : <span className="pgone" title={gone ?? undefined}>{pv.missing ? "repo gone" : "can't open"}</span>}
             {pv.ok && disk.usage[pv.root] && (() => {
               const own = disk.usage[pv.root].places.reduce((a, x) => a + ownTotal(x.own), 0);
               return own >= 1e8 ? <span className="nav-disk" title="what this project's places hold on disk (Disk view)">{gb(own)}</span> : null;
@@ -9647,6 +9652,17 @@ function App() {
           <details className="project-notice">
             <summary data-track="nav.project.strays.chip"><span className="todo-dot warn" />{strayCount} outside .worktrees/</summary>
             {strayNotice}
+          </details>
+        )}
+        {open && !pv.ok && !pv.missing && (
+          <details className="project-notice" data-testid="project-unreadable">
+            <summary data-track="nav.project.unreadable"><span className="todo-dot warn" />{pv.denial ? "macOS is blocking it" : "Why it can't be opened"}</summary>
+            {pv.denial ? <PrivacyCard denial={pv.denial} onError={fail} /> : (
+              <div className="init-banner">
+                <p>worktrees could not read this folder as a repository:</p>
+                <code className="privacy-path">{pv.error}</code>
+              </div>
+            )}
           </details>
         )}
         {open && pv.ok && (

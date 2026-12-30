@@ -244,7 +244,30 @@ pub struct ProjectView {
     /// The registry's name for it — what an agent elsewhere addresses it by.
     pub name: Option<String>,
     pub private: bool,
+    /// With `ok: false`: the folder itself is not there. Any other failure
+    /// (macOS refused it, git could not read it) is a repo that still exists,
+    /// which the nav must not call gone (#846).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
+    /// With `ok: false`: macOS refuses this folder, and what gives it back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub denial: Option<crate::macprivacy::Denial>,
 }
+
+impl ProjectView {
+    fn of(root: String, snapshot: Result<serde_json::Value, String>, name: Option<String>, private: bool) -> ProjectView {
+        let (snapshot, error) = match snapshot {
+            Ok(sn) => (Some(sn), None),
+            Err(e) => (None, Some(e)),
+        };
+        let ok = error.is_none();
+        // `try_exists` is false for "not found" alone: a refusal is an error.
+        let missing = !ok && matches!(Path::new(&root).try_exists(), Ok(false));
+        let denial = if ok || missing { None } else { crate::macprivacy::privacy_denial(root.clone()) };
+        ProjectView { root, ok, error, snapshot, name, private, missing, denial }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Workspace {
     pub projects: Vec<ProjectView>,
@@ -275,10 +298,8 @@ pub fn list_workspace(ctx: &Ctx) -> Result<Workspace, String> {
                     let entry = reg.by_root(&root).cloned();
                     s.spawn(move || {
                         let (name, private) = entry.map_or((None, false), |e| (Some(e.name), e.private));
-                        match snapshot(&watch, &root) {
-                            Ok(sn) => ProjectView { root, ok: true, error: None, snapshot: Some(sn), name, private },
-                            Err(e) => ProjectView { root, ok: false, error: Some(e), snapshot: None, name, private },
-                        }
+                        let sn = snapshot(&watch, &root);
+                        ProjectView::of(root, sn, name, private)
                     })
                 })
                 .collect();
@@ -840,6 +861,22 @@ pub fn reorder_projects(ctx: &Ctx, roots: Vec<String>) -> Result<Workspace, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #846: a repo macOS (or git) would not open was drawn as deleted.
+    #[test]
+    fn only_a_folder_that_is_not_there_is_missing() {
+        let dir = std::env::temp_dir().join(format!("wt-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let view = |p: &Path, r| serde_json::to_value(ProjectView::of(p.to_string_lossy().into_owned(), r, None, false)).unwrap();
+        let there = view(&dir, Err("Not inside a git repository.".into()));
+        let gone = view(&dir.join("gone"), Err("Not inside a git repository.".into()));
+        let fine = view(&dir, Ok(serde_json::json!({})));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(there.get("missing").is_none(), "{there}");
+        assert_eq!(there["error"], "Not inside a git repository.");
+        assert_eq!(gone["missing"], true, "{gone}");
+        assert!(fine["ok"] == true && fine.get("missing").is_none(), "{fine}");
+    }
 
     #[test]
     fn agent_presence_requires_a_matching_live_pane() {

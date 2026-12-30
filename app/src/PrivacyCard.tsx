@@ -65,8 +65,8 @@ export function PrivacyCard({ denial, onError }: { denial: Denial; onError: (e: 
         macOS is blocking {denial.label}{host && ` on ${host}`}
       </div>
       <p>
-        This app asked for access and the answer was no, so macOS refuses every
-        read here. It will not ask again on its own.
+        macOS refuses every read this app makes here, and will not ask you
+        again on its own.
       </p>
       <code className="privacy-path">{denial.path}</code>
       <div className="ver-actions">
@@ -87,14 +87,16 @@ export function PrivacyCard({ denial, onError }: { denial: Denial; onError: (e: 
           The fix is made on {host}: in its System Settings, switch worktrees on
           in the list, then <strong>quit and reopen</strong> the app there — the
           decision is read once per process, so a running app keeps the old
-          answer. If it is not listed, paste the copied command in a terminal
+          answer. If it is not listed, or is on already (an update can leave a
+          switch that no longer counts), paste the copied command in a terminal
           on {host} to clear the refusal, then reopen; the next read asks again.
         </p>
       ) : (
         <p className="privacy-why">
           Switch worktrees on in the list, then <strong>quit and reopen</strong> the
           app — the decision is read once per process, so a running app keeps the
-          old answer. If it is not listed, paste the copied command in a terminal
+          old answer. If it is not listed, or is on already (an update can leave a
+          switch that no longer counts), paste the copied command in a terminal
           to clear the refusal, then reopen; the next read asks again.
         </p>
       )}

@@ -235,7 +235,7 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
         </div>
         {urlEdit?.id === h.backend && ours ? (
           <div className="pi-host-form">
-            <input type="text" aria-label={`${h.backend} base URL`} value={urlEdit.url} onChange={(e) => setUrlEdit({ ...urlEdit, url: e.target.value })} />
+            <input type="text" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label={`${h.backend} base URL`} value={urlEdit.url} onChange={(e) => setUrlEdit({ ...urlEdit, url: e.target.value })} />
             <button className="ctrl sm" disabled={busy} onClick={() => void edit({ op: "set_url", id: h.backend, base_url: urlEdit.url }).then((ok) => ok && setUrlEdit(null))}>Save</button>
             <button className="ctrl sm" onClick={() => setUrlEdit(null)}>Cancel</button>
             {h.own_key && <div className="hint">Its API key stays only while the server and port do. For another one, enter the key again.</div>}
@@ -325,8 +325,8 @@ export function PiModelsSection({ settings, models, onChange, reloadModels, onFa
         <div className="pi-hosts">{hosts.hosts.map(host)}</div>
         <label className="sub">Add a host</label>
         <div className="pi-host-form">
-          <input type="text" aria-label="host name" placeholder="name (e.g. lm-studio-local)" value={adding.id} onChange={(e) => setAdding({ ...adding, id: e.target.value })} />
-          <input type="text" aria-label="base URL" placeholder="http://127.0.0.1:1234/v1" value={adding.url} onChange={(e) => setAdding({ ...adding, url: e.target.value })} />
+          <input type="text" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="host name" placeholder="name (e.g. lm-studio-local)" value={adding.id} onChange={(e) => setAdding({ ...adding, id: e.target.value })} />
+          <input type="text" spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-label="base URL" placeholder="http://127.0.0.1:1234/v1" value={adding.url} onChange={(e) => setAdding({ ...adding, url: e.target.value })} />
           <select aria-label="API" value={adding.api} onChange={(e) => setAdding({ ...adding, api: e.target.value })}>
             {PI_HOST_APIS.map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
