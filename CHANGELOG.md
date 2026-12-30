@@ -19,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - **Web access has its page from the first launch.** On a new account with no `~/.config` folder yet, as on some Linux systems, the app could not write the page and had none to serve until it was started again.
 - **On Linux, another program on the computer can no longer cut the app off from the desktop.** One odd D-Bus message could stop its notifications and links from opening until a restart (RUSTSEC-2026-0724, fixed by updating zbus).
 - **A project the app cannot read is no longer called "repo gone".** When macOS blocks the folder (an update can cause that) or git cannot read it, the list says "can't open", with the reason and what to do under it. "Repo gone" now means the folder is not there. (#846)
+- **macOS no longer corrects what you type for a pi model host.** A host named `omlx` was saved as `Lmlx`.
 
 ## [0.64.0] - 2026-12-25
 
